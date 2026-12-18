@@ -156,6 +156,18 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
      * no"): each text sent as the SMS app asks the network to say when it reached the other phone (Sms.handOver,
      * SmsDeliveredReceiver), shown as "Arrived" under it. Off until switched on, as in most phones' messaging apps.
      */
+    /** EACH APP AS ITSELF (Frame.kt): eumessages as a strip of the messaging apps, each shown as itself. Off unless asked. */
+    var appsFrame: Boolean
+        get() = prefs.getBoolean("appsFrame", false)
+        set(v) { prefs.edit().putBoolean("appsFrame", v).apply(); bump() }
+    /** Its tiles' order (FrameOrder) and the tile chosen ("" = Together). */
+    var frameOrder: String
+        get() = prefs.getString("frameOrder", "").orEmpty()
+        set(v) { prefs.edit().putString("frameOrder", v).apply() }
+    var frameShown: String
+        get() = prefs.getString("frameShown", "").orEmpty()
+        set(v) { prefs.edit().putString("frameShown", v).apply() }
+
     var smsReports: Boolean
         get() = prefs.getBoolean("smsReports", false)
         set(v) { prefs.edit().putBoolean("smsReports", v).apply(); bump() }
@@ -1398,6 +1410,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun unreadCount(kind: Int? = null): Int = readableDatabase.rawQuery(
         "SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + kindClause() + (if (kind != null) " AND kind=$kind" else ""), null,
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /** Unread conversations per app (not archived, not muted): the strip's orbs (Frame.kt). */
+    fun unreadBySource(): Map<String, Int> = readableDatabase.rawQuery(
+        "SELECT pkg, COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + kindClause() + " GROUP BY pkg", null,
+    ).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
 
     fun conv(id: Long): Conv? =
         readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE id=?", arrayOf(id.toString())).use { if (it.moveToFirst()) conv(it) else null }

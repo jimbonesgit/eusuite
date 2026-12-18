@@ -537,6 +537,39 @@ reactions, the status list left out). Test dependency:
 - Files: `wabackup/Crypt15.kt`, `WaRead.kt`, `BackupMerge.kt`, `WaMedia.kt`, `WaInline.kt`,
   `WaBackup.kt` (folder, key, reading, the worker), `WaBackupSettings.kt`.
 
+## Each app as itself (Jim, 2026-12-18; built the same day)
+
+Jim: "a simpler version i came up with, so a switch in eumessages … at the
+top is like just filter for app with notif orbs if any, and tapping goes and
+you just see that app its full thing itself then below … a messaging app
+manager rather than the version where its the full messaging app replacement
+itself". Settings › **Each app as itself** (off until switched on, phone and
+computer):
+
+- A strip of the apps messages came from (switched on; a mail app only while
+  mail shows here by itself), each with the family's orb and its count of
+  unread conversations. Order: `shared/FrameOrder.kt` (one rule for both): a
+  tile keeps its place, a new app comes at the end; never A–Z, never moving
+  as messages come. The first tile, **Together**, is eumessages as before.
+- **Phone** (`Frame.kt`, `FrameHome` in MainActivity): Android lets no app
+  draw another app inside itself. So a tile shows below the strip what
+  eumessages is the client of: WhatsApp's own page once linked here, texts
+  while eumessages is the SMS app, a linked Signal. Any other tile opens that
+  app as itself (`FLAG_ACTIVITY_LAUNCH_ADJACENT`: beside eumessages where the
+  phone is showing two apps), and Back comes back to the strip. Back on a
+  tile shown here goes to Together.
+- **Computer** (`AppFrame.kt`, `AppFrameView.kt`): the chosen program's own
+  window is held under the strip by eushell (`adopt`/`host`, as any window in
+  a family strip, docs/SHARED_TABS.md §21); found by its launcher entry or
+  name (a web messenger: a browser window whose title names it), else started
+  (a web messenger: its own page in eubrowser, `--new-window`) and waited for.
+  Leaving the tile hides it, closing eumessages gives every window back as it
+  was; nothing is ever closed. Without eushell the program comes forward in
+  its own window, and the strip says so.
+- Tests: `FrameOrderTest`, `AppFrameTest`; `FrameShotTest` draws the
+  computer's strip (`EUMESSAGES_SHOT=<folder>`). Never tried on a phone, nor
+  with a real program's window held by eushell.
+
 ## Notifications from eumessages itself
 
 Unchanged switch ("eumessages delivers the notifications"). For texts while

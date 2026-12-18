@@ -64,6 +64,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -385,6 +386,8 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     val context = LocalContext.current
     val look = LocalLook.current
     val holder = rememberSaveableStateHolder()
+    // EACH APP AS ITSELF (Frame.kt; Settings): the home is a strip of the apps over the chosen one
+    val frameOn = loaded(store, initial = false, keep = "frameOn") { store.appsFrame }
     Box(Modifier.fillMaxSize()) {
         // the person's picture behind everything, dimmed towards the theme's background so text stays readable
         if (look.wallpaperAt != 0L) {
@@ -441,8 +444,8 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                     }
                     Scr.Mirror -> Mirror(store, open = { openThread(it) }) { mirror = false }
                     Scr.Compose -> NewMessage(store, { composing = false; openThread(it) }, startWithMail = newMail) { composing = false }
-                    Scr.Home -> Inbox(
-                        store, access, askAccess, { openThread(it) }, { settings = true },
+                    Scr.Home -> FrameHome(store, frameOn) { only -> Inbox(
+                        store, access, askAccess, { openThread(it) }, { settings = true }, only = only,
                         openFound = { id, q -> openThread(id, q) }, startSearch = startSearch,
                         openSettingsAt = { settingsAt = it; settings = true },
                         compose = {
@@ -451,7 +454,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                             if (!(mailSide && Eumail.on(context) && Eumail.compose(context))) { newMail = mailSide; composing = true }
                         },
                         showUnread = showUnread, emailSide = emailSide, setSide = { emailSide = it },
-                    )
+                    ) }
                 }
             }
         } }
@@ -478,6 +481,40 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
         text = { Text("What was shared gave eumessages nothing it could open. It takes shared words, pictures and files (to send on to a conversation), and the chat file an app's own “Export chat” writes.") },
         confirmButton = { TextButton({ setShared(null) }) { EuLabel("OK") } },
     )
+}
+
+/**
+ * THE HOME WITH "EACH APP AS ITSELF" ON (Frame.kt): the strip over the chosen tile. Together and the apps eumessages is
+ * the client of show here ([inbox] with that app's list, or WhatsApp's own page); any other app opens as itself.
+ */
+@Composable
+private fun FrameHome(store: Store, on: Boolean, inbox: @Composable (only: String?) -> Unit) {
+    if (!on) { inbox(null); return }
+    val context = LocalContext.current
+    val chips = LocalChips.current
+    val scope = rememberCoroutineScope()
+    var shown by rememberSaveable { mutableStateOf(store.frameShown) }
+    fun choose(pkg: String) { shown = pkg; store.frameShown = pkg }
+    // a tile that can no longer be shown here (WhatsApp's page unlinked, no longer the SMS app): back to Together
+    val inside = loaded(store, shown, initial = true) { shown == Frame.TOGETHER || Frame.inside(context, shown) }
+    LaunchedEffect(inside) { if (!inside) choose(Frame.TOGETHER) }
+    BackHandler(enabled = shown != Frame.TOGETHER) { choose(Frame.TOGETHER) }
+    Column(Modifier.fillMaxSize()) {
+        FrameStrip(store, shown) { pkg ->
+            if (pkg == Frame.TOGETHER) choose(pkg)
+            else scope.launch {
+                if (withContext(Dispatchers.IO) { Frame.inside(context, pkg) }) choose(pkg)
+                else if (!Frame.open(context, pkg)) chips.say("${appLabel(context, pkg)} isn't on this phone, so it can't be opened.")
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                shown == Frame.TOGETHER -> inbox(null)
+                shown != Sms.PKG && shown != SIGNAL -> com.eumeter.eumessages.web.WaPage(null) { choose(Frame.TOGETHER) }
+                else -> inbox(shown)
+            }
+        }
+    }
 }
 
 /**
@@ -534,11 +571,13 @@ private fun Inbox(
     startSearch: Int = 0,
     /** While picking where something shared goes: what picking will do, said under the bar. */
     pickNote: String? = null,
+    /** Each app as itself (Frame.kt): this list is one app's own (its tile), null = everything. */
+    only: String? = null,
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
-    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    var source by rememberSaveable(only) { mutableStateOf(only) }
     var archived by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var later by rememberSaveable { mutableStateOf(false) }
@@ -1985,6 +2024,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     val scope = rememberCoroutineScope()
     val sources = loaded(store, initial = emptyList()) { store.sources() }
     val readThere = loaded(store, initial = false) { store.markReadThere }
+    val frameOn = loaded(store, initial = false) { store.appsFrame }
     val deliver = loaded(store, initial = false) { store.deliver }
     val takeOver = loaded(store, initial = false) { store.takeOver }
     val rounds = loaded(store, initial = "") { store.roundTimes }
@@ -2099,6 +2139,17 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             }
             gap()
             EuSettingAnchor("Rounds") { RoundsSettings(store, rounds, deliver) }
+        },
+        EuSettingsGroup(
+            "frame", "Each app as itself", "eumessages as a strip of your messaging apps, each shown as itself.", Icons.Outlined.Apps,
+            listOf(EuSetting("Each app as itself", "simple strip manager apps navigator orbs")),
+        ) {
+            EuSettingAnchor("Each app as itself") {
+                EuSwitchRow(
+                    "Each app as itself", frameOn, { store.appsFrame = it },
+                    about = "eumessages opens on a strip of the apps your messages come from, each with its orb, instead of one inbox. Tapping one shows it as itself: WhatsApp's own page once it is linked here, your texts while eumessages is the SMS app, a linked Signal. Android lets no app show another inside itself, so any other app opens as itself, and Back comes back here. The first tile, Together, is everything in one inbox, as now.",
+                )
+            }
         },
         EuSettingsGroup(
             "reading", "Reading and sending", "Read marks in other apps, and the moment to take a message back.", Icons.AutoMirrored.Outlined.Send,

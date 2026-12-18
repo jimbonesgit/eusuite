@@ -57,6 +57,8 @@ object Sources {
     /** Names the phone uses for its apps, learnt over the link. */
     val learnt = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun label(pkg: String): String = labels[pkg] ?: learnt[pkg] ?: pkg.substringAfter(':')
+    /** The address a web messenger lives at (its own page), when it is one: "https://web.whatsapp.com/". */
+    fun siteOf(pkg: String): String? = sites.entries.filter { it.value == pkg }.minByOrNull { if (it.key.startsWith("www.")) 1 else 0 }?.key?.let { "https://$it/" }
 
     private fun exeName(exe: String) = exe.substringAfterLast('/').lowercase()
     fun isBrowser(n: Note): Boolean {

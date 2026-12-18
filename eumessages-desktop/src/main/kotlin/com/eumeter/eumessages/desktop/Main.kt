@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -289,7 +290,9 @@ fun main(args: Array<String>) {
             // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eumessages"); onDispose { m.close() } }
             LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
-            com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = keys) }
+            androidx.compose.runtime.CompositionLocalProvider(LocalFrame provides window) {
+                com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = keys) }
+            }
         }
     }
 }
@@ -394,29 +397,35 @@ fun App(
           // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
           com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
           Box(Modifier.fillMaxSize().onKeyEvent(::onKey)) {
-            Row {
-                Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
-                    open = { id, find -> pane = Pane.Thread(id, find) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
-                    new = { pane = Pane.New }, quit = quit, delete = delete)
-                Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    when (val p = pane) {
-                        Pane.None -> Resting(store, bus)
-                        Pane.Settings -> {
-                            // fresh at each opening: the groups, no search
-                            val pages = com.eumeter.look.rememberEuSettingsState()
-                            androidx.compose.runtime.DisposableEffect(pages) { settingsPages = pages; onDispose { if (settingsPages === pages) settingsPages = null } }
-                            SettingsPane(store, bus, link, mail, quit, pages, close = { pane = Pane.None })
-                        }
-                        Pane.New -> NewPane(store, link, open = { pane = Pane.Thread(it) }, close = { pane = Pane.None })
-                        // keyed: another conversation is a fresh pane, never the last one's rows while its own load
-                        is Pane.Thread -> androidx.compose.runtime.key(p.id) {
-                            ThreadPane(store, bus, link, p.id, p.find, { f -> (pane as? Pane.Thread)?.takeIf { it.id == p.id }?.let { pane = it.copy(find = f) } },
-                                findFocus, told, send, delete, gone = { pane = Pane.None })
+            // EACH APP AS ITSELF (AppFrame; Settings): a strip of the messaging programs over the chosen one's own window,
+            // "Together" being eumessages as below
+            val together: @Composable () -> Unit = {
+                Row {
+                    Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
+                        open = { id, find -> pane = Pane.Thread(id, find) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
+                        new = { pane = Pane.New }, quit = quit, delete = delete)
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        when (val p = pane) {
+                            Pane.None -> Resting(store, bus)
+                            Pane.Settings -> {
+                                // fresh at each opening: the groups, no search
+                                val pages = com.eumeter.look.rememberEuSettingsState()
+                                androidx.compose.runtime.DisposableEffect(pages) { settingsPages = pages; onDispose { if (settingsPages === pages) settingsPages = null } }
+                                SettingsPane(store, bus, link, mail, quit, pages, close = { pane = Pane.None })
+                            }
+                            Pane.New -> NewPane(store, link, open = { pane = Pane.Thread(it) }, close = { pane = Pane.None })
+                            // keyed: another conversation is a fresh pane, never the last one's rows while its own load
+                            is Pane.Thread -> androidx.compose.runtime.key(p.id) {
+                                ThreadPane(store, bus, link, p.id, p.find, { f -> (pane as? Pane.Thread)?.takeIf { it.id == p.id }?.let { pane = it.copy(find = f) } },
+                                    findFocus, told, send, delete, gone = { pane = Pane.None })
+                            }
                         }
                     }
                 }
             }
+            val frameOn = store.version.collectAsState().value.let { store.pref(AppFrame.PREF) == "1" }
+            if (frameOn) AppFrameView(store, together) else together()
             // THE FAMILY'S CHIP (eu-look EuChip), as the phone shows it: bottom centre, Undo where there is one
             com.eumeter.look.EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), lifeMs = com.eumeter.eumessages.HeldReads.HOLD_MS)
           }
@@ -1409,6 +1418,19 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 Head("Other programs that notify")
                 Text("Only their names are kept. Switch one on to have what it shows gathered here too.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 for (o in others) { val k = "on.desktop:" + o.lowercase(); Toggle(o, "", store.pref(k) == "1") { store.setPref(k, if (it) "1" else "0") } }
+            }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "frame", "Each app as itself", "eumessages as a strip of your messaging programs, each shown as itself below it.", Icons.Outlined.Apps,
+            listOf(S("Each app as itself", "simple strip manager programs windows navigator")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Each app as itself") {
+                Head("Each app as itself")
+                Toggle(
+                    "Each app as itself",
+                    "A strip of the programs your messages come from, each with its orb, and the one you choose shown as itself below it: its own window, held in eumessages' (that takes eushell, the family's GNOME extension; without it the program comes forward in its own window). A web messenger is its own page in eubrowser. The first tile, Together, is everything in one inbox, as now. Closing eumessages gives every window back.",
+                    store.pref(AppFrame.PREF) == "1",
+                ) { store.setPref(AppFrame.PREF, if (it) "1" else "0"); store.bump() }
             }
         },
         com.eumeter.look.EuSettingsGroup(
