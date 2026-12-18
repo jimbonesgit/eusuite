@@ -117,7 +117,10 @@ across restarts), POST_NOTIFICATIONS (asked only when switched on).
 
 ## Mark
 
-I1 (an arrow down, the shaft in dots) stands in until Jim picks from `docs/marks/euinstaller-candidates.png`.
+I2a: a tray, solid, with the dots curving in from the upper left and dropping into it. Jim, 2026-12-18, after
+round 1 (`docs/marks/euinstaller-candidates.png`): "i1 too much like eusync, i think i2 is better there, but dots can
+be a bit curved coming in for more playful vibe more like other apps." Round 2 (`docs/marks/euinstaller-candidates-2.png`)
+has four ways of that; I2a is in, the others are there to swap to.
 
 ## Later
 

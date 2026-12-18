@@ -10,6 +10,7 @@ and 11 can run into the night.
 
 | Step | What | Time | Needed for |
 |---|---|---|---|
+| [Back up](#back-up-first-the-files-only-this-computer-has) | The files only this computer has | 5 min | never losing the ability to update |
 | [0](#0-before-you-start-5-minutes) | Before you start | 5 min | everything |
 | [1](#1-github-as-jimbonesgit-5-minutes) | GitHub as jimbonesgit | 5 min | 2, 3, 10 |
 | [2](#2-publish-the-source-15-minutes) | Publish the source | 15 min | 10 |
@@ -33,6 +34,35 @@ and 11 can run into the night.
   git keeps (each step says which files git ignores).
 - **One big build at a time.** This computer has 30 GB of memory; two big builds at once have run it out before.
   Everything here that builds says so.
+
+## Back up first: the files only this computer has
+
+These are kept out of git on purpose, so no copy of them exists anywhere else. If this computer is lost, so are they,
+and three of them cannot be made again: without the first four rows no app of the family can ever be updated again on
+any phone, yours or anyone's.
+
+| File | What it is | If lost |
+|---|---|---|
+| `~/Documents/GitHub/measure/eumeter-upload.jks` | the release signing key | no phone app can be updated again, anywhere |
+| `~/Documents/GitHub/measure/keystore.properties` | that key's passwords | the same (or keep the passwords in eusafe) |
+| `~/.android/debug.keystore` | the old key every app was signed with before 18 December; signing now uses it too | apps can no longer be signed for Android 8, and the key move has to be redone |
+| `~/Documents/GitHub/measure/eu-index-key.pem` | signs the list euinstaller reads | no euinstaller anywhere believes a new list until people reinstall it by hand |
+| `~/Documents/GitHub/measure/eusync-desktop/src/main/resources/drive-client.properties` | eusync's Google sign-in on the computer | made again in Google's console (an hour) |
+| `~/Documents/GitHub/measure/drive-picker.properties` | the Google Picker for shared rooms | the same |
+
+**Do** (5 minutes, once now and again whenever one of them changes): plug in a USB stick, then
+
+    cd ~/Documents/GitHub/measure
+    B=/media/$USER/<the stick>/eusuite-keys-$(date +%F); mkdir -p "$B"
+    cp -p eumeter-upload.jks keystore.properties eu-index-key.pem drive-picker.properties \
+          eusync-desktop/src/main/resources/drive-client.properties ~/.android/debug.keystore "$B"/
+    ls -l "$B"                # six files
+
+Keep the stick somewhere other than beside this computer, and put the passwords from `keystore.properties` in eusafe
+as a note. A second copy in a place you trust (another stick, an encrypted archive in your own cloud) is better
+still. Never put these in a chat, an email or a repository.
+
+**Worked if** `ls -l "$B"` lists six files of the sizes they have here.
 
 ## 0. Before you start (5 minutes)
 
@@ -377,7 +407,7 @@ APK Signature Scheme v3 rotation). So:
   to date from the releases as it does everyone's. It offers no public build made from the same commit your phone's
   came from (`install-phone.sh` tells it), and nothing built before your phone's own install;
 - a phone on Android 8 sees the debug key's signature on the same file (the key move needs Android 9); that is fine;
-- the debug key now matters: back it up with the release key (the key table at the end).
+- the debug key now matters: it is in the backup at the top of this page.
 
 **Do**
 1. Build the Gradle apps (about an hour; one big build, start nothing else):
@@ -546,8 +576,8 @@ and moves the counts.
 | Google Places key | eumaps ratings | the Cloudflare Worker's secret only | no | step 13, optional |
 | eumaps group key | phones reaching the Worker | the Worker's secret, eumaps' settings | no | step 13, optional |
 | Release signing key | every phone app, yours and the public ones | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place. Keep a copy of both off this computer, and the passwords in eusafe: lose them and no app can ever be updated, on any phone |
-| Debug key | the start of the key move (every app before 18 December) | `~/.android/debug.keystore` | no (outside the repository) | in place. Back it up with the release key: `family-sign.sh` signs with both |
-| euinstaller's list key | signing `eu-index.json` | `eu-index-key.pem` at the top of the repository | no (ignored) | made 2026-12-18. Back it up off this computer. Lost, no euinstaller anywhere believes a new list until people install a new euinstaller by hand. Its public half, `scripts/release/eu-index-public.pem`, is in git and in every euinstaller |
+| Debug key | the start of the key move (every app before 18 December) | `~/.android/debug.keystore` | no (outside the repository) | in place; in the backup at the top. `family-sign.sh` signs with it and the release key |
+| euinstaller's list key | signing `eu-index.json` | `eu-index-key.pem` at the top of the repository | no (ignored) | made 2026-12-18; in the backup at the top. Lost, no euinstaller anywhere believes a new list until people install a new euinstaller by hand. Its public half, `scripts/release/eu-index-public.pem`, is in git and in every euinstaller |
 | Google sign-in for eusync | Google Drive from the computer | `eusync-desktop/src/main/resources/drive-client.properties` | no (ignored) | in place; not checked lately that Google still accepts it |
 | Google Picker | joining a shared room on Drive | `drive-picker.properties` | no (ignored) | in place, same |
 | Sydney, Stockholm timetables | downloading those two | `eumaps/bake/feeds/keys.env` (`TFNSW_KEY=…`, `TRAFIKLAB_STATIC_KEY=…`) | no (ignored) | not needed yet |

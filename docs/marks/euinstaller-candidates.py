@@ -7,8 +7,8 @@ Family parts only, LogoOrange -> LogoAmber on #0D0A08. No other product's mark.
 
   python3 docs/marks/euinstaller-candidates.py
 
-writes the sheet (euinstaller-candidates.svg/.png) and euinstaller/mark-<name>.xml and -512.png.
-I1 stands in on the phone until Jim picks.
+writes the sheets (euinstaller-candidates.svg/.png, round 2 euinstaller-candidates-2.*) and euinstaller/mark-<name>.xml and -512.png.
+On the phone: I2a (round 2, Jim 2026-12-18: I2 with the dots curving in).
 """
 import importlib.util, math, os
 
@@ -70,6 +70,53 @@ def i8():
     return out + [dot(x, y, 2.2 + 1.8 * abs(i - 4.5) / 4.5) for i, (x, y) in enumerate(arc_pts(54.0, 46.0, 26.0, 105.0, 255.0, 10))]
 
 
+def curve(p0, c, p1, n, a, b):
+    """n dots along a quadratic curve from p0 (small) to p1 (large), bent towards c."""
+    out = []
+    for i in range(n):
+        t = i / (n - 1)
+        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p1[0]
+        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p1[1]
+        out.append(dot(x, y, a + (b - a) * t))
+    return out
+
+
+def tray():
+    """I2's tray, drawn bolder than in round 1 so it holds its own beside the family's solid shapes."""
+    return [bar((27.0, 58.0), (27.0, 80.0), 9.0), bar((27.0, 80.0), (81.0, 80.0), 9.0), bar((81.0, 80.0), (81.0, 58.0), 9.0)]
+
+
+def i2a():
+    """I2, round 2: the dots come in from the upper left on a curve and drop into the tray."""
+    return tray() + curve((24.0, 30.0), (54.0, 16.0), (54.0, 64.0), 6, 2.4, 5.0)
+
+
+def i2b():
+    """I2, round 2: the same from the upper right, as eufiles' dots arrive."""
+    return tray() + curve((84.0, 30.0), (54.0, 16.0), (54.0, 64.0), 6, 2.4, 5.0)
+
+
+def i2c():
+    """I2, round 2: a lazy S of dots, swinging in and settling in the tray."""
+    out = tray()
+    for i in range(7):
+        t = i / 6
+        out.append(dot(54.0 + 13.0 * math.sin(t * math.pi * 1.25), 22.0 + 42.0 * t, 2.4 + 2.6 * t))
+    return out
+
+
+def i2d():
+    """I2, round 2: a high arc over the tray's rim, the last dot landing inside."""
+    return tray() + curve((18.0, 48.0), (34.0, 2.0), (56.0, 64.0), 7, 2.3, 5.0)
+
+
+DESIGNS2 = {
+    'I2a': ('I2, the dots curving in from the upper left', i2a),
+    'I2b': ('I2, the dots curving in from the upper right', i2b),
+    'I2c': ('I2, a lazy S of dots settling in', i2c),
+    'I2d': ('I2, a high arc over the rim, landing inside', i2d),
+}
+
 DESIGNS = {
     'I1': ('An arrow down: the head solid, the shaft the dots', i1),
     'I2': ('A tray, solid; what comes into it in dots', i2),
@@ -82,7 +129,11 @@ DESIGNS = {
 }
 MARKS = [(k, d, M.fitted(f)) for k, (d, f) in DESIGNS.items()]
 
+MARKS2 = [(k, d, M.fitted(f)) for k, (d, f) in DESIGNS2.items()]
+
 if __name__ == '__main__':
-    M.write_marks(MARKS, os.path.join(HERE, 'euinstaller'), 'euinstaller', 'docs/marks/euinstaller-candidates.py')
+    M.write_marks(MARKS + MARKS2, os.path.join(HERE, 'euinstaller'), 'euinstaller', 'docs/marks/euinstaller-candidates.py')
+    M.render(os.path.join(HERE, 'euinstaller-candidates-2'), MARKS2, 'euinstaller — round 2: I2 with the dots curving in',
+             'Jim, 2026-12-18: "i2 is better there, but dots can be a bit curved coming in for more playful vibe".', cols=4)
     M.render(os.path.join(HERE, 'euinstaller-candidates'), MARKS, 'euinstaller — candidate marks',
              'One plain thing each, the dial\'s dots a part of it. LogoOrange → LogoAmber on #0D0A08. Jim picks.', cols=4)
