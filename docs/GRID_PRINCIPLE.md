@@ -255,6 +255,8 @@ at most make the layer's defaults a good suggestion.
 **eumail.** Thunderbird for Android with a thin layer (`eumail/CLAUDE.md`).
 The message list is a list in time; a message is a canvas; the folder
 drawer's order is the account's. Nothing separable that is ours. Do not.
+**Since 2026-12-18 (Jim's request of 2026-11-23): the desktop's empty mail area** (no mail open) is a grid that
+starts out plain, arranged as eubrowser's new tab (docs/EUMAIL.md §10.4). The phone has no such area: not built.
 
 **eutime.** Stopwatches and timers are already the shared grid (`ClockGrid`,
 arranged, pages, undo). **The Clock tab** — the clock face, the world

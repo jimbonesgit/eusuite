@@ -312,6 +312,12 @@ change is Jim's call).
   no program name, no markup. `EumailUi.sys.mjs` `sentAsThunderbird` puts `User-Agent: Mozilla Thunderbird` back (the
   windows' brand had made it "eumail"); `ui_test.py` checks every mail its stand-in server receives. Phone: upstream's
   message builder is untouched; a mail sent later is dated when it goes (`EumailSendLater.freshDate`).
+- **The empty mail area as tiles** (2026-12-18; Jim 2026-11-23: "a custom grid that starts out plain"):
+  `layer/ui/EumailGrid.sys.mjs` + `grid.css`, rules `EumailGridRules.sys.mjs` (eubrowser's new tab's). Over the message
+  pane while no mail is shown; plain until arranged (a quiet Arrange at its corner, a hold, or right click › Arrange
+  this area); tiles Unread, Recent from people, Search, any folder; kept in `eumail.grid.tiles`; `eumail.grid` false
+  (gear: "Tiles where no mail is open") removes it. `tests/grid_rules_test.mjs` (Node), `tests/grid_test.py` (~2 min,
+  two starts). docs/EUMAIL.md §10.4.
 - **eumail as any family app's tab** (2026-11-29, docs/SHARED_TABS.md §14): the same door speaks the
   family's tab words (eu-desk TabWire), so the main window can be laid into any family app's strip;
   the gear's "Move to <app>"; eu-desk TabDoor and eubrowser name `eumail-tabs.sock` as eumail's door for tabs.
@@ -386,7 +392,7 @@ change is Jim's call).
 | `android/build.sh` | Lays the layer, builds Thunderbird's release, signs with the family key → `android/out/eumail.apk`. |
 | `desktop/install.sh` | Installs the desktop eumail (engine, layer, launcher, icon, menu entry). |
 | `desktop/eumail` | The launcher (`~/.local/bin/eumail`): lays the layer, runs Thunderbird as eumail, hands `--link=eu://eumail/…` over. |
-| `desktop/layer/` | `eumail.cfg` + `autoconfig.js` (defaults; loads `ui/`), `chrome/` (colours, eumail's own controls), `extension/` (the door's MailExtension), `ui/` (EumailUi.sys.mjs, EumailCompose.sys.mjs + compose.css (the composer in the main window), brand texts, start page, `gmail.html`; the brand pictures are drawn by install.sh). |
+| `desktop/layer/` | `eumail.cfg` + `autoconfig.js` (defaults; loads `ui/`), `chrome/` (colours, eumail's own controls), `extension/` (the door's MailExtension), `ui/` (EumailUi.sys.mjs, EumailCompose.sys.mjs + compose.css (the composer in the main window), EumailGrid.sys.mjs + EumailGridRules.sys.mjs + grid.css (the empty mail area as tiles, docs/EUMAIL.md §10.4), brand texts, start page, `gmail.html`; the brand pictures are drawn by install.sh). |
 | `desktop/eumail-family.py` | The door's other half: native-messaging host + the family socket. |
 | `desktop/tests/family_door_test.py` | Headless end-to-end test (above). |
 | `art/` | Mark candidates: `candidates.py` (the source; run it to regenerate) writes the sheets `mark-candidates.svg/.png` (round 1: M1–M8) and `mark-candidates-2.svg/.png` (round 2: M4 + M8 for reference, M9–M16 = M8's outline with the flap open and/or in smaller equal dots), each showing the family, the candidates large and at 48/32/24 px, and each beside the family, and each candidate as `mark-Mn.xml` (vector drawable) + `mark-Mn-512.png`. **M12 is the mark** (phone: laid by apply.py; desktop: `desktop/install.sh` draws the menu icons from `mark-M12.xml` with eubrowser's `art/build_icon.py --name eumail`). |

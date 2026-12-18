@@ -34,7 +34,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eumail: Gmail's other sending addresses brought in by themselves | Built on the desktop: the gear lists those your sent mail shows, one click adds one or all. Each address's signature is still by hand |
 | eumail: name suggestions (4 times) | Built on the desktop: every name an address has used finds it, the one in use first. Noreply senders come last. Phone: the people of your mails beside your contacts, built, not yet seen on a phone |
 | eumail: files dragged onto a mail (many times) | Built on the desktop, 2026-12-17: from GNOME Files, eufiles, eubrowser's Downloads, another mail. Comes with ./install-desktop.sh eumail, then close and reopen eumail |
-| eumail: an empty area you can arrange | Not done |
+| eumail: an empty area you can arrange | Built on the desktop, 2026-12-18: close a mail (✕ or Esc) and the area stays plain, with a quiet Arrange at its corner (or hold on it, or right-click › Arrange this area). Tiles: Unread (per account, click opens the folder), Recent from people, Search, any folder. Move, resize, take off, Undo; "Suggested arrangement" makes it plain again. Kept across restarts. Comes with ./install-desktop.sh eumail, then close and reopen eumail. Phone: not built |
 | eutube: home as a grid with the people you follow | Built. Phone: one page of tiles you arrange. TV: the same parts as rows you choose (hold Home, "What Home shows"). Never seen on a TV |
 | eutube: phone and TV find each other with nothing to set up | Built for a TV with eutube: nothing to switch on. A TV with SmartTube itself still needs its own switch. Never tried on a real TV. Anyone on your Wi-Fi can then send a video to it, as with any TV |
 | eutube: the TV screen on the computer, for an external monitor, phone as remote | Built 2026-12-17, in ./install-desktop.sh. It is YouTube's own TV page without adverts, not SmartTube's interface. Tried on a stand-in YouTube and a stand-in phone only. Close eubrowser once so it takes the new version |
@@ -66,7 +66,8 @@ and allow it to install apps; developer steps, 12) · the computer looks once a 
 flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
 deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in
 eubrowser and on the phone · eucalendar without its own notifications · the From day on
-every-N-days alarms · eutube opening on Music when signed out.
+every-N-days alarms · eutube opening on Music when signed out · eumail: the empty mail area can hold tiles you arrange (Arrange at its
+corner; `./install-desktop.sh eumail`, then close and reopen eumail).
 
 ## Try after installing
 
@@ -74,6 +75,8 @@ every-N-days alarms · eutube opening on Music when signed out.
 - Save a draft in eumail, look at Gmail's Drafts: not bold.
 - Delete a room, then Manage › Rooms › Deleted rooms › Restore.
 - Open eufiles on the phone.
+- In eumail, close a mail (Esc), press Arrange at the bottom right, add Unread and a folder, drag one, Done; close
+  and reopen eumail: they are still there. "Suggested arrangement" makes the area plain again.
 - In eubrowser, on a sign-up page: click the new-password box, change the length on the suggestion, Fill. The
   save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
   saved". (Never seen on a real screen or phone yet: tested headless and compiled.)

@@ -490,12 +490,46 @@ the profile.
 ### 10.4 Closing the open mail (MAIL-4)
 
 A ✕ at the top of the message pane while a mail is shown, and Esc (outside
-text fields): nothing selected, a plain area. **Later — the grid:** the
-plain area is where the family grid would start (docs/GRID_PRINCIPLE.md):
-the start page (§10.10) is already ours, so it can become eumail's grid
-page (tiles: unread per account, today's mail from people, a search) with
-long hold to arrange and "back to the suggested arrangement". Needs Jim's
-picture of what goes on it.
+text fields): nothing selected, a plain area.
+
+**The plain area is a grid that starts out plain** (built 2026-12-18, desktop; Jim 2026-11-23: "Maybe let that be
+a custom grid that starts out plain"). `layer/ui/EumailGrid.sys.mjs` + `grid.css`, the rules in
+`EumailGridRules.sys.mjs` (eubrowser's new tab's rules: a moved or resized tile keeps the place it is given and what
+it covers goes straight down; an added one takes the first free place reading down; 12 columns, rows of 40 px).
+One per about:3pane, laid over the message pane whenever no mail is shown there (closed, nothing picked yet, or our
+start page §10.10 showing: the plain area looks as before, the start page through it).
+
+- **Plain by default**: no tile, nothing said; only a quiet "Arrange" at the bottom right corner (eubrowser's new
+  tab has the same button in the same place).
+- **Ways in** (the family's, docs/GRID_PRINCIPLE.md): the Arrange button; a hold (half a second, still) anywhere on
+  the area that has no use of its own for a press (not on a row, the search box or a button); a right click ›
+  "Arrange this area" / "Add a tile ›". While arranging: drag a tile to move it, its amber corner to resize it, × to
+  take it off; arrows move the focused tile, Shift+arrows resize it, Delete takes it off, Ctrl+Z undoes, Esc is Done.
+  The bar: "+ Unread", "+ Recent from people", "+ Search", "+ A folder" (every account's folders, in the folder
+  list's order), "Suggested arrangement" (back to plain; Undo brings it back), Undo, Done.
+- **Tiles** (decided here, small set): **Unread** (each account's Inbox with its unread count in amber, then every
+  other folder that has unread mail, plain count; Junk, Bin, Sent, Drafts, Templates, Outbox, archives and saved
+  searches left out so nothing is counted twice); **Recent from people** (the newest mails of every Inbox, newest
+  first, not from the person's own addresses and not from noreply-type senders, EumailSearch's `noReply`; up to 40,
+  the tile scrolls); **Search** (a box; Enter = eumail's own search in this tab, Alt/Ctrl+Enter a new tab); **a
+  folder** (any folder, up to 24: its name, which opens it, its unread count, its newest 40 mails; in Sent, Drafts and
+  the Outbox each row names who it is to). A click on a row opens the mail or folder in this tab through eumail's
+  search module (Back returns), a middle click or Ctrl+click a tab; Enter on a focused row too. Words on tiles can be
+  selected and copied (a click that selected words does not open); the right click on a row adds Open and Open in a
+  new tab, and Copy when words are selected. Counts and rows follow as mail comes, goes and is read (a folder listener; refreshed only while seen).
+- **Kept** per profile in the pref `eumail.grid.tiles` (JSON; nothing kept while plain, so a better suggestion could
+  still reach whoever never arranged); every 3-pane tab shows the same and follows a change made in another.
+  `eumail.grid` false (the gear's "Tiles where no mail is open (Arrange)") takes the grid and the button away.
+- **Tested**: `tests/grid_rules_test.mjs` (any Node, 31 checks) and `tests/grid_test.py` (headless, a copy of the
+  engine, a throwaway profile, made-up local mail, two starts, 26 checks: plain and over the start page, giving way to
+  a mail, the bar, every tile's contents, drag, keys, Undo, ×, opening a mail and a folder from a tile, the count
+  following, hold, right click, a second tab, the gear's switch, kept across a restart, back to plain; `--look DIR`
+  saves pictures). `ui_test.py`, `conversation_test.py` and `search_test.py` still pass. Never seen in Jim's window.
+- **The phone (not built)**: Thunderbird for Android shows the message list full screen and a mail on its own
+  screen; there is no empty mail area to put tiles on. It would need a screen of our own (a home before the list,
+  or a tab of the drawer) drawn with the family grid (ui-core `PagedTileGrid`, which eumail's phone build does not
+  compile today), fed by the same counts upstream's folder list has. A larger change to upstream than the layer's
+  rule allows without Jim's word.
 
 ### 10.5 Tabs (MAIL-5)
 

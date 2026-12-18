@@ -11,6 +11,7 @@
  *   gear       a gear at the top right: eumail's few choices, how often mail is checked,
  *              and "Open settings" last (the family's gear)
  *   closeMail  a ✕ over the open mail, and Esc: nothing shown, a plain area
+ *   grid       that plain area is a grid of tiles the person arranges, plain until they do (EumailGrid.sys.mjs)
  *   conversation  a thread is one scrolling page (EumailConversation.sys.mjs, docs/EUMAIL.md §11)
  *   folders    folders with no mail in them are left out of the list (the gear shows them all)
  *   compose    a new mail opens at the bottom right corner of the main window
@@ -50,6 +51,7 @@ import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
 import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
 import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
 import * as Addresses from "resource://eumail-ui/EumailAddresses.sys.mjs";
+import * as Grid from "resource://eumail-ui/EumailGrid.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const P = {
@@ -137,6 +139,8 @@ export function init(dir) {
   try { Search.setup({ el, pref, report }); } catch (e) { report("search", e); }
   // the folders, the mail list and the mail always fit the window or tab, whatever widths were kept (EumailPanes.sys.mjs)
   try { Panes.setup({ report }); } catch (e) { report("panes", e); }
+  // the empty mail area: tiles the person arranges, plain until they do (EumailGrid.sys.mjs; docs/EUMAIL.md §10.4)
+  try { Grid.setup({ el, pref, report, typing }); } catch (e) { report("grid", e); }
   // eumail as a tab of another family app (EumailTabs.sys.mjs; docs/SHARED_TABS.md §12)
   try { Tabs.init(); } catch (e) { report("tabs", e); }
   // links in a mail: a tab of the eubrowser window eumail is lent to, else the default browser (EumailLinks.sys.mjs)
@@ -298,7 +302,7 @@ function onDocument(doc) {
   } else if (url.startsWith("chrome://messenger/content/messageWindow.xhtml")) {
     whenReady(win, () => { each("keys", () => keys(win)); each("compose", () => Compose.attachMessageWindow(win)); });
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
-    whenReady(win, () => { each("panes", () => Panes.attach(win)); closeMail(win); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
+    whenReady(win, () => { each("panes", () => Panes.attach(win)); closeMail(win); each("grid", () => Grid.attach(win)); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
   } else if (url.startsWith("chrome://messenger/content/aboutMessage.xhtml") || url == "about:message") {
     whenReady(win, () => { each("labels", () => labels(win)); each("translate", () => Translate.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {
@@ -393,6 +397,7 @@ function fillGear(win, popup) {
   }
   check("Tones follow the day and seasons", pref("eu.tones", true), () => Services.prefs.setBoolPref("eu.tones", !pref("eu.tones", true)));
   check("The family's tabs", pref(P.familyTabs, true), () => Services.prefs.setBoolPref(P.familyTabs, !pref(P.familyTabs, true)));
+  check("Tiles where no mail is open (Arrange)", pref(Grid.P.on, true), () => Services.prefs.setBoolPref(Grid.P.on, !pref(Grid.P.on, true)));
   check("Two-line mail list", pref(P.layout, true), () => Services.prefs.setBoolPref(P.layout, !pref(P.layout, true)));
   check("Gmail's keys (j k e # r a f c s /)", pref(P.keys, true), () => Services.prefs.setBoolPref(P.keys, !pref(P.keys, true)));
   const undo = intPref(P.undo, 10);
