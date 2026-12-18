@@ -1518,6 +1518,16 @@ language"). Built ahead; every choice below is Jim's to change.
   the engine unpacks them); opened again: at once, nothing fetched. Show original gave the German back. So the
   list format, the file source and the door into the engine are right against Mozilla's real data. Still never
   seen in a real window or on a real mail of Jim's.
+- **Broken by Thunderbird 162, fixed 2026-12-19** (Jim, 2026-12-18: "got some foreign language emails, not auto
+  translated and no translate mail option button visible anywhere"). 162 moved the language detector from
+  `resource://gre/modules/translations/` to `moz-src:///toolkit/components/translations/`; loading it threw on every
+  mail, the error went to the console only, and no line was ever shown. Each place is now tried, the newest first,
+  and a detector found in neither says so in the line. The test had passed on 161 and failed 10 of 22 on 162
+  (run on a copy of the engine the self-update had brought).
+  **"Translate this mail" on every mail's menu** (right click in the mail; "Show the original" once translated):
+  always there while a mail is shown, whatever its language, a language of the person's own or one set to never
+  included; when it cannot be done, the line says why (too few words, a language the translator does not have, the
+  engine's parts missing) instead of nothing happening. `translate_test.py` 24 checks, all pass on 162.
 - **Not built:** translating what is being written, choosing another target language from the line. (The
   phone: §14.1.)
 

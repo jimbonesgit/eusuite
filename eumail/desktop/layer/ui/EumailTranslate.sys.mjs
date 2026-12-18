@@ -49,10 +49,24 @@ const FEW = 40;                                 // fewer letters than this: too 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
-  LanguageDetector: "resource://gre/modules/translations/LanguageDetector.sys.mjs",
   Translator: "chrome://global/content/translations/Translator.mjs",
   TranslationsUtils: "chrome://global/content/translations/TranslationsUtils.mjs",
 });
+
+/* The language detector moved in Thunderbird 162 (resource://gre/modules/translations/ → moz-src:///toolkit/…); a
+ * module that fails to load threw on every mail and nothing at all was shown (Jim, 2026-12-18: "not auto translated
+ * and no translate mail option button visible anywhere"). Each place is tried, the newest first. */
+const DETECTOR = ["moz-src:///toolkit/components/translations/LanguageDetector.sys.mjs",
+                  "resource://gre/modules/translations/LanguageDetector.sys.mjs"];
+let detector = null;
+function languageDetector() {
+  if (detector) return detector;
+  const why = [];
+  for (const url of DETECTOR) {
+    try { detector = ChromeUtils.importESModule(url).LanguageDetector; if (detector) return detector; } catch (e) { why.push(url + ": " + (e && e.message || e)); }
+  }
+  throw new Error("the mail engine's language detector was not found (" + why.join("; ") + ")");
+}
 
 /** For the tests: stand-ins for the parts that would need Mozilla's language files. null = the real ones. */
 export const hooks = { translator: null, detect: null, own: null, target: null };
@@ -172,14 +186,15 @@ function ownLanguages() {
  * What to do with a mail whose words are `text`: null (leave it), or { from, to }.
  * Pure but for the engine's lists, so the tests can ask it directly.
  */
-export async function plan(text) {
+export async function plan(text, asked = false) {
   const words = (text || "").replace(/\s+/g, " ").trim();
   if (words.length < FEW) return null;
-  const found = hooks.detect ? await hooks.detect(words) : await lazy.LanguageDetector.detectLanguage(words.slice(0, SAMPLE));
-  if (!found || !found.confident || !found.language || found.language == "un") return null;
+  const found = hooks.detect ? await hooks.detect(words) : await languageDetector().detectLanguage(words.slice(0, SAMPLE));
+  if (!found || !found.language || found.language == "un" || (!found.confident && !asked)) return null;
   const lang = found.language;
-  if (ownLanguages().some(o => same(o, lang))) return null;
-  if (never().some(n => same(n, lang))) return null;
+  // asked by the person (the mail's menu): even a language of their own, or one they said never to
+  if (!asked && ownLanguages().some(o => same(o, lang))) return null;
+  if (!asked && never().some(n => same(n, lang))) return null;
   let from = lang, to = null;
   if (hooks.target) to = await hooks.target(lang);
   else {
@@ -187,7 +202,7 @@ export async function plan(text) {
     from = await lazy.TranslationsParent.findCompatibleSourceLangTag(lang);
     if (from) to = await lazy.TranslationsParent.getTopPreferredSupportedToLang({ excludeLangTags: [from] });
   }
-  if (!from || !to || same(from, to)) return null;
+  if (!from || !to || same(from, to)) return asked ? { from: lang, to: null } : null;
   return { from, to };
 }
 
@@ -333,7 +348,41 @@ export function attach(win) {
     if (mode() == "auto") translate();
     else say("This mail is in " + nameOf(found.from) + ".", "Translate to " + nameOf(found.to), found.from);
   };
+  // "Translate this mail" on the mail's own menu: always there while a mail is shown, whatever its language, so the
+  // translator is never out of reach; when it cannot be done, the line says why instead of nothing happening.
+  const ask = async () => {
+    const mine = ++turn;
+    const b = body();
+    if (!b) return;
+    say("Telling this mail's language…", null, null);
+    let found = null;
+    try { found = await plan(b.innerText || b.textContent || "", true); }
+    catch (e) { if (mine == turn) say("This mail could not be translated (" + String(e && e.message || e).slice(0, 160) + ").", null, null); return; }
+    if (mine != turn || body() != b) return;
+    if (!found) { say("There are too few words in this mail to tell its language.", null, null); return; }
+    if (!found.to) { say("This mail is in " + nameOf(found.from) + ", which the translator here cannot translate into your languages.", null, null); return; }
+    state = { from: found.from, to: found.to, body: b, original: new Map(), translated: new Map(), shown: "original" };
+    translate();
+  };
+  const ctx = doc.getElementById("mailContext");
+  if (ctx && !doc.getElementById("eumailTranslateItem")) {
+    const item = doc.createXULElement("menuitem");
+    item.id = "eumailTranslateItem";
+    ctx.appendChild(item);
+    ctx.addEventListener("popupshowing", e => {
+      if (e.target != ctx) return;
+      const s = state;
+      item.hidden = !body() || !win.gMessage;
+      item.setAttribute("label", s && s.shown == "translated" ? "Show the original" : s && s.shown == "busy" ? "Translating…" : "Translate this mail");
+      item.disabled = !!(s && s.shown == "busy");
+    });
+    item.addEventListener("command", () => {
+      const s = state;
+      if (s && (s.shown == "translated" || (s.shown == "original" && s.translated.size))) act.click();
+      else ask();
+    });
+  }
   win.addEventListener("MsgLoaded", () => { consider(); });
-  win.eumailTranslate = { consider, line, state: () => state };   // for the tests
+  win.eumailTranslate = { consider, ask, line, state: () => state };   // for the tests
   if (win.gMessage && body()) consider();
 }

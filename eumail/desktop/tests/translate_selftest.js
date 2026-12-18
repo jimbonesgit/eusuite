@@ -95,6 +95,15 @@
     await show("Garden plan"); await show("Le jardin");
     out.off = { line: line(), text: txt().slice(0, 30) };
     T.setMode("auto");
+    // 8½. the mail's own menu: "Translate this mail" is there on any mail, and translates even a language set to never
+    await show("Gartenplan");
+    var ctx = mw().document.getElementById("mailContext"), item = mw().document.getElementById("eumailTranslateItem");
+    if (ctx && item) ctx.dispatchEvent(new (mw().Event)("popupshowing"));
+    out.menu = { exists: !!item, hidden: item ? item.hidden : null, label: item ? item.getAttribute("label") : null, lineBefore: line() };
+    if (item) { item.doCommand ? item.doCommand() : item.dispatchEvent(new (mw().Event)("command")); }
+    await wait(win, 1200);
+    if (ctx && item) ctx.dispatchEvent(new (mw().Event)("popupshowing"));
+    out.menuAsked = { line: line(), text: txt().slice(0, 30), label: item ? item.getAttribute("label") : null };
     // 9. the real parts, as far as they go without a language's files: the translator's code loads here, the
     // engine's own process starts, and the real plan for German words names a pair
     T.hooks.translator = null;

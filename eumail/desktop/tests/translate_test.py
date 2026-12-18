@@ -101,6 +101,11 @@ def main():
     check("Never translate German: the original back, the language kept", n.get("text", "").startswith("Liebe") and n.get("pref") == "de" and L("never").get("hidden") is True, n)
     check("the next German mail is left alone", L("neverAfter").get("hidden") is True and r["neverAfter"]["text"].startswith("Liebe"), r.get("neverAfter"))
     check("off: nothing is translated", L("off").get("hidden") is True and r["off"]["text"].startswith("Bonjour"), r.get("off"))
+    m = r.get("menu") or {}
+    check("the mail's menu has \"Translate this mail\" on any mail", m.get("exists") is True and m.get("hidden") is False and m.get("label") == "Translate this mail", m)
+    ma = r.get("menuAsked") or {}
+    check("asked from the menu: translated even in a language set to never, and the menu then offers the original",
+          ma.get("text", "").startswith("LIEBE") and (ma.get("line") or {}).get("act") == "Show original" and ma.get("label") == "Show the original", ma)
     check("the real translator's code loads in the mail engine", r.get("module") == "function", r.get("module"))
     check("the real plan, from the list: German → English, English left", (r.get("plan") or {}) == {"from": "de", "to": "en"} and r.get("planOwn") is None, [r.get("plan"), r.get("planOwn")])
     fl = r.get("files") if isinstance(r.get("files"), dict) else {}
