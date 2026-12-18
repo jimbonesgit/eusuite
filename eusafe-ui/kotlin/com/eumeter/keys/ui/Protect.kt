@@ -65,7 +65,9 @@ interface ProtectPlatform {
         val app = EuApps.byName(name) ?: return@mapNotNull null
         // only an app that says it wants one now, and only through its own door (the phone's signature-only seam,
         // the computer's socket in the person's own runtime folder)
-        if (offers(app)?.contains(com.eumeter.common.SealedCarry.WANTED) != true) null
+        // (or holds one: handed again, so a key follows the words; the app keeps the one it has when it is the same)
+        val said = offers(app).orEmpty()
+        if (com.eumeter.common.SealedCarry.WANTED !in said && com.eumeter.common.SealedCarry.HAS !in said) null
         else name.takeIf { runCatching { giveCarryKey(app, key) }.getOrDefault(false) }
     }
 

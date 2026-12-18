@@ -42,7 +42,7 @@ class FamilyOffers : EuOffers {
             addAll(com.eumeter.seam.EuSwitches.OPS)
             // Settings › Computer › Carry with eusync (PhoneCarry): the carry folder to eusync, and a key wanted from eusafe
             addAll(com.eumeter.seam.EuCarry.offers(ctx))
-            if (PhoneCarry.wanted(ctx)) add(com.eumeter.common.SealedCarry.WANTED)
+            if (PhoneCarry.on(ctx)) add(if (PhoneCarry.hasKey(ctx)) com.eumeter.common.SealedCarry.HAS else com.eumeter.common.SealedCarry.WANTED)
         }
     }
 
@@ -98,7 +98,7 @@ class FamilyOffers : EuOffers {
         val store = Store.get(ctx)
         com.eumeter.seam.EuBackup.writeAppData(ctx, out, mapOf(
             "messages.db" to { f: java.io.File -> com.eumeter.seam.EuBackup.snapshot(store.writableDatabase, ctx.getDatabasePath("messages.db"), f) },
-        ))
+        ), skipFiles = ThreadCarry::keptOutOfBackup)
     }
 
     /** A backup handed back by eusafe: staged, and put in place when eumessages next starts (App). */

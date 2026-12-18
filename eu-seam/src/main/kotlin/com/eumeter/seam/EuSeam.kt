@@ -3,6 +3,7 @@ package com.eumeter.seam
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import com.eumeter.common.EuApps
@@ -55,6 +56,8 @@ object EuSeam {
         val uri = Uri.parse("content://" + authority(app))
         val task = pool.submit<Bundle?> {
             runCatching {
+                // never ask, nor hand anything to, a door that isn't the family app's own ([isFamilyDoor])
+                if (!isFamilyDoor(ctx, app)) return@runCatching null
                 val client = ctx.contentResolver.acquireUnstableContentProviderClient(uri) ?: return@runCatching null
                 try { client.call(method, arg, extras) } finally { client.close() }
             }.getOrNull()
@@ -62,6 +65,30 @@ object EuSeam {
         return runCatching { task.get(timeoutMs, TimeUnit.MILLISECONDS) }
             .getOrElse { task.cancel(true); null }
     }
+
+    /**
+     * IS THE DOOR AT [app]'s AUTHORITY REALLY [app]'s? (fresh review 2026-12-19, docs/EUSAFE_PROTECT.md P4.) Android
+     * keeps a provider authority unique, not reserved: while a family app is not installed, any app may register
+     * `com.eumeter.<name>.family` (even under the family app's own package name, which then is visible to us), and a
+     * call to it would hand that app what the caller meant for the family (eusync's carried files, eusafe's restore
+     * stream, the computer's messages). So the provider that answers must be declared by [app]'s package, and that
+     * package signed as this app is: [PackageManager.checkSignatures] (which, for the family's v3-rotated signing,
+     * matches across the lineage, debug → release; scripts/release/family-sign.sh), never one hard-coded certificate.
+     * Every caller that reaches a family app by its authority goes through here ([call], [EuBackup]).
+     */
+    fun isFamilyDoor(ctx: Context, app: EuApps.App): Boolean {
+        val pkg = app.androidPackage ?: return false
+        val pm = ctx.packageManager
+        return doorIsFamily(
+            expected = pkg, self = ctx.packageName,
+            holder = runCatching { pm.resolveContentProvider(authority(app), 0)?.packageName }.getOrNull(),
+            signedAlike = { p -> runCatching { pm.checkSignatures(ctx.packageName, p) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false) },
+        )
+    }
+
+    /** The rule of [isFamilyDoor], apart from Android: the door's [holder] is the [expected] package, signed alike (or this app itself). */
+    fun doorIsFamily(expected: String?, self: String, holder: String?, signedAlike: (String) -> Boolean): Boolean =
+        expected != null && holder == expected && (expected == self || signedAlike(expected))
 
     /** What [app] offers, or null when it is absent. */
     data class Hello(val app: String, val version: Int, val offers: List<String>)

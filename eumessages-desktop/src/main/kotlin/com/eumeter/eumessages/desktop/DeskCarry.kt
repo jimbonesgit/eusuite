@@ -55,21 +55,26 @@ class DeskCarry(
         store.bump()
     }
 
-    /** What this program adds to its hello: a key wanted, while on without one. */
-    fun offers(): List<String> = if (on && !hasKey) listOf(SealedCarry.WANTED) else emptyList()
+    /** What this program adds to its hello, while on: a key wanted, or one held (eusafe then hands it again at an unlock, so it follows the words). */
+    fun offers(): List<String> = if (!on) emptyList() else listOf(if (hasKey) SealedCarry.HAS else SealedCarry.WANTED)
 
     /** eusafe asked to hand the key again; true when it is open and said it would. */
     fun ask(): Boolean = askEusafe(JSONObject().put("op", SealedCarry.ASK))?.optBoolean("ok") == true
 
     /**
-     * eusafe handing the key (this program's socket). Taken only while switched on and wanting one (a key once taken
-     * is never replaced by whoever writes to the socket: switching off forgets it, and on asks again), only of the right size.
+     * eusafe handing the key (this program's socket). Taken only while switched on, only of the right size. eusafe
+     * hands it at each unlock while this program wants or holds one: the same key changes nothing; another (eusafe
+     * recovered with other words) takes the old one's place and everything is read again under it. (Who may write to
+     * the socket may write `carry.key` itself: the person's own programs, in a folder only they reach; nothing here
+     * pretends to tell them from eusafe.)
      */
     fun keyIn(req: JSONObject): JSONObject {
         if (!on) return com.eumeter.desk.FamilySocket.err("off")
-        if (hasKey) return com.eumeter.desk.FamilySocket.err("has-key")
         val raw = runCatching { Base64.getDecoder().decode(req.optString("key")) }.getOrNull()
         SealedCarry.Key.of(raw)?.wipe() ?: return com.eumeter.desk.FamilySocket.err("not-a-key")
+        val held = runCatching { keyFile.readBytes() }.getOrNull()
+        if (held != null && java.security.MessageDigest.isEqual(held, raw)) { held.fill(0); raw!!.fill(0); return com.eumeter.desk.FamilySocket.ok() }
+        held?.fill(0)
         SafeFile.write(keyFile, raw!!, ownerOnly = true)
         raw.fill(0)
         // what was read under another key (before an off and on) is read again from the start
@@ -117,7 +122,8 @@ class DeskCarry(
         val n = store.carriedCount()
         return buildString {
             append(if (r.devices == 0) "Nothing from the phone yet: eusync brings it after the phone has sealed it and both have synced." else "$n messages from the phone, through eusync.")
-            if (r.otherKey > 0) append(" ${r.otherKey} lines were sealed under other recovery words, so they can't be opened here: unlock eusafe with the words the phone's eusafe uses, then switch this off and on.")
+            // (lines sealed before the words changed stay in the journal: said only while nothing at all opens)
+            if (r.otherKey > 0 && n == 0L) append(" ${r.otherKey} lines were sealed under other recovery words, so they can't be opened here: unlock eusafe on this computer with the words the phone's eusafe uses.")
             if (r.refused > 0) append(" ${r.refused} lines failed their check (damaged, or changed by someone without the key) and were left out.")
         }
     }

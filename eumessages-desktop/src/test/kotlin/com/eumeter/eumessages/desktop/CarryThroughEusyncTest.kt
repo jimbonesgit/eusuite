@@ -219,13 +219,128 @@ class CarryThroughEusyncTest {
         assertTrue(File(r.desk, "carry/threads").isDirectory)
         assertFalse(dc.keyIn(JSONObject().put("key", Base64.getEncoder().encodeToString(ByteArray(8)))).optBoolean("ok"))
         assertTrue(dc.keyIn(JSONObject().put("key", Base64.getEncoder().encodeToString(raw))).optBoolean("ok"))
-        assertEquals(emptyList<String>(), dc.offers())
-        // a second key from whoever writes to the socket does not replace it
-        assertFalse(dc.keyIn(JSONObject().put("key", Base64.getEncoder().encodeToString(ByteArray(32) { 1 }))).optBoolean("ok"))
+        // held, it says so in hello (eusafe hands it again at each unlock); the same key changes nothing
+        assertEquals(listOf(SealedCarry.HAS), dc.offers())
+        assertTrue(dc.keyIn(JSONObject().put("key", Base64.getEncoder().encodeToString(raw))).optBoolean("ok"))
         assertTrue(File(r.desk, "carry.key").readBytes().contentEquals(raw))
         val perms = java.nio.file.Files.getPosixFilePermissions(File(r.desk, "carry.key").toPath())
         assertEquals(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"), perms)
         dc.setOn(false)
         assertFalse(File(r.desk, "carry.key").exists())
+    }
+
+    // ── fresh review, 2026-12-19 (docs/EUSAFE_PROTECT.md P4) ─────────────────
+
+    private fun forge(r: Rig, device: String, uid: String, at: Long, data: JSONObject?) {
+        val line = SealedCarry.seal(key(), SealedCarry.scope(ThreadCarry.APP, ThreadCarry.KIND, device),
+            com.eumeter.common.CarryJournal.line(uid, at, device, data), java.security.SecureRandom())
+        File(r.desk, "carry/threads").mkdirs()
+        File(r.desk, "carry/threads/$device.eucl").appendText(line + "\n")
+    }
+
+    @Test fun anotherKeyHolderCantDeleteChangeOrFreezeThisPhonesMessages() {
+        val r = rig()
+        var now = 10_000L
+        val w = writer(r) { now }
+        val phone = Phone().apply { msgs[1] = m("keep me", 1_000) }
+        w.bringUpToDate(phone); carry(r)
+        val dc = deskCarry(r); dc.readNow()
+        // another device holding the key (a second phone, one stood down in eusync) writes, in its own file, lines
+        // for phone A's uid: a deletion and an edit, dated far ahead so A's own later lines would count as older
+        forge(r, "phoneB", "m:e1:1", Long.MAX_VALUE - 1, null)
+        forge(r, "phoneB", "m:e1:1", Long.MAX_VALUE, ThreadCarry.Msg("org.signal", "anna", "Anna Berg", false, "", "Anna Berg", "forged", 1_000, false).json())
+        dc.readNow()
+        assertTrue(texts(r.deskStore).contains("keep me"))
+        assertFalse(texts(r.deskStore).contains("keep me (edited)"))
+        // and phone A's own edit still lands: nothing of A's was frozen
+        now = 20_000; phone.msgs[1] = m("keep me (edited)", 1_000)
+        w.bringUpToDate(phone, lookOver = true); carry(r)
+        dc.readNow()
+        assertTrue(texts(r.deskStore).contains("keep me (edited)"))
+        assertFalse(texts(r.deskStore).contains("keep me"))
+    }
+
+    @Test fun oneLineThatCantBeLandedNeverStopsTheLinesAfterIt() {
+        val r = rig()
+        writer(r).bringUpToDate(Phone().apply { msgs[1] = m("first", 1_000); msgs[2] = m("second", 2_000); msgs[3] = m("third", 3_000) })
+        carry(r)
+        val landed = ArrayList<String>()
+        val sink = object : ThreadCarry.Sink {
+            override fun appliedAt(uid: String) = Long.MIN_VALUE
+            override fun msg(uid: String, at: Long, m: ThreadCarry.Msg) { if (m.text == "second") error("cannot land"); landed += m.text }
+            override fun msgGone(uid: String, at: Long) {}
+            override fun later(uid: String, at: Long, l: ThreadCarry.Later) {}
+            override fun laterGone(uid: String, at: Long, pkg: String, key: String) {}
+        }
+        val offsets = HashMap<String, Long>()
+        val read = ThreadCarry.read(File(r.desk, "carry"), key(), sink, offsets)
+        assertEquals(listOf("first", "third"), landed)
+        assertEquals(2, read.applied); assertEquals(1, read.refused)
+        assertEquals(File(r.desk, "carry/threads/phoneA.eucl").length(), offsets["phoneA.eucl"])
+    }
+
+    @Test fun aNumberTakenAgainHereIsNeverReachedByThePhonesLaterLines() {
+        val r = rig()
+        val w = writer(r)
+        val phone = Phone().apply { msgs[1] = m("from the phone", 1_000) }
+        w.bringUpToDate(phone); carry(r)
+        val dc = deskCarry(r); dc.readNow()
+        val s = r.deskStore
+        // deleted here (the newest row), then a message heard here alone, in another conversation, takes its number
+        val anna = s.convByKey("org.signal", "anna")!!
+        val row = s.messages(anna.id).single().id
+        s.deleteMsg(row)
+        s.ingest("org.signal", Parsed("carl", "Carl", false, styled = true, messages = listOf(Incoming("Carl", "heard here", 5_000, false))))
+        val carl = s.convByKey("org.signal", "carl")!!
+        assertEquals(row, s.messages(carl.id).single().id)
+        // the phone deletes its message: Carl's is not touched
+        phone.msgs.remove(1L); w.bringUpToDate(phone); carry(r); dc.readNow()
+        assertEquals(listOf("heard here"), s.messages(carl.id).map { it.text })
+    }
+
+    @Test fun aPhoneRowsNumberUsedAgainLandsInItsOwnConversationAtOnce() {
+        val r = rig()
+        val w = writer(r)
+        val phone = Phone().apply { msgs[1] = m("a", 1_000); msgs[2] = m("b", 2_000) }
+        w.bringUpToDate(phone); carry(r)
+        val dc = deskCarry(r); dc.readNow()
+        // on the phone the newest message is deleted and the next one, in Bob's chat, takes its number, between two runs
+        phone.msgs.remove(2L); phone.msgs[2] = m("bring the plums", 3_000, key = "bob")
+        w.bringUpToDate(phone, lookOver = false); carry(r); dc.readNow()
+        assertEquals(listOf("a"), texts(r.deskStore))
+        assertEquals(listOf("bring the plums"), texts(r.deskStore, "Bob"))
+    }
+
+    @Test fun aKeyFollowsTheWords() {
+        val r = rig()
+        val phone = Phone().apply { msgs[1] = m("before", 1_000) }
+        writer(r).bringUpToDate(phone)
+        carry(r)
+        val dc = deskCarry(r); dc.readNow()
+        // eusafe recovered with other words on both: the phone's eumessages and this one are handed the new key
+        val other = ByteArray(32) { 5 }
+        phone.msgs[2] = m("after", 2_000)
+        ThreadCarry.Writer(r.phoneCarry, r.phoneState, "phoneA", SealedCarry.Key.of(other)!!).bringUpToDate(phone)
+        carry(r)
+        assertTrue(dc.keyIn(JSONObject().put("key", Base64.getEncoder().encodeToString(other))).optBoolean("ok"))
+        assertTrue(File(r.desk, "carry.key").readBytes().contentEquals(other))
+        dc.readNow()
+        assertEquals(listOf("before", "after"), texts(r.deskStore))
+        // the lines from before the change stay in the journal, but aren't reported while everything is read
+        assertFalse(dc.status().contains("other recovery words"))
+    }
+
+    @Test fun theCarryNeverGoesIntoABackup() {
+        for (p in listOf("carry/", "carry/threads/phoneA.eucl", "carry-state/", "carry-state/device", "carry-key.bin")) assertTrue(p, ThreadCarry.keptOutOfBackup(p))
+        for (p in listOf("media/", "media/a.jpg", "carrying.txt", "senders/")) assertFalse(p, ThreadCarry.keptOutOfBackup(p))
+    }
+
+    @Test fun theLongestLineAPhoneCanWriteFitsTheDoor() {
+        // every field at its cut, of characters a JSON writer escapes to six bytes each
+        val esc = "\u0001"; val wide = "\u2001"
+        val worst = ThreadCarry.Msg(esc.repeat(200), esc.repeat(1000), esc.repeat(1000), true, esc.repeat(1000), esc.repeat(1000), wide.repeat(ThreadCarry.MAX_TEXT + 10), Long.MAX_VALUE, true)
+        val plain = com.eumeter.common.CarryJournal.line("m:" + "e".repeat(36) + ":" + Long.MAX_VALUE, Long.MAX_VALUE, "d".repeat(64), worst.json())
+        val sealed = SealedCarry.seal(key(), SealedCarry.scope(ThreadCarry.APP, ThreadCarry.KIND, "d".repeat(64)), plain, java.security.SecureRandom())
+        assertTrue("${sealed.length}", sealed.toByteArray().size + 1 <= SealedCarry.DOOR)
     }
 }

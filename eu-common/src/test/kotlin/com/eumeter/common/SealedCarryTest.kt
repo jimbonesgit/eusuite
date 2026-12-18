@@ -56,4 +56,15 @@ class SealedCarryTest {
         assertEquals("phoneA" to 1, SealedCarry.pieceOf("phoneA.eucl")); assertEquals("phoneA" to 3, SealedCarry.pieceOf("phoneA.3.eucl"))
         assertNull(SealedCarry.pieceOf("../x.eucl")); assertNull(SealedCarry.pieceOf("phoneA.1.eucl"))
     }
+
+    @Test fun aFilePutFarOnIsNotContinued() {
+        // fresh review 2026-12-19: someone with the cloud folder puts a file numbered at the name's limit; before, the
+        // writer went on at the number after it, a name no reader takes, and the phone carried nothing readable again
+        val dir = tmp.newFolder("threads2")
+        java.io.File(dir, "phoneA.999999.eucl").writeText("x".repeat(2000) + "\n")
+        val lines = (1..5).map { SealedCarry.seal(key, scope, "line $it", rnd) }
+        SealedCarry.append(dir, "phoneA", lines, max = 1024)
+        assertEquals(lines, java.io.File(dir, "phoneA.eucl").readLines())
+        assertTrue(dir.list()!!.all { SealedCarry.pieceOf(it) != null })
+    }
 }

@@ -171,11 +171,15 @@ object EuBackup {
 
     /** [app]'s backup as a stream (read it to its end, then close); null when the app is absent or doesn't offer it. */
     fun openBackup(ctx: Context, app: EuApps.App): InputStream? = runCatching {
+        // only the family app's own door (EuSeam.isFamilyDoor): a squatter's "backup" is never sealed as the app's
+        if (!EuSeam.isFamilyDoor(ctx, app)) return@runCatching null
         ctx.contentResolver.openFileDescriptor(uri(app, BACKUP), "r")?.let { CheckedInput(it) }
     }.getOrNull()
 
     /** Hands [app] a backup to restore: [write] writes it; returns the app's sentence, or throws why not. */
     fun restoreInto(ctx: Context, app: EuApps.App, write: (OutputStream) -> Unit): String {
+        // the opened backup goes to the family app's own door only (EuSeam.isFamilyDoor), never to an app squatting its authority
+        if (!EuSeam.isFamilyDoor(ctx, app)) throw IOException("${app.name} isn't installed as the family's")
         val pfd = ctx.contentResolver.openFileDescriptor(uri(app, RESTORE), "w") ?: throw IOException("${app.name} doesn't take a restore")
         val out = FileOutputStream(pfd.fileDescriptor)
         try { write(out); out.flush() } catch (e: Exception) { runCatching { pfd.closeWithError(e.message ?: "failed") }; throw e }

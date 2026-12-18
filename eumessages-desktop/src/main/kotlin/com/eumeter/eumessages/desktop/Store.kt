@@ -155,6 +155,11 @@ class Store(val home: File) {
         // the phone's messages carried sealed by eusync (ThreadCarry; this computer's alone, the phone has no such table):
         // per carried uid, the newest time applied and the row it landed on, so an older line never undoes a newer one
         x("CREATE TABLE IF NOT EXISTS carried(uid TEXT PRIMARY KEY, at INTEGER NOT NULL, msg INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0)")
+        // a row taken out here, by any path, is no longer the row a carried uid landed on: msg's numbers are used again
+        // (no AUTOINCREMENT), and the phone's later deletion or edit of that uid must never reach the message that took
+        // the number next (fresh review 2026-12-19, docs/EUSAFE_PROTECT.md P4)
+        x("CREATE INDEX IF NOT EXISTS carried_msg ON carried(msg)")
+        x("CREATE TRIGGER IF NOT EXISTS carried_unlink AFTER DELETE ON msg BEGIN UPDATE carried SET msg=0 WHERE msg=OLD.id; END")
         x("PRAGMA user_version=10")
     }
 
@@ -827,7 +832,13 @@ class Store(val home: File) {
         override fun appliedAt(uid: String): Long = long("SELECT at FROM carried WHERE uid=?", uid, none = Long.MIN_VALUE)
 
         override fun msg(uid: String, at: Long, m: ThreadCarry.Msg) {
-            val was = long("SELECT msg FROM carried WHERE uid=?", uid, none = 0)
+            var was = long("SELECT msg FROM carried WHERE uid=?", uid, none = 0)
+            // the uid now names a message of another conversation (the phone used the row's number again): the message
+            // it named is gone there, so its row goes here, and this one lands where it belongs (never in the old one)
+            if (was > 0) {
+                val at = q("SELECT c.pkg, c.key FROM msg m JOIN conv c ON c.id=m.conv WHERE m.id=? AND m.conv>0", was) { if (it.next()) it.getString(1) to it.getString(2) else null }
+                if (at != null && at != (m.pkg to m.key)) { deleteMsg(was); was = 0 }
+            }
             val row = if (was > 0 && long("SELECT 1 FROM msg WHERE id=? AND conv>0", was) >= 0) {
                 // a message the phone changed (an edit, its time put right): the row it landed on follows
                 x("UPDATE msg SET sender=?, text=?, time=?, out=? WHERE id=?", m.sender, m.text, m.time, m.out, was)

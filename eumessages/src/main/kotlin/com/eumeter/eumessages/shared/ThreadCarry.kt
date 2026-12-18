@@ -35,6 +35,8 @@ object ThreadCarry {
     const val DIR = "threads"
     /** The most of a message's words that travel (a line then stays well under [SealedCarry.PIECE]). */
     const val MAX_TEXT = 60_000
+    /** How many of the last rows carried the writer looks at every time for a number used again. */
+    const val TAIL = 64
 
     /** One message as it travels. */
     data class Msg(
@@ -57,7 +59,7 @@ object ThreadCarry {
 
     /** A conversation on the answer-later list. */
     data class Later(val pkg: String, val key: String, val title: String, val at: Long, val note: String) {
-        fun json(): JSONObject = JSONObject().put("pkg", pkg).put("key", key).put("title", title).put("at", at).put("note", note)
+        fun json(): JSONObject = JSONObject().put("pkg", pkg).put("key", key).put("title", title.take(1000)).put("at", at).put("note", note.take(10_000))
         fun hash(): Int = listOf(pkg, key, title, at.toString(), note).joinToString("\u0001").hashCode()
         val uid get() = laterUid(pkg, key)
 
@@ -66,8 +68,29 @@ object ThreadCarry {
         }
     }
 
+    /**
+     * What of eumessages' files a backup leaves out (paths under `files/`): the carry is this phone's alone. A backup
+     * put back on another phone (or after a reinstall) would otherwise bring this phone's journal name and what it
+     * carried, and a key wrapped by a keystore that isn't there: it would carry nothing, wait for no key, or, beside
+     * the old phone, write the same file and the same uids (fresh review 2026-12-19). Left out, it starts afresh as a
+     * device of its own and is handed the key at eusafe's next unlock; the computer keeps one copy of each message.
+     */
+    fun keptOutOfBackup(path: String): Boolean =
+        path == "carry/" || path.startsWith("carry/") || path == "carry-state/" || path.startsWith("carry-state/") || path == "carry-key.bin"
+
     fun msgUid(epoch: String, row: Long) = "m:$epoch:$row"
     fun laterUid(pkg: String, key: String) = "l:$pkg\u0000$key"
+    /**
+     * The uid a line is kept under on the computer: the phone's uid with the writing device inside it
+     * (`m:<device>:<epoch>:<row>`, `l:<device>:<pkg>\u0000<key>`), so one device's lines never reach another's
+     * (fresh review 2026-12-19). Null for a uid of no known kind.
+     */
+    fun sinkUid(device: String, uid: String): String? = when {
+        uid.startsWith("m:") -> "m:$device:" + uid.removePrefix("m:")
+        uid.startsWith("l:") -> "l:$device:" + uid.removePrefix("l:")
+        else -> null
+    }
+
     /** The (pkg, key) a later uid names. */
     fun laterOf(uid: String): Pair<String, String>? = uid.takeIf { it.startsWith("l:") && '\u0000' in it }?.removePrefix("l:")?.split('\u0000', limit = 2)?.let { it[0] to it[1] }
 
@@ -135,6 +158,11 @@ object ThreadCarry {
                 val rows = src.msgsAfter(told, 500)
                 if (rows.isEmpty()) break
                 for ((row, m) in rows) { put(msgUid(epoch, row), m.json()); ledger[row] = m.hash(); told = maxOf(told, row) }
+            }
+            // a row's number used again (the phone's msg has no AUTOINCREMENT: the newest message deleted, the next one
+            // takes its number): the last rows carried are looked at every time, so the change is told now, not hours on
+            if (told > 0) for ((row, m) in src.msgsAfter(maxOf(0L, told - TAIL), TAIL + 1)) {
+                if (row <= told && ledger[row] != m.hash()) { put(msgUid(epoch, row), m.json()); ledger[row] = m.hash() }
             }
             // deletions: rows carried that are no longer there
             val now = src.msgRows()
@@ -220,17 +248,23 @@ object ThreadCarry {
                             val l = CarryJournal.parse(o.plain).singleOrNull()
                             // a line must say it was written by the device whose file it is in
                             if (l == null || l.by != device) { refused++; continue }
-                            if (sink.appliedAt(l.uid) >= l.at) { stale++; continue }
-                            val ok = when {
-                                l.uid.startsWith("m:") -> if (l.gone) { sink.msgGone(l.uid, l.at); true } else Msg.of(l.data!!)?.let { sink.msg(l.uid, l.at, it); true } ?: false
-                                l.uid.startsWith("l:") -> {
-                                    val pk = laterOf(l.uid)
-                                    if (pk == null) false
-                                    else if (l.gone) { sink.laterGone(l.uid, l.at, pk.first, pk.second); true }
-                                    else Later.of(l.data!!)?.takeIf { it.pkg == pk.first && it.key == pk.second }?.let { sink.later(l.uid, l.at, it); true } ?: false
+                            // each device's lines speak only for that device's uids ([sinkUid]): another key holder (a
+                            // second phone, one stood down in eusync) can't delete, change or freeze this phone's messages
+                            val uid = sinkUid(device, l.uid) ?: run { refused++; null } ?: continue
+                            // one line that can't be landed never stops the lines after it
+                            val ok = try {
+                                if (sink.appliedAt(uid) >= l.at) { stale++; continue }
+                                when {
+                                    l.uid.startsWith("m:") -> if (l.gone) { sink.msgGone(uid, l.at); true } else Msg.of(l.data!!)?.let { sink.msg(uid, l.at, it); true } ?: false
+                                    l.uid.startsWith("l:") -> {
+                                        val pk = laterOf(l.uid)
+                                        if (pk == null) false
+                                        else if (l.gone) { sink.laterGone(uid, l.at, pk.first, pk.second); true }
+                                        else Later.of(l.data!!)?.takeIf { it.pkg == pk.first && it.key == pk.second }?.let { sink.later(uid, l.at, it); true } ?: false
+                                    }
+                                    else -> false
                                 }
-                                else -> false
-                            }
+                            } catch (e: Exception) { false }
                             if (ok) applied++ else refused++
                         }
                         is SealedCarry.Opened.OtherKey -> otherKey++

@@ -187,7 +187,8 @@ and its answer-later list, and their deletions. Nothing else of eumessages (sett
   key, so **the 24 words are never typed for this**: eusafe has to be unlocked once on each device after the switch
   is on. The root is never kept: Protect's kept backup keys (`export`/`import`) carry none.
 - eusafe hands it (`ProtectPlatform.handCarryKeys`, called from `ProtectModel.opened`) only to an app whose hello
-  offers `carryKeyWanted` (the app says so while its switch is on and it holds no key), by `carryKeyIn` through the
+  offers `carryKeyWanted` (the app says so while its switch is on and it holds no key) or, since the fresh review
+  (R6), `carryKeyHas` (it holds one: handed again, so the key follows the words), by `carryKeyIn` through the
   app's own door: on the phone the family seam, after checking the provider is the app's own package and signed as
   eusafe is; on the computer the app's socket in the person's runtime folder. On the computer eumessages may also
   ask eusafe `carryKeyAsk`, which makes an open eusafe hand it again the same way (never in the answer).
@@ -232,9 +233,9 @@ computer is the computer's alone (nothing travels back to the phone).
 | The cloud holder | withhold or delete files, overwrite the phone's own journal with an older one through eusync | Can't be stopped (as for every carry file): messages or deletions then don't arrive, and lines lost from the phone's own file are not written again until they change. Nothing wrong is shown; nothing is read |
 | The cloud holder | a huge file to exhaust the computer's memory | A file longer than the phone's door hands (512 KB) is not read (`aLongMessageStillFitsTheDoorAndAnOversizedFileIsNotRead`); a long message is cut to 60 000 characters so the phone's own lines always fit |
 | Another of the person's eusync devices | read | It is the person's: with eusafe unlocked there once, it can. A device revoked in eusync (revoked.json) that keeps reaching the remote keeps the key: there is no key rotation short of new words (below) |
-| A non-family app on the phone | take the key, read the folder, plant a key | The folder is in eumessages' private files; the door answers only family-signed callers (FAMILY_SEAM), the carry methods only eusync, `carryKeyIn` only eusafe. An app squatting `com.eumeter.eumessages.family` while eumessages is not installed is refused by eusafe (provider package and signature checked) |
+| A non-family app on the phone | take the key, read the folder, plant a key | The folder is in eumessages' private files; the door answers only family-signed callers (FAMILY_SEAM), the carry methods only eusync, `carryKeyIn` only eusafe. An app squatting `com.eumeter.eumessages.family` while eumessages is not installed is refused by eusafe (provider package and signature checked; since the fresh review, R1, by every seam caller) |
 | A stolen laptop, eusafe locked | read the history | The key file is 0600, but anyone with the disk has `messages.db`, where the carried messages are landed in plain, as everything eumessages keeps on a computer is: disk encryption is what protects it, as before. With the key and the person's cloud access a thief could also read lines carried later: revoke the device in eusync, and (until keys rotate) know that only new words cut it off |
-| A same-user program on the computer | ask eusafe for the key, pose as eumessages | eusafe only ever hands the key to eumessages' own socket; a program squatting that socket while eumessages is not running would get it. A key once taken is never replaced through the socket (switching off forgets it, on asks again), so a program can't swap in a key of its own to plant lines. On the computer the person's own programs are trusted as the person (the same holds for Protect's 0600 key file and for `messages.db`) |
+| A same-user program on the computer | ask eusafe for the key, pose as eumessages | eusafe only ever hands the key to eumessages' own socket; a program squatting that socket while eumessages is not running would get it. (Since the fresh review, R6, a different key handed at the socket replaces the one held: a program that can write to the socket can write `carry.key` too.) On the computer the person's own programs are trusted as the person (the same holds for Protect's 0600 key file and for `messages.db`) |
 | A room invite / a shared room | get the messages | `eusuite/` is never under `rooms/` and never in an invite (EUSUITE.md rule 7); eumessages' carry goes nowhere else. Only between the person's own devices |
 | eusafe recovered with other words | old lines | Lines under another key are counted and said ("sealed under other recovery words"); the phone, given the new key, carries everything again under it |
 
@@ -256,7 +257,45 @@ never unread; eusync sees only sealed bytes; tamper and moved lines refused; oth
 nothing; deletion and "Delete all" carried; one copy beside the Bluetooth link's; off until switched on; the key
 wanted, taken, kept 0600, forgotten when off; long messages and oversized files).
 
-**Not yet**: key rotation without new words; the phone app asking eusafe again while eusafe is already open (it
+### Fresh review, 2026-12-19 (a reader who did not write P4, as each attacker; Jim's rule of 2026-12-15)
+
+Read from the code of b27d7bc6 and what it stands on (eu-seam, eu-desk's socket, eusync's carrier, eusafe-core),
+not from the table above. Fixed where the answer was clear; each fix has a test that failed before it.
+
+| # | Attacker | What went wrong, concretely | Severity | Now |
+|---|---|---|---|---|
+| R1 | A non-family app on the phone | **Older than P4, and wider than reported.** `EuSeam.call` and `EuBackup` reached whatever app answers at `com.eumeter.<name>.family`. Android keeps an authority unique, not reserved: while a family app isn't installed, any app may register it, even under that app's own package name (which is then in our `<queries>` and visible). It then received eusync's carried files for that app (`carryWrite`), fed eusync files of its choosing to carry to the person's other devices (`carryRead`), received **eusafe's opened backup stream** on a restore (`restoreInto`), the computer's messages from the Bluetooth link (`LinkFamily.IN`), and any other seam call's data. Only P4's `giveCarryKey` checked | High | Fixed in one place: `EuSeam.isFamilyDoor` (the provider must be declared by the app's own package, and that package signed as the caller is: `checkSignatures`, which matches across the family's v3 lineage debug → release, never one hard-coded certificate), checked by `EuSeam.call` for every call and by `EuBackup.openBackup` / `restoreInto`; `AndroidProtect.giveCarryKey` uses it too. eu-seam `FamilyDoorTest` |
+| R2 | Another device holding the key (a second phone; one stood down in eusync, which keeps the key: it comes from the words) | Lines in its *own* file, for *this* phone's uids (`m:<epoch>:<row>`, epochs readable in the journal it can open): the computer kept uids without the device, so it could delete or rewrite this phone's messages on the computer, and a line dated `Long.MAX_VALUE` froze a uid so the phone's own later edits and deletions never applied again | Medium | Fixed: the computer keeps each uid under its writing device (`ThreadCarry.sinkUid`: `m:<device>:…`, `l:<device>:…`); a device's lines reach only its own. `anotherKeyHolderCantDeleteChangeOrFreezeThisPhonesMessages`. What remains: such a device can still add lines under its own name (made-up messages into a conversation); only new words cut it off, and with R6 the key now follows them |
+| R3 | The person restoring eumessages from an eusafe backup (new phone, reinstall) | The backup held `files/carry-key.bin` (wrapped by a keystore that isn't on the new phone), `files/carry-state/`, `files/carry/` and the journal name (in prefs). Restored: the key file couldn't be opened but counted as held, so no key was ever wanted: **carrying stopped silently** while Settings still counted messages. Switched off and on beside the old phone: two phones wrote the same file with the same uids, and the computer overwrote one phone's messages with the other's | Medium | Fixed: the carry is left out of eumessages' backup (`ThreadCarry.keptOutOfBackup`), the journal name lives in `carry-state/` (no longer prefs), and a key file that can't be opened is dropped so a key is wanted again (`PhoneCarry.hasKey`). A restored phone starts as a device of its own; the computer keeps one copy of each message. `theCarryNeverGoesIntoABackup` |
+| R4 | (integrity, no attacker needed) | The computer's `msg` numbers are used again (no AUTOINCREMENT). A carried uid pointed at its row for ever: the row deleted here and its number taken by a message heard here alone (any conversation), the phone's later deletion or edit of that uid deleted or rewrote that other message | Medium | Fixed: a trigger unlinks a carried uid from a row deleted by any path (`carried_unlink`). `aNumberTakenAgainHereIsNeverReachedByThePhonesLaterLines` |
+| R5 | (integrity) | The same on the phone: the newest message deleted and the next one taking its number between two runs. No `gone` was written, the new message waited for the six-hourly look-over, and then the computer changed the old row's words **inside the old conversation** (a message shown in the wrong chat) | Low–medium | Fixed both ends: the writer compares the last 64 carried rows every run (`ThreadCarry.TAIL`); the computer, told a uid now belongs to another conversation, deletes the old row and lands the message where it belongs. `aPhoneRowsNumberUsedAgainLandsInItsOwnConversationAtOnce` |
+| R6 | Someone who saw the old 24 words (the reason to recover eusafe with new ones) | eumessages never took a new key once it held one (phone and computer refused "has-key"), so after a recovery with new words the phone **went on sealing under the old words' key** until the switch was turned off and on, readable by whoever had the old words and the cloud. The table above said otherwise | Medium | Fixed: an app holding a key says `carryKeyHas` in hello, eusafe hands the key again at each unlock, and the app takes a different one in place of the old (the same one changes nothing); the writer then seals everything again under it, the computer reads everything again. On the phone only eusafe can hand it (signature-only door, package named by Android); on the computer whoever can write to the socket can already write `carry.key`. `aKeyFollowsTheWords`, eusafe-desktop `CarryKeyHandTest` |
+| R7 | The cloud holder | A tiny file named `<phone>.999999.eucl` in the folder: eusync put it in the phone's carry folder, the writer went on at the number after it, `…1000000.eucl`, a name no reader (nor the writer) takes: the phone carried nothing readable again, silently | Low | Fixed: the writer continues only its own run from `.eucl` without a gap. `SealedCarryTest.aFilePutFarOnIsNotContinued` |
+| R8 | (robustness) | A validly sealed line the store couldn't land (an exception in the sink) stopped that reading before its offsets were kept: every line after it, in every file, waited for ever | Low | Fixed: each line is landed on its own; one that fails is counted as refused. `oneLineThatCantBeLandedNeverStopsTheLinesAfterIt` |
+
+Looked at and found sound (no change): AES-256-GCM with a fresh 96-bit random nonce per line (far below the 2³²
+lines per key where random nonces would matter); seal and id keys separated by HMAC labels, and the carry key by its
+own HKDF label from the vault's and the backups'; the key id is a keyed hash (says nothing of the key) and compared
+in constant time; nothing is parsed before the tag but the three fields and base64; every file read whole is at most
+512 KB, offsets are Longs; the scope (app, kind, device; device names `[A-Za-z0-9_-]`) is in the associated data
+and the opened `by` must match; the worst line a phone can write still fits the door (`theLongestLineAPhoneCanWriteFitsTheDoor`;
+the answer-later title and note are now cut too); carried history raises nothing (`ingest(history)`: no unread, no
+unarchiving); eusafe's root never leaves it and isn't in the kept backup keys; the suite pass runs only for the main
+record and stands down when this device is revoked; `eusuite/` never goes into a room.
+
+Accepted, said plainly:
+- **The person's own programs on the computer** (squatting `eumessages.sock` while eumessages isn't running, racing
+  it, reading `carry.key`): same user, same trust, as for `messages.db` and Protect's key file. Not for us.
+- **A stolen laptop**: `carry.key` is readable with the disk, as `messages.db` already is; disk encryption is what
+  protects either. With the person's cloud access too, it reads later lines until new words (R6 now makes new words
+  take effect at the next unlock on each device).
+- **The cloud holder's availability attacks** (withhold, delete, truncate, roll back the phone's own journal through
+  eusync, fill the folder): nothing false is shown and nothing is read, but lines can fail to arrive. Not
+  preventable by sealing.
+- **Other providers outside the family seam** (eumessages' `com.eumeter.app.messages`, euhome's `usage`/`notifs`/`widgets`):
+  read-only bonuses (a squatter could show made-up chat shortcuts); left as they are, named here for the next pass.
+
+**Not yet**: key rotation without new words (with new words the key now follows, R6); the phone app asking eusafe again while eusafe is already open (it
 waits for the next unlock; the page says "unlock it once"); the computer's own messages going to the phone; pictures;
 running on a real phone.
 

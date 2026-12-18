@@ -52,6 +52,12 @@ object SealedCarry {
 
     /** Offered in an app's hello while its carry is switched on and it holds no key yet: eusafe hands one at its next unlock. */
     const val WANTED = "carryKeyWanted"
+    /**
+     * Offered in an app's hello while its carry is switched on and it holds a key: eusafe hands the key again at each
+     * unlock, so a key follows the words (eusafe recovered with other words, after old ones were seen by someone): the
+     * app takes the new one in place of the old, from eusafe alone (fresh review 2026-12-19).
+     */
+    const val HAS = "carryKeyHas"
     /** eusafe → the app: `key` (32 bytes; base64 on the computer's socket). The app takes it from eusafe alone. */
     const val KEY_IN = "carryKeyIn"
     /** The app → eusafe on the computer: "hand it again if you are open now" (eusafe then answers by [KEY_IN], to the app's own socket). */
@@ -140,9 +146,12 @@ object SealedCarry {
         require(isDevice(device))
         if (lines.isEmpty()) return
         dir.mkdirs()
-        val have = pieces(dir)[device].orEmpty()
-        var n = have.lastOrNull()?.let { pieceOf(it.name)!!.second } ?: 1
-        var size = have.lastOrNull()?.length() ?: 0L
+        // the device's own run, from its first file on without a gap: a file put further on by someone else (one
+        // numbered near the name's limit, past which the next name would be one no reader takes) is never continued
+        var n = 0
+        for (f in pieces(dir)[device].orEmpty()) if (pieceOf(f.name)!!.second == n + 1) n++ else break
+        if (n == 0) n = 1
+        var size = File(dir, pieceName(device, n)).let { if (it.isFile) it.length() else 0L }
         val batch = ArrayList<String>()
         fun flush() { if (batch.isNotEmpty()) { SafeFile.appendLines(File(dir, pieceName(device, n)), batch.toList()); batch.clear() } }
         for (l in lines) {

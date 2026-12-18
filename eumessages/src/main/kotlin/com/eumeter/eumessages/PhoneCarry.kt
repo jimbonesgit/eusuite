@@ -49,7 +49,14 @@ object PhoneCarry {
         if (!v) saveKey(ctx, null) else { start(ctx); kick(ctx) }
     }
 
-    fun hasKey(ctx: Context): Boolean = keyFile(ctx).isFile
+    /** A key held that this phone can open (one wrapped by a keystore no longer here, e.g. brought by a restore, is dropped: a key is then wanted again). */
+    fun hasKey(ctx: Context): Boolean {
+        val f = keyFile(ctx)
+        if (!f.isFile) return false
+        val raw = loadKey(ctx) ?: run { f.delete(); return false }
+        raw.fill(0)
+        return true
+    }
 
     /** Said in hello: switched on and no key yet. */
     fun wanted(ctx: Context): Boolean = on(ctx) && !hasKey(ctx)
@@ -58,23 +65,35 @@ object PhoneCarry {
     fun carrierPresent(ctx: Context): Boolean = EuSeam.offers(ctx, EuApps.EUSYNC, "carrier")
     fun eusafePresent(ctx: Context): Boolean = EuSeam.installed(ctx, EuApps.EUSAFE)
 
-    /** eusafe handing the key ([SealedCarry.KEY_IN]): taken only from eusafe, only while switched on without one, only a key of the right size. */
+    /**
+     * eusafe handing the key ([SealedCarry.KEY_IN]): taken only from eusafe (the package Android names, behind the
+     * signature-only door), only while switched on, only a key of the right size. eusafe hands it at each unlock
+     * while this app says it wants or holds one: the same key changes nothing; another (eusafe recovered with other
+     * words) takes the old one's place, and the journal is sealed again under it (ThreadCarry.Writer).
+     */
     fun keyIn(ctx: Context, extras: Bundle?, caller: String?): Bundle? {
-        // (never replacing a key already taken: switching off forgets it, and on asks again)
-        if (caller != EuApps.EUSAFE.androidPackage || !on(ctx) || hasKey(ctx)) return null
+        if (caller != EuApps.EUSAFE.androidPackage || !on(ctx)) return null
         val raw = extras?.getByteArray("key") ?: return null
         SealedCarry.Key.of(raw)?.wipe() ?: return null
-        saveKey(ctx, raw)
+        val held = if (keyFile(ctx).isFile) loadKey(ctx) else null
+        val same = held != null && java.security.MessageDigest.isEqual(held, raw)
+        held?.fill(0)
+        if (!same) saveKey(ctx, raw)
         raw.fill(0)
-        kick(ctx)
+        if (!same) kick(ctx)
         return Bundle().apply { putBoolean("ok", true) }
     }
 
-    /** The phone's device id for its journal's file name: random, made once. */
+    /**
+     * The phone's device id for its journal's file name: random, made once, kept with what was carried (never in
+     * a backup: ThreadCarry.keptOutOfBackup), so a backup put back elsewhere starts as a device of its own.
+     */
     fun device(ctx: Context): String {
-        val p = ctx.getSharedPreferences("eu-carry", Context.MODE_PRIVATE)
-        return p.getString("device", null)?.takeIf(SealedCarry::isDevice) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(16)
-            .also { p.edit().putString("device", it).apply() }
+        val f = File(stateDir(ctx), "device")
+        runCatching { f.readText().trim() }.getOrNull()?.takeIf(SealedCarry::isDevice)?.let { return it }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        SafeFile.writeText(f, id, ownerOnly = true)
+        return id
     }
 
     private fun stateDir(ctx: Context) = File(ctx.filesDir, "carry-state").apply { mkdirs() }
