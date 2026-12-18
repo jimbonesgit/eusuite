@@ -26,7 +26,11 @@ LAYER = os.path.join(HERE, "..", "layer")
 PAGE = b"""<!doctype html><title>log:</title>
 <div id="side"><div contenteditable="true" id="q"></div>
 <div id="pane-side"></div></div>
-<div id="main"><header><span title="Ann" id="head">Ann</span></header><div id="msgs"></div>
+<div id="main"><header><span title="Ann" id="head">Ann</span></header><div id="msgs">
+<div data-id="false_A1"><div class="copyable-text" data-pre-plain-text="[10:30, 17/12/2026] Ann: "><span class="selectable-text">lunch?</span></div><div aria-label="Reactions"><img alt="\xf0\x9f\x91\x8d"></div></div>
+<div data-id="true_A2" class="message-out"><div class="copyable-text" data-pre-plain-text="[10:31, 17/12/2026] Me: "><span class="selectable-text">sent from my phone</span></div><span data-icon="msg-dblcheck" aria-label="Read"></span></div>
+<div data-id="true_A3" class="message-out"><div class="copyable-text" data-pre-plain-text="[10:32, 17/12/2026] Me: "><span class="selectable-text">on my way</span></div><span data-icon="msg-check"></span></div>
+</div>
 <footer><div contenteditable="true" id="box"></div><button aria-label="Senden" id="go"><span data-icon="wds-ic-send-filled"></span></button></footer></div>
 <script>
 const chats = ["Ann", "Bob Stone", "Twin", "Twin"], hidden = ["Cara \\u200eLee"];
@@ -36,6 +40,7 @@ function list() {
   pane.replaceChildren(...chats.concat(f ? hidden : []).filter(n => !f || n.replace("\\u200e", "").toLowerCase().includes(f)).map(n => {
     const row = document.createElement("div"); row.setAttribute("role", "listitem");
     const s = document.createElement("span"); s.title = n; s.textContent = n; row.append(s);
+    if (n === "Bob Stone") { const b = document.createElement("span"); b.setAttribute("aria-label", "2 unread messages"); b.innerHTML = "<span>2</span>"; row.append(b); }
     row.addEventListener("click", () => { head.title = n; head.textContent = n; box.textContent = ""; });
     return row; }));
 }
@@ -60,6 +65,9 @@ JOBS = [
     {"pkg": "com.whatsapp", "title": "Cara Lee", "phone": "", "text": "found by search"},
     {"pkg": "com.whatsapp", "title": "Twin", "phone": "", "text": "must not go either"},
     {"pkg": "com.whatsapp", "title": "Ann", "phone": "", "text": "back to Ann"},
+    # reading (2026-12-18): the open chat as the page draws it; a chat still unread there is only counted
+    {"read": True, "pkg": "com.whatsapp", "title": "Ann", "phone": "", "open": False},
+    {"read": True, "pkg": "com.whatsapp", "title": "Bob Stone", "phone": "", "open": False},
 ]
 
 class Page(http.server.BaseHTTPRequestHandler):
@@ -83,8 +91,9 @@ def fake_eumessages(path, seen, stop_file):
             req = json.loads(data or b"{}"); seen.append(req)
             a = {}
             if req.get("op") == "next" and "com.whatsapp" in req.get("ready", []) and todo:
-                n, job = todo.pop(0); a = dict(job, send=n)
-            if req.get("op") == "done" and req.get("n") == len(JOBS): open(stop_file, "w").close()
+                n, job = todo.pop(0)
+                a = dict(job, read=n) if job.get("read") else dict(job, send=n)
+            if req.get("op") in ("done", "page") and req.get("n") == len(JOBS): open(stop_file, "w").close()
             try: c.sendall((json.dumps(a) + "\n").encode())
             except OSError: pass
             c.close()
@@ -168,6 +177,15 @@ def main():
         check(done.get(3, {}).get("ok") is True, "a conversation only search finds: sent")
         check(done.get(4, {}).get("ok") is False and done[4].get("why") == "two-chats", "a name listed twice: refused")
         check(done.get(5, {}).get("ok") is True, "back to the first conversation: sent")
+        pages = {q["n"]: q for q in seen if q.get("op") == "page"}
+        ann = (pages.get(6) or {}).get("reading") or {}
+        msgs = ann.get("msgs") or []
+        print("    read Ann:", [(m.get("id"), m.get("text"), m.get("ticks"), m.get("reacts")) for m in msgs])
+        check(ann.get("opened") is True and [m.get("id") for m in msgs] == ["false_A1", "true_A2", "true_A3"], "the open chat is read: every message, in order")
+        check(len(msgs) == 3 and msgs[0].get("pre") == "[10:30, 17/12/2026] Ann: " and msgs[0].get("reacts") == [{"e": "\U0001F44D", "n": 1}], "a message's time, sender and reaction are read")
+        check(len(msgs) == 3 and msgs[1].get("out") is True and msgs[1].get("ticks") == "read" and msgs[2].get("ticks") == "sent", "the person's own messages and their ticks are read")
+        bob = (pages.get(7) or {}).get("reading") or {}
+        check(bob.get("opened") is False and bob.get("unread") == 2 and not bob.get("msgs"), "a chat still unread there is only counted, not opened (%s)" % bob)
 
         print("switch OFF:")
         r, seen = run(engine, work, False)

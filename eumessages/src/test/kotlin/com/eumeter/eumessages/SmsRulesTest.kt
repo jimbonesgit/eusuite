@@ -57,4 +57,17 @@ class SmsRulesTest {
         assertTrue("your earlier SMS app" in SmsRules.mmsLine(null))
         assertTrue(SmsRules.mmsLine(null).startsWith("A picture message arrived that eumessages can't show yet"))
     }
+
+    @Test fun aDeliveryReportSaysDeliveredStillTryingOrGaveUp() {
+        // GSM TP-Status
+        assertEquals(SmsRules.DELIVERED, SmsRules.report(0x00, "3gpp"))
+        assertEquals(SmsRules.DELIVERED, SmsRules.report(0x02, "3gpp"))      // replaced by the network: still delivered
+        assertEquals(SmsRules.PENDING, SmsRules.report(0x20, "3gpp"))        // congestion: still trying
+        assertEquals(SmsRules.FAILED, SmsRules.report(0x41, "3gpp"))         // incompatible destination
+        assertEquals(SmsRules.FAILED, SmsRules.report(0x60, "3gpp"))
+        // CDMA: the error class in bits 24-25
+        assertEquals(SmsRules.DELIVERED, SmsRules.report(0, "3gpp2"))
+        assertEquals(SmsRules.PENDING, SmsRules.report(2 shl 24, "3gpp2"))
+        assertEquals(SmsRules.FAILED, SmsRules.report(3 shl 24, "3gpp2"))
+    }
 }

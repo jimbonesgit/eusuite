@@ -32,6 +32,14 @@ import java.util.concurrent.TimeUnit
  * [HOLD] seconds for an answer: a job {"send":n,"pkg","title","phone",
  * "text"} or {}. It reports {"op":"done","n","ok","why"}. While a browser
  * is asking, the services it named can be sent to.
+ *
+ * READING ONE CHAT (2026-12-18; Jim: "do the eumessages desktop reading"
+ * — seeing sent, reactions, read or not, as the phone does): a job
+ * {"read":n,"pkg","title","phone","open"} has the page read that chat's
+ * last messages ([read]); the browser hands back {"op":"page","n",
+ * "reading":{…}} (the shared WaReading shape) or {"op":"page","n","why"}.
+ * A chat still unread in WhatsApp is not opened there unless [read] is
+ * told it may be (opening it shows the other side it was read).
  */
 class Web(private val store: Store, private val path: Path = defaultSocket()) {
     private class Sent(val conv: Long, val row: Long, val text: String)
@@ -48,6 +56,8 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
     private val clock = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eumessages-web-clock").apply { isDaemon = true } }
     private val direct = Executors.newSingleThreadExecutor { r -> Thread(r, "eumessages-web-direct").apply { isDaemon = true } }
     private var n = 0L
+    /** Readings asked for and not yet answered: job number → what to do with the page's answer ("" = none came). */
+    private val reads = ConcurrentHashMap<Long, (String) -> Unit>()
     private var server: ServerSocketChannel? = null
 
     fun start() {
@@ -101,6 +111,18 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
         clock.schedule({ fail(id, "The page did not answer.") }, 45, TimeUnit.SECONDS)
     }
 
+    /**
+     * Has the page read [c]'s last messages; [done] gets the reading (JSON, the shared WaReading shape) or "" when
+     * there was none (not signed in, not found, no answer within a minute). [mayOpen]: see the class's note.
+     */
+    fun read(c: Conv, mayOpen: Boolean, done: (String) -> Unit) {
+        if (!browserReady(c.pkg) || c.title.isBlank()) { done(""); return }
+        val id = synchronized(this) { ++n }
+        reads[id] = done
+        jobs.put(JSONObject().put("read", id).put("pkg", c.pkg).put("title", c.title).put("phone", c.addr).put("open", mayOpen))
+        clock.schedule({ reads.remove(id)?.invoke("") }, 60, TimeUnit.SECONDS)
+    }
+
     /** The page said it went: only now is it "sent". */
     private fun went(id: Long) { pending.remove(id)?.let { store.setSendState(it.row, SendState.SENT) } }
 
@@ -123,10 +145,16 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
                 while (job == null && System.currentTimeMillis() < until) {
                     job = jobs.poll(1, TimeUnit.SECONDS)
                     seen = System.currentTimeMillis()
-                    // a job given up on (timed out) is not sent late
-                    if (job != null && !pending.containsKey(job.getLong("send"))) job = null
+                    // a job given up on (timed out) is not sent late, nor a reading no one waits for any more
+                    if (job != null && job.has("send") && !pending.containsKey(job.getLong("send"))) job = null
+                    if (job != null && job.has("read") && !reads.containsKey(job.getLong("read"))) job = null
                 }
                 job ?: JSONObject()
+            }
+            "page" -> {
+                val r = o.optJSONObject("reading")
+                reads.remove(o.optLong("n"))?.let { f -> Thread({ runCatching { f(r?.toString() ?: "") } }, "eumessages-web-page").apply { isDaemon = true }.start() }
+                JSONObject()
             }
             "done" -> {
                 val id = o.optLong("n")
@@ -142,7 +170,8 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
     private fun readLine(c: SocketChannel): String? {
         val out = ByteArrayOutputStream()
         val buf = ByteBuffer.allocate(4096)
-        while (out.size() < 1 shl 20) {
+        // a chat's reading carries its pictures (at most eight, each no larger than 1280 px)
+        while (out.size() < 48 shl 20) {
             buf.clear()
             val got = c.read(buf)
             if (got < 0) break

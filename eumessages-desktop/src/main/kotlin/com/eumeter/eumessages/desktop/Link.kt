@@ -140,6 +140,8 @@ class Link(
     @Volatile var failed: Pair<Long, String>? = null
     /** The phone-free way to send (through eubrowser), when there is one; asked first. */
     @Volatile var web: Web? = null
+    /** Reading an open WhatsApp chat on eumessages' own page (PageRead), once [web] is there. */
+    @Volatile var page: PageRead? = null
     /** eumessages' own unseen messengers, when it keeps any. */
     @Volatile var own: Own? = null
     private val replyable = ConcurrentHashMap.newKeySet<String>()

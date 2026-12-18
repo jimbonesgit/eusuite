@@ -7,8 +7,9 @@
  * work; when the person pressed Enter in eumessages, the answer names a
  * conversation and their text, and the page actor puts that text into the
  * messenger page's own box and presses its Send — what the person would do
- * by hand, once per message they wrote. Nothing is read from the page but
- * "is it signed in" and "did it go"; nothing goes anywhere but that socket.
+ * by hand, once per message they wrote. Asked to, it also reads one chat's
+ * last messages for eumessages (the page side's `read`: what the phone's
+ * eumessages reads too); nothing goes anywhere but that socket.
  *
  * Does NOTHING unless the person switched on "Send from eumessages"
  * (eubrowser options): no actor work, no socket, eubrowser stays Firefox.
@@ -97,6 +98,18 @@ async function work() {
       const pages = await readyPages();
       const job = await ask({ op: "next", ready: Object.keys(pages) }, 40000);
       if (!job) { await sleep(5000); continue; }
+      if (job.read) {
+        // a chat's reading (the page side's `read`), handed back whole; nothing of it goes anywhere else
+        let r;
+        try {
+          const actor = pages[job.pkg];
+          r = actor ? await actor.sendQuery("EumessagesWeb:Read", { title: job.title, phone: job.phone, open: !!job.open }) : { why: "gone" };
+        } catch (e) {
+          r = { why: "gone" };
+        }
+        await ask({ op: "page", n: job.read, reading: r?.reading || null, why: String(r?.why || "") }, 15000);
+        continue;
+      }
       if (!job.send) continue;
       let result;
       try {

@@ -1,5 +1,6 @@
 package com.eumeter.eumessages.desktop
 
+import com.eumeter.eumessages.WaPage
 import com.eumeter.eumessages.Calls
 
 import com.eumeter.common.Reactions
@@ -49,6 +50,10 @@ data class Msg(
     val state: Int = SendState.SENT, val note: String = "",
     /** A CALL, not a message (the shared Calls rules): the call as last seen. Null = a message. */
     val call: com.eumeter.eumessages.Calls.Call? = null,
+    /** WhatsApp's page's own id for it, once its page has shown it ([Store.mergePage]); [wreact] = the reactions the page drew under it ("👍 2"). */
+    val wid: String? = null, val wreact: String? = null,
+    /** One of the person's own: known to have arrived ([got]) / been read ([seen]) there; 0 = not known. WaPage.NO_CLOCK = known, no clock. */
+    val got: Long = 0, val seen: Long = 0,
 )
 
 /**
@@ -139,9 +144,14 @@ class Store(val home: File) {
         }
         // 9: a row that is a CALL carries it (shared Calls, the phone's v13): one row per call, updated as it goes on
         if ("call" !in cols) x("ALTER TABLE msg ADD COLUMN call TEXT")
+        // 10: what WhatsApp's own page showed of a message (the phone's v14/v15): its id there, its reactions, its ticks
+        if ("wid" !in cols) {
+            x("ALTER TABLE msg ADD COLUMN wid TEXT"); x("ALTER TABLE msg ADD COLUMN wreact TEXT")
+            x("ALTER TABLE msg ADD COLUMN got INTEGER NOT NULL DEFAULT 0"); x("ALTER TABLE msg ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
+        }
         // conversations deleted and still inside their Undo time (deleteConv); their messages wait under -id
         x("CREATE TABLE IF NOT EXISTS gone_conv AS SELECT * FROM conv WHERE 0")
-        x("PRAGMA user_version=9")
+        x("PRAGMA user_version=10")
     }
 
     /**
@@ -284,6 +294,8 @@ class Store(val home: File) {
                 if (m.out && sentFromHere(id, m)) { changed = true; continue }
                 if (!p.styled && sameAsLatest(id, m)) continue
                 if (twin && long("SELECT 1 FROM msg WHERE conv=? AND out=? AND text=? AND ABS(time-?)<180000 LIMIT 1", id, if (m.out) 1 else 0, m.text, m.time) >= 0) continue
+                // WhatsApp's page wrote it down first (to the minute): that row is this message, now to the second (WaPage.twin)
+                if (pageTwin(id, m)) { changed = true; continue }
                 val row = x("INSERT INTO msg(conv, sender, text, time, out, media) VALUES(?, ?, ?, ?, ?, ?)", id, m.sender, m.text, m.time, m.out, m.media)
                 placeReaction(id, row, m)
                 changed = true
@@ -427,9 +439,10 @@ class Store(val home: File) {
     /** One message, taken out (Delete on its bubble; Retry of one that did not go). What comes back puts it back: [restoreMsg]. */
     fun deleteMsg(id: Long): GoneMsg? {
         val gone = tx {
-            val g = q("SELECT conv, id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call FROM msg WHERE id=? AND conv>0", id) {
+            val g = q("SELECT conv, id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen FROM msg WHERE id=? AND conv>0", id) {
                 if (it.next()) GoneMsg(it.getLong(1), Msg(it.getLong(2), it.getString(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, it.getString(7), it.getInt(8) != 0,
-                    it.getString(9), it.getLong(10).takeIf { _ -> !it.wasNull() }, it.getInt(11), it.getString(12), com.eumeter.eumessages.Calls.decode(it.getString(13)))) else null
+                    it.getString(9), it.getLong(10).takeIf { _ -> !it.wasNull() }, it.getInt(11), it.getString(12), com.eumeter.eumessages.Calls.decode(it.getString(13)),
+                    it.getString(14), it.getString(15), it.getLong(16), it.getLong(17))) else null
             } ?: return@tx null
             x("DELETE FROM msg WHERE id=?", id); relast(g.conv)
             g
@@ -444,8 +457,9 @@ class Store(val home: File) {
             if (long("SELECT 1 FROM conv WHERE id=?", g.conv) < 0) return@tx false
             val m = g.m
             val id: Long? = m.id.takeIf { long("SELECT 1 FROM msg WHERE id=?", it) < 0 }
-            x("INSERT INTO msg(id, conv, sender, text, time, out, media, star, react, react_to, send_state, send_note, call) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                id, g.conv, m.sender, m.text, m.time, m.out, m.media, m.star, m.react, m.reactTo, m.state, m.note, m.call?.let { com.eumeter.eumessages.Calls.encode(it) })
+            x("INSERT INTO msg(id, conv, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, g.conv, m.sender, m.text, m.time, m.out, m.media, m.star, m.react, m.reactTo, m.state, m.note, m.call?.let { com.eumeter.eumessages.Calls.encode(it) },
+                m.wid, m.wreact, m.got, m.seen)
             relast(g.conv)
             true
         }
@@ -506,6 +520,77 @@ class Store(val home: File) {
     }
 
     private fun set(conv: Long, column: String, value: Any) { x("UPDATE conv SET $column=? WHERE id=?", value, conv); bump() }
+    /** The page's row for [m], made exact: its time, its sender's name as the notification gives it, its words, its picture. */
+    private fun pageTwin(conv: Long, m: Incoming): Boolean {
+        val rows = q("SELECT id, wid, out, sender, time, text, media FROM msg WHERE conv=? AND wid IS NOT NULL AND out=? AND time BETWEEN ? AND ? ORDER BY time, id",
+            conv, if (m.out) 1 else 0, m.time - 60_000 - WaPage.SLACK, m.time + 1_000) { held(it) }
+        val twin = WaPage.twin(rows, m.out, m.text, m.time, m.media != null) ?: return false
+        x("UPDATE msg SET time=?, sender=?, text=?, media=COALESCE(media, ?) WHERE id=?", m.time, m.sender, m.text, m.media, twin.id)
+        return true
+    }
+
+    private fun held(it: ResultSet): List<WaPage.Held> = buildList {
+        while (it.next()) add(WaPage.Held(it.getLong(1), it.getString(2), it.getInt(3) != 0, it.getString(4), it.getLong(5), it.getString(6), it.getString(7) != null))
+    }
+
+    /**
+     * WHAT WHATSAPP'S OWN PAGE SHOWED OF [conv] (Web.read through eubrowser's layer; the shared WaPage rules, the phone's
+     * Store.mergePage line for line): each message matched with the one held (from a notification, or an earlier reading)
+     * or written down as new; the person's own take the page's ticks, every message the reactions drawn under it.
+     * [pictures]: index in [seen] → the picture's bytes (JPEG). Nothing here is news: it raises no count and no sound.
+     * Returns how many messages were new.
+     */
+    fun mergePage(conv: Long, seen: List<WaPage.Seen>, pictures: Map<Int, ByteArray>): Int {
+        val c = conv(conv) ?: return 0
+        val list = WaPage.fillMinutes(seen)
+        val from = list.filter { it.minute >= 0 }.minOfOrNull { it.minute } ?: return 0
+        val wrote = tx {
+            var wrote = 0
+            val held = q("SELECT id, wid, out, sender, time, text, media FROM msg WHERE conv=? AND call IS NULL AND react IS NULL AND time>=? ORDER BY time, id",
+                conv, from - WaPage.SLACK - 60_000) { held(it) }
+            val plan = WaPage.plan(held, list)
+            fun keep(i: Int): String? = pictures[i]?.let { bytes ->
+                val name = java.security.MessageDigest.getInstance("SHA-1").digest("wa|$conv|${list[i].wid}".toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg"
+                val f = File(mediaDir, name)
+                if (!f.exists()) { val tmp = File(mediaDir, "$name.tmp"); tmp.writeBytes(bytes); if (!tmp.renameTo(f)) { tmp.delete(); return@let null } }
+                name
+            }
+            for ((i, row) in plan.matched) {
+                val s = list[i]
+                x("UPDATE msg SET wid=?, wreact=? WHERE id=?", s.wid, s.reacts, row)
+                if (s.out) ticks(row, s.ticks)
+                if (held.firstOrNull { it.id == row }?.media == false) keep(i)?.let { x("UPDATE msg SET media=? WHERE id=? AND media IS NULL", it, row) }
+            }
+            var newest: Pair<Long, WaPage.Seen>? = null
+            for (i in plan.fresh) {
+                val s = list[i]
+                if (s.minute < 0) continue
+                val k = (0 until i).count { list[it].minute == s.minute }
+                val time = WaPage.timeOf(s.minute, k)
+                val sender = if (s.out) "" else if (c.group) s.sender.ifBlank { c.title } else c.title
+                val row = x("INSERT INTO msg(conv, sender, text, time, out, media, wid, wreact) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    conv, sender, s.text.ifBlank { if (s.pictures > 0) WaPage.PICTURE else "" }, time, s.out, keep(i), s.wid, s.reacts)
+                if (s.out) ticks(row, s.ticks)
+                wrote++
+                if (newest == null || time >= newest.first) newest = time to s
+            }
+            newest?.let { (time, s) ->
+                x("UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=? AND last_time<?",
+                    time, s.text.ifBlank { WaPage.PICTURE }, if (s.out) "" else s.sender, s.out, conv, time)
+            }
+            wrote
+        }
+        bump()
+        return wrote
+    }
+
+    /** The page's ticks on one of the person's own messages: went (a hand-off or a send still going did go), arrived, read. */
+    private fun ticks(row: Long, ticks: Int) {
+        if (ticks >= WaPage.SENT) x("UPDATE msg SET send_state=${SendState.SENT}, send_note='' WHERE id=? AND send_state IN (${SendState.SENDING}, ${SendState.HANDED})", row)
+        if (ticks >= WaPage.DELIVERED) x("UPDATE msg SET got=? WHERE id=? AND got=0", WaPage.NO_CLOCK, row)
+        if (ticks >= WaPage.READ) x("UPDATE msg SET seen=? WHERE id=? AND seen=0", WaPage.NO_CLOCK, row)
+    }
+
     fun markRead(conv: Long) { set(conv, "unread", 0); onRead?.invoke(conv) }
     fun markUnread(conv: Long) = set(conv, "unread", 1)
     fun setPinned(conv: Long, on: Boolean) = set(conv, "pinned", on)
@@ -691,11 +776,12 @@ class Store(val home: File) {
     }
 
     /** Oldest first. */
-    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call FROM msg WHERE conv=? ORDER BY time, id", conv) {
+    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen FROM msg WHERE conv=? ORDER BY time, id", conv) {
         buildList {
             while (it.next()) add(Msg(
                 it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
                 it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11), com.eumeter.eumessages.Calls.decode(it.getString(12)),
+                it.getString(13), it.getString(14), it.getLong(15), it.getLong(16),
             ))
         }
     }

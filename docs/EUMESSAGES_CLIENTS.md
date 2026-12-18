@@ -390,8 +390,8 @@ unofficial client: the page is WhatsApp's, linked as a computer is.
     from the page's known shape (`data-id`, `data-pre-plain-text`,
     `msg-check`/`msg-dblcheck` icons, blue for read, an `aria-label` with a
     number for the unread badge, Escape to close a chat), all in `P`; the
-    stand-in page proves the rules, not the shape. The desktop does not read
-    its page yet (below).
+    stand-in page proves the rules, not the shape. The desktop reads its page
+    the same way (below).
 - **Faces in groups** (notifications, not the page): each sender's picture
   from the group notification (MessagingStyle person icon) is kept small per
   conversation and sender (`Store.senderFace`, at most 64 per conversation,
@@ -410,10 +410,19 @@ unofficial client: the page is WhatsApp's, linked as a computer is.
   reading: in/out, ticks, reactions, an album of three, a group, a chat
   unread there left closed), NOT against WhatsApp's: that takes a linked
   account.
-- **The desktop** (eubrowser's page actor, `EumessagesWebChild.sys.mjs`)
-  still only sends. Reading there needs a `read` op on eumessages-desktop's
-  socket, the same reading in the child's `P`, and the desktop store to merge
-  by `WaPage` (already compiled there); not built. If WhatsApp changes its
+- **The desktop reads too (2026-12-18).** eumessages-desktop's socket gives
+  eubrowser's page actor a `read` job beside `send` (`Web.read`; answered
+  with `{"op":"page","n","reading"}`), the child reads the chat with the
+  same parts as `waweb.js` (its `P`), and `PageRead` lands it with the shared
+  `WaReading`/`WaPage` into the desktop store (v10: `wid`, `wreact`, `got`,
+  `seen`; `Store.mergePage`, the phone's line for line). An open WhatsApp
+  conversation is read at most every 20 s while the window is in front; a
+  chat still unread in WhatsApp is never opened there, only counted, and
+  read in WhatsApp = read here. Bubbles say "Arrived" / "Read" and carry the
+  page's reactions. Tests: `PageReadTest` (desktop),
+  `eubrowser/desktop/tests/eumessages_send_test.py` (a real headless engine,
+  a stand-in page: the open chat, ticks, a reaction, a chat left unopened).
+  Never against WhatsApp's real page. If WhatsApp changes its
   page, the place to mend is `P` at the top of `waweb.js` (and the desktop's
   twin). WhatsApp signs a linked page out when the phone's own WhatsApp has
   not been online for about two weeks.
@@ -588,10 +597,12 @@ Mark all read / Mark read of several are held the same 5 s.
 bubble of the person's own only what is known is said: "Arrived" / "Read"
 from a linked Signal's receipts (with the time), and from WhatsApp's page's
 ticks (no time: the page gives none, `WaPage.NO_CLOCK`); unknown says nothing,
-never "not read". Texts: eumessages asks the network for no delivery report
-(`sendMultipartTextMessage(…, null)`), so a text says nothing; asking for them
-would be a switch of its own (other SMS apps keep it off by default), not
-built.
+never "not read". Texts (2026-12-18): Settings › Text messages › "Ask for
+delivery reports" (off until switched on, as in other SMS apps) asks the
+network for a report on each text's last part (`SmsDeliveredReceiver`,
+`SmsRules.report`: GSM TP-Status, CDMA error class); delivered = "Arrived"
+with the time the report came, and the phone's own text store gets the same
+STATUS. Texts have no read receipts, so nothing says "Read".
 
 ### What each path does (audit, 2026-11-21; ✔ told, — not told)
 

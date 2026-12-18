@@ -151,6 +151,23 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         get() = prefs.getBoolean("markReadThere", false)
         set(v) { prefs.edit().putBoolean("markReadThere", v).apply(); bump() }
 
+    /**
+     * DELIVERY REPORTS FOR TEXTS (2026-12-18; Jim: "knowing if a message is read or not instead of always assuming
+     * no"): each text sent as the SMS app asks the network to say when it reached the other phone (Sms.handOver,
+     * SmsDeliveredReceiver), shown as "Arrived" under it. Off until switched on, as in most phones' messaging apps.
+     */
+    var smsReports: Boolean
+        get() = prefs.getBoolean("smsReports", false)
+        set(v) { prefs.edit().putBoolean("smsReports", v).apply(); bump() }
+
+    /** The network's report on one of the person's texts: it reached the other phone at [at]. */
+    fun delivered(msg: Long, at: Long) {
+        if (msg < 0) return
+        writableDatabase.execSQL("UPDATE msg SET got=? WHERE id=? AND got=0", arrayOf(at, msg))
+        touchedMsg(msg)
+        bump()
+    }
+
     /** eumessages posts its own notification for each new message (one place, one look, one tap into the thread). */
     var deliver: Boolean
         get() = prefs.getBoolean("deliver", false)

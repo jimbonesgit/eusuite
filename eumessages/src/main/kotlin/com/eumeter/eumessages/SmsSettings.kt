@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,6 +87,11 @@ internal fun SmsSettings(store: Store) {
             else runCatching { askRole.launch(ask) }.onFailure { chips.say("Android's SMS app dialog didn't open. It is in the phone's Settings › Apps › Default apps › SMS app.") }
         }, contentPadding = PaddingValues(0.dp)) { EuLabel("Make eumessages the SMS app") }
     } else {
+        var reports by remember { mutableStateOf(store.smsReports) }
+        EuSwitchRow(
+            "Ask for delivery reports", reports, { reports = it; store.smsReports = it },
+            about = "Each text you send asks the network to say when it reached the other phone; it then shows “Arrived” under it. Off until you switch it on, as in most phones' messaging apps: a few networks charge for these reports. Texts say nothing of being read.",
+        )
         TextButton(onClick = {
             runCatching { context.startActivity(Sms.defaultAppsSettings()) }.onFailure { chips.say("Android's default apps page didn't open. It is in the phone's Settings › Apps › Default apps.") }
         }, contentPadding = PaddingValues(0.dp)) { EuLabel("Choose another SMS app") }

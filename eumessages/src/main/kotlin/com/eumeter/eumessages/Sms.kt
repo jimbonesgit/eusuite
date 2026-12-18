@@ -184,6 +184,7 @@ object Sms {
     // ── sending ─────────────────────────────────────────────────────────────
 
     const val ACTION_SENT = "com.eumeter.eumessages.SMS_SENT"
+    const val ACTION_DELIVERED = "com.eumeter.eumessages.SMS_DELIVERED"
 
     /** Hands [text] to the phone for the conversation [key]; false when eumessages isn't the SMS app or has no number for it. */
     fun send(context: Context, key: String, text: String, row: Long = -1): Boolean {
@@ -220,7 +221,16 @@ object Sms {
             Intent(context, SmsSentReceiver::class.java).setAction(ACTION_SENT).putExtra("conv", conv).putExtra("row", row?.toString()).putExtra("msg", msg),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        sms.sendMultipartTextMessage(to, null, parts, sent, null)
+        // a delivery report, asked only with "Ask for delivery reports" on, on the last part: a long text has arrived
+        // when its last part has. Mutable (to an explicit receiver of ours) so the phone can put the report into it.
+        val reports: ArrayList<PendingIntent?>? = if (!Store.get(context).smsReports) null else ArrayList<PendingIntent?>().apply {
+            for (i in parts.indices) add(if (i < parts.size - 1) null else PendingIntent.getBroadcast(
+                context, (System.nanoTime() and 0x7fffffff).toInt() + parts.size + 1,
+                Intent(context, SmsDeliveredReceiver::class.java).setAction(ACTION_DELIVERED).putExtra("row", row?.toString()).putExtra("msg", msg),
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
+            ))
+        }
+        sms.sendMultipartTextMessage(to, null, parts, sent, reports)
         return row
     }
 
@@ -314,6 +324,30 @@ class SmsSentReceiver : BroadcastReceiver() {
                 if (!ok && conv >= 0) Notifier.note(context, store, conv, "A text didn't go: the phone couldn't send it. It is in the conversation, marked Not sent.")
             } finally { done.finish() }
         }.start()
+    }
+}
+
+/**
+ * The network's DELIVERY REPORT on a text sent from here (asked only with "Ask for delivery reports" on; Sms.handOver):
+ * delivered = "Arrived" under it, with the time the report came; the phone's own text store is told the same (its
+ * STATUS column), so another SMS app shows it too. A report that the network is still trying, or gave up, leaves
+ * "Arrived" unsaid.
+ */
+class SmsDeliveredReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Sms.ACTION_DELIVERED) return
+        val pdu = intent.getByteArrayExtra("pdu") ?: return
+        val format = intent.getStringExtra("format")
+        val status = runCatching { android.telephony.SmsMessage.createFromPdu(pdu, format)?.status }.getOrNull() ?: return
+        val said = SmsRules.report(status, format)
+        intent.getStringExtra("row")?.let(Uri::parse)?.let { row ->
+            val s = when (said) { SmsRules.DELIVERED -> Telephony.Sms.STATUS_COMPLETE; SmsRules.PENDING -> Telephony.Sms.STATUS_PENDING; else -> Telephony.Sms.STATUS_FAILED }
+            runCatching { context.contentResolver.update(row, ContentValues().apply { put(Telephony.Sms.STATUS, s) }, null, null) }
+        }
+        if (said != SmsRules.DELIVERED) return
+        val msg = intent.getLongExtra("msg", -1)
+        val done = goAsync()
+        Thread { try { Store.get(context).delivered(msg, System.currentTimeMillis()) } finally { done.finish() } }.start()
     }
 }
 

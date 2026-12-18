@@ -24,6 +24,24 @@ object SmsRules {
     data class Part(val from: String, val body: String, val time: Long)
     data class Text(val from: String, val body: String, val time: Long)
 
+    /** What a delivery report says: [DELIVERED], [PENDING] (the network is still trying), or [FAILED]. */
+    const val DELIVERED = 1; const val PENDING = 0; const val FAILED = -1
+
+    /**
+     * A delivery report's status ([status] = SmsMessage.getStatus of the report, [format] "3gpp" or "3gpp2"). GSM's
+     * TP-Status (3GPP TS 23.040 §9.2.3.15): below 0x20 the message was delivered, 0x20–0x3F the network is still
+     * trying, above that it gave up. CDMA (Android keeps the error class in bits 24–25): 0 delivered, 2 still trying,
+     * 3 gave up.
+     */
+    fun report(status: Int, format: String?): Int = if (format == "3gpp2") {
+        when ((status shr 24) and 0x03) { 0 -> DELIVERED; 2 -> PENDING; else -> FAILED }
+    } else when {
+        status < 0 -> PENDING
+        status < 0x20 -> DELIVERED
+        status < 0x40 -> PENDING
+        else -> FAILED
+    }
+
     fun join(parts: List<Part>): List<Text> =
         parts.groupBy { it.from }.map { (from, ps) -> Text(from, ps.joinToString("") { it.body }, ps.minOf { it.time }) }
 

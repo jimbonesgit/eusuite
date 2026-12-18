@@ -212,6 +212,7 @@ fun main(args: Array<String>) {
     bus.start()
     val link = Link(store, bus).also { it.start() }
     link.web = Web(store).also { it.start() }
+    link.page = PageRead(store, link.web!!)
     link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
     // eumail's mail, read through its door when the inbox shows it (DeskEumail; nothing of it kept here)
     val mail = DeskEumail(store)
@@ -1078,6 +1079,8 @@ private fun ThreadPane(
                 bus?.seen(id)
             } else if (store.openConv == id) store.openConv = -1
         }
+        // WHAT WHATSAPP'S OWN PAGE SHOWS OF THIS CHAT (PageRead): read on opening and as things change, at most every 20 s
+        LaunchedEffect(id, msgs.size, inFront, v) { if (inFront) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { link?.page?.read(conv) } }
         LaunchedEffect(id, msgs.size) {
             link?.wantFace(conv)
             // the newest message — unless something is being looked for: then the list stays on what was found
@@ -1246,7 +1249,10 @@ private fun BubbleRow(
             }
             if (!m.out) BubbleMore(hovered || picked, pick)
         }
-        if (l.reactions.isNotEmpty()) ReactionChips(l.reactions, m.out)
+        if (l.reactions.isNotEmpty() || !m.wreact.isNullOrBlank()) ReactionChips(l.reactions, m.out, m.wreact)
+        // what is KNOWN of it there (WhatsApp's page's ticks, which carry no clock); unknown says nothing
+        val reached = if (!m.out || sending || failed) null else if (m.seen > 0) "Read" else if (m.got > 0) "Arrived" else null
+        if (reached != null && !handed) Text(reached, Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         when {
             sending -> Text("Sending…", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
             // NOT SENT, on the message itself, with why and the way on — kept with the row, so still here after a restart
@@ -1306,9 +1312,15 @@ private fun Picture(store: Store, name: String, app: String) {
  * reaction counts. Clicked: the lines as they arrived, word for word, selectable.
  */
 @Composable
-private fun ReactionChips(lines: List<Msg>, out: Boolean) {
+private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) {
     val c = MaterialTheme.colorScheme
-    val chips = remember(lines) { Reactions.chips(lines.mapNotNull { Reactions.given(it.text, it.sender, it.out, it.time, it.id, it.react) }) }
+    val given = remember(lines) { lines.mapNotNull { Reactions.given(it.text, it.sender, it.out, it.time, it.id, it.react) } }
+    // WHATSAPP'S PAGE, where it has shown this message, says what stands now (made in WhatsApp too); who gave them, where
+    // the notifications' lines say. Else the lines alone. (The phone's rule, eumessages MainActivity ReactionChips.)
+    val chips = remember(given, page) {
+        if (page.isNullOrBlank()) Reactions.chips(given)
+        else { val who = Reactions.chips(given).associate { it.emoji to it.who }; com.eumeter.eumessages.WaPage.chips(page).map { (e, n) -> Reactions.Chip(e, who[e]?.takeIf { it.size == n } ?: List(n) { "" }) } }
+    }
     var open by remember(lines.firstOrNull()?.id) { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         val chipMod = Modifier.clip(RoundedCornerShape(4.dp)).background(c.surfaceVariant).border(1.dp, c.outlineVariant, RoundedCornerShape(4.dp))
@@ -1316,7 +1328,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
         if (chips.isEmpty()) Text("Reaction taken back", chipMod, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         for (ch in chips) Text(
             ch.emoji + if (ch.who.size > 1) " ${ch.who.size}" else "",
-            chipMod.semantics { contentDescription = ch.emoji + " from " + ch.who.joinToString(", ") },
+            chipMod.semantics { contentDescription = ch.emoji + (if (ch.who.all { it.isEmpty() }) " × ${ch.who.size}" else " from " + ch.who.filter { it.isNotEmpty() }.joinToString(", ")) },
             style = MaterialTheme.typography.labelMedium, color = c.onSurface,
         )
     }

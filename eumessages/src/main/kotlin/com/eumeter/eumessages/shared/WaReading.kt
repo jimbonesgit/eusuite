@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.time.ZoneId
 
 /**
- * One reading of a chat on WhatsApp's page (assets/waweb.js `read`), as eumessages takes it: the chat's unread count
+ * One reading of a chat on WhatsApp's page (the phone: assets/waweb.js `read`; the computer: eubrowser's layer, EumessagesWebChild `read`), as eumessages takes it: the chat's unread count
  * in WhatsApp, whether the chat was opened, and its messages as [WaPage.Seen] with each picture's bytes. Plain (no
  * Android), so it is tested on the JVM.
  *
