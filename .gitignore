@@ -60,3 +60,8 @@ eumaps/worker/.wrangler/
 
 # Python caches
 __pycache__/
+
+# Python caches and office lock files: never kept
+__pycache__/
+*.pyc
+.~lock.*

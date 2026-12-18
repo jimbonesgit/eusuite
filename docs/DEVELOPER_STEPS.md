@@ -70,16 +70,25 @@ You decided on 2026-12-18 to make the whole source public, so that anyone can us
 progressing. It goes to **github.com/jimbonesgit/eusuite**, with its history, under the GPL 3 licence already at the
 top of the repository.
 
-**What is published is a copy, made by the script**
-- Every commit keeps its date, message and content.
-- Every commit is credited to jimbonesgit (its GitHub noreply address, never your mail address).
-- The private account's name, wherever it is written, reads "the private account".
-- The same history always makes the same copy, so publishing again later only adds the new commits on top. Nothing
-  is ever replaced.
+**What is published is a copy, made by the script.** In every commit of the history:
+- every commit is credited to jimbonesgit (its GitHub noreply address, never your mail address);
+- the private account's name reads "the private account";
+- your given name reads **Jim**: "Jim" becomes "Jim", `docs/FOR_JIM*.md` are `docs/FOR_JIM*.md`, `/home/jim` is
+  `/home/jim`. Your last name appears nowhere;
+- swear words are starred (`f***`, `f***ing`, `s***`, `d***`). There were twelve, all quotes of you, in comments and
+  docs;
+- Python's cache files and an office lock file, which were kept by mistake, are left out (they held the computer's
+  name).
 
-**Know before you publish.** These become public, and stay public once seen:
-- **Your words.** The documents quote your requests and decisions, word for word, with your first name. That includes
-  frustrated ones: twelve files hold a swear word you wrote.
+Data that is other people's words is left as it is: places such as "Saint Jim" in eumaps' place list, test
+fixtures. Dates and everything else are unchanged. Before anything is pushed, every commit and every file of the copy
+is read again, and the script refuses if any of these words is left. The same history always makes the same copy, so
+publishing again later only adds the new commits on top; nothing is ever replaced. Your private repository itself is
+not changed: there "Jim" stays.
+
+**Still public, and staying public once seen:**
+- **Your words.** The documents quote your requests and decisions word for word, as Jim, the frustrated ones too
+  (starred).
 - **"Jim Bones"**, the name on the release signing key (step 10). It is inside every phone app a release carries.
 - **Plans and open questions** in `docs/`, including what is unfinished and what has never been tried on a device.
 - Your contact address for eumaps' journey server (jimbonesmail@gmail.com). It is already in the app.

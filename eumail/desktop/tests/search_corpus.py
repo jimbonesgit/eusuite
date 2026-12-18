@@ -11,7 +11,7 @@ FIRST = ["Sarah", "Sarah", "Sarah", "Sarah", "Tom", "Tom", "Tom", "Alex", "Alex"
          "Lena", "Omar", "Grace", "Hugo", "Ines", "Kenji", "Leo", "Mia", "Nadia", "Oscar", "Paula", "Quentin", "Rosa", "Sven",
          "Talia", "Umar", "Vera", "Will", "Xavier", "Yara", "Zoe", "Ben", "Clara", "Dev", "Elif", "Finn", "Gita", "Hana",
          "Ivan", "Julia", "Karl", "Lucia", "Marek", "Nina", "Otto", "Petra"]
-LAST = ["Chen", "Miller", "Okafor", "Patel", "Brooks", "Nguyen", "Weber", "Rossi", "Kim", "Silva", "Garcia", "Haddad",
+LAST = ["Chen", "Miller", "Okafor", "Patel", "Mensah", "Nguyen", "Weber", "Rossi", "Kim", "Silva", "Garcia", "Haddad",
         "Iyer", "Berg", "Novak", "Farouk", "Lee", "Moreau", "Duarte", "Sato", "Fischer", "Lund", "Aziz", "Clarke", "Varga",
         "Dubois", "Ortiz", "Holm", "Levi", "Shah", "Kowal", "Price", "Ferreira", "Ali", "Young", "Adler", "Becker", "Rao",
         "Yilmaz", "Walsh", "Desai", "Mori", "Petrov", "Santos", "Wolf", "Russo", "Nowak", "Ahmed", "Lang", "Horvat"]

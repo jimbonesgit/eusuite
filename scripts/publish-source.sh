@@ -5,8 +5,8 @@
 #   scripts/publish-source.sh          checks only: says what would be published and whether anything stops it
 #   scripts/publish-source.sh --go     checks, then creates the public repository if it is missing and pushes main
 #
-# What is pushed is a COPY of main's history made by scripts/publish-export.py: every commit as jimbonesgit, and the
-# private account's name, wherever it is written, as "the private account". The same history always makes the same
+# What is pushed is a COPY of main's history made by scripts/publish-export.py: every commit as jimbonesgit, the
+# private account's name as "the private account", Jim as Jim, swear words starred (checked by publish-check-copy.py). The same history always makes the same
 # copy, so running this again after later work only adds the new commits. It never force-pushes. Everything it checks
 # is local; only --go talks to GitHub, as the account gh has active.
 set -u
@@ -46,8 +46,9 @@ sec=$(git grep -n -i -E '^\s*[a-z_.]*client_secret\s*=\s*\S' || true)
 [ "$bad" = 0 ] && say "none found"; [ "$before" = 1 ] && bad=1
 
 say "== Who the public copy says wrote it"
-say "every commit as jimbonesgit (its GitHub noreply address); the private account's name, wherever written, reads"
-say "\"the private account\" (scripts/publish-export.py). Dates, messages and contents otherwise as they are."
+say "every commit as jimbonesgit (its GitHub noreply address); the private account's name reads \"the private account\";"
+say "Jim reads Jim (docs/FOR_JIM*.md are FOR_JIM*.md); swear words are starred; __pycache__ and lock files left out"
+say "(scripts/publish-export.py). Dates and contents otherwise as they are."
 
 say "== Size"
 big=$(git ls-files -z | xargs -0 -r du -k 2>/dev/null | awk '$1 > 51200 {print $2" ("int($1/1024)" MB)"}')
@@ -62,15 +63,10 @@ if [ "$bad" = 1 ]; then say; say "NOT PUBLISHED: fix what is named above, then r
 # make_copy <email> <bare repo>: the public copy of main's history, checked to hold no trace of the private account
 make_copy() {
   rm -rf "$2"; git init -q --bare "$2"
-  git fast-export --signed-tags=strip --signed-commits=strip --reencode=yes main \
+  git fast-export --show-original-ids --signed-tags=strip --signed-commits=strip --reencode=yes main \
     | python3 -I scripts/publish-export.py "$1" | git -C "$2" fast-import --quiet || return 1
   git -C "$2" symbolic-ref HEAD refs/heads/main
-  local left
-  left=$(git -C "$2" log --format='%an %ae %cn %ce%n%B' main | grep -i -c the private account)
-  [ "$left" -eq 0 ] || { say "the copy's commits still name the private account ($left lines)"; return 1; }
-  left=$(git -C "$2" rev-list --objects main | git -C "$2" cat-file --batch-check='%(objecttype) %(objectname)' \
-    | awk '$1=="blob"{print $2}' | git -C "$2" cat-file --batch | grep -a -i -c the private account || true)
-  [ "$left" -eq 0 ] || { say "the copy's files still name the private account ($left lines)"; return 1; }
+  python3 -I scripts/publish-check-copy.py "$2" || return 1
   [ "$(git -C "$2" rev-list --count main)" = "$(git rev-list --count main)" ] || { say "the copy lost commits"; return 1; }
 }
 
@@ -78,7 +74,7 @@ if [ "$GO" = 0 ]; then
   say "== Making the public copy (on this computer only)"
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   if make_copy "0+jimbonesgit@users.noreply.github.com" "$T/copy.git"; then
-    say "made and checked: $(git -C "$T/copy.git" rev-list --count main) commits, no trace of the private account"
+    say "made and checked: no trace of the private account, the given name or a swear word"
   else say; say "NOT PUBLISHED: the public copy could not be made clean (above)."; exit 1; fi
   say; say "Nothing stops it. Nothing was published (this was the check). To publish: scripts/publish-source.sh --go"; exit 0
 fi
