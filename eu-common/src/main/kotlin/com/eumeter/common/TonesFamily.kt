@@ -23,11 +23,12 @@ object TonesFamily {
 
     /**
      * Family apps this door cannot reach: eumaps and euoffice follow the tide with a switch of their own only (their
-     * pages keep it), and on the phone eubrowser (Firefox) has no tones. eumail's phone app follows the tide since
-     * 2026-12-18 and answers [OP] through its own family door (EumailFamilyProvider), so it is a target.
+     * pages keep it). eumail's phone app follows the tide since 2026-12-18 and answers [OP] through its own family
+     * door (EumailFamilyProvider), and eubrowser's the same day through its own (EubrowserFamilyProvider), so both
+     * are targets.
      */
     val OWN_SWITCH: Set<String> = setOf(EuApps.EUMAPS.name, EuApps.EUOFFICE.name)
-    val WITHOUT_ON_PHONE: Set<String> = OWN_SWITCH + setOf(EuApps.EUBROWSER.name)
+    val WITHOUT_ON_PHONE: Set<String> = OWN_SWITCH
 
     /** The apps the master sets on the phone (every family app with a phone app, but eumeter itself and [WITHOUT_ON_PHONE]). */
     fun phoneTargets(): List<EuApps.App> =

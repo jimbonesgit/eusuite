@@ -132,6 +132,62 @@ choice (docs/FAMILY_UI.md §19).
   was checked to occur once in the current Firefox source; no apply.py run,
   no build, nothing seen on a screen.
 
+## Tones follow the day and the seasons (Jim, 2026-11-18)
+
+"day/night and seasonal variation in tones … each app deserves them … keeping
+the core palette the same, and still prioritizing user freedom of
+customization … not needing internet, just by datetime simple recipes". The
+family's recipe is eu-look `EuTide.kt`: only the GROUNDS move (backgrounds and
+surface steps), never an accent, a text or a chosen colour; continuous; text
+kept at 4.5 : 1 or no lower than it was. On by default, each app's own switch.
+
+- **Desktop**: eubrowser's own documents (chrome, `about:` pages, the new tab),
+  `scripts/mozilla/EuTones.sys.mjs` + `eu-look/web/eu-tide.js`; never a web page.
+  Switch: pref `eu.tones` and `~/.config/eu/tones/eubrowser`.
+- **Phone** (2026-12-18; `apply.py` `tide()`, files in `android/layer/tide/`).
+  eubrowser's phone keeps Firefox's own palette (the layer only gave the home
+  page its warm dark), so it is Firefox's own grounds that move:
+  - Compose screens (the toolbar, the home page, the tabs tray, the menus, the
+    sheets, most of Settings' newer screens): one line in `FirefoxTheme.kt`
+    hands its content to `EubrowserTideOver` (`EubrowserTideTheme.kt`), which
+    reads back the scheme Firefox just laid (Material's grounds and Acorn's
+    own three: `surfaceDimVariant`, `surfaceContainerSelected`,
+    `sheetOutline`), moves them by `EubrowserTide.kt` and lays them again
+    through AcornTheme. `EubrowserTide.kt` is eu-look's `EuTide` word for word
+    but its name. The clock is read every 5 minutes; a new scheme only when
+    one of the tide's 32 steps is crossed.
+  - View screens (Settings' preference pages, the older dialogs): one line in
+    `ThemeManager.setActivityTheme` lays one of 90 overlays
+    (`eubrowser_tide_styles.xml`, `EubrowserTideStyles.kt`, made from EuTide
+    itself by `tests/tide_test.sh --write` from Firefox's palette as
+    `tests/tide_palette.py` reads it) over the activity's theme. Coarser
+    steps (the day in 9, the year in 5), and they change when the activity is
+    made again (a new start, a theme change, the switch).
+  - The window's ground behind the home page (Firefox sets it outside any
+    theme: its surface, or the home's gradient, the family's warm dark in the
+    dark theme): one line in `HomepageEdgeToEdgeFeature.setBackground` hands
+    it to `EubrowserTones.window`, which sets the same colours moved.
+  - **Never moved**: web pages (their own colours, always), a private tab's
+    violet, the OLED theme, a wallpaper the person chose, the tab strip's
+    tabs on a tablet's home (fixed colours), the launcher icon.
+  - **The switch**: Settings › Customize › "Tones follow the day and
+    seasons", last under the themes, on by default; kept like eu-seam's
+    TonesPref (prefs `eu-tones`, key `follow`). eumeter's "Apply to all
+    family apps" reaches it through eubrowser's new family door
+    (`EubrowserFamilyProvider`, `com.eumeter.eubrowser.family`: `hello` and
+    `tones` only, eumeter only), behind the family's signature-level
+    FAMILY_SEAM, which the manifest now declares as every family app does
+    (granted silently, only to family-signed apps; no access, nothing asked).
+  - Tests: `tests/tide_test.sh` (seconds, no build, nothing fetched): the copy
+    answers as EuTide at every quarter hour of leap and common years and on
+    every ground of Firefox's palettes; grounds lighter at 13:00 than 01:00
+    and warmer at night; nothing but grounds changes and the overlays name
+    grounds only; the contrast floor all day all year, extra grounds
+    included; off gives Firefox's scheme untouched; the overlays in the layer
+    are what EuTide makes today. A one-number change to the copy fails it.
+    `tide_palette.py` also fails if Firefox's Compose and View palettes drift
+    apart. Not seen on a phone.
+
 ## eubrowser's own actions in the browser's menus (Jim, 2026-11-21)
 
 "eubrowser options…", "Bring over from Firefox…" and "Add an ad blocker…"

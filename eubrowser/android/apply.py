@@ -28,6 +28,8 @@ a Firefox clone that I can customise as I find changes desired"):
     (layer/home/EubrowserHomeGrid.kt, ours; one call in Firefox's Homepage.kt
     points at it), and the other home sections off until switched on.
     EUBROWSER_HOME_GRID=0 lays everything but this (Firefox's own home).
+  - the grounds of its own screens follow the day and the seasons, the
+    family's tide (eu-look EuTide), with its own switch; tide() below.
 """
 import os, re, shutil, subprocess, sys
 
@@ -550,7 +552,67 @@ def main(src):
                     sessionTranslationsState.translationEngineState?.initialFromLanguage(translateFromLanguages)
                         ?.takeUnless { !sessionTranslationsState.isTranslated && sameLanguage(it.code, reading?.code) }
 """)
+    tide(app, edit)
     print("eubrowser layer laid over", os.path.relpath(app))
+
+
+def tide(app, edit):
+    """THE TIDE (Jim, 2026-11-18: "day/night and seasonal variation in tones … each app deserves them"; eu-look
+    EuTide): the grounds of eubrowser's own screens follow the day and the seasons, on unless Settings › Customize ›
+    "Tones follow the day and seasons" is turned off. Web pages keep their own colours; a private tab, the OLED theme
+    and a chosen wallpaper are never moved.
+      LAYER-ONLY (layer/tide): EubrowserTide.kt (the recipe, a faithful copy of EuTide; tests/tide_test.sh proves it
+      answers the same), EubrowserTideTheme.kt (the Compose screens), EubrowserTones.kt + the generated overlays
+      (eubrowser_tide_styles.xml, EubrowserTideStyles.kt; the View screens and the window's ground), the switch
+      (EubrowserTonesSetting.kt + its texts) and the family door (EubrowserFamilyProvider.kt: "hello", "tones").
+      PATCHES (one line each): FirefoxTheme's content goes through EubrowserTideOver; ThemeManager lays the overlay
+      as it sets the activity's theme; the home's window ground (HomepageEdgeToEdgeFeature); the switch under the
+      themes (CustomizationFragment); the door and the family's signature-level FAMILY_SEAM in the manifest."""
+    ours = os.path.join(here, "layer", "tide")
+    main_ = os.path.join(app, "src", "main")
+    theme = os.path.join(main_, "java/org/mozilla/fenix/theme")
+    for name in ("EubrowserTide.kt", "EubrowserTideTheme.kt", "EubrowserTones.kt", "EubrowserTideStyles.kt", "EubrowserFamilyProvider.kt"):
+        shutil.copyfile(os.path.join(ours, name), os.path.join(theme, name))
+    shutil.copyfile(os.path.join(ours, "EubrowserTonesSetting.kt"), os.path.join(main_, "java/org/mozilla/fenix/settings/EubrowserTonesSetting.kt"))
+    shutil.copyfile(os.path.join(ours, "eubrowser_tide_styles.xml"), os.path.join(main_, "res/values/eubrowser_tide_styles.xml"))
+    for values in ("values", "values-de", "values-fr", "values-ja"):
+        os.makedirs(os.path.join(main_, "res", values), exist_ok=True)
+        shutil.copyfile(os.path.join(ours, "res", values, "eubrowser_tones_strings.xml"), os.path.join(main_, "res", values, "eubrowser_tones_strings.xml"))
+    print("  · the tide: our files laid")
+    java = "src/main/java/org/mozilla/fenix/"
+    edit(java + "theme/FirefoxTheme.kt", "the tide: every Compose screen",
+         "            gradients = gradients,\n            content = content,\n",
+         "            gradients = gradients,\n"
+         "            content = { EubrowserTideOver(theme, content) }, // eubrowser: the family's tide moves the grounds (layer file)\n")
+    edit(java + "theme/ThemeManager.kt", "the tide: the activity's theme (View screens)",
+         "        activity.setTheme(currentThemeResource)\n",
+         "        activity.setTheme(currentThemeResource)\n"
+         "        EubrowserTones.tide(activity, activity.theme) // eubrowser: today's grounds over the theme (layer file)\n")
+    edit(java + "home/HomepageEdgeToEdgeFeature.kt", "the tide: the window's ground behind the home",
+         "        activity.window?.setBackgroundDrawableResource(\n",
+         "        // eubrowser: the same ground moved by the family's tide (layer file); else Firefox's own, as before\n"
+         "        if (!isPrivateMode && org.mozilla.fenix.theme.EubrowserTones.window(activity, background == Background.HomeEdgeToEdge)) return\n"
+         "        activity.window?.setBackgroundDrawableResource(\n")
+    edit(java + "settings/CustomizationFragment.kt", "the tide: the switch",
+         "        setPreferencesFromResource(R.xml.customization_preferences, rootKey)\n",
+         "        setPreferencesFromResource(R.xml.customization_preferences, rootKey)\n"
+         "        EubrowserTonesSetting.settings(this) // eubrowser: \"Tones follow the day and seasons\" (layer file)\n")
+    edit("src/main/AndroidManifest.xml", "the family door: FAMILY_SEAM",
+         '    <uses-permission android:name="android.permission.INTERNET" />\n',
+         '    <uses-permission android:name="android.permission.INTERNET" />\n'
+         '    <!-- eubrowser: the eu family\'s own door, signature-level (granted silently, only to apps signed with the family\'s key;\n'
+         '         never asked of a person; reaches nothing but the family\'s doors). The same definition every family app carries. -->\n'
+         '    <permission android:name="com.eumeter.permission.FAMILY_SEAM" android:protectionLevel="signature" />\n'
+         '    <uses-permission android:name="com.eumeter.permission.FAMILY_SEAM" />\n')
+    edit("src/main/AndroidManifest.xml", "the family door: the provider",
+         '        <provider\n            android:name=".components.LensFileProvider"\n',
+         '        <!-- eubrowser: the family\'s door (EubrowserFamilyProvider: "hello", "tones"; layer file) -->\n'
+         '        <provider\n'
+         '            android:name="org.mozilla.fenix.theme.EubrowserFamilyProvider"\n'
+         '            android:authorities="com.eumeter.eubrowser.family"\n'
+         '            android:exported="true"\n'
+         '            android:permission="com.eumeter.permission.FAMILY_SEAM" />\n\n'
+         '        <provider\n            android:name=".components.LensFileProvider"\n')
 
 if __name__ == "__main__":
     if len(sys.argv) != 2: sys.exit(__doc__)

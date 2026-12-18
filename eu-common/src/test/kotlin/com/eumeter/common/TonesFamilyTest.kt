@@ -12,8 +12,7 @@ class TonesFamilyTest {
         val names = TonesFamily.phoneTargets().map { it.name }
         assertFalse("eumeter" in names)
         assertFalse("eumaps" in names)
-        assertFalse("eubrowser" in names)
-        for (n in listOf("eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eusafe", "eutime", "eumail")) assertTrue(n, n in names)
+        for (n in listOf("eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eusafe", "eutime", "eumail", "eubrowser")) assertTrue(n, n in names)
         assertTrue(TonesFamily.phoneTargets().all { it.androidPackage != null })
     }
 
