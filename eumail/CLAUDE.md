@@ -323,6 +323,13 @@ change is Jim's call).
   this area); tiles Unread, Recent from people, Search, any folder; kept in `eumail.grid.tiles`; `eumail.grid` false
   (gear: "Tiles where no mail is open") removes it. `tests/grid_rules_test.mjs` (Node), `tests/grid_test.py` (~2 min,
   two starts). docs/EUMAIL.md §10.4.
+- **Mail only** (2026-12-19; Jim: "eumail doesnt need thunderbirds calendar/tasks/chat/address book sidebar stuff or
+  any of that really, its a mail service moreso, we have eu alternatives for those anyway"): pref `eumail.mailOnly`
+  (default true). eumail-chrome.css hides under it the spaces side bar and its pinned button, the today pane, their
+  toolbar items, menus and app-menu entries; EumailUi `mailOnly` hides the menu entries inside closed menus (only what
+  it hid comes back), disables their keys (Ctrl+Shift+B, F11, the calendar's), closes their tabs a session restored,
+  and follows the pref live. Nothing deleted: contacts still suggest addresses, calendars and chat accounts stay as
+  they were. The gear's "Thunderbird's calendar, tasks, chat and address book" brings them back. ui_test.py.
 - **eumail as any family app's tab** (2026-11-29, docs/SHARED_TABS.md §14): the same door speaks the
   family's tab words (eu-desk TabWire), so the main window can be laid into any family app's strip;
   the gear's "Move to <app>"; eu-desk TabDoor and eubrowser name `eumail-tabs.sock` as eumail's door for tabs.

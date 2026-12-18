@@ -366,3 +366,19 @@ li.eumail-empty { display: none !important; }
 @media not (prefers-contrast) and (prefers-color-scheme: dark) {
   #tabpanelcontainer browser { background-color: var(--eu-d1, #14110E); }
 }
+
+/* Mail only (Jim, 2026-12-18: "eumail doesnt need thunderbirds calendar/tasks/chat/address book sidebar stuff"):
+   their side bar and its button, the today pane, their menu entries and buttons out of sight while eumail.mailOnly
+   (the gear's "Thunderbird's calendar, tasks, chat and address book" brings them back). Nothing is deleted. */
+@media -moz-pref("eumail.mailOnly") {
+  :is(#spacesToolbar, #spacesPinnedButton, #spacesToolbarReveal, #today-pane-panel, #today-splitter, #todayPaneSplitter,
+      #appmenu_spacesToolbar, #appmenu-new-calendar, #appmenu-open-calendar, #appmenu-new-chat-account,
+      #appmenu_newIMAccountMenuItem, #appmenu_newAB, #appmenu_newAccountHubAB,
+      #menu_Event_Task, #tasksMenu, #menu_goChat, #addressBookButton, #calendarButton, #tasksButton, #chatButton,
+      #account-hub-calendars-button,
+      #unifiedToolbarContent :is([item-id="address-book"], [item-id="chat"], [item-id="calendar"], [item-id="tasks"],
+                                 [item-id="new-event"], [item-id="new-task"],
+                                 [item-id="create-contact"], [item-id="add-as-event"], [item-id="add-as-task"])) {
+    display: none !important;
+  }
+}

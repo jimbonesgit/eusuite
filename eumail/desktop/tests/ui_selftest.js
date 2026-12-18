@@ -165,6 +165,17 @@
         out.gear = !!gear;
         out.gearBeforeAppMenu = !!gear && gear.nextElementSibling && gear.nextElementSibling.id == "button-appmenu";
         out.spacesHidden = win.gSpacesToolbar.isHidden;
+        try {
+          var shown = function (id) { var e = doc.getElementById(id); return e ? !e.hidden && win.getComputedStyle(e).display != "none" : null; };
+          var ids = ["spacesToolbar", "spacesPinnedButton", "today-pane-panel", "tasksMenu", "menu_goChat", "appmenu-new-calendar"];
+          var look = function () { var o = {}; ids.forEach(function (i) { o[i] = shown(i); }); return o; };
+          out.mailOnly = { on: look(), keyOff: doc.getElementById("key_addressbook") ? doc.getElementById("key_addressbook").hasAttribute("disabled") : null };
+          Services.prefs.setBoolPref("eumail.mailOnly", false); await wait(win, 400);
+          out.mailOnly.off = look();
+          out.mailOnly.keyBack = doc.getElementById("key_addressbook") ? !doc.getElementById("key_addressbook").hasAttribute("disabled") : null;
+          Services.prefs.clearUserPref("eumail.mailOnly"); await wait(win, 400);
+          out.mailOnly.again = look();
+        } catch (e) { out.errors.push("mail only: " + e); }
         if (gear) {
           gear.click();
           out.gearMenu = Array.from(doc.getElementById("eumail-gear-menu").children).map(function (m) { return m.getAttribute("label") || "-"; });

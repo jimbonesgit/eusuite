@@ -55,6 +55,7 @@ import * as Grid from "resource://eumail-ui/EumailGrid.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const P = {
+  mailOnly: "eumail.mailOnly",           // false: Thunderbird's calendar, tasks, chat and address book come back (eumail-chrome.css)
   brand: "eumail.brand",                 // false: Thunderbird's own name and logo
   showEmpty: "eumail.folders.show_empty",
   corner: "eumail.compose.corner",
@@ -127,6 +128,7 @@ export function init(dir) {
   if (started) return;
   started = true;
   try { Translate.init(); } catch (e) { report("translate", e); }
+  try { Services.prefs.addObserver(P.mailOnly, () => mailOnlyAll()); } catch (e) { report("mail only", e); }
   if (pref(P.brand, true)) {
     try { brand(dir); } catch (e) { report("brand", e); }
     try { sentAsThunderbird(); } catch (e) { report("sent mail's program name", e); }
@@ -298,7 +300,7 @@ function onDocument(doc) {
   const each = (what, fn) => { try { fn(); } catch (e) { report(what, e); } };
   if (url.startsWith(MESSENGER)) {
     each("born lent", () => Tabs.early(win));
-    whenReady(win, () => { gear(win); keepSize(win); each("tab strip", () => Tabs.attach(win)); each("keys", () => keys(win)); each("search", () => searchBox(win)); each("search box", () => Search.attachWindow(win)); each("compose", () => Compose.attach(win)); });
+    whenReady(win, () => { gear(win); keepSize(win); each("mail only", () => mailOnly(win)); each("tab strip", () => Tabs.attach(win)); each("keys", () => keys(win)); each("search", () => searchBox(win)); each("search box", () => Search.attachWindow(win)); each("compose", () => Compose.attach(win)); });
   } else if (url.startsWith("chrome://messenger/content/messageWindow.xhtml")) {
     whenReady(win, () => { each("keys", () => keys(win)); each("compose", () => Compose.attachMessageWindow(win)); });
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
@@ -381,8 +383,12 @@ function fillGear(win, popup) {
     const about = win.document.getElementById("tabmail")?.currentAbout3Pane;
     if (about) Conversation.reshow(about);
   }, conv ? { type: "checkbox", checked: "true" } : { type: "checkbox" });
+  // eumail is for mail (Jim, 2026-12-18): Thunderbird's calendar, tasks, chat and address book are out of sight; this brings them back
+  const only = pref(P.mailOnly, true);
+  item("Thunderbird's calendar, tasks, chat and address book", () => Services.prefs.setBoolPref(P.mailOnly, only),
+    only ? { type: "checkbox" } : { type: "checkbox", checked: "true" });
   const bar = win.gSpacesToolbar;
-  if (bar) {
+  if (bar && !only) {
     item("Side bar: contacts, calendar, tasks, chat", () => bar.toggleToolbar(!bar.isHidden),
       bar.isHidden ? { type: "checkbox" } : { type: "checkbox", checked: "true" });
   }
@@ -1447,6 +1453,50 @@ export function askFamily(app, req, timeoutMs = 4000) {
 /** eu://eumail/thread/<Message-ID>: what eumeter, eumessages and eufiles open eumail with. */
 export function mailLink(hdr) {
   return "eu://eumail/thread/" + encodeURIComponent(hdr.messageId);
+}
+
+/*
+ * Mail only (Jim, 2026-12-18: "eumail doesnt need thunderbirds calendar/tasks/chat/address book sidebar stuff or any of
+ * that really, its a mail service moreso, we have eu alternatives for those anyway that itnegrate better").
+ * eumail-chrome.css hides their side bar, buttons, menus and the today pane under the pref; here the tabs of theirs a
+ * session brought back are closed and their keys made to do nothing. Nothing is deleted: contacts stay and still
+ * suggest addresses, calendars and chat accounts stay as they were, and the gear's switch brings it all back.
+ */
+const NOT_MAIL_TABS = new Set(["calendar", "tasks", "chat", "addressBookTab"]);
+const NOT_MAIL_KEYS = ["key_addressbook", "todaypanekey", "calendar-new-event-key", "calendar-new-todo-key", "calendar-go-to-today-key",
+                       "calendar-delete-item-key", "calendar-delete-todo-key"];
+const NOT_MAIL_ITEMS = ["menu_goChat", "goChatSeparator", "tasksMenu", "menu_Event_Task", "appmenu_spacesToolbar",
+                        "appmenu_newIMAccountMenuItem", "appmenu_newIMContactMenuItem", "newIMAccountMenuItem", "newIMContactMenuItem",
+                        "joinChatMenuItem", "appmenu-new-calendar", "appmenu-open-calendar", "appmenu_newAB", "appmenu_newAccountHubAB",
+                        "spacesPopupButtonChat", "button-chat"];
+function mailOnly(win) {
+  const doc = win.document, on = pref(P.mailOnly, true);
+  for (const id of NOT_MAIL_KEYS) {
+    const k = doc.getElementById(id);
+    if (k) k.toggleAttribute("disabled", on);
+  }
+  // the keys that go to a space (Ctrl+Shift+B / C / D, F11 …) through Thunderbird's own commands
+  for (const id of ["cmd_addressBook", "cmd_chat", "calendar_toggle_todaypane_command"]) {
+    const c = doc.getElementById(id);
+    if (c) c.toggleAttribute("disabled", on);
+  }
+  // menu entries inside closed menus: hidden here too (CSS alone does not reach every one; Thunderbird's chat code
+  // sets some itself); only what eumail hid is shown again
+  for (const id of NOT_MAIL_ITEMS) {
+    const e = doc.getElementById(id);
+    if (!e) continue;
+    if (on && !e.hidden) { e.hidden = true; e.setAttribute("eumail-mail-only", "true"); }
+    else if (!on && e.hasAttribute("eumail-mail-only")) { e.hidden = false; e.removeAttribute("eumail-mail-only"); }
+  }
+  if (!on) return;
+  const tabmail = doc.getElementById("tabmail");
+  if (tabmail) for (const t of [...(tabmail.tabInfo || [])]) {
+    if (NOT_MAIL_TABS.has(t.mode && t.mode.name)) try { tabmail.closeTab(t); } catch (e) {}
+  }
+  try { const pane = doc.getElementById("today-pane-panel"); if (pane && pane.isVisible && pane.isVisible()) pane.setVisible(false, true, true); } catch (e) {}
+}
+function mailOnlyAll() {
+  for (const w of Services.wm.getEnumerator("mail:3pane")) try { mailOnly(w); } catch (e) { report("mail only", e); }
 }
 
 function familyMenu(win) {

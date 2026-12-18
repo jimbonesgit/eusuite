@@ -222,14 +222,20 @@ def main():
     check("mark: the logo asked of Thunderbird is ours", "eumail-ui/brand/icon48.png" in r.get("logo", "") and "eumail-ui/brand/about-logo.svg" in r.get("logoSvg", ""), [r.get("logo"), r.get("logoSvg")])
     check("first window: an ordinary size, not maximised", r.get("stored", {}).get("sizemode") == "normal" and 0 < int(r.get("stored", {}).get("width") or 0) <= 1180, r.get("stored"))
     check("side bar hidden at first", r.get("spacesHidden") is True, r.get("spacesHidden"))
+    mo = r.get("mailOnly") or {}
+    check("mail only: no calendar, tasks, chat or address book side bar, button, today pane or menus; their keys do nothing",
+          bool(mo.get("on")) and not any(v for v in mo["on"].values()) and mo.get("keyOff") is True, mo)
+    check("mail only switched off in the gear: the side bar's button and the menus come back (and go again)",
+          (mo.get("off") or {}).get("spacesPinnedButton") is not False and (mo.get("off") or {}).get("tasksMenu") is not False
+          and mo.get("keyBack") is True and not any(v for v in (mo.get("again") or {}).values()), mo)
     t = r.get("tones") or {}
     rgb = lambda h: "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
     check("tones: the grounds stand where the hour and the season put them, in the folder list too", bool(t) and t.get("now") == t.get("want") and t.get("list") == rgb(t["want0"]), t)
     check("tones: switched off, the plain palette; kept where eumeter's switch for every app keeps it; and on again", t.get("off") == "" and t.get("file") == "off" and t.get("again") == t.get("want") and t.get("file2") == "on", t)
     check("gear at the top right, before Thunderbird's menu button", bool(r.get("gear") and r.get("gearBeforeAppMenu")), r)
     menu = r.get("gearMenu") or []
-    check("gear: empty folders, conversation, side bar, checking, other addresses, Open settings last",
-          menu[-1:] == ["Open settings"] and "Conversation view" in menu and "Show empty folders" in menu and any(m.startswith("Side bar") for m in menu)
+    check("gear: empty folders, conversation, mail only, checking, other addresses, Open settings last",
+          menu[-1:] == ["Open settings"] and "Conversation view" in menu and "Show empty folders" in menu and "Thunderbird's calendar, tasks, chat and address book" in menu
           and any("Test account: " in m for m in menu) and any(m.startswith("Your other addresses") for m in menu), menu)
     check("checking said in words", r.get("checked") == ["Test account: only when you ask (Get Messages)"], r.get("checked"))
     check("start page is eumail's own file", r.get("startPage", "").startswith("file://") and r.get("startPage", "").endswith("/eumail-ui/start.html"), r.get("startPage"))
