@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A DEBUG BUILD ONLY (never in a release): the tests serve a list to the emulator from the computer it runs on
+     (10.0.2.2, plain http), so no test ever asks GitHub. TestList is set over adb; DUMP keeps every app out. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/test_network">
+        <receiver
+            android:name=".TestList"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

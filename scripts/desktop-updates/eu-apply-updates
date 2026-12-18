@@ -8,12 +8,20 @@
 #
 #   eu-apply-updates stage <deb> [--also-remove <old package>]   (root)
 #       copies the .deb into /var/lib/eu-updates/pending/<package>.deb.
+#       --from <commit>: the source it was built from (install-desktop.sh says
+#       so), so a release built from the same source is not fetched over it.
 #       A newer staging of the same app replaces an older one: newest wins.
 #   eu-apply-updates run                                           (root)
 #       the eu-updates.service loop: every pending .deb whose app has no
 #       process left is installed with dpkg -i; the rest wait, checked every
 #       2 s. Exits when nothing is pending (the .path unit starts it again
 #       when something is staged, and at boot when something still waits).
+#   eu-apply-updates fetch [on|off]                                (root)
+#       euinstaller's part on the computer (docs/EUINSTALLER.md): reads the
+#       family list from the public releases, believes it only with a good
+#       signature from the key this helper carries, and stages each installed
+#       app the list has newer. Run daily by eu-updates-fetch.timer. "off"
+#       stops it until "on" (or a sudo eu-apply-updates fetch run by hand).
 #   eu-apply-updates status [<package>…]                            (anyone)
 #       one line per app: <package> <state> <version> <when> <detail>
 #       state: staged | waiting (it is running) | applying | installed | failed
@@ -74,9 +82,14 @@ state_of() { cut -d' ' -f1 "$STATE/status/$1" 2>/dev/null; }
 
 # ---------------------------------------------------------------- stage
 cmd_stage() {
-  local deb="${1:-}" old="" pkg ver
+  local deb="${1:-}" old="" from="" pkg ver
   [ -f "$deb" ] || { echo "stage: no such file: $deb" >&2; return 2; }
-  [ "${2:-}" = --also-remove ] && old="${3:-}"
+  shift
+  while [ "$#" -gt 1 ]; do
+    case "$1" in --also-remove) old="$2" ;; --from) from="$2" ;; *) echo "stage: what is $1?" >&2; return 2 ;; esac
+    shift 2
+  done
+  [ -z "$from" ] || [[ "$from" =~ ^[0-9a-f]{7,64}$ ]] || { echo "stage: --from takes a commit" >&2; return 2; }
   pkg=$(dpkg-deb -f "$deb" Package 2>/dev/null) || { echo "stage: not a .deb: $deb" >&2; return 2; }
   ver=$(dpkg-deb -f "$deb" Version 2>/dev/null)
   valid_pkg "$pkg" || { echo "stage: refusing package '$pkg' (only eu… packages)" >&2; return 2; }
@@ -90,6 +103,9 @@ cmd_stage() {
   cp "$deb" "$STATE/pending/.$pkg.deb.tmp" && chmod 0644 "$STATE/pending/.$pkg.deb.tmp" \
     && mv -f "$STATE/pending/.$pkg.deb.tmp" "$STATE/pending/$pkg.deb" || return 1
   rm -f "$STATE/failed/$pkg.deb"
+  mkdir -p "$STATE/from"
+  if [ -n "$from" ]; then echo "$from" > "$STATE/from/.$pkg.tmp" && mv -f "$STATE/from/.$pkg.tmp" "$STATE/from/$pkg"
+  else rm -f "$STATE/from/$pkg"; fi
   set_status "$pkg" staged "$ver"
   echo "$pkg"
 }
@@ -337,8 +353,99 @@ cmd_run() {
   done
 }
 
+# ---------------------------------------------------------------- fetch
+# THE LIST: https://github.com/jimbonesgit/eusuite/releases/latest/download/eu-index.json, with eu-index.json.sig beside
+# it (scripts/release/make-index.py makes both). A list is believed only when the public key below accepts its
+# signature, and only when it is not older than the last one believed (an old list replayed cannot hold an app back).
+# A file is staged only when the list names it, its size and SHA-256 are the list's, and its package is the list's.
+# What it fetches: an app this computer HAS (never one it has not), when the list's build is
+#   - not the one already installed or waiting (the same SHA-256), and
+#   - not from the source this computer's own install was built from (stage --from), and
+#   - built after this computer installed the app (a newer build made here is never replaced by an older release).
+INDEX_URL=https://github.com/jimbonesgit/eusuite/releases/latest/download/eu-index.json
+INDEX_KEY=/usr/local/share/eu-updates/index-public.pem
+PROTO="=https"
+if [ "$(id -u)" != 0 ]; then
+  INDEX_URL="${EU_UPDATES_INDEX:-$INDEX_URL}"; INDEX_KEY="${EU_UPDATES_KEY:-$INDEX_KEY}"; PROTO="${EU_UPDATES_PROTO:-$PROTO}"
+fi
+# when this computer last installed <pkg> (dpkg's own file list of it is rewritten then); fails if it is not installed
+installed_since() {
+  if [ "$(id -u)" != 0 ] && [ -n "${EU_UPDATES_INSTALLED:-}" ]; then   # (the tests: "<package> <epoch>" lines)
+    awk -v p="$1" '$1 == p { print $2; f = 1 } END { exit !f }' "$EU_UPDATES_INSTALLED"; return
+  fi
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "install ok installed" || return 1
+  stat -c %Y "/var/lib/dpkg/info/$1.list" 2>/dev/null || echo 0
+}
+get() { curl -fsSL --proto "$PROTO" --retry 2 --connect-timeout 30 --max-time 3600 -o "$2" "$1"; }
+
+cmd_fetch() {
+  case "${1:-}" in
+    off) mkdir -p "$STATE"; : > "$STATE/fetch.off"; say "fetching from the releases is off (sudo eu-apply-updates fetch on)"; return 0 ;;
+    on)  rm -f "$STATE/fetch.off"; say "fetching from the releases is on" ;;
+    "")  [ -e "$STATE/fetch.off" ] && [ -n "${EU_FROM_TIMER:-}" ] && { say "fetching is off"; return 0; } ;;
+    *)   echo "fetch: on, off, or nothing" >&2; return 2 ;;
+  esac
+  local dir="$STATE/fetch" arch line pkg file size sum built url have when ok=0 n=0
+  mkdir -p "$dir"
+  exec 7>"$dir/.lock"; flock -n 7 || { say "a fetch is already under way"; return 0; }
+  rm -f "$dir"/*.part "$dir/eu-index.json" "$dir/eu-index.json.sig"
+  [ -f "$INDEX_KEY" ] || { say "NOT FETCHED: no list key at $INDEX_KEY"; return 1; }
+  get "$INDEX_URL" "$dir/eu-index.json" && get "$INDEX_URL.sig" "$dir/eu-index.json.sig" \
+    || { say "NOT FETCHED: the list could not be read from $INDEX_URL"; return 1; }
+  openssl dgst -sha256 -verify "$INDEX_KEY" -signature "$dir/eu-index.json.sig" "$dir/eu-index.json" >/dev/null 2>&1 \
+    || { say "NOT FETCHED: the list's signature is not good; nothing is believed"; rm -f "$dir/eu-index.json"*; return 1; }
+  arch=$(dpkg --print-architecture)
+  # one line per package for this computer: <package> <file> <size> <sha256> <built epoch> <base+file> ; first line: published and commit
+  local rows
+  rows=$(python3 -I - "$dir/eu-index.json" "$arch" "$(cat "$dir/published" 2>/dev/null)" "${PROTO#=}" 2>&1 <<'PY'
+import json, re, sys, datetime
+d = json.load(open(sys.argv[1])); arch = sys.argv[2]; last = sys.argv[3]; scheme = sys.argv[4]
+if d.get("format") != 1: sys.exit("a list of a format this helper does not know (%r)" % d.get("format"))
+pub = d.get("published", "")
+if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", pub): sys.exit("a list without its time")
+if last and pub < last: sys.exit("a list older than the last one believed (%s, before %s)" % (pub, last))
+base = d.get("base", "")
+if not base.startswith(scheme + "://"): sys.exit("a list whose files are not at an %s address" % scheme)
+commit = d.get("commit", "")
+print(pub, commit if re.fullmatch(r"[0-9a-f]{7,64}", commit or "") else "-")
+for e in d.get("computer", []):
+    pkg, f = e.get("package", ""), e.get("file", "")
+    if not re.fullmatch(r"eu[a-z0-9]+", pkg) or not re.fullmatch(r"[A-Za-z0-9._+~-]+\.deb", f): continue
+    if e.get("arch") not in (arch, "all"): continue
+    if not re.fullmatch(r"[0-9a-f]{64}", e.get("sha256", "")): continue
+    t = datetime.datetime.strptime(e["built"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+    print(pkg, f, int(e["size"]), e["sha256"], int(t), base + f)
+PY
+  ) || { say "NOT FETCHED: $rows"; return 1; }
+  local pub commit; read -r pub commit <<<"$(head -1 <<<"$rows")"
+  while read -r pkg file size sum built url; do
+    [ -n "$pkg" ] || continue
+    when=$(installed_since "$pkg") || continue   # never one it has not
+    for have in "$STATE/current/$pkg.deb" "$STATE/pending/$pkg.deb"; do
+      [ -f "$have" ] && [ "$(sha256sum "$have" | cut -d' ' -f1)" = "$sum" ] && continue 2
+    done
+    [ "$commit" != - ] && [ "$(cat "$STATE/from/$pkg" 2>/dev/null)" = "$commit" ] && continue
+    [ "$built" -gt "$when" ] || continue
+    n=$((n + 1))
+    if ! get "$url" "$dir/$pkg.part"; then say "$pkg: could not be downloaded ($url)"; rm -f "$dir/$pkg.part"; continue; fi
+    if [ "$(stat -c %s "$dir/$pkg.part")" != "$size" ] || [ "$(sha256sum "$dir/$pkg.part" | cut -d' ' -f1)" != "$sum" ] \
+       || [ "$(dpkg-deb -f "$dir/$pkg.part" Package 2>/dev/null)" != "$pkg" ]; then
+      say "$pkg: the download is not the file the list names; not staged"; rm -f "$dir/$pkg.part"; continue
+    fi
+    mv -f "$dir/$pkg.part" "$dir/$pkg.deb"
+    if [ "$commit" != - ]; then cmd_stage "$dir/$pkg.deb" --from "$commit" >/dev/null; else cmd_stage "$dir/$pkg.deb" >/dev/null; fi \
+      && { ok=$((ok + 1)); say "$pkg: newer build staged; it goes on when $pkg is next closed"; }
+    rm -f "$dir/$pkg.deb"
+  done < <(tail -n +2 <<<"$rows")
+  echo "$pub" > "$dir/.published.tmp" && mv -f "$dir/.published.tmp" "$dir/published"
+  rm -f "$dir/eu-index.json" "$dir/eu-index.json.sig"
+  if [ "$n" = 0 ]; then say "up to date (the list of $pub)"; else say "$ok of $n newer builds staged (the list of $pub)"; fi
+  [ "$ok" = "$n" ]
+}
+
 case "${1:-}" in
   stage)  shift; cmd_stage "$@" ;;
+  fetch)  shift; cmd_fetch "$@" ;;
   status) shift; cmd_status "$@" ;;
   run)    cmd_run ;;
   *) sed -n '2,25p' "$0" >&2; exit 2 ;;

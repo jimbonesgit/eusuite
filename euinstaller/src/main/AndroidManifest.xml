@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euinstaller (docs/EUINSTALLER.md): what it asks Android for, and why.
+     INTERNET                              reads the family's list and the apps from the public releases, nothing else
+     REQUEST_INSTALL_PACKAGES              installs them (Android also asks the person once, in its own settings)
+     UPDATE_PACKAGES_WITHOUT_USER_ACTION   Android 12 on: updates of apps it installed go on without a question
+     RECEIVE_BOOT_COMPLETED                the daily check is kept across a restart (JobScheduler)
+     POST_NOTIFICATIONS                    only asked for when "Tell me when an update needs me" is switched on -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- which of the family's apps are on the phone -->
+    <queries>
+        <package android:name="com.eumeter.app" />
+        <package android:name="com.eumeter.eusync" />
+        <package android:name="com.eumeter.eulock" />
+        <package android:name="com.eumeter.eumaps" />
+        <package android:name="com.eumeter.euweather" />
+        <package android:name="com.eumeter.euview" />
+        <package android:name="com.eumeter.eufiles" />
+        <package android:name="com.eumeter.eumessages" />
+        <package android:name="com.eumeter.keys" />
+        <package android:name="com.eumeter.euclock" />
+        <package android:name="com.eumeter.eubooks" />
+        <package android:name="com.eumeter.eucalendar" />
+        <package android:name="com.eumeter.eustudio" />
+        <package android:name="com.eumeter.eumusic" />
+        <package android:name="com.eumeter.eubrowser" />
+        <package android:name="com.eumeter.eumail" />
+        <package android:name="com.eumeter.euoffice" />
+        <package android:name="com.eumeter.eutube" />
+        <!-- (a family app added later, before euinstaller knows its name: every app with a front) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".InstallerApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.Euinstaller">
+
+        <!-- what euinstaller offers the family over its door (eu-seam): Receivers.kt -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Android's answers about installs: only Android sends them -->
+        <receiver android:name=".InstallResult" android:exported="false" />
+
+        <!-- install-phone.sh says which source an install was built from. DUMP is held by the shell (adb) and the
+             system only, never by an app: no app can send this. -->
+        <receiver
+            android:name=".BuiltFrom"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <service
+            android:name=".CheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>

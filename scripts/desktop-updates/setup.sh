@@ -7,6 +7,8 @@
 #   /usr/local/sbin/eu-apply-updates          the helper (root-owned)
 #   /etc/systemd/system/eu-updates.path       starts it when a .deb is staged
 #   /etc/systemd/system/eu-updates.service    and at boot if one still waits
+#   /etc/systemd/system/eu-updates-fetch.*    euinstaller: fetch newer builds daily (docs/EUINSTALLER.md)
+#   /usr/local/share/eu-updates/index-public.pem   the key the family list must be signed with
 #   /var/lib/eu-updates/                      staging (root-owned, 0755)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "setup.sh: run as root (sudo)" >&2; exit 1; }
@@ -21,7 +23,13 @@ put() { # put <from> <to> <mode>: replaced by rename (a running copy keeps its o
 put "$here/eu-apply-updates"   /usr/local/sbin/eu-apply-updates      0755
 put "$here/eu-updates.service" /etc/systemd/system/eu-updates.service 0644
 put "$here/eu-updates.path"    /etc/systemd/system/eu-updates.path    0644
-for d in "" pending work current failed keep log status; do
+put "$here/eu-updates-fetch.service" /etc/systemd/system/eu-updates-fetch.service 0644
+put "$here/eu-updates-fetch.timer"   /etc/systemd/system/eu-updates-fetch.timer   0644
+install -d -o root -g root -m 0755 /usr/local/share/eu-updates
+# the public key: beside this script in the deb (make-deb.sh), in scripts/release/ in the source
+key="$here/eu-index-public.pem"; [ -f "$key" ] || key="$here/../release/eu-index-public.pem"
+put "$key" /usr/local/share/eu-updates/index-public.pem 0644
+for d in "" pending work current failed keep log status from fetch; do
   install -d -o root -g root -m 0755 "/var/lib/eu-updates/$d"
 done
 if [ "$changed" = 1 ]; then
@@ -30,3 +38,5 @@ if [ "$changed" = 1 ]; then
 fi
 systemctl is-enabled --quiet eu-updates.path 2>/dev/null || systemctl enable --quiet eu-updates.path
 systemctl is-active --quiet eu-updates.path || systemctl start eu-updates.path
+systemctl is-enabled --quiet eu-updates-fetch.timer 2>/dev/null || systemctl enable --quiet eu-updates-fetch.timer
+systemctl is-active --quiet eu-updates-fetch.timer || systemctl start eu-updates-fetch.timer

@@ -109,6 +109,10 @@ if [ "${#DEB_APPS[@]}" -gt 0 ] || [ "$WANT_EUOFFICE" = 1 ]; then
   sudo scripts/desktop-updates/setup.sh
 fi
 EU_UPDATE=/usr/local/sbin/eu-apply-updates
+# The source these builds come from, told to the helper with each app (stage --from): euinstaller then never fetches
+# a public build made from the same source over this computer's own (docs/EUINSTALLER.md). Only for a clean tree:
+# with changes not yet committed, a build is not any commit's.
+FROM=(); git diff --quiet HEAD 2>/dev/null && FROM=(--from "$(git rev-parse HEAD)")
 STAGED=()      # the .deb apps handed to eu-apply-updates in this run
 RESULTS=()     # "<app>|<what happened>" for the last lines
 
@@ -168,7 +172,7 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
       extra=(--also-remove "$old")
       echo "$old is now called $app: the package $old goes when $app is installed (what you keep in it opens in $app)."
     fi
-    sudo "$EU_UPDATE" stage "${DEBS[$i]}" "${extra[@]}" >/dev/null && STAGED+=("$app") \
+    sudo "$EU_UPDATE" stage "${DEBS[$i]}" "${extra[@]}" "${FROM[@]}" >/dev/null && STAGED+=("$app") \
       || res "$app" "NOT updated: its .deb could not be staged (see above)"
   done
   rm -rf "$SLIM"

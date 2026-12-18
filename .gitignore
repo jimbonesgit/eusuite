@@ -65,3 +65,6 @@ __pycache__/
 __pycache__/
 *.pyc
 .~lock.*
+
+# the private key that signs the family list euinstaller reads (docs/EUINSTALLER.md); back it up (DEVELOPER_STEPS)
+eu-index-key.pem

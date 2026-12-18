@@ -84,6 +84,7 @@ MARKS = {
     "eucalendar": "eucalendar/src/main/res/drawable/ic_launcher_foreground.xml",   # K2 (Jim, 2026-12-09)
     "eureferences": "docs/marks/eureferences/mark-R14.xml",                  # R14 (Jim, 2026-12-04); desktop only
     "eumusic": "eumusic/src/main/res/drawable/ic_launcher_foreground.xml",   # U1 stands in until Jim picks (docs/marks/eumusic-candidates.png); phone only
+    "euinstaller": "euinstaller/src/main/res/drawable/ic_launcher_foreground.xml",   # I1 stands in until Jim picks (docs/marks/euinstaller-candidates.png); phone
     "eustudio": "docs/marks/eustudio/mark-S6.xml",                           # S6 (Jim, 2026-12-04); desktop only so far, no phone vector yet
 }
 

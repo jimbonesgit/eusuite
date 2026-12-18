@@ -1,0 +1,14 @@
+# eu family: euinstaller's part on the computer (docs/EUINSTALLER.md). Reads the family list from the public
+# releases, believes it only with a good signature, and stages each installed app the list has newer; each goes on
+# when it is next closed (eu-updates.service). Started by eu-updates-fetch.timer. Installed by setup.sh.
+[Unit]
+Description=eu family: fetch newer builds of the installed apps
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=EU_FROM_TIMER=1
+ExecStart=/usr/local/sbin/eu-apply-updates fetch
+Nice=10
+IOSchedulingClass=idle

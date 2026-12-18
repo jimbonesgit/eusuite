@@ -1,0 +1,129 @@
+package com.eumeter.euinstaller.core
+
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.text.SimpleDateFormat
+import java.util.Base64
+import java.util.Locale
+import java.util.TimeZone
+import org.json.JSONObject
+
+/**
+ * WHAT EUINSTALLER TRUSTS (docs/EUINSTALLER.md, "Trust"). Plain Kotlin, tested on the JVM.
+ *
+ * The family list (eu-index.json) is believed only when [INDEX_KEY] accepts its signature (eu-index.json.sig, made
+ * by scripts/release/make-index.py with the family's list key), and only when it is not older than the last list
+ * believed. An APK is installed only when the list names it, its size and SHA-256 are the list's, its package is the
+ * list's and of the family, and it is signed by the family's key ([RELEASE_CERT]; Android 8 sees [DEBUG_CERT], the key
+ * the rotation starts from: scripts/release/family-sign.sh).
+ */
+object Family {
+    /** Where the newest list is: the latest public release. */
+    const val INDEX_URL = "https://github.com/jimbonesgit/eusuite/releases/latest/download/eu-index.json"
+
+    /** The public half of the family's list key (scripts/release/eu-index-public.pem). */
+    const val INDEX_KEY = """-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEue82Ip2vnPMDZMSXg+SiccyuZUWq
+yvwrnQgXtIzQkFSWNlOxwzdh8Moz9gJuZF6mreQmYInnEC/RBVZOMBvexg==
+-----END PUBLIC KEY-----"""
+
+    /** SHA-256 of the family's signing certificate (CN=Jim Bones): every app's signer from Android 9 on. */
+    const val RELEASE_CERT = "e0e339436a7aaf66186e3f5e871453c315122a205379dc239a4a65b16ccf95f4"
+    /** SHA-256 of the key the rotation starts from (the debug key): what Android 8 sees on the same APK. */
+    const val DEBUG_CERT = "0364097fcc0faf32872f7f19b57e666961afb1384f97bee9255c94713083cfc9"
+
+    /** A debug build's tests only (src/debug): the computer an emulator sees, over plain http. Never in a release build. */
+    const val TEST_HOST = "http://10.0.2.2:"
+
+    /** A package of the family: com.eumeter.<word> (euhome's com.eumeter.eulock, eusafe's com.eumeter.keys among them). */
+    fun isFamilyPackage(pkg: String) = Regex("com\\.eumeter\\.[a-z0-9]+").matches(pkg)
+
+    /** Does [publicKeyPem] accept [sig] (DER ECDSA, as openssl writes it) over [data]? */
+    fun signatureGood(data: ByteArray, sig: ByteArray, publicKeyPem: String = INDEX_KEY): Boolean = runCatching {
+        val der = Base64.getDecoder().decode(publicKeyPem.lines().filter { it.isNotBlank() && !it.startsWith("-----") }.joinToString(""))
+        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der))
+        Signature.getInstance("SHA256withECDSA").run { initVerify(key); update(data); verify(sig) }
+    }.getOrDefault(false)
+
+    fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
+    fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+}
+
+/** One phone app in a list. [built] is when it was built (ms since 1970), as make-index.py read it. */
+data class PhoneBuild(
+    val app: String, val pkg: String, val file: String, val size: Long, val sha256: String, val built: Long,
+    val versionCode: Long, val versionName: String, val minSdk: Int, val signer: String,
+)
+
+data class FamilyIndex(
+    val published: String, val release: String, val base: String, val commit: String, val phone: List<PhoneBuild>,
+) {
+    fun urlOf(b: PhoneBuild) = base + b.file
+}
+
+object IndexReader {
+    private val TIME = Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ")
+
+    /**
+     * The list in [json], or why it is not believed. [lastPublished] is the time of the last list believed: an older
+     * one is refused. Entries that are not the family's, or not whole, are left out, never guessed at.
+     */
+    fun read(json: ByteArray, sig: ByteArray, lastPublished: String?, publicKeyPem: String = Family.INDEX_KEY, testHost: Boolean = false): Result<FamilyIndex> {
+        if (!Family.signatureGood(json, sig, publicKeyPem)) return Result.failure(Refused("the list's signature is not good"))
+        val d = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrElse { return Result.failure(Refused("the list is not readable")) }
+        if (d.optInt("format") != 1) return Result.failure(Refused("a list of a format this euinstaller does not know; update euinstaller"))
+        val published = d.optString("published")
+        if (!TIME.matches(published)) return Result.failure(Refused("the list has no time"))
+        if (!lastPublished.isNullOrBlank() && published < lastPublished)
+            return Result.failure(Refused("the list is older than one already seen ($published, before $lastPublished)"))
+        val base = d.optString("base")
+        if (!base.startsWith("https://") && !(testHost && base.startsWith(Family.TEST_HOST)))
+            return Result.failure(Refused("the list's files are not at an https address"))
+        val phone = d.optJSONArray("phone")
+        val builds = (0 until (phone?.length() ?: 0)).mapNotNull { i ->
+            val e = phone!!.optJSONObject(i) ?: return@mapNotNull null
+            val pkg = e.optString("package"); val file = e.optString("file"); val sum = e.optString("sha256")
+            if (!Family.isFamilyPackage(pkg) || !Regex("[A-Za-z0-9._+-]+\\.apk").matches(file) || !Regex("[0-9a-f]{64}").matches(sum)) return@mapNotNull null
+            val built = parseTime(e.optString("built")) ?: return@mapNotNull null
+            PhoneBuild(e.optString("app").ifBlank { pkg }, pkg, file, e.optLong("size"), sum, built,
+                e.optLong("versionCode"), e.optString("versionName"), e.optInt("minSdk", 26), e.optString("signer"))
+        }.distinctBy { it.pkg }
+        val commit = d.optString("commit").takeIf { Regex("[0-9a-f]{7,64}").matches(it) } ?: ""
+        return Result.success(FamilyIndex(published, d.optString("release"), base.let { if (it.endsWith("/")) it else "$it/" }, commit, builds))
+    }
+
+    fun parseTime(s: String): Long? = if (!TIME.matches(s)) null else runCatching {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(s)!!.time
+    }.getOrNull()
+}
+
+class Refused(why: String) : Exception(why)
+
+/** What this phone has of an app. [builtFrom]/[builtFromAt]: install-phone.sh said which source it was built from, at which install. */
+data class Installed(
+    val versionName: String?, val lastUpdate: Long, val sha256: String?, val builtFrom: String? = null, val builtFromAt: Long? = null,
+)
+
+enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
+
+/**
+ * IS THE LIST'S BUILD NEWER THAN THIS PHONE'S? The family's version numbers do not move with every build, so:
+ *   - the same file (SHA-256) is up to date;
+ *   - an install built from the very source the list was built from (install-phone.sh says so) is up to date;
+ *   - a build made after this phone last installed the app is an update;
+ *   - otherwise this phone's own build is the newer (a developer's phone), and nothing is offered over it.
+ */
+fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind = when {
+    sdk < b.minSdk -> Kind.NEEDS_ANDROID
+    i == null -> Kind.GET
+    i.sha256 == b.sha256 -> Kind.UP_TO_DATE
+    commit.isNotEmpty() && i.builtFrom == commit && i.builtFromAt == i.lastUpdate -> Kind.UP_TO_DATE
+    b.built > i.lastUpdate -> Kind.UPDATE
+    else -> Kind.NEWER_HERE
+}
+
+/** May an archive signed by [signers] (SHA-256 of each certificate) go on? Android 9 on: the family key; Android 8: the key it began with. */
+fun signedByFamily(signers: Collection<String>, sdk: Int): Boolean =
+    if (sdk >= 28) signers.toSet() == setOf(Family.RELEASE_CERT) else signers.toSet() == setOf(Family.DEBUG_CERT) || signers.toSet() == setOf(Family.RELEASE_CERT)

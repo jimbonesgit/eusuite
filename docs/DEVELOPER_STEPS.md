@@ -20,7 +20,7 @@ and 11 can run into the night.
 | [7](#7-the-film-catalogue-key-5-minutes) | The film catalogue key | 5 min | Netflix, Disney+ and others in eutube's search |
 | [8](#8-telegram-5-minutes) | Telegram's app key | 5 min | Telegram in eumessages (to be built) |
 | [9](#9-live-times-for-the-first-ten-cities-30-minutes-optional) | Live times for the first ten cities | 30 min | optional |
-| [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | A release anyone can download | an hour of building, then 15 min | other people using the apps |
+| [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | A release anyone can download | an hour of building, then 15 min | other people using the apps; updates through euinstaller |
 | [11](#11-euoffice-hours-of-building-start-it-last) | euoffice | hours of building, start it last | euoffice changes since 17 December |
 | [12](#12-install-on-your-own-devices-30-minutes) | Install on your own devices | 30 min | your phone and this computer up to date |
 | [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed) | Google Places for eumaps | about an hour | optional; needs a card |
@@ -354,17 +354,30 @@ departures are open. The first ten need no key:
 
 ## 10. A release anyone can download (an hour of building, then 15 minutes)
 
-The published source (step 2) lets people build the apps. A release lets them simply install them:
-- the phone apps as `.apk` files, all signed with your release key (the family's apps talk to each other only when
-  they all carry the same key);
-- the computer's apps as whole `.deb` packages, each with its own Java;
+The published source (step 2) lets people build the apps. A release lets them simply install them, and keeps them up
+to date:
+- the phone apps as `.apk` files, all signed the family's one way (below), euinstaller among them;
+- the computer's apps as whole `.deb` packages, each with its own Java, and `euinstaller_…_all.deb`, the computer's
+  updater;
+- `eu-index.json` and `eu-index.json.sig`: the signed list of everything in the release. euinstaller reads the newest
+  list once a day, on the phone and on the computer, and installs a newer build of each app a person has;
 - checksums and short install notes.
 
-It goes to github.com/jimbonesgit/eusuite › Releases, named by the day.
+It goes to github.com/jimbonesgit/eusuite › Releases, named by the day. The newest release is the one euinstaller
+reads.
 
-**Keep the two keys apart on your own phone.** Your phone's apps are built with the debug key by `install-phone.sh`.
-Never install a release `.apk` over one of them: Android refuses, and removing the old one to make room deletes what
-it holds. The releases are for other people.
+**One key, your phone and everyone's.** Every phone app, the ones `install-phone.sh` puts on your phone and the ones
+in a release, is signed the same way by `scripts/release/family-sign.sh`: with your release key, carrying a "key
+move" from the debug key your phone's apps were built with until now (`scripts/release/eu-signing.lineage`, Android's
+APK Signature Scheme v3 rotation). So:
+- the first `install-phone.sh` after 18 December updates each app on your phone in place, onto the family key.
+  Nothing is reinstalled and nothing is lost (tried on an emulator: the app's files stayed, the family door stayed
+  open between apps on either key, and a build signed with the debug key alone was refused afterwards);
+- from then on a release build and your own build are updates of each other, so euinstaller can keep your phone up
+  to date from the releases as it does everyone's. It offers no public build made from the same commit your phone's
+  came from (`install-phone.sh` tells it), and nothing built before your phone's own install;
+- a phone on Android 8 sees the debug key's signature on the same file (the key move needs Android 9); that is fine;
+- the debug key now matters: back it up with the release key (the key table at the end).
 
 **Do**
 1. Build the Gradle apps (about an hour; one big build, start nothing else):
@@ -381,15 +394,17 @@ it holds. The releases are for other people.
 
    eutube's phone build has no release form yet, so eutube is not in the first release. Tell me when you want it.
 
-   A release build takes the place of the debug one in that app's `out/` folder. Before step 12 puts it on your own
-   phone, build the debug one again (the same command without `--release`). If you forget, `install-phone.sh` says
-   "signed with a different key" for that app and installs nothing; nothing on the phone is lost.
+   A release build takes the place of the debug one in that app's `out/` folder. Step 12 can put either on your phone:
+   both are signed the family's way as they go on.
 3. Gather, publishing nothing yet:
 
        scripts/publish-release.sh
 
    It lists what it gathered into `~/eusuite-release/<date>/` and what it left out, with the reason. A file is only
-   taken when it carries the release key and is newer than the last change to its app.
+   taken when it was built with the release key and is newer than the last change to its app. Each phone app is then
+   signed the family's way, the computer's updater is packed, and the list is written and signed with the list key
+   (`eu-index-key.pem`; it checks that key is the one whose public half the apps carry). "eu-index.json and its
+   signature: list good" means the list checks out exactly as the apps will check it.
 4. Publish (the source must be published first, step 2):
 
        scripts/publish-release.sh --go
@@ -399,8 +414,12 @@ it holds. The releases are for other people.
 
 **Worked if** the release page lists the files, and an `.apk` downloaded on another phone installs and opens.
 
-**What a release does not do yet:** tell its users when there is a newer one. They check the Releases page. An
-update channel is for later.
+**How people stay up to date:** on the phone, euinstaller (installed from the release once, by hand) gets the other
+apps and, once a day on Wi-Fi, installs newer builds of the ones the phone has. Android asks once per app (when
+euinstaller first updates an app it did not install); after that the updates go on without a question (Android 12 and
+later). On the computer, `sudo apt install ./euinstaller_…_all.deb` sets up a daily check; each newer app goes on when
+that app is next closed. Both believe a list only with a good signature, check every file's SHA-256 against it, and
+refuse a list older than one they have seen.
 
 ## 11. euoffice (hours of building; start it last)
 
@@ -461,6 +480,16 @@ After the builds above, put everything on:
 Both end with one line per app: installed and checked, NOT INSTALLED and why, or NOT YET (it waits for the app to be
 closed). Nothing is started for you: start the apps from the menu or the tray.
 
+**The first time after 18 December** (step 10, "One key"):
+- `install-phone.sh` puts euinstaller on first, then moves every app onto the family key in place. Android may say
+  nothing about it; the apps simply carry on. If one app says "signed with a different key", tell me before
+  uninstalling anything.
+- Open euinstaller once: allow it to install apps (Android asks, once). Its page lists the family; your own builds
+  show "Up to date" or "This phone's build is newer".
+- `install-desktop.sh` sets up the daily check on this computer too (`eu-updates-fetch.timer`). It never replaces a
+  build made here with an older release, nor fetches a release built from the commit this computer's apps came from.
+  `sudo eu-apply-updates fetch off` stops it; `sudo eu-apply-updates fetch` looks at once and says what it did.
+
 Then `scripts/eu-left` should say "nothing left running".
 
 ## 13. Google Places for eumaps (about an hour, optional; a card is needed)
@@ -516,7 +545,9 @@ and moves the counts.
 | Telegram `api_id`, `api_hash` | Telegram in eumessages | eusafe until Telegram is built | no | step 8 |
 | Google Places key | eumaps ratings | the Cloudflare Worker's secret only | no | step 13, optional |
 | eumaps group key | phones reaching the Worker | the Worker's secret, eumaps' settings | no | step 13, optional |
-| Release signing key | every public phone app | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place. Keep a copy of both off this computer, and the passwords in eusafe: lose them and no released app can ever be updated |
+| Release signing key | every phone app, yours and the public ones | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place. Keep a copy of both off this computer, and the passwords in eusafe: lose them and no app can ever be updated, on any phone |
+| Debug key | the start of the key move (every app before 18 December) | `~/.android/debug.keystore` | no (outside the repository) | in place. Back it up with the release key: `family-sign.sh` signs with both |
+| euinstaller's list key | signing `eu-index.json` | `eu-index-key.pem` at the top of the repository | no (ignored) | made 2026-12-18. Back it up off this computer. Lost, no euinstaller anywhere believes a new list until people install a new euinstaller by hand. Its public half, `scripts/release/eu-index-public.pem`, is in git and in every euinstaller |
 | Google sign-in for eusync | Google Drive from the computer | `eusync-desktop/src/main/resources/drive-client.properties` | no (ignored) | in place; not checked lately that Google still accepts it |
 | Google Picker | joining a shared room on Drive | `drive-picker.properties` | no (ignored) | in place, same |
 | Sydney, Stockholm timetables | downloading those two | `eumaps/bake/feeds/keys.env` (`TFNSW_KEY=…`, `TRAFIKLAB_STATIC_KEY=…`) | no (ignored) | not needed yet |

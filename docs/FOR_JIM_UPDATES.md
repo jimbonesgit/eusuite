@@ -59,7 +59,10 @@ being harder than to the right (dropped 2026-12-17 until you can make it happen;
 
 ## What the next install brings
 
-What this brings: line breaks kept in sent mail · drafts and sent mail no longer shown as unread · Send no longer
+What this brings: **euinstaller** (docs/EUINSTALLER.md): it goes on first, and every phone app moves onto the
+family key in place, so your phone and everyone's take the same builds and euinstaller can update both (open it once
+and allow it to install apps; developer steps, 12) · the computer looks once a day for newer builds of its apps
+(`sudo eu-apply-updates fetch off` stops it) · eusafe's opening line now says "secure thyself" · line breaks kept in sent mail · drafts and sent mail no longer shown as unread · Send no longer
 flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
 deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in
 eubrowser and on the phone · eucalendar without its own notifications · the From day on

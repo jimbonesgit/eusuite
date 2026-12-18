@@ -13,7 +13,7 @@
 set -u
 cd "$(dirname "$0")/.."
 OWNER=jimbonesgit; REPO=eusuite
-PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic)
+PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic euinstaller)
 DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
       euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop)
 LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk
@@ -47,20 +47,28 @@ stale() { local last; last=$(git log -1 --format=%ct main -- "$2" "${SHARED[@]}"
 DAY=$(date +%F)
 OUT="$HOME/eusuite-release/$DAY"; rm -rf "$OUT"; mkdir -p "$OUT"
 IN=(); LEFT=()
-take() { cp "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
+take() { cp -p "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
+# A PHONE APP is signed the family's one way before it goes in (scripts/release/family-sign.sh): the release key,
+# carrying the move from the debug key, so a phone whose apps came from install-phone.sh takes these as updates.
+take_phone() {
+  if scripts/release/family-sign.sh "$1" "$OUT/$2" 2>"$OUT/.sign.log" && [ "$(signer "$OUT/$2")" = "$WANT" ]; then
+    IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))")
+  else rm -f "$OUT/$2"; LEFT+=("${2%-$DAY.apk} phone: could not be signed the family's way ($(tail -1 "$OUT/.sign.log"))"); fi
+  rm -f "$OUT/.sign.log"
+}
 for m in "${PHONE[@]}"; do
   a=$(ls "$(dir_of "$m")"/build/outputs/apk/release/*-release.apk 2>/dev/null | head -1)
   if [ -z "$a" ]; then LEFT+=("$(name_of "$m") phone: not built (scripts/publish-release.sh build)")
   elif stale "$a" "$(dir_of "$m")"; then LEFT+=("$(name_of "$m") phone: built $(date -r "$a" +%F), before its last change (build again)")
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$(name_of "$m") phone: not signed with the release key")
-  else take "$a" "$(name_of "$m")-$DAY.apk"; fi
+  else take_phone "$a" "$(name_of "$m")-$DAY.apk"; fi
 done
 for a in "${LAYER_APKS[@]}"; do
   n=$(basename "${a%%/*}")
   if [ ! -f "$a" ]; then LEFT+=("$n phone: not built")
   elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "${a%%/*}")" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$n phone: built with the debug key; rebuild with ${a%%/*}/android/build.sh --release")
-  else take "$a" "$n-$DAY.apk"; fi
+  else take_phone "$a" "$n-$DAY.apk"; fi
 done
 for m in "${DESK[@]}"; do
   d=$(ls -t "$m"/build/compose/binaries/main/deb/*.deb 2>/dev/null | head -1)
@@ -73,15 +81,25 @@ if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/buil
 elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice)" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
 else take "$d" "$(basename "$d")"; fi
 
+# euinstaller's part for the computer: the update helper as a package of its own (scripts/desktop-updates/make-deb.sh)
+if d=$(scripts/desktop-updates/make-deb.sh "$OUT" 2>&1); then IN+=("$(basename "$d") (the computer's updater)")
+else LEFT+=("euinstaller computer: $d"); fi
+# THE LIST euinstaller reads on the phone and on the computer, signed (scripts/release/make-index.py)
+if [ "${#IN[@]}" -gt 0 ]; then
+  if ix=$(scripts/release/make-index.py "$OUT" "$DAY" 2>&1); then IN+=("eu-index.json and its signature: $ix")
+  else echo "NOT GATHERED WHOLE: the list euinstaller reads could not be made: $ix"; exit 1; fi
+fi
 [ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
 cat > "$OUT/NOTES.md" <<EOF
 eusuite, built $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
 
-**Phone (Android 8 or newer):** download the .apk files of the apps you want and open them; Android asks once to allow
-installing from your browser or files app. All phone apps here carry one signing key, so they can work together; an
+**Phone (Android 8 or newer):** the easy way is euinstaller (euinstaller-$DAY.apk): install it, and it gets the other
+apps for you and keeps them up to date. Or download the .apk files of the apps you want and open them; Android asks
+once to allow installing from your browser or files app. All phone apps here carry one signing key, so they can work together; an
 app of the family installed earlier with another key must be uninstalled first.
 
-**Computer (Ubuntu or Debian, 64-bit):** \`sudo apt install ./<file>.deb\`. eubrowser, eumail and eutube on the computer
+**Computer (Ubuntu or Debian, 64-bit):** \`sudo apt install ./<file>.deb\`. Add euinstaller_*_all.deb the same way and
+the apps you installed update themselves, each when it is next closed. eubrowser, eumail and eutube on the computer
 are installed from the source: \`eubrowser/desktop/install.sh\` and the others (README.md).
 
 SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.

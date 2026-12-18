@@ -79,6 +79,8 @@ include(":eustudio")
 include(":eucalendar")
 // eumusic (docs/EUMUSIC.md): every player on the phone in one place, and the gate between them.
 include(":eumusic")
+// euinstaller (docs/EUINSTALLER.md): gets the family's apps and keeps them up to date, from the signed public list.
+include(":euinstaller")
 // eucalendar desktop: the phone's core/ and shared/ (every screen, the files) compiled as source.
 include(":eucalendar-desktop")
 // eureferences desktop (docs/EUREFERENCES.md): the library, bringing in from Zotero, Word documents.

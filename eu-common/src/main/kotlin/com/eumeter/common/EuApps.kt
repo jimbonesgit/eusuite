@@ -90,7 +90,14 @@ object EuApps {
     /** eumusic (docs/EUMUSIC.md, 2026-12-16): every player on the phone in one place, and the gate between them. Plays nothing itself. Phone only so far. */
     val EUMUSIC = App("eumusic", "com.eumeter.eumusic", null, "every player in one place: see it, steer it, one at a time", motto = "know thy music")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC)
+    /**
+     * euinstaller (docs/EUINSTALLER.md, 2026-12-18): puts the family's apps on a phone and keeps them up to date, from
+     * the public releases, each file checked against a signed list. On the computer it is the update helper's daily
+     * fetch (scripts/desktop-updates), with no window of its own.
+     */
+    val EUINSTALLER = App("euinstaller", "com.eumeter.euinstaller", null, "gets the family's apps and keeps them up to date", motto = "know thy updates")
+
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC, EUINSTALLER)
 
     /**
      * NAMES APPS HAD BEFORE A RENAME → the name now (Jim, 2026-11-22: eulock → eusafe, euclock → eutime).

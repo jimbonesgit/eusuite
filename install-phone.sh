@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eusafe     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eusafe eutime eubooks eucalendar eustudio eumusic eubrowser eumail euoffice eutube. Naming apps is how a new or risky one goes on by itself
+# eusafe eutime eubooks eucalendar eustudio eumusic euinstaller eubrowser eumail euoffice eutube. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -23,17 +23,26 @@
 # same debug key. Pass --debug when actually debugging (debugger, layout
 # inspector, `adb run-as` to pull freeze.log); the fast build takes a few
 # minutes longer to build. Every other app is a debug build either way.
+#
+# ONE KEY WITH EVERYONE (2026-12-18, docs/EUINSTALLER.md "One key"): each APK is signed the family's way before it
+# goes on (scripts/release/family-sign.sh): the release key, carrying the move from the debug key. The first time,
+# Android takes it as an ordinary update of the debug-signed app (nothing reinstalled, nothing lost); from then on this
+# phone and everyone's take the same builds, so euinstaller can update this phone from the public releases too. After
+# that move a build signed with the debug key alone is refused, which is why this needs keystore.properties; without
+# it (someone else's checkout) the apps go on as built. With euinstaller on the phone it is named their installer
+# (its updates then go on without a question), and told which source the builds came from (it offers no public build
+# of that same source over them).
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic eubrowser eumail euoffice eutube)
+ALL_APPS=(euinstaller eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic eubrowser eumail euoffice eutube)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eumusic|eubrowser|eumail|euoffice|eutube) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eumusic|euinstaller|eubrowser|eumail|euoffice|eutube) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -134,14 +143,32 @@ if [ "${#TASKS[@]}" -gt 0 ]; then
   eu_gradle "${TASKS[@]}" || echo "The build did not finish for every app; installing the ones it did finish."
 fi
 
+# THE FAMILY'S WAY of signing (scripts/release/family-sign.sh), when this checkout has the keys for it
+FAMILY_SIGN=0
+[ -f keystore.properties ] && [ -f ~/.android/debug.keystore ] && [ -f scripts/release/eu-signing.lineage ] && FAMILY_SIGN=1
+[ "$FAMILY_SIGN" = 1 ] || echo "No keystore.properties here: the apps go on as built, signed with the debug key only."
+SIGNED_DIR="$HOME/.cache/eu-build-tmp/family-signed"
+FROM=""; git diff --quiet HEAD 2>/dev/null && FROM=$(git rev-parse HEAD)   # (a build with changes not committed is no commit's)
+FROM_PKGS=()
+has_installer() { "$ADB" -s "$TARGET" shell pm path com.eumeter.euinstaller >/dev/null 2>&1; }
+
 # Installs one APK and PROVES it: the phone must afterwards hold a file of the APK's exact size. Says why not.
 install_to() { # install_to <app> <apk> <package>
-  local out mine theirs path
-  if ! out=$("$ADB" -s "$TARGET" install -r "$2" 2>&1); then
+  local out mine theirs path apk="$2" by=()
+  if [ "$FAMILY_SIGN" = 1 ]; then
+    mkdir -p "$SIGNED_DIR"; apk="$SIGNED_DIR/$(basename "$2")"
+    if ! out=$(scripts/release/family-sign.sh "$2" "$apk" 2>&1); then
+      eu_result "$1" no "it could not be signed the family's way: $(echo "$out" | tail -1 | cut -c1-140)"; return 1
+    fi
+  fi
+  has_installer && by=(-i com.eumeter.euinstaller)
+  set -- "$1" "$apk" "$3"
+  if ! out=$("$ADB" -s "$TARGET" install -r "${by[@]}" "$2" 2>&1); then
     echo "$out" >&2
     case "$out" in
       *INSTALL_FAILED_UPDATE_INCOMPATIBLE*|*signatures*)
-        eu_result "$1" no "signed with a different key than the one on the phone. Uninstall first: $ADB -s $TARGET uninstall $3" ;;
+        if [ "$FAMILY_SIGN" = 1 ]; then eu_result "$1" no "signed with a different key than the one on the phone. Uninstall first: $ADB -s $TARGET uninstall $3"
+        else eu_result "$1" no "the phone's copy carries the family's key and this checkout has no keystore.properties to sign with it"; fi ;;
       *INSTALL_FAILED_INSUFFICIENT_STORAGE*)
         eu_result "$1" no "not enough space on the phone" ;;
       *) eu_result "$1" no "the phone refused it: $(echo "$out" | tail -1 | cut -c1-140)" ;;
@@ -155,6 +182,7 @@ install_to() { # install_to <app> <apk> <package>
     eu_result "$1" no "adb said Success but the phone holds a different file (${theirs:-none} bytes, this build is $mine)"
     return 1
   fi
+  FROM_PKGS+=("$3")
   eu_result "$1" ok "installed, checked on the phone (the build of $(date -r "$2" '+%d %b %H:%M'))"
 }
 
@@ -181,5 +209,13 @@ for app in "${APPS[@]}"; do
       && echo "eumeter compiled (speed-profile)" || echo "eumeter compile skipped — it will happen when the phone is idle"
   fi
 done
+rm -rf "$SIGNED_DIR"
+# euinstaller is told which source these came from, so it offers no public build of the same source over them.
+# Only the shell can tell it (its receiver asks for DUMP, which no app holds).
+if [ -n "$FROM" ] && [ "${#FROM_PKGS[@]}" -gt 0 ] && has_installer; then
+  pk=$(IFS=,; echo "${FROM_PKGS[*]}")
+  "$ADB" -s "$TARGET" shell am broadcast -n com.eumeter.euinstaller/.BuiltFrom --es commit "$FROM" --es packages "$pk" >/dev/null 2>&1 \
+    || echo "(euinstaller could not be told which source these came from: it may offer the public build of the same source)"
+fi
 # The report (scripts/eu-build-report.sh) is printed as the script ends: one line per app, and in capitals if
 # any app is NOT on the phone.

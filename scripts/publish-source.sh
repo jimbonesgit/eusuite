@@ -29,7 +29,7 @@ say "== Files that must never be public"
 before=$bad; bad=0
 # secrets the repo keeps out by .gitignore: never tracked, never in any commit
 SECRET_GLOBS=('*.jks' '*.keystore' 'keystore.properties' 'local.properties' 'google-services.json' '*drive-client.properties'
-              '*drive-picker.properties' '*.dev.vars' '*.env' '*keys.env' '*.hprof' '.claude/*' '*settings.local.json')
+              '*drive-picker.properties' '*.dev.vars' '*.env' '*keys.env' '*.hprof' '.claude/*' '*settings.local.json' 'eu-index-key.pem')
 for g in "${SECRET_GLOBS[@]}"; do
   now=$(git ls-files -- "$g" ":(glob)**/$g" | grep -v -E '^eumaps/bake/feeds/keys\.env\.example$' || true)
   [ -z "$now" ] || stop "tracked now: $now"

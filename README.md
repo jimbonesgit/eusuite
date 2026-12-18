@@ -32,6 +32,7 @@ had an outside security review yet; read the code before trusting it with someth
 | **eumaps** | A food finder on OpenStreetMap, with walking routes and city timetables. | yes | its web page (`eumaps/web`) |
 | **eustudio** | Making music from nothing: hum, tap, play; no music experience needed. | yes | yes |
 | **eumusic** | Every player on the phone in one place, one playing at a time. | yes | |
+| **euinstaller** | Gets the family's apps and keeps them up to date, each file checked against a signed list. | yes | yes (no window) |
 | **eureferences** | References and citations put right by rule, compatible with Zotero's fields in Word documents. | | yes |
 
 ## Getting them
@@ -39,6 +40,10 @@ had an outside security review yet; read the code before trusting it with someth
 **Ready-made:** the [releases](../../releases) hold the phone apps (`.apk`, Android 8 or newer) and the computer's
 packages (`.deb`, 64-bit Ubuntu or Debian). Every phone app in a release carries the same signing key, which is what
 lets them work together. Checksums are in `SHA256SUMS`.
+
+**Kept up to date:** install euinstaller (`euinstaller-<date>.apk` on the phone, `euinstaller_<date>_all.deb` on the
+computer) and the apps you have update themselves from the newest release. It believes the release's list only with
+a good signature and checks every file against it ([docs/EUINSTALLER.md](docs/EUINSTALLER.md)).
 
 **From the source:**
 - Phone apps and the computer's apps: `./install-phone.sh [apps…]` and `./install-desktop.sh [apps…]` build and install
