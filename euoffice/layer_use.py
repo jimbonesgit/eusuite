@@ -315,6 +315,15 @@ BRIDGE_RECOVERY = r'''    else if (tokens.equals(0, "EURECOVERPATH") || tokens.e
                 note.remove();
                 continue;
             }
+            // 2026-12-18 (Jim: "the untitled version isnt an unsaved thing to ask about"): a copy whose
+            // content a file saved since holds (the document itself, or the one a Save As made of it: the
+            // recent list) has nothing unsaved in it. Left by a Save As before loaddocument let it go.
+            if (euRecoverySaved(copy, QFileInfo(meta["original"].toString())))
+            {
+                note.close();
+                euRecoveryRemove(info.completeBaseName());
+                continue;
+            }
             QJsonObject o;
             o["id"] = info.completeBaseName();
             o["name"] = QFileInfo(meta["original"].toString()).fileName();
@@ -600,6 +609,69 @@ RECENT_FILES_HPP = [
      "    int euHiddenCount();\n    int euClearHidden();\n"),
 ]
 
+# 2026-12-18: whether two saved documents hold the same content (Bridge.cpp, EURECOVERLIST). An Office or
+# OpenDocument file is a zip whose central directory lists each part's CRC-32 and size: the same parts with
+# the same CRCs and sizes, the parts that change at every save (its dates, its picture, the view's place)
+# left out, are the same document; nothing is unpacked. Any other file is compared byte for byte. Anything
+# unreadable or unusual (zip64) is "not the same", so a copy is only ever let go when it is sure.
+# Plain QtCore: tests/recovery/ compiles it alone.
+RECOVERY_SAME = r'''    // euoffice: a zip's parts by name, each "crc size"; false when it is not a plain zip
+    bool euZipParts(const QString& path, QMap<QString, QPair<quint32, quint32>>& parts)
+    {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly) || f.size() < 22)
+            return false;
+        const auto u16 = [](const QByteArray& b, qsizetype at) { return quint32(quint8(b[at])) | quint32(quint8(b[at + 1])) << 8; };
+        const auto u32 = [&u16](const QByteArray& b, qsizetype at) { return u16(b, at) | u16(b, at + 2) << 16; };
+        const qint64 from = qMax<qint64>(0, f.size() - 65557);
+        f.seek(from);
+        const QByteArray tail = f.readAll();
+        const qsizetype end = tail.lastIndexOf(QByteArray("PK\x05\x06", 4));
+        if (end < 0 || end + 22 > tail.size())
+            return false;
+        const quint32 count = u16(tail, end + 10), size = u32(tail, end + 12), offset = u32(tail, end + 16);
+        if (count == 0xFFFF || offset == 0xFFFFFFFF || qint64(offset) + size > f.size())
+            return false;
+        f.seek(offset);
+        const QByteArray dir = f.read(size);
+        qsizetype at = 0;
+        for (quint32 i = 0; i < count; ++i)
+        {
+            if (at + 46 > dir.size() || u32(dir, at) != 0x02014b50)
+                return false;
+            const quint32 crc = u32(dir, at + 16), length = u32(dir, at + 24);
+            const quint32 name = u16(dir, at + 28), extra = u16(dir, at + 30), comment = u16(dir, at + 32);
+            if (at + 46 + name > dir.size() || length == 0xFFFFFFFF)
+                return false;
+            parts.insert(QString::fromUtf8(dir.mid(at + 46, name)), qMakePair(crc, length));
+            at += 46 + name + extra + comment;
+        }
+        return true;
+    }
+    bool euSameContent(const QString& a, const QString& b)
+    {
+        QMap<QString, QPair<quint32, quint32>> pa, pb;
+        const bool za = euZipParts(a, pa), zb = euZipParts(b, pb);
+        if (za != zb)
+            return false;
+        if (!za)
+        {
+            QFile fa(a), fb(b);
+            if (!fa.open(QIODevice::ReadOnly) || !fb.open(QIODevice::ReadOnly) || fa.size() != fb.size()
+                || fa.size() > 64 * 1024 * 1024)
+                return false;
+            return fa.readAll() == fb.readAll();
+        }
+        // what every save writes anew: dates and editing time, the picture of the first page, the view
+        static const QRegularExpression each(QStringLiteral(
+            "^(docProps/(core|app)\\.xml|docProps/thumbnail\\.[a-z]+|meta\\.xml|settings\\.xml|Thumbnails/.*)$"));
+        for (auto* parts : { &pa, &pb })
+            for (auto it = parts->begin(); it != parts->end();)
+                it = each.match(it.key()).hasMatch() ? parts->erase(it) : std::next(it);
+        return !pa.isEmpty() && pa == pb;
+    }
+'''
+
 BRIDGE_RECOVERY_HELPERS = r'''    // euoffice: crash-recovery copies (branding.js decides when, kit/ChildSession.cpp writes them)
     QString euRecoveryDir()
     {
@@ -613,6 +685,31 @@ BRIDGE_RECOVERY_HELPERS = r'''    // euoffice: crash-recovery copies (branding.j
     {
         for (const QFileInfo& f : QDir(euRecoveryDir()).entryInfoList({ id + ".*" }, QDir::Files))
             QFile::remove(f.absoluteFilePath());
+    }
+''' + RECOVERY_SAME + r'''
+    // whether a file saved at or after the copy was taken holds what the copy holds: the document's own
+    // file, or a recent one of the same kind (a Save As of it under another name)
+    bool euRecoverySaved(const QFileInfo& copy, const QFileInfo& original)
+    {
+        QStringList saved;
+        if (!original.absolutePath().startsWith(QDir::tempPath() + "/"))
+            saved << original.absoluteFilePath();
+        const QJsonArray recent = QJsonDocument::fromJson(
+            QByteArray::fromStdString(Application::getRecentFiles().serialise())).array();
+        for (const auto& doc : recent)
+        {
+            const QUrl url(doc.toObject().value("uri").toString());
+            if (url.isLocalFile())
+                saved << QFileInfo(url.toLocalFile()).absoluteFilePath();
+        }
+        for (const QString& path : saved)
+        {
+            const QFileInfo file(path);
+            if (file.suffix().compare(copy.suffix(), Qt::CaseInsensitive) == 0 && file.isFile()
+                && file.lastModified() >= copy.lastModified() && euSameContent(copy.absoluteFilePath(), path))
+                return true;
+        }
+        return false;
     }
 
 '''

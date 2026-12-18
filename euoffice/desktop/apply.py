@@ -571,13 +571,20 @@ def main(src):
         ("… gone when the document is closed (saved, or not saved by choice)",
          '        // looping back here.\n        _readyToClose = true;\n',
          '        // looping back here.\n        euRecoveryRemove(euRecoveryId(_document._appDocId)); // euoffice\n        _readyToClose = true;\n'),
+        # 2026-12-18 (Jim: "when i specifically saved where i wanted it to be the untitled version isnt an unsaved
+        # thing to ask about"): a Save As done, the document takes a new appDocId here; the recovery copy kept
+        # under the old one (an Untitled's, or the old name's) goes with it, else the next start offered it
+        ("… and when a Save As has put the document in a file of its own",
+         "        // Generate a new appDocId\n        _document._appDocId = coda::generateNewAppDocId();\n",
+         "        euRecoveryRemove(euRecoveryId(_document._appDocId)); // euoffice: saved as, nothing left unsaved\n"
+         "        // Generate a new appDocId\n        _document._appDocId = coda::generateNewAppDocId();\n"),
         ("a document opened from the start screen's lists takes its place",
          '        coda::openFiles(QStringList() << absolutePath, displayUri);\n\n        LOG_INF("opendoc: opened file: "',
          '        coda::openFiles(QStringList() << absolutePath, displayUri);\n        closeStarterScreen(_owner); // euoffice\n\n        LOG_INF("opendoc: opened file: "'),
         ("… their headers", '#include <QFileDialog>\n',
          '#include <malloc.h>\n#include <thread>\n#include <QDBusConnection>\n#include <QDBusInterface>\n#include <QDBusMessage>\n#include <QDBusVariant>\n#include <QElapsedTimer>\n#include <QHash>\n#include <QPointer>\n#include <QTimer>\n#include <memory>\n'
          '#include <QCoreApplication>\n#include <QDateTime>\n#include <QDir>\n#include <QFile>\n#include <QFileDialog>\n#include <QFileInfo>\n#include <QJsonArray>\n'
-         '#include <QJsonDocument>\n#include <QJsonObject>\n#include <QRegularExpression>\n#include <QSaveFile>\n#include <QSettings>\n#include <QTemporaryDir>\n#include <QSet>\n#include <QStandardPaths>\n#include <QUrl>\n'),
+         '#include <QJsonDocument>\n#include <QJsonObject>\n#include <QMap>\n#include <QRegularExpression>\n#include <QSaveFile>\n#include <QSettings>\n#include <QTemporaryDir>\n#include <QSet>\n#include <QStandardPaths>\n#include <QUrl>\n'),
         # Pass 11: the Save As of a document that has no file yet proposes a name from its first line (a text;
         # the others "Untitled") in the folder last saved to, else Documents; any other Save As proposes the
         # document's own folder (upstream proposed the home folder for every one).
