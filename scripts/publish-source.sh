@@ -26,6 +26,7 @@ dirty=$(git status --porcelain --untracked-files=no | wc -l)
 [ "$dirty" -eq 0 ] || say "note: $dirty changed file(s) not committed; only what is committed is published"
 
 say "== Files that must never be public"
+before=$bad; bad=0
 # secrets the repo keeps out by .gitignore: never tracked, never in any commit
 SECRET_GLOBS=('*.jks' '*.keystore' 'keystore.properties' 'local.properties' 'google-services.json' '*drive-client.properties'
               '*drive-picker.properties' '*.dev.vars' '*.env' '*keys.env' '*.hprof' '.claude/*' '*settings.local.json')
@@ -36,13 +37,13 @@ for g in "${SECRET_GLOBS[@]}"; do
   [ -z "$ever" ] || stop "was committed once ($g, commit $ever): the history would publish it"
 done
 # key shapes in tracked files. The eusafe import fixtures carry made-up keys on purpose (they say so): allowed.
-FAKE='^(eusafe-core/src/test/|eusafe-desktop/src/test/)'
+FAKE='^(eusafe-core/src/test/|eusafe-desktop/src/test/|scripts/publish-source\.sh$)'   # (and this script's own patterns)
 hits=$(git grep -l -E 'AIza[0-9A-Za-z_-]{30}|sk-ant-[A-Za-z0-9_-]{20}|ghp_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|xox[baprs]-[0-9A-Za-z-]{10}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|"private_key_id"' | grep -v -E "$FAKE" || true)
 [ -z "$hits" ] || stop "something shaped like a key in: $hits"
 # filled-in sign-in files: client ids of installed apps are public by nature, a client SECRET is not
 sec=$(git grep -n -i -E '^\s*[a-z_.]*client_secret\s*=\s*\S' || true)
 [ -z "$sec" ] || stop "a client secret is filled in: $sec"
-say "none found"
+[ "$bad" = 0 ] && say "none found"; [ "$before" = 1 ] && bad=1
 
 say "== Who the public copy says wrote it"
 say "every commit as jimbonesgit (its GitHub noreply address); the private account's name, wherever written, reads"
