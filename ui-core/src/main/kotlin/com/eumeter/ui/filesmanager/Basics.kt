@@ -599,7 +599,8 @@ internal fun PlaceTiles(places: List<BrowseRoot>, onBrowse: (Loc) -> Unit) {
 internal fun RecentStrip(lib: FilesHost, items: List<Item>, onOpen: (Item) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScrollable().padding(horizontal = 16.dp, vertical = 4.dp)) {
         items.forEach { i ->
-            Column(Modifier.width(96.dp).padding(4.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpen(i) }.padding(4.dp),
+            // a recent file is dragged out from here as from its folder (attached to a message, put in a page…)
+            Column(Modifier.width(96.dp).padding(4.dp).clip(RoundedCornerShape(12.dp)).then(lib.dragSource(copyOnly = false) { listOf(i) }).clickable { onOpen(i) }.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                     ItemThumb(lib, i, 80.dp, iconSize = 32.dp)

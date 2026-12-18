@@ -178,8 +178,13 @@ interface FilesHost {
      * dropped and decides what happens ([DropRules]): true when it took it. A plain Modifier where there's no such thing.
      */
     @Composable fun dropTarget(into: Loc, onHover: (Boolean) -> Unit, onDrop: (Dropped) -> Boolean): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
-    /** Dragging these, to a folder in eufiles or out to other apps (desktop); a plain Modifier where there's no such thing. */
-    @Composable fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+    /**
+     * Dragging these, to a folder in eufiles or out to other apps (desktop); a plain Modifier where there's no such thing.
+     * [copyOnly]: from a place that is shown and never changed here (the Trash, eumeter's places), a drop in eufiles
+     * copies whatever keys are held, and other apps are suggested a copy. Anything that is not a file on this computer
+     * is left out of the drag.
+     */
+    @Composable fun dragSource(copyOnly: Boolean, items: () -> List<Item>): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
     /** [a] and [b] are on the same drive, so a drag between them moves rather than copies. */
     fun sameDrive(a: Loc, b: Loc): Boolean = true
 

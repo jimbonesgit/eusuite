@@ -1246,7 +1246,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
      * the pointer, copy unless Shift moves, as GNOME's apps drag). Several selected go together.
      */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-    @Composable override fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier {
+    @Composable override fun dragSource(copyOnly: Boolean, items: () -> List<Item>): androidx.compose.ui.Modifier {
         // the card is drawn in the window's own colours and type, when the drag starts
         val colors = androidx.compose.material3.MaterialTheme.colorScheme
         val type = androidx.compose.material3.MaterialTheme.typography
@@ -1258,15 +1258,17 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             // click with the least tremble in it became a drag that went nowhere, and the file was never opened.
             detectFileDrag { ctrl, shift ->
                 val things = items()
-                val files = things.map { File(it.loc.path) }.filter { it.exists() || Files.isSymbolicLink(it.toPath()) }
+                val files = things.mapNotNull(::fileToDrag)
                 if (files.isNotEmpty()) {
                     val (c, t, d) = look
                     val card = runCatching { FileDrag.card(things, c, t.bodyMedium, t.labelMedium, measurer, d) }.getOrNull()
-                    FileDrag.starting(files, ctrl, shift)
+                    FileDrag.starting(files, ctrl && !copyOnly, shift && !copyOnly, copyOnly)
                     val began = runCatching {
                         startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
                             transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
                             // all three offered, so Shift (move) and Ctrl+Shift (link) work anywhere; FileDrag makes copy the suggestion
+                            // (offering copy alone left AWT's drag hanging under X: from a place never changed here, a drop
+                            // in eufiles copies (FileDrag.keys) and other apps are suggested a copy, as GNOME's Files does)
                             supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy,
                                 androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move,
                                 androidx.compose.ui.draganddrop.DragAndDropTransferAction.Link),
@@ -1277,6 +1279,18 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             }
         }
     }
+
+    /**
+     * The file on this computer that [i] is, to be dragged; null for anything that is not one (eumeter's places and other
+     * devices' folders are named by paths that are not). A thing in the Trash is its file in the trash's own folder.
+     */
+    private fun fileToDrag(i: Item): File? = runCatching {
+        val f = if (i.loc.root == "trash") {
+            val bin = File(i.loc.path.substringBefore('\u0000')); val name = i.loc.path.substringAfter('\u0000', "")
+            File(File(bin, "files"), name).takeIf { name.isNotEmpty() && '/' !in name && name != ".." && name != "." && (bins.isTrash(bin) || bin.parentFile?.name == ".Trash") }
+        } else File(i.loc.path)
+        f?.takeIf { '\u0000' !in it.path && it.isAbsolute && (it.exists() || Files.isSymbolicLink(it.toPath())) }
+    }.getOrNull()
 
     private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectFileDrag(start: (ctrl: Boolean, shift: Boolean) -> Unit) {
         val slop = 8 * density

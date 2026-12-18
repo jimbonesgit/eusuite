@@ -1253,7 +1253,9 @@ private fun Modifier.itemInput(lib: FilesHost, acts: RowActs, i: Item, readOnly:
             }
         }
         .onGloballyPositioned { acts.thingAt[k] = it }
-        .then(if (readOnly) Modifier else lib.dragSource { acts.dragged(now) })
+        // EVERY FILE SHOWN CAN BE DRAGGED OUT (Jim, 2026-12-18: "it should work for any normal drag and drop file operations"):
+        // from a place never changed here (the Trash, eumeter's places) as a copy only
+        .then(lib.dragSource(copyOnly = readOnly) { acts.dragged(now) })
         // a folder takes what is dropped on it (DropRules)
         .then(if (i.isDir && !readOnly && !acts.closed(i.loc)) lib.dropTarget(i.loc, onHover = { on -> acts.hover(k, on) }) { d -> acts.drop(d, i.loc) } else Modifier)
         // A HELD MOUSE BUTTON IS NOT A HOLD (Jim, 2026-12-17: "mouse clicks or taps being taken as more than one thing"): on a

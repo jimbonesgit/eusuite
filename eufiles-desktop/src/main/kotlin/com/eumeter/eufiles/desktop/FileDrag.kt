@@ -79,7 +79,10 @@ internal object FileDrag {
     private var installed = false
 
     /** The keys as they stand, for a drop inside eufiles. */
-    fun keys(): DropRules.Keys = DropRules.Keys(ctrl = mods and InputEvent.CTRL_DOWN_MASK != 0, shift = mods and InputEvent.SHIFT_DOWN_MASK != 0)
+    fun keys(): DropRules.Keys = if (copyOnly) DropRules.Keys(ctrl = true)
+        else DropRules.Keys(ctrl = mods and InputEvent.CTRL_DOWN_MASK != 0, shift = mods and InputEvent.SHIFT_DOWN_MASK != 0)
+    /** From a place never changed here: a drop in eufiles copies, whatever is held. */
+    @Volatile private var copyOnly = false
 
     /** GNOME's suggestion for the keys held: Ctrl+Shift links, Shift moves, anything else copies. */
     fun gnomeAction(mods: Int): Int {
@@ -93,8 +96,9 @@ internal object FileDrag {
     }
 
     /** Before the system drag starts: what it carries and the keys held then. Call on the AWT thread. */
-    fun starting(files: List<File>, ctrl: Boolean, shift: Boolean) {
+    fun starting(files: List<File>, ctrl: Boolean, shift: Boolean, copyOnly: Boolean = false) {
         install()
+        this.copyOnly = copyOnly
         paths = files.mapTo(HashSet()) { it.absolutePath }
         mods = (if (ctrl) InputEvent.CTRL_DOWN_MASK else 0) or (if (shift) InputEvent.SHIFT_DOWN_MASK else 0)
         active = true
@@ -150,7 +154,7 @@ internal object FileDrag {
         runCatching {
             val offered = fSourceActions?.getInt(p) ?: return
             if (offered == 0) return
-            val want = gnomeAction(mods) and offered
+            val want = (if (copyOnly) DnDConstants.ACTION_COPY else gnomeAction(mods)) and offered
             val now = f.getInt(p)
             if (want != 0 && want != now) f.setInt(p, want)
         }

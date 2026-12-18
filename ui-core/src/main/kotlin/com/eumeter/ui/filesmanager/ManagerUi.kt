@@ -831,7 +831,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 }
                 items(here, key = { "w" + it.loc.root + "|" + it.loc.path }) { i ->
                     val parent = parentOf(i.loc)
-                    Row(Modifier.fillMaxWidth().clickable { if (i.isDir) onBrowse(i.loc) else openOrPick(lib, i) }
+                    Row(Modifier.fillMaxWidth().then(lib.dragSource(copyOnly = false) { listOf(i) }).clickable { if (i.isDir) onBrowse(i.loc) else openOrPick(lib, i) }
                         .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ItemThumb(lib, i, 40.dp)
                         Spacer(Modifier.width(16.dp))
