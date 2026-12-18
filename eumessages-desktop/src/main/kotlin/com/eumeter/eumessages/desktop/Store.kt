@@ -2,6 +2,7 @@ package com.eumeter.eumessages.desktop
 
 import com.eumeter.eumessages.WaPage
 import com.eumeter.eumessages.Calls
+import com.eumeter.eumessages.ThreadCarry
 
 import com.eumeter.common.Reactions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,6 +152,9 @@ class Store(val home: File) {
         }
         // conversations deleted and still inside their Undo time (deleteConv); their messages wait under -id
         x("CREATE TABLE IF NOT EXISTS gone_conv AS SELECT * FROM conv WHERE 0")
+        // the phone's messages carried sealed by eusync (ThreadCarry; this computer's alone, the phone has no such table):
+        // per carried uid, the newest time applied and the row it landed on, so an older line never undoes a newer one
+        x("CREATE TABLE IF NOT EXISTS carried(uid TEXT PRIMARY KEY, at INTEGER NOT NULL, msg INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0)")
         x("PRAGMA user_version=10")
     }
 
@@ -272,7 +276,7 @@ class Store(val home: File) {
      * from a desktop notification, now told again by the phone): the same
      * words from the same side within three minutes are then one message.
      */
-    fun ingest(pkg: String, p: Parsed, twin: Boolean = false): Landed {
+    fun ingest(pkg: String, p: Parsed, twin: Boolean = false, history: Boolean = false): Landed {
         var changed = false
         var fresh = 0
         val id = tx {
@@ -314,6 +318,8 @@ class Store(val home: File) {
                 val at = com.eumeter.eumessages.MailTime.shown(n.time, now, now)
                 if (at >= com.eumeter.eumessages.MailTime.kept(lastTime, now)) x("UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=?", at, n.text, n.sender, n.out, id)
             }
+            // [history]: what the phone already had (carried by eusync): kept and found, never news, never counted
+            if (history) fresh = 0
             if (fresh > 0) {
                 // a quiet conversation takes its messages in without raising anything; news brings any other back out of the archive.
                 // It still COUNTS them (2026-12-13, the phone's rule since 2026-11): a grey figure on its row, out of the
@@ -808,11 +814,55 @@ class Store(val home: File) {
             synchronized(db) { db.createStatement().use { it.execute("VACUUM INTO '" + snap.absolutePath.replace("'", "''") + "'") } }
             val tar = com.eumeter.common.TarOut(out)
             com.eumeter.common.EuTar.writeTree(home, tar, "data/", skip = { p ->
-                p == "lock" || p == "show" || p.startsWith("messages.db") || p.endsWith(".tmp")
+                p == "lock" || p == "show" || p.startsWith("messages.db") || p.endsWith(".tmp") || p == "carry" || p.startsWith("carry/")
             }, replace = mapOf("messages.db" to snap))
             tar.finish()
         } finally { snap.delete() }
     }
+
+    // ── the phone's messages carried by eusync (ThreadCarry, docs/EUSAFE_PROTECT.md P4) ─────────
+
+    /** Where opened lines land: the same store, the same dedupe as the Bluetooth link's (exact, then the three-minute twin). */
+    val carrySink = object : ThreadCarry.Sink {
+        override fun appliedAt(uid: String): Long = long("SELECT at FROM carried WHERE uid=?", uid, none = Long.MIN_VALUE)
+
+        override fun msg(uid: String, at: Long, m: ThreadCarry.Msg) {
+            val was = long("SELECT msg FROM carried WHERE uid=?", uid, none = 0)
+            val row = if (was > 0 && long("SELECT 1 FROM msg WHERE id=? AND conv>0", was) >= 0) {
+                // a message the phone changed (an edit, its time put right): the row it landed on follows
+                x("UPDATE msg SET sender=?, text=?, time=?, out=? WHERE id=?", m.sender, m.text, m.time, m.out, was)
+                relast(long("SELECT conv FROM msg WHERE id=?", was, none = 0))
+                was
+            } else if (DeskEumail.isMailSource(m.pkg) && !mailAlone) 0L   // mail only while it shows here by itself (Link's rule)
+            else {
+                val landed = ingest(m.pkg, Parsed(m.key, m.title, m.group, styled = true, messages = listOf(Incoming(m.sender, m.text, m.time, m.out)), addr = m.addr),
+                    twin = true, history = true)
+                long("SELECT id FROM msg WHERE conv=? AND time=? AND sender=? AND text=? ORDER BY id LIMIT 1", landed.conv, m.time, m.sender, m.text).takeIf { it > 0 }
+                    ?: long("SELECT id FROM msg WHERE conv=? AND out=? AND text=? AND ABS(time-?)<180000 ORDER BY ABS(time-?) LIMIT 1", landed.conv, if (m.out) 1 else 0, m.text, m.time, m.time).coerceAtLeast(0)
+            }
+            x("INSERT OR REPLACE INTO carried(uid, at, msg, gone) VALUES(?, ?, ?, 0)", uid, at, row)
+        }
+
+        override fun msgGone(uid: String, at: Long) {
+            val was = long("SELECT msg FROM carried WHERE uid=?", uid, none = 0)
+            // deleted on the phone: the row it landed on goes here too (only that row; a message this computer alone heard stays)
+            if (was > 0) deleteMsg(was)
+            x("INSERT OR REPLACE INTO carried(uid, at, msg, gone) VALUES(?, ?, 0, 1)", uid, at)
+        }
+
+        override fun later(uid: String, at: Long, l: ThreadCarry.Later) {
+            convByKey(l.pkg, l.key)?.let { x("UPDATE conv SET remind_at=?, remind_note=? WHERE id=?", l.at, l.note, it.id) }
+            x("INSERT OR REPLACE INTO carried(uid, at, msg, gone) VALUES(?, ?, 0, 0)", uid, at)
+        }
+
+        override fun laterGone(uid: String, at: Long, pkg: String, key: String) {
+            convByKey(pkg, key)?.let { x("UPDATE conv SET remind_at=0, remind_note='' WHERE id=?", it.id) }
+            x("INSERT OR REPLACE INTO carried(uid, at, msg, gone) VALUES(?, ?, 0, 1)", uid, at)
+        }
+    }
+
+    /** How many of the phone's messages eusync has brought here (for Settings). */
+    fun carriedCount(): Long = long("SELECT COUNT(*) FROM carried WHERE uid LIKE 'm:%' AND gone=0", none = 0)
 
     companion object {
         /** On the bubble of a message that was still "sending" when eumessages ended. */

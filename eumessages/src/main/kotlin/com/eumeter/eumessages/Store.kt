@@ -250,6 +250,25 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         "SELECT m.id, c.pkg, c.key, c.title, c.grp, c.addr, m.sender, m.text, m.time, m.out FROM msg m JOIN conv c ON c.id=m.conv WHERE m.id>? AND m.call IS NULL ORDER BY m.id LIMIT $max", arrayOf(id.toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(Row(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getString(5), c.getString(6), c.getString(7), c.getLong(8), c.getInt(9) != 0)) } }
 
+    // ── what eusync carries, sealed (ThreadCarry, PhoneCarry; docs/EUSAFE_PROTECT.md P4) ─────────
+
+    /** The phone's store as the carry's writer reads it: the link's own rows and epoch, the answer-later list. */
+    val carrySource = object : ThreadCarry.Source {
+        override val epoch: String get() = linkEpoch
+        override fun msgsAfter(row: Long, max: Int): List<Pair<Long, ThreadCarry.Msg>> = this@Store.msgsAfter(row, max).map { it.id to it.carried() }
+        override fun msgRows(): Set<Long> = readableDatabase.rawQuery("SELECT id FROM msg WHERE call IS NULL", null).use { c ->
+            HashSet<Long>(c.count * 2).apply { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+        override fun eachMsg(f: (Long, ThreadCarry.Msg) -> Unit) = readableDatabase.rawQuery(
+            "SELECT m.id, c.pkg, c.key, c.title, c.grp, c.addr, m.sender, m.text, m.time, m.out FROM msg m JOIN conv c ON c.id=m.conv WHERE m.call IS NULL ORDER BY m.id", null,
+        ).use { c -> while (c.moveToNext()) f(c.getLong(0), ThreadCarry.Msg(c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getString(5), c.getString(6), c.getString(7), c.getLong(8), c.getInt(9) != 0)) }
+        override fun later(): List<ThreadCarry.Later> = readableDatabase.rawQuery("SELECT pkg, key, title, remind_at, remind_note FROM conv WHERE remind_at>0", null).use { c ->
+            buildList { while (c.moveToNext()) add(ThreadCarry.Later(c.getString(0), c.getString(1), c.getString(2), c.getLong(3), c.getString(4))) }
+        }
+    }
+
+    private fun Row.carried() = ThreadCarry.Msg(pkg, key, title, group, addr, sender, text, time, out)
+
     /** Every conversation's (app, key, unread count). */
     /** Conversations set "always through" (notify = 2): app and key, for euhome's "only in the bell" (FamilyOffers `through`). */
     fun throughConvs(): List<Pair<String, String>> = readableDatabase.rawQuery("SELECT pkg, key FROM conv WHERE notify=2", null).use { c ->

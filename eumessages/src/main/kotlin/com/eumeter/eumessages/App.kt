@@ -17,6 +17,8 @@ class App : Application() {
         HeldRead.resume(this)
         // the person's own WhatsApp backup, looked for every few hours while that switch is on (wabackup/WaBackup)
         runCatching { com.eumeter.eumessages.wabackup.WaBackup.schedule(this) }
+        // Settings › Computer › Carry with eusync, while on: the sealed journal follows the store (PhoneCarry)
+        runCatching { PhoneCarry.start(this) }
     }
 
     /**

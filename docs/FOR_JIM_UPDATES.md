@@ -50,6 +50,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eubooks: fewest steps from Kindle | Guided, but book by book |
 | eureferences inside euoffice, Word and Google Docs | Not done |
 | eutime: the Stopwatch metrics it made by itself, removed | Built: gone at eumeter's next start on the phone. Any that hold times go to the archive instead |
+| The phone's messages on the computer through eusync, as a searchable record (17 November) | Built, phone and computer (2026-12-19, eusafe Protect P4): the phone's chats and answer-later list, sealed on the phone with a key eusafe gives eumessages (eusync and the cloud can't read them), carried by eusync and shown and searched on the computer beside what Bluetooth brings, one copy each; deletions follow. Off until switched on at both ends: phone eumessages › Settings › Computer › Carry with eusync, computer eumessages › Settings › Phone › Through eusync; then unlock eusafe once on each. Comes with ./install-phone.sh eumessages eusafe and ./install-desktop.sh eumessages eusafe. Tested here with made-up messages; not seen on a phone |
 
 Whether eusafe's window should be a tab in other apps is [a decision of yours](FOR_JIM_DECISIONS.md).
 

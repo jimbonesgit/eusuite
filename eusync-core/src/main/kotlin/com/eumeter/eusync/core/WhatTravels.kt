@@ -15,7 +15,7 @@ import com.eumeter.common.EuApps
  *    it. The switch is the app's own; eumeter's "What is recorded" page turns
  *    every one of them.
  *  - [Way.CARRIED] — CARRIED FOR THE APP. An app's own things (euweather's
- *    places, eusafe's sealed backups) go to `eusuite/` inside your record's
+ *    places, eusafe's sealed backups, eumessages' sealed chats) go to `eusuite/` inside your record's
  *    folder, never into a shared room. Turned on in the app.
  *  - [Way.NOT_YET] — planned in those documents and not built. Said plainly.
  *
@@ -67,9 +67,10 @@ object WhatTravels {
             "eusafe › Settings › Protect › Carry with eusync"),
         Item("eusafe.vault", EuApps.EUSAFE, "Your vault, locked, and what you share from it (eusync can't open it)", Way.CARRIED,
             "eusafe › Settings › Recovery › Keep it with eusync"),
+        Item("eumessages.threads", EuApps.EUMESSAGES, "Your phone's chats and answer-later list, sealed with a key from eusafe (eusync can't open them), shown and searched on your computer", Way.CARRIED,
+            "eumessages › Settings › Computer › Carry with eusync (phone), and Settings › Phone › Through eusync (computer)"),
 
         // ── Not yet ────────────────────────────────────────────────────
-        Item("eumessages.threads", EuApps.EUMESSAGES, "Your chats and answer-later list: waits until eusafe can seal them", Way.NOT_YET, null),
         Item("eufiles.marks", EuApps.EUFILES, "Bookmarks, starred files and the list of linked folders", Way.NOT_YET, null),
         Item("eumaps.places", EuApps.EUMAPS, "Saved places", Way.NOT_YET, null),
         Item("family.common", EuApps.EUSYNC, "One device name and one look for every app", Way.NOT_YET, null),

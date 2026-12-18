@@ -21,6 +21,12 @@ class WhatTravelsTest {
         assertTrue("euweather.places" in phone && "euweather.places" in computer)
     }
 
+    @Test fun `the phone's chats travel sealed, carried for eumessages`() {
+        val t = WhatTravels.ITEMS.single { it.id == "eumessages.threads" }
+        assertTrue(t.way == WhatTravels.Way.CARRIED)
+        assertTrue(t.switchAt!!.contains("Carry with eusync") && t.switchAt!!.contains("Through eusync"))
+    }
+
     @Test fun `ids are unique`() {
         assertTrue(WhatTravels.ITEMS.map { it.id }.toSet().size == WhatTravels.ITEMS.size)
     }

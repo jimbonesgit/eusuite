@@ -55,6 +55,23 @@ interface ProtectPlatform {
     fun loadKeys(): ByteArray?
     fun saveKeys(bytes: ByteArray?)
 
+    /**
+     * SEALED CARRY (docs/EUSAFE_PROTECT.md, P4; eu-common SealedCarry): at an unlock, each family app that asks for
+     * its carry key (its hello offers [com.eumeter.common.SealedCarry.WANTED]) is handed its own, and only its
+     * own, key: app name → 32 bytes, derived from the words just opened. Nothing is kept by eusafe; an app that
+     * isn't there now is handed it at a later unlock. Returns the apps handed one.
+     */
+    fun handCarryKeys(keys: Map<String, ByteArray>): List<String> = keys.mapNotNull { (name, key) ->
+        val app = EuApps.byName(name) ?: return@mapNotNull null
+        // only an app that says it wants one now, and only through its own door (the phone's signature-only seam,
+        // the computer's socket in the person's own runtime folder)
+        if (offers(app)?.contains(com.eumeter.common.SealedCarry.WANTED) != true) null
+        else name.takeIf { runCatching { giveCarryKey(app, key) }.getOrDefault(false) }
+    }
+
+    /** Hands [app] its carry key through its family door ([com.eumeter.common.SealedCarry.KEY_IN]); true when it took it. */
+    fun giveCarryKey(app: EuApps.App, key: ByteArray): Boolean = false
+
     class Fetched(val stream: InputStream?, val why: String?)
 }
 

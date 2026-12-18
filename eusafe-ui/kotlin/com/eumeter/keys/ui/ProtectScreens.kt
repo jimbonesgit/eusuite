@@ -59,9 +59,25 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
         val kept = runner.keys()
         if (kept != null && kept.keyId != k.keyId) runner.platform.saveKeys(k.export())
         kept?.wipe()
+        handCarryKeys()
     }
 
     internal fun locked() { openKeys?.wipe(); openKeys = null }
+
+    /**
+     * SEALED CARRY (P4): the apps that asked for their carry key are handed it, each its own, while the vault is
+     * open ([ProtectPlatform.handCarryKeys]). Derived now, before the keys can be wiped by a lock; handed off the
+     * main thread. False when the vault isn't open.
+     */
+    fun handCarryKeys(): Boolean {
+        val k = openKeys ?: return false
+        val keys = com.eumeter.common.SealedCarry.KEYED_APPS.mapNotNull { app -> k.carryKey(app)?.let { app to it } }.toMap()
+        if (keys.isEmpty()) return false
+        scope.launch(Dispatchers.IO) {
+            try { runCatching { runner.platform.handCarryKeys(keys) } } finally { keys.values.forEach { it.fill(0) } }
+        }
+        return true
+    }
 
     internal fun forget() { runner.platform.saveKeys(null) }
 

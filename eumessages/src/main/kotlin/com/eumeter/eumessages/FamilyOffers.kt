@@ -24,6 +24,11 @@ import com.eumeter.seam.EuOffers
  *    key (a shortcut id or "t:" + title), never a message. Always answered:
  *    it is the person's own setting acting where they set it.
  *
+ *  - `carryList` / `carryRead` / `carryWrite` / `carryDelete` — the carry folder (eu-seam EuCarry), to eusync
+ *    alone, while Settings › Computer › "Carry with eusync" is on: the phone's messages sealed with eumessages'
+ *    own key (PhoneCarry, ThreadCarry; docs/EUSAFE_PROTECT.md P4). `carryKeyWanted` in hello while on without a
+ *    key; `carryKeyIn` takes it, from eusafe alone.
+ *
  * (eumeter's bell — `tray`, `trayClear`, `trayKeep` — was answered here
  * 2026-11-18..20; it is euhome's now, every switch in eumeter.)
  */
@@ -35,6 +40,9 @@ class FamilyOffers : EuOffers {
             add(com.eumeter.common.NotifBell.Through.METHOD)
             add(com.eumeter.common.LinkFamily.IN)
             addAll(com.eumeter.seam.EuSwitches.OPS)
+            // Settings › Computer › Carry with eusync (PhoneCarry): the carry folder to eusync, and a key wanted from eusafe
+            addAll(com.eumeter.seam.EuCarry.offers(ctx))
+            if (PhoneCarry.wanted(ctx)) add(com.eumeter.common.SealedCarry.WANTED)
         }
     }
 
@@ -57,6 +65,13 @@ class FamilyOffers : EuOffers {
         if (method == com.eumeter.common.NotifBell.Through.METHOD) {
             if (caller != com.eumeter.common.EuApps.EUHOME.androidPackage) return null
             return Bundle().apply { putString(com.eumeter.common.NotifBell.Through.KEY_KEYS, com.eumeter.common.NotifBell.Through.format(Store.get(ctx).throughConvs())) }
+        }
+        // the carry's key, from eusafe alone (PhoneCarry), and the carry folder to eusync alone (EuCarry); the
+        // journal brought up to date as eusync looks (what it finds already written it carries now, the rest next time)
+        if (method == com.eumeter.common.SealedCarry.KEY_IN) return PhoneCarry.keyIn(ctx, extras, caller)
+        if (method in com.eumeter.seam.EuCarry.METHODS) {
+            if (method == "carryList" && caller == com.eumeter.common.EuApps.EUSYNC.androidPackage) PhoneCarry.kick(ctx)
+            return com.eumeter.seam.EuCarry.answer(ctx, method, arg, extras, caller)
         }
         if (method != "use") return null
         val store = Store.get(ctx)

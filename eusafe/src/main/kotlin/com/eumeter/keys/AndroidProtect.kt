@@ -50,6 +50,16 @@ class AndroidProtect(context: Context) : ProtectPlatform {
 
     override fun offers(app: EuApps.App): Set<String>? = EuSeam.hello(ctx, app)?.offers?.toSet()
 
+    /** Sealed carry (P4): the app's own key, through its family door (eu-seam: family-signed apps only), to that app alone. */
+    override fun giveCarryKey(app: EuApps.App, key: ByteArray): Boolean {
+        // the door that answers must be the family app's own: its package, signed as eusafe is. An app squatting the
+        // authority while the real one is not installed (Android keeps authorities unique, not reserved) gets nothing.
+        val pkg = app.androidPackage ?: return false
+        val holder = runCatching { ctx.packageManager.resolveContentProvider(EuSeam.authority(app), 0)?.packageName }.getOrNull()
+        if (holder != pkg || ctx.packageManager.checkSignatures(ctx.packageName, pkg) != android.content.pm.PackageManager.SIGNATURE_MATCH) return false
+        return EuSeam.call(ctx, app, com.eumeter.common.SealedCarry.KEY_IN, null, android.os.Bundle().apply { putByteArray("key", key) })?.getBoolean("ok") == true
+    }
+
     override fun openBackup(app: EuApps.App): ProtectPlatform.Fetched {
         val s = EuBackup.openBackup(ctx, app)
         return ProtectPlatform.Fetched(s, if (s == null) "${app.name} didn't answer (is it set up?)" else null)

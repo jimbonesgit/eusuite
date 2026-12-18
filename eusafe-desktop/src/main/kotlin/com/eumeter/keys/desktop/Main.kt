@@ -498,7 +498,7 @@ fun main(args: Array<String>) {
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.
         remember {
-            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open") { op, req ->
+            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + com.eumeter.common.SealedCarry.ASK) { op, req ->
                 val runner = model.protect?.runner
                 if (runner != null) com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.keys.ui.ProtectSwitches.offers(runner) {
                     if (runner.deviceId.isNotEmpty()) Thread({ runCatching { runner.runDue() } }, "eusafe-protect-soon").apply { isDaemon = true }.start()
@@ -507,6 +507,11 @@ fun main(args: Array<String>) {
                 if (op == "open") {
                     val w = wantedOf(req.optString("link")) ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
                     model.wanted = w; visible = true; raised++; return@FamilySocket com.eumeter.desk.FamilySocket.ok()
+                }
+                // sealed carry (P4): an app that wants its carry key asks to be handed it again; eusafe answers only while
+                // it is open here, and only by handing each app that wants one its own key at its own socket (never in this answer)
+                if (op == com.eumeter.common.SealedCarry.ASK) {
+                    return@FamilySocket if (model.protect?.handCarryKeys() == true) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("locked")
                 }
                 if (op == "show") { visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()

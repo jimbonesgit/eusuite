@@ -166,9 +166,10 @@ private object Instance {
               bell: (String, org.json.JSONObject) -> org.json.JSONObject? = { _, _ -> null },
               switches: () -> List<com.eumeter.common.FamilySwitches.Offer> = { emptyList() },
               tab: (org.json.JSONObject) -> org.json.JSONObject? = { null },
-              linkIn: (org.json.JSONObject) -> org.json.JSONObject? = { null }) {
+              linkIn: (org.json.JSONObject) -> org.json.JSONObject? = { null },
+              carry: DeskCarry? = null) {
         File(home, "show").delete()
-        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE, com.eumeter.desk.TabWire.OP) + DeskBellKeeper.OPS + com.eumeter.desk.DeskSwitches.OPS + com.eumeter.common.LinkFamily.IN) { op, req ->
+        com.eumeter.desk.FamilySocket("eumessages", liveOffers = { carry?.offers().orEmpty() }, offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE, com.eumeter.desk.TabWire.OP) + DeskBellKeeper.OPS + com.eumeter.desk.DeskSwitches.OPS + com.eumeter.common.LinkFamily.IN) { op, req ->
             // eumeter's "What is recorded": which programs' notifications are read (DeskSwitchOffers)
             com.eumeter.desk.DeskSwitches.answer(op, req, switches())?.let { return@FamilySocket it }
             when (op) {
@@ -183,6 +184,8 @@ private object Instance {
                 com.eumeter.desk.TabWire.OP -> tab(req)
                 // eusync's Nearby hands over what the phone's eumessages said (Link, EusyncWire)
                 com.eumeter.common.LinkFamily.IN -> linkIn(req)
+                // eusafe handing eumessages its carry key (DeskCarry; docs/EUSAFE_PROTECT.md P4)
+                com.eumeter.common.SealedCarry.KEY_IN -> carry?.keyIn(req) ?: com.eumeter.desk.FamilySocket.err("off")
                 else -> null
             }
         }.start()
@@ -215,6 +218,8 @@ fun main(args: Array<String>) {
     link.web = Web(store).also { it.start() }
     link.page = PageRead(store, link.web!!)
     link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
+    // the phone's messages carried sealed by eusync (Settings › Phone › Through eusync; off until switched on)
+    link.carry = DeskCarry(store).also { it.start() }
     // eumail's mail, read through its door when the inbox shows it (DeskEumail; nothing of it kept here)
     val mail = DeskEumail(store)
     // a Mark all read whose Undo time passed while eumessages was closed goes now; the rest when theirs comes
@@ -239,7 +244,7 @@ fun main(args: Array<String>) {
     // a message come in while its page is lent: the host's tab wears the family's orb until chosen, down once all is read (§16)
     Thread({ kotlinx.coroutines.runBlocking { store.version.collect { runCatching { pageTabs.news(store.newestUnread()) } } } }, "eumessages-orb").apply { isDaemon = true }.start()
     Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup,
-        switches = { DeskSwitchOffers.offers(store) }, tab = pageTabs::answer, linkIn = link::linkIn,
+        switches = { DeskSwitchOffers.offers(store) }, tab = pageTabs::answer, linkIn = link::linkIn, carry = link.carry,
         bell = { op, req ->
             bell.answer(op, req, bus.listening, bus.trouble) { item ->
                 when {
@@ -1447,6 +1452,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
             "linked", "Phone and messengers", "The link with your phone, and messengers kept running here without it.", Icons.Outlined.Devices,
             listOfNotNull(
                 S("Phone", "Bluetooth pair link paired"),
+                if (link.carry != null) S("Through eusync", "carry sealed phone history search eusafe") else null,
                 if (link.own != null) S("Without the phone", "WhatsApp Signal link unlink own program") else null,
             ),
         ) {
@@ -1478,6 +1484,17 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 }
                 val status = remember(v) { link.status }
                 if (status.isNotBlank()) { Spacer(Modifier.height(8.dp)); SelectionContainer { Text(status, style = MaterialTheme.typography.bodyMedium, color = c.onSurface) } }
+            }
+            link.carry?.let { carry ->
+                com.eumeter.look.EuSettingAnchor("Through eusync") {
+                    Head("Through eusync")
+                    // the phone's messages, sealed there and carried by eusync, opened here with eumessages' key from eusafe (DeskCarry)
+                    Toggle("Show the phone's messages carried by eusync", "Its whole history, shown and searched here beside the rest, one copy of each. Off until you switch it on.", remember(v) { carry.on }) { want ->
+                        kotlin.concurrent.thread(name = "eumessages-carry-switch", isDaemon = true) { carry.setOn(want) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    SelectionContainer { Text(remember(v) { carry.status() }, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                }
             }
             link.own?.let { own ->
                 com.eumeter.look.EuSettingAnchor("Without the phone") {

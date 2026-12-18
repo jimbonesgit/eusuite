@@ -24,6 +24,12 @@ import javax.crypto.spec.SecretKeySpec
  *   chunker = HKDF(phrase, "eulock/v1", info = "backup-chunker",   8 bytes)   seeds the cutting table
  *   keyId   = the vault's key id (public; names which phrase sealed a backup)
  *
+ * And, only when built from the words at an unlock (never from what a device keeps, [import]), the root of the
+ * keys eusafe hands a family app for its sealed carry (eu-common SealedCarry; docs/EUSAFE_PROTECT.md, P4):
+ *
+ *   carryRoot      = HKDF(phrase, "eulock/v1", info = "carry-root", 32 bytes)       never leaves eusafe
+ *   carryKey(app)  = HKDF(carryRoot, "eulock/v1", info = "carry-key/<app>", 32)      handed to <app> alone
+ *
  * A piece's name is a keyed hash of its content, so equal pieces are stored
  * once while a name says nothing about what is in it (a plain hash would let
  * anyone confirm a guessed file). The cutting table is keyed too, so where a
@@ -34,7 +40,18 @@ class ProtectKeys private constructor(
     private val seal: ByteArray,
     private val ids: ByteArray,
     val chunkerSeed: Long,
+    private val carryRoot: ByteArray? = null,
 ) {
+    /**
+     * The key [app] seals its carry with (eu-common SealedCarry.KEYED_APPS only), the same on every device of the
+     * same words; null when these keys were read back from the device ([import]: the root is never kept).
+     */
+    fun carryKey(app: String): ByteArray? {
+        val root = carryRoot ?: return null
+        if (app !in com.eumeter.common.SealedCarry.KEYED_APPS) return null
+        return Hkdf.derive(root, SALT, "carry-key/$app".toByteArray(Charsets.UTF_8), 32)
+    }
+
     /** keyed name of a piece: 32 hex characters */
     fun chunkId(plain: ByteArray, off: Int = 0, len: Int = plain.size): String = mac(plain, off, len).copyOf(16).toHex()
 
@@ -48,7 +65,7 @@ class ProtectKeys private constructor(
     /** For the device's private keeping (backups run while the vault is locked): see [ProtectKeyStore]. */
     fun export(): ByteArray = keyId.toByteArray(Charsets.US_ASCII) + seal + ids + java.nio.ByteBuffer.allocate(8).putLong(chunkerSeed).array()
 
-    fun wipe() { seal.fill(0); ids.fill(0) }
+    fun wipe() { seal.fill(0); ids.fill(0); carryRoot?.fill(0) }
 
     override fun toString() = "ProtectKeys($keyId)"
 
@@ -65,6 +82,7 @@ class ProtectKeys private constructor(
                 Hkdf.derive(entropy, SALT, "backup-key".toByteArray(), 32),
                 Hkdf.derive(entropy, SALT, "backup-chunk-id".toByteArray(), 32),
                 java.nio.ByteBuffer.wrap(seed).long,
+                Hkdf.derive(entropy, SALT, "carry-root".toByteArray(), 32),
             ).also { seed.fill(0) }
         }
 

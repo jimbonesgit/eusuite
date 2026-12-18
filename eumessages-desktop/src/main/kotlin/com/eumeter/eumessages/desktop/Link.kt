@@ -144,6 +144,8 @@ class Link(
     @Volatile var page: PageRead? = null
     /** eumessages' own unseen messengers, when it keeps any. */
     @Volatile var own: Own? = null
+    /** The phone's messages carried sealed by eusync (DeskCarry), shown in Settings beside the link. */
+    @Volatile var carry: DeskCarry? = null
     private val replyable = ConcurrentHashMap.newKeySet<String>()
     private val carried = ConcurrentHashMap.newKeySet<String>()
     private val pending = ConcurrentHashMap<Long, Sent>()

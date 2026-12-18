@@ -64,8 +64,12 @@ Rules:
    private folder (`SuiteTree.elsewhere`) and are handed over when the app
    is installed.
 6. **Sealed when sensitive.** An app whose data is sensitive seals its files
-   before handing them to eusync. eumessages waits for eusafe's seal, as
-   decided on 2026-11-16. Location history will too.
+   before handing them to eusync. eumessages does since 2026-12-19
+   (EUSAFE_PROTECT.md §6): every line of its journal sealed by eu-common
+   `SealedCarry` with a key eusafe hands it (one per app, derived from the
+   24 words, so every device of the person's has it after one unlock);
+   eusync carries `eusuite/eumessages/threads/` and never holds the key.
+   Location history will be sealed the same way.
 7. **Never in a room.** `eusuite/` is the person's own. It is never under
    `rooms/`, and a shared room's invite never includes it.
 

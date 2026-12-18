@@ -43,6 +43,10 @@ class DesktopProtect(
     override fun offers(app: EuApps.App): Set<String>? =
         askApp(app, JSONObject().put("op", "hello"), 800)?.optJSONArray("offers")?.let { a -> List(a.length()) { a.getString(it) }.toSet() }
 
+    /** Sealed carry (P4): the app's own key, to its own socket in the person's runtime folder (0700), to that app alone. */
+    override fun giveCarryKey(app: EuApps.App, key: ByteArray): Boolean =
+        askApp(app, JSONObject().put("op", com.eumeter.common.SealedCarry.KEY_IN).put("key", java.util.Base64.getEncoder().encodeToString(key)), 1500)?.optBoolean("ok") == true
+
     override fun openBackup(app: EuApps.App): ProtectPlatform.Fetched {
         val f = DeskBackup.fetch(app, root = workRoot) { r, t -> askApp(app, r, t) }
         return ProtectPlatform.Fetched(f.stream, f.why)

@@ -570,6 +570,18 @@ computer):
   computer's strip (`EUMESSAGES_SHOT=<folder>`). Never tried on a phone, nor
   with a real program's window held by eushell.
 
+## The phone's history on the computer through eusync (built 2026-12-19)
+
+Jim, 2026-11-17: "messages from phone to desktop through eusync as a searchable record". Beside the Bluetooth
+link (live, both ways, only in reach), the phone's chats and answer-later list can now travel through eusync,
+sealed with a key eusafe hands eumessages, so eusync and the cloud can't read them (docs/EUSAFE_PROTECT.md §6 has
+the design and the attacks). Off until switched on at both ends: phone Settings › Computer › **Carry with eusync**
+(shown once eusync offers `carrier`), computer Settings › Phone › **Through eusync**; then eusafe unlocked once on
+each device. The computer lands every carried message through the same `ingest` the link uses, as history (never
+news, never unread), so a message the link already brought stays one copy; a deletion on the phone deletes the
+row it landed on here. Everything carried is searched like the rest. Code: `shared/ThreadCarry.kt` (both),
+`PhoneCarry.kt` (phone), `DeskCarry.kt` (computer).
+
 ## Notifications from eumessages itself
 
 Unchanged switch ("eumessages delivers the notifications"). For texts while

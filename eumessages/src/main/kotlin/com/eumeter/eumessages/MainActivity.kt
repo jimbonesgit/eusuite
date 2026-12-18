@@ -2184,7 +2184,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
         ) { EuSettingAnchor("Appearance") { AppearanceSettings() } },
         EuSettingsGroup(
             "people", "Computer and contacts", "The link with your computer, and finding people by name.", Icons.Outlined.Devices,
-            listOf(EuSetting("Computer", "desktop link Bluetooth pair"), EuSetting("Contacts", "names people calls WhatsApp Signal")) +
+            listOf(EuSetting("Computer", "desktop link Bluetooth pair carry eusync sealed"), EuSetting("Contacts", "names people calls WhatsApp Signal")) +
                 (if (homeApp) listOf(EuSetting("eumeter is the home app")) else emptyList()),
         ) {
             EuSettingAnchor("Computer") { ComputerSettings(store) }
@@ -2426,7 +2426,55 @@ private fun ComputerSettings(store: Store) {
         }
         if (state.isNotBlank() && peer.isNotBlank() && !Link.riding) SelectionContainer { Text(state, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
     }
+    CarrySettings(store)
     Spacer(Modifier.height(20.dp))
+}
+
+/**
+ * Settings › Computer › "Carry with eusync" (PhoneCarry; docs/EUSAFE_PROTECT.md P4): shown only once eusync on this
+ * phone carries the family's folders (its "carrier" offer), never a switch that does nothing. Off until switched on.
+ */
+@Composable
+private fun CarrySettings(store: Store) {
+    val context = LocalContext.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val v by store.version.collectAsState()
+    var carrier by remember { mutableStateOf(false) }
+    var eusafe by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { carrier = PhoneCarry.carrierPresent(context); eusafe = PhoneCarry.eusafePresent(context) }
+    }
+    var on by remember { mutableStateOf(PhoneCarry.on(context)) }
+    if (!carrier && !on) return
+    val hasKey = remember(v, on) { PhoneCarry.hasKey(context) }
+    val carried = remember(v, on) { PhoneCarry.carried(context) }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Carry with eusync", style = MaterialTheme.typography.bodyLarge)
+            Text("Your chats and answer-later list, sealed on this phone, kept in a folder eusync carries to your computer, where eumessages shows and searches them.",
+                style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        EuSwitch(checked = on, onCheckedChange = { want -> PhoneCarry.setOn(context, want); on = want })
+    }
+    SelectionContainer {
+        Text(
+            when {
+                !on -> "Sealed with a key eusafe gives eumessages: eusync and the place it carries to can't read them. Only between your own devices, never into a shared room."
+                !eusafe -> "This needs eusafe on this phone: it gives eumessages the key the messages are sealed with. Nothing is carried until then."
+                !hasKey -> "Waiting for eusafe: open eusafe and unlock it once on this phone. It then gives eumessages the key, and eusync never has it."
+                carried == 0 -> "Sealing your messages for eusync."
+                else -> "$carried messages sealed for eusync. New ones follow. On the computer: eumessages › Settings › Phone › Through eusync."
+            },
+            Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+    }
+    if (on && eusafe && !hasKey) {
+        TextButton(onClick = { context.packageManager.getLaunchIntentForPackage(com.eumeter.common.EuApps.EUSAFE.androidPackage!!)?.let { runCatching { context.startActivity(it) } } }) {
+            Text("Open eusafe")
+        }
+    }
 }
 
 /** The family link's kind for a conversation. */

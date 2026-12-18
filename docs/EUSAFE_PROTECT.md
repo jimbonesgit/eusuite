@@ -8,8 +8,8 @@ easy to add new ones. eusync and eusafe of course work tightly together."
 
 This builds on [EUSAFE.md](EUSAFE.md). Its rules stand: never forced,
 manual until trusted, eusync never holds a content key, a lost key is lost
-data. Stages P1–P3 are built (2026-11-18, §5); none of it has run on a
-real device yet.
+data. Stages P1–P3 are built (2026-11-18, §5), and P4's sealed carry for
+eumessages (2026-12-19, §6); none of it has run on a real device yet.
 
 ## 1. What "protect" means here
 
@@ -73,7 +73,7 @@ There are two different things, and they shouldn't be confused:
 | P1 | eusafe › Protect, eumeter's `backup` offer (streamed), sealed backups to a picked folder, restore into a new folder |
 | P2 | Backups carried in `eusuite/eulock/backups` by eusync; versions kept by the schedule above |
 | P3 | `backup` offers in eumessages, euweather, eufiles, eusync (settings, without its tokens) |
-| P4 | Sealed carry for eumessages; encrypted rooms (EUSAFE.md) |
+| P4 | Sealed carry for eumessages (built 2026-12-19, §6); encrypted rooms (EUSAFE.md, not built) |
 
 ## 4. Decided
 
@@ -163,3 +163,100 @@ eumessages desktop `BackupTest`.
 **Not yet**: eusafe's tray icon showing a failure (the row and a notice on
 opening say it); eusync's suite pass carrying eusafe's folder (carrier stage 8);
 Recover.java opening backups; running on a real phone.
+
+## 6. P4 built (2026-12-19): the phone's messages carried sealed (tested on the JVM, not yet on a device)
+
+Jim, 2026-11-17: "messages from phone to desktop through eusync as a searchable record". Until now the phone's
+history reached the computer only over the paired Bluetooth link; eusync's list said "waits until eusafe can seal
+them" (EUSUITE.md rule 6). Now:
+
+**What travels.** The phone's chats (every message eumessages writes down, calls aside, as the link sends them)
+and its answer-later list, and their deletions. Nothing else of eumessages (settings, pictures, faces, drafts).
+
+**The switches, both off until switched on.**
+- Phone: eumessages › Settings › Computer › **Carry with eusync**. Shown only while eusync on the phone offers
+  `carrier`. Off: nothing is written, the carry door answers nothing, the key is forgotten.
+- Computer: eumessages › Settings › Phone › **Through eusync** ("Show the phone's messages carried by eusync").
+  Off: no carry folder is made here (eusync keeps what it carried in its own folder), nothing is opened, the key is
+  forgotten.
+
+**Keys: where they live, who has them.**
+- eusafe derives, at every unlock and from the words just opened, a root `HKDF(phrase, "eulock/v1", "carry-root")`
+  and from it one key per app, `HKDF(root, "eulock/v1", "carry-key/<app>")` (eusafe-core `ProtectKeys.carryKey`),
+  today for `eumessages` alone (eu-common `SealedCarry.KEYED_APPS`). Every device of the same words gets the same
+  key, so **the 24 words are never typed for this**: eusafe has to be unlocked once on each device after the switch
+  is on. The root is never kept: Protect's kept backup keys (`export`/`import`) carry none.
+- eusafe hands it (`ProtectPlatform.handCarryKeys`, called from `ProtectModel.opened`) only to an app whose hello
+  offers `carryKeyWanted` (the app says so while its switch is on and it holds no key), by `carryKeyIn` through the
+  app's own door: on the phone the family seam, after checking the provider is the app's own package and signed as
+  eusafe is; on the computer the app's socket in the person's runtime folder. On the computer eumessages may also
+  ask eusafe `carryKeyAsk`, which makes an open eusafe hand it again the same way (never in the answer).
+- eumessages keeps it on the device, as Protect keeps its backup keys (decision of 2026-11-19): phone
+  `files/carry-key.bin` sealed by a keystore key of eumessages' own (no fingerprint: the journal is written while
+  the phone is locked); computer `~/.local/share/eumessages/carry.key`, 0600 in a 0700 folder. Never in the carry
+  folder, never handed to eusync. **eusync never holds a key.**
+- The key opens eumessages' carry only: from its 32 bytes, seal = HMAC(key, "eu-carry seal"‖1) for AES-256-GCM, and
+  a public key id = HMAC(key, "eu-carry id"‖1)[0..8].
+
+**Sealed with what, laid out how** (eu-common `SealedCarry`, eumessages `shared/ThreadCarry.kt`).
+- One append-only journal per phone (`CarryJournal` lines: `{uid, at, by, data|gone}`), every line sealed:
+  `EUC1 <keyId> <base64(nonce ‖ AES-256-GCM ‖ tag)>`, associated data `EUC1 <keyId> eumessages/threads/<device>`.
+- Phone: `files/carry/threads/<device>.eucl`, then `<device>.2.eucl`, … of at most 256 KiB (only the last grows).
+  eusync carries it as `eusuite/eumessages/threads/…`, and on the computer to `~/.local/share/eumessages/carry/threads/`.
+- uids: `m:<epoch>:<row>` (the link's own store epoch and row: "Delete all" starts a new epoch, and every message
+  of the old one gets a `gone` line), `l:<app>\0<key>` for the answer-later list. `at` only ever grows on a device.
+- What the phone has carried (row → a hash of the message) is kept beside, in `files/carry-state/`, never in the
+  carry folder: new rows are written as they come (the store's changes, debounced 20 s; and as eusync lists the
+  folder), deletions by comparing row numbers every time, changed words every six hours, the later list every time.
+
+**On the computer.** `DeskCarry` reads every minute while on: each file from where it was left
+(`carry-read.properties`), whole lines only, and lands each message through the store's own `ingest` (history: never
+news, never counted unread), so the dedupe is the Bluetooth link's own (same conversation by app and key, same
+time, sender and words, or the three-minute twin): **one copy each**. The `carried` table keeps, per uid, the newest
+`at` applied and the row it landed on; a changed message updates that row, a `gone` line deletes that row (only
+that row: a message the computer alone heard stays). Mail follows the link's rule (only while mail shows by
+itself). Everything lands in `messages.db`, so it is found by the same search as everything else.
+
+**Deletions: decided.** A message or conversation deleted on the phone (or "Delete all") is deleted on the computer
+too, by a `gone` line: the history is the phone's, and a deletion is the person's word about it. A deletion on the
+computer is the computer's alone (nothing travels back to the phone).
+
+### Attacks, and their answers (a cold re-read of the diff as an attacker, 2026-12-19)
+
+| Who | Tries | Answer |
+|---|---|---|
+| The cloud holder / eusync | read the messages | Every line AES-256-GCM sealed; uids, times, senders, words inside the seal. Seen: a key id (one per person), a random device id, sizes, counts and times of writes (roughly how many messages, when). Test `eusyncSeesOnlySealedBytes` |
+| The cloud holder | edit a line, cut one short, add one | Fails its tag and is left out, counted and said in Settings (`tamperedOrMovedLinesAreRefused`); a line cut off waits for its end. Making a valid line needs the key |
+| The cloud holder | move a line into another device's file, another app's folder, another kind | The file's scope is in the associated data, and the opened line's `by` must be the file's device: refused |
+| The cloud holder | put an older copy of a file back (rollback), replay old lines | The computer re-reads a shrunk file from its start; per uid only a line newer than the one applied counts, so a deleted message never comes back and an edit is never undone (`deletionCarriedAndAnOlderFilePutBackUndoesNothing`) |
+| The cloud holder | withhold or delete files, overwrite the phone's own journal with an older one through eusync | Can't be stopped (as for every carry file): messages or deletions then don't arrive, and lines lost from the phone's own file are not written again until they change. Nothing wrong is shown; nothing is read |
+| The cloud holder | a huge file to exhaust the computer's memory | A file longer than the phone's door hands (512 KB) is not read (`aLongMessageStillFitsTheDoorAndAnOversizedFileIsNotRead`); a long message is cut to 60 000 characters so the phone's own lines always fit |
+| Another of the person's eusync devices | read | It is the person's: with eusafe unlocked there once, it can. A device revoked in eusync (revoked.json) that keeps reaching the remote keeps the key: there is no key rotation short of new words (below) |
+| A non-family app on the phone | take the key, read the folder, plant a key | The folder is in eumessages' private files; the door answers only family-signed callers (FAMILY_SEAM), the carry methods only eusync, `carryKeyIn` only eusafe. An app squatting `com.eumeter.eumessages.family` while eumessages is not installed is refused by eusafe (provider package and signature checked) |
+| A stolen laptop, eusafe locked | read the history | The key file is 0600, but anyone with the disk has `messages.db`, where the carried messages are landed in plain, as everything eumessages keeps on a computer is: disk encryption is what protects it, as before. With the key and the person's cloud access a thief could also read lines carried later: revoke the device in eusync, and (until keys rotate) know that only new words cut it off |
+| A same-user program on the computer | ask eusafe for the key, pose as eumessages | eusafe only ever hands the key to eumessages' own socket; a program squatting that socket while eumessages is not running would get it. A key once taken is never replaced through the socket (switching off forgets it, on asks again), so a program can't swap in a key of its own to plant lines. On the computer the person's own programs are trusted as the person (the same holds for Protect's 0600 key file and for `messages.db`) |
+| A room invite / a shared room | get the messages | `eusuite/` is never under `rooms/` and never in an invite (EUSUITE.md rule 7); eumessages' carry goes nowhere else. Only between the person's own devices |
+| eusafe recovered with other words | old lines | Lines under another key are counted and said ("sealed under other recovery words"); the phone, given the new key, carries everything again under it |
+
+**Files** (for a separate reader): `eu-common/src/main/kotlin/com/eumeter/common/SealedCarry.kt`;
+`eusafe-core/src/main/kotlin/com/eumeter/keys/core/protect/ProtectKeys.kt` (`carryKey`);
+`eusafe-ui/kotlin/com/eumeter/keys/ui/Protect.kt` (`handCarryKeys`, `giveCarryKey`),
+`eusafe-ui/kotlin/com/eumeter/keys/ui/ProtectScreens.kt` (`opened` → `handCarryKeys`);
+`eusafe/src/main/kotlin/com/eumeter/keys/AndroidProtect.kt` (`giveCarryKey`, provider check);
+`eusafe-desktop/src/main/kotlin/com/eumeter/keys/desktop/DesktopProtect.kt`, `…/Main.kt` (`carryKeyAsk`);
+`eumessages/src/main/kotlin/com/eumeter/eumessages/shared/ThreadCarry.kt` (writer and reader, both devices);
+`eumessages/src/main/kotlin/com/eumeter/eumessages/PhoneCarry.kt`, `FamilyOffers.kt`, `Store.kt` (`carrySource`),
+`App.kt`, `MainActivity.kt` (`CarrySettings`); `eumessages-desktop/src/main/kotlin/com/eumeter/eumessages/desktop/DeskCarry.kt`,
+`Store.kt` (`carried`, `carrySink`, `ingest(history)`), `Main.kt` (socket, Settings), `Link.kt` (`carry`);
+`eusync-core/src/main/kotlin/com/eumeter/eusync/core/WhatTravels.kt`.
+
+**Tests**: eu-common `SealedCarryTest` (3), eusafe-core `CarryKeyTest` (3), eusync-core `WhatTravelsTest` (+1),
+eumessages-desktop `CarryThroughEusyncTest` (10: round trip phone writer → sealed files → computer store, searched,
+never unread; eusync sees only sealed bytes; tamper and moved lines refused; other key said; rollback/replay undoes
+nothing; deletion and "Delete all" carried; one copy beside the Bluetooth link's; off until switched on; the key
+wanted, taken, kept 0600, forgotten when off; long messages and oversized files).
+
+**Not yet**: key rotation without new words; the phone app asking eusafe again while eusafe is already open (it
+waits for the next unlock; the page says "unlock it once"); the computer's own messages going to the phone; pictures;
+running on a real phone.
+
