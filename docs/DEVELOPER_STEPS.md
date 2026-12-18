@@ -73,18 +73,18 @@ top of the repository.
 **What is published is a copy, made by the script.** In every commit of the history:
 - every commit is credited to jimbonesgit (its GitHub noreply address, never your mail address);
 - the private account's name reads "the private account";
-- your given name reads **Jim**: "Jim" becomes "Jim", `docs/FOR_JIM*.md` are `docs/FOR_JIM*.md`, `/home/jim` is
-  `/home/jim`. Your last name appears nowhere;
+- your given name reads **Jim** everywhere, also in file names and paths (the three docs addressed to you, your home
+  folder). Your last name appears nowhere;
 - swear words are starred (`f***`, `f***ing`, `s***`, `d***`). There were twelve, all quotes of you, in comments and
   docs;
 - Python's cache files and an office lock file, which were kept by mistake, are left out (they held the computer's
   name).
 
-Data that is other people's words is left as it is: places such as "Saint Jim" in eumaps' place list, test
-fixtures. Dates and everything else are unchanged. Before anything is pushed, every commit and every file of the copy
+Data that is other people's words is left as it is: place names in eumaps' place list (a saint's town keeps its
+saint), test fixtures. Dates and everything else are unchanged. Before anything is pushed, every commit and every file of the copy
 is read again, and the script refuses if any of these words is left. The same history always makes the same copy, so
 publishing again later only adds the new commits on top; nothing is ever replaced. Your private repository itself is
-not changed: there "Jim" stays.
+not changed: there your name stays as it is.
 
 **Still public, and staying public once seen:**
 - **Your words.** The documents quote your requests and decisions word for word, as Jim, the frustrated ones too

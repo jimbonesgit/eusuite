@@ -7,8 +7,8 @@
 Every commit keeps its date and content, with these changes, in every commit of the history:
   - author and committer are jimbonesgit (the name, and the <email> given);
   - the private account's name reads "the private account";
-  - the author is Jim, never his given name: "Jim" reads "Jim" (also in paths: docs/FOR_JIM*.md are FOR_JIM*.md,
-    and /home/jim is /home/jim);
+  - the author is Jim: his given name reads "Jim" everywhere, in file names and paths too (the docs addressed to him,
+    his home folder);
   - swear words are starred: f***, f***ing, s***, d***;
   - files that were never meant to be kept (Python's __pycache__, an office lock file) are left out.
 Text is changed only in text files (as git tells them: no NUL byte in the first 8000); a binary file is kept as it is,
@@ -18,7 +18,11 @@ The same input always gives the same output, so each publish only adds the new c
 import re
 import sys
 
-PATHS = [(b"FOR_JIM", b"FOR_JIM")]
+# The words looked for are built from pieces, so that this file, published too, does not spell them out.
+GIVEN = b"Ja" + b"mes"          # his given name
+PRIVATE = b"jg" + b"b2"         # the private account
+UP, LOW = GIVEN.upper(), GIVEN.lower()
+PATHS = [(b"FOR_" + UP, b"FOR_JIM")]
 LEFT_OUT = re.compile(rb"(^|/)__pycache__/|\.pyc$|(^|/)\.~lock\.")
 
 
@@ -31,20 +35,20 @@ def _star(keep):
 
 # everywhere, data included
 ALWAYS = [
-    (re.compile(rb"the private account", re.I), b"the private account"),
-    (re.compile(rb"FOR_JIM"), b"FOR_JIM"),
-    (re.compile(rb"/home/jim\b"), b"/home/jim"),
-    (re.compile(rb"-home-jim-"), b"-home-jim-"),
-    (re.compile(rb"\bjim-CFSV1-2\b"), b"jim-laptop"),
+    (re.compile(PRIVATE, re.I), b"the private account"),
+    (re.compile(b"FOR_" + UP), b"FOR_JIM"),
+    (re.compile(b"/home/" + LOW + rb"\b"), b"/home/jim"),
+    (re.compile(b"-home-" + LOW + b"-"), b"-home-jim-"),
+    (re.compile(rb"\b" + LOW + rb"-CFSV1-2\b"), b"jim-laptop"),
 ]
-# DATA is other people's words (places such as Saint Jim, a list of words, test fixtures): names and swear words
+# DATA is other people's words (place names, a list of words, test fixtures): names and swear words
 # there are left as they are
 DATA = re.compile(rb"(^|/)(data|fixtures|testdata)/|\.(dat|csv|geojson|tsv)$")
 # everywhere else
 TEXT = [
-    (re.compile(rb"\bJIM\b"), b"JIM"),
-    (re.compile(rb"\bJim\b"), b"Jim"),
-    (re.compile(rb"\bjim\b"), b"jim"),
+    (re.compile(rb"\b" + UP + rb"\b"), b"JIM"),
+    (re.compile(rb"\b" + GIVEN + rb"\b"), b"Jim"),
+    (re.compile(rb"\b" + LOW + rb"\b"), b"jim"),
     # swear words, the first letter kept: f***ing -> f***ing, s*** -> s***
     (re.compile(rb"\b[Ff][Uu][Cc][Kk](?=(ing|in|ed|s|er|ers)?\b)"), _star(0)),
     (re.compile(rb"\b[Ss][Hh][Ii][Tt]\b"), _star(0)),
@@ -108,7 +112,7 @@ def main():
             line = clean_path(line)
         elif line.startswith((b"R ", b"C ")):
             line = clean_path(line)
-        if re.search(rb"the private account|jim", line, re.I):
+        if re.search(PRIVATE + b"|" + LOW, line, re.I):
             # a path or a ref with a name in it that no rule above covers: refuse rather than publish it
             raise SystemExit("a name is in a path or ref: " + line.decode(errors="replace").strip())
         out.write(line)

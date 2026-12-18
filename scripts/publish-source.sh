@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Publishes this repository's source, with its history, to the PUBLIC account: github.com/jimbonesgit/eusuite.
-# Never to the private account (the private account this repo lives in).
+# Never to the private account this repo lives in.
 #
 #   scripts/publish-source.sh          checks only: says what would be published and whether anything stops it
 #   scripts/publish-source.sh --go     checks, then creates the public repository if it is missing and pushes main
 #
 # What is pushed is a COPY of main's history made by scripts/publish-export.py: every commit as jimbonesgit, the
-# private account's name as "the private account", Jim as Jim, swear words starred (checked by publish-check-copy.py). The same history always makes the same
+# private account's name as "the private account", the author's given name as Jim, swear words starred (checked by publish-check-copy.py). The same history always makes the same
 # copy, so running this again after later work only adds the new commits. It never force-pushes. Everything it checks
 # is local; only --go talks to GitHub, as the account gh has active.
 set -u
@@ -47,7 +47,7 @@ sec=$(git grep -n -i -E '^\s*[a-z_.]*client_secret\s*=\s*\S' || true)
 
 say "== Who the public copy says wrote it"
 say "every commit as jimbonesgit (its GitHub noreply address); the private account's name reads \"the private account\";"
-say "Jim reads Jim (docs/FOR_JIM*.md are FOR_JIM*.md); swear words are starred; __pycache__ and lock files left out"
+say "the author's given name reads Jim, in file names too; swear words are starred; __pycache__ and lock files left out"
 say "(scripts/publish-export.py). Dates and contents otherwise as they are."
 
 say "== Size"

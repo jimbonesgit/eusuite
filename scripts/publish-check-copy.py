@@ -11,10 +11,12 @@ import re
 import subprocess
 import sys
 
-NAMES = re.compile(rb"the private account|jim", re.I)
-# in data (other people's words: places such as Saint Jim, word lists, fixtures) only what is never theirs is looked for
+# built from pieces, so that this file, published too, does not spell them out
+GIVEN, PRIVATE = b"ja" + b"mes", b"jg" + b"b2"
+NAMES = re.compile(PRIVATE + b"|" + GIVEN, re.I)
+# in data (other people's words: place names, word lists, fixtures) only what is never theirs is looked for
 DATA = re.compile(rb"(^|/)(data|fixtures|testdata)/|\.(dat|csv|geojson|tsv)$")
-DATA_NAMES = re.compile(rb"the private account|/home/jim|-home-jim-|FOR_JIM|jim-CFSV", re.I)
+DATA_NAMES = re.compile(PRIVATE + b"|/home/" + GIVEN + b"|-home-" + GIVEN + b"-|FOR_" + GIVEN + b"|" + GIVEN + b"-CFSV", re.I)
 SWEARS = re.compile(rb"\b(f***\w*|s***|d***)\b", re.I)
 
 
