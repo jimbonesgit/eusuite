@@ -1029,7 +1029,8 @@ first. Mails keep their own colours. Tested (fresh profile: dark theme, dark
 colour scheme). Phone: the app theme defaults to Dark (§10.18); both of the
 family's palettes stay laid, so Light and "Follow system" in Settings ›
 Display › Theme still look like the family. The mail itself keeps
-Thunderbird's fixed message theme (the mail's own colours).
+Thunderbird's fixed message theme (the mail's own colours). Since 2026-12-18 the phone's grounds follow
+the day and the seasons, as the family's do (§18).
 
 ### 10.20 The family door without "managed by an organization"
 
@@ -1849,3 +1850,53 @@ and its texts (grown). Texts in en, de, fr, ja.
   sign-in, setup goes to its manual screens, where the line under the password field appears once the server name is
   imap.gmail.com). Not looked up: no outside service is asked from this computer.
 - The German, French and Japanese texts were written here and not read by a speaker.
+
+## 18. Round 2026-12-18 (phone): the tones follow the day and the seasons
+
+Jim, 2026-11-18: "day/night and seasonal variation in tones … each app deserves them … keeping the core palette the
+same, and still prioritizing user freedom of customization … not needing internet, just by datetime simple recipes".
+The desktop eumail had it; the phone's was the one family app (with eubrowser) without it.
+
+**What moves.** Only the grounds: Thunderbird's surface and every surface step (its background is its surface, its
+surfaceVariant its surfaceContainerHighest). Never the amber, the text, the outlines, errors, the inverse colours, or a
+mail's own colours. Midday a touch brighter and cooler, night a touch dimmer and warmer, summer brighter and warmer;
+continuous through midnight and the year; text kept at 4.5 : 1 or no lower than the plain palette had it. The recipe is
+the family's, eu-look `EuTide.kt`, number for number: nothing asked, nothing fetched.
+
+**Where.**
+- **Compose screens** (the mail list's rows, the drawer, account setup and its settings, onboarding, dialogs): one patch
+  in Thunderbird's theme library, `SelectThemeColorScheme.kt`, sends the scheme through `EumailTide.follow`
+  (`android/layer/tide/EumailTide.kt`, laid into `components/ui/bolt`). The library is Kotlin Multiplatform, so eu-look's
+  file cannot be compiled into it as it stands (java.util.Calendar); `EumailTide.kt` is a faithful copy that reads the
+  clock through kotlinx-datetime, and `tests/tide_test.sh` compiles it beside EuTide.kt and proves they answer the same.
+  Re-read every 5 minutes; a new scheme only when one of EuTide's 32 steps is crossed (no constant redraws).
+- **The older screens** (the list's ground, a mail, the composer, Settings): their colours come from Android themes,
+  which cannot change while a screen is open. `EumailTones.tide` lays one of 90 theme overlays
+  (`eumail_tide_styles.xml`: the day in 9 steps, the year in 5, dark and light; generated FROM EuTide itself by
+  `tests/tide_test.sh --write`, so there is no third copy of the recipe) over a screen's theme as it is made: every
+  screen (BaseActivity), a mail's own theme, the composer's own theme. They change when a screen is opened again. Only
+  over the family's own dark or light theme (recognised by its surface); any other theme is left alone.
+- **Not following:** the mail itself (its own colours, Thunderbird's fixed message theme), the launcher icon and every
+  logo (unchanged), system bars and notifications (Android's).
+
+**The switch.** Settings › Display, right under the themes: "Tones follow the day and seasons" (eu-look
+`EuTones.LABEL`; de/fr/ja written here), on by default. Kept as every family app keeps it on the phone (private
+preferences `eu-tones`, key `follow`). Turned, Settings is made again so its own grounds show the choice; Compose
+screens follow at once. eumeter's "Apply to all family apps" now reaches eumail too: its family door answers `tones`
+(only for eumeter, "on"/"off"; eu-common `TonesFamily` no longer lists eumail as without tones on the phone).
+
+**Upstream lines:** SelectThemeColorScheme.kt (the `when` wrapped), legacy/ui/base's build file +1 (the theme library),
+BaseActivity +1, MessageViewFragment +1, MessageCompose.java +1, GeneralSettingsFragment +1. No permission, no logo.
+
+**Checked on this computer (2026-12-18):** `eumail/android/tests/tide_test.sh`: 20 passed (EumailTide = EuTide at every
+quarter hour of every kind of day and hour by hour over three years; every ground of both palettes and the whole scheme
+the same as EuTide.scheme; dark and light lighter at 13:00 than at 01:00, warmer at night; nothing but the grounds
+changes; text at 4.5 : 1 or no lower than before at every step; off gives Thunderbird's scheme untouched) and the
+overlays in the layer are what EuTide makes today. Made sure the test can fail: one amount changed in the copy, it
+failed. eu-common's TonesFamilyTest passes with eumail a target. apply.py lays all of it on THUNDERBIRD_25_0;
+`build.sh` assembled `out/eumail.apk` (offline, JDK 21): the APK holds the 90 overlays and the switch's four texts.
+
+**Not done, not verified:** never run, never seen on a phone (the emulator is Jim's to start): how the grounds look
+at midday against night, the switch's place in Display, Settings made again on turning it, eumeter's "Apply to all"
+reaching eumail. The German, French and Japanese texts were written here, not read by a speaker. A screen left open
+keeps its older-screen grounds until it is opened again (by design; the step is far below what an eye sees).

@@ -74,6 +74,10 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     (EumailCheckLine, layer file only).
   - To/Cc/Bcc suggest the people of the mails, not only the phone's contacts (Jim, 2026-12-17; §13): EumailPeople,
     EumailPeopleCore; RecipientLoader 1 line.
+  - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
+    EumailTide (theme library), EumailTones + generated overlays (legacy/ui/base), EumailTonesSetting + texts;
+    SelectThemeColorScheme, legacy/ui/base's build file, BaseActivity, MessageViewFragment, MessageCompose,
+    GeneralSettingsFragment 1 line each
 """
 import os, re, shutil, subprocess, sys
 
@@ -579,6 +583,7 @@ def main(src):
     # 4 · the family's colours: XML screens (overlay) and Compose screens (patch)
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
     recolour_bolt(src)
+    tide(src)
 
     # 5 · the mark (M12, chosen by Jim 2026-11-20; eumail/art)
     overlay(f"{APP}/src/main/res/drawable/eu_mark_placeholder.xml", source=os.path.join(layer, "res", "drawable", "eu_mark_placeholder.xml"))
@@ -617,6 +622,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_undo_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_translate_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_signin_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_tones_strings.xml"),
     ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
     ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailDeleteUndo.kt",
@@ -636,6 +642,12 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "feature/account/server/settings/src/main/kotlin/app/k9mail/feature/account/server/settings/ui/common/EumailAppPasswordHint.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/view/EumailReplyButtons.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
+    # the tide (tide())
+    "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme/EumailTide.kt",
+    "legacy/ui/base/src/main/java/com/fsck/k9/ui/base/EumailTones.kt",
+    "legacy/ui/base/src/main/java/com/fsck/k9/ui/base/EumailTideStyles.kt",
+    "legacy/ui/base/src/main/res/values/eumail_tide_styles.xml",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/general/EumailTonesSetting.kt",
 ) + tuple(f"legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/{f}" for f in TRANSLATE_KT)
 
 PROVIDERS = ("google", "microsoft", "yahoo", "aol", "fastmail", "thundermail")
@@ -750,6 +762,75 @@ def recolour_bolt(src):
             if n != 1: sys.exit(f"edit 'Compose colours': role {name} found {n} times in {block}")
         text = text[:start] + body + text[end:]
     open(path, "w", encoding="utf-8").write(text)
+
+
+def tide(src):
+    """THE TIDE (Jim, 2026-11-18; docs/EUMAIL.md §18): the grounds follow the day and the seasons, as in every family
+    app (eu-look EuTide), on unless Settings › Display › "Tones follow the day and seasons" is turned off.
+      LAYER-ONLY: EumailTide.kt into the theme library (the recipe, a faithful copy of EuTide; tests/tide_test.sh proves
+      it answers the same), EumailTones.kt + the generated overlays (eumail_tide_styles.xml, EumailTideStyles.kt) into
+      legacy/ui/base, EumailTonesSetting.kt + its texts into legacy/ui/legacy.
+      PATCHES (one line each): the theme library's scheme goes through EumailTide.follow (every Compose screen);
+      legacy/ui/base may use the theme library; a screen's theme (BaseActivity), a mail's and the composer's
+      (their own theme wrappers) take the overlay; the setting under the themes."""
+    tide_dir = os.path.join(layer, "tide")
+    def lay(rel, name):
+        path = os.path.join(src, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        shutil.copyfile(os.path.join(tide_dir, name), path)
+    def edit(rel, name, old, new):
+        path = os.path.join(src, rel)
+        text = open(path, encoding="utf-8").read()
+        if text.count(old) != 1:
+            sys.exit(f"edit '{name}': expected 1 of the text in {rel}, found {text.count(old)}. Upstream moved it; mend this edit.")
+        open(path, "w", encoding="utf-8").write(text.replace(old, new))
+    bolt = "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme"
+    lay(f"{bolt}/EumailTide.kt", "EumailTide.kt")
+    edit(f"{bolt}/SelectThemeColorScheme.kt", "the tide: every Compose screen",
+         "    return when {\n"
+         "        darkTheme -> themeConfig.colors.dark\n"
+         "        else -> themeConfig.colors.light\n"
+         "    }\n",
+         "    return EumailTide.follow( // eumail: the family's tide moves the grounds (EumailTide.kt, layer file)\n"
+         "        when {\n"
+         "            darkTheme -> themeConfig.colors.dark\n"
+         "            else -> themeConfig.colors.light\n"
+         "        },\n"
+         "        darkTheme,\n"
+         "    )\n")
+    base = "legacy/ui/base/src/main"
+    for f in ("EumailTones.kt", "EumailTideStyles.kt"):
+        lay(f"{base}/java/com/fsck/k9/ui/base/{f}", f)
+    lay(f"{base}/res/values/eumail_tide_styles.xml", "eumail_tide_styles.xml")
+    edit("legacy/ui/base/build.gradle.kts", "the tide: legacy/ui/base reads the theme library's EumailTide",
+         "    implementation(projects.legacy.logging)\n",
+         "    implementation(projects.legacy.logging)\n"
+         "    implementation(libs.tb.mobile.components.ui.bolt) // eumail: EumailTones sets EumailTide (layer file)\n")
+    edit("legacy/ui/base/src/main/java/com/fsck/k9/ui/base/BaseActivity.kt", "the tide: every screen's theme",
+         "        setTheme(theme)\n",
+         "        setTheme(theme)\n"
+         "        EumailTones.tide(this, this.theme) // eumail: today's grounds over the screen's theme (layer file)\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/MessageViewFragment.kt", "the tide: a mail's own theme",
+         "        val themedContext = ContextThemeWrapper(inflater.context, messageViewThemeResourceId)\n",
+         "        val themedContext = ContextThemeWrapper(inflater.context, messageViewThemeResourceId)\n"
+         "        com.fsck.k9.ui.base.EumailTones.tide(themedContext, themedContext.theme) // eumail: the tide (layer file)\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageCompose.java", "the tide: the composer's own theme",
+         "        ContextThemeWrapper themeContext = new ContextThemeWrapper(this, messageComposeThemeResourceId);\n",
+         "        ContextThemeWrapper themeContext = new ContextThemeWrapper(this, messageComposeThemeResourceId);\n"
+         "        com.fsck.k9.ui.base.EumailTones.tide(themeContext, themeContext.getTheme()); // eumail: the tide (layer file)\n")
+    lay("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/general/EumailTonesSetting.kt", "EumailTonesSetting.kt")
+    for values in LAYER_VALUES:
+        shutil.copyfile(os.path.join(layer, "res-ui", values, "eumail_tones_strings.xml"),
+                        os.path.join(src, "legacy/ui/legacy/src/main/res", values, "eumail_tones_strings.xml"))
+    translate_line = ("        com.fsck.k9.ui.messageview.EumailTranslateLine.settings(this) // eumail: \"Mails in another language\""
+                      " (layer file)\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/general/GeneralSettingsFragment.kt", "the tide: the setting",
+         translate_line,
+         translate_line + "        EumailTonesSetting.settings(this) // eumail: \"Tones follow the day and seasons\" (layer file)\n")
+    # The setting goes into the group named so, after the composer's theme: fail here, loudly, if a release renamed them.
+    gs = open(os.path.join(src, "legacy/ui/legacy/src/main/res/xml/general_settings.xml"), encoding="utf-8").read()
+    for key in ('android:key="global_preferences"', 'android:key="message_compose_theme"'):
+        if key not in gs: sys.exit(f"edit 'the tide: the setting': '{key}' is gone from general_settings.xml; mend EumailTonesSetting.kt.")
 
 
 def rename_thunderbird(src):

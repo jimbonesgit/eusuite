@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the family's tones switch (eu-look EuTones.LABEL in English; laid by apply.py). -->
+<resources>
+    <string name="eumail_tones_setting">Les teintes suivent le jour et les saisons</string>
+</resources>

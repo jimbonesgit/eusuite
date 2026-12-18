@@ -392,6 +392,8 @@ change is Jim's call).
 | `android/apply.py` | **The layer.** Resets the tree to upstream, then: app id `com.eumeter.eumail`, name, client name sent to servers, the family colours (XML overlay + Compose patch), the family seam provider + links, the placeholder mark. Each change named and marked LAYER-ONLY or PATCH in its docstring. |
 | `android/layer/` | The layer's own files: `kotlin/EumailFamilyProvider.kt` (the seam: accounts, inbox, search; read / unread since v2), `kotlin/EumailLinkActivity.kt` (eu://eumail/thread, reply, compose), `kotlin/EumailOAuthConfigurationFactory.kt` (sign-in through eumail's own clients), `kotlin/EumailDeleteUndo.kt` + `EumailDeleteSnackbar.kt` (undo for every delete), `kotlin/EumailCheckLine.kt` (the drawer's "how new mail arrives"), `kotlin/EumailSendLater.kt` + `EumailComposeSendLater.kt` + `EumailScheduledMenu.kt` (send later; undo send lives in EumailDeleteUndo), `kotlin/EumailTranslateLine.kt` (the line above a mail in another language, the setting) + `EumailTranslateEngine.kt` (the translator in a hidden web view) + `EumailTranslateCore.kt` (Mozilla's lists, which files, the checks; plain Kotlin) + `EumailZstd.kt` (unpacks Mozilla's files; plain Kotlin) + `assets/eumail-translate/` (the engine's page; `bergamot-translator.js` is Mozilla's, MPL-2.0), `kotlin/EumailSignInFacts.kt` (which providers want an app password, the words shown; plain Kotlin) + `EumailSignIn.kt` (what the server last said, per account) + `EumailSignInNotice.kt` (the line under the mail screen's top bar: "Couldn't sign in to …", Check password, Try again) + `EumailAppPasswordHint.kt` (the line under a password field), `kotlin/EumailReplyButtons.kt` (Reply all beside Reply in a mail's header), `kotlin/EumailQuietBadge.kt` (Drafts' count, muted), `res-ui/`, `res-drawer/`, `res-server/` (their texts, en/de/fr/ja; `res-ui/layout/` the notice), the placeholder mark. |
 | `android/tests/translate_test.sh` | Checks the translator's plain parts on this computer (`TranslateTest.kt`: 75 checks; stand-in servers on 127.0.0.1, the unpacker against the `zstd` program), `worker.js` against a stand-in translator (`worker_selftest.js`: 12) and the page's scripts' syntax. No Gradle run, no phone, **nothing asked of Mozilla**. |
+| `android/layer/tide/` | The tide (docs/EUMAIL.md §18): `EumailTide.kt` (into the theme library: a faithful copy of eu-look's EuTide, the clock through kotlinx-datetime; every Compose screen's scheme goes through `follow`), `EumailTones.kt` (legacy/ui/base: the switch, prefs `eu-tones`/`follow`, and the overlay laid over the older screens' themes), `eumail_tide_styles.xml` + `EumailTideStyles.kt` (**generated** from EuTide by `tests/tide_test.sh --write`; never hand-edit), `EumailTonesSetting.kt` (Settings › Display › "Tones follow the day and seasons"; texts in `res-ui/values*/eumail_tones_strings.xml`). |
+| `android/tests/tide_test.sh` | Proves `EumailTide.kt` answers exactly as eu-look's `EuTide.kt` (compiled side by side with small stand-ins for Compose), that on Thunderbird's own ThemeColors.kt only the grounds move with text kept at 4.5 : 1, and that the generated overlays are what EuTide makes today (`--write` remakes them; run it after any change to EuTide or the palette). No Gradle run, no phone. |
 | `android/tests/signin_test.sh` | Checks `EumailSignInFacts.kt` on this computer (`SignInTest.kt`: 25 checks). No Gradle run, no phone, **nothing asked of any mail provider**. |
 | `android/oauth-clients.properties` | eumail's own OAuth client ids and return addresses (public values; empty = that provider asks for a password). docs/EUMAIL.md §10.1. |
 | `android/build.sh` | Lays the layer, builds Thunderbird's release, signs with the family key → `android/out/eumail.apk`. |
@@ -410,8 +412,18 @@ change the family may make (eumessages' Mark all read and its Undo; never
 move, delete or send). JSON in a Bundle (shape in the provider's
 doc comment and in eumessages' `MailView.kt`, which reads it). Opening,
 replying and writing are eu:// links. eumessages keeps no copy of mail.
+Since 2026-12-18 also `tones` ("on"/"off", eumeter only: its "Apply to all family apps" sets eumail's
+"Tones follow the day and seasons"; eu-common `TonesFamily`), answered without being listed in `hello`'s offers, as
+eu-seam's providers answer it.
 
 ## State
+
+2026-12-18 (phone; docs/EUMAIL.md §18): **the tones follow the day and the seasons**, as in every family app: the
+Compose screens through the theme library (EumailTide.follow), the older screens through theme overlays made from
+EuTide; Settings › Display › "Tones follow the day and seasons", on by default; eumeter's "Apply to all" reaches it
+(the door's `tones`). Six one-line upstream edits. `tests/tide_test.sh` passes (20 checks). Laid on THUNDERBIRD_25_0;
+`build.sh` assembled `out/eumail.apk` (offline, JDK 21, under eu-run 10G); the APK holds the 90 overlays and the
+switch's texts; no new permission. **Not seen on a phone.**
 
 2026-12-08 (phone; docs/EUMAIL.md §17): **never a lone Outbox without a word** (Jim: "I just see outbox, no actual
 mail"): an account whose folder list was never fetched has only its local Outbox, and upstream says why only in a

@@ -60,6 +60,9 @@ class EumailFamilyProvider : ContentProvider() {
             "search" -> Bundle().apply { putString("json", search(arg.orEmpty(), 60).toString()) }
             "read" -> Bundle().apply { putStringArrayList("changed", markThreadsRead(extras?.getStringArrayList("ids").orEmpty())) }
             "unread" -> Bundle().apply { putStringArrayList("changed", markUnread(extras?.getStringArrayList("ids").orEmpty())) }
+            // eumeter's "Apply to all family apps" (eu-common TonesFamily: method "tones", "on"/"off", only eumeter
+            // may ask); the same switch as Settings › Display › "Tones follow the day and seasons".
+            "tones" -> tones(arg)
             else -> null
         }?.apply { putInt("version", VERSION) }
     }.getOrNull()
@@ -67,6 +70,18 @@ class EumailFamilyProvider : ContentProvider() {
     private companion object {
         /** 2 = `read` / `unread` (2026-11-21). */
         const val VERSION = 2
+    }
+
+    /** eu-seam TonesPref.answer's rule, as eumail has no eu-seam: eumeter only, a plain on/off only, else absent. */
+    private fun tones(arg: String?): Bundle? {
+        if (callingPackage != "com.eumeter.app") return null
+        val on = when (arg?.trim()?.lowercase()) {
+            "on", "true", "1" -> true
+            "off", "false", "0" -> false
+            else -> return null
+        }
+        com.fsck.k9.ui.base.EumailTones.set(context ?: return null, on)
+        return Bundle().apply { putBoolean("ok", true); putBoolean("on", on) }
     }
 
     private val controller get() = DI.get(MessagingController::class.java)

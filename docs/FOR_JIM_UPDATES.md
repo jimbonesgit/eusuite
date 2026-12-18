@@ -19,7 +19,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eumusic (3 times) | First version for the phone built. Not yet tried against Spotify or YouTube |
 | Dates year/month/day everywhere | Built |
 | Each app's line as it opens ("know thy weather") | Built in every phone app |
-| Tones by day and season that can be seen | Built on the computer in every app. euoffice's phone build has them too (2026-12-17; not yet seen on a phone). On the phone not yet in eumail and eubrowser |
+| Tones by day and season that can be seen | Built on the computer in every app. euoffice's phone build has them too (2026-12-17; not yet seen on a phone). eumail on the phone too (2026-12-18): every screen's grounds, the mail itself keeps its own colours; Settings › Display › "Tones follow the day and seasons" turns it off, and eumeter's "Apply to all family apps" now reaches it. Comes with ./install-phone.sh eumail; not seen on a phone. On the phone not yet in eubrowser |
 | One Java for all the desktop apps (you agreed 27 November) | Built: 2.3 GB on disk becomes 0.4 GB, a quarter less memory. Comes with the next ./install-desktop.sh |
 | euoffice on the phone as good as on the desktop (twice) | The same work is in the phone's build. Not seen running |
 | euoffice: the document flashing away with grey lines, jumpy zoom, jumpy loading | Built on the desktop and the phone. Measured: no empty or grey frame, and what is under the pointer stays there. Not seen on a phone |
