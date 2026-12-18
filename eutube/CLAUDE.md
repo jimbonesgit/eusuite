@@ -105,7 +105,9 @@ away is Jim's call.
   where the look is turned off meanwhile.
 
 Also: public source or releases only under GitHub user **jimbonesgit**, never
-the private account (nothing is published yet, and publishing is Jim's call). **Nothing is
+the private account. Jim decided on 2026-12-18 to publish the source and releases there; he runs
+`scripts/publish-source.sh` and `scripts/publish-release.sh` himself (eutube's phone
+build has no release form yet, so it is not in a release). **Nothing is
 installed on a phone, TV or emulator unless Jim asks**; the build script
 only builds.
 

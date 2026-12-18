@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Builds for other people: the phone apps signed with the release key and the computer's packages whole, gathered in
+# one folder, and (with --go) put on github.com/jimbonesgit/eusuite as a release anyone can download. Never the private account.
+#
+#   scripts/publish-release.sh build    builds them (long: about an hour; one heavy job, waits for others)
+#   scripts/publish-release.sh          gathers what is built into ~/eusuite-release/<date>/ and says what is in it
+#   scripts/publish-release.sh --go     gathers, then publishes that folder as the release "<date>"
+#
+# Only a phone app signed with the release key goes in (the family's apps talk to each other only when all carry the
+# same key, so the set must be one key's). The layer apps' phone builds are made by their own scripts with --release.
+# The computer's packages are the whole ones (each with its own Java), never the slimmed ones the installer makes.
+# Publish the source first (scripts/publish-source.sh --go): a release is tagged on the public main.
+set -u
+cd "$(dirname "$0")/.."
+OWNER=jimbonesgit; REPO=eusuite
+PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic)
+DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
+      euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop)
+LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk
+            eutube/android/out/eutube-universal.apk)   # (eutube: no release form yet, so always left out with the reason)
+name_of() { case "$1" in app|desktop) echo eumeter ;; *) echo "${1%-desktop}" ;; esac; }
+
+if [ "${1:-}" = build ]; then
+  T=(); for m in "${PHONE[@]}"; do T+=(":$m:assembleRelease"); done; for m in "${DESK[@]}"; do T+=(":$m:packageDeb"); done
+  echo "Building ${#PHONE[@]} phone apps (release key) and ${#DESK[@]} computer packages. The layer apps' phone builds:"
+  echo "  eubrowser/android/build.sh --release, eumail/android/build.sh --release, euoffice/android/build.sh --release"
+  echo "  (each long; one at a time). eutube's phone build has no release form yet."
+  exec scripts/gb --continue "${T[@]}"
+fi
+GO=0; [ "${1:-}" = "--go" ] && GO=1
+
+# the release key's certificate, to tell which APKs carry it
+prop() { sed -n "s/^$1=//p" keystore.properties | head -1; }
+KEYTOOL=$(command -v keytool || ls ~/Downloads/android-studio-*/android-studio/jbr/bin/keytool 2>/dev/null | head -1)
+APKSIGNER=$(ls -d ~/Android/Sdk/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+[ -f keystore.properties ] && [ -n "$KEYTOOL" ] && [ -n "$APKSIGNER" ] || { echo "NOTHING GATHERED: needs keystore.properties, keytool and apksigner"; exit 1; }
+WANT=$("$KEYTOOL" -list -v -keystore "$(prop storeFile)" -alias "$(prop keyAlias)" -storepass "$(prop storePassword)" 2>/dev/null \
+       | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+[ -n "$WANT" ] || { echo "NOTHING GATHERED: the release key could not be read"; exit 1; }
+signer() { "$APKSIGNER" verify --print-certs "$1" 2>/dev/null | sed -n -E 's/^(Signer #1|V[0-9.]+ Signer):? certificate SHA-256 digest: //p' | head -1; }
+dir_of() { case "$1" in eumaps) echo eumaps/android ;; *) echo "$1" ;; esac; }
+# a build older than the last change to its app or to what the apps share is not taken (it would publish old code)
+SHARED=(ui-core eu-look eu-common eu-desk eu-seam eu-widget-kit core-sync eusync-core eusafe-core eusafe-ui eubooks-core
+        eustudio-core eureferences-core eu-runtime)
+stale() { local last; last=$(git log -1 --format=%ct main -- "$2" "${SHARED[@]}"); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
+
+DAY=$(date +%F)
+OUT="$HOME/eusuite-release/$DAY"; rm -rf "$OUT"; mkdir -p "$OUT"
+IN=(); LEFT=()
+take() { cp "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
+for m in "${PHONE[@]}"; do
+  a=$(ls "$(dir_of "$m")"/build/outputs/apk/release/*-release.apk 2>/dev/null | head -1)
+  if [ -z "$a" ]; then LEFT+=("$(name_of "$m") phone: not built (scripts/publish-release.sh build)")
+  elif stale "$a" "$(dir_of "$m")"; then LEFT+=("$(name_of "$m") phone: built $(date -r "$a" +%F), before its last change (build again)")
+  elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$(name_of "$m") phone: not signed with the release key")
+  else take "$a" "$(name_of "$m")-$DAY.apk"; fi
+done
+for a in "${LAYER_APKS[@]}"; do
+  n=$(basename "${a%%/*}")
+  if [ ! -f "$a" ]; then LEFT+=("$n phone: not built")
+  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "${a%%/*}")" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
+  elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$n phone: built with the debug key; rebuild with ${a%%/*}/android/build.sh --release")
+  else take "$a" "$n-$DAY.apk"; fi
+done
+for m in "${DESK[@]}"; do
+  d=$(ls -t "$m"/build/compose/binaries/main/deb/*.deb 2>/dev/null | head -1)
+  if [ -z "$d" ]; then LEFT+=("$(name_of "$m") computer: not built")
+  elif stale "$d" "$m"; then LEFT+=("$(name_of "$m") computer: built $(date -r "$d" +%F), before its last change (build again)")
+  else take "$d" "$(basename "$d")"; fi
+done
+d=$(ls -t euoffice/desktop/out/*.deb 2>/dev/null | head -1)
+if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
+elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice)" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
+else take "$d" "$(basename "$d")"; fi
+
+[ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
+cat > "$OUT/NOTES.md" <<EOF
+eusuite, built $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
+
+**Phone (Android 8 or newer):** download the .apk files of the apps you want and open them; Android asks once to allow
+installing from your browser or files app. All phone apps here carry one signing key, so they can work together; an
+app of the family installed earlier with another key must be uninstalled first.
+
+**Computer (Ubuntu or Debian, 64-bit):** \`sudo apt install ./<file>.deb\`. eubrowser, eumail and eutube on the computer
+are installed from the source: \`eubrowser/desktop/install.sh\` and the others (README.md).
+
+SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
+EOF
+
+echo "Gathered in $OUT:"; for x in "${IN[@]}"; do echo "  $x"; done
+[ "${#LEFT[@]}" -gt 0 ] && { echo "Left out:"; for x in "${LEFT[@]}"; do echo "  $x"; done; }
+echo "In all $(du -sh "$OUT" | cut -f1)."
+[ "${#IN[@]}" -gt 0 ] || { echo "NOTHING GATHERED: nothing is built yet."; exit 1; }
+if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
+
+who=$(gh api user -q .login 2>/dev/null || true)
+[ "$who" = "$OWNER" ] || { echo "NOT PUBLISHED: gh is signed in as '${who:-nobody}', not $OWNER (gh auth switch -u $OWNER)"; exit 1; }
+gh repo view "$OWNER/$REPO" >/dev/null 2>&1 || { echo "NOT PUBLISHED: publish the source first (scripts/publish-source.sh --go)"; exit 1; }
+if gh release create "$DAY" "$OUT"/* --repo "$OWNER/$REPO" --target main --title "eusuite $DAY" --notes-file "$OUT/NOTES.md"; then
+  echo "PUBLISHED: https://github.com/$OWNER/$REPO/releases/tag/$DAY"
+else echo "NOT PUBLISHED: the release could not be made (above). A release of the same day exists already? Delete it on GitHub, or wait a day."; exit 1; fi

@@ -704,8 +704,12 @@ is there and our layer does not break it.
 
 **Before the first builds (once):**
 
-1. Build packages: the list in `docs/DEVELOPER_STEPS.md` §3b, **plus the engine's
-   own**: enable "Source code" in Software & Updates, then
+1. Build packages (Ubuntu 24.04; from Collabora's qt/README.md):
+   `sudo apt install -y autoconf automake build-essential cmake fontconfig git libcap-dev libcppunit-dev libpam0g-dev
+   libpng-dev libssl-dev libtool libzstd-dev npm pkg-config python3-lxml python3-polib qt6-base-dev qt6-tools-dev
+   qt6-tools-dev-tools qt6-webengine-dev qt6-websockets-dev libnss3-dev bison flex gperf nasm zip unzip`; and for
+   spelling, hyphenation, thesaurus and Japanese fonts `sudo apt install hunspell-en-us hunspell-fr hunspell-de-de
+   hyphen-en-us hyphen-fr hyphen-de mythes-en-us mythes-fr mythes-de fonts-noto-cjk`; **plus the engine's own**: enable "Source code" in Software & Updates, then
    `sudo apt build-dep libreoffice` (it brings the JDK, gettext and the rest
    the engine's configure asks for; none of bison/flex/gperf/nasm/libtool/npm
    are installed today).

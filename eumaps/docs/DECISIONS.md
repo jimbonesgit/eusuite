@@ -18,7 +18,7 @@ Jim's list: light turn-by-turn; delays and cancellations; three leftovers; compa
   in front); a hand moving the map stops the camera following ("Recentre"); following ends by itself
   after 4 h. Nothing new is asked for: the fixes are the location dot's.
 - **Live feeds**: a city's own GTFS-Realtime (trip updates, alerts), named per city at bake time
-  (`--rt-trip-updates`, `--rt-alerts`, `--rt-source`; HOSTING.md §6a; docs/DEVELOPER_STEPS.md §2), read on
+  (`--rt-trip-updates`, `--rt-alerts`, `--rt-source`; HOSTING.md §6a; docs/DEVELOPER_STEPS.md step 3), read on
   the phone while a journey / a board / a followed route is open, at most once a minute. **On by
   default** (Settings › Transit › "Live times from a city's own feed") — overturnable in one line
   (`transitFeeds` in main.js prefs): nothing about the person is sent, and Jim chooses which

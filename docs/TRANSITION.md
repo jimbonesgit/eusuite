@@ -145,10 +145,11 @@ Files. To go back, turn the same switch off: GNOME Files becomes the program for
 
 **Do**
 1. `./install-phone.sh eumail`, then open it.
-2. Make an *app password* on a computer: Google Account › Security › 2-Step Verification › App passwords. It is 16
+2. Only if your eumail has no "Sign in with Google" (step 3): make an *app password* on a computer: Google Account › Security › 2-Step Verification › App passwords. It is 16
    letters, shown once. (Google offers it only when 2-Step Verification is on.)
-3. In eumail, add your Gmail account. If Google's own sign-in comes up and refuses, which is likely because that
-   permission belongs to Thunderbird's own app, choose to enter a password and use the 16 letters. If it asks for
+3. In eumail, add your Gmail account. With an eumail that offers **Sign in with Google**, use it: Google's page says it
+   hasn't verified eumail, then Advanced › Go to eumail. Otherwise, or if Google refuses, choose to enter a password
+   and use the 16 letters. If it asks for
    servers: IMAP `imap.gmail.com` port 993, SMTP `smtp.gmail.com` port 465, both SSL/TLS, your full address as name.
 4. Turn on notifications for the Inbox only, if you are asked.
 5. In eumessages: Settings › Mail. Choose how mail shows there: one place, two sides, or a separate app.
@@ -165,7 +166,9 @@ Files. To go back, turn the same switch off: GNOME Files becomes the program for
 - Attach a photo and send it to yourself.
 
 **Cannot do yet**
-- "Sign in with Google" does not work yet: eumail must first be registered with Google. An app password does the same job.
+- "Sign in with Google" needs an eumail built after its registration with Google (the developer's step). Before that, an
+  app password does the same job. Once registered, at most 100 Google accounts can sign in until Google verifies
+  eumail; past that, app passwords.
 - A work or school account may not allow app passwords. Such an account has to wait for that registration.
 
 ## 5. Chrome or Firefox → eubrowser
