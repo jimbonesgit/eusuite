@@ -49,6 +49,9 @@ TEXT = [
     (re.compile(rb"\b" + UP + rb"\b"), b"JIM"),
     (re.compile(rb"\b" + GIVEN + rb"\b"), b"Jim"),
     (re.compile(rb"\b" + LOW + rb"\b"), b"jim"),
+    # written right after a regex's \b (this script's own earlier versions spelled it so)
+    (re.compile(rb"(?<=\\b)" + UP), b"JIM"), (re.compile(rb"(?<=\\b)" + GIVEN), b"Jim"),
+    (re.compile(rb"(?<=\\b)" + LOW), b"jim"),
     # swear words, the first letter kept: f***ing -> f***ing, s*** -> s***
     (re.compile(rb"\b[Ff][Uu][Cc][Kk](?=(ing|in|ed|s|er|ers)?\b)"), _star(0)),
     (re.compile(rb"\b[Ss][Hh][Ii][Tt]\b"), _star(0)),
