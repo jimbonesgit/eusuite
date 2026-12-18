@@ -30,6 +30,8 @@ Commands:
     python3 scripts/family_icons.py phone [--write app,app]
                                                   each phone mark against the standard; --write
                                                   sizes those apps' vectors to it (an eu_standard group)
+    python3 scripts/family_icons.py tiles      eumeter's desktop home tiles: each phone mark as the phone's
+                                                  eumeter draws it (desktop/src/main/resources/family-marks/)
     python3 scripts/family_icons.py sheet OUT.png [--before DIR]
                                                   the comparison sheet
 
@@ -441,6 +443,31 @@ def foreground(app, px):
     return surf
 
 
+# eumeter's desktop home draws a family app's tile from exactly what the phone's eumeter draws (Jim, 2026-12-19: "same
+# logos same grid same all that"): the adaptive icon's foreground alone, the middle 72 of its 108 units, no ground, at
+# the phone's tile size (AndroidWidgets.iconOf, px 216). eutube has a phone mark of its own outside MARKS.
+TILE_MARKS_DIR = "desktop/src/main/resources/family-marks"
+TILE_EXTRA = {"eutube": "eutube/art/mark-T7.xml"}
+TILE_PX = 216
+
+
+def phone_tile(app, px=TILE_PX):
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px, px)
+    c = cairo.Context(surf)
+    c.scale(px / 72, px / 72)
+    c.translate(-18, -18)
+    draw(c, load(os.path.join(REPO, TILE_EXTRA[app]) if app in TILE_EXTRA else src(app)))
+    return surf
+
+
+def write_tiles():
+    out = os.path.join(REPO, TILE_MARKS_DIR)
+    os.makedirs(out, exist_ok=True)
+    for app in list(MARKS) + list(TILE_EXTRA):
+        phone_tile(app).write_to_png(os.path.join(out, f"{app}.png"))
+        print("tile", app)
+
+
 def _save(surf, path):
     if path.endswith(".webp"):
         import io
@@ -608,6 +635,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("lay"); s.add_argument("apps", nargs="*")
+    sub.add_parser("tiles")
     s = sub.add_parser("sizes"); s.add_argument("app"); s.add_argument("out"); s.add_argument("--name")
     s.add_argument("--sizes", default=",".join(map(str, SIZES))); s.add_argument("--no-svg", action="store_true")
     s = sub.add_parser("measure"); s.add_argument("files", nargs="+")
@@ -618,7 +646,9 @@ def main():
     s.add_argument("--round", action="store_true", help="also mipmap-*/ic_launcher_round.png")
     s.add_argument("--ext", default="png", choices=("png", "webp"))
     a = ap.parse_args()
-    if a.cmd == "lay":
+    if a.cmd == "tiles":
+        write_tiles()
+    elif a.cmd == "lay":
         for app in a.apps or DESKTOP_PNGS:
             tile(app, 512).write_to_png(os.path.join(REPO, DESKTOP_PNGS[app]))
             print("laid", DESKTOP_PNGS[app])

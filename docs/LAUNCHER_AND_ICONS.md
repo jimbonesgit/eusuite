@@ -373,3 +373,20 @@ upstream trees; the second run left the tree identical. Running
   package; `Icon=~/.local/share/icons/eumeter.png`, the bare mark on clear)
   took precedence over the package's entry of the same name and kept the
   clear eumeter icon in the menu; moved away the same day.
+
+## 8. A family app's tile is the same drawing on both (19 Dec 2026)
+
+Jim: "the same app, so same logo, in same size, as in same grid, is totally different in desktop and mobile … on
+desktop a lot of them dont even fit in the square they have. should be nearly identical in principle really same logos
+same grid same all that."
+
+Cause: the phone's eumeter draws a family app as its adaptive icon's foreground alone (the middle 72 of 108 units, no
+ground; `AndroidWidgets.iconOf`), while the desktop drew each program's menu icon, a dark rounded square of its own
+with the mark at whatever size that app's installer used (some from older rounds, euhome's tiny, euoffice's and
+eubooks' to the edge), scaled to 92 % of the tile: a square in the tile's square.
+
+Now the desktop draws exactly the phone's picture: `python3 scripts/family_icons.py tiles` renders each phone vector
+(MARKS, and eutube's T7) the way the phone shows it, at the phone's 216 px, into
+`desktop/src/main/resources/family-marks/<app>.png`; `FamilyMarks` (desktop) uses it for any family app's tile and in
+the Organise sheet, by the tile's family app or the menu entry's program name. Other programs keep their menu icon.
+No mark was changed. Run `tiles` again whenever a mark changes; `FamilyMarksTest` fails when an app has no drawing.

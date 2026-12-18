@@ -2750,7 +2750,7 @@ fun LayoutGridScreen(
             onApply = { d, ins, outs -> ops.apply(d, ins, outs) },
             onDismiss = { organiseOpen = false },
             // a program's own icon, from its menu entry
-            appIcon = { exec -> remember(exec) { DesktopApps.byExec(exec)?.icon?.let { DesktopIcons.load(it) } } },
+            appIcon = { exec -> remember(exec) { DesktopApps.byExec(exec).let { p -> FamilyMarks.appOf(p)?.let { FamilyMarks.of(it) } ?: p?.icon?.let { DesktopIcons.load(it) } } } },
         )
     }
 

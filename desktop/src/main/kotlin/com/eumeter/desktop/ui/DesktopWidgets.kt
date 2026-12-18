@@ -186,12 +186,19 @@ class DesktopWidgetHost(
         }
     }
 
-    /** The linked program's own icon, once one is picked (DesktopIcons). */
+    /** The linked program's own icon, once one is picked (DesktopIcons); a family app's, as the phone draws it (FamilyMarks). */
     override fun iconFor(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? =
-        (spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }
+        familyMark(spec) ?: (spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }
             // a family app's tile from the phone wears its program's own icon here (its menu entry's)
             ?: familyHere(spec)?.let { app -> DesktopApps.cachedList().firstOrNull { it.id == (app.desktopProgram ?: app.name) }?.icon })
             ?.let { DesktopIcons.load(it) }
+
+    private fun familyMark(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? {
+        val app = spec.desktopTarget.takeIf { it.isNotBlank() }?.let { FamilyMarks.appOf(DesktopApps.byExec(it)) }
+            ?: familyHere(spec)
+            ?: return null
+        return FamilyMarks.of(app)
+    }
 
     // The panels render under the uid-derived id (Rows.renderId), not the
     // row's numeric id — matching the latter found nothing, so a click on a
