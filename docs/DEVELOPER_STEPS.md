@@ -167,6 +167,29 @@ waiting for this registration. Until it is done, Gmail on the phone works only w
 - The client ID goes into a file git keeps, so it becomes public with the source. That is normal: an installed app's
   client ID is not a secret, and an iOS-type client has no secret.
 
+**First, the privacy page Google asks for** (5 minutes, once). Google will not publish the app without a privacy
+policy at an address on a domain you hold. It is written (`site/` in this repository: a home page and
+`privacy.html`, which says exactly what eumail does with mail and carries Google's "Limited Use" sentence); this puts
+it at `https://jimbonesgit.github.io/`. Paste the whole block:
+
+    cd ~/Documents/GitHub/measure
+    gh auth switch            # until "gh api user -q .login" prints jimbonesgit
+    gh repo create jimbonesgit/jimbonesgit.github.io --public --description "eusuite"
+    rm -rf /tmp/eusite && cp -r site /tmp/eusite && touch /tmp/eusite/.nojekyll
+    cd /tmp/eusite && git init -q -b main && git add -A && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "site $(date +%F)"
+    git push --force https://github.com/jimbonesgit/jimbonesgit.github.io.git main
+    cd ~/Documents/GitHub/measure && rm -rf /tmp/eusite
+    gh api -X POST repos/jimbonesgit/jimbonesgit.github.io/pages -f 'source[branch]=main' -f 'source[path]=/'
+    gh auth switch            # back to the private account
+
+The last `gh api` line may answer that the site already exists: that is fine. Commits are made as Jim Bones with
+jimbonesgit's no-reply address, never your own git name. After a minute or two
+https://jimbonesgit.github.io/privacy.html opens. Later changes to `site/`: the same block without `gh repo create`.
+
+In Google's console below, on **Branding**: app home page `https://jimbonesgit.github.io/`, privacy policy
+`https://jimbonesgit.github.io/privacy.html`, authorized domain `jimbonesgit.github.io`. Terms of service may stay
+empty.
+
 **Do** (signed in to Google as jimbonesmail@gmail.com)
 1. https://console.cloud.google.com › the project list at the top › **New project**, name `eumail` › Create. Make sure
    `eumail` is the project chosen at the top.
@@ -329,7 +352,7 @@ layer in `eumaps/bake/out/food` (148 MB), and the Leipzig and Paris timetables i
        cp -r bake/timetables/transit /tmp/eumaps-layer/transit
        touch /tmp/eumaps-layer/.nojekyll
        printf 'OpenStreetMap food places for eumaps.\n\n(c) OpenStreetMap contributors, Open Database Licence (ODbL).\n\nPublic-transport timetables for eumaps, baked from the operators'"'"' GTFS feeds; licences per city in transit/catalogue.json.\n' > /tmp/eumaps-layer/README.md
-       cd /tmp/eumaps-layer && git init -q -b gh-pages && git add -A && git commit -q -m "publish $(date +%F)"
+       cd /tmp/eumaps-layer && git init -q -b gh-pages && git add -A && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "publish $(date +%F)"
        git push --force https://github.com/jimbonesgit/eumaps-layer.git gh-pages
        cd ~/Documents/GitHub/measure && rm -rf /tmp/eumaps-layer
 
@@ -671,7 +694,7 @@ Word loads an add-in's pages only from an https address. Either way below works;
        eureferences/addins/build.sh https://jimbonesgit.github.io/eureferences/
        rm -rf /tmp/eureferences-site && cp -r eureferences/addins/out/word-site /tmp/eureferences-site
        touch /tmp/eureferences-site/.nojekyll
-       cd /tmp/eureferences-site && git init -q -b gh-pages && git add -A && git commit -q -m "publish $(date +%F)"
+       cd /tmp/eureferences-site && git init -q -b gh-pages && git add -A && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "publish $(date +%F)"
        git push --force https://github.com/jimbonesgit/eureferences.git gh-pages
        cd ~/Documents/GitHub/measure && rm -rf /tmp/eureferences-site
 

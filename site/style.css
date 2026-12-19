@@ -1,0 +1,8 @@
+:root { color-scheme: dark; }
+body { margin: 0; background: #0D0A08; color: #EDE6DF; font: 17px/1.55 "Noto Sans", system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 30px; margin: 8px 0 4px; }
+h2 { font-size: 20px; margin: 32px 0 8px; }
+a { color: #F2B544; }
+code { font-size: 15px; background: #1E1814; padding: 1px 5px; border-radius: 4px; }
+.quiet { color: #A89C90; margin-top: 0; }
