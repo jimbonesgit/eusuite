@@ -125,7 +125,7 @@ object Json {
             null -> sb.append("null")
             is String -> quote(sb, v)
             is Boolean -> sb.append(v)
-            is Double -> sb.append(if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString())
+            is Double -> sb.append(if (v == kotlin.math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString())
             is Number -> sb.append(v.toString())
             is Map<*, *> -> {
                 if (v.isEmpty()) { sb.append("{}"); return }
@@ -164,7 +164,7 @@ object Json {
     fun text(v: Any?): String = when (v) {
         null -> ""
         is String -> v
-        is Double -> if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
+        is Double -> if (v == kotlin.math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
         // Crossref gives titles as one-element lists
         is List<*> -> text(v.firstOrNull())
         else -> v.toString()

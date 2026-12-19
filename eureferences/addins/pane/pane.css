@@ -1,0 +1,42 @@
+/* eureferences in Word and Google Docs: the family's look (eu-look EuPalette), dark by default, amber for what is
+   pressed. The light look only when the person's system asks for it. */
+:root {
+	--eu-ground: #14110E; --eu-surface: #1C1815; --eu-raised: #262119; --eu-line: #332C26;
+	--eu-text: #E4DACD; --eu-muted: #9A8878; --eu-amber: #D4860A; --eu-on-amber: #14110E; --eu-error: #CF4A35;
+}
+@media (prefers-color-scheme: light) {
+	:root { --eu-ground: #F5EFE6; --eu-surface: #EDE5D8; --eu-raised: #E6DCCB; --eu-line: #D6CBB8; --eu-text: #1A130A; --eu-muted: #5E544A; --eu-amber: #8A5500; --eu-on-amber: #F5EFE6; --eu-error: #B3261E; }
+}
+html, body { margin: 0; height: 100%; background: var(--eu-ground); color: var(--eu-text); }
+body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+#eu-pane { display: flex; flex-direction: column; height: 100%; }
+#eu-pane * { box-sizing: border-box; user-select: text; -webkit-user-select: text; }
+.eu-lib { padding: 10px 12px 8px; border-bottom: 1px solid var(--eu-line); }
+.eu-libname { flex: 1 1 100%; font-weight: 600; overflow-wrap: anywhere; }
+.eu-tabs { display: flex; gap: 4px; padding: 6px 12px 0; }
+.eu-tab { flex: 1; padding: 6px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.eu-tab.on { border-bottom-color: var(--eu-amber); color: var(--eu-amber); font-weight: 600; }
+.eu-opts { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--eu-line); }
+.eu-opts label { display: flex; gap: 8px; align-items: center; }
+#eu-pane select, #eu-pane input[type=search], #eu-pane input[type=text] { flex: 1; width: 100%; padding: 6px 8px; border: 1px solid var(--eu-line); border-radius: 8px; background: var(--eu-surface); color: inherit; font: inherit; }
+#eu-pane input[type=text] { margin-top: 6px; }
+#eu-pane select:focus, #eu-pane input:focus { outline: 2px solid var(--eu-amber); outline-offset: -1px; }
+.eu-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 16px; }
+.eu-body h3 { font-size: 13px; margin: 14px 0 6px; color: var(--eu-muted); font-weight: 600; }
+.eu-list { margin-top: 8px; }
+.eu-item { padding: 8px 10px; margin: 0 0 6px; border-radius: 10px; background: var(--eu-surface); }
+.eu-kind { font-weight: 600; }
+.eu-why { color: var(--eu-muted); font-size: 13px; }
+.eu-old { text-decoration: line-through; color: var(--eu-muted); }
+.eu-entry { margin: 2px 0; overflow-wrap: anywhere; }
+.eu-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.eu-btn { padding: 4px 12px; border-radius: 16px; border: 0; background: var(--eu-raised); color: inherit; cursor: pointer; font: inherit; font-size: 13px; }
+.eu-btn:hover, .eu-btn:focus-visible { color: var(--eu-amber); outline: none; }
+.eu-btn.main { background: var(--eu-amber); color: var(--eu-on-amber); }
+.eu-btn.main:hover, .eu-btn.main:focus-visible { color: var(--eu-on-amber); filter: brightness(1.08); }
+.eu-btn[disabled] { opacity: .5; cursor: default; }
+.eu-item .eu-btn:not(.main) { background: var(--eu-ground); }
+.eu-note { color: var(--eu-muted); margin: 6px 0; }
+.eu-note.bad { color: var(--eu-error); }
+.eu-note.quiet { font-size: 12px; }
+.eu-done { opacity: .55; }

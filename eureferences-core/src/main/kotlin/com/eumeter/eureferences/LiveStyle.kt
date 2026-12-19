@@ -23,7 +23,7 @@ object LiveStyle {
     fun plan(live: List<LiveCitation>, style: Style, numbers: NumberForm = NumberForm.SQUARE, leave: (Int) -> String? = { null }): Plan {
         val usable = live.map { c -> c.items.all { it.work != null } }
         val works = LinkedHashMap<String, Work>()
-        for ((k, c) in live.withIndex()) if (usable[k]) for (i in c.items) works.putIfAbsent(same(i), i.work!!)
+        for ((k, c) in live.withIndex()) if (usable[k]) for (i in c.items) works.getOrPut(same(i)) { i.work!! }
         // two people's copies of one work are one work
         val first = LinkedHashMap<String, Work>()
         for ((k, w) in works) first[k] = first.values.firstOrNull { it === w || (w.doi.isNotEmpty() && normalDoi(w.doi) == normalDoi(it.doi)) || (w.year == it.year && Works.same(w, it, 0.95)) } ?: w

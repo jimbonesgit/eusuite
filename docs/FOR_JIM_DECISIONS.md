@@ -223,7 +223,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | R3 | Styles written by hand (six now), or read from CSL style files as Zotero does? | By hand. |
 | R4 | ~~Our own library?~~ | A plain file of its own (CSL-JSON, which Zotero also reads). |
 | R5 | ~~Where it shows first?~~ | A small window of its own, built 16 December; inside euoffice on the computer, built 19 December. |
-| R6 | Build the Word and Google Docs add-ons? | Decided 19 Dec: "word and googl doc add ons go to developer tasks". Your part is [developer steps, 14](DEVELOPER_STEPS.md#14-eureferences-in-word-and-google-docs-about-an-hour-then-the-stores-reviews). |
+| R6 | Build the Word and Google Docs add-ons? | Decided 19 Dec: "word and googl doc add ons go to developer tasks". Your part is [developer steps, 14](DEVELOPER_STEPS.md#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later); the add-ons themselves were built on 19 Dec ("build the add-ons now so i can sideload them"). |
 | R7 | In euoffice, Style rewrites every live citation, also one you changed by hand (the editor does not say which were), as Collabora's own Zotero refresh does. | Rewrites them; a citation set to "don't update" in Zotero is kept. |
 
 ### euhome and routines (`docs/ROUTINES.md` §11.1a)

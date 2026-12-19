@@ -1,7 +1,5 @@
 package com.eumeter.eureferences
 
-import java.io.File
-
 /**
  * The person's works, wherever they are kept: a file they exported (BibTeX, CSL-JSON as Zotero writes it, RIS)
  * held in memory ([ListLibrary]), or their own Zotero read live ([ZoteroLibrary]). Both answer the same four
@@ -38,20 +36,13 @@ class ListLibrary(works: List<Work>, private val sources: Map<Work, Map<String, 
         return all.indices.filter { i -> words.all { haystack[i].contains(" $it") } }.map { all[it] }
     }
 
-    /**
-     * Writes the library to [file] by its ending: .bib or .bibtex as BibTeX, anything else as CSL-JSON (the file
-     * [load] reads back work for work, and the one Zotero and most reference managers import).
-     */
-    fun save(file: File) = file.writeText(write(file.name, all))
-
     companion object {
-        /** Reads a library file by what it holds: .bib, .json (CSL-JSON), .ris; an unknown ending is tried by its content. */
-        fun load(file: File): ListLibrary {
-            val text = file.readText()
+        /** A library file's text, named [name], by what it holds: .bib, .json (CSL-JSON), .ris; an unknown ending is tried by its content. */
+        fun of(name: String, text: String): ListLibrary {
             val start = text.trimStart().removePrefix("\uFEFF").trimStart()
-            val lower = file.name.lowercase()
+            val lower = name.lowercase()
             val csl = lower.endsWith(".json") || (!lower.endsWith(".bib") && !lower.endsWith(".bibtex") && !lower.endsWith(".ris") && (start.startsWith("[") || start.startsWith("{")))
-            return if (csl) ofCsl(CslJson.items(text)) else ListLibrary(read(file.name, text))
+            return if (csl) ofCsl(CslJson.items(text)) else ListLibrary(read(name, text))
         }
 
         /** A library of CSL items, each kept whole beside the work read from it. */
@@ -180,7 +171,7 @@ object BibTex {
         var s = value.replace(Regex("\\s+"), " ")
         // {\"u}  \"{u}  \"u  \c{c}  \v s
         s = Regex("""\{?\\(["'`^~=.]|[cvuHkr](?=[\s{]))\s*\{?\\?([A-Za-zıȷ])\}?\}?""").replace(s) { m ->
-            java.text.Normalizer.normalize(m.groupValues[2] + accents[m.groupValues[1][0]], java.text.Normalizer.Form.NFC)
+            Platform.nfc(m.groupValues[2] + accents[m.groupValues[1][0]])
         }
         s = Regex("""\{?\\(ss|ae|AE|oe|OE|aa|AA|o|O|l|L|i|j)\b\s?\}?""").replace(s) { letters[it.groupValues[1]] ?: it.value }
         s = s.replace("---", "—").replace("--", "–").replace("~", " ").replace("\\&", "&").replace("\\%", "%").replace("\\_", "_").replace("\\$", "$").replace("\\#", "#")

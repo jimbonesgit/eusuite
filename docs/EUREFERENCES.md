@@ -1,8 +1,9 @@
 # eureferences — notes
 
-Status: **the core, a desktop window and a References panel inside euoffice on the desktop are built and tested;
-nothing is in Word or Google Docs** (2026-12-04, second round 2026-12-06, Word documents 2026-12-15, the window
-2026-12-16, inside euoffice 2026-12-19: "In euoffice" below). `eureferences-core` is a plain-Kotlin
+Status: **the core, a desktop window, a References panel inside euoffice on the desktop, and the Word and Google Docs
+add-ons (for sideloading) are built and tested; neither add-on has been in a real Word or Google Docs yet, nor in a
+store** (2026-12-04, second round 2026-12-06, Word documents 2026-12-15, the window 2026-12-16, inside euoffice and
+the add-ons 2026-12-19: "In euoffice" and "The add-ons" below). `eureferences-core` is a plain-Kotlin
 module with no screen: it reads citations and reference lists by rule, matches
 them both ways, holds a library (BibTeX, CSL-JSON, RIS files, or the person's
 Zotero read live), resolves loose references, writes six styles (with their
@@ -10,8 +11,8 @@ italics marked for a host that can set them), proposes corrections,
 writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
 tests (`scripts/gb :eureferences-core:test`) and, once, on Jim's own Zotero
-library ("The real library" below); never on a real manuscript. Not built: a phone app, the
-Google Docs and Word add-ons (what they would take: "Word and Google Docs" below). The Crossref client is written but has never
+library ("The real library" below); never on a real manuscript. Not built: a phone app; the add-ons' store
+listings (Jim's, docs/DEVELOPER_STEPS.md step 14). The Crossref client is written but has never
 spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
@@ -80,7 +81,10 @@ app or a phone app can each take it as it is. Rules only, no AI.
 | `WordFile.kt` | A .docx read and changed: its live citations, the works it carries, `linked` (typed citations made live), `restyled` (another style), `mended`. |
 | `Check.kt` | The check from a terminal (`runCheck` is the same without the terminal, for tests). |
 | `LiveStyle.kt` | Live citations written in a style, wherever they are kept: one reckoning of numbers, year letters and the list for `WordFile.restyled` and for euoffice. |
-| `Editor.kt` | `EditorDesk`: what euoffice's page asks (check, search, cite, restyle), answered with places as words an editor can find, never offsets; `Markdown.plain`: the editor's Markdown back to the text as typed. |
+| `EditorRules.kt` | `EditorRules`: what an editor asks (check, search, cite, restyle), answered with places as words an editor can find, never offsets; `Markdown.plain`: the editor's Markdown back to the text as typed. Nothing of the JVM: the add-ons run this very file compiled to JavaScript. |
+| `Editor.kt` | `EditorDesk`: `EditorRules` for euoffice, with the window's library (and Zotero when ticked) and a long .docx read from its file. |
+| `Platform.kt` | The JVM's answers to the five things the rules ask of a platform (Unicode forms, Han letters, SHA-256, a random number, a group's place in a match). The add-ons carry their own (`eureferences/addins/kotlin/Platform.kt`). |
+| `LibraryFiles.kt`, `Crossref.kt` | The JVM's side of `Library.kt` (a library file loaded and saved) and of `Lookup.kt` (Crossref over the network), kept apart so the rest compiles to JavaScript. |
 | `EditorHelper.kt` | The same over a pipe, one JSON line each way: `eureferences --editor`, started by euoffice's door only. |
 
 ### Running the check
@@ -290,26 +294,75 @@ rewritten again by Style and by the next citation's renumbering, as upstream's o
 in Word keeps those; a citation marked "don't update" in Zotero is kept here too). Making typed citations live
 inside the editor is not there: the window does it on a file (`linked`). Footnote styles, as everywhere here: no.
 
-### Word and Google Docs (not built: they need Jim's accounts)
+### The add-ons: Word and Google Docs (2026-12-19)
 
-Jim, 2026-12-19: "word and googl doc add ons go to developer tasks": his part is docs/DEVELOPER_STEPS.md step 14.
+Jim, 2026-12-19: "yes build the add-ons now so i can sideload them". Both are built in `eureferences/addins/` for
+trying on his own documents by hand; the store listings stay his (docs/DEVELOPER_STEPS.md step 14, which has the
+sideload steps). Each is the euoffice panel as far as its host allows: Check (findings with Go to; corrections each
+accepted or copied, never all at once), Cite (the library searched as you type, a citation at the cursor), Style.
 
-**Word.** An Office add-in: a web page in a task pane beside the document, with a manifest. It would read the
-document through Word's JavaScript API (paragraphs, content controls, the fields of Zotero's citations), and find,
-select and replace text as the euoffice panel does. The rules cannot run in Word as Kotlin: the core would be
-compiled to JavaScript (Kotlin/JS) or served from a small web service of ours; served means hosting the page under
-https in any case, and an add-in for anyone needs Microsoft's store (Partner Center, validation). Jim's steps:
-a Microsoft Partner Center account (free, his own identity), an https address for the page (a domain or GitHub
-Pages under jimbonesgit), the manifest submitted for validation, and a support page and privacy statement. For
-himself alone, without the store, the manifest can be loaded by hand ("sideloaded") in Word on the web or the
-desktop.
+**One set of rules.** The rules are not written again in JavaScript: `EditorRules` and everything it stands on (15 of
+the core's files, named in `build.sh`) are compiled by Kotlin/JS into one file, `out/rules/eureferences.js` (about
+870 KB), which both add-ons load and ask in JSON exactly as euoffice's helper is asked (`ask`, plus `useLibrary` and
+`forgetLibrary`, `eureferences/addins/kotlin/Api.kt`). For that the core was made platform-neutral where it was not:
+the JVM's calls went behind `Platform.kt`, the file and network parts into files of their own, and five patterns
+JavaScript cannot read were written in a form both read (`(?i)` as an option, `(?i:…)` letter by letter, `\p{IsHan}`
+as `\p{Script=Han}`); the core's tests still pass. The compiler is the Kotlin/JS compiler Android Studio carries
+(kotlinc-js 2.2.20 and its JavaScript standard library, on this machine): Gradle's own Kotlin/JS needs a JavaScript
+standard library for 2.0.21 and a Node and Yarn download that its cache does not hold, so `build.sh` calls kotlinc-js
+directly, through `scripts/eu-run`, in about ten seconds.
 
-**Google Docs.** A Google Workspace add-on: Apps Script with a sidebar (HTML), reading the document through the
-Docs service (text, and the named ranges or links Zotero's Docs plugin keeps citations in, which are not Word's
-fields). The rules again as JavaScript in the sidebar or Apps Script. Jim's steps: a Google Cloud project (his
-account, the one eumail's Gmail project is in will do), the OAuth consent screen with the Docs scopes (the
-"current document only" scope avoids Google's security review), a Workspace Marketplace listing with privacy and
-terms pages, and Google's review. For himself alone, the script can be run unlisted as a test deployment.
+**The library** is a file the person picks in the panel (CSL JSON, BibTeX or RIS: Zotero's export, or the window's
+`library.json`), read in the panel and kept in the panel's own browser storage (localStorage) when it fits (about 4 MB;
+a larger one, or a browser that keeps nothing for the panel, is asked for again next time, and the panel says so).
+Nothing of it, or of the document, is sent anywhere. Chosen over Word's document settings (they would put the library
+inside the document) and over Docs' user properties (500 KB in all). **Zotero live is not possible**: Zotero's local
+API answers only on the person's own computer, and the add-in is a web page inside Word or Docs; the panel says to
+export instead.
+
+**Word** (an Office add-in with a task pane; the XML manifest, which Word on the web, Windows and Mac all sideload;
+provider Jim Bones; id `64961d03-be0f-435a-85cb-10d18815f4e1`, kept for good). `build.sh [BASE]` writes the site and
+`out/manifest.xml` for an address (default `https://jimbonesgit.github.io/eureferences/`); `serve-local.sh` serves it
+at `https://localhost:3000/` with a certificate it makes (a small authority the person trusts once, and a localhost
+certificate it signs, in the ignored `.local-cert/`). What works (`word-host.js`):
+- reading the body's paragraphs and Zotero's citation fields' codes (`body.fields`, WordApi 1.4), so live citations are
+  never proposed as typed corrections and are restyled from their own data;
+- Go to (a search for the place's text, the occurrence the rules' anchor says; a stretch past Word's 255-letter search
+  as its head and tail); Accept (that text replaced run by run, italics as the rules mark them);
+- Cite as Zotero's own field `ADDIN ZOTERO_ITEM CSL_CITATION {…}` through `insertField` (WordApi 1.5), the numbers and
+  year letters of the other live citations put right after; where Word does not let an add-in make a field, the
+  citation goes in as text and the panel says, in those words, that it is not live;
+- Style: every live citation's code and shown text rewritten, a live list (`ADDIN ZOTERO_BIBL`) rewritten or put in.
+
+Not there, and why: whether Word on the web lets an add-in insert an ADDIN field at all is unknown until tried (Word's
+documentation lists the field types it inserts, and the fallback is built for the case it refuses); making typed
+citations live (the window does it on a file, `linked`); a document's own Zotero settings (style) are not changed by
+Style, as Zotero would; reading footnotes and text boxes (only the body is read).
+
+**Google Docs** (Apps Script: `Code.gs`, `Sidebar.html` with the rules and the panel inlined, since an Apps Script page
+loads no files of its own, and `appsscript.json` asking exactly `documents.currentonly` and `script.container.ui`).
+Extensions › eureferences › Open eureferences opens the sidebar. What works (`Code.gs`, `docs-host.js`): the text read
+paragraph by paragraph; Go to (`findText`, the occurrence the anchor says, `setSelection`); Accept (the text replaced
+with its italics; a correction that adds an entry on a new line makes a new paragraph of the same kind); Cite as text
+at the cursor. Docs keeps no fields, so there is no live citation, no live restyle and no live list in Docs: Style
+there checks in the chosen style, and the typed citations are put right by the corrections, one by one. Zotero's own
+Docs plugin keeps its citations as links to `https://www.zotero.org/google-docs/…` with their data in the document's
+named ranges (its own format, not documented for others): those links' text is handed to the rules as live citations
+(`shown`), so the check never proposes to rewrite one, and nothing of Zotero's is written or read further.
+
+Checked (2026-12-19), `eureferences/addins/tests/run.sh` (a few minutes, nothing fetched, through `scripts/eu-run`):
+`rules.test.mjs`, the compiled rules against the JVM's helper on the core's own made-up fixtures (every raw document of
+the core's tests and the one-line ones, in four styles, search, cite, restyle, the SHA-256 addresses): 819 answers,
+all the same; `static_test.py`, the manifest well-formed with every address under the base it was built for (Pages
+and localhost), the Docs project's scopes exactly the two, the pages loading nothing but Office.js; serve-local.sh's
+certificate and pages over https; `panes.mjs`, both panels in a headless Chrome with every address refused, the real
+`pane.js`, `word-host.js` and built `Sidebar.html` with `Code.gs` against stand-ins for Word and Docs: the library
+picked, kept, read again and forgotten, the citations and list read, findings, Go to, Accept (exact text and italics),
+a long stretch, cite (a live field, and text where fields are refused), restyle in IEEE, a live list; in Docs, the
+Zotero link kept and never corrected, an entry added as its own paragraph, cite at the cursor and without one (36
+checks). The core's tests: 170 (6 skipped), all pass. **Not checked:** the real Word (on the web or elsewhere) and the
+real Google Docs: the stand-ins follow the APIs' documentation, not the hosts; whether Word on the web inserts the
+ADDIN field; a real manuscript; the French, Japanese and German words (ours, not checked by a speaker).
 
 ### Word documents: live with people who use Zotero (2026-12-15)
 

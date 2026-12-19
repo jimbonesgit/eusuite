@@ -68,3 +68,7 @@ __pycache__/
 
 # the private key that signs the family list euinstaller reads (docs/EUINSTALLER.md); back it up (DEVELOPER_STEPS)
 eu-index-key.pem
+
+# eureferences add-ons: what build.sh writes, and serve-local.sh's own certificate (docs/DEVELOPER_STEPS.md step 14)
+eureferences/addins/out/
+eureferences/addins/.local-cert/

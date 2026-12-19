@@ -77,7 +77,12 @@ class ReadHints(
 /** Finds the citations in running text, by rule. See the tests for every shape it is meant to read. */
 object InText {
     private const val YEAR = """(?:1[5-9]\d\d|20\d\d)"""
-    private val particle = "(?i:" + Names.PARTICLES.joinToString("|") { Regex.escape(it) } + ")"
+    /** [word] matched in either case, letter by letter: JavaScript's patterns (the add-ons) have no "(?i:…)" of a part. */
+    private fun anyCase(word: String): String = word.map { c ->
+        val up = c.uppercaseChar(); val low = c.lowercaseChar()
+        if (up != low) "[$low$up]" else if (c in "\\^$.|?*+()[]{}/") "\\$c" else c.toString()
+    }.joinToString("")
+    private val particle = "(?:" + Names.PARTICLES.joinToString("|") { anyCase(it) } + ")"
 
     // One family name as a citation writes it: optional particles, then a capitalised word (hyphens and
     // apostrophes inside), or a run of CJK characters.
@@ -85,13 +90,13 @@ object InText {
     // ("vonHoldt", "deMenocal", "d'Errico").
     private const val HYPHEN = "\\-\u2010\u2011\u2013"
     private val word = """(?:(?:van|von|der|de|del|della|di|da|du|la|le|ter|[dlDLO]['’])(?=\p{Lu}))?\p{Lu}[\p{L}\p{M}'’$HYPHEN]*"""
-    private val surname = """(?:$particle\s+)*(?:$word|[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{1,8})"""
+    private val surname = """(?:$particle\s+)*(?:$word|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,8})"""
     // In a sentence "do" is far more often the English verb than the Portuguese particle ("so do Ferreira and Novak (2020)").
-    private val proseParticle = "(?i:" + (Names.PARTICLES - "do").joinToString("|") { Regex.escape(it) } + ")"
-    private val proseSurname = """(?:$proseParticle\s+)*(?:$word|[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{1,8})"""
+    private val proseParticle = "(?:" + (Names.PARTICLES - "do").joinToString("|") { anyCase(it) } + ")"
+    private val proseSurname = """(?:$proseParticle\s+)*(?:$word|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,8})"""
 
     // Inside a bracket a name may run to several words ("García Márquez", "World Health Organization").
-    private val longName = Regex("""^(?:\p{Lu}\.\s*)*(?:$particle\s+)*(?:$word(?:\s+(?:(?:of|for|the|on|de|du|des|für|der|$particle)\s+)*$word){0,5}|[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{1,12})$""")
+    private val longName = Regex("""^(?:\p{Lu}\.\s*)*(?:$particle\s+)*(?:$word(?:\s+(?:(?:of|for|the|on|de|du|des|für|der|$particle)\s+)*$word){0,5}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,12})$""")
 
     private val yearToken = Regex("""(?<![\w.])(?:($YEAR)([a-z])?|n\.\s?d\.|no date|in press|forthcoming|o\.\s?J\.|s\.\s?d\.)(?![\w])""")
     private val leadIn = Regex("""^(?:(?:see also|see|cf\.?|e\.g\.,?|i\.e\.,?|also|vgl\.?|siehe auch|siehe|voir aussi|voir|z\.\s?B\.|but see|compare|as cited in|quoted in|cited in)\s+)+""", RegexOption.IGNORE_CASE)
@@ -153,7 +158,7 @@ object InText {
         // In this order: what is claimed first is not read a second time as something else.
         latexCite.findAll(text).forEach { m ->
             val keys = m.groupValues[2]
-            val base = m.groups[2]!!.range.first
+            val base = m.group(2, latexCite, text).first
             val refs = splitWithOffsets(keys, ',').map { (off, k) ->
                 CiteRef(base + off, base + off + k.length, k, CiteKind.KEY, key = k, locator = m.groupValues[1].removePrefix("[").removeSuffix("]").substringAfterLast("]["))
             }
@@ -184,7 +189,7 @@ object InText {
         }
         // "[3, p. 14]": one number and where in the work
         numberedWithPlace.findAll(text).forEach { m ->
-            val at = m.groups[1]!!.range
+            val at = m.group(1, numberedWithPlace, text)
             found += Citation(m.range.first, m.range.last + 1, m.value, CiteKind.NUMBERED, listOf(CiteRef(at.first, m.range.last, text.substring(at.first, m.range.last), CiteKind.NUMBERED, number = m.groupValues[1].toInt(), locator = m.groupValues[2].trim())))
         }
         superscript.findAll(text).forEach { m ->
@@ -263,14 +268,16 @@ object InText {
         var rest = s.substring(y.range.last + 1)
         var restAt = at + y.range.last + 1
         while (true) {
-            val more = Regex("""^\s*,\s*($YEAR)([a-z])?(?![\w])""").find(rest)
-            val letter = if (more == null && out.last().suffix.isNotEmpty()) Regex("""^\s*(?:,|&|and)\s*([a-z])(?=\s*(?:[,;&]|and\b|$))""").find(rest) else null
+            val moreRx = Regex("""^\s*,\s*($YEAR)([a-z])?(?![\w])""")
+            val letterRx = Regex("""^\s*(?:,|&|and)\s*([a-z])(?=\s*(?:[,;&]|and\b|$))""")
+            val more = moreRx.find(rest)
+            val letter = if (more == null && out.last().suffix.isNotEmpty()) letterRx.find(rest) else null
             if (more != null) {
-                val g = more.groups[1]!!.range.first
+                val g = more.group(1, moreRx, rest).first
                 out += CiteRef(restAt + g, restAt + more.range.last + 1, more.value.substring(g), CiteKind.AUTHOR_DATE, people, cut, more.groupValues[1].toInt(), more.groupValues[2])
                 rest = rest.substring(more.range.last + 1); restAt += more.range.last + 1
             } else if (letter != null) {
-                val g = letter.groups[1]!!.range.first
+                val g = letter.group(1, letterRx, rest).first
                 out += CiteRef(restAt + g, restAt + g + 1, letter.groupValues[1], CiteKind.AUTHOR_DATE, people, cut, out.last().year, letter.groupValues[1])
                 rest = rest.substring(letter.range.last + 1); restAt += letter.range.last + 1
             } else break
@@ -313,9 +320,11 @@ object InText {
         // when the list or the library has that very name; any other run of capitalised words is a sentence.
         val whole = if (families.isEmpty()) emptyList() else knownRuns(before, families)
         val one = if (whole.isEmpty()) proseSurname else "(?:" + whole.joinToString("|") { Regex.escape(it) } + "|" + proseSurname + ")"
-        val m = (if (whole.isEmpty()) narrativeLead else leadPattern(one)).find(before) ?: return null
+        val lead = if (whole.isEmpty()) narrativeLead else leadPattern(one)
+        val m = lead.find(before) ?: return null
         val g = m.groups[1]!!
-        var start = from + g.range.first
+        val gAt = m.group(1, lead, before)
+        var start = from + gAt.first
         var names = ArrayList<String>()
         val listText = g.value
         // walk the list name by name so that a sentence opener caught in front ("However, Smith and Jones") can be cut off
@@ -325,13 +334,13 @@ object InText {
         while (drop < names.size - 1 && names[drop].lowercase() in notNames) drop++
         if (names[drop].lowercase() in notNames) return null
         // an opener can also hide in front of a real name as its first word: "Later Smith" is not read (one word per name here)
-        start = from + g.range.first + each[drop].range.first
+        start = from + gAt.first + each[drop].range.first
         names = ArrayList(names.subList(drop, names.size))
         // a CJK name runs into the sentence before it with no space: only the unbroken Han run next to the bracket is the name
         if (names.size == 1 && names[0][0].code > 0x2E7F) {
-            val run = names[0].takeLastWhile { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }.takeLast(4)
+            val run = names[0].takeLastWhile { Platform.isHan(it) }.takeLast(4)
             if (run.isEmpty()) return null
-            start = from + g.range.last + 1 - run.length
+            start = from + gAt.last + 1 - run.length
             names = arrayListOf(run)
         }
         return Triple(start, names, m.groupValues[2].isNotEmpty())
@@ -376,7 +385,7 @@ object InText {
             for (w in works) {
                 val family = w.authors.firstOrNull()?.family ?: continue
                 val at = Regex("""(?<![\p{L}\p{M}])""" + Regex.escape(family) + """(?![\p{L}\p{M}])""").find(sentence) ?: continue
-                named.putIfAbsent(Names.familyFull(family), at.value)
+                named.getOrPut(Names.familyFull(family)) { at.value }
             }
             if (named.size != 1) return null
             val ref = CiteRef(m.range.first, m.range.last + 1, m.value, CiteKind.AUTHOR_PAGE, authors = listOf(named.values.first()), locator = tidyPages(pages))
@@ -449,7 +458,7 @@ object InText {
             look(m, refs, m.groupValues[1].trim().toIntOrNull())
         }
         roundWithPlace.findAll(text).forEach { m ->
-            val at = m.groups[1]!!.range
+            val at = m.group(1, roundWithPlace, text)
             look(m, listOf(CiteRef(at.first, m.range.last, text.substring(at.first, m.range.last), CiteKind.NUMBERED, number = m.groupValues[1].toInt(), locator = m.groupValues[2].trim())), null)
         }
         // "the reasons are (1) cost, (2) time and (3) trust": the first of a run does not open a clause, the rest do

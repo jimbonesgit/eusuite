@@ -1,6 +1,5 @@
 package com.eumeter.eureferences
 
-import java.text.Normalizer
 
 /**
  * Names and titles made comparable. A citation says "Müller", the list says "Mueller, H."; one says "van der
@@ -25,7 +24,7 @@ object Names {
             'ł', 'Ł' -> sb.append('l'); 'đ', 'Đ', 'ð', 'Ð' -> sb.append('d'); 'þ', 'Þ' -> sb.append("th"); 'ı' -> sb.append('i')
             else -> sb.append(c)
         }
-        val plain = marks.replace(Normalizer.normalize(sb, Normalizer.Form.NFKD), "")
+        val plain = marks.replace(Platform.nfkd(sb), "")
         return notWord.replace(plain.lowercase(), " ").trim()
     }
 
@@ -46,7 +45,7 @@ object Names {
     // One citation is held against every work of a library, and a library has thousands: what a name folds to is
     // worked out once. Forgotten whole when it has grown past any library's names, so it never becomes a leak.
     private class Folded(val full: String, val core: String, val german: String)
-    private val folded = java.util.concurrent.ConcurrentHashMap<String, Folded>()
+    private val folded = Platform.sharedMap<String, Folded>()
     private fun folded(family: String): Folded = folded[family] ?: run {
         if (folded.size > 60_000) folded.clear()
         Folded(familyFull(family), familyCore(family), foldGerman(family).replace(" ", "")).also { folded[family] = it }
@@ -117,16 +116,17 @@ object Names {
 
     // A name with one of these words is a body, not a person, and is kept whole.
     private val orgWord = Regex(
-        "(?i)\\b(universit[yäé]\\w*|organi[sz]ation|institute?|association|committee|council|agency|ministry|society|department|" +
+        "\\b(universit[yäé]\\w*|organi[sz]ation|institute?|association|committee|council|agency|ministry|society|department|" +
             "group|consortium|bureau|office|commission|foundation|collaboration|network|team|board|cent(?:re|er)|academy|nations|" +
             "union|bank|service|trust|program(?:me)?|gesellschaft|ministerium|verband|soci[eé]t[eé]|minist[eè]re)\\b|協会|学会|委員会|省$|庁$|研究所",
+        RegexOption.IGNORE_CASE,
     )
     private val etAlEnd = Regex("(?:[,;]?\\s*(?:&|and|und)?\\s*\\bet\\.?\\s+al(?:ii)?\\b\\.?|[,;]?\\s*\\b(?:and others|u\\.\\s?a\\.)|[,;]?\\s*(?:\\.\\.\\.|…)|\\s*(?:ほか|他|ら))[,.;]?\\s*$")
     private val editorMark = Regex("\\(?\\b(?:[Ee]ds?|Hrsg|dir|編)\\b\\.?\\)?")
     private val conj = Regex("\\s*[,;]?\\s+(?:and|und|et|y)\\s+|\\s*[,;]?\\s*&\\s*")
     private val initialTok = Regex("(?:\\p{Lu}\\.-?)+\\p{Lu}?|\\p{Lu}")           // J.  J.A.  J.-P.  J
     private val capsTok = Regex("\\p{Lu}{1,3}")                                   // JA as Vancouver writes initials
-    private val suffixTok = Regex("(?i)jr\\.?|sr\\.?|ii|iii|iv")
+    private val suffixTok = Regex("jr\\.?|sr\\.?|ii|iii|iv", RegexOption.IGNORE_CASE)
 
     private fun isInitials(piece: String): Boolean {
         val toks = piece.split(' ').filter { it.isNotEmpty() }

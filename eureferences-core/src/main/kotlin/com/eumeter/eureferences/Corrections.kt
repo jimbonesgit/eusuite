@@ -45,7 +45,7 @@ object Corrections {
         val numberOf = HashMap<Work, Int>()
         if (style.numeric) {
             if (wasNumeric) {
-                for ((r, f) in found) r.number?.let { numberOf.putIfAbsent(f.work, it) }
+                for ((r, f) in found) r.number?.let { numberOf.getOrPut(f.work) { it } }
                 // a work this document cites only by name takes its entry's number, or the next free one
                 var next = maxOf(report.entries.size, report.entries.maxOfOrNull { it.label ?: 0 } ?: 0, numberOf.values.maxOrNull() ?: 0) + 1
                 for (w in cited) if (w !in numberOf) numberOf[w] = report.entries.firstOrNull { libraryWork(it) == w }?.let { it.label ?: (it.index + 1) } ?: next++

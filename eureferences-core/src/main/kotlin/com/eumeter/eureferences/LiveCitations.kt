@@ -1,7 +1,5 @@
 package com.eumeter.eureferences
 
-import java.security.SecureRandom
-
 /**
  * LIVE CITATIONS: the form in which Zotero keeps a citation inside a document (Jim, 2026-12-15: to go on working
  * with people who use Zotero, in Word on Windows and Mac too, not only in LibreOffice). Not a format of our own: the
@@ -161,9 +159,8 @@ class LiveCitation(val json: Map<String, Any?>, val items: List<LiveItem>) {
     }
 
     companion object {
-        private val random = SecureRandom()
         private const val LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-        fun newId(): String = (1..10).map { LETTERS[random.nextInt(LETTERS.length)] }.joinToString("")
+        fun newId(): String = (1..10).map { LETTERS[Platform.randomBelow(LETTERS.length)] }.joinToString("")
 
         /** A new citation of [items] that reads [text], in the body of a document ([note] 0) or in its [note]th note. */
         fun of(items: List<LiveItem>, text: Styled, note: Int = 0, id: String = newId()): LiveCitation = LiveCitation(
@@ -203,7 +200,7 @@ object ZoteroAddress {
     /** Eight letters for a work that has none, always the same for the same work. */
     internal fun made(w: Work): String {
         val said = listOf(w.key, normalDoi(w.doi), Names.fold(w.title), w.year.toString(), w.authors.joinToString { Names.fold(it.family) }).joinToString("|")
-        val d = java.security.MessageDigest.getInstance("SHA-256").digest(said.toByteArray())
+        val d = Platform.sha256(said)
         return (0 until 8).map { "23456789ABCDEFGHIJKLMNPQRSTUVWXZ"[(d[it].toInt() and 0xff) % 32] }.joinToString("")
     }
 }

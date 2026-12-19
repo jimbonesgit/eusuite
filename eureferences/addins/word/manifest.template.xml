@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- eureferences for Word (docs/EUREFERENCES.md "The add-ons"). Written by eureferences/addins/build.sh for one base
+     address ({{BASE}}): never edit out/manifest.xml by hand, build again with another address. The Id is the
+     add-in's for good: a new Id is a new add-in to Word and to the store. -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>64961d03-be0f-435a-85cb-10d18815f4e1</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Jim Bones</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="eureferences"/>
+  <Description DefaultValue="Checks a document's citations against its reference list and your library, both ways, and proposes corrections one by one. Cites from your library. By rule, no AI."/>
+  <IconUrl DefaultValue="{{BASE}}assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="{{BASE}}assets/icon-64.png"/>
+  <SupportUrl DefaultValue="{{BASE}}index.html"/>
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="WordApi" MinVersion="1.3"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="{{BASE}}taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="Title"/>
+            <Description resid="GetStarted"/>
+            <LearnMoreUrl resid="Support"/>
+          </GetStarted>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="eureferences.Group">
+                <Label resid="Title"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon16"/>
+                  <bt:Image size="32" resid="Icon32"/>
+                  <bt:Image size="80" resid="Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="eureferences.Open">
+                  <Label resid="Button"/>
+                  <Supertip>
+                    <Title resid="Button"/>
+                    <Description resid="Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon16"/>
+                    <bt:Image size="32" resid="Icon32"/>
+                    <bt:Image size="80" resid="Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>eureferences</TaskpaneId>
+                    <SourceLocation resid="Pane"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon16" DefaultValue="{{BASE}}assets/icon-16.png"/>
+        <bt:Image id="Icon32" DefaultValue="{{BASE}}assets/icon-32.png"/>
+        <bt:Image id="Icon80" DefaultValue="{{BASE}}assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Pane" DefaultValue="{{BASE}}taskpane.html"/>
+        <bt:Url id="Support" DefaultValue="{{BASE}}index.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Title" DefaultValue="eureferences"/>
+        <bt:String id="Button" DefaultValue="References"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted" DefaultValue="Open References on the Home tab, choose your library file, and check the document."/>
+        <bt:String id="Tip" DefaultValue="Check the citations against the reference list and your library, cite, and change the style."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

@@ -102,6 +102,17 @@ Tanaka, H\. (2018)\. The slow archive: Notes on keeping (2nd ed\.)\. Harbour Lan
         assertTrue(kept, kept.startsWith("ZOTERO_ITEM CSL_CITATION {") && kept.endsWith("RNDabc123"))
     }
 
+    @Test fun theTextOfLiveCitationsAHostKeepsIsNeverRewritten() {
+        // Google Docs keeps Zotero's citations as links: the add-on hands their text over as "shown"
+        val doc = "Rain (Okafor et al., 2018) and sun (Tanaka, 2017).\n\nReferences\n\nOkafor, J. A., Lindqvist, B., & Marchetti, C. (2019). Tidal memory in estuarine sediments. Journal of Coastal Studies, 12(3), 45–67.\n\nTanaka, H. (2018). The slow archive. Harbour Lane Press."
+        val rules = EditorRules { _ -> ListLibrary(BibTex.parse(Samples.BIB)) to emptyList() }
+        val free = list(rules.answer(mapOf("op" to "check", "text" to doc, "style" to "APA7")), "corrections").map { it["old"] as String }
+        assertTrue(free.toString(), free.any { "Okafor et al., 2018" in it })
+        val kept = list(rules.answer(mapOf("op" to "check", "text" to doc, "style" to "APA7", "shown" to listOf("(Okafor et al., 2018)"))), "corrections").map { it["old"] as String }
+        assertFalse(kept.toString(), kept.any { "Okafor et al., 2018" in it })
+        assertTrue(kept.toString(), kept.any { "Tanaka, 2017" in it })
+    }
+
     @Test fun nothingIsWrittenAndABrokenLibraryIsSaid() {
         val dir = Files.createTempDirectory("euref-broken").toFile()
         File(dir, "library.json").writeText("[{not json")

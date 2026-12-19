@@ -89,7 +89,7 @@ internal const val DOI = """10\.\d{4,9}/[^\s"<>]+(?:<[^\s"<>]{1,40}>[^\s"<>]+)?"
 /** DOIs are compared without their resolver prefix and without case, which is how they are defined. */
 fun normalDoi(doi: String): String = bareDoi(doi).lowercase()
 
-private val doiPrefix = Regex("(?i)^(?:https?://(?:dx\\.)?doi\\.org/|doi:)\\s*")
+private val doiPrefix = Regex("^(?:https?://(?:dx\\.)?doi\\.org/|doi:)\\s*", RegexOption.IGNORE_CASE)
 
 /** A DOI without its resolver prefix, in the letters its publisher gave it: "10.7554/eLife.52014" is printed so. */
 fun bareDoi(doi: String): String = doi.trim().replace(doiPrefix, "").trim().trimEnd('.', ',', ';')

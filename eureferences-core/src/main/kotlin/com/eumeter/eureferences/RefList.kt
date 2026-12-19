@@ -121,7 +121,7 @@ object RefList {
     private const val PAGES = """[A-Za-z]?\d+[A-Za-z]?(?:\s*[-–—]+\s*[A-Za-z]?\d+[A-Za-z]?)?"""
     private val doiRe = Regex("""(?:https?://(?:dx\.)?doi\.org/|\b[Dd][Oo][Ii]:?\s*)?($DOI)""")
     private val urlRe = Regex("""https?://[^\s<>"]+""")
-    private val urlDress = Regex("""(?i)\s*(?:\[online\]\.?|\[internet\]|\[cited [^\]]*\]|available (?:at|from):?|retrieved (?:[\w ,]+ )?from:?|abgerufen von|disponible sur|accessed:? [\w ,.]+$|\((?:last )?accessed:? [^)]*\)|\[accessed:? [^\]]*\])""")
+    private val urlDress = Regex("""\s*(?:\[online\]\.?|\[internet\]|\[cited [^\]]*\]|available (?:at|from):?|retrieved (?:[\w ,]+ )?from:?|abgerufen von|disponible sur|accessed:? [\w ,.]+$|\((?:last )?accessed:? [^)]*\)|\[accessed:? [^\]]*\])""", RegexOption.IGNORE_CASE)
     private val vancouver = Regex("""(?<![\w])($YEAR)([a-z])?(?:\s+\p{L}{3,9}\.?(?:\s+\d{1,2})?)?\s*;\s*(\d+[A-Za-z]?)\s*(?:\(([^)]{1,14})\))?\s*:\s*($PAGES)""")
     private val yearAny = Regex("""(?<![\w/.\-])($YEAR)([a-z])?(?![\w/\-])""")
     private val earlyYear = Regex("""\(\s*(?:($YEAR)([a-z])?|n\.\s?d\.|no date|in press|forthcoming)(?:[,/][^)]*)?\)|(?<![\w/\-])(?:($YEAR)([a-z])?|n\.\s?d\.)(?=[.,:]?\s|[.,:]?$)""")
@@ -276,7 +276,7 @@ object RefList {
             if (close > 0) return rest.substring(1, close) to rest.substring(close + 1).trim().trimStart('.', ',').trim()
         }
         // a full stop, question or exclamation mark after a real word, followed by the start of something new
-        val m = Regex("""(?<=[^\s.]{2}[.?!]|\)[.])\s+(?=[\p{Lu}\p{N}“"‘(\p{IsHan}\p{IsHiragana}\p{IsKatakana}])""").find(rest)
+        val m = Regex("""(?<=[^\s.]{2}[.?!]|\)[.])\s+(?=[\p{Lu}\p{N}“"‘(\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])""").find(rest)
         if (m == null) return rest.trimEnd('.') to ""
         return rest.substring(0, m.range.first) to rest.substring(m.range.last + 1).trim()
     }

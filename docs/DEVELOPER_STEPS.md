@@ -25,7 +25,7 @@ and 11 can run into the night.
 | [11](#11-euoffice-hours-of-building-start-it-last) | euoffice | hours of building, start it last | euoffice changes since 17 December |
 | [12](#12-install-on-your-own-devices-30-minutes) | Install on your own devices | 30 min | your phone and this computer up to date |
 | [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed) | Google Places for eumaps | about an hour | optional; needs a card |
-| [14](#14-eureferences-in-word-and-google-docs-about-an-hour-then-the-stores-reviews) | eureferences in Word and Google Docs | about an hour, then the stores' reviews | the reference checker for people outside eusuite |
+| [14](#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later) | eureferences in Word and Google Docs | 30 min to try both; the stores later | the reference checker for people outside eusuite |
 | [Keys](#where-every-key-is) | Where every key is | | reference |
 
 **Three rules for the whole sitting**
@@ -566,33 +566,136 @@ out, not on the map.
 **Worked if** Settings shows this month's use as zeros, and a search in a city you know offers the sort "Google rank"
 and moves the counts.
 
-## 14. eureferences in Word and Google Docs (about an hour, then the stores' reviews)
+## 14. eureferences in Word and Google Docs (30 minutes to try both on your own documents; the stores later)
 
 eureferences' checker as an add-on beside a document in Word and in Google Docs, for people who do not use euoffice
-(Jim, 2026-12-04; put here 2026-12-19). What each add-on is: [EUREFERENCES.md](EUREFERENCES.md#word-and-google-docs-not-built-they-need-jims-accounts).
-The add-ons' code is not written yet: do the accounts below, tell me, and it is built against them. Nothing of yours is
-needed to try them on your own documents first (by hand, without either store).
+(Jim, 2026-12-04; built 2026-12-19). The same panel as in euoffice: Check (findings, Go to, corrections accepted one
+by one), Cite (your library searched, a citation at the cursor), Style. What each host allows and what it does not:
+[EUREFERENCES.md](EUREFERENCES.md#the-add-ons-word-and-google-docs-2026-12-19). Try them on your own documents first
+(14a to 14c); the stores (14d) only when you want them for everyone.
 
-**You need** step 1 (GitHub as jimbonesgit): both add-ons are web pages that must live at a public https address, and
-GitHub Pages under jimbonesgit gives one for free (`https://jimbonesgit.github.io/eureferences/`).
+**Your library in either add-on** is a file you choose in the panel: from Zotero, File › Export Library… › CSL JSON
+(or BibTeX, or RIS), or eureferences' own `~/.local/share/eureferences/library.json`. The panel keeps it in its own
+browser storage; nothing of it is sent anywhere. An add-in on a web page cannot reach the Zotero on your computer, so
+the export is the way in (export again when your Zotero has changed).
 
-**Do: Word** (a Microsoft account of yours; the one for step 5 will do)
+### 14a. Build both (2 minutes)
+
+    cd ~/Documents/GitHub/measure
+    eureferences/addins/build.sh
+
+It ends with "built:" and three folders: `eureferences/addins/out/word-site` (the Word panel's pages),
+`eureferences/addins/out/manifest.xml` (what you upload in Word, for the Pages address), `eureferences/addins/out/gdocs`
+(the three Google Docs files).
+
+### 14b. Word on the web: from this computer, or from GitHub Pages
+
+Word loads an add-in's pages only from an https address. Either way below works; the first publishes nothing.
+
+**From this computer** (nothing public; only while the script runs):
+1. Start it, in a terminal of its own, and leave it running while you use the add-in:
+
+       cd ~/Documents/GitHub/measure
+       eureferences/addins/serve-local.sh
+
+   The first time it makes its own certificate in `eureferences/addins/.local-cert/` (never in git). It ends its lines
+   with "serving … at https://localhost:3000/". Ctrl+C stops it; nothing is left running.
+2. Trust its certificate in your browser, once:
+   - Chrome: Settings › Privacy and security › Security › Manage certificates › Authorities (on newer Chrome: Local
+     certificates › Custom › Installed by you › Trusted certificates) › Import ›
+     `~/Documents/GitHub/measure/eureferences/addins/.local-cert/eureferences-local-ca.crt` › tick "Trust this
+     certificate for identifying websites" › OK.
+   - Firefox: Settings › Privacy & Security › Certificates › View Certificates… › Authorities › Import… › the same
+     file › tick "Trust this CA to identify websites" › OK.
+
+   Check: https://localhost:3000/index.html opens with no warning. The certificate's key stays in that folder, which
+   only your account can read; to undo, delete the authority "eureferences local authority" in the same place and
+   delete the folder.
+3. In Word on the web (https://www.office.com › Word › a document of yours, ideally a copy): Home › Add-ins › More
+   Add-ins (or Advanced…) › My Add-ins › Upload My Add-in (top right; on some accounts under Manage My Add-ins) ›
+   Browse › `~/Documents/GitHub/measure/eureferences/addins/out/manifest.xml` › Upload.
+
+   serve-local.sh rewrote that manifest for https://localhost:3000/; after `build.sh` alone it points at Pages again,
+   so start serve-local.sh before uploading.
+
+**From GitHub Pages** (public: the panel's pages, never your documents or library; step 1 first):
+1. Create the site, once (skip if `github.com/jimbonesgit/eureferences` exists):
+
+       gh auth switch            # until "gh api user -q .login" prints jimbonesgit
+       gh repo create jimbonesgit/eureferences --public --description "eureferences for Word: the add-in's pages"
+
+2. Publish. Paste this whole block:
+
+       cd ~/Documents/GitHub/measure
+       eureferences/addins/build.sh https://jimbonesgit.github.io/eureferences/
+       rm -rf /tmp/eureferences-site && cp -r eureferences/addins/out/word-site /tmp/eureferences-site
+       touch /tmp/eureferences-site/.nojekyll
+       cd /tmp/eureferences-site && git init -q -b gh-pages && git add -A && git commit -q -m "publish $(date +%F)"
+       git push --force https://github.com/jimbonesgit/eureferences.git gh-pages
+       cd ~/Documents/GitHub/measure && rm -rf /tmp/eureferences-site
+
+   (It force-pushes on purpose: the site holds only the newest build.)
+3. Turn the site on, once:
+
+       gh api -X POST repos/jimbonesgit/eureferences/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
+
+   It takes a minute or two; then https://jimbonesgit.github.io/eureferences/index.html opens.
+4. In Word on the web, as in step 3 above, upload `~/Documents/GitHub/measure/eureferences/addins/out/manifest.xml`
+   (built for the Pages address by the block in 2).
+5. `gh auth switch` back to the private account.
+
+**Worked if** Home shows a **References** button (or the add-in sits under Add-ins › My Add-ins); it opens the panel;
+after "Choose a library file" and "Check the document" it lists the document's citations. An uploaded add-in stays
+until the browser's site data is cleared; upload the manifest again then.
+
+### 14c. Google Docs (10 minutes)
+
+1. https://script.google.com › New project. Name it `eureferences` (top left).
+2. Project Settings (⚙, left) › tick "Show "appsscript.json" manifest file in editor".
+3. Editor (‹›, left). Open each file below in VS Code (`code ~/Documents/GitHub/measure/eureferences/addins/out/gdocs`),
+   Ctrl+A, Ctrl+C, and paste over the file of the same name in the Apps Script editor:
+   - `Code.gs` over `Code.gs`;
+   - `appsscript.json` over `appsscript.json`;
+   - `Sidebar.html`: first ＋ beside Files › HTML › name it `Sidebar` (no ending), then paste.
+
+   Save (Ctrl+S).
+4. Deploy › Test deployments › Select type ⚙ › Editor Add-on › Create new test: Version "Latest code", Config
+   "Installed and enabled", Test document: a Google document of yours (a copy is safer) › Save test. Select the test ›
+   Execute. The document opens.
+5. In the document: Extensions › eureferences › Open eureferences. The first time Google asks you to allow it: it asks
+   for "this document only" and "display in a sidebar", nothing else. Google says it has not verified the app (it is
+   yours and unpublished): Advanced › Go to eureferences › Allow.
+
+   Quicker, for one document only: in that document, Extensions › Apps Script, paste the three files as in 3, save,
+   reload the document; the menu entry is then under Extensions › eureferences.
+
+   With Google's `clasp` (only if you have it; nothing needs it): `cd eureferences/addins/out/gdocs && clasp create
+   --type docs --title eureferences && clasp push`.
+
+**Worked if** the sidebar opens, "Choose a library file" takes your export, and "Check the document" lists the
+citations of the document.
+
+### 14d. The stores (when you want them for everyone; Microsoft's and Google's reviews take days to weeks)
+
+**Word** (a Microsoft account of yours; the one for step 5 will do)
 1. https://partner.microsoft.com › Join › the free developer programme, as an individual, named Jim Bones.
-2. Nothing more until the add-in is built. Then: Partner Center › Marketplace offers › New offer › Office add-in, the
-   manifest file it gives you, the support page and privacy page it names (both on the Pages site above), Submit.
-   Microsoft's validation takes some days.
+2. The site from 14b on Pages (the store needs a public address), with a privacy page: the panel's `index.html`
+   already says what is and is not sent; tell me if you want a separate privacy page and it is added.
+3. Partner Center › Marketplace offers › New offer › Office add-in › upload
+   `~/Documents/GitHub/measure/eureferences/addins/out/manifest.xml` (built for Pages) › support and privacy pages
+   (`https://jimbonesgit.github.io/eureferences/index.html`) › Submit.
 
-**Do: Google Docs** (signed in as jimbonesmail@gmail.com)
+**Google Docs** (signed in as jimbonesmail@gmail.com)
 1. https://console.cloud.google.com › the project made in step 4 (or New project `eureferences`).
-2. APIs & Services › OAuth consent screen: External; app name `eureferences`; support email; the scope
-   `https://www.googleapis.com/auth/documents.currentonly` only (the "this document only" scope, which avoids Google's
-   security assessment).
-3. Nothing more until the add-on is built. Then: the Apps Script project it gives you › Deploy › Test deployment for
-   yourself; for everyone, Google Workspace Marketplace SDK › App configuration and Store listing (privacy and terms
-   pages on the Pages site), Publish. Google's review takes some days to weeks.
+2. APIs & Services › OAuth consent screen: External; app name `eureferences`; support email; the scopes
+   `https://www.googleapis.com/auth/documents.currentonly` and `https://www.googleapis.com/auth/script.container.ui`
+   only (the "this document only" scope avoids Google's security assessment).
+3. The Apps Script project from 14c › Project Settings › Google Cloud Platform project › Change project › that
+   project's number.
+4. Deploy › New deployment › Add-on; then Google Workspace Marketplace SDK › App configuration (Editor add-on, Docs,
+   the deployment's ID) and Store listing (privacy and terms pages: the Pages site's `index.html`), Publish.
 
-**Worked if** "eureferences" shows in Word's Add-ins and in Google Docs' Extensions menu, and its panel lists the
-citations of a test document.
+**Worked if** "eureferences" can be found in Word's Add-ins store and in Google Workspace Marketplace.
 
 ## Where every key is
 
@@ -611,6 +714,7 @@ citations of a test document.
 | Google Picker | joining a shared room on Drive | `drive-picker.properties` | no (ignored) | in place, same |
 | Microsoft Partner Center account | publishing eureferences' Word add-in | Microsoft's site only; nothing on this computer | no | step 14, not made |
 | Google OAuth consent (Docs, this document only) | eureferences' Google Docs add-on | the Google Cloud project; nothing on this computer | no | step 14, not made |
+| eureferences' local certificate | the Word add-in served from this computer (14b) | `eureferences/addins/.local-cert/` (made by `serve-local.sh`), its authority trusted in your browser | no (ignored) | made at the first `serve-local.sh`; to undo, remove "eureferences local authority" from the browser and delete the folder |
 | Sydney, Stockholm timetables | downloading those two | `eumaps/bake/feeds/keys.env` (`TFNSW_KEY=…`, `TRAFIKLAB_STATIC_KEY=…`) | no (ignored) | not needed yet |
 
 The ignored files are not in the public source and not in any backup git makes: a new computer needs them copied over
