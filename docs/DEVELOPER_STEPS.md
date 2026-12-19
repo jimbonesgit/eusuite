@@ -118,31 +118,36 @@ left running".
 
 ## 2. GitHub as jimbonesgit (10 minutes)
 
-Since 19 December everything of eusuite is under jimbonesgit alone, the private backup included: this repository's
-history was rewritten so that every commit is by Jim Bones, and nothing in it names the old private account. So `gh`,
-git and VS Code need jimbonesgit and nothing else. Any folder will do for the commands (gh's sign-ins belong to your
-user, not to a folder); use a second terminal if an install is running in the first.
+Since 19 December everything of eusuite is under jimbonesgit, the private backup included: this repository's history
+was rewritten so that every commit is by Jim Bones, and nothing in it names the old private account. **Both accounts
+stay signed in:** your other projects keep using the old one, and only this folder (and eusuite's publishing) uses
+jimbonesgit, whichever account is active. Use a second terminal if an install is running in the first.
 
-**Did step 2 before 19 December?** Then its rest is done in [step 7, point 1](#7-publish-the-source-20-minutes); go on.
-
-1. jimbonesgit in `gh` (done, if `gh auth status` lists it), active:
-
-       gh auth switch -u jimbonesgit
-       gh auth setup-git         # git asks gh for its sign-in
-
-2. The private backup's new home, once:
+1. Both accounts in `gh`: `gh auth status` lists jimbonesgit and the old one. If jimbonesgit is missing,
+   `gh auth login` and sign in as it in the browser. Make active the account your other projects use
+   (`gh auth switch -u <its name>`): nothing here depends on which one is active.
+2. This folder signs in as jimbonesgit by name (set here on 19 December; needed again only in a fresh clone):
 
        cd ~/Documents/GitHub/measure
+       git config --local --replace-all credential.https://github.com.helper ''
+       git config --local --add credential.https://github.com.helper '!f() { test "$1" = get || exit 0; echo username=jimbonesgit; echo "password=$(gh auth token -u jimbonesgit)"; }; f'
+
+3. The private backup's new home, once:
+
+       cd ~/Documents/GitHub/measure
+       export GH_TOKEN=$(gh auth token -u jimbonesgit)   # this terminal acts as jimbonesgit
        gh repo create jimbonesgit/eusuite-work --private --description "eusuite, working copy"
        git push -u origin main   # the remote already points at it
 
-3. VS Code: the Accounts icon (bottom left) › sign out of GitHub, then sign in again as jimbonesgit. Source Control ›
-   Sync Changes then backs up to `jimbonesgit/eusuite-work`.
-4. Take the old account out of `gh` (`gh auth status` names it; `gh auth logout -u <its name>`). On github.com, archive
-   or delete the old repository once `jimbonesgit/eusuite-work` shows today's commits.
+4. VS Code: nothing to change, stay signed in as you are. Source Control › Sync Changes in this folder goes through
+   the setting of point 2, so it backs up to `jimbonesgit/eusuite-work` as jimbonesgit; your other folders sync as
+   before.
+5. On github.com, signed in as the old account: archive or delete its old copy of this repository, once
+   `jimbonesgit/eusuite-work` shows today's commits.
 
-**Worked if** `gh api user -q .login` prints `jimbonesgit`, github.com/jimbonesgit/eusuite-work shows the newest
-commit by Jim Bones, and VS Code's Sync goes through.
+**Worked if**, in this folder, `printf 'protocol=https\nhost=github.com\n\n' | git credential fill | head -3` shows
+`username=jimbonesgit`; github.com/jimbonesgit/eusuite-work shows the newest commit by Jim Bones; and VS Code's Sync
+goes through.
 
 ## 3. Register eumail with Google (20 minutes)
 
@@ -180,6 +185,7 @@ one privacy policy, `privacy.html`, with a part each for eumeter, eusync and eum
 page (`jimbonesgit.github.io/eumeter-site/`, the address eusync's consent screen names) into a page in the same
 design that sends to it. Only that site's `index.html` is replaced; anything else on it stays. Paste the whole block:
 
+    export GH_TOKEN=$(gh auth token -u jimbonesgit)   # this terminal acts as jimbonesgit; other folders keep their account
     cd ~/Documents/GitHub/measure
     gh repo create jimbonesgit/jimbonesgit.github.io --public --description "eusuite"
     rm -rf /tmp/eusite && cp -r site /tmp/eusite && touch /tmp/eusite/.nojekyll
@@ -324,20 +330,9 @@ history always makes the same copy, so publishing again later only adds the new 
 plans and open questions in `docs/`, and jimbonesmail@gmail.com (already in eumaps).
 
 **Do**
-1. **Your private copy to jimbonesgit** (once; skip the lines already done):
-
-       cd ~/Documents/GitHub/measure
-       gh auth switch -u jimbonesgit          # gh api user -q .login must print jimbonesgit
-       gh auth setup-git
-       gh repo create jimbonesgit/eusuite-work --private --description "eusuite, working copy"
-       git push -u origin main               # the remote already points there
-
-   Then in VS Code: the Accounts icon (bottom left) › sign out of GitHub › sign in as jimbonesgit. Source Control ›
-   Sync Changes now backs up to `jimbonesgit/eusuite-work`. Then take the old account out of `gh`: `gh auth status`
-   names it, `gh auth logout -u <that name>`. On github.com (signed in as the old account), archive or delete its old
-   repository once `github.com/jimbonesgit/eusuite-work` shows today's commits by Jim Bones.
-   If you did not run step 3's site block (the privacy page at jimbonesgit.github.io), run it now: it needs
-   jimbonesgit active, which it now is.
+1. **Your private copy at jimbonesgit**: [step 2](#2-github-as-jimbonesgit-10-minutes), points 2 to 5, if not done
+   yet (both accounts stay signed in; only this folder uses jimbonesgit). If you did not run step 3's site block
+   (the privacy page at jimbonesgit.github.io), run it now.
 2. **The check** (publishes nothing, uses no network):
 
        scripts/publish-source.sh
@@ -358,7 +353,7 @@ plans and open questions in `docs/`, and jimbonesmail@gmail.com (already in euma
 **Worked if**
 - github.com/jimbonesgit/eusuite-work (private) shows the newest commit by Jim Bones, and VS Code's Sync goes through;
 - github.com/jimbonesgit/eusuite shows the README "eusuite" and the app table, newest commit today's, by jimbonesgit;
-- `gh auth status` lists jimbonesgit only.
+- your other projects still sync with the old account.
 
 **Afterwards:** `scripts/publish-source.sh --go` whenever you want the public copy to catch up. It is never
 automatic.
@@ -373,10 +368,12 @@ layer in `eumaps/bake/out/food` (148 MB), and the Leipzig and Paris timetables i
 **Do**
 1. Create the site, once (skip if `github.com/jimbonesgit/eumaps-layer` exists):
 
+       export GH_TOKEN=$(gh auth token -u jimbonesgit)   # this terminal acts as jimbonesgit; other folders keep their account
        gh repo create jimbonesgit/eumaps-layer --public --description "eumaps food layer and timetables (OpenStreetMap, ODbL; GTFS)"
 
 2. Publish. Paste this whole block:
 
+       export GH_TOKEN=$(gh auth token -u jimbonesgit)   # this terminal acts as jimbonesgit; other folders keep their account
        cd ~/Documents/GitHub/measure/eumaps
        rm -rf /tmp/eumaps-layer && mkdir /tmp/eumaps-layer
        cp -r bake/out/food /tmp/eumaps-layer/food
@@ -715,10 +712,12 @@ Word loads an add-in's pages only from an https address. Either way below works;
 **From GitHub Pages** (public: the panel's pages, never your documents or library; step 2 first):
 1. Create the site, once (skip if `github.com/jimbonesgit/eureferences` exists):
 
+          export GH_TOKEN=$(gh auth token -u jimbonesgit)   # this terminal acts as jimbonesgit; other folders keep their account
           gh repo create jimbonesgit/eureferences --public --description "eureferences for Word: the add-in's pages"
 
 2. Publish. Paste this whole block:
 
+       export GH_TOKEN=$(gh auth token -u jimbonesgit)   # this terminal acts as jimbonesgit; other folders keep their account
        cd ~/Documents/GitHub/measure
        eureferences/addins/build.sh https://jimbonesgit.github.io/eureferences/
        rm -rf /tmp/eureferences-site && cp -r eureferences/addins/out/word-site /tmp/eureferences-site

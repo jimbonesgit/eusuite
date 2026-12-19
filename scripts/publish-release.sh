@@ -122,8 +122,10 @@ echo "In all $(du -sh "$OUT" | cut -f1)."
 [ "${#IN[@]}" -gt 0 ] || { echo "NOTHING GATHERED: nothing is built yet."; exit 1; }
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
-who=$(gh api user -q .login 2>/dev/null || true)
-[ "$who" = "$OWNER" ] || { echo "NOT PUBLISHED: gh is signed in as '${who:-nobody}', not $OWNER (gh auth switch -u $OWNER)"; exit 1; }
+# Always as $OWNER by name, whichever account gh has active: other folders may use another account.
+GH_TOKEN=$(gh auth token -u "$OWNER" 2>/dev/null || true); export GH_TOKEN
+who=$( [ -n "$GH_TOKEN" ] && gh api user -q .login 2>/dev/null || true)
+[ "$who" = "$OWNER" ] || { echo "NOT PUBLISHED: gh has no sign-in for $OWNER (gh auth login as $OWNER; your other accounts stay signed in)"; exit 1; }
 gh repo view "$OWNER/$REPO" >/dev/null 2>&1 || { echo "NOT PUBLISHED: publish the source first (scripts/publish-source.sh --go)"; exit 1; }
 if gh release create "$DAY" "$OUT"/* --repo "$OWNER/$REPO" --target main --title "eusuite $DAY" --notes-file "$OUT/NOTES.md"; then
   echo "PUBLISHED: https://github.com/$OWNER/$REPO/releases/tag/$DAY"

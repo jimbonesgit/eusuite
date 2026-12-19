@@ -8,7 +8,7 @@
 # What is pushed is a COPY of main's history made by scripts/publish-export.py: every commit as jimbonesgit, the
 # private account's name as "the private account", the author's given name as Jim, swear words starred (checked by publish-check-copy.py). The same history always makes the same
 # copy, so running this again after later work only adds the new commits. It never force-pushes. Everything it checks
-# is local; only --go talks to GitHub, as the account gh has active.
+# is local; only --go talks to GitHub, always as jimbonesgit (gh's sign-in for it, whichever account is active).
 set -u
 cd "$(dirname "$0")/.."
 OWNER=jimbonesgit
@@ -80,21 +80,24 @@ if [ "$GO" = 0 ]; then
 fi
 
 say "== Publishing to github.com/$OWNER/$REPO"
-who=$(gh api user -q .login 2>/dev/null || true)
+# Always as $OWNER by name, whichever account gh has active: other folders may use another account.
+GH_TOKEN=$(gh auth token -u "$OWNER" 2>/dev/null || true); export GH_TOKEN
+who=$( [ -n "$GH_TOKEN" ] && gh api user -q .login 2>/dev/null || true)
 if [ "$who" != "$OWNER" ]; then
-  say "NOT PUBLISHED: gh is signed in as '${who:-nobody}', not $OWNER. Run: gh auth login (as $OWNER), or gh auth switch -u $OWNER"; exit 1
+  say "NOT PUBLISHED: gh has no sign-in for $OWNER. Run: gh auth login (as $OWNER); your other accounts stay signed in"; exit 1
 fi
 id=$(gh api user -q .id)
 COPY="${XDG_CACHE_HOME:-$HOME/.cache}/eusuite-public.git"
 make_copy "$id+$OWNER@users.noreply.github.com" "$COPY" || { say "NOT PUBLISHED: the public copy could not be made clean (above)."; exit 1; }
-gh auth setup-git >/dev/null 2>&1 || true
 if ! gh repo view "$OWNER/$REPO" >/dev/null 2>&1; then
   gh repo create "$OWNER/$REPO" --public \
     --description "eusuite: everyday apps that keep your data yours (phone and Linux desktop). Open source, no accounts of ours." \
     || { say "NOT PUBLISHED: the repository could not be created (above)."; exit 1; }
   say "created github.com/$OWNER/$REPO (public)"
 fi
-if git -C "$COPY" push "https://github.com/$OWNER/$REPO.git" main:main; then
+if git -C "$COPY" -c credential.https://github.com.helper= \
+     -c "credential.https://github.com.helper=!f() { test \"\$1\" = get || exit 0; echo username=$OWNER; echo password=\$GH_TOKEN; }; f" \
+     push "https://github.com/$OWNER/$REPO.git" main:main; then
   say; say "PUBLISHED: github.com/$OWNER/$REPO now has main as of $(git log -1 --format='%h %ad' --date=short main) (here)."
 else
   say; say "NOT PUBLISHED: the push failed (above). If it says the histories differ, the public repository was changed"
