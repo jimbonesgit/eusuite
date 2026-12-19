@@ -15,8 +15,8 @@ leaves something working. Only one thing builds at a time; while it builds, the 
 Checked from this chair on 2026-12-19: every key file, tool, build and folder the steps name is in place, signing
 works, and the source check says "Nothing stops it".
 
-1. **Back up the keys** (5 min): [Back up](#back-up-first-the-files-only-this-computer-has), then
-   [0](#0-before-you-start-5-minutes).
+1. **Keys backed up**: done, in `~/Dropbox/Other/eukeys` ([Back up](#back-up-first-the-files-only-this-computer-has)).
+   Then [0](#0-before-you-start-5-minutes).
 2. **Put everything on both devices** (builds by itself, an hour or more the first time). One after the other, never
    two at once:
 
@@ -60,7 +60,7 @@ Something that does not go as written: tell me the stage, the step and the last 
 
 | Step | What | Time | Needed for |
 |---|---|---|---|
-| [Back up](#back-up-first-the-files-only-this-computer-has) | The files only this computer has | 5 min | never losing the ability to update |
+| [Back up](#back-up-first-the-files-only-this-computer-has) | The files only this computer has | done (Dropbox) | never losing the ability to update |
 | [0](#0-before-you-start-5-minutes) | Before you start | 5 min | everything |
 | [1](#1-github-as-jimbonesgit-5-minutes) | GitHub as jimbonesgit | 5 min | 2, 3, 10 |
 | [2](#2-publish-the-source-15-minutes) | Publish the source | 15 min | 10 |
@@ -101,19 +101,23 @@ any phone, yours or anyone's.
 | `~/Documents/GitHub/measure/eusync-desktop/src/main/resources/drive-client.properties` | eusync's Google sign-in on the computer | made again in Google's console (an hour) |
 | `~/Documents/GitHub/measure/drive-picker.properties` | the Google Picker for shared rooms | the same |
 
-**Do** (5 minutes, once now and again whenever one of them changes): plug in a USB stick, then
+**Done 2026-12-19:** the six are in your Dropbox, at `~/Dropbox/Other/eukeys` (your choice: the cloud, not a USB
+stick), each compared byte for byte with the original. Check that Dropbox shows them synced (its tray icon, or
+dropbox.com › Other › eukeys).
+
+**Again whenever one of them changes** (a minute):
 
     cd ~/Documents/GitHub/measure
-    B=/media/$USER/<the stick>/eusuite-keys-$(date +%F); mkdir -p "$B"
+    B=~/Dropbox/Other/eukeys
     cp -p eumeter-upload.jks keystore.properties eu-index-key.pem drive-picker.properties \
           eusync-desktop/src/main/resources/drive-client.properties ~/.android/debug.keystore "$B"/
     ls -l "$B"                # six files
 
-Keep the stick somewhere other than beside this computer, and put the passwords from `keystore.properties` in eusafe
-as a note. A second copy in a place you trust (another stick, an encrypted archive in your own cloud) is better
-still. Never put these in a chat, an email or a repository.
+Put the passwords from `keystore.properties` in eusafe as a note too. Since these files now sit in your Dropbox
+account, keep that account's two-step sign-in on: anyone who gets into it could sign apps as eusuite. Never put them
+in a chat, an email or a repository.
 
-**Worked if** `ls -l "$B"` lists six files of the sizes they have here.
+**Worked if** `ls -l ~/Dropbox/Other/eukeys` lists six files of the sizes they have here.
 
 ## 0. Before you start (5 minutes)
 
@@ -773,7 +777,7 @@ citations of the document.
 | Telegram `api_id`, `api_hash` | Telegram in eumessages | eusafe until Telegram is built | no | step 8 |
 | Google Places key | eumaps ratings | the Cloudflare Worker's secret only | no | step 13, optional |
 | eumaps group key | phones reaching the Worker | the Worker's secret, eumaps' settings | no | step 13, optional |
-| Release signing key | every phone app, yours and the public ones | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place. Keep a copy of both off this computer, and the passwords in eusafe: lose them and no app can ever be updated, on any phone |
+| Release signing key | every phone app, yours and the public ones | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place; backed up in `~/Dropbox/Other/eukeys`, the passwords in eusafe too: lose them and no app can ever be updated, on any phone |
 | Debug key | the start of the key move (every app before 18 December) | `~/.android/debug.keystore` | no (outside the repository) | in place; in the backup at the top. `family-sign.sh` signs with it and the release key |
 | euinstaller's list key | signing `eu-index.json` | `eu-index-key.pem` at the top of the repository | no (ignored) | made 2026-12-18; in the backup at the top. Lost, no euinstaller anywhere believes a new list until people install a new euinstaller by hand. Its public half, `scripts/release/eu-index-public.pem`, is in git and in every euinstaller |
 | Google sign-in for eusync | Google Drive from the computer | `eusync-desktop/src/main/resources/drive-client.properties` | no (ignored) | in place; not checked lately that Google still accepts it |
