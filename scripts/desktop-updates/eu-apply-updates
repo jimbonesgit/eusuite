@@ -391,7 +391,7 @@ cmd_fetch() {
   rm -f "$dir"/*.part "$dir/eu-index.json" "$dir/eu-index.json.sig"
   [ -f "$INDEX_KEY" ] || { say "NOT FETCHED: no list key at $INDEX_KEY"; return 1; }
   get "$INDEX_URL" "$dir/eu-index.json" && get "$INDEX_URL.sig" "$dir/eu-index.json.sig" \
-    || { say "NOT FETCHED: the list could not be read from $INDEX_URL"; return 1; }
+    || { say "NOT FETCHED: no list at $INDEX_URL (no release published yet, or no connection); the apps here stay as they are"; return 1; }
   openssl dgst -sha256 -verify "$INDEX_KEY" -signature "$dir/eu-index.json.sig" "$dir/eu-index.json" >/dev/null 2>&1 \
     || { say "NOT FETCHED: the list's signature is not good; nothing is believed"; rm -f "$dir/eu-index.json"*; return 1; }
   arch=$(dpkg --print-architecture)

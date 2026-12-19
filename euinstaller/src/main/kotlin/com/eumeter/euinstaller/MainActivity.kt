@@ -124,7 +124,7 @@ fun InstallerApp(back: Int) {
                 if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            ui.trouble?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
+            ui.trouble?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it == NOT_PUBLISHED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) } }
 
             val have = ui.rows.filter { it.kind != Kind.GET && !(it.kind == Kind.NEEDS_ANDROID && it.installedVersion == null) }
             val more = ui.rows - have.toSet()

@@ -74,7 +74,9 @@ object Updater {
         val r = runCatching {
             val test = testList(ctx)
             val url = test ?: Family.INDEX_URL
-            val json = fetchSmall(ctx, url)
+            // No list at the address: no release has been published yet (or it was taken down). Said as that,
+            // not as a fault: the apps on the phone are untouched and nothing is wrong with them.
+            val json = try { fetchSmall(ctx, url) } catch (e: NotFound) { throw NotPublished() }
             val sig = fetchSmall(ctx, "$url.sig")
             IndexReader.read(json, sig, store.lastPublished, testHost = test != null).getOrThrow()
         }
@@ -84,9 +86,9 @@ object Updater {
             store.lastResult = "The list of ${ix.release} (${ix.phone.size} apps)"
             ui.update { it.copy(index = ix, rows = rowsFor(ctx, ix), doing = null) }
         }.onFailure { e ->
-            val why = say(e)
-            store.lastResult = "The list could not be read: $why"
-            ui.update { it.copy(doing = null, trouble = "The list could not be read: $why") }
+            val words = if (e is NotPublished) NOT_PUBLISHED else "The list could not be read: ${say(e)}"
+            store.lastResult = words
+            ui.update { it.copy(doing = null, trouble = words) }
         }
         r
     }
@@ -274,9 +276,13 @@ object Updater {
         }
     }
 
+    private class NotFound : IOException("the server answered 404")
+    private class NotPublished : IOException("no release published yet")
+
     private fun fetchSmall(ctx: Context, url: String): ByteArray {
         val c = connect(ctx, url)
         try {
+            if (c.responseCode == 404) throw NotFound()
             if (c.responseCode != 200) throw IOException("the server answered ${c.responseCode}")
             return c.inputStream.use { s ->
                 val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(1 shl 14)
@@ -315,3 +321,6 @@ object Updater {
         else -> e.message ?: e.javaClass.simpleName
     }
 }
+
+/** What the page says while no release has been published at the list's address. */
+const val NOT_PUBLISHED = "No release has been published yet. Your apps stay as they are; this page fills in once one is."
