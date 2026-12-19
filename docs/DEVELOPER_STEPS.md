@@ -12,6 +12,7 @@ numbered in the order you do them.
 | 1. Get ready | [Back up](#back-up-first-the-files-only-this-computer-has) (done) and [0](#0-before-you-start-5-minutes) | | |
 | 2. Install | [1](#1-install-on-both-devices-an-hour-or-more-the-first-time-building-by-itself) | [2](#2-github-as-jimbonesgit-10-minutes) to [6](#6-telegram-5-minutes), in the browser | every app on both devices |
 | 3. Move over on the computer | transition [1 to 8](TRANSITION.md#1-1password--eusafe), in order | between them, [7](#7-publish-the-source-20-minutes) and [8](#8-publish-the-eumaps-maps-and-timetables-15-minutes) | passwords, browser, mail, files, calendar, references, books, messages |
+| 4 to 6 in one go | [one script, then leave](#steps-9-to-11-in-one-go-start-it-and-leave) | anything light, or sleep | all of 4, 5 and 6, but for the signing in and the looking |
 | 4. Mail on the phone | [9](#9-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting), then transition [9](TRANSITION.md#9-mail-on-the-phone-gmails-app--eumail) | carry on with stage 3 | Gmail on the phone |
 | 5. Updates for everyone | [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | transition [10](TRANSITION.md#10-smarttube-or-youtube-on-a-tv--eutube), eutube | your devices and everyone's update themselves from here on |
 | 6. Overnight | [11](#11-euoffice-hours-of-building-start-it-last); in the morning transition [11](TRANSITION.md#11-word-or-wps--euoffice) | sleep | euoffice with the References panel |
@@ -406,6 +407,25 @@ Then on the phone: eumaps › Settings › Transit › Timetables for a city lis
 
 and run the publish block again (2 minutes). Downloads of feeds are yours to do: the agents never contact those
 servers.
+
+## Steps 9 to 11 in one go: start it and leave
+
+One script does all the building and installing of steps 9, 10 and 11, one thing after another, never two at once.
+Phone connected by USB, charger in, lid open, other big programs closed; in a terminal window of its own:
+
+    cd ~/Documents/GitHub/measure
+    scripts/build-queue.sh --publish
+
+- It asks for your password once, at the start, and nothing after that. Then leave. The screen may lock; don't log out
+  or close the window. Expect 5 to 10 hours at most; less where only what changed is compiled again.
+- **`--publish`** also publishes the source as it is now and the release (step 10, point 4), and only if every build
+  succeeded. Leave the word out to look at the release's list first; the script then ends with the line that publishes.
+- Commit nothing meanwhile: an app changed after it was built is left out of the release.
+- A step that fails does not stop the others. The last lines say what happened to each and what is left for you. Run
+  the same line again and it does only what is missing.
+
+Left for you afterwards: the Google sign-in in eumail on the phone (step 9, from point 3) and the look at euoffice
+(step 11, "Look at"). The three steps below are the same work by hand, and what each thing is.
 
 ## 9. Build eumail for the phone and sign in (about an hour, mostly waiting)
 

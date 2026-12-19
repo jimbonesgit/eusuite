@@ -25,7 +25,22 @@ if [ "${1:-}" = build ]; then
   echo "Building ${#PHONE[@]} phone apps (release key) and ${#DESK[@]} computer packages. The layer apps' phone builds:"
   echo "  eubrowser/android/build.sh --release, eumail/android/build.sh --release, euoffice/android/build.sh --release"
   echo "  (each long; one at a time). eutube's phone build has no release form yet."
-  exec scripts/gb --continue "${T[@]}"
+  # Memory and the packing folder as the install scripts learned them (scripts/eu-build-report.sh: the whole family in
+  # one build ran out of class space; /tmp is in memory and filled up, leaving cut-off packages). If it still fails,
+  # what is missing is built once more, one thing at a time.
+  EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
+  family_build() { # family_build <workers> <heap>
+    EU_GB_MEM=11G EU_GB_WORKERS="$1" scripts/gb -Djava.io.tmpdir="$EU_TMP" --console=plain --continue \
+      "-Dorg.gradle.jvmargs=-Xmx$2 -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" "${T[@]}"
+  }
+  family_build 3 4608m || { echo "Not everything was built. Building what is missing once more, one at a time."; family_build 1 5g; } \
+    || { echo "NOT ALL BUILT (above). scripts/publish-release.sh lists what is there and what is left out."; exit 1; }
+  # Gradle leaves a file as it is when nothing in it changed, with its old date; the build that just succeeded proves
+  # it current, so it says so (the gathering below goes by the date).
+  for m in "${PHONE[@]}"; do d="$m"; [ "$m" = eumaps ] && d=eumaps/android
+    touch -c "$d"/build/outputs/apk/release/*-release.apk; done
+  for m in "${DESK[@]}"; do d=$(ls -t "$m"/build/compose/binaries/main/deb/*.deb | head -1); touch -c "$d"; done
+  echo "ALL BUILT."; exit 0
 fi
 GO=0; [ "${1:-}" = "--go" ] && GO=1
 
