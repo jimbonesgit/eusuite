@@ -2,8 +2,9 @@
 
 For anyone coming from 1Password, Gmail, Kindle, Zotero, SmartTube and the like. Each step replaces one old program
 and stands alone. Every step has the same four parts: what to **do**, how it should **work** once you are over, what to
-**test** before you trust it, and what it **cannot do yet**. Take them in any order and stop anywhere: no step breaks
-the old program, so you can always go back.
+**test** before you trust it, and what it **cannot do yet**. They are numbered in a good order to take them (the ones
+others lean on first), but each stands alone: skip any, stop anywhere. No step breaks the old program, so you can
+always go back.
 
 You need an Android phone, a computer with Linux (the steps are written for Ubuntu with GNOME), or both.
 
@@ -11,16 +12,16 @@ You need an Android phone, a computer with Linux (the steps are written for Ubun
 |---|---|---|---|
 | 0 | | Install the apps | Do this first |
 | 1 | 1Password | eusafe | Yes. Keep 1Password for a month beside it |
-| 2 | GNOME Files | eufiles | Yes: one switch in eufiles' Settings (folders and "Show in folder"); new, not yet tried on this computer |
+| 2 | Chrome or Firefox | eubrowser | Yes |
 | 3 | Thunderbird, or Gmail's page | eumail on the computer | Yes |
-| 4 | Gmail's app | eumail on the phone | Yes, with an app password |
-| 5 | Chrome or Firefox | eubrowser | Yes |
-| 6 | Signal and WhatsApp | eumessages | New: keep the original apps |
+| 4 | GNOME Files | eufiles | Yes: one switch in eufiles' Settings (folders and "Show in folder"); new, not yet tried on this computer |
+| 5 | Google Calendar or Outlook | eucalendar | Yes |
+| 6 | Zotero | eureferences | First try. Keep Zotero for shared papers |
 | 7 | Kindle | eubooks | Yes: every book at once, with one switch in eubooks |
-| 8 | Zotero | eureferences | First try. Keep Zotero for shared papers |
-| 9 | Word or WPS | euoffice | Yes |
-| 10 | Google Calendar or Outlook | eucalendar | Yes |
-| 11 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | New: keep SmartTube until yours works |
+| 8 | Signal and WhatsApp | eumessages | New: keep the original apps |
+| 9 | Gmail's app | eumail on the phone | Yes, with an app password |
+| 10 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | New: keep SmartTube until yours works |
+| 11 | Word or WPS | euoffice | Yes |
 
 ## Extras you can switch on
 
@@ -30,18 +31,18 @@ works. "Tried" is what has been checked so far.
 
 | Extra | App | What it gives | You do | Tried |
 |---|---|---|---|---|
-| Signal, linked | eumessages | Your Signal chats in the one inbox: pictures, replies, reactions, edits, unsending, read marks | Step 6 | Against a made-up Signal only |
-| WhatsApp, linked through its own page | eumessages | Your WhatsApp chats whole, and answering from the inbox | Step 6 | Against a made-up page only |
+| Signal, linked | eumessages | Your Signal chats in the one inbox: pictures, replies, reactions, edits, unsending, read marks | Step 8 | Against a made-up Signal only |
+| WhatsApp, linked through its own page | eumessages | Your WhatsApp chats whole, and answering from the inbox | Step 8 | Against a made-up page only |
 | A WhatsApp backup, read with your key | eumessages | Old WhatsApp history and its pictures | eumessages › Settings › Where messages come from › WhatsApp backup; your 64-digit key from WhatsApp › Chats › Chat backup › End-to-end encrypted backup | Against a made-up backup only |
-| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Accept the pairing the first time eubrowser asks (step 1, step 5) | Here, with test entries |
+| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Accept the pairing the first time eubrowser asks (step 1, step 2) | Here, with test entries |
 | eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 5 | Compiled, never run on a phone |
-| Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 8; Zotero's "Allow other applications…" switch | One real library read, nothing written |
+| Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 6; Zotero's "Allow other applications…" switch | One real library read, nothing written |
 | Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7: the switch "All books at once from Kindle in a browser" | Made-up exports and a stand-in of Amazon's notebook page only |
-| Films and series | eutube | Netflix, Disney+ and others in the one search | Step 11, last part; a free key | Made-up catalogue only |
-| The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 11 | Made-up TV and phone only |
+| Films and series | eutube | Netflix, Disney+ and others in the one search | Step 10, last part; a free key | Made-up catalogue only |
+| The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 10 | Made-up TV and phone only |
 | Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
 | The phone and computer joined by Bluetooth | eusync | Links, the clipboard, a file or a one-time code sent between them; the phone's texts on the computer | Pair in eusync on both | Never over real Bluetooth |
-| Google sign-in for eumail on the phone | eumail | Sign in with Google instead of an app password | Nothing: it comes in an eumail built after eusuite's maker registers it with Google; until then an app password (step 4) | Built, waiting for that registration; never run against Google |
+| Google sign-in for eumail on the phone | eumail | Sign in with Google instead of an app password | Nothing: it comes in an eumail built after eusuite's maker registers it with Google; until then an app password (step 9) | Built, waiting for that registration; never run against Google |
 
 ## 0. Install the apps
 
@@ -90,31 +91,21 @@ In a terminal, from the folder that holds eusuite's source:
   keep the export until you know.
 - Passkeys cannot be used on the computer yet, only on the phone.
 
-## 2. GNOME Files → eufiles
+## 2. Chrome or Firefox → eubrowser
 
-**Do**: in eufiles, Settings › This computer's file manager › **Open folders for other programs**. If GNOME Files
-is open, it closes (its windows with it). Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin
-Files. To go back, turn the same switch off: GNOME Files becomes the program for folders again.
+**Do**
+1. Computer: Settings › Default Apps › Web › eubrowser. Phone: Settings › Apps › Default apps › Browser app › eubrowser.
+2. From Firefox: the first start offers to bring your whole profile over (later: the app menu › "Bring over from
+   Firefox…"). From Chrome: Settings › General › Import browser data.
+3. Pair it with eusafe when asked (step 1), and it fills your logins.
 
 **How it should work**
-- Any program that opens a folder opens it in eufiles. Downloads, Documents and drives are in its sidebar.
-- **"Show in folder"** in a browser's downloads or another program opens the folder in a new eufiles tab with the
-  file picked. If eufiles is closed, it starts for it.
-- A click on a name opens it; Delete goes to the bin, and deleting for good is a separate, asked choice.
+- Translate a site once and it stays translated: links inside it, and tabs opened from it.
+- Files, mail and documents opened from it come up as tabs beside the page.
 
-**Test**
-- `xdg-open ~/Downloads` opens eufiles.
-- Download something in eubrowser, then "Show in folder" in its Downloads list: eufiles opens Downloads with the
-  file picked. Close eufiles and do it again: eufiles starts and does the same.
-- Plug in a USB stick: it is listed, opens, and a file copies both ways.
-- Drag a file from eufiles onto a mail in eumail.
-- Delete a file, find it in Trash, put it back.
+**Test:** translate a site, follow three links, open one in a background tab. All in your language.
 
-**Cannot do yet**
-- Programs that ask for a file's "Properties" get the file picked in its folder: eufiles has no separate
-  properties window.
-- The window that asks "which file?" inside other programs stays GNOME's. So do icons on the desktop.
-- Keep GNOME Files installed: other parts of Ubuntu use it.
+**Cannot do yet:** nothing known.
 
 ## 3. Mail on the computer → eumail
 
@@ -143,83 +134,78 @@ Files. To go back, turn the same switch off: GNOME Files becomes the program for
 
 **Cannot do yet:** nothing.
 
-## 4. Mail on the phone: Gmail's app → eumail
+## 4. GNOME Files → eufiles
 
-**Do**
-1. `./install-phone.sh eumail`, then open it.
-2. Only if your eumail has no "Sign in with Google" (step 3): make an *app password* on a computer: Google Account › Security › 2-Step Verification › App passwords. It is 16
-   letters, shown once. (Google offers it only when 2-Step Verification is on.)
-3. In eumail, add your Gmail account. With an eumail that offers **Sign in with Google**, use it: Google's page says it
-   hasn't verified eumail, then Advanced › Go to eumail. Otherwise, or if Google refuses, choose to enter a password
-   and use the 16 letters. If it asks for
-   servers: IMAP `imap.gmail.com` port 993, SMTP `smtp.gmail.com` port 465, both SSL/TLS, your full address as name.
-4. Turn on notifications for the Inbox only, if you are asked.
-5. In eumessages: Settings › Mail. Choose how mail shows there: one place, two sides, or a separate app.
-6. Once it has run for a few days, switch off notifications in Gmail's app, so each mail is told once.
+**Do**: in eufiles, Settings › This computer's file manager › **Open folders for other programs**. If GNOME Files
+is open, it closes (its windows with it). Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin
+Files. To go back, turn the same switch off: GNOME Files becomes the program for folders again.
 
 **How it should work**
-- The same mail as on the computer, with read and sent kept alike, since both use Google's server.
-- New mail is told within moments on an account with push. Only the Inbox count is amber.
-- Writing to someone offers the people of your mails beside your contacts.
+- Any program that opens a folder opens it in eufiles. Downloads, Documents and drives are in its sidebar.
+- **"Show in folder"** in a browser's downloads or another program opens the folder in a new eufiles tab with the
+  file picked. If eufiles is closed, it starts for it.
+- A click on a name opens it; Delete goes to the bin, and deleting for good is a separate, asked choice.
 
 **Test**
-- Read a mail on the phone: it is read on the computer. Send one from the phone: it is in Sent on the computer.
-- A mail sent to you arrives with the screen off.
-- Attach a photo and send it to yourself.
+- `xdg-open ~/Downloads` opens eufiles.
+- Download something in eubrowser, then "Show in folder" in its Downloads list: eufiles opens Downloads with the
+  file picked. Close eufiles and do it again: eufiles starts and does the same.
+- Plug in a USB stick: it is listed, opens, and a file copies both ways.
+- Drag a file from eufiles onto a mail in eumail.
+- Delete a file, find it in Trash, put it back.
 
 **Cannot do yet**
-- "Sign in with Google" needs an eumail built after its registration with Google (the developer's step). Before that, an
-  app password does the same job. Once registered, at most 100 Google accounts can sign in until Google verifies
-  eumail; past that, app passwords.
-- A work or school account may not allow app passwords. Such an account has to wait for that registration.
+- Programs that ask for a file's "Properties" get the file picked in its folder: eufiles has no separate
+  properties window.
+- The window that asks "which file?" inside other programs stays GNOME's. So do icons on the desktop.
+- Keep GNOME Files installed: other parts of Ubuntu use it.
 
-## 5. Chrome or Firefox → eubrowser
+## 5. Google Calendar or Outlook → eucalendar
 
 **Do**
-1. Computer: Settings › Default Apps › Web › eubrowser. Phone: Settings › Apps › Default apps › Browser app › eubrowser.
-2. From Firefox: the first start offers to bring your whole profile over (later: the app menu › "Bring over from
-   Firefox…"). From Chrome: Settings › General › Import browser data.
-3. Pair it with eusafe when asked (step 1), and it fills your logins.
+1. In the old calendar, export it as a file (.ics). Google: Settings › Import and export › Export; it comes as a .zip,
+   so unpack it first.
+2. eucalendar: the calendars page › Import a calendar file.
+3. On the phone you can instead let it show the calendars other apps already keep there.
 
 **How it should work**
-- Translate a site once and it stays translated: links inside it, and tabs opened from it.
-- Files, mail and documents opened from it come up as tabs beside the page.
+- Swipe for the next month or day; touch the month's name to jump to another; hold a day to add an event.
+- Bringing in a newer export updates what is there and doubles nothing.
+- It shows no notifications. "Remind me in eumeter" on an event hands the reminder over.
 
-**Test:** translate a site, follow three links, open one in a background tab. All in your language.
+**Test:** a repeating event, an all-day one and one in another time zone, against the old calendar.
 
-**Cannot do yet:** nothing known.
+**Cannot do yet:** it has no internet, so a change made in Google's calendar comes only with a new export, or on the phone
+through Google's own app.
 
-## 6. Signal and WhatsApp → eumessages
+## 6. Zotero → eureferences
 
-Both keep working in their own apps; eumessages joins as a linked device, as a computer does.
+Ready for a first try; keep Zotero installed, nothing in it is changed.
 
-**Do, Signal** (about 5 minutes)
-1. In eumessages: Settings › Signal › Link with Signal. A code appears.
-2. Scan that code from Signal › Settings › Linked devices › "+".
-   - **The catch:** if Signal is on the same phone, you can't point the phone at its own screen. Take a screenshot of
-     the code, open it on the computer screen, and scan it from there.
+**Do**
+1. `./install-desktop.sh eureferences`, then open it from the menu.
+2. With Zotero open: **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
+   Press it again any time; only what is new or different is taken.
+3. A paper you are writing: open its .docx there. Typed citations that match one work for certain can be made
+   live, or the whole paper put into another style. It writes a new file and leaves yours as it was.
 
-**Do, WhatsApp** (about 3 minutes)
-1. In eumessages: Settings › WhatsApp's own page › Link WhatsApp.
-2. On the page choose "Log in with phone number" and enter your number; it shows a code.
-3. In WhatsApp: Linked devices › link with a phone number instead › enter the code.
+**How it should work:** citations stay Zotero's own kind in the .docx, so people with Word and Zotero go on editing the
+same paper.
 
-**How it should work**
-- One inbox. A chat shows whole, with pictures, and you answer from there.
-- Signal: reactions, editing, unsending and read marks too.
-- WhatsApp: what its page shows, and what its notifications carry.
+**Test:** in Word with Zotero (yours or a colleague's) open `docs/samples/eureferences-live-citations.docx` (invented
+works). Zotero › Refresh should find three citations and the list, and Document Preferences should change their style.
+**Until that holds for you, keep writing shared papers with Zotero.**
 
-**Test**
-- Have someone write to you; see it arrive in eumessages, and answer from there.
-- The same chat in the original app shows your answer.
-- Unlink is one tap in eumessages, plus removing it from the app's Linked devices.
+**While you write**
+- In euoffice on the computer, with eureferences installed (`./install-desktop.sh euoffice eureferences`): a
+  **References** button in a text document's bar checks the citations against the list and your library, cites from
+  your library as Zotero's own live fields, restyles, and proposes corrections you take one at a time.
+- Zotero's own button in euoffice keeps working beside it: in Zotero 7, Settings › Advanced › tick "Allow other
+  applications on this computer to communicate with Zotero".
+- In Word or Google Docs the same panel comes as an add-on, for now only for eusuite's maker to try (the developer
+  steps); in the stores later.
 
-**Cannot do yet**
-- Both links are new and little tried. They join the way Signal Desktop and WhatsApp Web do, and can be removed at any
-  time from the original app's Linked devices.
-- With Signal linked, both apps notify. Silence one of them in Android's settings.
-- Telegram is not there yet.
-- Text messages: eumessages can be the phone's SMS app, but has no picture or group texts yet. Leave it if you use those.
+**Cannot do yet:** the References panel is new and has met only a made-up paper; try it on a copy of a real one first.
 
 ## 7. Kindle → eubooks
 
@@ -253,78 +239,69 @@ again a week later: nothing doubles, and a highlight you removed in eubooks stay
 - The helper has only been run against a stand-in of Amazon's page. If Amazon changes its page, it may stop
   finding your books; the one-book-at-a-time way still works.
 
-## 8. Zotero → eureferences
+## 8. Signal and WhatsApp → eumessages
 
-Ready for a first try; keep Zotero installed, nothing in it is changed.
+Both keep working in their own apps; eumessages joins as a linked device, as a computer does.
 
-**Do**
-1. `./install-desktop.sh eureferences`, then open it from the menu.
-2. With Zotero open: **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
-   Press it again any time; only what is new or different is taken.
-3. A paper you are writing: open its .docx there. Typed citations that match one work for certain can be made
-   live, or the whole paper put into another style. It writes a new file and leaves yours as it was.
+**Do, Signal** (about 5 minutes)
+1. In eumessages: Settings › Signal › Link with Signal. A code appears.
+2. Scan that code from Signal › Settings › Linked devices › "+".
+   - **The catch:** if Signal is on the same phone, you can't point the phone at its own screen. Take a screenshot of
+     the code, open it on the computer screen, and scan it from there.
 
-**How it should work:** citations stay Zotero's own kind in the .docx, so people with Word and Zotero go on editing the
-same paper.
-
-**Test:** in Word with Zotero (yours or a colleague's) open `docs/samples/eureferences-live-citations.docx` (invented
-works). Zotero › Refresh should find three citations and the list, and Document Preferences should change their style.
-**Until that holds for you, keep writing shared papers with Zotero.**
-
-**While you write**
-- In euoffice on the computer, with eureferences installed (`./install-desktop.sh euoffice eureferences`): a
-  **References** button in a text document's bar checks the citations against the list and your library, cites from
-  your library as Zotero's own live fields, restyles, and proposes corrections you take one at a time.
-- Zotero's own button in euoffice keeps working beside it: in Zotero 7, Settings › Advanced › tick "Allow other
-  applications on this computer to communicate with Zotero".
-- In Word or Google Docs the same panel comes as an add-on, for now only for eusuite's maker to try (the developer
-  steps); in the stores later.
-
-**Cannot do yet:** the References panel is new and has met only a made-up paper; try it on a copy of a real one first.
-
-## 9. Word or WPS → euoffice
-
-**Do**, if euoffice should open office files by itself:
-
-    xdg-mime default euoffice.desktop \
-      application/vnd.openxmlformats-officedocument.wordprocessingml.document \
-      application/vnd.openxmlformats-officedocument.spreadsheetml.sheet \
-      application/vnd.openxmlformats-officedocument.presentationml.presentation \
-      application/msword application/vnd.ms-excel application/vnd.ms-powerpoint
-
-To go back, the same with your old program, for example `wps-office-prometheus.desktop`.
+**Do, WhatsApp** (about 3 minutes)
+1. In eumessages: Settings › WhatsApp's own page › Link WhatsApp.
+2. On the page choose "Log in with phone number" and enter your number; it shows a code.
+3. In WhatsApp: Linked devices › link with a phone number instead › enter the code.
 
 **How it should work**
-- A document opens ready to edit on the computer, and to read on the phone until you tap the pencil.
-- It saves as the Microsoft format it was. The page stays on the screen while it loads and zooms.
-- On the phone, touching commented words opens the comment.
+- One inbox. A chat shows whole, with pictures, and you answer from there.
+- Signal: reactions, editing, unsending and read marks too.
+- WhatsApp: what its page shows, and what its notifications carry.
 
 **Test**
-- A real .docx, .xlsx and .pptx of yours: look, change a word, save, and open it in the old program.
-- Scroll and zoom a long one. No grey flashes.
-- On the phone: a document with comments, and a pinch.
+- Have someone write to you; see it arrive in eumessages, and answer from there.
+- The same chat in the original app shows your answer.
+- Unlink is one tap in eumessages, plus removing it from the app's Linked devices.
 
-**Cannot do yet:** nothing known.
+**Cannot do yet**
+- Both links are new and little tried. They join the way Signal Desktop and WhatsApp Web do, and can be removed at any
+  time from the original app's Linked devices.
+- With Signal linked, both apps notify. Silence one of them in Android's settings.
+- Telegram is not there yet.
+- Text messages: eumessages can be the phone's SMS app, but has no picture or group texts yet. Leave it if you use those.
 
-## 10. Google Calendar or Outlook → eucalendar
+## 9. Mail on the phone: Gmail's app → eumail
 
 **Do**
-1. In the old calendar, export it as a file (.ics). Google: Settings › Import and export › Export; it comes as a .zip,
-   so unpack it first.
-2. eucalendar: the calendars page › Import a calendar file.
-3. On the phone you can instead let it show the calendars other apps already keep there.
+1. `./install-phone.sh eumail`, then open it.
+2. Only if your eumail has no "Sign in with Google" (point 3): make an *app password* on a computer: Google Account › Security › 2-Step Verification › App passwords. It is 16
+   letters, shown once. (Google offers it only when 2-Step Verification is on.)
+3. In eumail, add your Gmail account. With an eumail that offers **Sign in with Google**, use it: Google's page says it
+   hasn't verified eumail, then Advanced › Go to eumail. Otherwise, or if Google refuses, choose to enter a password
+   and use the 16 letters. If it asks for
+   servers: IMAP `imap.gmail.com` port 993, SMTP `smtp.gmail.com` port 465, both SSL/TLS, your full address as name.
+4. Turn on notifications for the Inbox only, if you are asked.
+5. In eumessages: Settings › Mail. Choose how mail shows there: one place, two sides, or a separate app.
+6. Once it has run for a few days, switch off notifications in Gmail's app, so each mail is told once.
 
 **How it should work**
-- Swipe for the next month or day; touch the month's name to jump to another; hold a day to add an event.
-- Bringing in a newer export updates what is there and doubles nothing.
-- It shows no notifications. "Remind me in eumeter" on an event hands the reminder over.
+- The same mail as on the computer, with read and sent kept alike, since both use Google's server.
+- New mail is told within moments on an account with push. Only the Inbox count is amber.
+- Writing to someone offers the people of your mails beside your contacts.
 
-**Test:** a repeating event, an all-day one and one in another time zone, against the old calendar.
+**Test**
+- Read a mail on the phone: it is read on the computer. Send one from the phone: it is in Sent on the computer.
+- A mail sent to you arrives with the screen off.
+- Attach a photo and send it to yourself.
 
-**Cannot do yet:** it has no internet, so a change made in Google's calendar comes only with a new export, or on the phone
-through Google's own app.
+**Cannot do yet**
+- "Sign in with Google" needs an eumail built after its registration with Google (the developer's step). Before that, an
+  app password does the same job. Once registered, at most 100 Google accounts can sign in until Google verifies
+  eumail; past that, app passwords.
+- A work or school account may not allow app passwords. Such an account has to wait for that registration.
 
-## 11. SmartTube or YouTube on a TV → eutube
+## 10. SmartTube or YouTube on a TV → eutube
 
 eutube is SmartTube with eusuite's look, plus a phone app that browses, plays and is the TV's remote. It installs
 **beside** SmartTube, so you can try it without removing anything.
@@ -368,7 +345,7 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
 4. Open eutube. If it is not on the first screen, it is under Apps › See all. It starts with the TV's interface by itself
    on anything with no touch screen.
 5. Sign in if you want your own subscriptions: Settings › Accounts. It shows a code to enter on your phone or computer.
-6. Your SmartTube settings: Settings › Backup/Restore › restore, and choose the file from step 1. It should be taken,
+6. Your SmartTube settings: Settings › Backup/Restore › restore, and choose the file from point 1. It should be taken,
    but has not been tried; setting the few things you use again is the sure way.
 7. On your phone install eutube too (`./install-phone.sh eutube`). With both on the same Wi-Fi, touch the **TV icon**: the
    projector is listed by its name. Touch it once; from then on the phone is its remote.
@@ -427,3 +404,27 @@ It fills the screen that is not the laptop's own.
 
 **Cannot do yet:** it is new. Some apps may open without going to the title. If a service will not play in eutube on the
 computer, use Open in my browser. Sending a film from the phone to the TV is not there.
+
+## 11. Word or WPS → euoffice
+
+**Do**, if euoffice should open office files by itself:
+
+    xdg-mime default euoffice.desktop \
+      application/vnd.openxmlformats-officedocument.wordprocessingml.document \
+      application/vnd.openxmlformats-officedocument.spreadsheetml.sheet \
+      application/vnd.openxmlformats-officedocument.presentationml.presentation \
+      application/msword application/vnd.ms-excel application/vnd.ms-powerpoint
+
+To go back, the same with your old program, for example `wps-office-prometheus.desktop`.
+
+**How it should work**
+- A document opens ready to edit on the computer, and to read on the phone until you tap the pencil.
+- It saves as the Microsoft format it was. The page stays on the screen while it loads and zooms.
+- On the phone, touching commented words opens the comment.
+
+**Test**
+- A real .docx, .xlsx and .pptx of yours: look, change a word, save, and open it in the old program.
+- Scroll and zoom a long one. No grey flashes.
+- On the phone: a document with comments, and a pinch.
+
+**Cannot do yet:** nothing known.

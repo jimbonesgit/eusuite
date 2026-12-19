@@ -44,7 +44,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eucalendar and others on the phone: no animation, jerky, under the clock and the buttons | Built 2026-12-17: pages slide in eucalendar, eutime, eumusic, eustudio, eubooks, eusafe and eusync; eucalendar follows the finger; eucalendar and eutime keep clear of the bars. Not seen on a phone |
 | eumeter: changing tabs and coming back home is jumpy and slow | Built 2026-12-17, computer and phone: home arrives in one piece, the rows in view first. On the computer it took 2 to 4 times as long as the other tabs and now takes about twice as long (made-up record). Not measured on a phone |
 | eumeter: a submitted note stays on the screen | Built 2026-12-17. On the computer it really came back by itself after the submit. Now it clears and says "Submitted · kept in History", on the phone too |
-| eutube: Netflix, Disney+ and other services in the same search, opened in their own app | Built 2026-12-17, phone, TV and computer. On the computer a title opens on the service's own page, on the same screen. Needs a free key ([developer steps, K1](DEVELOPER_STEPS.md#7-the-film-catalogue-key-5-minutes)) and your services ticked, once per device. Never run on a device or against the live catalogue or a real service; whether Disney+ goes straight to the title on a phone or TV, and plays on the computer, is the first thing to look at. `eutube/docs/films.md` |
+| eutube: Netflix, Disney+ and other services in the same search, opened in their own app | Built 2026-12-17, phone, TV and computer. On the computer a title opens on the service's own page, on the same screen. Needs a free key ([developer steps, K1](DEVELOPER_STEPS.md#5-the-film-catalogue-key-5-minutes)) and your services ticked, once per device. Never run on a device or against the live catalogue or a real service; whether Disney+ goes straight to the title on a phone or TV, and plays on the computer, is the first thing to look at. `eutube/docs/films.md` |
 | eutube: the computer as remote | Built, in eubrowser: a small TV in the address bar on a YouTube video. Tried on a stand-in TV only |
 | euview: no editor of its own | It goes when euoffice is installed. Without euoffice it is still there |
 | euview on the desktop: mark up a PDF, play sound and video | Built. Sound and video need VLC's engine, which ./install-desktop.sh puts on |
@@ -65,7 +65,7 @@ being harder than to the right (dropped 2026-12-17 until you can make it happen;
 
 What this brings: **euinstaller** (docs/EUINSTALLER.md): it goes on first, and every phone app moves onto the
 family key in place, so your phone and everyone's take the same builds and euinstaller can update both (open it once
-and allow it to install apps; developer steps, 12) · the computer looks once a day for newer builds of its apps
+and allow it to install apps; developer steps, 1) · the computer looks once a day for newer builds of its apps
 (`sudo eu-apply-updates fetch off` stops it) · eusafe's opening line now says "secure thyself" · line breaks kept in sent mail · drafts and sent mail no longer shown as unread · Send no longer
 flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
 deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in

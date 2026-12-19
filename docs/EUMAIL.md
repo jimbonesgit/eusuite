@@ -350,7 +350,7 @@ Jim under jimbonesgit; app passwords stay as the way that always works.**
 **Decided 2026-12-18 (Jim: "i do want gmail support in eumail mobile of course"): register it, as External and In
 production** (not Personal: Personal signs in Jim's own account only, so the public releases could not sign anyone
 else in). Until Google verifies eumail: a warning screen, and at most 100 accounts over the project's life, the public
-releases' users included. The steps: docs/DEVELOPER_STEPS.md, step 4.
+releases' users included. The steps: docs/DEVELOPER_STEPS.md, step 3.
 The routes weighed, each checked against Google's pages that day:
 
 | Route | What it needs | Weekly sign-in? | Upstream patch | Screens |

@@ -8,7 +8,7 @@ you say nothing, the answer named is the one in force.
 
 | What it holds up | The decision |
 |---|---|
-| Telegram in eumessages | Register an app for an `api_id` ([developer steps, 8](DEVELOPER_STEPS.md#8-telegram-5-minutes)) |
+| Telegram in eumessages | Register an app for an `api_id` ([developer steps, 6](DEVELOPER_STEPS.md#6-telegram-5-minutes)) |
 | eusafe's window inside other apps | Just below |
 | Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
@@ -280,7 +280,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 |---|---|---|
 | M1 | With Signal linked, Signal and eumessages both notify for a one-to-one text: silence which? | Both notify. |
 | M2 | eumail phone: switch push on for accounts that already exist? Ask for "Alarms & reminders" (send later to the minute)? | New accounts only; not asked. |
-| M3 | eumail's own Google sign-in (about 20 minutes in Google's console), or app passwords? | **Decided 18 Dec: Google sign-in** (Jim: "i do want gmail support in eumail mobile of course"). External and In production; what that means (the warning, at most 100 accounts until Google verifies eumail) and the steps: [developer steps, 4](DEVELOPER_STEPS.md#4-register-eumail-with-google-20-minutes). App passwords stay as the way that always works. |
+| M3 | eumail's own Google sign-in (about 20 minutes in Google's console), or app passwords? | **Decided 18 Dec: Google sign-in** (Jim: "i do want gmail support in eumail mobile of course"). External and In production; what that means (the warning, at most 100 accounts until Google verifies eumail) and the steps: [developer steps, 3](DEVELOPER_STEPS.md#3-register-eumail-with-google-20-minutes). App passwords stay as the way that always works. |
 | M4 | euoffice: Excel's three conversion switches; which of `docs/EUOFFICE.md` §6 to take after a first try. | Upstream's behaviour. |
 | M5 | euweather phone: the order of the page with location off; the graph sits about a screen down (the Now block could fold). | As built. |
 
@@ -293,4 +293,4 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | F3 | Device link: one computer, or several? | One. |
 | F4 | Grouped settings in eusafe and euhome too? | **Built 7 Dec:** eusafe's and euhome's settings are in groups with search. |
 | F6 | eumail's translator takes Mozilla's language lists over HTTPS without checking Mozilla's signature on them (Thunderbird's checking code only speaks to Thunderbird's server; `docs/EUMAIL.md` §14). Each file is checked against the list. Acceptable, or should translating wait for a checked list? | Stays as built: on, automatic. |
-| F5 | Published builds and an update channel for eubrowser, eumail, euoffice, eutube (under jimbonesgit). The biggest missing piece for anyone but you. | **Decided 18 Dec: publish** (Jim: "publish the whole open access stuff in the jimbonesgit to make fully public, and let potential online users … use things or see how things are progressing"). The source with its history at github.com/jimbonesgit/eusuite (`scripts/publish-source.sh`) and releases of every app (`scripts/publish-release.sh`), both run by Jim: [developer steps, 2 and 10](DEVELOPER_STEPS.md#2-publish-the-source-15-minutes). Still open: an update channel inside the apps (users check the Releases page), and eutube's phone build in a release form. |
+| F5 | Published builds and an update channel for eubrowser, eumail, euoffice, eutube (under jimbonesgit). The biggest missing piece for anyone but you. | **Decided 18 Dec: publish** (Jim: "publish the whole open access stuff in the jimbonesgit to make fully public, and let potential online users … use things or see how things are progressing"). The source with its history at github.com/jimbonesgit/eusuite (`scripts/publish-source.sh`) and releases of every app (`scripts/publish-release.sh`), both run by Jim: [developer steps, 7 and 10](DEVELOPER_STEPS.md#7-publish-the-source-15-minutes). Still open: an update channel inside the apps (users check the Releases page), and eutube's phone build in a release form. |

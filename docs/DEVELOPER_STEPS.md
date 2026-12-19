@@ -1,82 +1,24 @@
 # Developer steps: one sitting, start to finish
 
-Last updated 2026-12-19. Everything that only the owner of eusuite's accounts, keys and source can do, in the order
-to do it, with every command and every click written here. Work down the page. Each step says how long it takes, what
-you need, exactly what to do, and how to tell it worked. Where a step waits on a build, the step says what to do
-meanwhile.
-
-In all about four hours at the keyboard, plus builds that run on their own. Steps 1 to 9 fit in an afternoon. Steps 10
-and 11 can run into the night.
+Last updated 2026-12-19. Everything only the owner of eusuite's accounts, keys and source can do, numbered in the
+order you do it: work down the page. Each step says how long it takes, what you need, exactly what to do, and how to
+tell it worked. The transition's steps (moving over to each app) slot in where the route below says; they too are
+numbered in the order you do them.
 
 ## Start here: the sitting in order
 
-Follow these seven stages; each sends you to the step to do, here or in [the transition](TRANSITION.md), and each
-leaves something working. Only one thing builds at a time; while it builds, the stage says what to do with your hands.
-Checked from this chair on 2026-12-19: every key file, tool, build and folder the steps name is in place, signing
-works, and the source check says "Nothing stops it".
-
-1. **Keys backed up**: done, in `~/Dropbox/Other/eukeys` ([Back up](#back-up-first-the-files-only-this-computer-has)).
-   Then [0](#0-before-you-start-5-minutes).
-2. **Put everything on both devices** (builds by itself, an hour or more the first time). One after the other, never
-   two at once:
-
-       ./install-desktop.sh          # asks for your password once; ends with a line per app
-       ./install-phone.sh            # phone on the cable, USB debugging on; ends with a line per app
-       eushell/install.sh            # other programs' windows as tabs; log out and in when it suits you
-
-   Then open **euinstaller** on the phone once and allow it to install apps.
-   **Meanwhile, in the browser** (nothing builds): [1](#1-github-as-jimbonesgit-5-minutes) GitHub,
-   [4](#4-register-eumail-with-google-20-minutes) Google, [5](#5-register-eumail-with-microsoft-20-minutes-only-with-an-outlook-hotmail-or-work-account)
-   Microsoft (only with such an account), [7](#7-the-film-catalogue-key-5-minutes) the film key,
-   [8](#8-telegram-5-minutes) Telegram.
-   **Working now:** every app on both devices, and this computer looking once a day for newer builds (it finds
-   none until stage 5).
-3. **Move over on the computer**, at your pace: transition [1 eusafe](TRANSITION.md#1-1password--eusafe) first
-   (eubrowser fills from it), then [5 eubrowser](TRANSITION.md#5-chrome-or-firefox--eubrowser),
-   [3 eumail](TRANSITION.md#3-mail-on-the-computer--eumail), [2 eufiles](TRANSITION.md#2-gnome-files--eufiles),
-   [10 eucalendar](TRANSITION.md#10-google-calendar-or-outlook--eucalendar),
-   [8 eureferences](TRANSITION.md#8-zotero--eureferences), [7 eubooks](TRANSITION.md#7-kindle--eubooks),
-   [6 eumessages](TRANSITION.md#6-signal-and-whatsapp--eumessages). In between, two light steps that build
-   nothing: [2](#2-publish-the-source-15-minutes) publish the source and [3](#3-publish-the-eumaps-maps-and-timetables-15-minutes)
-   the maps.
-4. **eumail on the phone** (an hour of building): [6](#6-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting),
-   after 4. Carry on with stage 3 while it builds. Then transition [4](TRANSITION.md#4-mail-on-the-phone-gmails-app--eumail).
-5. **Updates for everyone, your devices included** (an hour of building, then 15 min):
-   [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes). While it builds: transition
-   [11 eutube](TRANSITION.md#11-smarttube-or-youtube-on-a-tv--eutube).
-   **Working now:** euinstaller on the phone and the computer's daily check read this release; every later release
-   reaches your devices by itself.
-6. **Overnight: euoffice** ([11](#11-euoffice-hours-of-building-start-it-last)). In the morning
-   `./install-desktop.sh euoffice`, transition [9](TRANSITION.md#9-word-or-wps--euoffice), and step 10's points 3 and 4
-   again, so the release carries it to everyone.
-7. **When you like:** [9](#9-live-times-for-the-first-ten-cities-30-minutes-optional) live times,
-   [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed) Google Places,
-   [14](#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later) the
-   Word and Google Docs add-ons.
-
-Something that does not go as written: tell me the stage, the step and the last lines on the screen.
-
-## Every step
-
-| Step | What | Time | Needed for |
+| Stage | Do | Meanwhile, while it builds | Working afterwards |
 |---|---|---|---|
-| [Back up](#back-up-first-the-files-only-this-computer-has) | The files only this computer has | done (Dropbox) | never losing the ability to update |
-| [0](#0-before-you-start-5-minutes) | Before you start | 5 min | everything |
-| [1](#1-github-as-jimbonesgit-5-minutes) | GitHub as jimbonesgit | 5 min | 2, 3, 10 |
-| [2](#2-publish-the-source-15-minutes) | Publish the source | 15 min | 10 |
-| [3](#3-publish-the-eumaps-maps-and-timetables-15-minutes) | Publish the eumaps maps and timetables | 15 min | every phone finding a city |
-| [4](#4-register-eumail-with-google-20-minutes) | Register eumail with Google | 20 min | "Sign in with Google" in eumail on the phone |
-| [5](#5-register-eumail-with-microsoft-20-minutes-only-with-an-outlook-hotmail-or-work-account) | Register eumail with Microsoft | 20 min | only with an Outlook, Hotmail or work account |
-| [6](#6-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting) | Build eumail for the phone, sign in | about an hour, mostly waiting | Gmail on the phone |
-| [7](#7-the-film-catalogue-key-5-minutes) | The film catalogue key | 5 min | Netflix, Disney+ and others in eutube's search |
-| [8](#8-telegram-5-minutes) | Telegram's app key | 5 min | Telegram in eumessages (to be built) |
-| [9](#9-live-times-for-the-first-ten-cities-30-minutes-optional) | Live times for the first ten cities | 30 min | optional |
-| [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | A release anyone can download | an hour of building, then 15 min | other people using the apps; updates through euinstaller |
-| [11](#11-euoffice-hours-of-building-start-it-last) | euoffice | hours of building, start it last | euoffice changes since 17 December |
-| [12](#12-install-on-your-own-devices-30-minutes) | Install on your own devices | 30 min | your phone and this computer up to date |
-| [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed) | Google Places for eumaps | about an hour | optional; needs a card |
-| [14](#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later) | eureferences in Word and Google Docs | 30 min to try both; the stores later | the reference checker for people outside eusuite |
-| [Keys](#where-every-key-is) | Where every key is | | reference |
+| 1. Get ready | [Back up](#back-up-first-the-files-only-this-computer-has) (done) and [0](#0-before-you-start-5-minutes) | | |
+| 2. Install | [1](#1-install-on-both-devices-an-hour-or-more-the-first-time-building-by-itself) | [2](#2-github-as-jimbonesgit-5-minutes) to [6](#6-telegram-5-minutes), in the browser | every app on both devices |
+| 3. Move over on the computer | transition [1 to 8](TRANSITION.md#1-1password--eusafe), in order | between them, [7](#7-publish-the-source-15-minutes) and [8](#8-publish-the-eumaps-maps-and-timetables-15-minutes) | passwords, browser, mail, files, calendar, references, books, messages |
+| 4. Mail on the phone | [9](#9-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting), then transition [9](TRANSITION.md#9-mail-on-the-phone-gmails-app--eumail) | carry on with stage 3 | Gmail on the phone |
+| 5. Updates for everyone | [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | transition [10](TRANSITION.md#10-smarttube-or-youtube-on-a-tv--eutube), eutube | your devices and everyone's update themselves from here on |
+| 6. Overnight | [11](#11-euoffice-hours-of-building-start-it-last); in the morning transition [11](TRANSITION.md#11-word-or-wps--euoffice) | sleep | euoffice with the References panel |
+| 7. When you like | [12](#12-live-times-for-the-first-ten-cities-30-minutes-optional), [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed), [14](#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later) | | live times, Google ratings, the Word and Docs add-ons |
+
+Only one thing builds at a time. If something does not go as written, tell me the step and the last lines on the
+screen.
 
 **Three rules for the whole sitting**
 - **Public things go under `jimbonesgit`.** The private account this repository lives in must never appear on
@@ -122,10 +64,10 @@ in a chat, an email or a repository.
 ## 0. Before you start (5 minutes)
 
 **Have to hand**
-- The phone and its USB cable (or wireless debugging already paired), for steps 6 and 12.
+- The phone and its USB cable (or wireless debugging already paired), for steps 1 and 9.
 - eusafe open, to note each key as you get it.
 - Sign-ins: the jimbonesgit GitHub account, your public Google account (the one eumaps names as contact,
-  jimbonesmail@gmail.com), and for step 5 a Microsoft account.
+  jimbonesmail@gmail.com), and for step 4 a Microsoft account.
 
 **Check the computer is free.** In a terminal:
 
@@ -134,22 +76,165 @@ in a chat, an email or a repository.
     scripts/eu-left           # should say "nothing left running"
     git status --short        # anything listed is not committed; only committed work is published
 
-If `eu-left` names something running, let it finish or end it before step 6.
+If `eu-left` names something running, let it finish or end it before step 9.
 
-## 1. GitHub as jimbonesgit (5 minutes)
+## 1. Install on both devices (an hour or more the first time, building by itself)
 
-On 2026-12-19 this computer's `gh` was signed in to no account at all. Sign in as jimbonesgit:
+Each script builds first, then installs, and ends with one line per app: installed and checked, NOT YET (that app was
+open: close it and run the script again with its name) or NOT INSTALLED and why. Nothing is started for you. One script
+at a time; while one builds, do steps 2 to 6 in the browser.
+
+1. **The computer:**
+
+       cd ~/Documents/GitHub/measure
+       ./install-desktop.sh        # asks for your password once at the start
+
+   It also sets up the daily look for newer builds (`eu-updates-fetch.timer`). It never puts an older release over a
+   build made here.
+2. **The phone.** Once: Settings › About phone › tap "Build number" seven times; then Settings › Developer options ›
+   USB debugging on. Plug in the cable and say yes on the phone's screen. Then:
+
+       ./install-phone.sh
+
+   The first time, it puts euinstaller on first, then moves every app onto the family key in place (step 10 says why).
+   The apps simply carry on; nothing is reinstalled. If one says "signed with a different key", tell me before
+   uninstalling anything.
+3. **On the phone, open euinstaller once** and allow it to install apps (Android asks once). Your own builds show "Up
+   to date" or "This phone's build is newer".
+4. **Other programs' windows as tabs** (GNOME):
+
+       eushell/install.sh          # then log out and in, when it suits you
+
+**Worked if** both scripts' last lines say "installed and checked" for each app, and `scripts/eu-left` says "nothing
+left running".
+
+**Later:** run 1 and 2 again whenever you want the newest of everything, or only the apps named
+(`./install-phone.sh eumail`). From step 10 on, euinstaller and the daily look do it for you.
+
+## 2. GitHub as jimbonesgit (5 minutes)
+
+This computer's `gh` is signed in as the private account. Add jimbonesgit beside it:
 
     gh auth login             # GitHub.com › HTTPS › Login with a web browser; sign in as jimbonesgit in the browser
     gh auth setup-git         # git pushes then sign in as whichever account gh has active
-    gh auth status            # "Active account: true" under jimbonesgit
+    gh auth status            # both accounts listed; "Active account: true" under jimbonesgit
 
-If the private account is ever signed in beside it, `gh auth switch` changes between the two; the publishing scripts
-check that jimbonesgit is the active one before they push anything.
+`gh auth switch` changes between the two. The publishing scripts refuse to push unless jimbonesgit is the active one.
+At the end of the sitting, `gh auth switch` back to the private account, so your own backups go where they always
+have.
 
 **Worked if** `gh api user -q .login` prints `jimbonesgit`.
 
-## 2. Publish the source (15 minutes)
+## 3. Register eumail with Google (20 minutes)
+
+**Your decision (2026-12-18): Gmail sign-in in eumail on the phone, "of course".** eumail's layer for it is built and
+waiting for this registration. Until it is done, Gmail on the phone works only with an app password.
+
+**What it means, so nothing surprises you later**
+- eumail signs in through Google's page in the browser, which names eumail. It uses an **iOS-type** sign-in client of
+  eumail's own. Google's Android-type clients would need Google Play services' sign-in, which the open-source
+  Thunderbird that eumail is built on doesn't have. Several open mail apps do the same. Google doesn't intend it, and
+  could close it. Then app passwords remain, and they always work.
+- Full Gmail access (`https://mail.google.com/`) is what Google calls a **restricted** permission. Until Google
+  verifies eumail:
+  - each person signing in first sees "Google hasn't verified this app", then taps Advanced › Go to eumail;
+  - **at most 100 different Google accounts can ever sign in**, counted over the project's life. Yours is one. Other
+    people's sign-ins through the public release (step 10) use up the same 100.
+- **Past those 100,** everyone else uses an app password until Google verifies eumail. Verification asks for:
+  - a home page and a privacy policy on a domain you own and prove to Google;
+  - a short video of the sign-in;
+  - a written reason for full mail access;
+  - a yearly security assessment by a lab Google approves, which you pay for.
+  Nothing to do about it now; it is the road if eumail gets popular.
+- **Settled for you:** the project is set up as *External* and *In production*, not *Personal*. Personal skips the
+  warning but signs in your own account only, so the public builds could not sign anyone else in. And never leave it
+  in *Testing*: there every sign-in lapses after 7 days.
+- The client ID goes into a file git keeps, so it becomes public with the source. That is normal: an installed app's
+  client ID is not a secret, and an iOS-type client has no secret.
+
+**Do** (signed in to Google as jimbonesmail@gmail.com)
+1. https://console.cloud.google.com › the project list at the top › **New project**, name `eumail` › Create. Make sure
+   `eumail` is the project chosen at the top.
+2. Left menu › **Google Auth Platform** › Get started:
+   - App name `eumail`, support email jimbonesmail@gmail.com › Next.
+   - Audience: **External** › Next.
+   - Contact information: jimbonesmail@gmail.com › Next › agree › Create.
+3. **Data access** › Add or remove scopes › at the bottom, "Manually add scopes", paste `https://mail.google.com/` ›
+   Add to table › Update › **Save**. It is listed under "Your restricted scopes".
+4. **Audience** › Publishing status › **Publish app** › Confirm. It says "In production". If it offers to start
+   verification, decline for now.
+5. **Clients** › Create client:
+   - Application type **iOS**, name `eumail phone`, Bundle ID `com.eumeter.eumail`. Leave the rest empty.
+   - Create, and copy the Client ID. It looks like `123456789012-abc123def456.apps.googleusercontent.com`.
+6. Put it in `~/Documents/GitHub/measure/eumail/android/oauth-clients.properties`, on the two Google lines. The
+   return address is the client ID back to front: take the part before `.apps.googleusercontent.com` and put
+   `com.googleusercontent.apps.` before it.
+
+       google.client_id=123456789012-abc123def456.apps.googleusercontent.com
+       google.redirect_uri=com.googleusercontent.apps.123456789012-abc123def456:/oauth2redirect
+
+7. Note the client ID in eusafe ("eumail Google client").
+
+**Worked if** the console's Audience page says "In production" and Clients lists `eumail phone` (iOS). The real test
+is step 9.
+
+## 4. Register eumail with Microsoft (20 minutes, only with an Outlook, Hotmail or work account)
+
+Skip it if you have none: the step changes nothing for Gmail. Microsoft needs no verification for personal accounts.
+A work account's administrator may have to approve eumail as an unverified publisher. There is no 7-day lapse.
+
+**Do** (signed in to Microsoft with the account you want to own the registration)
+1. https://entra.microsoft.com › Applications › **App registrations** › New registration:
+   - Name `eumail`.
+   - Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
+   - Register. Copy the **Application (client) ID** from the overview.
+2. **Authentication** › Add a platform › **Android**:
+   - Package name `com.eumeter.eumail`.
+   - Signature hash `tRbyUN7KbtCkj/qUz7YMjCRaI10=` (the debug key your own phone's builds carry) › Configure.
+3. **API permissions** › Add a permission › **APIs my organization uses** › search "Office 365 Exchange Online" ›
+   Delegated › tick `IMAP.AccessAsUser.All` and `SMTP.Send` › Add. Then Add a permission › Microsoft Graph › Delegated
+   › tick `offline_access` › Add.
+4. In `eumail/android/oauth-clients.properties`, the two Microsoft lines:
+
+       microsoft.client_id=<the Application (client) ID>
+       microsoft.redirect_uri=msauth://com.eumeter.eumail/tRbyUN7KbtCkj%2FqUz7YMjCRaI10%3D
+
+5. Note the client ID in eusafe.
+
+The release builds of step 10 carry another key, so their hash is another. When you want Outlook sign-in in the public
+eumail, tell me and I will give you the second hash to add as a second Android platform.
+
+## 5. The film catalogue key (5 minutes)
+
+It puts Netflix, Disney+ and the other services you subscribe to into eutube's search. A result opens in the
+service's own app; eutube never plays it. Free, no card: 1,000 searches a month, shared by all your devices. A search
+repeated within the hour on one device is not counted again.
+
+**Do**
+1. Make an account at https://developers.movieofthenight.com and copy your key. Note it in eusafe.
+2. Enter it on each device:
+   - Phone: eutube › Settings › Films and series › Your key.
+   - TV or projector: eutube › Settings › Search › Films and series.
+   - Computer: in eutube, move the mouse › Films and series › Settings.
+3. On each, tick the services you have and check the country.
+
+**Worked if** a search for a film you know is on one of your services shows it with that service's name, and opening
+it starts that service's app.
+
+## 6. Telegram (5 minutes)
+
+Telegram in eumessages is not built yet. It needs an app key from Telegram, and the key decides whether it can be.
+
+**Do**
+1. https://my.telegram.org › sign in with your phone number (Telegram sends a code to your Telegram app) › **API
+   development tools**.
+2. App title `eumessages`, short name `eumessages`, platform Android, the rest empty › Create.
+3. Put the `api_id` (a number) and the `api_hash` (32 letters and digits) in eusafe as a note "Telegram for
+   eumessages".
+4. Tell me that they exist, not what they are. I will build Telegram to read them from a file git never keeps, and
+   tell you where to put them.
+
+## 7. Publish the source (15 minutes)
 
 You decided on 2026-12-18 to make the whole source public, so that anyone can use the apps and see how they are
 progressing. It goes to **github.com/jimbonesgit/eusuite**, with its history, under the GPL 3 licence already at the
@@ -207,7 +292,7 @@ The script checks all of this again each time it runs.
 **Afterwards:** run `scripts/publish-source.sh --go` whenever you want the public copy to catch up. It is never
 automatic.
 
-## 3. Publish the eumaps maps and timetables (15 minutes)
+## 8. Publish the eumaps maps and timetables (15 minutes)
 
 Every eumaps app already looks for its maps and timetables at `https://jimbonesgit.github.io/eumaps-layer/`. Until
 they are there, no phone finds a city to download, yours included. Everything is baked on this computer: the food
@@ -254,86 +339,7 @@ Then on the phone: eumaps › Settings › Transit › Timetables for a city lis
 and run the publish block again (2 minutes). Downloads of feeds are yours to do: the agents never contact those
 servers.
 
-## 4. Register eumail with Google (20 minutes)
-
-**Your decision (2026-12-18): Gmail sign-in in eumail on the phone, "of course".** eumail's layer for it is built and
-waiting for this registration. Until it is done, Gmail on the phone works only with an app password.
-
-**What it means, so nothing surprises you later**
-- eumail signs in through Google's page in the browser, which names eumail. It uses an **iOS-type** sign-in client of
-  eumail's own. Google's Android-type clients would need Google Play services' sign-in, which the open-source
-  Thunderbird that eumail is built on doesn't have. Several open mail apps do the same. Google doesn't intend it, and
-  could close it. Then app passwords remain, and they always work.
-- Full Gmail access (`https://mail.google.com/`) is what Google calls a **restricted** permission. Until Google
-  verifies eumail:
-  - each person signing in first sees "Google hasn't verified this app", then taps Advanced › Go to eumail;
-  - **at most 100 different Google accounts can ever sign in**, counted over the project's life. Yours is one. Other
-    people's sign-ins through the public release (step 10) use up the same 100.
-- **Past those 100,** everyone else uses an app password until Google verifies eumail. Verification asks for:
-  - a home page and a privacy policy on a domain you own and prove to Google;
-  - a short video of the sign-in;
-  - a written reason for full mail access;
-  - a yearly security assessment by a lab Google approves, which you pay for.
-  Nothing to do about it now; it is the road if eumail gets popular.
-- **Settled for you:** the project is set up as *External* and *In production*, not *Personal*. Personal skips the
-  warning but signs in your own account only, so the public builds could not sign anyone else in. And never leave it
-  in *Testing*: there every sign-in lapses after 7 days.
-- The client ID goes into a file git keeps, so it becomes public with the source. That is normal: an installed app's
-  client ID is not a secret, and an iOS-type client has no secret.
-
-**Do** (signed in to Google as jimbonesmail@gmail.com)
-1. https://console.cloud.google.com › the project list at the top › **New project**, name `eumail` › Create. Make sure
-   `eumail` is the project chosen at the top.
-2. Left menu › **Google Auth Platform** › Get started:
-   - App name `eumail`, support email jimbonesmail@gmail.com › Next.
-   - Audience: **External** › Next.
-   - Contact information: jimbonesmail@gmail.com › Next › agree › Create.
-3. **Data access** › Add or remove scopes › at the bottom, "Manually add scopes", paste `https://mail.google.com/` ›
-   Add to table › Update › **Save**. It is listed under "Your restricted scopes".
-4. **Audience** › Publishing status › **Publish app** › Confirm. It says "In production". If it offers to start
-   verification, decline for now.
-5. **Clients** › Create client:
-   - Application type **iOS**, name `eumail phone`, Bundle ID `com.eumeter.eumail`. Leave the rest empty.
-   - Create, and copy the Client ID. It looks like `123456789012-abc123def456.apps.googleusercontent.com`.
-6. Put it in `~/Documents/GitHub/measure/eumail/android/oauth-clients.properties`, on the two Google lines. The
-   return address is the client ID back to front: take the part before `.apps.googleusercontent.com` and put
-   `com.googleusercontent.apps.` before it.
-
-       google.client_id=123456789012-abc123def456.apps.googleusercontent.com
-       google.redirect_uri=com.googleusercontent.apps.123456789012-abc123def456:/oauth2redirect
-
-7. Note the client ID in eusafe ("eumail Google client").
-
-**Worked if** the console's Audience page says "In production" and Clients lists `eumail phone` (iOS). The real test
-is step 6.
-
-## 5. Register eumail with Microsoft (20 minutes, only with an Outlook, Hotmail or work account)
-
-Skip it if you have none: the step changes nothing for Gmail. Microsoft needs no verification for personal accounts.
-A work account's administrator may have to approve eumail as an unverified publisher. There is no 7-day lapse.
-
-**Do** (signed in to Microsoft with the account you want to own the registration)
-1. https://entra.microsoft.com › Applications › **App registrations** › New registration:
-   - Name `eumail`.
-   - Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
-   - Register. Copy the **Application (client) ID** from the overview.
-2. **Authentication** › Add a platform › **Android**:
-   - Package name `com.eumeter.eumail`.
-   - Signature hash `tRbyUN7KbtCkj/qUz7YMjCRaI10=` (the debug key your own phone's builds carry) › Configure.
-3. **API permissions** › Add a permission › **APIs my organization uses** › search "Office 365 Exchange Online" ›
-   Delegated › tick `IMAP.AccessAsUser.All` and `SMTP.Send` › Add. Then Add a permission › Microsoft Graph › Delegated
-   › tick `offline_access` › Add.
-4. In `eumail/android/oauth-clients.properties`, the two Microsoft lines:
-
-       microsoft.client_id=<the Application (client) ID>
-       microsoft.redirect_uri=msauth://com.eumeter.eumail/tRbyUN7KbtCkj%2FqUz7YMjCRaI10%3D
-
-5. Note the client ID in eusafe.
-
-The release builds of step 10 carry another key, so their hash is another. When you want Outlook sign-in in the public
-eumail, tell me and I will give you the second hash to add as a second Android platform.
-
-## 6. Build eumail for the phone and sign in (about an hour, mostly waiting)
+## 9. Build eumail for the phone and sign in (about an hour, mostly waiting)
 
 eumail is Thunderbird for Android with our layer on top. Thunderbird's source lives beside this repository, in
 `~/Documents/GitHub/eumail-thunderbird/`. This is a big build: start nothing else big while it runs.
@@ -352,9 +358,9 @@ eumail is Thunderbird for Android with our layer on top. Thunderbird's source li
    - Libraries Thunderbird's build can no longer download are taken from the copy kept on this computer
      (`~/.gradle/eumail-kept-snapshots`), by itself.
    - Near the start it must print `OAuth sign-in through eumail's own clients: google` (and `microsoft` if you did
-     step 5). If it says none, step 4's lines are not in the file as shown.
+     step 4). If it says none, step 3's lines are not in the file as shown.
    - If it stops with an error, send me the last 30 lines.
-   - **Meanwhile:** steps 7 and 8 need no building; do them now.
+   - **Meanwhile:** steps 5 and 6 need no building; do them now.
 2. Install it: `./install-phone.sh eumail`. The last lines say "installed and checked" for eumail.
 3. On the phone, in eumail: add an account › your Gmail address › **Sign in with Google**.
    - Google's page opens in the browser, says "Google hasn't verified this app": Advanced › Go to eumail (unsafe).
@@ -372,79 +378,9 @@ eumail is Thunderbird for Android with our layer on top. Thunderbird's source li
 **eumail on the computer** needs nothing from this step: there it really is Thunderbird, and Google's sign-in works
 as in Thunderbird. Install it with `./install-desktop.sh eumail`, start it from the menu, add your accounts.
 
-## 7. The film catalogue key (5 minutes)
-
-It puts Netflix, Disney+ and the other services you subscribe to into eutube's search. A result opens in the
-service's own app; eutube never plays it. Free, no card: 1,000 searches a month, shared by all your devices. A search
-repeated within the hour on one device is not counted again.
-
-**Do**
-1. Make an account at https://developers.movieofthenight.com and copy your key. Note it in eusafe.
-2. Enter it on each device:
-   - Phone: eutube › Settings › Films and series › Your key.
-   - TV or projector: eutube › Settings › Search › Films and series.
-   - Computer: in eutube, move the mouse › Films and series › Settings.
-3. On each, tick the services you have and check the country.
-
-**Worked if** a search for a film you know is on one of your services shows it with that service's name, and opening
-it starts that service's app.
-
-## 8. Telegram (5 minutes)
-
-Telegram in eumessages is not built yet. It needs an app key from Telegram, and the key decides whether it can be.
-
-**Do**
-1. https://my.telegram.org › sign in with your phone number (Telegram sends a code to your Telegram app) › **API
-   development tools**.
-2. App title `eumessages`, short name `eumessages`, platform Android, the rest empty › Create.
-3. Put the `api_id` (a number) and the `api_hash` (32 letters and digits) in eusafe as a note "Telegram for
-   eumessages".
-4. Tell me that they exist, not what they are. I will build Telegram to read them from a file git never keeps, and
-   tell you where to put them.
-
-## 9. Live times for the first ten cities (30 minutes, optional)
-
-Delays, cancellations and alerts from each city's own public feed, shown in eumaps while a journey or a stop's
-departures are open. The first ten need no key:
-
-| # | City | Feeds | Note |
-|---|---|---|---|
-| 1 | Berlin (VBB) | delays | CC BY 4.0; no alerts feed |
-| 2 | Boston (MBTA) | delays, alerts | credit "MassDOT" |
-| 3 | Toronto (TTC) | delays, alerts | first open https://gtfsrt.ttc.ca/ in a browser to confirm the address works |
-| 4 | Seattle (King County Metro) | delays, alerts | its credit line must show (the bake adds it) |
-| 5 | Madrid and Barcelona (Renfe Cercanías/Rodalies) | delays, alerts | commuter rail only |
-| 6 | Oslo (Entur) | delays, alerts | open (NLOD) |
-| 7 | Toulouse (Tisséo) | delays, alerts | ODbL |
-| 8 | Lille (ilévia) | delays | |
-| 9 | Munich and all of Germany, through gtfs.de | delays | beta; a 270 MB timetable; leave it for last |
-| 10 | Netherlands (OVapi) | delays, alerts | a 270 MB timetable, and heavy while a journey is open: about 3.7 MB a minute |
-
-**Do**
-1. See what it would do, downloading nothing:
-
-       cd ~/Documents/GitHub/measure/eumaps
-       python3 bake/fetch_and_bake.py first --dry-run
-
-2. Do it, without the two big ones:
-
-       python3 bake/fetch_and_bake.py berlin boston toronto seattle madrid-cercanias barcelona-rodalies oslo toulouse lille
-
-   It downloads each timetable once into `data/gtfs-src/`, bakes it with its live feeds, and ends with a summary. The
-   two big ones, when you want them: `python3 bake/fetch_and_bake.py munich-gtfsde netherlands`.
-3. Run the publish block of step 3 again.
-
-**Worked if** on the phone, a stop's departures in one of these cities say "Live times from …'s own feed" under them.
-
-**Not possible yet, so don't register for these:**
-- Cities whose feeds want a key (Sydney, Melbourne, Stockholm, Zürich, Dublin, Chicago, New York): the key would be
-  published with the maps for anyone to read. They need a small server of ours that holds it, which isn't built.
-- No usable live feed exists at all for London, Paris, Tokyo, Seoul, São Paulo, Singapore, Istanbul, Hong Kong,
-  Mumbai, Beijing or Shanghai.
-
 ## 10. A release anyone can download (an hour of building, then 15 minutes)
 
-The published source (step 2) lets people build the apps. A release lets them simply install them, and keeps them up
+The published source (step 7) lets people build the apps. A release lets them simply install them, and keeps them up
 to date:
 - the phone apps as `.apk` files, all signed the family's one way (below), euinstaller among them;
 - the computer's apps as whole `.deb` packages, each with its own Java, and `euinstaller_…_all.deb`, the computer's
@@ -479,7 +415,7 @@ APK Signature Scheme v3 rotation). So:
    in this release and leave the rest for the next:
 
        eubrowser/android/build.sh --release                                                  # about 20 minutes
-       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release   # skip if step 6 was done today with --release
+       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release   # skip if step 9 was done today with --release
        JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release           # 2 to 4 hours: leave it for a later release
 
    What is in the first release without these, so nothing surprises you in the list point 3 prints:
@@ -491,7 +427,7 @@ APK Signature Scheme v3 rotation). So:
      engines (Firefox, Thunderbird) keep themselves up to date through Mozilla's own updater. Our layer on them comes
      with `./install-desktop.sh`.
 
-   A release build takes the place of the debug one in that app's `out/` folder. Step 12 can put either on your phone:
+   A release build takes the place of the debug one in that app's `out/` folder. Step 1 can put either on your phone:
    both are signed the family's way as they go on.
 3. Gather, publishing nothing yet:
 
@@ -502,7 +438,7 @@ APK Signature Scheme v3 rotation). So:
    signed the family's way, the computer's updater is packed, and the list is written and signed with the list key
    (`eu-index-key.pem`; it checks that key is the one whose public half the apps carry). "eu-index.json and its
    signature: list good" means the list checks out exactly as the apps will check it.
-4. Publish (the source must be published first, step 2):
+4. Publish (the source must be published first, step 7):
 
        scripts/publish-release.sh --go
 
@@ -569,29 +505,45 @@ for your own phone:
 
 Send me what differs.
 
-## 12. Install on your own devices (30 minutes)
+## 12. Live times for the first ten cities (30 minutes, optional)
 
-Stage 2 of the route at the top does this first, with the builds already on this computer. Run it again whenever
-you want the newest of everything on, for instance after the builds above:
+Delays, cancellations and alerts from each city's own public feed, shown in eumaps while a journey or a stop's
+departures are open. The first ten need no key:
 
-    cd ~/Documents/GitHub/measure
-    ./install-phone.sh          # every phone app; or name some: ./install-phone.sh eumail eufiles
-    ./install-desktop.sh        # every computer app; it asks for your password once at the start
+| # | City | Feeds | Note |
+|---|---|---|---|
+| 1 | Berlin (VBB) | delays | CC BY 4.0; no alerts feed |
+| 2 | Boston (MBTA) | delays, alerts | credit "MassDOT" |
+| 3 | Toronto (TTC) | delays, alerts | first open https://gtfsrt.ttc.ca/ in a browser to confirm the address works |
+| 4 | Seattle (King County Metro) | delays, alerts | its credit line must show (the bake adds it) |
+| 5 | Madrid and Barcelona (Renfe Cercanías/Rodalies) | delays, alerts | commuter rail only |
+| 6 | Oslo (Entur) | delays, alerts | open (NLOD) |
+| 7 | Toulouse (Tisséo) | delays, alerts | ODbL |
+| 8 | Lille (ilévia) | delays | |
+| 9 | Munich and all of Germany, through gtfs.de | delays | beta; a 270 MB timetable; leave it for last |
+| 10 | Netherlands (OVapi) | delays, alerts | a 270 MB timetable, and heavy while a journey is open: about 3.7 MB a minute |
 
-Both end with one line per app: installed and checked, NOT INSTALLED and why, or NOT YET (it waits for the app to be
-closed). Nothing is started for you: start the apps from the menu or the tray.
+**Do**
+1. See what it would do, downloading nothing:
 
-**The first time after 18 December** (step 10, "One key"):
-- `install-phone.sh` puts euinstaller on first, then moves every app onto the family key in place. Android may say
-  nothing about it; the apps simply carry on. If one app says "signed with a different key", tell me before
-  uninstalling anything.
-- Open euinstaller once: allow it to install apps (Android asks, once). Its page lists the family; your own builds
-  show "Up to date" or "This phone's build is newer".
-- `install-desktop.sh` sets up the daily check on this computer too (`eu-updates-fetch.timer`). It never replaces a
-  build made here with an older release, nor fetches a release built from the commit this computer's apps came from.
-  `sudo eu-apply-updates fetch off` stops it; `sudo eu-apply-updates fetch` looks at once and says what it did.
+       cd ~/Documents/GitHub/measure/eumaps
+       python3 bake/fetch_and_bake.py first --dry-run
 
-Then `scripts/eu-left` should say "nothing left running".
+2. Do it, without the two big ones:
+
+       python3 bake/fetch_and_bake.py berlin boston toronto seattle madrid-cercanias barcelona-rodalies oslo toulouse lille
+
+   It downloads each timetable once into `data/gtfs-src/`, bakes it with its live feeds, and ends with a summary. The
+   two big ones, when you want them: `python3 bake/fetch_and_bake.py munich-gtfsde netherlands`.
+3. Run the publish block of step 8 again.
+
+**Worked if** on the phone, a stop's departures in one of these cities say "Live times from …'s own feed" under them.
+
+**Not possible yet, so don't register for these:**
+- Cities whose feeds want a key (Sydney, Melbourne, Stockholm, Zürich, Dublin, Chicago, New York): the key would be
+  published with the maps for anyone to read. They need a small server of ours that holds it, which isn't built.
+- No usable live feed exists at all for London, Paris, Tokyo, Seoul, São Paulo, Singapore, Istanbul, Hong Kong,
+  Mumbai, Beijing or Shanghai.
 
 ## 13. Google Places for eumaps (about an hour, optional; a card is needed)
 
@@ -688,7 +640,7 @@ Word loads an add-in's pages only from an https address. Either way below works;
    serve-local.sh rewrote that manifest for https://localhost:3000/; after `build.sh` alone it points at Pages again,
    so start serve-local.sh before uploading.
 
-**From GitHub Pages** (public: the panel's pages, never your documents or library; step 1 first):
+**From GitHub Pages** (public: the panel's pages, never your documents or library; step 2 first):
 1. Create the site, once (skip if `github.com/jimbonesgit/eureferences` exists):
 
        gh auth switch            # until "gh api user -q .login" prints jimbonesgit
@@ -710,7 +662,7 @@ Word loads an add-in's pages only from an https address. Either way below works;
        gh api -X POST repos/jimbonesgit/eureferences/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
 
    It takes a minute or two; then https://jimbonesgit.github.io/eureferences/index.html opens.
-4. In Word on the web, as in step 3 above, upload `~/Documents/GitHub/measure/eureferences/addins/out/manifest.xml`
+4. In Word on the web, as in point 3 above, upload `~/Documents/GitHub/measure/eureferences/addins/out/manifest.xml`
    (built for the Pages address by the block in 2).
 5. `gh auth switch` back to the private account.
 
@@ -747,7 +699,7 @@ citations of the document.
 
 ### 14d. The stores (when you want them for everyone; Microsoft's and Google's reviews take days to weeks)
 
-**Word** (a Microsoft account of yours; the one for step 5 will do)
+**Word** (a Microsoft account of yours; the one for step 4 will do)
 1. https://partner.microsoft.com › Join › the free developer programme, as an individual, named Jim Bones.
 2. The site from 14b on Pages (the store needs a public address), with a privacy page: the panel's `index.html`
    already says what is and is not sent; tell me if you want a separate privacy page and it is added.
@@ -756,7 +708,7 @@ citations of the document.
    (`https://jimbonesgit.github.io/eureferences/index.html`) › Submit.
 
 **Google Docs** (signed in as jimbonesmail@gmail.com)
-1. https://console.cloud.google.com › the project made in step 4 (or New project `eureferences`).
+1. https://console.cloud.google.com › the project made in step 3 (or New project `eureferences`).
 2. APIs & Services › OAuth consent screen: External; app name `eureferences`; support email; the scopes
    `https://www.googleapis.com/auth/documents.currentonly` and `https://www.googleapis.com/auth/script.container.ui`
    only (the "this document only" scope avoids Google's security assessment).
@@ -771,10 +723,10 @@ citations of the document.
 
 | Key | For | Where it goes | Kept by git? | State |
 |---|---|---|---|---|
-| eumail Google client ID | Gmail sign-in on the phone | `eumail/android/oauth-clients.properties` | yes, public by nature | step 4 |
-| eumail Microsoft client ID | Outlook sign-in on the phone | the same file | yes, public by nature | step 5, if wanted |
-| Film catalogue key | eutube's Netflix and others | eutube's settings on each device | no | step 7 |
-| Telegram `api_id`, `api_hash` | Telegram in eumessages | eusafe until Telegram is built | no | step 8 |
+| eumail Google client ID | Gmail sign-in on the phone | `eumail/android/oauth-clients.properties` | yes, public by nature | step 3 |
+| eumail Microsoft client ID | Outlook sign-in on the phone | the same file | yes, public by nature | step 4, if wanted |
+| Film catalogue key | eutube's Netflix and others | eutube's settings on each device | no | step 5 |
+| Telegram `api_id`, `api_hash` | Telegram in eumessages | eusafe until Telegram is built | no | step 6 |
 | Google Places key | eumaps ratings | the Cloudflare Worker's secret only | no | step 13, optional |
 | eumaps group key | phones reaching the Worker | the Worker's secret, eumaps' settings | no | step 13, optional |
 | Release signing key | every phone app, yours and the public ones | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place; backed up in `~/Dropbox/Other/eukeys`, the passwords in eusafe too: lose them and no app can ever be updated, on any phone |
