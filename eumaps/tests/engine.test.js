@@ -1073,7 +1073,7 @@ async function liveTests() {
   section('the food layer: bundled, or the public host\'s when newer');
   {
     eq(HOSTED_LAYER, 'https://jimbonesgit.github.io/eumaps-layer/food/', 'the public address (never the private account)');
-    ok(!HOSTED_LAYER.includes('the private account'), 'no private account in the default');
+    ok(!HOSTED_LAYER.includes('jg' + 'b2'), 'no private account in the default');
     const idx = (baked) => ({ format: 1, baked, tiles: ['1/1'] });
     const mk = (answers) => { const asked = []; return { asked, fetchImpl: async (u) => { asked.push(u); const a = answers[u.replace(/index\.json$/, '')]; if (a === 'down') throw new TypeError('offline'); return a ? { ok: true, json: async () => a } : { ok: false, status: 404, json: async () => null }; } }; };
     let f = mk({ './food/': idx('2026-11-17'), [HOSTED_LAYER]: idx('2026-12-01') });

@@ -16,7 +16,7 @@ OWNER=jimbonesgit; REPO=eusuite
 PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic euinstaller)
 DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
       euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop)
-LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk
+LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail-public.apk euoffice/android/out/euoffice.apk
             eutube/android/out/eutube-universal.apk)   # (eutube: no release form yet, so always left out with the reason)
 name_of() { case "$1" in app|desktop) echo eumeter ;; *) echo "${1%-desktop}" ;; esac; }
 
@@ -63,11 +63,22 @@ for m in "${PHONE[@]}"; do
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$(name_of "$m") phone: not signed with the release key")
   else take_phone "$a" "$(name_of "$m")-$DAY.apk"; fi
 done
+# A sign-in client with a cap (Google: at most 100 accounts through an unverified client) reaches only the people it
+# is given to, never a release anyone can download: an eumail whose code holds one of eusuite's own clients is left out.
+carries_own_client() {
+  local f=eumail/android/oauth-clients.local.properties id
+  [ -f "$f" ] || return 1
+  for id in $(sed -n 's/^[a-z]*\.client_id=//p' "$f"); do
+    [ -n "$id" ] && unzip -p "$1" 'classes*.dex' 2>/dev/null | grep -a -q -F "$id" && return 0
+  done
+  return 1
+}
 for a in "${LAYER_APKS[@]}"; do
   n=$(basename "${a%%/*}")
   if [ ! -f "$a" ]; then LEFT+=("$n phone: not built")
   elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "${a%%/*}")" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$n phone: built with the debug key; rebuild with ${a%%/*}/android/build.sh --release")
+  elif [ "$n" = eumail ] && carries_own_client "$a"; then LEFT+=("eumail phone: carries eusuite's own sign-in client (capped, given only by permission); for the release: eumail/android/build.sh --release --public")
   else take_phone "$a" "$n-$DAY.apk"; fi
 done
 for m in "${DESK[@]}"; do

@@ -654,13 +654,26 @@ PROVIDERS = ("google", "microsoft", "yahoo", "aol", "fastmail", "thundermail")
 
 
 def oauth_clients():
-    """eumail's own OAuth clients from oauth-clients.properties: {provider: (client id, redirect uri)}."""
+    """eumail's own OAuth clients: {provider: (client id, redirect uri)}.
+
+    oauth-clients.properties (in git, public) holds none of eusuite's own: a client with a cap (Google lets at most 100
+    accounts sign in through an unverified client) must never reach anyone who has not been given it, so eusuite's are
+    in oauth-clients.local.properties, which git ignores, laid over the first. EUMAIL_PUBLIC=1 (build.sh --public, the
+    public release) leaves the local file out: such a build asks for app passwords, or for a client its builder
+    registered (docs/EUMAIL.md §10.1)."""
     vals = {}
-    path = os.path.join(here, "oauth-clients.properties")
-    for line in open(path, encoding="utf-8"):
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1); vals[k.strip()] = v.strip()
+    paths = [os.path.join(here, "oauth-clients.properties")]
+    local = os.path.join(here, "oauth-clients.local.properties")
+    if os.environ.get("EUMAIL_PUBLIC") == "1":
+        print("A public build: eumail's own clients (oauth-clients.local.properties) are left out")
+    elif os.path.exists(local):
+        paths.append(local)
+    for path in paths:
+        for line in open(path, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if v.strip() or path == paths[0]: vals[k.strip()] = v.strip()
     out = {}
     for p in PROVIDERS:
         cid, uri = vals.get(f"{p}.client_id", ""), vals.get(f"{p}.redirect_uri", "")

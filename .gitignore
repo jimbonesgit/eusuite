@@ -74,3 +74,6 @@ eu-index-key.pem
 # eureferences add-ons: what build.sh writes, and serve-local.sh's own certificate (docs/DEVELOPER_STEPS.md step 14)
 eureferences/addins/out/
 eureferences/addins/.local-cert/
+
+# eumail: eusuite's own sign-in clients (capped; given only by permission)
+eumail/android/oauth-clients.local.properties

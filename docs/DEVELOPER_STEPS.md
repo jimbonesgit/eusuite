@@ -10,7 +10,7 @@ numbered in the order you do them.
 | Stage | Do | Meanwhile, while it builds | Working afterwards |
 |---|---|---|---|
 | 1. Get ready | [Back up](#back-up-first-the-files-only-this-computer-has) (done) and [0](#0-before-you-start-5-minutes) | | |
-| 2. Install | [1](#1-install-on-both-devices-an-hour-or-more-the-first-time-building-by-itself) | [2](#2-github-as-jimbonesgit-5-minutes) to [6](#6-telegram-5-minutes), in the browser | every app on both devices |
+| 2. Install | [1](#1-install-on-both-devices-an-hour-or-more-the-first-time-building-by-itself) | [2](#2-github-as-jimbonesgit-10-minutes) to [6](#6-telegram-5-minutes), in the browser | every app on both devices |
 | 3. Move over on the computer | transition [1 to 8](TRANSITION.md#1-1password--eusafe), in order | between them, [7](#7-publish-the-source-15-minutes) and [8](#8-publish-the-eumaps-maps-and-timetables-15-minutes) | passwords, browser, mail, files, calendar, references, books, messages |
 | 4. Mail on the phone | [9](#9-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting), then transition [9](TRANSITION.md#9-mail-on-the-phone-gmails-app--eumail) | carry on with stage 3 | Gmail on the phone |
 | 5. Updates for everyone | [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | transition [10](TRANSITION.md#10-smarttube-or-youtube-on-a-tv--eutube), eutube | your devices and everyone's update themselves from here on |
@@ -21,8 +21,13 @@ Only one thing builds at a time. If something does not go as written, tell me th
 screen.
 
 **Three rules for the whole sitting**
-- **Public things go under `jimbonesgit`.** The private account this repository lives in must never appear on
-  anything public. The scripts check this; when a step says "jimbonesgit", nothing else will do.
+- **Everything of eusuite is under `jimbonesgit`**, the private working copy (`jimbonesgit/eusuite-work`) included.
+  The old private account appears nowhere; the scripts check that it never comes back.
+- **What has a free cap stays private.** Where a free allowance counts users or uses (Google's 100 accounts for an
+  unverified sign-in client, and the like), eusuite's own key or client is never in the public source or a public
+  build: it lives in a file git ignores and goes only to people you give it to. The public source says how anyone
+  gets their own, as you did, since each person's own allowance is enough for them. What scales without limit goes
+  in everyone's hands. The list: [What stays private](#what-stays-private-because-it-has-a-cap).
 - **A key goes in the place the step names, and into eusafe as a note.** Never into a chat, a document or any file
   git keeps (each step says which files git ignores).
 - **One big build at a time.** This computer has 30 GB of memory; two big builds at once have run it out before.
@@ -111,34 +116,31 @@ left running".
 **Later:** run 1 and 2 again whenever you want the newest of everything, or only the apps named
 (`./install-phone.sh eumail`). From step 10 on, euinstaller and the daily look do it for you.
 
-## 2. GitHub as jimbonesgit (5 minutes)
+## 2. GitHub as jimbonesgit (10 minutes)
 
-Both GitHub accounts go into `gh`, side by side. This repository's backups push to the private account over HTTPS, and
-git takes its sign-in from `gh`'s **active** account, so the private account must be in `gh` too and be the active
-one except while you publish. Any folder will do (gh's sign-ins belong to your user, not to a folder); use a second
-terminal if an install is running in the first.
+Since 19 December everything of eusuite is under jimbonesgit alone, the private backup included: this repository's
+history was rewritten so that every commit is by Jim Bones, and nothing in it names the old private account. So `gh`,
+git and VS Code need jimbonesgit and nothing else. Any folder will do for the commands (gh's sign-ins belong to your
+user, not to a folder); use a second terminal if an install is running in the first.
 
-1. Add jimbonesgit. When the browser opens, it must be signed in to GitHub as jimbonesgit: if it shows the private
-   account, sign out there first, or paste the link into a private window.
+1. jimbonesgit in `gh` (done, if `gh auth status` lists it), active:
 
-       gh auth login             # GitHub.com › HTTPS › Login with a web browser
+       gh auth switch -u jimbonesgit
        gh auth setup-git         # git asks gh for its sign-in
 
-2. Check both are there:
+2. The private backup's new home, once:
 
-       gh auth status            # under github.com: BOTH accounts, "Active account: true" under one
+       cd ~/Documents/GitHub/measure
+       gh repo create jimbonesgit/eusuite-work --private --description "eusuite, working copy"
+       git push -u origin main   # the remote already points at it
 
-   Only jimbonesgit listed? Then add the private account the same way: `gh auth login` again, the browser signed in
-   to the private account this time (sign out of jimbonesgit there first).
-3. `gh auth switch` swaps the active account; `gh api user -q .login` says which is active. **Rule:** jimbonesgit
-   active only for steps 7, 8, 10 and 14 (each says when), the private account active the rest of the time. A backup
-   (VS Code's Sync) made while jimbonesgit is active is refused ("permission denied" or "not found"); nothing goes anywhere
-   by mistake. The publishing scripts refuse to push unless jimbonesgit is active.
+3. VS Code: the Accounts icon (bottom left) › sign out of GitHub, then sign in again as jimbonesgit. Source Control ›
+   Sync Changes then backs up to `jimbonesgit/eusuite-work`.
+4. Take the old account out of `gh` (`gh auth status` names it; `gh auth logout -u <its name>`). On github.com, archive
+   or delete the old repository once `jimbonesgit/eusuite-work` shows today's commits.
 
-**Worked if** `gh auth status` lists both accounts, and with the private account active your usual backup (VS Code's
-Source Control › Sync Changes) goes through. Your git settings send github.com sign-ins to `gh`, ahead of VS Code's
-own, so Sync too uses whichever account is active: if it is refused while jimbonesgit is active, `gh auth switch`
-back.
+**Worked if** `gh api user -q .login` prints `jimbonesgit`, github.com/jimbonesgit/eusuite-work shows the newest
+commit by Jim Bones, and VS Code's Sync goes through.
 
 ## 3. Register eumail with Google (20 minutes)
 
@@ -153,8 +155,9 @@ waiting for this registration. Until it is done, Gmail on the phone works only w
 - Full Gmail access (`https://mail.google.com/`) is what Google calls a **restricted** permission. Until Google
   verifies eumail:
   - each person signing in first sees "Google hasn't verified this app", then taps Advanced › Go to eumail;
-  - **at most 100 different Google accounts can ever sign in**, counted over the project's life. Yours is one. Other
-    people's sign-ins through the public release (step 10) use up the same 100.
+  - **at most 100 different Google accounts can ever sign in**, counted over the project's life. Yours is one. So
+    the client goes only into the builds you give people yourself, never into the public source or release (rule
+    "What has a free cap stays private" at the top): strangers can't use up your 100.
 - **Past those 100,** everyone else uses an app password until Google verifies eumail. Verification asks for:
   - a home page and a privacy policy on a domain you own and prove to Google;
   - a short video of the sign-in;
@@ -162,10 +165,11 @@ waiting for this registration. Until it is done, Gmail on the phone works only w
   - a yearly security assessment by a lab Google approves, which you pay for.
   Nothing to do about it now; it is the road if eumail gets popular.
 - **Settled for you:** the project is set up as *External* and *In production*, not *Personal*. Personal skips the
-  warning but signs in your own account only, so the public builds could not sign anyone else in. And never leave it
+  warning but signs in your own account only, so the builds you give others could not sign them in. And never leave it
   in *Testing*: there every sign-in lapses after 7 days.
-- The client ID goes into a file git keeps, so it becomes public with the source. That is normal: an installed app's
-  client ID is not a secret, and an iOS-type client has no secret.
+- The client ID goes into a file git ignores (point 6), never into the public source: not because it is secret (an
+  installed app's client ID isn't), but because of the cap. People building eumail from the public source register
+  their own client the same way (docs/EUMAIL.md §10.1), each with their own 100.
 
 **First, the privacy page Google asks for** (5 minutes, once). Google will not publish the app without a privacy
 policy at an address on a domain you hold. It is written: `site/` in this repository is eusuite's home page and its
@@ -175,7 +179,6 @@ page (`jimbonesgit.github.io/eumeter-site/`, the address eusync's consent screen
 design that sends to it. Only that site's `index.html` is replaced; anything else on it stays. Paste the whole block:
 
     cd ~/Documents/GitHub/measure
-    gh auth switch            # until "gh api user -q .login" prints jimbonesgit
     gh repo create jimbonesgit/jimbonesgit.github.io --public --description "eusuite"
     rm -rf /tmp/eusite && cp -r site /tmp/eusite && touch /tmp/eusite/.nojekyll
     cd /tmp/eusite && git init -q -b main && git add -A && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "site $(date +%F)"
@@ -185,7 +188,6 @@ design that sends to it. Only that site's `index.html` is replaced; anything els
     git add index.html && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "The policy is eusuite's, at jimbonesgit.github.io/privacy.html" && git push -q
     cd ~/Documents/GitHub/measure && rm -rf /tmp/eusite /tmp/eumeter-site
     gh api -X POST repos/jimbonesgit/jimbonesgit.github.io/pages -f 'source[branch]=main' -f 'source[path]=/'
-    gh auth switch            # back to the private account
 
 The last `gh api` line may answer that the site already exists: that is fine. Commits are made as Jim Bones with
 jimbonesgit's no-reply address, never your own git name.
@@ -212,7 +214,8 @@ empty.
 5. **Clients** › Create client:
    - Application type **iOS**, name `eumail phone`, Bundle ID `com.eumeter.eumail`. Leave the rest empty.
    - Create, and copy the Client ID. It looks like `123456789012-abc123def456.apps.googleusercontent.com`.
-6. Put it in `~/Documents/GitHub/measure/eumail/android/oauth-clients.properties`, on the two Google lines. The
+6. Put it in `~/Documents/GitHub/measure/eumail/android/oauth-clients.local.properties` (git ignores it; done for
+   you on 19 December from the value you entered), on the two Google lines. The
    return address is the client ID back to front: take the part before `.apps.googleusercontent.com` and put
    `com.googleusercontent.apps.` before it.
 
@@ -329,7 +332,7 @@ The script checks all of this again each time it runs.
        scripts/publish-source.sh
 
    It ends with "Nothing stops it" or with "NOT PUBLISHED" and the reason. Read what it lists.
-2. Publish. First `gh auth switch` until `gh api user -q .login` prints jimbonesgit, then:
+2. Publish:
 
        scripts/publish-source.sh --go
 
@@ -343,8 +346,6 @@ The script checks all of this again each time it runs.
 
 **Worked if** the page shows the README "eusuite" and the app table, and the newest commit is today's, by jimbonesgit.
 
-Then step 8 as jimbonesgit, or `gh auth switch` back to the private account now.
-
 **Afterwards:** run `scripts/publish-source.sh --go` whenever you want the public copy to catch up. It is never
 automatic.
 
@@ -355,7 +356,7 @@ they are there, no phone finds a city to download, yours included. Everything is
 layer in `eumaps/bake/out/food` (148 MB), and the Leipzig and Paris timetables in `eumaps/bake/timetables/transit`
 (3 MB).
 
-**Do** (first `gh auth switch` until `gh api user -q .login` prints jimbonesgit)
+**Do**
 1. Create the site, once (skip if `github.com/jimbonesgit/eumaps-layer` exists):
 
        gh repo create jimbonesgit/eumaps-layer --public --description "eumaps food layer and timetables (OpenStreetMap, ODbL; GTFS)"
@@ -379,8 +380,6 @@ layer in `eumaps/bake/out/food` (148 MB), and the Leipzig and Paris timetables i
 
    or on github.com: the repository › Settings › Pages › Source "Deploy from a branch" › `gh-pages`, folder `/`, Save.
    It takes a minute or two to go live.
-
-Afterwards `gh auth switch` back to the private account.
 
 **Worked if** both of these open as text in a browser, not "404":
 - https://jimbonesgit.github.io/eumaps-layer/transit/catalogue.json
@@ -411,8 +410,9 @@ eumail is Thunderbird for Android with our layer on top. Thunderbird's source li
    - Thunderbird's source is already beside the repository, at THUNDERBIRD_25_0, the release our layer is laid on and
      tested with. **Don't run `eumail/fetch.sh`** this time: without a tag it moves to Thunderbird's newest release,
      where our layer has never been laid.
-   - `--release` signs it with the release key: the same build then serves your phone (point 2) and the public
-     release (step 10), so eumail is built once, not twice.
+   - `--release` signs it with the release key. This build carries your Google client, so it is yours and for the
+     people you give it to; it never goes into the public release (step 10 builds that one with `--public`, without
+     the client, into a file of its own, so it never replaces this one).
    - Libraries Thunderbird's build can no longer download are taken from the copy kept on this computer
      (`~/.gradle/eumail-kept-snapshots`), by itself.
    - Near the start it must print `OAuth sign-in through eumail's own clients: google` (and `microsoft` if you did
@@ -473,7 +473,7 @@ APK Signature Scheme v3 rotation). So:
    in this release and leave the rest for the next:
 
        eubrowser/android/build.sh --release                                                  # about 20 minutes
-       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release   # skip if step 9 was done today with --release
+       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release --public   # 30 to 60 min: without your Google client (→ out/eumail-public.apk)
        JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release           # 2 to 4 hours: leave it for a later release
 
    What is in the first release without these, so nothing surprises you in the list point 3 prints:
@@ -496,12 +496,12 @@ APK Signature Scheme v3 rotation). So:
    signed the family's way, the computer's updater is packed, and the list is written and signed with the list key
    (`eu-index-key.pem`; it checks that key is the one whose public half the apps carry). "eu-index.json and its
    signature: list good" means the list checks out exactly as the apps will check it.
-4. Publish (the source must be published first, step 7). First `gh auth switch` until `gh api user -q .login` prints jimbonesgit, then:
+4. Publish (the source must be published first, step 7):
 
        scripts/publish-release.sh --go
 
    It ends with "PUBLISHED:" and the release's address. About 1.5 GB is uploaded.
-5. `gh auth switch` back to the private account, and delete the gathered folder: `rm -rf ~/eusuite-release`.
+5. Delete the gathered folder: `rm -rf ~/eusuite-release`.
 
 **Worked if** the release page lists the files, and an `.apk` downloaded on another phone installs and opens.
 
@@ -701,8 +701,7 @@ Word loads an add-in's pages only from an https address. Either way below works;
 **From GitHub Pages** (public: the panel's pages, never your documents or library; step 2 first):
 1. Create the site, once (skip if `github.com/jimbonesgit/eureferences` exists):
 
-       gh auth switch            # until "gh api user -q .login" prints jimbonesgit
-       gh repo create jimbonesgit/eureferences --public --description "eureferences for Word: the add-in's pages"
+          gh repo create jimbonesgit/eureferences --public --description "eureferences for Word: the add-in's pages"
 
 2. Publish. Paste this whole block:
 
@@ -722,7 +721,6 @@ Word loads an add-in's pages only from an https address. Either way below works;
    It takes a minute or two; then https://jimbonesgit.github.io/eureferences/index.html opens.
 4. In Word on the web, as in point 3 above, upload `~/Documents/GitHub/measure/eureferences/addins/out/manifest.xml`
    (built for the Pages address by the block in 2).
-5. `gh auth switch` back to the private account.
 
 **Worked if** Home shows a **References** button (or the add-in sits under Add-ins › My Add-ins); it opens the panel;
 after "Choose a library file" and "Check the document" it lists the document's citations. An uploaded add-in stays
@@ -777,11 +775,27 @@ citations of the document.
 
 **Worked if** "eureferences" can be found in Word's Add-ins store and in Google Workspace Marketplace.
 
+## What stays private because it has a cap
+
+Everything here that scales without limit is in the public source and builds. What draws on a free allowance that
+counts users or uses stays out of them; each person gets their own, as you did, and the public source says how.
+
+| What | Its cap | Where yours is | What the public gets |
+|---|---|---|---|
+| eumail's Google sign-in client | 100 Google accounts, ever, until Google verifies eumail | `eumail/android/oauth-clients.local.properties` (ignored) | the public eumail asks for an app password; a builder registers their own client (docs/EUMAIL.md §10.1) |
+| Telegram's app key | none published, but Telegram forbids publishing it | `telegram.properties` (ignored) | builders register their own at my.telegram.org |
+| The film catalogue key | 1,000 searches a month per key | typed into eutube on each device | each person gets their own free key; the app asks for it |
+| Google Places for eumaps | Google's free monthly allowance | the Cloudflare Worker's secrets, and the group key | nothing: a group's own Worker, shared by its key |
+
+Not capped, so in the public builds: eusync's Google Drive sign-in (the narrow `drive.file` permission has no user
+limit), the maps and timetables, translation, Signal and WhatsApp linking. To decide: the maps site on GitHub Pages
+has a soft limit of about 100 GB of downloads a month, which a public eumaps draws on.
+
 ## Where every key is
 
 | Key | For | Where it goes | Kept by git? | State |
 |---|---|---|---|---|
-| eumail Google client ID | Gmail sign-in on the phone | `eumail/android/oauth-clients.properties` | yes, public by nature | step 3 |
+| eumail Google client ID | Gmail sign-in on the phone, in your builds only (100-account cap) | `eumail/android/oauth-clients.local.properties` | no (ignored; the source check and the release refuse it) | in place, 19 December |
 | eumail Microsoft client ID | Outlook sign-in on the phone | the same file | yes, public by nature | step 4, if wanted |
 | Film catalogue key | eutube's Netflix and others | eutube's settings on each device | no | step 5 |
 | Telegram `api_id`, `api_hash` | Telegram in eumessages | `telegram.properties` at the top of the repository, and eusafe | no (ignored; the source check refuses it) | step 6 |
