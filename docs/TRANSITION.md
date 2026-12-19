@@ -41,7 +41,7 @@ works. "Tried" is what has been checked so far.
 | The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 11 | Made-up TV and phone only |
 | Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
 | The phone and computer joined by Bluetooth | eusync | Links, the clipboard, a file or a one-time code sent between them; the phone's texts on the computer | Pair in eusync on both | Never over real Bluetooth |
-| Google sign-in for eumail on the phone | eumail | Sign in with Google instead of an app password | Needs a registration only eusuite's maker can do; until then an app password (step 4) | Not built in yet |
+| Google sign-in for eumail on the phone | eumail | Sign in with Google instead of an app password | Nothing: it comes in an eumail built after eusuite's maker registers it with Google; until then an app password (step 4) | Built, waiting for that registration; never run against Google |
 
 ## 0. Install the apps
 
@@ -53,6 +53,7 @@ In a terminal, from the folder that holds eusuite's source:
 
 - For the phone, first switch on **USB debugging** (Settings › About phone › tap "Build number" seven times; then
   Developer options › USB debugging), connect it by cable and say yes on its screen.
+- Each script builds first, then installs: the first time this can take an hour or more. Run one at a time.
 - Each script ends with one line per app: installed, NOT YET (close the app and run it again) or NOT INSTALLED and why.
 - An app that was open keeps running as it was until it is closed and opened again.
 - `install-phone.sh` looks for Android's tools at the two addresses near its top (`JBR` and `ADB`). On another computer,
@@ -125,7 +126,8 @@ Files. To go back, turn the same switch off: GNOME Files becomes the program for
        xdg-mime default eumail.desktop x-scheme-handler/mailto
 
    To go back, the same line with your old program, for example `thunderbird_thunderbird.desktop`.
-3. The gear lists the other addresses your Gmail sends from; one click adds one or all. Signatures are by hand.
+3. The gear lists the other addresses your Gmail sends from; one click adds one or all, each with the signature your
+   sent mails from it carry.
 
 **How it should work**
 - It is Thunderbird underneath, with its own profile. Your mail stays on Google's server, so the old program shows
@@ -269,8 +271,16 @@ same paper.
 works). Zotero › Refresh should find three citations and the list, and Document Preferences should change their style.
 **Until that holds for you, keep writing shared papers with Zotero.**
 
-**Cannot do yet:** citing while you type is not there yet. In euoffice that is still Zotero's own button: in Zotero 7,
-Settings › Advanced › tick "Allow other applications on this computer to communicate with Zotero".
+**While you write**
+- In euoffice on the computer, with eureferences installed (`./install-desktop.sh euoffice eureferences`): a
+  **References** button in a text document's bar checks the citations against the list and your library, cites from
+  your library as Zotero's own live fields, restyles, and proposes corrections you take one at a time.
+- Zotero's own button in euoffice keeps working beside it: in Zotero 7, Settings › Advanced › tick "Allow other
+  applications on this computer to communicate with Zotero".
+- In Word or Google Docs the same panel comes as an add-on, for now only for eusuite's maker to try (the developer
+  steps); in the stores later.
+
+**Cannot do yet:** the References panel is new and has met only a made-up paper; try it on a copy of a real one first.
 
 ## 9. Word or WPS → euoffice
 

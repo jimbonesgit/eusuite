@@ -8,6 +8,56 @@ meanwhile.
 In all about four hours at the keyboard, plus builds that run on their own. Steps 1 to 9 fit in an afternoon. Steps 10
 and 11 can run into the night.
 
+## Start here: the sitting in order
+
+Follow these seven stages; each sends you to the step to do, here or in [the transition](TRANSITION.md), and each
+leaves something working. Only one thing builds at a time; while it builds, the stage says what to do with your hands.
+Checked from this chair on 2026-12-19: every key file, tool, build and folder the steps name is in place, signing
+works, and the source check says "Nothing stops it".
+
+1. **Back up the keys** (5 min): [Back up](#back-up-first-the-files-only-this-computer-has), then
+   [0](#0-before-you-start-5-minutes).
+2. **Put everything on both devices** (builds by itself, an hour or more the first time). One after the other, never
+   two at once:
+
+       ./install-desktop.sh          # asks for your password once; ends with a line per app
+       ./install-phone.sh            # phone on the cable, USB debugging on; ends with a line per app
+       eushell/install.sh            # other programs' windows as tabs; log out and in when it suits you
+
+   Then open **euinstaller** on the phone once and allow it to install apps.
+   **Meanwhile, in the browser** (nothing builds): [1](#1-github-as-jimbonesgit-5-minutes) GitHub,
+   [4](#4-register-eumail-with-google-20-minutes) Google, [5](#5-register-eumail-with-microsoft-20-minutes-only-with-an-outlook-hotmail-or-work-account)
+   Microsoft (only with such an account), [7](#7-the-film-catalogue-key-5-minutes) the film key,
+   [8](#8-telegram-5-minutes) Telegram.
+   **Working now:** every app on both devices, and this computer looking once a day for newer builds (it finds
+   none until stage 5).
+3. **Move over on the computer**, at your pace: transition [1 eusafe](TRANSITION.md#1-1password--eusafe) first
+   (eubrowser fills from it), then [5 eubrowser](TRANSITION.md#5-chrome-or-firefox--eubrowser),
+   [3 eumail](TRANSITION.md#3-mail-on-the-computer--eumail), [2 eufiles](TRANSITION.md#2-gnome-files--eufiles),
+   [10 eucalendar](TRANSITION.md#10-google-calendar-or-outlook--eucalendar),
+   [8 eureferences](TRANSITION.md#8-zotero--eureferences), [7 eubooks](TRANSITION.md#7-kindle--eubooks),
+   [6 eumessages](TRANSITION.md#6-signal-and-whatsapp--eumessages). In between, two light steps that build
+   nothing: [2](#2-publish-the-source-15-minutes) publish the source and [3](#3-publish-the-eumaps-maps-and-timetables-15-minutes)
+   the maps.
+4. **eumail on the phone** (an hour of building): [6](#6-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting),
+   after 4. Carry on with stage 3 while it builds. Then transition [4](TRANSITION.md#4-mail-on-the-phone-gmails-app--eumail).
+5. **Updates for everyone, your devices included** (an hour of building, then 15 min):
+   [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes). While it builds: transition
+   [11 eutube](TRANSITION.md#11-smarttube-or-youtube-on-a-tv--eutube).
+   **Working now:** euinstaller on the phone and the computer's daily check read this release; every later release
+   reaches your devices by itself.
+6. **Overnight: euoffice** ([11](#11-euoffice-hours-of-building-start-it-last)). In the morning
+   `./install-desktop.sh euoffice`, transition [9](TRANSITION.md#9-word-or-wps--euoffice), and step 10's points 3 and 4
+   again, so the release carries it to everyone.
+7. **When you like:** [9](#9-live-times-for-the-first-ten-cities-30-minutes-optional) live times,
+   [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed) Google Places,
+   [14](#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later) the
+   Word and Google Docs add-ons.
+
+Something that does not go as written: tell me the stage, the step and the last lines on the screen.
+
+## Every step
+
 | Step | What | Time | Needed for |
 |---|---|---|---|
 | [Back up](#back-up-first-the-files-only-this-computer-has) | The files only this computer has | 5 min | never losing the ability to update |
@@ -84,14 +134,14 @@ If `eu-left` names something running, let it finish or end it before step 6.
 
 ## 1. GitHub as jimbonesgit (5 minutes)
 
-This computer's `gh` is signed in as the private account. Add jimbonesgit beside it:
+On 2026-12-19 this computer's `gh` was signed in to no account at all. Sign in as jimbonesgit:
 
     gh auth login             # GitHub.com › HTTPS › Login with a web browser; sign in as jimbonesgit in the browser
     gh auth setup-git         # git pushes then sign in as whichever account gh has active
-    gh auth status            # both accounts listed; "Active account: true" under jimbonesgit
+    gh auth status            # "Active account: true" under jimbonesgit
 
-`gh auth switch` changes between the two. At the end of the sitting, switch back to the private account, so that
-nothing meant for the private repository goes out as jimbonesgit.
+If the private account is ever signed in beside it, `gh auth switch` changes between the two; the publishing scripts
+check that jimbonesgit is the active one before they push anything.
 
 **Worked if** `gh api user -q .login` prints `jimbonesgit`.
 
@@ -288,10 +338,15 @@ eumail is Thunderbird for Android with our layer on top. Thunderbird's source li
 1. Build (about 30 to 60 minutes):
 
        cd ~/Documents/GitHub/measure
-       eumail/fetch.sh
-       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh
+       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release
 
-   - `fetch.sh` makes sure Thunderbird's source is there and current.
+   - Thunderbird's source is already beside the repository, at THUNDERBIRD_25_0, the release our layer is laid on and
+     tested with. **Don't run `eumail/fetch.sh`** this time: without a tag it moves to Thunderbird's newest release,
+     where our layer has never been laid.
+   - `--release` signs it with the release key: the same build then serves your phone (point 2) and the public
+     release (step 10), so eumail is built once, not twice.
+   - Libraries Thunderbird's build can no longer download are taken from the copy kept on this computer
+     (`~/.gradle/eumail-kept-snapshots`), by itself.
    - Near the start it must print `OAuth sign-in through eumail's own clients: google` (and `microsoft` if you did
      step 5). If it says none, step 4's lines are not in the file as shown.
    - If it stops with an error, send me the last 30 lines.
@@ -420,10 +475,17 @@ APK Signature Scheme v3 rotation). So:
    in this release and leave the rest for the next:
 
        eubrowser/android/build.sh --release                                                  # about 20 minutes
-       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release   # 30 to 60 minutes
-       JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release           # 2 to 4 hours
+       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release   # skip if step 6 was done today with --release
+       JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release           # 2 to 4 hours: leave it for a later release
 
-   eutube's phone build has no release form yet, so eutube is not in the first release. Tell me when you want it.
+   What is in the first release without these, so nothing surprises you in the list point 3 prints:
+   - eutube: its phone build has no release form yet. Tell me when you want it.
+   - euoffice: its phone build (above) and its computer build (step 11) are both older than its last change
+     (eureferences' panel, 19 December), so the script leaves both out with that reason. After step 11, points 3 and
+     4 again put the computer's in the next release.
+   - eubrowser, eumail and eutube on the computer are never in a release: they install from the source, and their
+     engines (Firefox, Thunderbird) keep themselves up to date through Mozilla's own updater. Our layer on them comes
+     with `./install-desktop.sh`.
 
    A release build takes the place of the debug one in that app's `out/` folder. Step 12 can put either on your phone:
    both are signed the family's way as they go on.
@@ -454,8 +516,11 @@ refuse a list older than one they have seen.
 
 ## 11. euoffice (hours of building; start it last)
 
-euoffice is Collabora Office with our layer. Since its last build (17 December), a change waits for a desktop build:
-a document saved under a name at the first Save As is no longer offered later as unsaved. Each build compiles
+euoffice is Collabora Office with our layer. Since its last build (17 December), two changes wait for a desktop
+build: a document saved under a name at the first Save As is no longer offered later as unsaved, and eureferences'
+References panel in a text document's bar (needs eureferences installed too: `./install-desktop.sh euoffice
+eureferences`). The engine built last time is still on disk (`~/Documents/GitHub/euoffice-collabora`, 31 GB), so
+only what changed is compiled again: likely well under the first-run times below, but plan for them. Each build compiles
 Collabora's engine, so it is long, big and hungry. Start it as the last thing, and let nothing else big run beside it.
 
 | Build | Time, first run | Disk added | Memory |
@@ -468,7 +533,7 @@ Collabora's engine, so it is long, big and hungry. Start it as the last thing, a
 
     cd ~/Documents/GitHub/measure
     nice euoffice/desktop/build.sh        # makes euoffice/desktop/out/euoffice_…_amd64.deb
-    ./install-desktop.sh euoffice
+    ./install-desktop.sh euoffice eureferences
 
 If it stops with an error, send me the last 40 lines. The phone build is the one in step 10.2, without `--release`
 for your own phone:
@@ -502,7 +567,8 @@ Send me what differs.
 
 ## 12. Install on your own devices (30 minutes)
 
-After the builds above, put everything on:
+Stage 2 of the route at the top does this first, with the builds already on this computer. Run it again whenever
+you want the newest of everything on, for instance after the builds above:
 
     cd ~/Documents/GitHub/measure
     ./install-phone.sh          # every phone app; or name some: ./install-phone.sh eumail eufiles

@@ -28,7 +28,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | Reactions, editing, unsending, and whether a message was read | Built for Signal. Never tried with a real account: it needs you to link it. Other apps do not let another program do it |
 | Telegram as a real client | Not done |
 | Pictures in WhatsApp and Signal chats | Built for Signal, once linked. WhatsApp: what a notification carries, and its own page |
-| Phone's message history on the desktop | Only over Bluetooth, once paired |
+| Phone's message history on the desktop | Over Bluetooth once paired, and since 2026-12-19 through eusync too (the last row) |
 | eubrowser: Google Docs full screen scrolling sideways | Built |
 | eumail on the phone: sign in with Google | Waits for the Google registration (decision M3). An app password works meanwhile |
 | eumail: foreign mails not translated, no button anywhere (18 December) | Fixed on the computer: Thunderbird 162, which eumail updated itself to, moved the part that tells a mail's language, and every mail failed silently. Every mail's right-click menu now also has "Translate this mail". Tested on a copy of 162 with made-up mail. Comes with ./install-desktop.sh eumail. If it was on the phone, say so: the phone has its own translator, untouched by this |

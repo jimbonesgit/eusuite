@@ -49,6 +49,8 @@ TEXT = [
     (re.compile(rb"\b" + UP + rb"\b"), b"JIM"),
     (re.compile(rb"\b" + GIVEN + rb"\b"), b"Jim"),
     (re.compile(rb"\b" + LOW + rb"\b"), b"jim"),
+    # a heading's link anchor drops the apostrophe: "<name>'s accounts" -> #<name>s-accounts
+    (re.compile(rb"\b" + LOW + rb"s\b"), b"jims"),
     # written right after a regex's \b (this script's own earlier versions spelled it so)
     (re.compile(rb"(?<=\\b)" + UP), b"JIM"), (re.compile(rb"(?<=\\b)" + GIVEN), b"Jim"),
     (re.compile(rb"(?<=\\b)" + LOW), b"jim"),
