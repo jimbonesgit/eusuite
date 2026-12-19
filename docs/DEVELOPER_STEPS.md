@@ -113,20 +113,30 @@ left running".
 
 ## 2. GitHub as jimbonesgit (5 minutes)
 
-This computer's `gh` is signed in as the private account. Add jimbonesgit beside it, in any folder (gh's sign-ins
-belong to your user, not to a folder), in a second terminal if an install is running in the first. When the browser
-opens, make sure it is signed in to GitHub as jimbonesgit; if it shows the private account, sign out there first or
-paste the link into a private window.
+Both GitHub accounts go into `gh`, side by side. This repository's backups push to the private account over HTTPS, and
+git takes its sign-in from `gh`'s **active** account, so the private account must be in `gh` too and be the active
+one except while you publish. Any folder will do (gh's sign-ins belong to your user, not to a folder); use a second
+terminal if an install is running in the first.
 
-    gh auth login             # GitHub.com › HTTPS › Login with a web browser; sign in as jimbonesgit in the browser
-    gh auth setup-git         # git pushes then sign in as whichever account gh has active
-    gh auth status            # both accounts listed; "Active account: true" under jimbonesgit
+1. Add jimbonesgit. When the browser opens, it must be signed in to GitHub as jimbonesgit: if it shows the private
+   account, sign out there first, or paste the link into a private window.
 
-`gh auth switch` changes between the two. The publishing scripts refuse to push unless jimbonesgit is the active one.
-At the end of the sitting, `gh auth switch` back to the private account, so your own backups go where they always
-have.
+       gh auth login             # GitHub.com › HTTPS › Login with a web browser
+       gh auth setup-git         # git asks gh for its sign-in
 
-**Worked if** `gh api user -q .login` prints `jimbonesgit`.
+2. Check both are there:
+
+       gh auth status            # under github.com: BOTH accounts, "Active account: true" under one
+
+   Only jimbonesgit listed? Then add the private account the same way: `gh auth login` again, the browser signed in
+   to the private account this time (sign out of jimbonesgit there first).
+3. `gh auth switch` swaps the active account; `gh api user -q .login` says which is active. **Rule:** jimbonesgit
+   active only for steps 7, 8, 10 and 14 (each says when), the private account active the rest of the time. A backup
+   pushed while jimbonesgit is active is refused ("permission denied" or "not found"); nothing goes anywhere
+   by mistake. The publishing scripts refuse to push unless jimbonesgit is active.
+
+**Worked if** `gh auth status` lists both accounts, and after `gh auth switch` until it prints the private account,
+`git push` (your usual backup) works.
 
 ## 3. Register eumail with Google (20 minutes)
 
@@ -278,7 +288,7 @@ The script checks all of this again each time it runs.
        scripts/publish-source.sh
 
    It ends with "Nothing stops it" or with "NOT PUBLISHED" and the reason. Read what it lists.
-2. Publish:
+2. Publish. First `gh auth switch` until `gh api user -q .login` prints jimbonesgit, then:
 
        scripts/publish-source.sh --go
 
@@ -292,6 +302,8 @@ The script checks all of this again each time it runs.
 
 **Worked if** the page shows the README "eusuite" and the app table, and the newest commit is today's, by jimbonesgit.
 
+Then step 8 as jimbonesgit, or `gh auth switch` back to the private account now.
+
 **Afterwards:** run `scripts/publish-source.sh --go` whenever you want the public copy to catch up. It is never
 automatic.
 
@@ -302,7 +314,7 @@ they are there, no phone finds a city to download, yours included. Everything is
 layer in `eumaps/bake/out/food` (148 MB), and the Leipzig and Paris timetables in `eumaps/bake/timetables/transit`
 (3 MB).
 
-**Do**
+**Do** (first `gh auth switch` until `gh api user -q .login` prints jimbonesgit)
 1. Create the site, once (skip if `github.com/jimbonesgit/eumaps-layer` exists):
 
        gh repo create jimbonesgit/eumaps-layer --public --description "eumaps food layer and timetables (OpenStreetMap, ODbL; GTFS)"
@@ -326,6 +338,8 @@ layer in `eumaps/bake/out/food` (148 MB), and the Leipzig and Paris timetables i
 
    or on github.com: the repository › Settings › Pages › Source "Deploy from a branch" › `gh-pages`, folder `/`, Save.
    It takes a minute or two to go live.
+
+Afterwards `gh auth switch` back to the private account.
 
 **Worked if** both of these open as text in a browser, not "404":
 - https://jimbonesgit.github.io/eumaps-layer/transit/catalogue.json
@@ -441,12 +455,12 @@ APK Signature Scheme v3 rotation). So:
    signed the family's way, the computer's updater is packed, and the list is written and signed with the list key
    (`eu-index-key.pem`; it checks that key is the one whose public half the apps carry). "eu-index.json and its
    signature: list good" means the list checks out exactly as the apps will check it.
-4. Publish (the source must be published first, step 7):
+4. Publish (the source must be published first, step 7). First `gh auth switch` until `gh api user -q .login` prints jimbonesgit, then:
 
        scripts/publish-release.sh --go
 
    It ends with "PUBLISHED:" and the release's address. About 1.5 GB is uploaded.
-5. Delete the gathered folder: `rm -rf ~/eusuite-release`.
+5. `gh auth switch` back to the private account, and delete the gathered folder: `rm -rf ~/eusuite-release`.
 
 **Worked if** the release page lists the files, and an `.apk` downloaded on another phone installs and opens.
 
