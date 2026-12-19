@@ -106,8 +106,9 @@ away is Jim's call.
 
 Also: public source or releases only under GitHub user **jimbonesgit**, never
 the private account. Jim decided on 2026-12-18 to publish the source and releases there; he runs
-`scripts/publish-source.sh` and `scripts/publish-release.sh` himself (eutube's phone
-build has no release form yet, so it is not in a release). **Nothing is
+`scripts/publish-source.sh` and `scripts/publish-release.sh` himself. eutube is in a release since
+2026-12-19: `android/build.sh --release` (not debuggable, the release key), the universal file, for
+phones and TVs alike; euinstaller, which runs on a TV too, gets it and keeps it up to date. **Nothing is
 installed on a phone, TV or emulator unless Jim asks**; the build script
 only builds.
 

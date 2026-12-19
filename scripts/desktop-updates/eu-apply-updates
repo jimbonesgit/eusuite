@@ -22,6 +22,10 @@
 #       signature from the key this helper carries, and stages each installed
 #       app the list has newer. Run daily by eu-updates-fetch.timer. "off"
 #       stops it until "on" (or a sudo eu-apply-updates fetch run by hand).
+#   eu-apply-updates get [<app>… | all]                            (root)
+#       the same list, for apps this computer does NOT have yet: fetches,
+#       checks and installs the ones named and waits until they are on.
+#       With no name: says which there are.
 #   eu-apply-updates status [<package>…]                            (anyone)
 #       one line per app: <package> <state> <version> <when> <detail>
 #       state: staged | waiting (it is running) | applying | installed | failed
@@ -102,7 +106,7 @@ cmd_stage() {
   else rm -f "$STATE/pending/$pkg.remove"; fi
   cp "$deb" "$STATE/pending/.$pkg.deb.tmp" && chmod 0644 "$STATE/pending/.$pkg.deb.tmp" \
     && mv -f "$STATE/pending/.$pkg.deb.tmp" "$STATE/pending/$pkg.deb" || return 1
-  rm -f "$STATE/failed/$pkg.deb"
+  rm -f "$STATE/failed/$pkg.deb" "$STATE/public/$pkg"
   mkdir -p "$STATE/from"
   if [ -n "$from" ]; then echo "$from" > "$STATE/from/.$pkg.tmp" && mv -f "$STATE/from/.$pkg.tmp" "$STATE/from/$pkg"
   else rm -f "$STATE/from/$pkg"; fi
@@ -361,7 +365,10 @@ cmd_run() {
 # What it fetches: an app this computer HAS (never one it has not), when the list's build is
 #   - not the one already installed or waiting (the same SHA-256), and
 #   - not from the source this computer's own install was built from (stage --from), and
-#   - built after this computer installed the app (a newer build made here is never replaced by an older release).
+#   - built after this computer installed the app (a newer build made here is never replaced by an older release), unless
+#     what is installed came from this list itself (public/<package>): then whatever the newest list has instead is newer,
+#     also a build made before that install and published after it.
+# And, for "get": an app named there that the computer has not.
 INDEX_URL=https://github.com/jimbonesgit/eusuite/releases/latest/download/eu-index.json
 INDEX_KEY=/usr/local/share/eu-updates/index-public.pem
 PROTO="=https"
@@ -378,6 +385,8 @@ installed_since() {
 }
 get() { curl -fsSL --proto "$PROTO" --retry 2 --connect-timeout 30 --max-time 3600 -o "$2" "$1"; }
 
+WANT=""    # (get: the apps asked for, "all", or "?" to only name them)
+wanted() { case " $WANT " in *" all "*) [ "$1" != euinstaller ] ;; *" $1 "*) ;; *) return 1 ;; esac; }
 cmd_fetch() {
   case "${1:-}" in
     off) mkdir -p "$STATE"; : > "$STATE/fetch.off"; say "fetching from the releases is off (sudo eu-apply-updates fetch on)"; return 0 ;;
@@ -418,15 +427,27 @@ for e in d.get("computer", []):
 PY
   ) || { say "NOT FETCHED: $rows"; return 1; }
   local pub commit; read -r pub commit <<<"$(head -1 <<<"$rows")"
+  local was new haves
   while read -r pkg file size sum built url; do
     [ -n "$pkg" ] || continue
-    when=$(installed_since "$pkg") || continue   # never one it has not
-    for have in "$STATE/current/$pkg.deb" "$STATE/pending/$pkg.deb"; do
+    if [ "$WANT" = "?" ]; then
+      [ "$pkg" = euinstaller ] || if installed_since "$pkg" >/dev/null; then echo "  $pkg (installed)"; else echo "  $pkg ($(( (size + 999999) / 1000000 )) MB)"; fi
+      continue
+    fi
+    [ -z "$WANT" ] || wanted "$pkg" || continue   # (asked for by name: nothing else)
+    if when=$(installed_since "$pkg"); then new=""; haves=("$STATE/current/$pkg.deb" "$STATE/pending/$pkg.deb")
+    else [ -n "$WANT" ] || continue; new=1; haves=("$STATE/pending/$pkg.deb"); fi   # never one it has not, but when asked
+    ASKED+=("$pkg")
+    for have in "${haves[@]}"; do
       [ -f "$have" ] && [ "$(sha256sum "$have" | cut -d' ' -f1)" = "$sum" ] && continue 2
     done
-    [ "$commit" != - ] && [ "$(cat "$STATE/from/$pkg" 2>/dev/null)" = "$commit" ] && continue
-    [ "$built" -gt "$when" ] || continue
+    was=$(cat "$STATE/public/$pkg" 2>/dev/null)
+    if [ -z "$new" ]; then
+      [ "$commit" != - ] && [ "$(cat "$STATE/from/$pkg" 2>/dev/null)" = "$commit" ] && [ -z "$was" ] && continue
+      [ -n "$was" ] || [ "$built" -gt "$when" ] || continue
+    fi
     n=$((n + 1))
+    [ -z "$WANT" ] || say "$pkg: downloading ($(( (size + 999999) / 1000000 )) MB)"
     if ! get "$url" "$dir/$pkg.part"; then say "$pkg: could not be downloaded ($url)"; rm -f "$dir/$pkg.part"; continue; fi
     if [ "$(stat -c %s "$dir/$pkg.part")" != "$size" ] || [ "$(sha256sum "$dir/$pkg.part" | cut -d' ' -f1)" != "$sum" ] \
        || [ "$(dpkg-deb -f "$dir/$pkg.part" Package 2>/dev/null)" != "$pkg" ]; then
@@ -434,19 +455,68 @@ PY
     fi
     mv -f "$dir/$pkg.part" "$dir/$pkg.deb"
     if [ "$commit" != - ]; then cmd_stage "$dir/$pkg.deb" --from "$commit" >/dev/null; else cmd_stage "$dir/$pkg.deb" >/dev/null; fi \
-      && { ok=$((ok + 1)); say "$pkg: newer build staged; it goes on when $pkg is next closed"; }
+      && { ok=$((ok + 1)); mkdir -p "$STATE/public"; echo "$sum" > "$STATE/public/$pkg"
+           [ -n "$new" ] || say "$pkg: newer build staged; it goes on when $pkg is next closed"; }
     rm -f "$dir/$pkg.deb"
   done < <(tail -n +2 <<<"$rows")
   echo "$pub" > "$dir/.published.tmp" && mv -f "$dir/.published.tmp" "$dir/published"
   rm -f "$dir/eu-index.json" "$dir/eu-index.json.sig"
-  if [ "$n" = 0 ]; then say "up to date (the list of $pub)"; else say "$ok of $n newer builds staged (the list of $pub)"; fi
+  if [ "$WANT" = "?" ]; then return 0
+  elif [ -n "$WANT" ]; then :
+  elif [ "$n" = 0 ]; then say "up to date (the list of $pub)"; else say "$ok of $n newer builds staged (the list of $pub)"; fi
   [ "$ok" = "$n" ]
 }
 
+# ---------------------------------------------------------------- get
+ASKED=()
+cmd_get() {
+  local a p bad="" pkg state left end rec
+  if [ "$#" -eq 0 ]; then
+    WANT="?"; echo "The family's apps for this computer:"; cmd_fetch || return 1
+    echo "Put one on:   sudo eu-apply-updates get <name> [<name>…]"; echo "Or every one: sudo eu-apply-updates get all"; return 0
+  fi
+  for a in "$@"; do valid_pkg "$a" || [ "$a" = all ] || { echo "get: $a is not an app of the family" >&2; return 2; }; done
+  WANT="$*"
+  case " $WANT " in *" eutube "*) WANT="$WANT eubrowser" ;; esac   # (it runs in eubrowser's engine)
+  cmd_fetch || bad=1
+  for a in $WANT; do
+    [ "$a" = all ] || [[ " ${ASKED[*]:-} " == *" $a "* ]] || { say "$a: not in the list of apps for this computer"; bad=1; }
+  done
+  [ "${#ASKED[@]}" -gt 0 ] || { [ -z "$bad" ]; return; }
+  say "installing…"
+  if [ "$(id -u)" = 0 ]; then systemctl start --no-block eu-updates.service; else cmd_run >/dev/null 8>&- & fi
+  end=$(( $(date +%s) + 2400 ))
+  while :; do
+    left=""
+    for p in "${ASKED[@]}"; do case "$(state_of "$p")" in staged|applying) left=1 ;; esac; done
+    [ -n "$left" ] && [ "$(date +%s)" -lt "$end" ] || break
+    sleep 1
+  done
+  # what an app recommends (euview: VLC for films; euoffice: spelling and fonts): one at a time, none can stop the rest
+  if [ "$USE_APT" = 1 ]; then for p in "${ASKED[@]}"; do
+    [ -f "$STATE/current/$p.deb" ] || continue
+    for rec in $(dpkg-deb -f "$STATE/current/$p.deb" Recommends 2>/dev/null | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/[[:space:]]//g'); do
+      dpkg -s "$rec" >/dev/null 2>&1 || apt-get install -y -qq --no-remove -o DPkg::Lock::Timeout=600 "$rec" >/dev/null 2>&1 || echo "  ($p would like $rec; it could not be installed)"
+    done
+  done; fi
+  echo
+  for p in "${ASKED[@]}"; do
+    state=$(state_of "$p")
+    case "$state" in
+      installed|"") echo "  $p: installed" ;;
+      waiting) echo "  $p: open now; the new version goes on when you close it" ;;
+      failed)  echo "  $p: NOT INSTALLED. Why: $STATE/log/$p.log"; bad=1 ;;
+      *)       echo "  $p: not finished yet (eu-apply-updates status)"; bad=1 ;;
+    esac
+  done
+  [ -z "$bad" ]
+}
+
 case "${1:-}" in
+  get)    shift; if [ "$(id -u)" != 0 ] && [ -z "${EU_UPDATES_STATE:-}" ]; then echo "get: run it with sudo" >&2; exit 1; fi; cmd_get "$@" ;;
   stage)  shift; cmd_stage "$@" ;;
   fetch)  shift; cmd_fetch "$@" ;;
   status) shift; cmd_status "$@" ;;
   run)    cmd_run ;;
-  *) sed -n '2,25p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,38p' "$0" >&2; exit 2 ;;
 esac

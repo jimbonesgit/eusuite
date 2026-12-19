@@ -19,6 +19,7 @@ import com.eumeter.euinstaller.core.FamilyIndex
 import com.eumeter.euinstaller.core.IndexReader
 import com.eumeter.euinstaller.core.Installed
 import com.eumeter.euinstaller.core.Kind
+import com.eumeter.euinstaller.core.OnTv
 import com.eumeter.euinstaller.core.PhoneBuild
 import com.eumeter.euinstaller.core.decide
 import com.eumeter.euinstaller.core.signedByFamily
@@ -101,12 +102,20 @@ object Updater {
 
     private fun rowsFor(ctx: Context, ix: FamilyIndex): List<Row> {
         val order = EuApps.ALL.mapNotNull { it.androidPackage }
-        return ix.phone.map { b ->
+        val tv = isTv(ctx)
+        return ix.phone.mapNotNull { b ->
             val app = EuApps.ALL.firstOrNull { it.androidPackage == b.pkg }
             val have = installed(ctx, b.pkg)
-            Row(b, decide(b, have, ix.commit, Build.VERSION.SDK_INT), have?.versionName, app?.name ?: b.app, app?.what ?: "")
+            if (!OnTv.shows(b, tv, have != null)) return@mapNotNull null
+            Row(b, decide(b, have, ix.commit, Build.VERSION.SDK_INT), have?.versionName, app?.name ?: b.app,
+                app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "")
         }.sortedBy { r -> order.indexOf(r.build.pkg).let { if (it < 0) Int.MAX_VALUE else it } }   // the family's own order, never alphabetical
     }
+
+    /** A TV, a projector or a box: worked with a remote, no touch screen. */
+    fun isTv(ctx: Context): Boolean =
+        (ctx.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
     private fun installed(ctx: Context, pkg: String): Installed? {
         val info: PackageInfo = runCatching { ctx.packageManager.getPackageInfo(pkg, 0) }.getOrNull() ?: return null
@@ -116,7 +125,8 @@ object Updater {
             store.cachedHash(pkg, p, info.lastUpdateTime) ?: runCatching { fileSha(File(p)) }.getOrNull()?.also { store.putHash(pkg, p, info.lastUpdateTime, it) }
         }
         val from = store.builtFrom(pkg)
-        return Installed(info.versionName, info.lastUpdateTime, sum, from?.first, from?.second)
+        return Installed(info.versionName, info.lastUpdateTime, sum, from?.first, from?.second,
+            fromList = sum != null && sum == store.publicFile(pkg))
     }
 
     // ------------------------------------------------------------------------------------------------- installing
@@ -141,6 +151,8 @@ object Updater {
                 if (file.length() != b.size || fileSha(file) != b.sha256) throw IOException("the download is not the file the list names")
                 checkArchive(ctx, file, b.pkg)
                 ui.update { it.copy(doing = "Installing $name") }
+                // (written before: an install the person confirms later is this file too; it counts only while the app IS this file)
+                Store(ctx).setPublicFile(b.pkg, b.sha256)
                 val (status, message) = commit(ctx, file, b.pkg)
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> Outcome.INSTALLED

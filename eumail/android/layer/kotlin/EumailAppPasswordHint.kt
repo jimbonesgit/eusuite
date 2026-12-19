@@ -1,15 +1,24 @@
 package app.k9mail.feature.account.server.settings.ui.common
 
+import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.k9mail.feature.account.server.settings.R
 import com.fsck.k9.mail.EumailSignInFacts
 import com.fsck.k9.mail.EumailSignInFacts.Provider
+import net.thunderbird.components.ui.bolt.atom.button.ButtonText
 import net.thunderbird.components.ui.bolt.atom.text.TextBodySmall
+import net.thunderbird.components.ui.bolt.molecule.input.TextInput
 import net.thunderbird.components.ui.bolt.theme.BoltTheme
 
 /**
@@ -38,5 +47,63 @@ fun EumailAppPasswordHint(
         modifier = modifier
             .fillMaxWidth()
             .padding(contentPadding),
+    )
+}
+
+private fun codes(context: Context) =
+    context.getSharedPreferences(EumailSignInFacts.CODE_PREFS, Context.MODE_PRIVATE)
+
+/**
+ * eumail: under setup's password field for a Google account, the other way in: "Sign in with Google" with a sign-in
+ * code (EumailSignInFacts.googleCode). Pasted and found good, it is kept on this phone and [onCode] has setup look the
+ * server up again, which now offers Google's own sign-in.
+ */
+@Composable
+fun EumailSignInCode(host: String?, address: String?, onCode: () -> Unit, modifier: Modifier = Modifier) {
+    if (EumailSignInFacts.provider(host, address) != Provider.GOOGLE) return
+    val context = LocalContext.current.applicationContext
+    var open by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf("") }
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (!open) {
+            ButtonText(
+                text = stringResource(R.string.account_server_settings_eumail_code_open),
+                onClick = { open = true },
+            )
+        } else {
+            TextInput(
+                text = text,
+                onTextChange = { typed ->
+                    text = typed
+                    EumailSignInFacts.googleCode(typed)?.let { code ->
+                        codes(context).edit().putString(EumailSignInFacts.CODE_GOOGLE, code).apply()
+                        onCode()
+                    }
+                },
+                label = stringResource(R.string.account_server_settings_eumail_code_label),
+                errorMessage = if (text.isBlank()) null else stringResource(R.string.account_server_settings_eumail_code_wrong),
+                contentPadding = PaddingValues(),
+            )
+            TextBodySmall(
+                text = stringResource(R.string.account_server_settings_eumail_code_about),
+                color = BoltTheme.colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** eumail: beside "Sign in with Google", the way back to an app password or another code. Only where a code was pasted. */
+@Composable
+fun EumailSignInCodeForget(host: String?, address: String?, onForgotten: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current.applicationContext
+    if (EumailSignInFacts.provider(host, address) != Provider.GOOGLE) return
+    if (codes(context).getString(EumailSignInFacts.CODE_GOOGLE, null) == null) return
+    ButtonText(
+        text = stringResource(R.string.account_server_settings_eumail_code_forget),
+        onClick = {
+            codes(context).edit().remove(EumailSignInFacts.CODE_GOOGLE).apply()
+            onForgotten()
+        },
+        modifier = modifier,
     )
 }

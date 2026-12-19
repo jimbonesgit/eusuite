@@ -35,5 +35,9 @@ class Store(ctx: Context) {
     fun cachedHash(pkg: String, path: String, at: Long): String? =
         p.getString("hash.$pkg", null)?.split('|')?.takeIf { it.size == 3 && it[0] == path && it[1] == at.toString() }?.get(2)
 
+    /** The file euinstaller last put on as this app, from the public list (SHA-256); [decide]'s "follows the list". */
+    fun publicFile(pkg: String): String? = p.getString("public.$pkg", null)
+    fun setPublicFile(pkg: String, sum: String) = p.edit().putString("public.$pkg", sum).apply()
+
     fun putHash(pkg: String, path: String, at: Long, sum: String) = p.edit().putString("hash.$pkg", "$path|$at|$sum").apply()
 }

@@ -28,6 +28,15 @@ fun main() {
     check("nothing known: nothing said", f.provider(null, null) == null && f.provider("", "") == null)
     check("an address without @ is no domain", f.provider(null, "gmail.com") == null)
 
+    // A sign-in code
+    val id = "123456789012-abcdefghij0123456789klmnopqrstuv.apps.googleusercontent.com"
+    check("a code as it is", f.googleCode(id) == id)
+    check("inside a message, with spaces and a full stop", f.googleCode("Here is your code:\n  $id.\nEnjoy") == id)
+    check("the same code twice is one", f.googleCode("$id $id") == id)
+    check("two codes are none", f.googleCode("$id 9$id") == null)
+    check("nothing, or something else", f.googleCode(null) == null && f.googleCode("abcd efgh ijkl mnop") == null)
+    check("another site's address is none", f.googleCode("$id.example.org") == null && f.googleCode("x$id") == null)
+
     // The words shown
     check("the server's own words win",
         f.words("[ALERT] Application-specific password required", RuntimeException("Command failed")) ==

@@ -99,11 +99,25 @@ object IndexReader {
     }.getOrNull()
 }
 
+/**
+ * eutube is not in the family's shared list of apps (EuApps: it has no door and lends nothing to the others), so its
+ * name and its line are here. It is also the one app of the family made for a TV, beside euinstaller itself.
+ */
+object OnTv {
+    const val EUTUBE = "com.eumeter.eutube"
+    const val EUTUBE_WHAT = "YouTube without adverts, on the phone and on a TV; the phone is the TV's remote"
+    private const val SELF = "com.eumeter.euinstaller"
+
+    /** What a TV is shown of the list: the apps a remote can work. Anything else the TV already has stays in view, so it can be updated. */
+    fun shows(b: PhoneBuild, tv: Boolean, installed: Boolean): Boolean = !tv || installed || b.pkg == EUTUBE || b.pkg == SELF
+}
+
 class Refused(why: String) : Exception(why)
 
-/** What this phone has of an app. [builtFrom]/[builtFromAt]: install-phone.sh said which source it was built from, at which install. */
+/** What this phone has of an app. [fromList]: euinstaller put this very file on, from the public list. [builtFrom]/[builtFromAt]: install-phone.sh said which source it was built from, at which install. */
 data class Installed(
     val versionName: String?, val lastUpdate: Long, val sha256: String?, val builtFrom: String? = null, val builtFromAt: Long? = null,
+    val fromList: Boolean = false,
 )
 
 enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
@@ -112,6 +126,9 @@ enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
  * IS THE LIST'S BUILD NEWER THAN THIS PHONE'S? The family's version numbers do not move with every build, so:
  *   - the same file (SHA-256) is up to date;
  *   - an install built from the very source the list was built from (install-phone.sh says so) is up to date;
+ *   - an app that came from the public list follows the list: whatever the newest list has instead is the update (also a
+ *     build made before that install and published after it: an app got at noon, a release built that morning and
+ *     published in the evening);
  *   - a build made after this phone last installed the app is an update;
  *   - otherwise this phone's own build is the newer (a developer's phone), and nothing is offered over it.
  */
@@ -120,6 +137,7 @@ fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind = when 
     i == null -> Kind.GET
     i.sha256 == b.sha256 -> Kind.UP_TO_DATE
     commit.isNotEmpty() && i.builtFrom == commit && i.builtFromAt == i.lastUpdate -> Kind.UP_TO_DATE
+    i.fromList -> Kind.UPDATE
     b.built > i.lastUpdate -> Kind.UPDATE
     else -> Kind.NEWER_HERE
 }

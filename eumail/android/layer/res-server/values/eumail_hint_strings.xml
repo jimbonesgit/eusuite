@@ -4,4 +4,9 @@
     <string name="account_server_settings_eumail_hint_google">Google only takes an app password here, not the account\'s usual one. It is made at Google account › Security › 2-Step Verification › App passwords.</string>
     <string name="account_server_settings_eumail_hint_app_password">This provider only takes an app password here, not the account\'s usual one. It is made in the account\'s security settings on the provider\'s website.</string>
     <string name="account_server_settings_eumail_hint_microsoft">Microsoft no longer takes passwords from mail apps, and eumail cannot yet sign in on Microsoft\'s own page: this account will most likely be refused.</string>
+    <string name="account_server_settings_eumail_code_open">I have a sign-in code for Google</string>
+    <string name="account_server_settings_eumail_code_label">Sign-in code</string>
+    <string name="account_server_settings_eumail_code_wrong">This is not a sign-in code. It ends in .apps.googleusercontent.com.</string>
+    <string name="account_server_settings_eumail_code_about">Paste the code you were given, or the client ID you registered with Google yourself. Then Google\'s own page signs you in.</string>
+    <string name="account_server_settings_eumail_code_forget">Use an app password or another code</string>
 </resources>

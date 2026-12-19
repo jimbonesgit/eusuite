@@ -79,10 +79,23 @@ class FamilyTest {
         assertEquals(Kind.UP_TO_DATE, decide(b, Installed("0.1.0", 5_000, "a".repeat(64)), "", 35))
         assertEquals(Kind.UPDATE, decide(b, Installed("0.1.0", 1_000, "b".repeat(64)), "", 35))
         assertEquals(Kind.NEWER_HERE, decide(b, Installed("0.1.0", 3_000, "b".repeat(64)), "", 35))
+        // what came from the list follows it, also when the newer file was built before this phone got the older one
+        assertEquals(Kind.UPDATE, decide(b, Installed("0.1.0", 3_000, "b".repeat(64), fromList = true), "", 35))
+        assertEquals(Kind.UP_TO_DATE, decide(b, Installed("0.1.0", 3_000, "a".repeat(64), fromList = true), "", 35))
         // built from the same source on this phone: not fetched again
         assertEquals(Kind.UP_TO_DATE, decide(b, Installed("0.1.0", 1_000, "b".repeat(64), "abc1234", 1_000), "abc1234", 35))
         // ... unless it was installed again since (by something that did not say)
         assertEquals(Kind.UPDATE, decide(b, Installed("0.1.0", 1_000, "b".repeat(64), "abc1234", 900), "abc1234", 35))
+    }
+
+    @Test fun whatATvIsShown() {
+        val tube = b.copy(pkg = "com.eumeter.eutube"); val self = b.copy(pkg = "com.eumeter.euinstaller")
+        assertTrue(OnTv.shows(tube, tv = true, installed = false))
+        assertTrue(OnTv.shows(self, tv = true, installed = true))
+        assertFalse(OnTv.shows(b, tv = true, installed = false))
+        assertTrue(OnTv.shows(b, tv = true, installed = true))    // already there: it can be kept up to date
+        assertTrue(OnTv.shows(b, tv = false, installed = false))  // a phone is shown everything
+        assertTrue(OnTv.shows(tube, tv = false, installed = false))
     }
 
     @Test fun signers() {

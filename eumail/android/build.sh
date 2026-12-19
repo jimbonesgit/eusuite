@@ -7,17 +7,14 @@
 #
 #   build.sh            lay the layer, build, sign → eumail/android/out/eumail.apk
 #   build.sh --release  sign with the release key
-#   build.sh --public   (→ out/eumail-public.apk) leave out eusuite's own sign-in clients (oauth-clients.local.properties): the public
-#                       release's build, since a client with a cap must reach no one not given it
 #
 # Needs the source beside this repo (eumail/fetch.sh) and the JDK the
 # release asks for (Thunderbird's own build says which; 21 at the time of
 # writing): set JAVA_HOME to it. Slow on a first build.
 set -euo pipefail
 RELEASE=0
-for a in "$@"; do case "$a" in --release) RELEASE=1 ;; --public) export EUMAIL_PUBLIC=1 ;; esac; done
-# the public build has a file of its own, so it never takes the place of the one install-phone.sh puts on your phone
-APK=eumail.apk; [ "${EUMAIL_PUBLIC:-}" = 1 ] && APK=eumail-public.apk
+for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
+APK=eumail.apk
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 # one heavy job at a time, and nothing of it left running however it ends (scripts/eu-run; Jim, 2026-12-15)

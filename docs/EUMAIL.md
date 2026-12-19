@@ -344,6 +344,17 @@ account › Security › 2-Step Verification › App passwords), Outlook.com
 likewise where Microsoft still allows passwords (personal accounts mostly
 do not).
 
+**Since 2026-12-19: one eumail for everyone, and a sign-in code** (Jim: "why cant eutube and eumail go through
+euinstaller? we should have everything we can just thru there simply"; and the day before, what is capped is given only
+by permission). The Google client is built into no eumail. Setup for a Google account shows the app-password field and
+under it "I have a sign-in code for Google"; pasted, the code (the client ID itself) is kept on the phone, the server
+is looked up again, and "Sign in with Google" appears, with a way back beside it. The return address is the same for
+every code, `com.eumeter.eumail:/oauth2redirect` (the scheme is the app id, which Thunderbird's manifest already
+answers), since an address made of the client ID would have to be in the manifest. An account signed in keeps its
+client with its tokens, so it outlives any later build. **Not tried against Google**: that it takes this address for an
+iOS-type client with bundle ID `com.eumeter.eumail` is read in its documentation's form, not seen. If it refuses
+(`redirect_uri_mismatch`), the next way is a desktop-type client with a loopback address.
+
 **Decided 2026-11-23 (Jim: "use your judgement what's best"): Google
 signs in through an iOS-type OAuth client of eumail's own, registered by
 Jim under jimbonesgit; app passwords stay as the way that always works.**
@@ -383,8 +394,7 @@ Nothing new is asked of the phone: no permission is added.
 3. Data access › Add scope `https://mail.google.com/`.
 4. Audience: if External, press **Publish app** (In production). Never leave it in Testing (sign-in lapses every 7 days).
 5. Clients › Create client › **iOS**, bundle ID `com.eumeter.eumail` → copy the client ID `NNN-xxx.apps.googleusercontent.com`.
-6. In `eumail/android/oauth-clients.properties`: `google.client_id=NNN-xxx.apps.googleusercontent.com` and `google.redirect_uri=com.googleusercontent.apps.NNN-xxx:/oauth2redirect`.
-7. `eumail/android/build.sh`; apply.py prints "OAuth sign-in through eumail's own clients: google".
+6. That client ID is the sign-in code: paste it in eumail's setup (above). Nothing is built in.
 
 **Jim's checklist — Microsoft** (Outlook.com, Hotmail, work accounts):
 Entra admin centre (entra.microsoft.com) as jimbonesgit's Microsoft account ›

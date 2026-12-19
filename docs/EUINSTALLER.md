@@ -21,9 +21,21 @@ with syncing.
 |---|---|---|
 | Where | `euinstaller/` (Gradle module, `com.eumeter.euinstaller`) | `scripts/desktop-updates/eu-apply-updates fetch`, run daily by `eu-updates-fetch.timer` |
 | Shown as | its own app: the family, what this phone has, Update / Get | no window: `eu-apply-updates status` and the helper's log |
-| Installs | a newer build of the apps the phone has (by itself, once a day on an unmetered network, switch on by default); a new app only when the person presses Get | a newer build of the apps the computer has, each when that app is next closed; never a new app |
-| Public users get it as | `euinstaller-<date>.apk` in a release | `euinstaller_<date>_all.deb` in a release (`scripts/desktop-updates/make-deb.sh`) |
+| Installs | a newer build of the apps the phone has (by itself, once a day on an unmetered network, switch on by default); a new app only when the person presses Get | a newer build of the apps the computer has, each when that app is next closed; a new app only when asked by name: `sudo eu-apply-updates get <app…>` (or `all`; with no name it lists them) |
+| Public users get it as | `euinstaller.apk` in a release (the same file as `euinstaller-<date>.apk`, under a name that never changes: `…/releases/latest/download/euinstaller.apk`) | `euinstaller.deb`, likewise (`scripts/desktop-updates/make-deb.sh`) |
 | Jim's devices | `install-phone.sh` puts it on first | `install-desktop.sh` sets up the timer (setup.sh) |
+
+**On a TV** (2026-12-19; Jim: "might even want the tv version to have euinstaller to update eutube automatically"):
+the same app, on the TV's home screen (LEANBACK_LAUNCHER, a banner made of its mark unchanged). It shows eutube and
+itself, and any other family app the TV already has (`OnTv.shows`); the page keeps in from the edges, the remote starts
+on the first thing that can be pressed, and a line shows where it is. Android 12 and newer updates with no question;
+older ones ask at each update, on the page. Android 8 at least. Not seen on a TV.
+
+**The apps that are not one package** (2026-12-19): eubrowser, eumail and eutube on the computer are Mozilla's program
+fetched from Mozilla with our layer, in the person's own folder. `scripts/desktop-updates/make-layer-debs.sh` packs the
+layer and its installer (`/usr/share/eusuite/<app>/start`): the first start from the menu sets the app up with a
+progress window, a newer package is laid at the next login or start, and an app installed from the source is never
+touched. eushell (GNOME's part) is a package too. The same commit gives the same files.
 
 ## The list
 
@@ -68,8 +80,10 @@ The family's version numbers do not move with every build, so "newer" is decided
 2. the install was built from the very commit the list was built from: up to date (`install-phone.sh` tells the phone
    app over adb, through a receiver only the shell can reach; `install-desktop.sh` tells the helper with
    `stage --from`, only for a tree with no uncommitted changes);
-3. the list's build is later than this device's install of the app: an update;
-4. otherwise the device's own build is the newer (a developer's): nothing is offered over it.
+3. what is installed came from an earlier list (euinstaller put that very file on): an update, whenever it was built (an
+   app got at noon must still take the build made that morning and published that evening);
+4. the list's build is later than this device's install of the app: an update;
+5. otherwise the device's own build is the newer (a developer's): nothing is offered over it.
 
 ## One key
 

@@ -80,6 +80,23 @@ check "the timer's run does nothing ($out)" test ! -e "$T/state/pending/eutalpha
 "$H" fetch on >/dev/null; "$H" fetch >/dev/null 2>&1
 check "on again, it fetches" test -f "$T/state/pending/eutalpha.deb"
 
+echo "== what came from the list itself follows the list"
+# (installed after the next build was made, and published later: still an update)
+mkdir -p "$T/state/public" "$T/state/current"; rm -f "$T/state/pending/"*.deb
+echo 1111 > "$T/state/public/eutgamma"; list ccccccc; "$H" fetch >/dev/null 2>&1
+check "an app from an earlier list gets the newer list's build, whenever it was installed" test -f "$T/state/pending/eutgamma.deb"
+mv "$T/state/pending/eutgamma.deb" "$T/state/current/"; list ddddddd; "$H" fetch >/dev/null 2>&1
+check "  and not the same one twice" test ! -e "$T/state/pending/eutgamma.deb"
+
+echo "== get: an app this computer has not"
+out=$("$H" get 2>&1); check "without a name it says which there are" grep -q "eutbeta" <<<"$out"
+check "  and fetches none" test ! -e "$T/state/pending/eutbeta.deb"
+out=$("$H" get eutnothing 2>&1); rc=$?; check "a name not in the list is said ($(grep -m1 eutnothing <<<"$out"))" [ "$rc" != 0 ]
+printf '#!/bin/sh\nexit 0\n' > "$T/dpkg-ok"; chmod +x "$T/dpkg-ok"
+out=$(EU_UPDATES_DPKG="$T/dpkg-ok" EU_UPDATES_OPT="$T/opt" EU_UPDATES_POLL=1 timeout 60 "$H" get eutbeta 2>&1); rc=$?
+check "a named one is fetched and installed ($(tail -1 <<<"$out"))" bash -c "[ $rc = 0 ] && cmp -s '$T/state/current/eutbeta.deb' '$T/rel/eutbeta_1.0_all.deb'"
+"$H" get 'rm -rf' >/dev/null 2>&1; check "a name that is no app's is refused" [ "$?" = 2 ]
+
 echo "== nothing left in the download folder"
 check "no part files" bash -c "! ls '$T/state/fetch/'*.part '$T/state/fetch/'*.deb >/dev/null 2>&1"
 

@@ -63,7 +63,7 @@ phone() {
 }
 
 # ── before leaving: what would otherwise stop it hours from now
-for d in "$JBR" "$JDK17" ../eumail-thunderbird/src ../eubrowser-firefox/src ../euoffice-collabora/src ../euoffice-collabora/android keystore.properties eu-index-key.pem; do
+for d in "$JBR" "$JDK17" ../eumail-thunderbird/src ../eubrowser-firefox/src ../eutube-smarttube ../euoffice-collabora/src ../euoffice-collabora/android keystore.properties eu-index-key.pem; do
   [ -e "$d" ] || { echo "Missing: $d"; LINES+=("$d is missing"); exit 1; }
 done
 free=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
@@ -78,17 +78,14 @@ fi
 STARTED=1
 echo; echo "Started $(date '+%H:%M'). Leave this window open, the lid open and the charger in. Nothing more is asked."
 
-# ── step 9: your own eumail, with your Google sign-in
-if step eumail "eumail for your phone" env JAVA_HOME="$JBR" eumail/android/build.sh --release; then
-  if [ -f "$LOGS/eumail.log" ] && ! grep -q "own clients: .*google" "$LOGS/eumail.log"; then
-    TODO+=("eumail was built without the Google sign-in (step 3, point 6); tell me"); fi
-  phone eumail-phone eumail
-fi
-# ── step 10: what a release is made of
+# ── step 9: eumail, one build for you and for the release
 RELEASE_OK=1
+if step eumail "eumail for the phone" env JAVA_HOME="$JBR" eumail/android/build.sh --release; then phone eumail-phone eumail
+else RELEASE_OK=0; fi
+# ── step 10: what a release is made of
 step apps      "the family's apps, phone and computer, for the release" scripts/publish-release.sh build || RELEASE_OK=0
 step eubrowser "eubrowser for the release" eubrowser/android/build.sh --release || RELEASE_OK=0
-step eumail-public "eumail for the release (without your Google client)" env JAVA_HOME="$JBR" eumail/android/build.sh --release --public || RELEASE_OK=0
+step eutube "eutube for phones and TVs, for the release" eutube/android/build.sh --release || RELEASE_OK=0
 # ── step 11: euoffice
 if step euoffice "euoffice for the computer" nice euoffice/desktop/build.sh; then
   if is_done euoffice-install || sudo -n true 2>/dev/null; then
@@ -112,6 +109,6 @@ else
   [ "$RELEASE_OK" = 1 ] || TODO+=("the release misses what failed above; its log says what was left out: $LOGS/gather.log")
   TODO+=("look at the list in $LOGS/gather.log, then: scripts/publish-source.sh --go && scripts/publish-release.sh --go")
 fi
-TODO+=("eumail on the phone: add your Gmail account with Sign in with Google (step 9, point 3)"
+TODO+=("eumail on the phone: your Gmail account and its sign-in code (step 9)"
        "euoffice: the short look in step 11")
 FINISHED=1

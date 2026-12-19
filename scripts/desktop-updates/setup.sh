@@ -29,7 +29,7 @@ install -d -o root -g root -m 0755 /usr/local/share/eu-updates
 # the public key: beside this script in the deb (make-deb.sh), in scripts/release/ in the source
 key="$here/eu-index-public.pem"; [ -f "$key" ] || key="$here/../release/eu-index-public.pem"
 put "$key" /usr/local/share/eu-updates/index-public.pem 0644
-for d in "" pending work current failed keep log status from fetch; do
+for d in "" pending work current failed keep log status from public fetch; do
   install -d -o root -g root -m 0755 "/var/lib/eu-updates/$d"
 done
 if [ "$changed" = 1 ]; then

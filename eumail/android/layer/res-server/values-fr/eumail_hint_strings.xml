@@ -4,4 +4,9 @@
     <string name="account_server_settings_eumail_hint_google">Google n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans Compte Google › Sécurité › Validation en deux étapes › Mots de passe des applications.</string>
     <string name="account_server_settings_eumail_hint_app_password">Ce fournisseur n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans les réglages de sécurité du compte, sur le site du fournisseur.</string>
     <string name="account_server_settings_eumail_hint_microsoft">Microsoft n\'accepte plus les mots de passe venant d\'applications de courrier, et eumail ne sait pas encore se connecter par la page de Microsoft : ce compte sera très probablement refusé.</string>
+    <string name="account_server_settings_eumail_code_open">J\'ai un code de connexion pour Google</string>
+    <string name="account_server_settings_eumail_code_label">Code de connexion</string>
+    <string name="account_server_settings_eumail_code_wrong">Ce n\'est pas un code de connexion. Il se termine par .apps.googleusercontent.com.</string>
+    <string name="account_server_settings_eumail_code_about">Collez le code reçu, ou l\'identifiant client que vous avez enregistré vous-même chez Google. La page de Google vous connecte ensuite.</string>
+    <string name="account_server_settings_eumail_code_forget">Utiliser un mot de passe d\'application ou un autre code</string>
 </resources>

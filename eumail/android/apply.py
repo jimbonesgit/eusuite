@@ -189,7 +189,7 @@ def main(src):
          "    single<OAuthConfigurationFactory> { TbOAuthConfigurationFactory() }\n",
          "    // eumail: its own OAuth clients (layer/kotlin/EumailOAuthConfigurationFactory.kt)\n"
          "    single<OAuthConfigurationFactory> {\n"
-         "        net.thunderbird.android.eumail.EumailOAuthConfigurationFactory(TbOAuthConfigurationFactory())\n"
+         "        net.thunderbird.android.eumail.EumailOAuthConfigurationFactory(TbOAuthConfigurationFactory(), get())\n"
          "    }\n")
     manifest = f"{APP}/src/main/AndroidManifest.xml"
     edit(manifest, "the family's permission and its siblings",
@@ -533,6 +533,8 @@ def main(src):
              "            )\n"
              "        }\n"
              f"        item {{ {hint}(host = state.server.value, contentPadding = defaultItemPadding()) }} // eumail (layer file)\n")
+    host_of = "(state.autoDiscoverySettings?.incomingServerSettings as? app.k9mail.autodiscovery.api.ImapServerSettings)?.hostname?.value"
+    again = "{ onEvent(Event.EmailAddressChanged(state.emailAddress.value)); onEvent(Event.OnNextClicked) }"
     edit("feature/account/setup/src/main/kotlin/app/k9mail/feature/account/setup/ui/autodiscovery/AccountAutoDiscoveryContent.kt",
          "setup's password field says what the provider takes",
          "                modifier = Modifier.testTag(\"account_setup_password_input\"),\n"
@@ -542,7 +544,27 @@ def main(src):
          f"            {hint}( // eumail: an app password, where it is needed (layer file)\n"
          "                host = (state.autoDiscoverySettings?.incomingServerSettings as? app.k9mail.autodiscovery.api.ImapServerSettings)?.hostname?.value,\n"
          "                address = state.emailAddress.value,\n"
+         "            )\n"
+         "            // eumail: or Google's own sign-in, with a code the person was given (layer file)\n"
+         "            app.k9mail.feature.account.server.settings.ui.common.EumailSignInCode(\n"
+         f"                host = {host_of}, address = state.emailAddress.value,\n"
+         f"                onCode = {again},\n"
          "            )\n")
+    edit("feature/account/setup/src/main/kotlin/app/k9mail/feature/account/setup/ui/autodiscovery/AccountAutoDiscoveryContent.kt",
+         "the way back from a sign-in code",
+         "                isEnabled = isAutoDiscoverySettingsTrusted || isConfigurationApproved,\n"
+         "            )\n",
+         "                isEnabled = isAutoDiscoverySettingsTrusted || isConfigurationApproved,\n"
+         "            )\n"
+         "            app.k9mail.feature.account.server.settings.ui.common.EumailSignInCodeForget( // eumail (layer file)\n"
+         f"                host = {host_of}, address = state.emailAddress.value,\n"
+         f"                onForgotten = {again},\n"
+         "            )\n")
+    # upstream reads its list of sign-in clients once, at start; a code pasted later must count at once
+    edit("core/common/src/commonMain/kotlin/net/thunderbird/core/common/oauth/InMemoryOAuthConfigurationProvider.kt",
+         "sign-in clients read each time",
+         "    private val hostnameMapping: Map<String, OAuthConfiguration> = buildMap {\n",
+         "    private val hostnameMapping: Map<String, OAuthConfiguration> get() = buildMap { // eumail: read each time\n")
 
     # 3h · Reply and Reply all side by side on every mail (Jim, 2026-12-08: "both are equally important shouldnt
     #      prioritize one"). Upstream: one button, and a sheet asking which when there are several recipients.
@@ -657,17 +679,12 @@ def oauth_clients():
     """eumail's own OAuth clients: {provider: (client id, redirect uri)}.
 
     oauth-clients.properties (in git, public) holds none of eusuite's own: a client with a cap (Google lets at most 100
-    accounts sign in through an unverified client) must never reach anyone who has not been given it, so eusuite's are
-    in oauth-clients.local.properties, which git ignores, laid over the first. EUMAIL_PUBLIC=1 (build.sh --public, the
-    public release) leaves the local file out: such a build asks for app passwords, or for a client its builder
-    registered (docs/EUMAIL.md §10.1)."""
+    accounts sign in through an unverified client) must never reach anyone who has not been given it. Since 2026-12-19
+    no build carries one: it is given as a sign-in code, pasted at setup (EumailSignInFacts.googleCode), so there is one
+    eumail for everyone. eusuite's own code is kept in oauth-clients.local.properties, which git ignores and nothing
+    here reads (docs/EUMAIL.md §10.1)."""
     vals = {}
     paths = [os.path.join(here, "oauth-clients.properties")]
-    local = os.path.join(here, "oauth-clients.local.properties")
-    if os.environ.get("EUMAIL_PUBLIC") == "1":
-        print("A public build: eumail's own clients (oauth-clients.local.properties) are left out")
-    elif os.path.exists(local):
-        paths.append(local)
     for path in paths:
         for line in open(path, encoding="utf-8"):
             line = line.strip()

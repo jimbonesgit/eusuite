@@ -6,20 +6,27 @@ and stands alone. Every step has the same four parts: what to **do**, how it sho
 others lean on first), but each stands alone: skip any, stop anywhere. No step breaks the old program, so you can
 always go back.
 
-You need an Android phone, a computer with Linux (the steps are written for Ubuntu with GNOME), or both.
+You need an Android phone (Android 8 or newer), a computer with Linux (64-bit; the steps are written for Ubuntu 26.04,
+which euoffice also needs), or both. Nobody has to build anything: the apps are ready-made, and one small app,
+**euinstaller**, gets them and keeps them up to date. Start with step 0.
+
+How the steps are written: **bold** is a button or a line you touch; "Settings › Mail" means open Settings, then Mail.
+Lines set apart like this one are typed in the computer's Terminal (press the Super key, type "terminal", Enter):
+
+    echo hello
 
 | # | From | To | Ready? |
 |---|---|---|---|
-| 0 | | Install the apps | Do this first |
+| 0 | | Get the apps, with euinstaller | Do this first |
 | 1 | 1Password | eusafe | Yes. Keep 1Password for a month beside it |
 | 2 | Chrome or Firefox | eubrowser | Yes |
 | 3 | Thunderbird, or Gmail's page | eumail on the computer | Yes |
-| 4 | GNOME Files | eufiles | Yes: one switch in eufiles' Settings (folders and "Show in folder"); new, not yet tried on this computer |
+| 4 | GNOME Files | eufiles | Yes: one switch in eufiles' Settings (folders and "Show in folder"); new, little tried |
 | 5 | Google Calendar or Outlook | eucalendar | Yes |
 | 6 | Zotero | eureferences | First try. Keep Zotero for shared papers |
 | 7 | Kindle | eubooks | Yes: every book at once, with one switch in eubooks |
 | 8 | Signal and WhatsApp | eumessages | New: keep the original apps |
-| 9 | Gmail's app | eumail on the phone | Yes, with an app password |
+| 9 | Gmail's app | eumail on the phone | Yes, with an app password or a sign-in code |
 | 10 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | New: keep SmartTube until yours works |
 | 11 | Word or WPS | euoffice | Yes |
 
@@ -42,23 +49,68 @@ works. "Tried" is what has been checked so far.
 | The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 10 | Made-up TV and phone only |
 | Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
 | The phone and computer joined by Bluetooth | eusync | Links, the clipboard, a file or a one-time code sent between them; the phone's texts on the computer | Pair in eusync on both | Never over real Bluetooth |
-| Google sign-in for eumail on the phone | eumail | Sign in with Google instead of an app password | Nothing: it comes in an eumail built after eusuite's maker registers it with Google; until then an app password (step 9) | Built, waiting for that registration; never run against Google |
+| Google sign-in for eumail on the phone | eumail | Google's own sign-in page instead of an app password | A sign-in code, from Jim or of your own (step 9) | Built; never run against Google |
 
-## 0. Install the apps
+## 0. Get the apps
 
-In a terminal, from the folder that holds eusuite's source:
+### On the phone (5 minutes)
 
-    ./install-desktop.sh                      # every app on this computer, or name the ones you want
-    ./install-phone.sh                        # the same for the phone
-    eushell/install.sh                        # GNOME only: other programs' windows as tabs; then log out and in
+1. On the phone, open this address in its browser. The download starts by itself:
 
-- For the phone, first switch on **USB debugging** (Settings › About phone › tap "Build number" seven times; then
-  Developer options › USB debugging), connect it by cable and say yes on its screen.
-- Each script builds first, then installs: the first time this can take an hour or more. Run one at a time.
-- Each script ends with one line per app: installed, NOT YET (close the app and run it again) or NOT INSTALLED and why.
-- An app that was open keeps running as it was until it is closed and opened again.
-- `install-phone.sh` looks for Android's tools at the two addresses near its top (`JBR` and `ADB`). On another computer,
-  change those two lines. Ready-made downloads do not exist yet.
+   `https://github.com/jimbonesgit/eusuite/releases/latest/download/euinstaller.apk`
+
+   If the browser asks whether to keep the file, keep it.
+2. Open the downloaded file (the browser's Downloads, or the Files app › Downloads).
+3. Android says your phone isn't allowed to install apps from there: **Settings** › switch on **Allow from this
+   source** › Back › **Install**. If Play Protect says it doesn't know the app: **More details** › **Install anyway**.
+   Both are Android's usual questions for an app that is not from its store.
+4. Open **euinstaller**. At the top touch **Allow euinstaller to install apps**, switch it on, and come back.
+5. Beside each app you want, touch **Get**, and say yes when Android asks. For the whole of this guide: eumeter,
+   eusafe, eubrowser, eusync, eufiles, eucalendar, eubooks, eumessages, eumail, euoffice, eutube.
+
+From then on euinstaller brings newer builds once a day on Wi-Fi. On Android 12 and newer it does so without asking
+(the first time for an app you installed another way, it asks once). **Look now** at the bottom does it at once.
+
+If an app later says Android **restricted** a setting (notification access, autofill): Settings › Apps › that app ›
+**⋮** at the top › **Allow restricted settings**, then try again.
+
+### On the computer (10 minutes)
+
+1. Open this address in the computer's browser; it saves a file to Downloads:
+
+   `https://github.com/jimbonesgit/eusuite/releases/latest/download/euinstaller.deb`
+
+2. In the Terminal (it asks for your password; nothing shows while you type it):
+
+       sudo apt install ~/Downloads/euinstaller.deb
+
+   A last line about "unsandboxed" download or `_apt` is harmless.
+3. See which apps there are, then get the ones you want, or all of them (about 1.7 GB):
+
+       sudo eu-apply-updates get
+       sudo eu-apply-updates get eusafe eubrowser eumail eufiles
+       sudo eu-apply-updates get all
+
+   It ends with one line per app: **installed**, or NOT INSTALLED and where the reason is written.
+4. Open them from the menu like any program. eubrowser, eumail and eutube set themselves up the first time you open
+   them (they fetch their engine from Mozilla, a minute or two).
+5. GNOME only, if you want other programs' windows as tabs inside the family's: after `get all` or `get eushell`, log
+   out and in, then:
+
+       gnome-extensions enable eushell@eumeter.com
+
+From then on the computer looks for newer builds once a day, and each app takes its new version the next time it is
+closed. An app that is open is never closed for you.
+
+### Between the two
+
+eusync carries what you choose between phone and computer. Open it on both and choose the same place to carry through
+(your own Google Drive, for example). Do it before step 1's last point if you want your passwords on both.
+
+### From the source, instead
+
+For anyone who would rather build it: [README](../README.md#getting-them). Apps you built yourself and apps from
+euinstaller can stand side by side on one device only if they were signed with the same key.
 
 ## 1. 1Password → eusafe
 
@@ -69,7 +121,7 @@ In a terminal, from the folder that holds eusuite's source:
    written, and the whole import can be undone.
 3. "Delete the export file…" in eusafe, then empty the bin. Until then anyone who opens that file reads it all.
 4. Sign in to each site that uses a **passkey** and make a new one for eusafe: 1Password's do not come across.
-5. On the phone: eusafe's settings, the filling page, leads to Android's own "Autofill service". Choose eusafe.
+5. On the phone: eusafe › Settings › Autofill › **Open Android's autofill list**. Choose eusafe.
 6. Keep 1Password, unused, for a month. Then close it.
 
 **How it should work**
@@ -183,8 +235,8 @@ through Google's own app.
 Ready for a first try; keep Zotero installed, nothing in it is changed.
 
 **Do**
-1. `./install-desktop.sh eureferences`, then open it from the menu.
-2. With Zotero open: **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
+1. Open **eureferences** from the menu (`sudo eu-apply-updates get eureferences` if it is not there).
+2. With Zotero open: **Bring in your library** › **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
    Press it again any time; only what is new or different is taken.
 3. A paper you are writing: open its .docx there. Typed citations that match one work for certain can be made
    live, or the whole paper put into another style. It writes a new file and leaves yours as it was.
@@ -192,12 +244,12 @@ Ready for a first try; keep Zotero installed, nothing in it is changed.
 **How it should work:** citations stay Zotero's own kind in the .docx, so people with Word and Zotero go on editing the
 same paper.
 
-**Test:** in Word with Zotero (yours or a colleague's) open `docs/samples/eureferences-live-citations.docx` (invented
-works). Zotero › Refresh should find three citations and the list, and Document Preferences should change their style.
+**Test:** in Word with Zotero (yours or a colleague's) open [this sample](samples/eureferences-live-citations.docx) (invented
+works; on its page, the download button). Zotero › Refresh should find three citations and the list, and Document Preferences should change their style.
 **Until that holds for you, keep writing shared papers with Zotero.**
 
 **While you write**
-- In euoffice on the computer, with eureferences installed (`./install-desktop.sh euoffice eureferences`): a
+- In euoffice on the computer, with eureferences installed (`sudo eu-apply-updates get euoffice eureferences`): a
   **References** button in a text document's bar checks the citations against the list and your library, cites from
   your library as Zotero's own live fields, restyles, and proposes corrections you take one at a time.
 - Zotero's own button in euoffice keeps working beside it: in Zotero 7, Settings › Advanced › tick "Allow other
@@ -244,13 +296,17 @@ again a week later: nothing doubles, and a highlight you removed in eubooks stay
 Both keep working in their own apps; eumessages joins as a linked device, as a computer does.
 
 **Do, Signal** (about 5 minutes)
-1. In eumessages: Settings › Signal › Link with Signal. A code appears.
-2. Scan that code from Signal › Settings › Linked devices › "+".
-   - **The catch:** if Signal is on the same phone, you can't point the phone at its own screen. Take a screenshot of
-     the code, open it on the computer screen, and scan it from there.
+1. If Signal is on this same phone, have a computer or another phone ready: Signal only links by scanning with the
+   camera, and a phone can't scan its own screen.
+2. In eumessages: Settings › Where messages come from › Signal › **Link with Signal**. A code appears; it lasts only a
+   short while.
+3. Show that code on the other screen: take a screenshot and send it there (a mail to yourself will do). Or **Copy
+   link** and make a QR code of it there. Don't close eumessages meanwhile.
+4. In Signal: Settings › Linked devices › Link a new device, and scan the other screen. If the code ran out, ask for a
+   new one.
 
 **Do, WhatsApp** (about 3 minutes)
-1. In eumessages: Settings › WhatsApp's own page › Link WhatsApp.
+1. In eumessages: Settings › Where messages come from › WhatsApp's own page › **Link WhatsApp**.
 2. On the page choose "Log in with phone number" and enter your number; it shows a code.
 3. In WhatsApp: Linked devices › link with a phone number instead › enter the code.
 
@@ -269,21 +325,34 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
   time from the original app's Linked devices.
 - With Signal linked, both apps notify. Silence one of them in Android's settings.
 - Telegram is not there yet.
-- Text messages: eumessages can be the phone's SMS app, but has no picture or group texts yet. Leave it if you use those.
+- Text messages: eumessages can be the phone's SMS app, but it has no picture or group texts yet. Leave it if you use those.
 
 ## 9. Mail on the phone: Gmail's app → eumail
 
-**Do**
-1. `./install-phone.sh eumail`, then open it.
-2. Only if your eumail has no "Sign in with Google" (point 3): make an *app password* on a computer: Google Account › Security › 2-Step Verification › App passwords. It is 16
-   letters, shown once. (Google offers it only when 2-Step Verification is on.)
-3. In eumail, add your Gmail account. With an eumail that offers **Sign in with Google**, use it: Google's page says it
-   hasn't verified eumail, then Advanced › Go to eumail. Otherwise, or if Google refuses, choose to enter a password
-   and use the 16 letters. If it asks for
-   servers: IMAP `imap.gmail.com` port 993, SMTP `smtp.gmail.com` port 465, both SSL/TLS, your full address as name.
-4. Turn on notifications for the Inbox only, if you are asked.
-5. In eumessages: Settings › Mail. Choose how mail shows there: one place, two sides, or a separate app.
-6. Once it has run for a few days, switch off notifications in Gmail's app, so each mail is told once.
+There are two ways to sign in to Gmail. **An app password** works for everyone. **A sign-in code** gives you Google's
+own sign-in page instead, and comes from Jim, who can give out at most 100; or make one of your own (below).
+
+**Do, with an app password**
+1. On a computer, open `https://myaccount.google.com/apppasswords`. Name it eumail and **Create**. It shows 16 letters
+   once; leave them on the screen.
+   - If Google says the setting is not available: switch on 2-Step Verification first (Google Account › Security),
+     then open that address again.
+2. On the phone open **eumail** (euinstaller › Get, if it is not there) and add your Gmail address.
+3. When it asks for a password, type the 16 letters, not your Google password. Spaces don't matter.
+   - If it asks for servers: IMAP `imap.gmail.com` port 993, SMTP `smtp.gmail.com` port 465, both SSL/TLS, your full
+     address as the name.
+
+**Do, with a sign-in code**
+1. Copy the code you were given (it ends in `.apps.googleusercontent.com`).
+2. In eumail, add your Gmail address. Under the password field touch **I have a sign-in code for Google** and paste it.
+3. **Sign in with Google** appears. Google says it hasn't verified eumail: **Advanced** › **Go to eumail** › allow it.
+4. If Google shows "Error 400" instead, the code is not accepted: go back, touch **Use an app password or another
+   code**, and use an app password. Please tell Jim.
+
+**Then**
+1. Turn on notifications for the Inbox only, if you are asked.
+2. In eumessages: Settings › **Mail**. Choose whether and how mail shows there, or leave it off.
+3. Once it has run for a few days, switch off notifications in Gmail's app, so each mail is told once.
 
 **How it should work**
 - The same mail as on the computer, with read and sent kept alike, since both use Google's server.
@@ -296,10 +365,12 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
 - Attach a photo and send it to yourself.
 
 **Cannot do yet**
-- "Sign in with Google" needs an eumail built after its registration with Google (the developer's step). Before that, an
-  app password does the same job. Once registered, at most 100 Google accounts can sign in until Google verifies
-  eumail; past that, app passwords.
-- A work or school account may not allow app passwords. Such an account has to wait for that registration.
+- A work or school account may allow neither app passwords nor the code. Such an account has to wait until Google has
+  verified eumail.
+
+**A sign-in code of your own** (about 15 minutes, free, no limit but Google's own): at `console.cloud.google.com` make a
+project; in Google Auth Platform set it up as External, add the scope `https://mail.google.com/` and press **Publish
+app**; under Clients make one of type **iOS** with the bundle ID `com.eumeter.eumail`. Its client ID is your code.
 
 ## 10. SmartTube or YouTube on a TV → eutube
 
@@ -313,41 +384,30 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
 2. Let the projector install apps from files. In its Settings, under Apps › Security (or Privacy) › **Unknown sources**
    (or "Install unknown apps"), allow the app you will use to open the file: **Downloader** in way A, the file manager
    in way B.
-3. Put eutube on it, whichever way is easiest. The file is always `eutube-universal.apk`: it fits every processor.
+3. Put **euinstaller** on it; it gets eutube and keeps it up to date.
 
-   **A. Over Wi-Fi, with the Downloader app** (from the projector's app store; the usual way SmartTube gets there)
-   - On the computer, in eusuite's folder:
+   **A. With the Downloader app** (from the projector's app store; the usual way SmartTube gets there)
+   - Open Downloader and enter this address. With the Google TV app on your phone you can paste it instead of typing:
 
-         cd eutube/android/out
-         hostname -I                       # the first number is the computer's address
-         python3 -m http.server 8000       # leave it running; Ctrl+C when you are done
+     `github.com/jimbonesgit/eusuite/releases/latest/download/euinstaller.apk`
 
-   - On the projector, on the same Wi-Fi: open Downloader and enter `http://ADDRESS:8000/eutube-universal.apk`, with the
-     computer's address. It downloads and offers **Install**.
-   - Back on the computer, press Ctrl+C. While it runs, anyone on your network can fetch the files in that folder.
+   - It downloads and offers **Install**.
 
    **B. With a USB stick**
-   - Copy `eutube/android/out/eutube-universal.apk` to the stick, plug it into the projector, open its file manager,
-     choose the file, **Install**.
+   - On the computer, open the same address with `https://` in front, copy `euinstaller.apk` to the stick, plug it into
+     the projector, open its file manager, choose the file, **Install**.
 
-   **C. From the computer, with nothing typed on the projector**
-   - On the projector: Settings › About › press OK on "Build" seven times; then Developer options › **USB debugging** (or
-     "Network debugging") on. Its address is under Settings › Network.
-   - On the computer:
-
-         adb connect ADDRESS:5555          # say yes on the projector
-         adb -s ADDRESS:5555 install -r eutube/android/out/eutube-universal.apk
-         adb disconnect
-
-   - On Android 11 and newer use Developer options › Wireless debugging instead: "Pair device with pairing code" shows an
-     address and a code for `adb pair ADDRESS:PORT`, and the page itself shows the address for `adb connect`.
-   - Turn debugging off again afterwards.
+   Then open euinstaller on the projector (if it is not on the first screen: Apps › See all). Choose **Allow euinstaller
+   to install apps** and switch it on (on some sets: Settings › Apps › Security › Unknown sources › euinstaller), go
+   Back, and choose **Get** beside eutube.
+   - If the projector is older than Android 8, euinstaller does not run there: put eutube on it the same way instead,
+     with `eutube-…apk` from `github.com/jimbonesgit/eusuite/releases`. It has no updates by itself then.
 4. Open eutube. If it is not on the first screen, it is under Apps › See all. It starts with the TV's interface by itself
    on anything with no touch screen.
 5. Sign in if you want your own subscriptions: Settings › Accounts. It shows a code to enter on your phone or computer.
 6. Your SmartTube settings: Settings › Backup/Restore › restore, and choose the file from point 1. It should be taken,
    but has not been tried; setting the few things you use again is the sure way.
-7. On your phone install eutube too (`./install-phone.sh eutube`). With both on the same Wi-Fi, touch the **TV icon**: the
+7. On your phone get eutube too (euinstaller › Get). With both on the same Wi-Fi, touch the **TV icon**: the
    projector is listed by its name. Touch it once; from then on the phone is its remote.
 8. **Films and series on the TV** (don't skip it: it is the one device where the key is easy to forget). On the TV:
    eutube › Settings › Search › Films and series › the key field. Paste the free key (below) rather than typing it:
@@ -359,7 +419,8 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
   keeps them in its notification.
 - YouTube's own phone app can cast to it as well.
 - No adverts, and sponsors' messages in a video are skipped, as in SmartTube.
-- It never updates itself. To update, install the newer file over it the same way; your settings stay.
+- euinstaller on the projector looks for a newer eutube once a day; your settings stay. On Android 12 or newer it goes
+  on by itself. On an older set Android wants a yes each time: open euinstaller there now and then and choose Update.
 
 **Test**
 - A video started from the phone; pause, seek, and volume from the phone.
@@ -367,7 +428,7 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
 - Then, and only then, remove SmartTube if you like.
 
 **If something is wrong**
-- *"App not installed"*: a file that did not download whole, no space left, or an eutube made on another computer is already
+- *"App not installed"*: a file that did not download whole, no space left, or an eutube somebody built themselves is already
   there. Remove that one first.
 - *The phone does not see it*: both on the same Wi-Fi, not a guest network. Otherwise on the projector: Settings › Remote
   control › on, then **Add device**, and type the code it shows on the phone.
@@ -375,7 +436,7 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
 
 ### On a screen joined to a computer
 
-**Do:** `./install-desktop.sh eubrowser eutube`, close eubrowser once and open it again, then open **eutube** from the menu.
+**Do:** `sudo eu-apply-updates get eutube` (not needed after `get all`), then open **eutube** from the menu.
 It fills the screen that is not the laptop's own.
 
 **How it should work**
@@ -411,7 +472,7 @@ computer, use Open in my browser. Sending a film from the phone to the TV is not
 
 ## 11. Word or WPS → euoffice
 
-**Do**, if euoffice should open office files by itself:
+**Do**: open your documents with **euoffice**, on the computer and the phone. If euoffice should open office files by itself on the computer:
 
     xdg-mime default euoffice.desktop \
       application/vnd.openxmlformats-officedocument.wordprocessingml.document \

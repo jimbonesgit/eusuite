@@ -4,4 +4,9 @@
     <string name="account_server_settings_eumail_hint_google">Google nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird unter Google-Konto › Sicherheit › Bestätigung in zwei Schritten › App-Passwörter erstellt.</string>
     <string name="account_server_settings_eumail_hint_app_password">Dieser Anbieter nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird in den Sicherheitseinstellungen des Kontos auf der Website des Anbieters erstellt.</string>
     <string name="account_server_settings_eumail_hint_microsoft">Microsoft nimmt von Mail-Apps keine Passwörter mehr an, und eumail kann sich noch nicht über Microsofts eigene Seite anmelden: dieses Konto wird sehr wahrscheinlich abgelehnt.</string>
+    <string name="account_server_settings_eumail_code_open">Ich habe einen Anmeldecode für Google</string>
+    <string name="account_server_settings_eumail_code_label">Anmeldecode</string>
+    <string name="account_server_settings_eumail_code_wrong">Das ist kein Anmeldecode. Er endet auf .apps.googleusercontent.com.</string>
+    <string name="account_server_settings_eumail_code_about">Den erhaltenen Code einfügen, oder die selbst bei Google registrierte Client-ID. Danach meldet Googles eigene Seite an.</string>
+    <string name="account_server_settings_eumail_code_forget">App-Passwort oder anderen Code verwenden</string>
 </resources>

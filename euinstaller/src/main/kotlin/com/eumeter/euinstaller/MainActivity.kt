@@ -11,7 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
@@ -42,6 +45,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eumeter.euinstaller.core.Kind
@@ -104,16 +111,25 @@ fun InstallerApp(back: Int) {
         if (ui.index == null || System.currentTimeMillis() - store.lastCheck > 10 * 60_000L) Updater.check(ctx) else Updater.refresh(ctx)
     }
     val busy = ui.doing != null
+    val tv = remember { Updater.isTv(ctx) }
+    val first = remember { FocusRequester() }
+    // on a TV the remote starts somewhere: at the first thing that can be pressed
+    LaunchedEffect(tv, ui.rows.isEmpty(), mayInstall) { if (tv) runCatching { first.requestFocus() } }
     fun install(r: Updater.Row) { val ix = ui.index ?: return; scope.launch { Updater.install(ctx, r.build, ix) } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         EuTopBar("euinstaller", onBack = null)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            // (a TV may cut off its edges, so its page keeps further in)
+            .padding(horizontal = if (tv) 48.dp else 16.dp, vertical = if (tv) 24.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
             if (!mayInstall) {
-                EuNavRow("Allow euinstaller to install apps", onClick = {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+                EuNavRow("Allow euinstaller to install apps", modifier = Modifier.focusRequester(first).seen(tv), onClick = {
+                    // (some TVs have only the list of apps, or only the settings' front, not euinstaller's own line)
+                    listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")),
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES), Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+                        .firstOrNull { i -> runCatching { ctx.startActivity(i) }.isSuccess }
                 }, about = "Android asks this once. Until then nothing can be installed or updated.")
                 HorizontalDivider()
             }
@@ -124,7 +140,7 @@ fun InstallerApp(back: Int) {
                 if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            ui.trouble?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it == NOT_PUBLISHED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) } }
+            ui.trouble?.let { Copyable(tv) { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it == NOT_PUBLISHED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) } }
 
             val have = ui.rows.filter { it.kind != Kind.GET && !(it.kind == Kind.NEEDS_ANDROID && it.installedVersion == null) }
             val more = ui.rows - have.toSet()
@@ -132,30 +148,31 @@ fun InstallerApp(back: Int) {
 
             if (have.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    EuSection("On this phone", modifier = Modifier.weight(1f))
-                    if (due.size > 1) FilledTonalButton(enabled = !busy && mayInstall, onClick = {
+                    EuSection(if (tv) "On this TV" else "On this phone", modifier = Modifier.weight(1f))
+                    if (due.size > 1) FilledTonalButton(modifier = Modifier.seen(tv), enabled = !busy && mayInstall, onClick = {
                         val ix = ui.index ?: return@FilledTonalButton
                         scope.launch { for (r in due.sortedBy { it.build.pkg == ctx.packageName }) Updater.install(ctx, r.build, ix) }
                     }) { EuLabel("Update all") }
                 }
-                have.forEach { r -> AppRow(r, r.build.pkg in ui.waiting, busy || !mayInstall, { install(r) }) { Updater.confirm(ctx, r.build.pkg) } }
+                have.forEach { r -> AppRow(r, tv, r.build.pkg in ui.waiting, busy || !mayInstall, { install(r) }) { Updater.confirm(ctx, r.build.pkg) } }
             }
             if (more.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                EuSection("More of the family", about = "Each works alone; together they share what you allow.")
-                more.forEach { r -> AppRow(r, r.build.pkg in ui.waiting, busy || !mayInstall, { install(r) }) { Updater.confirm(ctx, r.build.pkg) } }
+                if (tv) EuSection("For this TV", about = "The rest of the family is for phones and computers.")
+                else EuSection("More of the family", about = "Each works alone; together they share what you allow.")
+                more.forEach { r -> AppRow(r, tv, r.build.pkg in ui.waiting, busy || !mayInstall, { install(r) }) { Updater.confirm(ctx, r.build.pkg) } }
             }
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
-            EuSwitchRow("Update by itself", auto, { on -> auto = on; store.auto = on; Updater.schedule(ctx) },
+            EuSwitchRow("Update by itself", auto, { on -> auto = on; store.auto = on; Updater.schedule(ctx) }, modifier = Modifier.seen(tv),
                 about = "Once a day on Wi-Fi: newer builds of the apps you have. New apps only when you choose them.")
             EuSwitchRow("Tell me when an update needs me", tell, { on ->
                 if (on && Build.VERSION.SDK_INT >= 33) askTell.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else { tell = on; store.tell = on }
-            }, about = "Android asks before some updates. Off: they wait here for you.")
+            }, modifier = Modifier.seen(tv), about = "Android asks before some updates. Off: they wait here for you.")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) {
+                Copyable(tv, Modifier.weight(1f)) {
                     Column {
                         val when_ = if (store.lastCheck == 0L) "Not looked yet" else "Looked " + DateUtils.getRelativeTimeSpanString(store.lastCheck)
                         Text(when_, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,22 +182,22 @@ fun InstallerApp(back: Int) {
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(enabled = !busy, onClick = { scope.launch { Updater.check(ctx) } }) { EuLabel("Look now") }
+                FilledTonalButton(modifier = (if (mayInstall) Modifier.focusRequester(first) else Modifier).seen(tv), enabled = !busy, onClick = { scope.launch { Updater.check(ctx) } }) { EuLabel("Look now") }
             }
         }
     }
 }
 
 @Composable
-private fun AppRow(r: Updater.Row, waiting: Boolean, disabled: Boolean, onInstall: () -> Unit, onConfirm: () -> Unit) {
+private fun AppRow(r: Updater.Row, tv: Boolean, waiting: Boolean, disabled: Boolean, onInstall: () -> Unit, onConfirm: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SelectionContainer(Modifier.weight(1f)) {
+        Copyable(tv, Modifier.weight(1f)) {
             Column {
                 Text(r.name, style = MaterialTheme.typography.bodyLarge)
                 val line = when (r.kind) {
                     Kind.UP_TO_DATE -> "Up to date"
                     Kind.UPDATE -> "A newer build, of ${shortDate(r.build.built)}"
-                    Kind.NEWER_HERE -> "This phone's build is newer than the public one"
+                    Kind.NEWER_HERE -> if (tv) "This TV's build is newer than the public one" else "This phone's build is newer than the public one"
                     Kind.NEEDS_ANDROID -> "Needs a newer Android"
                     Kind.GET -> r.what
                 }
@@ -189,11 +206,26 @@ private fun AppRow(r: Updater.Row, waiting: Boolean, disabled: Boolean, onInstal
         }
         Spacer(Modifier.width(8.dp))
         when {
-            waiting -> FilledTonalButton(onClick = onConfirm) { EuLabel("Allow") }
-            r.kind == Kind.UPDATE -> FilledTonalButton(enabled = !disabled, onClick = onInstall) { EuLabel("Update") }
-            r.kind == Kind.GET -> FilledTonalButton(enabled = !disabled, onClick = onInstall) { EuLabel("Get") }
+            waiting -> FilledTonalButton(modifier = Modifier.seen(tv), onClick = onConfirm) { EuLabel("Allow") }
+            r.kind == Kind.UPDATE -> FilledTonalButton(modifier = Modifier.seen(tv), enabled = !disabled, onClick = onInstall) { EuLabel("Update") }
+            r.kind == Kind.GET -> FilledTonalButton(modifier = Modifier.seen(tv), enabled = !disabled, onClick = onInstall) { EuLabel("Get") }
         }
     }
+}
+
+/** On a TV, where the remote is: a line round what OK would press (a phone needs none, and gets none). */
+@Composable
+private fun Modifier.seen(tv: Boolean): Modifier {
+    if (!tv) return this
+    var on by remember { mutableStateOf(false) }
+    return onFocusChanged { on = it.hasFocus }
+        .border(2.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(20.dp)).padding(4.dp)
+}
+
+/** Text that can be copied; on a TV plain text, or the remote would stop at every line of it with nothing to press. */
+@Composable
+private fun Copyable(tv: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (tv) Box(modifier) { content() } else SelectionContainer(modifier) { content() }
 }
 
 private fun shortDate(ms: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(ms))

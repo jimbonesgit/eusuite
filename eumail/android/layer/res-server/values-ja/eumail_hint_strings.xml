@@ -4,4 +4,9 @@
     <string name="account_server_settings_eumail_hint_google">Google はここではアプリ パスワードのみ受け付けます（アカウントの通常のパスワードは使えません）。Google アカウント › セキュリティ › 2 段階認証プロセス › アプリ パスワード で作成します。</string>
     <string name="account_server_settings_eumail_hint_app_password">このプロバイダーはここではアプリ パスワードのみ受け付けます（通常のパスワードは使えません）。プロバイダーのサイトのアカウントのセキュリティ設定で作成します。</string>
     <string name="account_server_settings_eumail_hint_microsoft">Microsoft はメール アプリからのパスワードを受け付けなくなりました。eumail はまだ Microsoft のサインイン ページに対応していないため、このアカウントはおそらく拒否されます。</string>
+    <string name="account_server_settings_eumail_code_open">Google のサインイン コードを持っている</string>
+    <string name="account_server_settings_eumail_code_label">サインイン コード</string>
+    <string name="account_server_settings_eumail_code_wrong">これはサインイン コードではありません。コードは .apps.googleusercontent.com で終わります。</string>
+    <string name="account_server_settings_eumail_code_about">受け取ったコード、または自分で Google に登録したクライアント ID を貼り付けてください。その後、Google のページでサインインします。</string>
+    <string name="account_server_settings_eumail_code_forget">アプリ パスワードまたは別のコードを使う</string>
 </resources>

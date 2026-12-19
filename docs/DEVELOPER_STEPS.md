@@ -223,13 +223,9 @@ empty.
 5. **Clients** › Create client:
    - Application type **iOS**, name `eumail phone`, Bundle ID `com.eumeter.eumail`. Leave the rest empty.
    - Create, and copy the Client ID. It looks like `123456789012-abc123def456.apps.googleusercontent.com`.
-6. Put it in `~/Documents/GitHub/measure/eumail/android/oauth-clients.local.properties` (git ignores it; done for
-   you on 19 December from the value you entered), on the two Google lines. The
-   return address is the client ID back to front: take the part before `.apps.googleusercontent.com` and put
-   `com.googleusercontent.apps.` before it.
-
-       google.client_id=123456789012-abc123def456.apps.googleusercontent.com
-       google.redirect_uri=com.googleusercontent.apps.123456789012-abc123def456:/oauth2redirect
+6. It is kept in `~/Documents/GitHub/measure/eumail/android/oauth-clients.local.properties` (git ignores it; done for
+   you on 19 December from the value you entered), on the `google.client_id` line. No build reads it: that client ID
+   **is the sign-in code** you paste in eumail yourself, and send to the people you give it to (step 9).
 
 7. Note the client ID in eusafe ("eumail Google client").
 
@@ -433,31 +429,29 @@ eumail is Thunderbird for Android with our layer on top. Thunderbird's source li
 `~/Documents/GitHub/eumail-thunderbird/`. This is a big build: start nothing else big while it runs.
 
 **Do**
-1. Build (about 30 to 60 minutes):
+1. Build (about 5 minutes when little changed, up to an hour):
 
        cd ~/Documents/GitHub/measure
        JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release
 
+   - **There is one eumail for everyone.** It holds no client of yours, so the same file is on your phone, in the
+     release and in euinstaller. Who may use your Google client is decided by whom you give the code to.
    - Thunderbird's source is already beside the repository, at THUNDERBIRD_25_0, the release our layer is laid on and
-     tested with. **Don't run `eumail/fetch.sh`** this time: without a tag it moves to Thunderbird's newest release,
-     where our layer has never been laid.
-   - `--release` signs it with the release key. This build carries your Google client, so it is yours and for the
-     people you give it to; it never goes into the public release (step 10 builds that one with `--public`, without
-     the client, into a file of its own, so it never replaces this one).
-   - Libraries Thunderbird's build can no longer download are taken from the copy kept on this computer
-     (`~/.gradle/eumail-kept-snapshots`), by itself.
-   - Near the start it must print `OAuth sign-in through eumail's own clients: google` (and `microsoft` if you did
-     step 4). If it says none, step 3's lines are not in the file as shown.
+     tested with. **Don't run `eumail/fetch.sh`**: without a tag it moves to Thunderbird's newest release, where our
+     layer has never been laid.
    - If it stops with an error, send me the last 30 lines.
-   - **Meanwhile:** steps 5 and 6 need no building; do them now.
-2. Install it: `./install-phone.sh eumail`. The last lines say "installed and checked" for eumail.
-3. On the phone, in eumail: add an account › your Gmail address › **Sign in with Google**.
-   - Google's page opens in the browser, says "Google hasn't verified this app": Advanced › Go to eumail (unsafe).
-   - Allow. You come back to eumail and the Inbox fills.
-   - An account set up earlier with an app password keeps working. To move it to the Google sign-in: remove the
-     account in eumail and add it again this way. Then revoke that app password: Google Account › Security ›
-     2-Step Verification › App passwords.
-4. Notifications for the Inbox only, if asked. In eumessages: Settings › Mail, choose how mail shows there.
+2. Put it on the phone: `./install-phone.sh eumail`, or publish it (step 10) and take it in euinstaller.
+3. Your code: copy the value after `google.client_id=` in `eumail/android/oauth-clients.local.properties` (or from
+   eusafe) to the phone.
+4. On the phone, in eumail: add an account › your Gmail address. Under the password field: **I have a sign-in code for
+   Google** › paste it › **Sign in with Google**.
+   - Google's page opens in the browser and says "Google hasn't verified this app": Advanced › Go to eumail (unsafe) ›
+     allow. You come back to eumail and the Inbox fills.
+   - **This has never been tried with Google.** If it shows "Error 400: redirect_uri_mismatch", Google refuses the
+     return address eumail uses (`com.eumeter.eumail:/oauth2redirect`) for this kind of client. Tell me, and use
+     an app password meanwhile (touch **Use an app password or another code**).
+   - An account that already works keeps working, whichever way it was set up.
+5. Notifications for the Inbox only, if asked. In eumessages: Settings › Mail, choose how mail shows there.
 
 **Worked if**
 - a mail read on the phone shows as read on the computer;
@@ -472,8 +466,9 @@ as in Thunderbird. Install it with `./install-desktop.sh eumail`, start it from 
 The published source (step 7) lets people build the apps. A release lets them simply install them, and keeps them up
 to date:
 - the phone apps as `.apk` files, all signed the family's one way (below), euinstaller among them;
-- the computer's apps as whole `.deb` packages, each with its own Java, and `euinstaller_…_all.deb`, the computer's
-  updater;
+- the computer's apps as whole `.deb` packages, each with its own Java; eubrowser, eumail, eutube and eushell as small
+  packages that set themselves up (their engines come from Mozilla); and euinstaller for the computer;
+- `euinstaller.apk` and `euinstaller.deb`, under names that never change: the two addresses the guide gives;
 - `eu-index.json` and `eu-index.json.sig`: the signed list of everything in the release. euinstaller reads the newest
   list once a day, on the phone and on the computer, and installs a newer build of each app a person has;
 - checksums and short install notes.
@@ -500,24 +495,17 @@ APK Signature Scheme v3 rotation). So:
        cd ~/Documents/GitHub/measure
        scripts/publish-release.sh build
 
-2. The layer apps' phone builds, one after another, each with the release key. They are long; do the ones you want
-   in this release and leave the rest for the next:
+2. The layer apps' phone builds, one after another, each with the release key. Only the ones that changed since they
+   were last built; the list in point 3 says which are too old:
 
-       eubrowser/android/build.sh --release                                                  # about 20 minutes
-       JAVA_HOME=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr eumail/android/build.sh --release --public   # 30 to 60 min: without your Google client (→ out/eumail-public.apk)
-       JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release           # 2 to 4 hours: leave it for a later release
+       JBR=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
+       eubrowser/android/build.sh --release                                    # about 20 minutes
+       JAVA_HOME=$JBR eumail/android/build.sh --release                        # 5 minutes to an hour
+       eutube/android/build.sh --release                                       # about 5 minutes; phones and TVs, one file
+       JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release   # hours, if its engine changed
 
-   What is in the first release without these, so nothing surprises you in the list point 3 prints:
-   - eutube: its phone build has no release form yet. Tell me when you want it.
-   - euoffice: its phone build (above) and its computer build (step 11) are both older than its last change
-     (eureferences' panel, 19 December), so the script leaves both out with that reason. After step 11, points 3 and
-     4 again put the computer's in the next release.
-   - eubrowser, eumail and eutube on the computer are never in a release: they install from the source, and their
-     engines (Firefox, Thunderbird) keep themselves up to date through Mozilla's own updater. Our layer on them comes
-     with `./install-desktop.sh`.
-
-   A release build takes the place of the debug one in that app's `out/` folder. Step 1 can put either on your phone:
-   both are signed the family's way as they go on.
+   euoffice for the computer is step 11. eubrowser, eumail, eutube and eushell for the computer need no building: their
+   packages are made while gathering.
 3. Gather, publishing nothing yet:
 
        scripts/publish-release.sh
@@ -531,7 +519,7 @@ APK Signature Scheme v3 rotation). So:
 
        scripts/publish-release.sh --go
 
-   It ends with "PUBLISHED:" and the release's address. About 1.5 GB is uploaded.
+   A second release on the same day is named `<date>.2` by itself. It ends with "PUBLISHED:" and the release's address. About 1.5 GB is uploaded.
 5. Delete the gathered folder: `rm -rf ~/eusuite-release`.
 
 **Worked if** the release page lists the files, and an `.apk` downloaded on another phone installs and opens.
@@ -539,8 +527,8 @@ APK Signature Scheme v3 rotation). So:
 **How people stay up to date:** on the phone, euinstaller (installed from the release once, by hand) gets the other
 apps and, once a day on Wi-Fi, installs newer builds of the ones the phone has. Android asks once per app (when
 euinstaller first updates an app it did not install); after that the updates go on without a question (Android 12 and
-later). On the computer, `sudo apt install ./euinstaller_…_all.deb` sets up a daily check; each newer app goes on when
-that app is next closed. Both believe a list only with a good signature, check every file's SHA-256 against it, and
+later). On a TV it does the same for eutube. On the computer, euinstaller.deb brings `sudo eu-apply-updates get` (an app,
+several, or all) and sets up a daily check; each newer app goes on when that app is next closed. Both believe a list only with a good signature, check every file's SHA-256 against it, and
 refuse a list older than one they have seen.
 
 ## 11. euoffice (hours of building; start it last)
@@ -815,7 +803,7 @@ counts users or uses stays out of them; each person gets their own, as you did, 
 
 | What | Its cap | Where yours is | What the public gets |
 |---|---|---|---|
-| eumail's Google sign-in client | 100 Google accounts, ever, until Google verifies eumail | `eumail/android/oauth-clients.local.properties` (ignored) | the public eumail asks for an app password; a builder registers their own client (docs/EUMAIL.md §10.1) |
+| eumail's Google sign-in client | 100 Google accounts, ever, until Google verifies eumail | `eumail/android/oauth-clients.local.properties` (ignored) | the same eumail; it asks for an app password, or takes a sign-in code: yours from you, or one a person registers themselves (the transition, step 9) |
 | Telegram's app key | none published, but Telegram forbids publishing it | `telegram.properties` (ignored) | builders register their own at my.telegram.org |
 | The film catalogue key | 1,000 searches a month per key | typed into eutube on each device | each person gets their own free key; the app asks for it |
 | Google Places for eumaps | Google's free monthly allowance | the Cloudflare Worker's secrets, and the group key | nothing: a group's own Worker, shared by its key |
@@ -828,7 +816,7 @@ has a soft limit of about 100 GB of downloads a month, which a public eumaps dra
 
 | Key | For | Where it goes | Kept by git? | State |
 |---|---|---|---|---|
-| eumail Google client ID | Gmail sign-in on the phone, in your builds only (100-account cap) | `eumail/android/oauth-clients.local.properties` | no (ignored; the source check and the release refuse it) | in place, 19 December |
+| eumail Google client ID | Gmail sign-in on the phone: the sign-in code you paste, and give to people (100-account cap) | `eumail/android/oauth-clients.local.properties` | no (ignored; no build reads it; the source check and the release refuse it) | in place, 19 December |
 | eumail Microsoft client ID | Outlook sign-in on the phone | the same file | yes, public by nature | step 4, if wanted |
 | Film catalogue key | eutube's Netflix and others | eutube's settings on each device | no | step 5 |
 | Telegram `api_id`, `api_hash` | Telegram in eumessages | `telegram.properties` at the top of the repository, and eusafe | no (ignored; the source check refuses it) | step 6 |

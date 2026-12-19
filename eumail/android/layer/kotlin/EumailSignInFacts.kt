@@ -37,6 +37,24 @@ object EumailSignInFacts {
         }
     }
 
+    /**
+     * A SIGN-IN CODE (docs/EUMAIL.md §10.1): the id of a Google client, pasted in by someone who was given one or who
+     * registered their own (type iOS, bundle id com.eumeter.eumail). No eumail anyone can download carries one, since
+     * Google lets at most 100 accounts sign in through an unverified client. Found anywhere in what was pasted, so
+     * the whole message it came in may be pasted; null when there is none, or more than one.
+     */
+    @JvmStatic
+    fun googleCode(pasted: String?): String? =
+        Regex("(?<![0-9a-z-])[0-9]{6,20}-[0-9a-z]{16,64}\\.apps\\.googleusercontent\\.com(?![0-9a-z-]|\\.[0-9a-z])")
+            .findAll(pasted.orEmpty().lowercase()).map { it.value }.distinct().toList().singleOrNull()
+
+    /** Where Google sends the person back for such a client: eumail's own app id, which its manifest answers. */
+    const val GOOGLE_RETURN = "com.eumeter.eumail:/oauth2redirect"
+
+    /** The code is kept on this phone, in these preferences. */
+    const val CODE_PREFS = "eumail-signin-code"
+    const val CODE_GOOGLE = "google"
+
     private const val MAX_WORDS = 220
 
     /**

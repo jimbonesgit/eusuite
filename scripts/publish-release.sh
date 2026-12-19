@@ -5,6 +5,7 @@
 #   scripts/publish-release.sh build    builds them (long: about an hour; one heavy job, waits for others)
 #   scripts/publish-release.sh          gathers what is built into ~/eusuite-release/<date>/ and says what is in it
 #   scripts/publish-release.sh --go     gathers, then publishes that folder as the release "<date>"
+#                                       (a second one the same day is "<date>.2", and so on)
 #
 # Only a phone app signed with the release key goes in (the family's apps talk to each other only when all carry the
 # same key, so the set must be one key's). The layer apps' phone builds are made by their own scripts with --release.
@@ -16,15 +17,15 @@ OWNER=jimbonesgit; REPO=eusuite
 PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic euinstaller)
 DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
       euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop)
-LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail-public.apk euoffice/android/out/euoffice.apk
-            eutube/android/out/eutube-universal.apk)   # (eutube: no release form yet, so always left out with the reason)
+LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk
+            eutube/android/out/eutube-universal.apk)   # (eutube's one file is for phones and TVs alike)
 name_of() { case "$1" in app|desktop) echo eumeter ;; *) echo "${1%-desktop}" ;; esac; }
 
 if [ "${1:-}" = build ]; then
   T=(); for m in "${PHONE[@]}"; do T+=(":$m:assembleRelease"); done; for m in "${DESK[@]}"; do T+=(":$m:packageDeb"); done
   echo "Building ${#PHONE[@]} phone apps (release key) and ${#DESK[@]} computer packages. The layer apps' phone builds:"
-  echo "  eubrowser/android/build.sh --release, eumail/android/build.sh --release, euoffice/android/build.sh --release"
-  echo "  (each long; one at a time). eutube's phone build has no release form yet."
+  echo "  eubrowser/android/build.sh --release, eumail/android/build.sh --release, euoffice/android/build.sh --release,"
+  echo "  eutube/android/build.sh --release (each long; one at a time)"
   # Memory and the packing folder as the install scripts learned them (scripts/eu-build-report.sh: the whole family in
   # one build ran out of class space; /tmp is in memory and filled up, leaving cut-off packages). If it still fails,
   # what is missing is built once more, one thing at a time.
@@ -59,8 +60,18 @@ SHARED=(ui-core eu-look eu-common eu-desk eu-seam eu-widget-kit core-sync eusync
         eustudio-core eureferences-core eu-runtime)
 stale() { local last; last=$(git log -1 --format=%ct main -- "$2" "${SHARED[@]}"); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
 
-DAY=$(date +%F)
-OUT="$HOME/eusuite-release/$DAY"; rm -rf "$OUT"; mkdir -p "$OUT"
+# Always as $OWNER by name, whichever account gh has active: other folders may use another account.
+if [ "$GO" = 1 ]; then
+  GH_TOKEN=$(gh auth token -u "$OWNER" 2>/dev/null || true); export GH_TOKEN
+  who=$( [ -n "$GH_TOKEN" ] && gh api user -q .login 2>/dev/null || true)
+  [ "$who" = "$OWNER" ] || { echo "NOT PUBLISHED: gh has no sign-in for $OWNER (gh auth login as $OWNER; your other accounts stay signed in)"; exit 1; }
+  gh repo view "$OWNER/$REPO" >/dev/null 2>&1 || { echo "NOT PUBLISHED: publish the source first (scripts/publish-source.sh --go)"; exit 1; }
+fi
+# The release is named by the day. The files carry the day; a second release of the same day has its own name (the
+# tag), which the list euinstaller reads points at.
+DAY=$(date +%F); TAG=$DAY; n=2
+while [ "$GO" = 1 ] && gh release view "$TAG" --repo "$OWNER/$REPO" >/dev/null 2>&1; do TAG="$DAY.$n"; n=$((n + 1)); done
+OUT="$HOME/eusuite-release/$TAG"; rm -rf "$OUT"; mkdir -p "$OUT"
 IN=(); LEFT=()
 take() { cp -p "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
 # A PHONE APP is signed the family's one way before it goes in (scripts/release/family-sign.sh): the release key,
@@ -91,9 +102,9 @@ carries_own_client() {
 for a in "${LAYER_APKS[@]}"; do
   n=$(basename "${a%%/*}")
   if [ ! -f "$a" ]; then LEFT+=("$n phone: not built")
-  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "${a%%/*}")" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
+  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "$n" ":(exclude)$n/desktop" ":(exclude)$n/docs" ':(exclude)*.md' ':(exclude)*/tests/*')" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$n phone: built with the debug key; rebuild with ${a%%/*}/android/build.sh --release")
-  elif [ "$n" = eumail ] && carries_own_client "$a"; then LEFT+=("eumail phone: carries eusuite's own sign-in client (capped, given only by permission); for the release: eumail/android/build.sh --release --public")
+  elif [ "$n" = eumail ] && carries_own_client "$a"; then LEFT+=("eumail phone: carries eusuite's own sign-in client (capped, given only by permission); build it again: eumail/android/build.sh --release")
   else take_phone "$a" "$n-$DAY.apk"; fi
 done
 for m in "${DESK[@]}"; do
@@ -110,23 +121,32 @@ else take "$d" "$(basename "$d")"; fi
 # euinstaller's part for the computer: the update helper as a package of its own (scripts/desktop-updates/make-deb.sh)
 if d=$(scripts/desktop-updates/make-deb.sh "$OUT" 2>&1); then IN+=("$(basename "$d") (the computer's updater)")
 else LEFT+=("euinstaller computer: $d"); fi
+# eubrowser, eumail, eutube and eushell for the computer: our layer and its installer, made from main as it stands
+if d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
+else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); fi
 # THE LIST euinstaller reads on the phone and on the computer, signed (scripts/release/make-index.py)
 if [ "${#IN[@]}" -gt 0 ]; then
-  if ix=$(scripts/release/make-index.py "$OUT" "$DAY" 2>&1); then IN+=("eu-index.json and its signature: $ix")
+  if ix=$(scripts/release/make-index.py "$OUT" "$TAG" 2>&1); then IN+=("eu-index.json and its signature: $ix")
   else echo "NOT GATHERED WHOLE: the list euinstaller reads could not be made: $ix"; exit 1; fi
 fi
+# the two files a newcomer starts with, under names that never change, so a guide (or a TV's remote) can name one address:
+# …/releases/latest/download/euinstaller.apk and …/euinstaller.deb. After the list: they are copies, not more apps.
+cp -p "$OUT/euinstaller-$DAY.apk" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
+d=$(ls "$OUT"/euinstaller_*_all.deb 2>/dev/null | head -1); [ -n "$d" ] && cp -p "$d" "$OUT/euinstaller.deb"
 [ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
 cat > "$OUT/NOTES.md" <<EOF
 eusuite, built $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
 
-**Phone (Android 8 or newer):** the easy way is euinstaller (euinstaller-$DAY.apk): install it, and it gets the other
-apps for you and keeps them up to date. Or download the .apk files of the apps you want and open them; Android asks
+**Phone (Android 8 or newer):** the easy way is euinstaller (euinstaller.apk): install it, and it gets the other
+apps for you and keeps them up to date. It does the same on a TV, for eutube. Or download the .apk files of the apps you want and open them; Android asks
 once to allow installing from your browser or files app. All phone apps here carry one signing key, so they can work together; an
 app of the family installed earlier with another key must be uninstalled first.
 
-**Computer (Ubuntu or Debian, 64-bit):** \`sudo apt install ./<file>.deb\`. Add euinstaller_*_all.deb the same way and
-the apps you installed update themselves, each when it is next closed. eubrowser, eumail and eutube on the computer
-are installed from the source: \`eubrowser/desktop/install.sh\` and the others (README.md).
+**Computer (Ubuntu or Debian, 64-bit):** download euinstaller.deb, then in a terminal
+\`sudo apt install ./Downloads/euinstaller.deb\` and \`sudo eu-apply-updates get all\` (or name the apps you want;
+\`sudo eu-apply-updates get\` says which there are). From then on they update themselves, each when it is next closed.
+
+New here? docs/TRANSITION.md in the source takes you over from your old apps one at a time.
 
 SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
 EOF
@@ -137,11 +157,6 @@ echo "In all $(du -sh "$OUT" | cut -f1)."
 [ "${#IN[@]}" -gt 0 ] || { echo "NOTHING GATHERED: nothing is built yet."; exit 1; }
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
-# Always as $OWNER by name, whichever account gh has active: other folders may use another account.
-GH_TOKEN=$(gh auth token -u "$OWNER" 2>/dev/null || true); export GH_TOKEN
-who=$( [ -n "$GH_TOKEN" ] && gh api user -q .login 2>/dev/null || true)
-[ "$who" = "$OWNER" ] || { echo "NOT PUBLISHED: gh has no sign-in for $OWNER (gh auth login as $OWNER; your other accounts stay signed in)"; exit 1; }
-gh repo view "$OWNER/$REPO" >/dev/null 2>&1 || { echo "NOT PUBLISHED: publish the source first (scripts/publish-source.sh --go)"; exit 1; }
-if gh release create "$DAY" "$OUT"/* --repo "$OWNER/$REPO" --target main --title "eusuite $DAY" --notes-file "$OUT/NOTES.md"; then
-  echo "PUBLISHED: https://github.com/$OWNER/$REPO/releases/tag/$DAY"
-else echo "NOT PUBLISHED: the release could not be made (above). A release of the same day exists already? Delete it on GitHub, or wait a day."; exit 1; fi
+if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then
+  echo "PUBLISHED: https://github.com/$OWNER/$REPO/releases/tag/$TAG"
+else echo "NOT PUBLISHED: the release could not be made (above). Run it again."; exit 1; fi
