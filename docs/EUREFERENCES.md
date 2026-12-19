@@ -292,6 +292,8 @@ inside the editor is not there: the window does it on a file (`linked`). Footnot
 
 ### Word and Google Docs (not built: they need Jim's accounts)
 
+Jim, 2026-12-19: "word and googl doc add ons go to developer tasks": his part is docs/DEVELOPER_STEPS.md step 14.
+
 **Word.** An Office add-in: a web page in a task pane beside the document, with a manifest. It would read the
 document through Word's JavaScript API (paragraphs, content controls, the fields of Zotero's citations), and find,
 select and replace text as the euoffice panel does. The rules cannot run in Word as Kotlin: the core would be

@@ -1,6 +1,6 @@
 # Developer steps: one sitting, start to finish
 
-Last updated 2026-12-18. Everything that only the owner of eusuite's accounts, keys and source can do, in the order
+Last updated 2026-12-19. Everything that only the owner of eusuite's accounts, keys and source can do, in the order
 to do it, with every command and every click written here. Work down the page. Each step says how long it takes, what
 you need, exactly what to do, and how to tell it worked. Where a step waits on a build, the step says what to do
 meanwhile.
@@ -25,6 +25,7 @@ and 11 can run into the night.
 | [11](#11-euoffice-hours-of-building-start-it-last) | euoffice | hours of building, start it last | euoffice changes since 17 December |
 | [12](#12-install-on-your-own-devices-30-minutes) | Install on your own devices | 30 min | your phone and this computer up to date |
 | [13](#13-google-places-for-eumaps-about-an-hour-optional-a-card-is-needed) | Google Places for eumaps | about an hour | optional; needs a card |
+| [14](#14-eureferences-in-word-and-google-docs-about-an-hour-then-the-stores-reviews) | eureferences in Word and Google Docs | about an hour, then the stores' reviews | the reference checker for people outside eusuite |
 | [Keys](#where-every-key-is) | Where every key is | | reference |
 
 **Three rules for the whole sitting**
@@ -565,6 +566,34 @@ out, not on the map.
 **Worked if** Settings shows this month's use as zeros, and a search in a city you know offers the sort "Google rank"
 and moves the counts.
 
+## 14. eureferences in Word and Google Docs (about an hour, then the stores' reviews)
+
+eureferences' checker as an add-on beside a document in Word and in Google Docs, for people who do not use euoffice
+(Jim, 2026-12-04; put here 2026-12-19). What each add-on is: [EUREFERENCES.md](EUREFERENCES.md#word-and-google-docs-not-built-they-need-jims-accounts).
+The add-ons' code is not written yet: do the accounts below, tell me, and it is built against them. Nothing of yours is
+needed to try them on your own documents first (by hand, without either store).
+
+**You need** step 1 (GitHub as jimbonesgit): both add-ons are web pages that must live at a public https address, and
+GitHub Pages under jimbonesgit gives one for free (`https://jimbonesgit.github.io/eureferences/`).
+
+**Do: Word** (a Microsoft account of yours; the one for step 5 will do)
+1. https://partner.microsoft.com › Join › the free developer programme, as an individual, named Jim Bones.
+2. Nothing more until the add-in is built. Then: Partner Center › Marketplace offers › New offer › Office add-in, the
+   manifest file it gives you, the support page and privacy page it names (both on the Pages site above), Submit.
+   Microsoft's validation takes some days.
+
+**Do: Google Docs** (signed in as jimbonesmail@gmail.com)
+1. https://console.cloud.google.com › the project made in step 4 (or New project `eureferences`).
+2. APIs & Services › OAuth consent screen: External; app name `eureferences`; support email; the scope
+   `https://www.googleapis.com/auth/documents.currentonly` only (the "this document only" scope, which avoids Google's
+   security assessment).
+3. Nothing more until the add-on is built. Then: the Apps Script project it gives you › Deploy › Test deployment for
+   yourself; for everyone, Google Workspace Marketplace SDK › App configuration and Store listing (privacy and terms
+   pages on the Pages site), Publish. Google's review takes some days to weeks.
+
+**Worked if** "eureferences" shows in Word's Add-ins and in Google Docs' Extensions menu, and its panel lists the
+citations of a test document.
+
 ## Where every key is
 
 | Key | For | Where it goes | Kept by git? | State |
@@ -580,6 +609,8 @@ and moves the counts.
 | euinstaller's list key | signing `eu-index.json` | `eu-index-key.pem` at the top of the repository | no (ignored) | made 2026-12-18; in the backup at the top. Lost, no euinstaller anywhere believes a new list until people install a new euinstaller by hand. Its public half, `scripts/release/eu-index-public.pem`, is in git and in every euinstaller |
 | Google sign-in for eusync | Google Drive from the computer | `eusync-desktop/src/main/resources/drive-client.properties` | no (ignored) | in place; not checked lately that Google still accepts it |
 | Google Picker | joining a shared room on Drive | `drive-picker.properties` | no (ignored) | in place, same |
+| Microsoft Partner Center account | publishing eureferences' Word add-in | Microsoft's site only; nothing on this computer | no | step 14, not made |
+| Google OAuth consent (Docs, this document only) | eureferences' Google Docs add-on | the Google Cloud project; nothing on this computer | no | step 14, not made |
 | Sydney, Stockholm timetables | downloading those two | `eumaps/bake/feeds/keys.env` (`TFNSW_KEY=…`, `TRAFIKLAB_STATIC_KEY=…`) | no (ignored) | not needed yet |
 
 The ignored files are not in the public source and not in any backup git makes: a new computer needs them copied over
