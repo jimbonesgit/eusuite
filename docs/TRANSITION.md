@@ -6,11 +6,13 @@ and stands alone. Every step has the same four parts: what to **do**, how it sho
 others lean on first), but each stands alone: skip any, stop anywhere. No step breaks the old program, so you can
 always go back.
 
-You need an Android phone (Android 8 or newer), a computer with Linux (64-bit; the steps are written for Ubuntu 26.04,
+You need an Android phone (Android 8 or newer; eusafe needs Android 11), a computer with Linux (64-bit; the steps are written for Ubuntu 26.04,
 which euoffice also needs), or both. Nobody has to build anything: the apps are ready-made, and one small app,
 **euinstaller**, gets them and keeps them up to date. Start with step 0.
 
 How the steps are written: **bold** is a button or a line you touch; "Settings › Mail" means open Settings, then Mail.
+In most of these apps Settings is the gear at the top; if a small menu opens, choose **Open settings**. Settings has a
+search box, which finds any line named here.
 Lines set apart like this one are typed in the computer's Terminal (press the Super key, type "terminal", Enter):
 
     echo hello
@@ -38,17 +40,17 @@ works. "Tried" is what has been checked so far.
 
 | Extra | App | What it gives | You do | Tried |
 |---|---|---|---|---|
-| Signal, linked | eumessages | Your Signal chats in the one inbox: pictures, replies, reactions, edits, unsending, read marks | Step 8 | Against a made-up Signal only |
+| Signal, linked | eumessages | Your one-to-one Signal chats in the one inbox: pictures, replies, reactions, edits, unsending, read marks | Step 8 | Against a made-up Signal only |
 | WhatsApp, linked through its own page | eumessages | Your WhatsApp chats whole, and answering from the inbox | Step 8 | Against a made-up page only |
-| A WhatsApp backup, read with your key | eumessages | Old WhatsApp history and its pictures | eumessages › Settings › Where messages come from › WhatsApp backup; your 64-digit key from WhatsApp › Chats › Chat backup › End-to-end encrypted backup | Against a made-up backup only |
-| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Accept the pairing the first time eubrowser asks (step 1, step 2) | Here, with test entries |
-| eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 5 | Compiled, never run on a phone |
+| A WhatsApp backup, read with your key | eumessages | Old WhatsApp history and its pictures | eumessages › Settings › Where messages come from › WhatsApp backup: switch it on and choose the folder it names; your 64-digit key is in WhatsApp › Settings › Chats › Chat backup › End-to-end encrypted backup | Against a made-up backup only |
+| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Two switches and one yes: step 2, point 3 | Here, with test entries |
+| eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 7 | Compiled, never run on a phone |
 | Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 6; Zotero's "Allow other applications…" switch | One real library read, nothing written |
 | Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7: the switch "All books at once from Kindle in a browser" | Made-up exports and a stand-in of Amazon's notebook page only |
 | Films and series | eutube | Netflix, Disney+ and others in the one search | Step 10, last part; a free key | Made-up catalogue only |
 | The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 10 | Made-up TV and phone only |
 | Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
-| The phone and computer joined by Bluetooth | eusync | Links, the clipboard, a file or a one-time code sent between them; the phone's texts on the computer | Pair in eusync on both | Never over real Bluetooth |
+| The phone and computer joined by Bluetooth | eusync | Links, the clipboard, a file or a one-time code sent between them; the phone's texts on the computer | Pair them in both Bluetooth settings, then switch the link on in eusync › Nearby on both, and check that both show the same code | Never over real Bluetooth |
 | Google sign-in for eumail on the phone | eumail | Google's own sign-in page instead of an app password | A sign-in code, from Jim or of your own (step 9) | Built; never run against Google |
 
 ## 0. Get the apps
@@ -65,8 +67,20 @@ works. "Tried" is what has been checked so far.
    source** › Back › **Install**. If Play Protect says it doesn't know the app: **More details** › **Install anyway**.
    Both are Android's usual questions for an app that is not from its store.
 4. Open **euinstaller**. At the top touch **Allow euinstaller to install apps**, switch it on, and come back.
-5. Beside each app you want, touch **Get**, and say yes when Android asks. For the whole of this guide: eumeter,
-   eusafe, eubrowser, eusync, eufiles, eucalendar, eubooks, eumessages, eumail, euoffice, eutube.
+5. Beside each app you want, touch **Get**, and say yes when Android asks. If one says **Needs a newer Android**, this
+   phone is too old for that one. What this guide uses:
+
+   | App | For |
+   |---|---|
+   | eusafe | passwords |
+   | eubrowser | the web |
+   | eumail | mail |
+   | eucalendar | your calendar |
+   | eubooks | your books |
+   | eumessages | chats |
+   | euoffice | documents |
+   | eutube | YouTube |
+   | eumeter, eusync | a diary of your day, and what carries it and your passwords between phone and computer |
 
 From then on euinstaller brings newer builds once a day on Wi-Fi. On Android 12 and newer it does so without asking
 (the first time for an app you installed another way, it asks once). **Look now** at the bottom does it at once.
@@ -93,8 +107,8 @@ If an app later says Android **restricted** a setting (notification access, auto
 
    It ends with one line per app: **installed**, or NOT INSTALLED and where the reason is written.
 4. Open them from the menu like any program. eubrowser, eumail and eutube set themselves up the first time you open
-   them (they fetch their engine from Mozilla, a minute or two).
-5. GNOME only, if you want other programs' windows as tabs inside the family's: after `get all` or `get eushell`, log
+   them (they fetch Firefox or Thunderbird, which they are built on, from Mozilla; a minute or two).
+5. Only if you want other programs' windows as tabs inside these apps, and only on Ubuntu's normal desktop (GNOME): after `get all` or `get eushell`, log
    out and in, then:
 
        gnome-extensions enable eushell@eumeter.com
@@ -102,27 +116,42 @@ If an app later says Android **restricted** a setting (notification access, auto
 From then on the computer looks for newer builds once a day, and each app takes its new version the next time it is
 closed. An app that is open is never closed for you.
 
-### Between the two
+### Phone and computer together (10 minutes, only if you want your passwords on both)
 
-eusync carries what you choose between phone and computer. Open it on both and choose the same place to carry through
-(your own Google Drive, for example). Do it before step 1's last point if you want your passwords on both.
+eusync carries things between the two through a folder in your own Google Drive, or your own server. It travels with
+**eumeter**, a diary of your day, so eumeter has to be on the phone first, even if you don't use it yet.
 
-### From the source, instead
+1. Phone: open **eumeter**. Its short tour has a page "Where your record lives": **Choose a folder** (Documents is fine).
+2. Phone: open **eusync** › **I already use eumeter on this phone** › **Continue** › pick that same folder › **Set up
+   record sync…** › **Google Drive** › sign in.
+3. Computer: open **eusync** › **I already use eumeter — here or on another device** › **Google Drive** › **Open browser
+   and sign in**, with the same Google account. If Google warns that the app is unverified: **Advanced**, and continue.
 
-For anyone who would rather build it: [README](../README.md#getting-them). Apps you built yourself and apps from
-euinstaller can stand side by side on one device only if they were signed with the same key.
+(For developers who would rather build the apps: [README](../README.md#getting-them).)
 
 ## 1. 1Password → eusafe
 
+On the computer, get eubrowser too (step 0): it is what fills your logins there.
+
 **Do**
-1. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
+1. Open **eusafe** on the computer › **Keep passwords**, and choose a passphrase. It then asks you to write down **24
+   words** on paper. They are the only way back in if this computer is lost or you forget the passphrase: do it now
+   and keep the paper safe.
+2. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
    in a synced folder.
-2. eusafe: Settings › Bring in passwords › choose the file. It shows what would come in before anything is
-   written, and the whole import can be undone.
-3. "Delete the export file…" in eusafe, then empty the bin. Until then anyone who opens that file reads it all.
-4. Sign in to each site that uses a **passkey** and make a new one for eusafe: 1Password's do not come across.
-5. On the phone: eusafe › Settings › Autofill › **Open Android's autofill list**. Choose eusafe.
-6. Keep 1Password, unused, for a month. Then close it.
+3. eusafe: Settings › Bring in and export › **Bring in passwords** › **Choose the export file**. It shows what would
+   come in before anything is written, and the whole import can be undone.
+4. **Delete the export file…** in eusafe. If it can't delete it from there, delete it yourself and empty the bin. Until
+   then anyone who opens that file reads all your passwords.
+5. Sites where you sign in with a **passkey** (a finger or face instead of a password): sign in there once more and make
+   a new one, in eubrowser after step 2, point 3. 1Password's do not come across.
+6. Your passwords on the phone too, if you want. First "Phone and computer together" in step 0. Then:
+   - Computer: eusafe › Settings › Recovery › **Keep a copy outside this computer** › **Keep it with eusync**. Then press **Quick sync** in eusync.
+   - Phone: press **Quick sync** in eusync. Then open eusafe and choose **I have a recovery phrase** (not "Keep
+     passwords", which starts a new, empty safe) › **Bring it back with eusync** › type your 24 words › **Recover** ›
+     choose a PIN.
+7. Phone: eusafe › Settings › Autofill › **Open Android's autofill list**, and choose eusafe.
+8. Keep 1Password, unused, for a month. Then close it.
 
 **How it should work**
 - You unlock eusafe once with your PIN, passphrase or finger. In eubrowser, clicking a login box shows your login for
@@ -130,29 +159,37 @@ euinstaller can stand side by side on one device only if they were signed with t
 - At a new-password box it suggests one, and the save bar offers to keep what you typed.
 - A login not saved for the page you are on is confirmed in eusafe's own window.
 - Your one-time codes, cards, notes and attached files are in eusafe beside the logins.
-- The vault reaches your phone through eusync, after one yes to a plain prompt.
 
 **Test**
 - Ten entries you know, with a one-time code, a card and an attachment among them.
-- Sign in to three sites in eubrowser, and in one app on the phone.
+- Sign in to three sites in eubrowser (after step 2, point 3), and in one app on the phone.
 - Change a password through the suggestion, close everything, sign in with it.
-- Settings › Test your recovery, with the 24 words.
+- Settings › Recovery › **Test your recovery**, with the 24 words.
 
 **Cannot do yet**
 - The import follows 1Password's documented format and is new. Compare the counts; if something looks wrong, undo it and
   keep the export until you know.
-- Passkeys cannot be used on the computer yet, only on the phone.
+- Passkeys on the computer work in eubrowser only.
 
 ## 2. Chrome or Firefox → eubrowser
 
 **Do**
-1. Computer: Settings › Default Apps › Web › eubrowser. Phone: Settings › Apps › Default apps › Browser app › eubrowser.
-2. From Firefox: the first start offers to bring your whole profile over (later: the app menu › "Bring over from
-   Firefox…"). From Chrome: Settings › General › Import browser data.
-3. Pair it with eusafe when asked (step 1), and it fills your logins.
+1. Computer: at its first start eubrowser asks to be your browser: **Make default** (later: Settings › Apps › Default
+   Apps › Web). Phone: Settings › Apps › Default apps › Browser app › eubrowser.
+2. Computer, from Firefox: close Firefox; eubrowser's first start offers to bring your whole profile over (later:
+   right-click its icon › "Bring over from Firefox…"). From Chrome: Settings › General › Import browser data. On the phone
+   eubrowser starts empty.
+3. Computer: let eusafe fill your logins, once.
+   1. eusafe: Settings › Filling in eubrowser › switch on **Let eubrowser fill and save logins**.
+   2. Right-click eubrowser's icon › **eubrowser options…** › tick **Fill logins from eusafe**. Close eubrowser and open
+      it again.
+   3. On any site's login page click the eusafe button in the toolbar › **Connect to eusafe**, and allow it in eusafe's
+      window.
+
+   On the phone, eusafe fills eubrowser as it does every app: step 1, point 7.
 
 **How it should work**
-- Translate a site once and it stays translated: links inside it, and tabs opened from it.
+- Translate a page (the ☰ menu › Translate page…) and the whole site stays translated: links inside it, and tabs opened from it.
 - Files, mail and documents opened from it come up as tabs beside the page.
 
 **Test:** translate a site, follow three links, open one in a background tab. All in your language.
@@ -169,7 +206,8 @@ euinstaller can stand side by side on one device only if they were signed with t
        xdg-mime default eumail.desktop x-scheme-handler/mailto
 
    To go back, the same line with your old program, for example `thunderbird_thunderbird.desktop`.
-3. The gear lists the other addresses your Gmail sends from; one click adds one or all, each with the signature your
+3. If your Gmail also sends from other addresses: the gear › **Your other addresses (send as)**. Once your Sent folder has
+   loaded it lists the ones found there; one click adds one or all, each with the signature your
    sent mails from it carry.
 
 **How it should work**
@@ -188,7 +226,7 @@ euinstaller can stand side by side on one device only if they were signed with t
 
 ## 4. GNOME Files → eufiles
 
-**Do**: in eufiles, Settings › This computer's file manager › **Open folders for other programs**. If GNOME Files
+**Do**: in eufiles, Settings › Appearance and browsing › This computer's file manager › **Open folders for other programs**. If GNOME Files
 is open, it closes (its windows with it). Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin
 Files. To go back, turn the same switch off: GNOME Files becomes the program for folders again.
 
@@ -217,8 +255,9 @@ Files. To go back, turn the same switch off: GNOME Files becomes the program for
 **Do**
 1. In the old calendar, export it as a file (.ics). Google: Settings › Import and export › Export; it comes as a .zip,
    so unpack it first.
-2. eucalendar: the calendars page › Import a calendar file.
-3. On the phone you can instead let it show the calendars other apps already keep there.
+2. eucalendar: the **Calendars** button at the top (the layers icon) › **Import a calendar file**.
+3. On the phone you can instead show the calendars other apps already keep there: same page › **Show the calendars on
+   this phone**.
 
 **How it should work**
 - Swipe for the next month or day; touch the month's name to jump to another; hold a day to add an event.
@@ -236,7 +275,8 @@ Ready for a first try; keep Zotero installed, nothing in it is changed.
 
 **Do**
 1. Open **eureferences** from the menu (`sudo eu-apply-updates get eureferences` if it is not there).
-2. With Zotero open: **Bring in your library** › **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
+2. In Zotero 7: Settings › Advanced › tick **Allow other applications on this computer to communicate with Zotero**, and
+   leave Zotero open. In eureferences: **Bring in your library** › **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
    Press it again any time; only what is new or different is taken.
 3. A paper you are writing: open its .docx there. Typed citations that match one work for certain can be made
    live, or the whole paper put into another style. It writes a new file and leaves yours as it was.
@@ -262,12 +302,15 @@ works; on its page, the download button). Zotero › Refresh should find three c
 ## 7. Kindle → eubooks
 
 **Do**
-1. Put the EPUBs you own into eubooks: "Find my copies in a folder", or drop them on the window.
-2. Books read on a Kindle e-reader: connect it by USB with eubooks open. All its highlights come at once.
+1. Put the EPUBs you own into eubooks: **Add books** (top right), or on the computer drop them on the window. (EPUB is the
+   usual file of an e-book bought outside Amazon.)
+2. Books read on a Kindle e-reader, on the computer: **Bring your Kindle** (top right) › switch on **A Kindle e-reader** ›
+   **Show the steps**. Then connect it by USB with eubooks open: all its highlights come at once.
 3. Books read in the Kindle app, all at once:
-   1. Switch it on first: eubooks › Bring your Kindle › **More** › **All books at once from Kindle in a browser**.
+   1. eubooks › **Bring your Kindle** › switch on **Kindle in a web browser** › **Show the steps**. In the card "eubooks is
+      ready" press **More** and switch on **All books at once from Kindle in a browser**.
    2. On the computer, press **Open the helper page** there and drag its link "eubooks: Kindle notes" to your
-      browser's bookmarks bar. (On the phone: **Copy the helper**, then make a bookmark with it as the address.)
+      browser's bookmarks bar (Ctrl+Shift+B shows it). (On the phone: **Copy the helper**, then make a bookmark with it as the address.)
    3. Open `read.amazon.com/notebook` in that browser, signed in, and click the bookmark. Leave the page open until
       its small box says "saved" (about a second a book).
    4. Put the file it saved, `kindle-notebook-<date>.html`, in `~/Documents/eubooks/From Kindle/` or drop it on
@@ -295,6 +338,10 @@ again a week later: nothing doubles, and a highlight you removed in eubooks stay
 
 Both keep working in their own apps; eumessages joins as a linked device, as a computer does.
 
+**Do first:** open eumessages. On its first page, beside **Read other apps' messages**, touch **Allow**, and switch
+eumessages on in Android's list. (If Android says the setting is restricted: step 0.) Most messages arrive this way, also
+once the links below are made.
+
 **Do, Signal** (about 5 minutes)
 1. If Signal is on this same phone, have a computer or another phone ready: Signal only links by scanning with the
    camera, and a phone can't scan its own screen.
@@ -308,11 +355,12 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
 **Do, WhatsApp** (about 3 minutes)
 1. In eumessages: Settings › Where messages come from › WhatsApp's own page › **Link WhatsApp**.
 2. On the page choose "Log in with phone number" and enter your number; it shows a code.
-3. In WhatsApp: Linked devices › link with a phone number instead › enter the code.
+3. In WhatsApp: Settings › Linked devices › Link a device › Link with phone number instead, and type the code.
 
 **How it should work**
-- One inbox. A chat shows whole, with pictures, and you answer from there.
-- Signal: reactions, editing, unsending and read marks too.
+- One inbox, and you answer from there.
+- Signal: one-to-one chats with the pictures you receive, reactions, editing, unsending and read marks. Groups come only
+  from Signal's notifications. Pictures and voice messages can't be sent from here, and older messages don't come over.
 - WhatsApp: what its page shows, and what its notifications carry.
 
 **Test**
@@ -351,7 +399,7 @@ own sign-in page instead, and comes from Jim, who can give out at most 100; or m
 
 **Then**
 1. Turn on notifications for the Inbox only, if you are asked.
-2. In eumessages: Settings › **Mail**. Choose whether and how mail shows there, or leave it off.
+2. In eumessages: Settings › Messages and mail › **Mail**. Choose whether and how mail shows there, or leave it off.
 3. Once it has run for a few days, switch off notifications in Gmail's app, so each mail is told once.
 
 **How it should work**
@@ -377,7 +425,7 @@ app**; under Clients make one of type **iOS** with the bundle ID `com.eumeter.eu
 eutube is SmartTube with eusuite's look, plus a phone app that browses, plays and is the TV's remote. It installs
 **beside** SmartTube, so you can try it without removing anything.
 
-### On a projector, a TV or a box that runs Android
+### On a projector, a TV or a box that runs Android (called the projector below)
 
 **Do**
 1. If you have SmartTube there: Settings › Backup/Restore › Backup app data. Write down where it says the file went.
@@ -404,13 +452,14 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
      with `eutube-…apk` from `github.com/jimbonesgit/eusuite/releases`. It has no updates by itself then.
 4. Open eutube. If it is not on the first screen, it is under Apps › See all. It starts with the TV's interface by itself
    on anything with no touch screen.
-5. Sign in if you want your own subscriptions: Settings › Accounts. It shows a code to enter on your phone or computer.
-6. Your SmartTube settings: Settings › Backup/Restore › restore, and choose the file from point 1. It should be taken,
-   but has not been tried; setting the few things you use again is the sure way.
-7. On your phone get eutube too (euinstaller › Get). With both on the same Wi-Fi, touch the **TV icon**: the
+5. Sign in if you want your own subscriptions: Settings › Accounts › **Sign in**. It shows a code to enter on your phone or computer.
+6. Your SmartTube settings: Settings › Backup/Restore › **Restore app data**, and pick the backup if it is in the list.
+   This has not been tried; if nothing is found, set the few things you use again by hand.
+7. On your phone get eutube too (euinstaller › Get). Once eutube has been opened on the projector, and with both on the
+   same Wi-Fi, touch the **TV icon** at the top of eutube on the phone: the
    projector is listed by its name. Touch it once; from then on the phone is its remote.
 8. **Films and series on the TV** (don't skip it: it is the one device where the key is easy to forget). On the TV:
-   eutube › Settings › Search › Films and series › the key field. Paste the free key (below) rather than typing it:
+   eutube › Settings › Search › Films and series › **Enter your key**. Paste the free key (below) rather than typing it:
    copy it on your phone, then paste with the Google TV app's keyboard, if your TV works with it. Tick the services you
    have and check the country.
 

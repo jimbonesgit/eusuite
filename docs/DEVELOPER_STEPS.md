@@ -489,6 +489,19 @@ APK Signature Scheme v3 rotation). So:
 - a phone on Android 8 sees the debug key's signature on the same file (the key move needs Android 9); that is fine;
 - the debug key now matters: it is in the backup at the top of this page.
 
+**Once, before anyone uses the release: tell Google the release key, for eusync's Drive** (5 minutes). On a phone Google
+knows eusync by its package and the key it is signed with. Until 18 December that was the debug key; a release carries
+the release key. Without this, "Sign in with Google" in eusync on a phone may answer "Google sign-in isn't switched on in
+this build of eusync".
+1. https://console.cloud.google.com, the account and project that hold **eusync**'s sign-in (not eumail's) › Google Auth
+   Platform › **Clients**. Leave the Android client that is there (the debug key).
+2. Create client › **Android** › name `eusync release` › package `com.eumeter.eusync` › SHA-1:
+
+       3F:46:2E:32:F6:2C:C0:06:8C:46:66:74:8D:42:1C:3E:64:BA:2F:D1
+
+   Create. Nothing has to be downloaded or built again; Google may need a few minutes.
+3. **Audience** says "In production". In Testing only listed people can sign in, and each is signed out after 7 days.
+
 **Do**
 1. Build the Gradle apps (about an hour; one big build, start nothing else):
 
