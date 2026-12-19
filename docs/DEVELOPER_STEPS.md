@@ -113,7 +113,10 @@ left running".
 
 ## 2. GitHub as jimbonesgit (5 minutes)
 
-This computer's `gh` is signed in as the private account. Add jimbonesgit beside it:
+This computer's `gh` is signed in as the private account. Add jimbonesgit beside it, in any folder (gh's sign-ins
+belong to your user, not to a folder), in a second terminal if an install is running in the first. When the browser
+opens, make sure it is signed in to GitHub as jimbonesgit; if it shows the private account, sign out there first or
+paste the link into a private window.
 
     gh auth login             # GitHub.com › HTTPS › Login with a web browser; sign in as jimbonesgit in the browser
     gh auth setup-git         # git pushes then sign in as whichever account gh has active
