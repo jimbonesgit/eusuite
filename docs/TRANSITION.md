@@ -349,6 +349,10 @@ eutube is SmartTube with eusuite's look, plus a phone app that browses, plays an
    but has not been tried; setting the few things you use again is the sure way.
 7. On your phone install eutube too (`./install-phone.sh eutube`). With both on the same Wi-Fi, touch the **TV icon**: the
    projector is listed by its name. Touch it once; from then on the phone is its remote.
+8. **Films and series on the TV** (don't skip it: it is the one device where the key is easy to forget). On the TV:
+   eutube › Settings › Search › Films and series › the key field. Paste the free key (below) rather than typing it:
+   copy it on your phone, then paste with the Google TV app's keyboard, if your TV works with it. Tick the services you
+   have and check the country.
 
 **How it should work**
 - Find something on the phone, "Play on TV", and it plays there. The phone has play, pause, seek, next and volume, and
