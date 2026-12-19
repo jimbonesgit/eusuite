@@ -185,6 +185,8 @@ it at `https://jimbonesgit.github.io/`. Paste the whole block:
 The last `gh api` line may answer that the site already exists: that is fine. Commits are made as Jim Bones with
 jimbonesgit's no-reply address, never your own git name. After a minute or two
 https://jimbonesgit.github.io/privacy.html opens. Later changes to `site/`: the same block without `gh repo create`.
+The eumeter and eusync privacy policy stays where it is, on its own site `jimbonesgit.github.io/eumeter-site/` (its own
+repository, untouched by this); the new home page links to it.
 
 In Google's console below, on **Branding**: app home page `https://jimbonesgit.github.io/`, privacy policy
 `https://jimbonesgit.github.io/privacy.html`, authorized domain `jimbonesgit.github.io`. Terms of service may stay
