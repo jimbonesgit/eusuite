@@ -269,16 +269,24 @@ it starts that service's app.
 
 ## 6. Telegram (5 minutes)
 
-Telegram in eumessages is not built yet. It needs an app key from Telegram, and the key decides whether it can be.
+Telegram in eumessages is not built yet. It needs an app key from Telegram, which may be built into the app but never
+published with its source (Telegram's rule), so it lives in a file git never keeps.
 
 **Do**
 1. https://my.telegram.org › sign in with your phone number (Telegram sends a code to your Telegram app) › **API
    development tools**.
 2. App title `eumessages`, short name `eumessages`, platform Android, the rest empty › Create.
-3. Put the `api_id` (a number) and the `api_hash` (32 letters and digits) in eusafe as a note "Telegram for
-   eumessages".
-4. Tell me that they exist, not what they are. I will build Telegram to read them from a file git never keeps, and
-   tell you where to put them.
+3. Put the two values in a file at the top of the repository (open it in VS Code: `code ~/Documents/GitHub/measure/telegram.properties`):
+
+       api_id=<the number>
+       api_hash=<the 32 letters and digits>
+
+   Save, then in a terminal `chmod 600 ~/Documents/GitHub/measure/telegram.properties`. git ignores the file, and the
+   source check refuses to publish if it was ever committed.
+4. Note both in eusafe as "Telegram for eumessages" too. (They can always be read again at my.telegram.org.)
+
+**Worked if** `git status --short` in the repository does not list `telegram.properties`. Nothing uses it until
+Telegram is built in eumessages; then the build reads it.
 
 ## 7. Publish the source (15 minutes)
 
@@ -776,7 +784,7 @@ citations of the document.
 | eumail Google client ID | Gmail sign-in on the phone | `eumail/android/oauth-clients.properties` | yes, public by nature | step 3 |
 | eumail Microsoft client ID | Outlook sign-in on the phone | the same file | yes, public by nature | step 4, if wanted |
 | Film catalogue key | eutube's Netflix and others | eutube's settings on each device | no | step 5 |
-| Telegram `api_id`, `api_hash` | Telegram in eumessages | eusafe until Telegram is built | no | step 6 |
+| Telegram `api_id`, `api_hash` | Telegram in eumessages | `telegram.properties` at the top of the repository, and eusafe | no (ignored; the source check refuses it) | step 6 |
 | Google Places key | eumaps ratings | the Cloudflare Worker's secret only | no | step 13, optional |
 | eumaps group key | phones reaching the Worker | the Worker's secret, eumaps' settings | no | step 13, optional |
 | Release signing key | every phone app, yours and the public ones | `eumeter-upload.jks`, `keystore.properties` | no (ignored) | in place; backed up in `~/Dropbox/Other/eukeys`, the passwords in eusafe too: lose them and no app can ever be updated, on any phone |

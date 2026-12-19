@@ -16,6 +16,8 @@
 *.jks
 *.keystore
 keystore.properties
+# Telegram app key for eumessages (api_id, api_hash): built into the app, never published with the source
+telegram.properties
 
 # Generated files
 app/build/
