@@ -352,7 +352,7 @@ private fun BookRow(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean,
                     Text("Is one of these your copy?", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (m in s.candidates.take(3)) FilledTonalButton(onClick = { kindle.decide(s, m.book.id); scope.launch { kindle.refresh() } }) {
-                            Text(m.book.title + (m.book.authors.firstOrNull()?.let { " — $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(m.book.title + (m.book.authors.firstOrNull()?.let { ", $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(onClick = addCopy) { Text("Add my copy") }
                         TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("I have no copy") }
