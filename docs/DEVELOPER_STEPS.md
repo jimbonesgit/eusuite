@@ -11,7 +11,7 @@ numbered in the order you do them.
 |---|---|---|---|
 | 1. Get ready | [Back up](#back-up-first-the-files-only-this-computer-has) (done) and [0](#0-before-you-start-5-minutes) | | |
 | 2. Install | [1](#1-install-on-both-devices-an-hour-or-more-the-first-time-building-by-itself) | [2](#2-github-as-jimbonesgit-10-minutes) to [6](#6-telegram-5-minutes), in the browser | every app on both devices |
-| 3. Move over on the computer | transition [1 to 8](TRANSITION.md#1-1password--eusafe), in order | between them, [7](#7-publish-the-source-15-minutes) and [8](#8-publish-the-eumaps-maps-and-timetables-15-minutes) | passwords, browser, mail, files, calendar, references, books, messages |
+| 3. Move over on the computer | transition [1 to 8](TRANSITION.md#1-1password--eusafe), in order | between them, [7](#7-publish-the-source-20-minutes) and [8](#8-publish-the-eumaps-maps-and-timetables-15-minutes) | passwords, browser, mail, files, calendar, references, books, messages |
 | 4. Mail on the phone | [9](#9-build-eumail-for-the-phone-and-sign-in-about-an-hour-mostly-waiting), then transition [9](TRANSITION.md#9-mail-on-the-phone-gmails-app--eumail) | carry on with stage 3 | Gmail on the phone |
 | 5. Updates for everyone | [10](#10-a-release-anyone-can-download-an-hour-of-building-then-15-minutes) | transition [10](TRANSITION.md#10-smarttube-or-youtube-on-a-tv--eutube), eutube | your devices and everyone's update themselves from here on |
 | 6. Overnight | [11](#11-euoffice-hours-of-building-start-it-last); in the morning transition [11](TRANSITION.md#11-word-or-wps--euoffice) | sleep | euoffice with the References panel |
@@ -122,6 +122,8 @@ Since 19 December everything of eusuite is under jimbonesgit alone, the private 
 history was rewritten so that every commit is by Jim Bones, and nothing in it names the old private account. So `gh`,
 git and VS Code need jimbonesgit and nothing else. Any folder will do for the commands (gh's sign-ins belong to your
 user, not to a folder); use a second terminal if an install is running in the first.
+
+**Did step 2 before 19 December?** Then its rest is done in [step 7, point 1](#7-publish-the-source-20-minutes); go on.
 
 1. jimbonesgit in `gh` (done, if `gh auth status` lists it), active:
 
@@ -291,62 +293,74 @@ published with its source (Telegram's rule), so it lives in a file git never kee
 **Worked if** `git status --short` in the repository does not list `telegram.properties`. Nothing uses it until
 Telegram is built in eumessages; then the build reads it.
 
-## 7. Publish the source (15 minutes)
+## 7. Publish the source (20 minutes)
 
 You decided on 2026-12-18 to make the whole source public, so that anyone can use the apps and see how they are
 progressing. It goes to **github.com/jimbonesgit/eusuite**, with its history, under the GPL 3 licence already at the
-top of the repository.
+top of the repository. Everything below happens in one terminal, from the repository's folder.
 
-**What is published is a copy, made by the script.** In every commit of the history:
-- every commit is credited to jimbonesgit (its GitHub noreply address, never your mail address);
-- the private account's name reads "the private account";
-- your given name reads **Jim** everywhere, also in file names and paths (the three docs addressed to you, your home
-  folder). Your last name appears nowhere;
-- swear words are starred (`f***`, `f***ing`, `s***`, `d***`). There were twelve, all quotes of you, in comments and
-  docs;
-- Python's cache files and an office lock file, which were kept by mistake, are left out (they held the computer's
-  name).
+**Where things stand (19 December).** This repository's history was rewritten: every commit is by Jim Bones, and the
+old private account appears in no commit and no file. Your private working copy moves to
+`jimbonesgit/eusuite-work` (point 1), so everything of eusuite is under jimbonesgit. The old history is kept, outside
+the repository, in `~/Documents/GitHub/measure-history-before-jimbones.bundle`; delete it once you are happy.
 
-Data that is other people's words is left as it is: place names in eumaps' place list (a saint's town keeps its
-saint), test fixtures. Dates and everything else are unchanged. Before anything is pushed, every commit and every file of the copy
-is read again, and the script refuses if any of these words is left. The same history always makes the same copy, so
-publishing again later only adds the new commits on top; nothing is ever replaced. Your private repository itself is
-not changed: there your name stays as it is.
+**What the public copy is.** The script makes a copy of the history and publishes that. In every commit of the copy:
+- every commit is credited to jimbonesgit (its GitHub no-reply address, never your mail address);
+- your given name reads **Jim** everywhere, also in file names and paths. Your last name appears nowhere;
+- swear words are starred (`f***`, `s***`, `d***`), all quotes of you;
+- Python's cache files and an office lock file are left out.
+Data that is other people's words is left as it is (place names, test fixtures). Before anything is pushed, every
+commit and every file of the copy is read again, and the script refuses if any of these words is left. The same
+history always makes the same copy, so publishing again later only adds the new commits on top. Your private copy
+(`eusuite-work`) keeps everything as it is.
 
-**Still public, and staying public once seen:**
-- **Your words.** The documents quote your requests and decisions word for word, as Jim, the frustrated ones too
-  (starred).
-- **"Jim Bones"**, the name on the release signing key (step 10). It is inside every phone app a release carries.
-- **Plans and open questions** in `docs/`, including what is unfinished and what has never been tried on a device.
-- Your contact address for eumaps' journey server (jimbonesmail@gmail.com). It is already in the app.
-
-What is NOT in it, as checked on 2026-12-18:
+**Not in it** (the script checks each time):
 - no key, password or signing file, now or in any earlier commit;
-- no data of yours: no record, message, mail, Zotero or Kindle content;
-- no file large enough for GitHub to refuse.
-The script checks all of this again each time it runs.
+- nothing with a free cap: your eumail Google client and your Telegram key live in files git ignores
+  ([What stays private](#what-stays-private-because-it-has-a-cap)), and were taken out of the history too;
+- no data of yours (record, messages, mail, Zotero, Kindle), and no file too large for GitHub.
+
+**Public once published:** your words in the docs (as Jim, swears starred), "Jim Bones" on the release key,
+plans and open questions in `docs/`, and jimbonesmail@gmail.com (already in eumaps).
 
 **Do**
-1. The check (it publishes nothing and uses no network):
+1. **Your private copy to jimbonesgit** (once; skip the lines already done):
+
+       cd ~/Documents/GitHub/measure
+       gh auth switch -u jimbonesgit          # gh api user -q .login must print jimbonesgit
+       gh auth setup-git
+       gh repo create jimbonesgit/eusuite-work --private --description "eusuite, working copy"
+       git push -u origin main               # the remote already points there
+
+   Then in VS Code: the Accounts icon (bottom left) › sign out of GitHub › sign in as jimbonesgit. Source Control ›
+   Sync Changes now backs up to `jimbonesgit/eusuite-work`. Then take the old account out of `gh`: `gh auth status`
+   names it, `gh auth logout -u <that name>`. On github.com (signed in as the old account), archive or delete its old
+   repository once `github.com/jimbonesgit/eusuite-work` shows today's commits by Jim Bones.
+   If you did not run step 3's site block (the privacy page at jimbonesgit.github.io), run it now: it needs
+   jimbonesgit active, which it now is.
+2. **The check** (publishes nothing, uses no network):
 
        scripts/publish-source.sh
 
-   It ends with "Nothing stops it" or with "NOT PUBLISHED" and the reason. Read what it lists.
-2. Publish:
+   It must end with "Nothing stops it". If it says "NOT PUBLISHED", send me its last 20 lines.
+3. **Publish:**
 
        scripts/publish-source.sh --go
 
    The first time, it creates the public repository. It ends with "PUBLISHED: github.com/jimbonesgit/eusuite now has
    main as of …".
-3. On github.com/jimbonesgit/eusuite:
+4. **On github.com/jimbonesgit/eusuite:**
    - ⚙ beside About: add the topics `android`, `linux`, `privacy`, `kotlin`, `compose`.
    - Settings › General › Features: keep **Issues** on (the README sends people there). Turn off Wiki and Projects,
      unless you want them.
    - Settings › Code security: turn on **Secret scanning** and **Push protection** (free for public repositories).
 
-**Worked if** the page shows the README "eusuite" and the app table, and the newest commit is today's, by jimbonesgit.
+**Worked if**
+- github.com/jimbonesgit/eusuite-work (private) shows the newest commit by Jim Bones, and VS Code's Sync goes through;
+- github.com/jimbonesgit/eusuite shows the README "eusuite" and the app table, newest commit today's, by jimbonesgit;
+- `gh auth status` lists jimbonesgit only.
 
-**Afterwards:** run `scripts/publish-source.sh --go` whenever you want the public copy to catch up. It is never
+**Afterwards:** `scripts/publish-source.sh --go` whenever you want the public copy to catch up. It is never
 automatic.
 
 ## 8. Publish the eumaps maps and timetables (15 minutes)
