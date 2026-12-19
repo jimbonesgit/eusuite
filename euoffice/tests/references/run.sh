@@ -24,6 +24,7 @@ if [ -z "${EUR_NET:-}" ]; then
   exit
 fi
 ip link set lo up
+trap 'kill $(jobs -p) 2>/dev/null; sleep 2; kill -9 $(jobs -p) 2>/dev/null; true' EXIT  # the shell and the editor end here, before the folder goes
 gnome-shell --headless --wayland --no-x11 --virtual-monitor 1600x1000 --wayland-display eu-r > "$EUR/shell.log" 2>&1 &
 sleep 6
 export WAYLAND_DISPLAY=eu-r QT_QPA_PLATFORM=wayland QTWEBENGINE_REMOTE_DEBUGGING=9333 COOL_NO_AUTOSAVE=1 SAL_LOG=-INFO-WARN TMPDIR="$EUR/tmp"
