@@ -33,8 +33,6 @@ fun schemeOf(p: Map<String, Color>) = ColorScheme(
 /** Fenix's grounds beyond Material's, moved as EuTide moves any ground (shadeReadable, the scheme's texts). */
 val EXTRAS = listOf("surfaceContainerSelected" to "colorSurfaceContainerSelected", "sheetOutline" to "colorSheetOutline", "layer2" to "layer2")
 
-/** Fenix's own attrs (res/values/attrs.xml) that take only a reference, not a colour written in place. */
-val REFERENCE_ONLY = setOf("colorSurfaceContainerSelected", "colorSheetOutline", "layer2")
 
 fun palettes(file: File): Map<String, Map<String, Color>> =
     file.readLines().filter { it.isNotBlank() }.map { it.trim().split(Regex("\\s+")) }
@@ -81,14 +79,11 @@ fun main(args: Array<String>) {
             xml.append("    <style name=\"$name\" parent=\"\">\n")
             val colours = StringBuilder()
             for ((attr, c) in overlay(p, EuTide.Tide(-1f + d * DAY_STEP, -1f + s * SEASON_STEP), dark)) {
-                if (attr in REFERENCE_ONLY) {
-                    // Fenix declares these attrs format="reference": a colour of their own, named by the overlay
-                    val colour = "${name.lowercase()}_${attr.lowercase()}"
-                    colours.append("    <color name=\"$colour\">${hex(c)}</color>\n")
-                    xml.append("        <item name=\"$attr\">@color/$colour</item>\n")
-                } else {
-                    xml.append("        <item name=\"$attr\">${hex(c)}</item>\n")
-                }
+                // every colour is a resource of its own: Fenix reads some attrs by resource id (getColorFromAttr:
+                // colorSurface for the navigation bar at start), and a raw value there has id 0 and crashes the app
+                val colour = "${name.lowercase()}_${attr.lowercase().removePrefix("android:")}"
+                colours.append("    <color name=\"$colour\">${hex(c)}</color>\n")
+                xml.append("        <item name=\"$attr\">@color/$colour</item>\n")
             }
             xml.append("    </style>\n")
             xml.append(colours)
