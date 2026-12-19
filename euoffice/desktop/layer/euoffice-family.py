@@ -28,6 +28,13 @@ a reader for that one page and nothing else: GET only, /api/ only, and only a
 request whose Origin is file:// (a website's is its own address or "null", and
 no page can choose it), asked for by this name (no rebound host names).
 
+Beside it, EUREFERENCES FOR THE EDITOR'S PAGE (2026-12-19, docs/EUREFERENCES.md "In euoffice"): when
+eureferences is installed, POST http://localhost:23129/eureferences/ask carries the page's question (check, search,
+cite, restyle) to eureferences' own rules, run as `eureferences --editor` beside the door and spoken to over a pipe,
+one JSON line each way. The same gate as Zotero's (Origin file://, this name); started at the first question, ended
+when it has been idle for ten minutes and always when the door ends (its input closes). Without eureferences
+installed, /eureferences/hello says so and the page shows nothing of it.
+
 Started by the launcher beside the editor (--while-pid: it leaves when the
 editor does). When another live copy already answers on the socket it
 leaves at once; a socket nobody answers on is a dead copy's and is taken.
@@ -582,12 +589,108 @@ def zotero_style_list():
     return sorted(out.values(), key=lambda s: s["title"].lower())
 
 
+def eureferences_program():
+    """eureferences on this computer, as the family finds it (eu-desk FamilyOpen.program), or None."""
+    given = os.environ.get("EUOFFICE_EUREFERENCES")          # tests: a stand-in, or the core's own helper
+    for p in ([given] if given else []) + ["/opt/eureferences/bin/eureferences", os.path.expanduser("~/.local/bin/eureferences")]:
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+REF_OPS = {"hello", "search", "check", "cite", "restyle", "styles"}
+REF_IDLE, REF_WAIT = 600.0, 90.0
+
+
+class References:
+    """eureferences' rules for the page: one helper process at a time, asked one question at a time."""
+
+    def __init__(self, program=eureferences_program, now=time.monotonic):
+        self.program, self.now = program, now
+        self.lock = threading.Lock()
+        self.proc, self.last, self.n = None, 0.0, 0
+
+    def there(self):
+        return self.program() is not None
+
+    def _start(self):
+        prog = self.program()
+        if not prog:
+            return None
+        self.proc = subprocess.Popen([prog, "--editor"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     start_new_session=False, close_fds=True)
+        return self.proc
+
+    def ask(self, req):
+        with self.lock:
+            p = self.proc if self.proc and self.proc.poll() is None else self._start()
+            if p is None:
+                return {"ok": False, "error": "absent"}
+            self.n += 1
+            req = dict(req, n=self.n)
+            self.last = self.now()
+            got = {}
+            def read():
+                try:
+                    got["line"] = p.stdout.readline()
+                except Exception:
+                    pass
+            try:
+                p.stdin.write((json.dumps(req) + "\n").encode()); p.stdin.flush()
+            except OSError:
+                self._end()
+                return {"ok": False, "error": "eureferences did not answer"}
+            t = threading.Thread(target=read, daemon=True); t.start(); t.join(REF_WAIT)
+            self.last = self.now()
+            try:
+                a = json.loads(got.get("line") or b"null")
+            except ValueError:
+                a = None
+            if not isinstance(a, dict) or a.get("n") != self.n:
+                self._end()                     # out of step or silent: a fresh one next time
+                return {"ok": False, "error": "eureferences did not answer"}
+            a.pop("n", None)
+            return a
+
+    def _end(self):
+        p, self.proc = self.proc, None
+        if p and p.poll() is None:
+            try:
+                p.stdin.close()
+            except OSError:
+                pass
+            try:
+                p.wait(3)
+            except subprocess.TimeoutExpired:
+                p.kill(); p.wait(3)
+
+    def tick(self):
+        """Idle for ten minutes: it goes, and is started again at the next question."""
+        if self.lock.acquire(blocking=False):
+            try:
+                if self.proc and self.now() - self.last > REF_IDLE:
+                    self._end()
+            finally:
+                self.lock.release()
+
+    def ending(self):
+        with self.lock:
+            self._end()
+
+
+REFERENCES = References()
+
+
 class ZoteroDoor(http.server.BaseHTTPRequestHandler):
     timeout = 10
 
+    def ours(self):
+        return self.headers.get("Origin") == "file://" and self.headers.get("Host") == f"localhost:{DOOR}"
+
     def do_GET(self):
-        if (self.headers.get("Origin") != "file://" or self.headers.get("Host") != f"localhost:{DOOR}"
-                or not self.path.startswith(("/api/", "/styles/", "/styles-files/"))):
+        if self.path == "/eureferences/hello" and self.ours():
+            return self.give(200, "application/json", json.dumps({"there": REFERENCES.there()}).encode(), {})
+        if not self.ours() or not self.path.startswith(("/api/", "/styles/", "/styles-files/")):
             return self.give(403, "text/plain", b"", {})
         # the styles Zotero has on this computer: a citation needs its style's layout, and not the internet
         if self.path == "/styles-files/styles.json":
@@ -605,6 +708,29 @@ class ZoteroDoor(http.server.BaseHTTPRequestHandler):
             return self.give(502, "text/plain", b"Zotero does not answer", {})
         kept = {h: r.headers[h] for h in ("Total-Results", "Last-Modified-Version", "Link") if r.headers[h]}
         self.give(r.status, r.headers.get("Content-Type", "text/plain"), body, kept)
+
+    def do_POST(self):
+        """The page's question for eureferences. Sent as text/plain, so no browser asks first (no preflight)."""
+        if self.path != "/eureferences/ask":
+            return self.give(501, "text/plain", b"", {})
+        if not self.ours():
+            return self.give(403, "text/plain", b"", {})
+        try:
+            size = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            size = -1
+        if not 0 < size <= 8_000_000:
+            return self.give(413, "text/plain", b"", {})
+        try:
+            req = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            req = None
+        if not isinstance(req, dict) or req.get("op") not in REF_OPS:
+            return self.give(400, "application/json", b'{"ok": false, "error": "bad request"}', {})
+        # a file is read only when it is a document open in this editor, never a path a page names at will
+        if "path" in req and str(req.get("path")) not in [t["path"] for t in LENDER.tabs() if t["path"]]:
+            return self.give(403, "application/json", b'{"ok": false, "error": "not an open document"}', {})
+        self.give(200, "application/json", json.dumps(REFERENCES.ask(req)).encode(), {})
 
     def give(self, status, kind_, body, more):
         self.send_response(status)
@@ -638,6 +764,10 @@ def ticking():
         time.sleep(3)
         try:
             LENDER.tick()
+        except Exception:
+            pass
+        try:
+            REFERENCES.tick()
         except Exception:
             pass
 
@@ -681,6 +811,7 @@ def main():
             threading.Thread(target=serve, args=(c,), daemon=True).start()
     finally:
         LENDER.ending()
+        REFERENCES.ending()
         srv.close()
         try:
             os.unlink(path)

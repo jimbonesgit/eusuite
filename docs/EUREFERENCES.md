@@ -1,7 +1,8 @@
 # eureferences — notes
 
-Status: **the core and a desktop window are built and tested; nothing is in euoffice, Word or Google Docs yet**
-(2026-12-04, second round 2026-12-06, Word documents 2026-12-15, the window 2026-12-16). `eureferences-core` is a plain-Kotlin
+Status: **the core, a desktop window and a References panel inside euoffice on the desktop are built and tested;
+nothing is in Word or Google Docs** (2026-12-04, second round 2026-12-06, Word documents 2026-12-15, the window
+2026-12-16, inside euoffice 2026-12-19: "In euoffice" below). `eureferences-core` is a plain-Kotlin
 module with no screen: it reads citations and reference lists by rule, matches
 them both ways, holds a library (BibTeX, CSL-JSON, RIS files, or the person's
 Zotero read live), resolves loose references, writes six styles (with their
@@ -9,8 +10,8 @@ italics marked for a host that can set them), proposes corrections,
 writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
 tests (`scripts/gb :eureferences-core:test`) and, once, on Jim's own Zotero
-library ("The real library" below); never on a real manuscript. Not built: a phone app, the euoffice integration, the
-Google Docs and Word add-ons. The Crossref client is written but has never
+library ("The real library" below); never on a real manuscript. Not built: a phone app, the
+Google Docs and Word add-ons (what they would take: "Word and Google Docs" below). The Crossref client is written but has never
 spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
@@ -78,6 +79,9 @@ app or a phone app can each take it as it is. Rules only, no AI.
 | `LiveCitations.kt` | A citation as Zotero keeps it inside a document: the field's code and JSON, a work's address, the document's settings. Mendeley's is read too; EndNote's and Citavi's are recognised and never touched. |
 | `WordFile.kt` | A .docx read and changed: its live citations, the works it carries, `linked` (typed citations made live), `restyled` (another style), `mended`. |
 | `Check.kt` | The check from a terminal (`runCheck` is the same without the terminal, for tests). |
+| `LiveStyle.kt` | Live citations written in a style, wherever they are kept: one reckoning of numbers, year letters and the list for `WordFile.restyled` and for euoffice. |
+| `Editor.kt` | `EditorDesk`: what euoffice's page asks (check, search, cite, restyle), answered with places as words an editor can find, never offsets; `Markdown.plain`: the editor's Markdown back to the text as typed. |
+| `EditorHelper.kt` | The same over a pipe, one JSON line each way: `eureferences --editor`, started by euoffice's door only. |
 
 ### Running the check
 
@@ -213,6 +217,97 @@ its own tests; the packaged program started once in a private headless GNOME,
 a second start handing its file to the first. Not checked: the button against
 a real Zotero from the installed program (the same reader was run on Jim's
 library from the tests).
+
+### In euoffice (desktop, 2026-12-19)
+
+Jim, 2026-12-04: "to be able to integrate ofc with euoffice". A text document open in euoffice has a
+**References** button in the bar beside the tabs when eureferences is installed; without eureferences nothing of it
+shows. It opens a panel at the right of the document, plain until asked, in the family's grounds and amber, every
+line copyable, the lists scrolling. Three places and two settings:
+
+- **Check.** The document as it stands, unsaved changes included, against its own list and the library: cited but
+  not listed, listed but never cited, a year or a name that differs, two entries that fit, a list that is missing.
+  A loose citation the list lacks comes with the work of the library it means, or the candidates. **Go to** selects
+  the place in the text. Below them, the **corrections** the rules propose (a year put right, an entry written out
+  from the library, a cited work added to the list), each with its reason, the old text and the new: **Accept**
+  writes that one into the document as typing would (italics included; Undo takes it back), **Copy** copies it.
+  Nothing is applied by itself and there is no "accept all". A correction that spans paragraphs (a whole list put
+  in another order) can only be copied.
+- **Cite.** The library, searched as you type; **Cite at the cursor** puts in the work as Zotero's own live citation
+  (a field in a .docx, a reference mark in an .odt, as Zotero's Word and LibreOffice plugins write them), with a
+  page if one is given. The numbers and year letters of the other live citations, and a live list if there is one,
+  are put right at once.
+- **Style.** "Write the live citations in this style" rewrites every live citation and the live list (the same
+  reckoning as `WordFile.restyled`, `LiveStyle.kt`); typed citations follow through the check's corrections in the
+  chosen style. "Put a live reference list at the cursor" adds Zotero's own list field there.
+- **Style** at the top is "As the document is" until chosen: the rules then take the style of the kind the document
+  cites in (numbers or names) that would change it least, and say which. A choice is kept for the next document.
+- **Also my Zotero on this computer**, off until ticked: the person's own Zotero joins the window's library, read
+  through its local API exactly as the window reads it, never written.
+
+How it is put together (fitted to Collabora's own model, nothing of theirs edited, no engine rebuild):
+
+- **The page**: `euoffice/branding/branding.js` asks euoffice's door whether eureferences is installed and, if so,
+  puts the button in through upstream's own integrator hook (`UIManager.insertButton`, what the WOPI "Insert_Button"
+  message calls; the press comes back as upstream's "Clicked_Button"). The panel is `branding-references.js`
+  (loaded at the first press), its look in `branding.css` (the page's policy refuses styles written by a script).
+  Upstream's `browser/Makefile.am` copies every `branding*` file into the page, so no build step changed. It speaks
+  only upstream's words to the editor: the live body as Markdown (`.uno:ExtractDocumentStructure?filter=text`, the
+  call upstream's AI panel uses), the live citations (`.uno:TextFormFields`, `.uno:Fields`, `.uno:Sections`, as
+  upstream's Zotero plugin), a search as a regular expression (`.uno:ExecuteSearch`), `.uno:InsertText` and
+  `.uno:Italic` as typing does, and the field commands of upstream's Zotero plugin. One private name is read: the
+  document layer's `_onCommandValuesMsg`, watched and never swallowed, to hear those answers (the engine sends
+  them without the command's name). A Collabora release that renames it leaves the panel unable to read the
+  document; it then says that eureferences did not answer, nothing else breaks.
+- **The door**: `euoffice/desktop/layer/euoffice-family.py` answers `GET /eureferences/hello` and
+  `POST /eureferences/ask` on localhost:23129 with the same gate as Zotero's (Origin `file://`, its own host name;
+  a website gets 403 and no word of the library), only the words check, search, cite, restyle, hello, styles, and a
+  file only when it is a document open in this editor. It hands each question to `eureferences --editor` (found as
+  the family finds programs: `/opt/eureferences/bin/eureferences`, `~/.local/bin/eureferences`) over a pipe, one
+  JSON line each way. The helper starts at the first question, goes after ten idle minutes (and by itself after
+  fifteen), and always when the door goes: its input closes. No socket, no window, no second copy of the rules.
+- **The rules**: `EditorDesk` in the core. The answers name places as words: the stretch with as much of its own
+  paragraph around it as makes it unique in the document, never across a live citation or a list number the
+  editor draws, so the page finds it with one search. The live citations' text is never proposed as a typed
+  correction. An insertion is carried out as the replacement of the words beside it. Report lines are given
+  without long dashes.
+- **Long documents**: the editor hands over at most 60,000 letters at once (`AIBodyTextMaxChars`, in the engine).
+  A longer .docx is checked from its file as last saved, and the panel says so ("Save first to include the latest
+  changes"); a longer document in another format is asked to be saved as .docx. Going to a place and accepting work
+  on the open document as usual.
+
+Checked (2026-12-19): the core's tests (`EditorTest`, 7, and the 162 before it, `WordFile.restyled` now on
+`LiveStyle`); `euoffice/tests/references/door.test.sh` (who the door answers, the helper starting and leaving with
+the door, the library never written); `run.sh` + `panel.mjs`, the built euoffice (the desktop package's stage of
+2026-12-17 with this layer laid over it) in a closed network with a made-up library and paper: the button, the
+check, Go to, Accept, a citation from the library as a live field, IEEE, a live list, saved and read back as fields
+Word's Zotero finds; `long.mjs`, a paper past 60,000 letters checked from its file. **Not checked:** an .odt (the
+reference-mark route is upstream's own and written to its shape, never run); a real manuscript; Zotero ticked
+against a real Zotero; the French, Japanese and German words (written by us, not checked by a speaker).
+
+Known: the editor does not hand over a live citation's shown text, so a live citation rewritten by hand is
+rewritten again by Style and by the next citation's renumbering, as upstream's own Zotero refresh does (Zotero
+in Word keeps those; a citation marked "don't update" in Zotero is kept here too). Making typed citations live
+inside the editor is not there: the window does it on a file (`linked`). Footnote styles, as everywhere here: no.
+
+### Word and Google Docs (not built: they need Jim's accounts)
+
+**Word.** An Office add-in: a web page in a task pane beside the document, with a manifest. It would read the
+document through Word's JavaScript API (paragraphs, content controls, the fields of Zotero's citations), and find,
+select and replace text as the euoffice panel does. The rules cannot run in Word as Kotlin: the core would be
+compiled to JavaScript (Kotlin/JS) or served from a small web service of ours; served means hosting the page under
+https in any case, and an add-in for anyone needs Microsoft's store (Partner Center, validation). Jim's steps:
+a Microsoft Partner Center account (free, his own identity), an https address for the page (a domain or GitHub
+Pages under jimbonesgit), the manifest submitted for validation, and a support page and privacy statement. For
+himself alone, without the store, the manifest can be loaded by hand ("sideloaded") in Word on the web or the
+desktop.
+
+**Google Docs.** A Google Workspace add-on: Apps Script with a sidebar (HTML), reading the document through the
+Docs service (text, and the named ranges or links Zotero's Docs plugin keeps citations in, which are not Word's
+fields). The rules again as JavaScript in the sidebar or Apps Script. Jim's steps: a Google Cloud project (his
+account, the one eumail's Gmail project is in will do), the OAuth consent screen with the Docs scopes (the
+"current document only" scope avoids Google's security review), a Workspace Marketplace listing with privacy and
+terms pages, and Google's review. For himself alone, the script can be run unlisted as a test deployment.
 
 ### Word documents: live with people who use Zotero (2026-12-15)
 
@@ -358,9 +453,8 @@ library) says so. `InText.read(text)` alone reads none of these;
 - One matching engine in plain Kotlin shared by euoffice and the desktop, and
   what the Google Docs and Word add-ons would need instead (those run in the
   hosts' own add-on systems).
-- What a correction looks like on screen. In the core it is settled: a list
-  of proposals (place, old, new, reason), and only what the person accepts is
-  applied. How they are shown and accepted (one by one, all, per kind) is not.
+- ~~What a correction looks like on screen.~~ In euoffice (2026-12-19): one by
+  one, each with its reason, old and new text; Accept or Copy; no "all".
 
 Raised by the build:
 
@@ -381,5 +475,5 @@ Raised by the build:
 - In a document, "(Brandt, 2021)" is taken as the work by Brandt alone when
   the library has one, even if it also has Brandt & Tanaka 2021; typed loosely
   ("Brandt 2021") the same case gives both as candidates.
-- Writing accepted corrections back into an open document, with formatting, is
-  the euoffice side. (A .docx file is read and its live citations written: above.)
+- ~~Writing accepted corrections back into an open document, with formatting.~~
+  Done in euoffice ("In euoffice").

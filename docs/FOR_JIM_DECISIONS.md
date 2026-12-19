@@ -222,7 +222,9 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | R2 | Which public sources to check works against, and does Crossref get a contact address (theirs is faster with one)? | None contacted; no address sent. |
 | R3 | Styles written by hand (six now), or read from CSL style files as Zotero does? | By hand. |
 | R4 | ~~Our own library?~~ | A plain file of its own (CSL-JSON, which Zotero also reads). |
-| R5 | ~~Where it shows first?~~ | A small window of its own, built 16 December; euoffice next. |
+| R5 | ~~Where it shows first?~~ | A small window of its own, built 16 December; inside euoffice on the computer, built 19 December. |
+| R6 | Build the Word and Google Docs add-ons? Each needs an account of yours (Microsoft Partner Center; a Google Cloud project with Marketplace review) and a public https page. | Not built. What each takes and your steps: `docs/EUREFERENCES.md`, "Word and Google Docs". |
+| R7 | In euoffice, Style rewrites every live citation, also one you changed by hand (the editor does not say which were), as Collabora's own Zotero refresh does. | Rewrites them; a citation set to "don't update" in Zotero is kept. |
 
 ### euhome and routines (`docs/ROUTINES.md` §11.1a)
 

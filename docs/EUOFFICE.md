@@ -320,6 +320,18 @@ Two faults found by reading and by a round trip, patched in the layer
 A document already saved without the spaces is mended by eureferences
 (docs/EUREFERENCES.md, "Word documents"). Not tried in Word itself.
 
+### 4.5 References from eureferences (desktop, 2026-12-19)
+
+A text document has a **References** button in the bar beside the tabs when eureferences is installed
+(nothing at all otherwise). Its panel checks the document's citations against its list and the library both
+ways (findings go to their place), cites from the library as Zotero's own live fields (§4.3's fields, written as
+§4.1's plugin writes them), restyles the live citations and list, and proposes corrections accepted one by one.
+The library is eureferences' window's, and the person's own Zotero (§4.1, read only) when ticked. The rules stay
+in eureferences: the page asks the door (`/eureferences/ask`, the same gate as §4.2), the door hands each question
+to `eureferences --editor` over a pipe. Laid by the page files alone (`branding.js`, `branding-references.js`,
+`branding.css`; upstream's Makefile copies every `branding*` file) and the door: no engine or page rebuild. Design,
+limits and checks: docs/EUREFERENCES.md, "In euoffice". Tests: `euoffice/tests/references/`.
+
 ## 5. Microsoft compatibility (Jim: "all microsoft compatibility to start")
 
 ### 5.1 Laid (2026-11-20)

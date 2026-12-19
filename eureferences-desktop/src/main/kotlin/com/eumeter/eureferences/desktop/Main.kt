@@ -90,6 +90,11 @@ private val door = FamilySocket("eureferences", offers = listOf("open", com.eume
 }
 
 fun main(args: Array<String>) {
+    // euoffice's door asks the rules over a pipe while a document is open (docs/EUREFERENCES.md "In euoffice"): no window, no socket
+    if (args.firstOrNull() == "--editor") {
+        com.eumeter.eureferences.EditorHelper.run(System.getProperty("eureferences.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eureferences"))
+        return
+    }
     // one eureferences: a second start hands its files to the window already open
     if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) { FamilyOpen.handOver(EuApps.EUREFERENCES.name, args); return }
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eureferences") { com.eumeter.look.EuTide.enabled = it }

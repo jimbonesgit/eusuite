@@ -657,3 +657,36 @@ body:has(> #strip[role='tablist']) {
 .eu-recent-remove:hover { opacity: 1; background: var(--color-background-dark); }
 .eu-recent-clear { margin: 8px 12px; border: 1px solid var(--color-toolbar-border); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; }
 .eu-file-menu .eu-recent-clear { width: auto !important; margin: 6px 10px !important; padding: 3px 10px !important; }
+
+/* eureferences in the document (branding-references.js; docs/EUREFERENCES.md "In euoffice"): the panel at the right,
+   in the family's grounds and amber. Here and not in the script: the page's policy admits no style written by a script. */
+.eu-ref{position:fixed;right:0;width:400px;max-width:45vw;z-index:1000;display:flex;flex-direction:column;background:var(--color-main-background);color:var(--color-main-text);border-left:1px solid var(--color-toolbar-border);font:14px/1.45 var(--cool-font,sans-serif);box-shadow:-2px 0 8px rgba(0,0,0,.12)}
+.eu-ref *{box-sizing:border-box;user-select:text}
+.eu-ref-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--color-toolbar-border)}
+.eu-ref-top h2{flex:1;margin:0;font-size:16px;font-weight:600}
+.eu-ref-tabs{display:flex;gap:4px;padding:8px 12px 0}
+.eu-ref-tab{flex:1;padding:6px;border:0 !important;border-bottom:2px solid transparent !important;border-radius:0 !important;background:transparent !important;color:inherit;cursor:pointer;font:inherit}
+.eu-ref-tab.on{border-bottom-color:var(--color-primary) !important;color:var(--color-primary);font-weight:600}
+.eu-ref-opts{display:flex;flex-direction:column;gap:6px;padding:8px 12px;border-bottom:1px solid var(--color-toolbar-border)}
+.eu-ref-opts label{display:flex;gap:8px;align-items:center}
+.eu-ref select,.eu-ref input[type=search],.eu-ref input[type=text]{flex:1;padding:5px 8px;border:1px solid var(--color-toolbar-border);border-radius:8px;background:var(--color-background-lighter);color:inherit;font:inherit}
+.eu-ref-body{flex:1;min-height:0;overflow:auto;padding:8px 12px 16px}
+.eu-ref-body h3{font-size:13px;margin:14px 0 6px;color:var(--color-text-light);font-weight:600;text-transform:none}
+.eu-ref-item{padding:8px 10px;margin:0 0 6px;border-radius:10px;background:var(--color-background-lighter)}
+.eu-ref-kind{font-weight:600}
+.eu-ref-why{color:var(--color-text-light);font-size:13px}
+.eu-ref-old{text-decoration:line-through;color:var(--color-text-light)}
+.eu-ref-entry{margin:2px 0}
+.eu-ref-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.eu-ref-btn{padding:4px 12px;border-radius:16px !important;border:0 !important;background:var(--color-btn-primary-hover-bg,var(--color-background-dark)) !important;color:inherit;cursor:pointer;font:inherit;font-size:13px}
+.eu-ref-btn:hover,.eu-ref-btn:focus-visible{color:var(--color-primary)}
+.eu-ref-btn.main{background:var(--color-primary) !important;color:var(--color-primary-text) !important}
+.eu-ref-btn[disabled]{opacity:.5;cursor:default}
+.eu-ref-x{border:0 !important;background:transparent !important;color:inherit;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:16px}
+.eu-ref-x:hover{background:var(--color-background-hover);color:var(--color-primary)}
+.eu-ref-note{color:var(--color-text-light);margin:6px 0}
+.eu-ref-note.bad{color:var(--color-error,#B3261E)}
+.eu-ref-hit{cursor:pointer}
+.eu-ref-hit:hover{outline:1px solid var(--color-primary)}
+.eu-ref-done{opacity:.55}
+.eu-ref-item .eu-ref-btn{background:var(--color-main-background) !important}

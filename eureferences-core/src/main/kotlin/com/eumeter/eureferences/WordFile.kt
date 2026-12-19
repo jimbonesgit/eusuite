@@ -249,44 +249,18 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         (all - live.toSet()).forEach { left += "\"${it.shown}\": " + if (it.kind == LiveField.Kind.OTHER) "another program's field, not read here" else "its work is not in the document" }
         if (citations.size > all.size) left += "${citations.size - all.size} citation(s) in notes left as they are"
         if (live.isEmpty()) return WordChange(this, done, left)
-        fun same(i: LiveItem) = i.uris.firstOrNull() ?: Json.line(i.csl)
-        val works = LinkedHashMap<String, Work>()
-        for (c in live) for (i in c.live!!.items) works.putIfAbsent(same(i), i.work!!)
-        // two people's copies of one work are one work
-        val first = LinkedHashMap<String, Work>()
-        for ((k, w) in works) first[k] = first.values.firstOrNull { it === w || (w.doi.isNotEmpty() && normalDoi(w.doi) == normalDoi(it.doi)) || (w.year == it.year && Works.same(w, it, 0.95)) } ?: w
-        val ordered = first.values.distinct()
-        val number = ordered.withIndex().associate { it.value to it.index + 1 }
-        val letter = HashMap<Work, String>()
-        if (!style.numeric && style != Style.MLA) ordered.groupBy { Formatter.authorsInText(it, style) + "|" + it.year }.values.filter { it.size > 1 }
-            .forEach { g -> g.sortedBy { Names.fold(it.title) }.forEachIndexed { i, w -> letter[w] = ('a' + i).toString() } }
-        val titled = if (style != Style.MLA) emptySet() else ordered.groupBy { Formatter.authorsInText(it, style) }.values.filter { it.size > 1 }.flatten().toSet()
-
+        val plan = LiveStyle.plan(live.map { it.live!! }, style, numbers) { i -> if (live[i].changedByHand || live[i].live!!.keep) "changed by hand, left as written" else null }
         val cuts = ArrayList<Xml.Cut>()
         var count = 0
-        for (c in live) {
-            if (c.changedByHand || c.live!!.keep) { left += "\"${c.shown}\": changed by hand, left as written"; continue }
-            val ws = c.live.items.map { first.getValue(same(it)) }
-            val plainNumbers = style.numeric && c.live.items.all { it.place().isEmpty() && it.prefix.isBlank() && it.suffix.isBlank() }
-            // Word raises plain numbers with the run's own look; the raised signs of plain text (¹) would be raised twice
-            val up = plainNumbers && numbers == NumberForm.SUPERSCRIPT
-            val text = if (up) Formatter.numbers(ws.map { number.getValue(it) }).replace(" ", "") else if (plainNumbers) Formatter.numberBracket(Formatter.numbers(ws.map { number.getValue(it) }), numbers) else {
-                val bits = c.live.items.mapIndexed { i, item ->
-                    val w = ws[i]
-                    val core = if (item.suppressAuthor && !style.numeric) {
-                        if (style == Style.MLA) Formatter.barePages(item.place()) else (w.year?.toString() ?: "n.d.") + (letter[w] ?: w.yearSuffix) + (if (item.place().isEmpty()) "" else ", " + item.place())
-                    } else Formatter.inText(w, style, number[w], item.place(), letter[w], withTitle = w in titled)
-                    lead(item.prefix) + core + item.suffix.let { if (it.isBlank()) "" else if (it[0].isLetterOrDigit()) " $it" else it }
-                }
-                if (bits.all { it.isBlank() }) { left += "\"${c.shown}\": nothing to show in ${style.label}, left as written"; continue }
-                Formatter.bracket(bits, style, numbers)
-            }
-            val now = c.live.reading(Styled(text), up)
-            val code = LiveField.recode(c.field.code.toString(), now)
+        for ((i, c) in live.withIndex()) {
+            val o = plan.out[i]
+            if (o.text == null) { left += "\"${c.shown}\": ${o.why}"; continue }
+            val text = o.text; val up = o.up
+            val code = LiveField.recode(c.field.code.toString(), o.citation!!)
             if (text == c.shown && code == c.field.code.toString()) continue
             val kept = body.rewritable(c.field, paragraphs = false)
             if (kept == null || c.field.codePieces.isEmpty()) { left += "\"${c.shown}\": its field is built in a way not rewritten here"; continue }
-            c.field.codePieces.forEachIndexed { i, r -> cuts += Xml.Cut(r.first, r.last + 1, if (i == 0) Xml.escaped(code) else "") }
+            c.field.codePieces.forEachIndexed { k, r -> cuts += Xml.Cut(r.first, r.last + 1, if (k == 0) Xml.escaped(code) else "") }
             cuts += Xml.Cut(c.field.resultFrom, c.field.resultTo, run(raised(c.field.runProperties, up), Styled(text)) + kept)
             count++
         }
@@ -300,8 +274,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             else if (left.any { it.endsWith("its work is not in the document") }) left += "The list is left as it is: a citation's work is not in the document, and would be missing from it"
             else if (kept == null) left += "The list is built in a way not rewritten here: left as it is (Zotero can refresh it)"
             else {
-                val sorted = if (style.numeric) ordered else ordered.sortedBy(Formatter::sortKey)
-                val lines = sorted.map { Formatter.entryStyled(it, style, number[it], letter[it]) }
+                val lines = plan.lines
                 cuts += Xml.Cut(f.resultFrom, f.resultTo, lines.joinToString("</$w:p><$w:p>${f.paragraphProperties}") { run(f.runProperties, it) } + kept)
                 done += "the reference list written in ${style.label} style (${lines.size} works)"
             }

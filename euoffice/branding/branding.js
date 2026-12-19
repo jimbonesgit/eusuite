@@ -185,6 +185,51 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 	}
 })();
 
+/* ── eureferences in the document (desktop; docs/EUREFERENCES.md "In euoffice", 2026-12-19) ──
+ *
+ * When eureferences is installed on the computer, a text document gets one more button in the bar beside the tabs,
+ * "References": a panel that checks the document's citations against its list and the person's library, cites from
+ * the library as Zotero's own live citations, restyles them and proposes corrections one by one. The panel is
+ * branding-references.js, loaded only when the button is first pressed; the rules are eureferences' own, asked
+ * through euoffice's door (localhost:23129/eureferences/, euoffice-family.py), never copied into this page.
+ * Without eureferences: nothing of it shows (basics alone, richer together). The button goes in through upstream's
+ * own integrator hook (UIManager.insertButton, what the WOPI "Insert_Button" message calls), its press comes back
+ * as upstream's "Clicked_Button"; upstream's code is not edited.
+ */
+(function () {
+	var os = document.getElementById('init-mobile-app-os-type');
+	if (!os || os.value !== 'QT' || !window.fetch) return;
+	var DOOR = 'http://localhost:23129/eureferences/';
+	var WORDS = {
+		en: 'References', fr: 'Références', ja: '参考文献', de: 'Literatur'
+	};
+	function lang() { return String((window.coolParams && window.coolParams.get && window.coolParams.get('lang')) || String.locale || 'en').slice(0, 2); }
+	function open() {
+		if (window.euReferencesOpen) { window.euReferencesOpen(); return; }
+		var s = document.createElement('script');
+		s.src = 'branding-references.js';
+		s.onload = function () { if (window.euReferencesOpen) window.euReferencesOpen(); };
+		document.head.appendChild(s);
+	}
+	function place(tries) {
+		var map = window.app && window.app.map;
+		var ui = map && map.uiManager;
+		if (!map || !map._docLoaded || !map._docLayer || !ui || !ui.notebookbar) {
+			if (tries < 240) setTimeout(function () { place(tries + 1); }, 500);
+			return;
+		}
+		if (!map._docLayer.isWriter() || map._euReferences) return;
+		map._euReferences = true;
+		ui.insertButton({ id: 'eureferences', imgurl: 'images/lc_insertauthoritiesentry.svg', hint: WORDS[lang()] || WORDS.en, label: WORDS[lang()] || WORDS.en });
+		map.on('postMessage', function (e) {
+			if (e && (e.msgId === 'Clicked_Button' || e.msgId === 'Clicked_ContextualButton') && e.args && e.args.Id === 'eureferences') open();
+		});
+	}
+	window.fetch(DOOR + 'hello').then(function (r) { return r.ok ? r.json() : null; })
+		.then(function (a) { if (a && a.there) place(0); })
+		.catch(function () { /* no door, or no eureferences: nothing shows */ });
+})();
+
 /* ── The template gallery in Office formats (desktop; docs/EUOFFICE.md §6.3) ──
  *
  * Upstream's gallery (templates/templates.js, loaded after this file) lists
