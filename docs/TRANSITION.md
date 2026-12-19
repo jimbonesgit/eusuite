@@ -1,5 +1,19 @@
 # Moving to eusuite, one system at a time
 
+> **Jim's first run: pick up here** (written 20 December 2026; only for Jim, and goes once this is done)
+>
+> The Gmail account has been removed from eumail on the phone. Next:
+>
+> 1. Get the sign-in code onto the phone: the part after `google.client_id=` in
+>    `eumail/android/oauth-clients.local.properties`. Send it to yourself privately (Signal › Note to Self).
+> 2. eumail: type the Gmail address, **Next**, leave the password empty, touch **I have a sign-in code for Google** and
+>    paste it.
+> 3. **Sign in with Google**. If Google says it hasn't verified eumail: **Advanced** › **Go to eumail** › allow it.
+> 4. "Error 400" instead? Go back, **Use an app password or another code**, and follow "with an app password" in
+>    [step 9](#9-mail-on-the-phone-gmails-app--eumail). Say which of the two happened.
+> 5. eusync: sync once more, to see that Google Drive still lets it in.
+> 6. Then start at [step 0](#0-get-the-apps) as a newcomer would. Wherever you hesitate, note the step and what you saw.
+
 For anyone coming from 1Password, Gmail, Kindle, Zotero, SmartTube and the like. Each step replaces one old program
 and stands alone. Every step has the same four parts: what to **do**, how it should **work** once you are over, what to
 **test** before you trust it, and what it **cannot do yet**. They are numbered in a good order to take them (the ones
@@ -389,6 +403,14 @@ own sign-in page instead, and comes from Jim, who can give out at most 100; or m
 3. When it asks for a password, type the 16 letters, not your Google password. Spaces don't matter.
    - If it asks for servers: IMAP `imap.gmail.com` port 993, SMTP `smtp.gmail.com` port 465, both SSL/TLS, your full
      address as the name.
+
+**Or bring the account over from eumail on the computer, with a QR code.** This saves typing when the account there
+uses a password or an app password.
+1. On the computer: eumail › Settings › **Export for Mobile**. Choose the account, tick **Include account passwords in
+   the QR code**, and **Export**. Let nobody else see the screen: the password is in the picture.
+2. On the phone: eumail's first screen › **Scan QR code**. It asks for the camera.
+   - A Gmail account that signs in on Google's page on the computer has no password to bring. The phone asks you to sign
+     in again, and that needs a sign-in code already entered on this phone. Without one, use an app password as above.
 
 **Do, with a sign-in code**
 1. Copy the code you were given (it ends in `.apps.googleusercontent.com`).
