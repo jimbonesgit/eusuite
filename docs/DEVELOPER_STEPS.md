@@ -132,11 +132,13 @@ terminal if an install is running in the first.
    to the private account this time (sign out of jimbonesgit there first).
 3. `gh auth switch` swaps the active account; `gh api user -q .login` says which is active. **Rule:** jimbonesgit
    active only for steps 7, 8, 10 and 14 (each says when), the private account active the rest of the time. A backup
-   pushed while jimbonesgit is active is refused ("permission denied" or "not found"); nothing goes anywhere
+   (VS Code's Sync) made while jimbonesgit is active is refused ("permission denied" or "not found"); nothing goes anywhere
    by mistake. The publishing scripts refuse to push unless jimbonesgit is active.
 
-**Worked if** `gh auth status` lists both accounts, and after `gh auth switch` until it prints the private account,
-`git push` (your usual backup) works.
+**Worked if** `gh auth status` lists both accounts, and with the private account active your usual backup (VS Code's
+Source Control › Sync Changes) goes through. Your git settings send github.com sign-ins to `gh`, ahead of VS Code's
+own, so Sync too uses whichever account is active: if it is refused while jimbonesgit is active, `gh auth switch`
+back.
 
 ## 3. Register eumail with Google (20 minutes)
 
