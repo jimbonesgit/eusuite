@@ -168,9 +168,11 @@ waiting for this registration. Until it is done, Gmail on the phone works only w
   client ID is not a secret, and an iOS-type client has no secret.
 
 **First, the privacy page Google asks for** (5 minutes, once). Google will not publish the app without a privacy
-policy at an address on a domain you hold. It is written (`site/` in this repository: a home page and
-`privacy.html`, which says exactly what eumail does with mail and carries Google's "Limited Use" sentence); this puts
-it at `https://jimbonesgit.github.io/`. Paste the whole block:
+policy at an address on a domain you hold. It is written: `site/` in this repository is eusuite's home page and its
+one privacy policy, `privacy.html`, with a part each for eumeter, eusync and eumail (the eumail part carries Google's
+"Limited Use" sentence). This block puts it at `https://jimbonesgit.github.io/`, and turns the old eumeter and eusync
+page (`jimbonesgit.github.io/eumeter-site/`, the address eusync's consent screen names) into a page in the same
+design that sends to it. Only that site's `index.html` is replaced; anything else on it stays. Paste the whole block:
 
     cd ~/Documents/GitHub/measure
     gh auth switch            # until "gh api user -q .login" prints jimbonesgit
@@ -178,15 +180,19 @@ it at `https://jimbonesgit.github.io/`. Paste the whole block:
     rm -rf /tmp/eusite && cp -r site /tmp/eusite && touch /tmp/eusite/.nojekyll
     cd /tmp/eusite && git init -q -b main && git add -A && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "site $(date +%F)"
     git push --force https://github.com/jimbonesgit/jimbonesgit.github.io.git main
-    cd ~/Documents/GitHub/measure && rm -rf /tmp/eusite
+    cd /tmp && rm -rf eumeter-site && git clone -q https://github.com/jimbonesgit/eumeter-site.git && cd eumeter-site
+    cp ~/Documents/GitHub/measure/docs/play-store/privacy-policy.html index.html
+    git add index.html && git -c user.name="Jim Bones" -c user.email="$(gh api user -q .id)+jimbonesgit@users.noreply.github.com" commit -q -m "The policy is eusuite's, at jimbonesgit.github.io/privacy.html" && git push -q
+    cd ~/Documents/GitHub/measure && rm -rf /tmp/eusite /tmp/eumeter-site
     gh api -X POST repos/jimbonesgit/jimbonesgit.github.io/pages -f 'source[branch]=main' -f 'source[path]=/'
     gh auth switch            # back to the private account
 
 The last `gh api` line may answer that the site already exists: that is fine. Commits are made as Jim Bones with
-jimbonesgit's no-reply address, never your own git name. After a minute or two
-https://jimbonesgit.github.io/privacy.html opens. Later changes to `site/`: the same block without `gh repo create`.
-The eumeter and eusync privacy policy stays where it is, on its own site `jimbonesgit.github.io/eumeter-site/` (its own
-repository, untouched by this); the new home page links to it.
+jimbonesgit's no-reply address, never your own git name.
+
+**Worked if**, after a minute or two, https://jimbonesgit.github.io/privacy.html opens (dark, amber links, "eusuite
+privacy policy"), and https://jimbonesgit.github.io/eumeter-site/ lands on its eumeter part. Later changes to `site/`:
+the same block without `gh repo create`.
 
 In Google's console below, on **Branding**: app home page `https://jimbonesgit.github.io/`, privacy policy
 `https://jimbonesgit.github.io/privacy.html`, authorized domain `jimbonesgit.github.io`. Terms of service may stay

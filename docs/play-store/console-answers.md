@@ -6,6 +6,10 @@ for it early and often), then the answers in the order the Console asks.
 
 ## 0. Host the privacy policy — do this first
 
+**Since 2026-12-19:** eusuite has one privacy policy, at `https://jimbonesgit.github.io/privacy.html` (source
+`site/privacy.html`); `jimbonesgit.github.io/eumeter-site/` sends there (developer steps, step 3). Use the new address
+in any form from now on; the old one keeps working. The steps below are how the old site was first made.
+
 Both apps and the OAuth consent screen use one URL. Do it entirely in the
 browser, signed into the PUBLISHING GitHub account (not any account that
 happens to be logged in on this machine):
