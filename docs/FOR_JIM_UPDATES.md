@@ -351,7 +351,10 @@ All five (R1, Y1, K3, M6, C2) were answered on 14 December; see the top of this 
 Still not looked at: the phone's snapshot export, eusync's phone worker and its desktop app, most of
 eumessages-desktop, eubooks' highlight placement, euweather and euhome beyond a scan.
 
-## 0. Install and try (in the order I would do it)
+## History: what to look at after the round of 7 December
+
+Kept for reference only. **Don't install from here**: the commands below are of that day. To install and move
+over, follow [the route](DEVELOPER_STEPS.md#start-here-the-sitting-in-order).
 
 ### On the computer
 
