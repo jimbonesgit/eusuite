@@ -38,6 +38,7 @@ object CalendarLink {
                 }
             },
             open = { year, month, day -> EuSeam.open(app, FamilyCalendar.dayLink(LocalDate.of(year, month + 1, day))) },
+            openLine = { l -> com.eumeter.common.EuLink.parse(l.link)?.let { EuSeam.open(app, it) } },
         )
     }
 
@@ -45,5 +46,5 @@ object CalendarLink {
     fun days(answer: Map<LocalDate, FamilyCalendar.Day>?, year: Int, month: Int): Map<Int, GlanceDay>? =
         answer?.filterKeys { it.year == year && it.monthValue == month + 1 }
             ?.mapKeys { it.key.dayOfMonth }
-            ?.mapValues { (_, d) -> GlanceDay(d.rows.map { GlanceLine(it.span, it.title, it.rgb) }, d.more) }
+            ?.mapValues { (_, d) -> GlanceDay(d.rows.map { GlanceLine(it.span, it.title, it.rgb, it.link) }, d.more) }
 }

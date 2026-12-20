@@ -114,7 +114,7 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
                     if (e.recurrenceId != null) Line("This day", "Changed by itself: the rest of the repeat is as it was.")
                     if (e.status == "TENTATIVE") Line("Status", "Tentative")
                 }
-                if (row.place.isNotBlank()) Line("Place", row.place)
+                if (row.place.isNotBlank()) PlaceLine(store, row.place)
                 if (row.note.isNotBlank()) Line("Note", row.note)
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -132,6 +132,9 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
                     },
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                 )
+                if (row.layer == Layer.DEVICE) androidx.compose.foundation.text.selection.DisableSelection {
+                    FilledTonalButton(onClick = { if (!host.openDeviceEvent(row)) store.chips.say("No calendar app on this ${host.device} opened it.") }, modifier = Modifier.padding(top = 10.dp)) { EuLabel("Open in its own app") }
+                }
                 if (e?.reminderMin != null) {
                     Spacer(Modifier.height(14.dp))
                     if (own) {
@@ -177,7 +180,19 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
 private fun Line(label: String, text: String) {
     Spacer(Modifier.height(10.dp))
     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(text, style = MaterialTheme.typography.bodyMedium)
+    com.eumeter.look.EuLinkedText(text)
+}
+
+/** Where it is: a web address in it opens in the browser; a place of the world opens in the person's map app, or is copied where there is none. */
+@Composable
+private fun PlaceLine(store: Store, place: String) {
+    val host = LocalCalHost.current
+    Line("Place", place)
+    if (com.eumeter.look.euAddresses(place).isNotEmpty()) return
+    androidx.compose.foundation.text.selection.DisableSelection {
+        if (host.device == "phone") TextButton(onClick = { if (!host.openMap(place)) store.chips.say("No map app on this phone opened it.") }) { EuLabel("Show on a map") }
+        else TextButton(onClick = { host.copy(place); store.chips.say("Place copied.") }) { EuLabel("Copy the place") }
+    }
 }
 
 // ── adding and changing ──────────────────────────────────────────────────

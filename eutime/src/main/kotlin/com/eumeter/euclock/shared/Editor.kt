@@ -274,9 +274,9 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { place.openInEumeter(item, if (manager) EumeterView.REMINDERS else EumeterView.EDIT) }) {
-                    EuLabel(if (manager) "Manage in eumeter" else "Edit in eumeter")
+                    EuLabel("Edit in eumeter")
                 }
-                TextButton(onClick = { place.openInEumeter(item, EumeterView.DATA) }) { EuLabel("Data in eumeter") }
+                TextButton(onClick = { place.openInEumeter(item, EumeterView.DATA) }) { EuLabel("Open its data in eumeter") }
             }
             // AN ALARM OR REMINDER MADE HERE HAS NO TILE ON A HOME UNASKED (Jim, 2026-11-22: "also wait for put on home
             // when new"): it is in eutime's list and rings from there; this is the way onto a home, as for a timer.

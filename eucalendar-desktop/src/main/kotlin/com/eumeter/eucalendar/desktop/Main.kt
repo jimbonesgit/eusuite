@@ -113,8 +113,8 @@ class DeskHost(private val backs: DeskBack) : CalHost {
         /** In eutime where it is installed (the family's home for alarms and reminders), else in eumeter itself. */
         override fun open(row: Shown): Boolean {
             if (row.eumeterUid.isBlank()) return false
-            if (FamilyOpen.program(EuApps.EUTIME.name) != null && FamilyOpen.open(FamilyClock.itemLink(row.eumeterUid, row.title))) return true
-            return FamilyOpen.open(EuLink(EuApps.EUMETER.name, "metric", row.eumeterUid, row.title))
+            if (FamilyOpen.program(EuApps.EUTIME.name) != null && FamilyOpen.open(FamilyClock.itemLink(row.eumeterUid, row.title, row.eumeterLine))) return true
+            return FamilyOpen.open(FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 
         /** eumeter's own capture ask, in its window; the reply waits while the person answers there. */
@@ -130,6 +130,10 @@ class DeskHost(private val backs: DeskBack) : CalHost {
         }
     }
 
+    /** eumaps has no program on a computer: a place is copied instead (EventScreens PlaceLine). */
+    override fun openMap(place: String): Boolean = false
+    override fun openDeviceEvent(row: Shown): Boolean = false
+
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = backs.Register(enabled, onBack)
 }
 
@@ -143,7 +147,7 @@ private fun take(link: String?, paths: List<String>) {
     val s = shown ?: return
     EuLink.parse(link)?.takeIf { it.app == EuApps.EUCALENDAR.name }?.let { l ->
         FamilyCalendar.dayOf(l)?.let { s.wantedDay = it }
-        FamilyCalendar.eventOf(l)?.let { s.wantedEvent = it }
+        if (FamilyCalendar.eventOf(l) != null) s.wantedEvent = l
     }
     // one file at a time is put before the person (the calendars' page asks); a second waits for the next hand-over
     paths.firstOrNull()?.let { p ->
@@ -215,7 +219,7 @@ fun main(args: Array<String>) {
         val quit = { pageTabs.quit { exitApplication() } }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
         val page: @Composable () -> Unit = {
-            CompositionLocalProvider(LocalCalHost provides host) {
+            CompositionLocalProvider(LocalCalHost provides host, com.eumeter.look.LocalEuOpen provides { FamilyOpen.openAsync(it) }) {
                 EuFamily(euDark()) {
                     Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {
                         // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)

@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.LocalEuOpen
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -512,6 +513,7 @@ internal fun LinkSection(tie: Tie?, words: String?, about: String, onPick: () ->
             val edge = PaddingValues(horizontal = 4.dp)
             if (tie == null) TextButton(onClick = onPick, contentPadding = edge) { EuLabel("Link to a metric…") }
             else {
+                OpenMetric(tie.metricUid, tie.metricName)
                 more()
                 TextButton(onClick = onPick, contentPadding = edge) { EuLabel("Change") }
                 TextButton(onClick = onRemove, contentPadding = edge) { EuLabel("Remove") }
@@ -722,7 +724,10 @@ private fun RunWhere(into: Tie?, reaches: Boolean, going: Outgoing?, records: Bo
             TextButton(onClick = onTakeOut) { EuLabel("Don't record") }
         }
         into != null && reaches -> Row(verticalAlignment = Alignment.CenterVertically) {
-            SelectionContainer(Modifier.weight(1f)) { Text("In ${into.words} in eumeter", style = MaterialTheme.typography.bodySmall, color = c.primary) }
+            val open = LocalEuOpen.current
+            // the name is the way there: it was in a link's colour and did nothing
+            Text("In ${into.words} in eumeter", Modifier.weight(1f).clickable { open(metricLink(into.metricUid, into.metricName)) }.padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = c.primary)
             if (records) {
                 TextButton(onClick = onMove) { EuLabel("Move…") }
                 TextButton(onClick = onTakeOut) { EuLabel("Take out") }
@@ -731,6 +736,7 @@ private fun RunWhere(into: Tie?, reaches: Boolean, going: Outgoing?, records: Bo
         into != null -> Column {
             Text("In ${into.metricName} in eumeter, recorded before eutime could change its entries: change or delete that entry in eumeter.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            OpenMetric(into.metricUid, into.metricName)
         }
         records -> TextButton(onClick = onRecord, contentPadding = PaddingValues(horizontal = 4.dp)) { EuLabel(recordWord) }
     }

@@ -38,9 +38,11 @@ data class Shown(
     /** EUMETER: the alarm's or reminder's uid in eumeter's record, and which it is. */
     val eumeterUid: String = "",
     val eumeterKind: FamilyClock.Kind? = null,
+    /** Which reminder of a set this row is. */
+    val eumeterLine: Int? = null,
 ) {
     /** Stable within one build of a list: for a lazy list's keys. */
-    val key: String get() = layer.name + "|" + calendarId + "|" + (occurrence?.event?.key ?: eumeterUid.ifBlank { title }) + "|" + startMs
+    val key: String get() = layer.name + "|" + calendarId + "|" + (occurrence?.event?.key ?: eumeterUid.ifBlank { title }) + "|" + startMs + (eumeterLine?.let { "|$it" } ?: "")
 }
 
 object Agenda {
@@ -62,14 +64,20 @@ object Agenda {
     fun eumeter(listing: FamilyClock.Listing, zone: ZoneId, order: Int): List<Shown> = listing.items
         .filter { it.kind == FamilyClock.Kind.ALARM || it.kind == FamilyClock.Kind.REMINDER }
         .flatMap { item ->
-            item.rings.distinct().map { at ->
+            item.rings.distinct().flatMap { at ->
                 val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-                Shown(
-                    title = item.name.ifBlank { if (item.kind == FamilyClock.Kind.ALARM) "Alarm" else "Reminder" }, allDay = false,
-                    startMs = at, endMs = at, firstDay = day, lastDay = day, layer = Layer.EUMETER, calendarId = EUMETER_ID,
-                    calendarName = if (item.kind == FamilyClock.Kind.ALARM) "eumeter alarm" else "eumeter reminder",
-                    colour = Dots.EUMETER, order = order, note = item.message, eumeterUid = item.uid, eumeterKind = item.kind,
-                )
+                // a set's ring is named by the reminder it is, never by the set (FamilyClock.Item.linesAt)
+                val lines = if (item.kind == FamilyClock.Kind.REMINDER) item.linesAt(at, java.util.TimeZone.getTimeZone(zone)) else emptyList()
+                val own = item.name.ifBlank { if (item.kind == FamilyClock.Kind.ALARM) "Alarm" else "Reminder" }
+                lines.ifEmpty { listOf(null) }.map { l ->
+                    Shown(
+                        title = l?.text?.trim()?.ifBlank { null } ?: own, allDay = false,
+                        startMs = at, endMs = at, firstDay = day, lastDay = day, layer = Layer.EUMETER, calendarId = EUMETER_ID,
+                        calendarName = if (item.kind == FamilyClock.Kind.ALARM) "Alarm" else if (item.manager && own != "Reminder") "Reminder, $own" else "Reminder",
+                        colour = Dots.EUMETER, order = order, note = item.message, eumeterUid = item.uid, eumeterKind = item.kind,
+                        eumeterLine = if (item.manager) l?.index else null,
+                    )
+                }
             }
         }
 
@@ -137,6 +145,9 @@ object Agenda {
         return "%02d:%02d in %s".format(s.time!!.hour, s.time.minute, own.id)
     }
 
+    /** What an event's link names it by: its uid in its calendar, or the phone's own id for one of the phone's. */
+    fun eventId(s: Shown): String? = if (s.layer == Layer.DEVICE) s.eumeterUid.ifBlank { null } else s.occurrence?.event?.uid?.ifBlank { null }
+
     /** The days from [from] to [to] as eumeter's glance takes them: own, imported and device rows, never eumeter's own layer back to it. */
     fun glance(all: List<Shown>, from: LocalDate, to: LocalDate, zone: ZoneId): List<FamilyCalendar.Day> =
         byDay(all.filter { it.layer != Layer.EUMETER }, from, to).map { (date, rows) ->
@@ -146,6 +157,7 @@ object Agenda {
                     title = s.title, allDay = !timed, start = if (timed) clock(s.startMs, zone) else "",
                     end = if (timed && s.lastDay == date && s.endMs > s.startMs) clock(s.endMs, zone) else "",
                     calendar = s.calendarName, color = Dots.hex(s.colour),
+                    link = eventId(s)?.let { FamilyCalendar.eventLink(s.calendarId, it, on = s.firstDay).format() }.orEmpty(),
                 )
             })
         }

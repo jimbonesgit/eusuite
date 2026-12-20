@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.LocalEuOpen
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -65,6 +66,8 @@ private sealed interface Page {
     data object Data : Page
     data class Watch(val id: String) : Page
     data class Timer(val uid: String) : Page
+    /** An alarm or reminder looked at (a link's page); [line] = the reminder of a set that was meant. */
+    data class Ring(val uid: String, val line: Int? = null) : Page
     /** The one editor; [from] is where Back goes (a timer's page, or home). */
     data class Edit(val item: FamilyClock.Item?, val kind: FamilyClock.Kind, val from: Page = Home) : Page
     /** An editor that was open when Android ended eutime: opened again once the listing has the item (its fields are kept by the editor). */
@@ -81,7 +84,7 @@ private val PageSaver = Saver<Page, String>(
     save = { p ->
         when (p) {
             Page.Home -> "home"; Page.History -> "history"; Page.Settings -> "settings"; Page.Data -> "data"
-            is Page.Run -> "run|${p.id}"; is Page.Watch -> "watch|${p.id}"; is Page.Timer -> "timer|${p.uid}"
+            is Page.Run -> "run|${p.id}"; is Page.Watch -> "watch|${p.id}"; is Page.Timer -> "timer|${p.uid}"; is Page.Ring -> "ring|${p.uid}|${p.line ?: ""}"
             is Page.Edit -> "edit|${p.kind.name}|${p.item?.uid.orEmpty()}"
             is Page.Reopen -> "edit|${p.kind.name}|${p.uid}"
         }
@@ -91,7 +94,7 @@ private val PageSaver = Saver<Page, String>(
         val arg = parts.getOrElse(1) { "" }
         when (parts[0]) {
             "history" -> Page.History; "settings" -> Page.Settings; "data" -> Page.Data
-            "run" -> Page.Run(arg); "watch" -> Page.Watch(arg); "timer" -> Page.Timer(arg)
+            "run" -> Page.Run(arg); "watch" -> Page.Watch(arg); "timer" -> Page.Timer(arg); "ring" -> Page.Ring(arg, parts.getOrElse(2) { "" }.toIntOrNull())
             "edit" -> {
                 val kind = FamilyClock.Kind.entries.firstOrNull { it.name == arg } ?: FamilyClock.Kind.ALARM
                 parts.getOrElse(2) { "" }.let { uid -> if (uid.isBlank()) Page.Edit(null, kind) else Page.Reopen(uid, kind) }
@@ -116,7 +119,7 @@ fun ClockApp(
     theme: ThemeMode,
     setTheme: (ThemeMode) -> Unit,
     wantedRun: String?,
-    wantedItem: String?,
+    wantedItem: FamilyClock.ItemRef?,
     wantedTab: String?,
     /** What the system (or the icon's long-press) asked for: an alarm, a timer, a tab (core/SystemAsk). */
     wantedAsk: SystemAsk?,
@@ -195,9 +198,11 @@ fun ClockApp(
             }
             wantedRun != null -> { tab = Tab.STOPWATCH; page = if (history.run(wantedRun) != null) Page.Run(wantedRun) else Page.Home; visit = page.depth; onWantedTaken() }
             wantedWatch != null -> { tab = Tab.STOPWATCH; page = Page.Watch(wantedWatch); visit = page.depth; onWantedTaken() }
-            wantedItem != null -> listing?.items?.firstOrNull { it.uid == wantedItem }?.let { item ->
-                tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
-                page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); visit = page.depth; onWantedTaken()
+            // looked at, not edited (shared/RingPage.kt); gone since: that page says so once the listing is read
+            wantedItem != null -> listing?.let { l ->
+                val timer = l.items.firstOrNull { it.uid == wantedItem.uid }?.kind == FamilyClock.Kind.TIMER
+                tab = if (timer) Tab.TIMERS else Tab.ALARMS
+                page = if (timer) Page.Timer(wantedItem.uid) else Page.Ring(wantedItem.uid, wantedItem.line); visit = page.depth; onWantedTaken()
             }
             wantedTab != null -> { Tab.of(wantedTab)?.let { tab = it }; page = Page.Home; onWantedTaken() }
         }
@@ -219,7 +224,8 @@ fun ClockApp(
         else back()
     }
 
-    CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory) {
+    val openFamily = remember(ctx) { { l: com.eumeter.common.EuLink -> if (!com.eumeter.seam.EuSeam.open(ctx, l)) chips.say("${l.app} didn't open. Is it installed and up to date?") } }
+    CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory, LocalEuOpen provides openFamily) {
       Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
           com.eumeter.look.EuPageMotion(page, page.depth) { p ->
@@ -234,6 +240,7 @@ fun ClockApp(
                 is Page.Watch -> WatchPage(host, p.id, records, ringing, onBack = { back() })
                 is Page.Timer -> TimerPage(p.uid, listing, eumeter, ringing, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, onStarted = { maybeAsk() },
                     say = { chips.say(it) })
+                is Page.Ring -> RingPage(p.uid, p.line, listing, eumeter, ringing, editorPlace, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, say = { chips.say(it) })
                 Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, store, eumeter, onBack = { back() })
                 Page.Data -> DataPage(store, prefs, eumeter, onBack = { back() }, say = { chips.say(it) }, openRun = { page = Page.Run(it) })
                 is Page.Reopen -> EuTopBar(if (p.kind == FamilyClock.Kind.TIMER) "Timer" else if (p.kind == FamilyClock.Kind.REMINDER) "Reminder" else "Alarm", onBack = { page = Page.Home })
@@ -268,7 +275,7 @@ fun ClockApp(
                     if ((eumeter == false && tab == Tab.ALARMS) || tab == Tab.TIMERS) RingHealthBanner()
                     com.eumeter.look.EuPageMotion(tab, tab.ordinal, Modifier.weight(1f)) { t -> Column(Modifier.fillMaxSize()) { when (t) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
-                        Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) },
+                        Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = if (it.manager) Page.Ring(it.uid) else Page.Edit(it, it.kind) },
                             onNewAlarm = { quick = QuickAsk() },
                             // only eumeter keeps reminders: offered while it answers, never offered and then refused (U60)
                             onNewReminder = if (eumeter == true) ({ page = Page.Edit(null, FamilyClock.Kind.REMINDER) }) else null,

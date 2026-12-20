@@ -280,7 +280,7 @@ object ClockConfig {
         }
         FamilyClock.Kind.REMINDER -> {
             val items = parseReminders(config)
-            val lines = items.mapIndexed { i, it -> FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), timeOf(it.spec)) }
+            val lines = items.mapIndexed { i, it -> FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), timeOf(it.spec), it.link) }
             val all = items.flatMap { it.schedules.filter { s -> s.armed } }.flatMap { ringsOf(it.spec, from, to, now = now) }.distinct().sorted()
             val manager = reminderMode(config) == "manager"
             FamilyClock.Item(

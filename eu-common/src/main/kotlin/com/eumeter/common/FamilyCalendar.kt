@@ -47,12 +47,19 @@ object FamilyCalendar {
     const val MAX_PER_DAY = 5
     /** A title is cut to this many characters in an answer (a line in a small card; the socket's 64 KB line). */
     const val TITLE_MAX = 60
+    /** A link longer than this stays out of an answer (the row then opens its day), as do all of them in an answer near the socket's line. */
+    private const val LINK_MAX = 400
+    private const val JSON_MAX = 56_000
 
     fun dayLink(date: LocalDate): EuLink = EuLink(EuApps.EUCALENDAR.name, LINK_DAY, date.toString())
 
     /** One event of eucalendar's own or of an imported file. [calendar] is eucalendar's id for the calendar it lives in. */
-    fun eventLink(calendar: String, uid: String, label: String? = null): EuLink =
-        EuLink(EuApps.EUCALENDAR.name, LINK_EVENT, "$calendar/$uid", label)
+    fun eventLink(calendar: String, uid: String, label: String? = null, on: LocalDate? = null): EuLink =
+        EuLink(EuApps.EUCALENDAR.name, LINK_EVENT, "$calendar/$uid", label, if (on == null) emptyMap() else mapOf(PARAM_ON to on.toString()))
+
+    /** Which day of a repeating event a link means; null = its next one. */
+    private const val PARAM_ON = "on"
+    fun eventDay(link: EuLink?): LocalDate? = link?.params?.get(PARAM_ON)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     /** The day a link names, or null when it is not a [dayLink]. */
     fun dayOf(link: EuLink?): LocalDate? =
@@ -87,6 +94,8 @@ object FamilyCalendar {
         val calendar: String = "",
         /** "#RRGGBB", the calendar's dot. */
         val color: String = "",
+        /** The event's own page in eucalendar ([eventLink]); "" when it cannot be named. */
+        val link: String = "",
     ) {
         /** "09:30", "09:30–10:15", or "" for an all-day event: the row's time as a glance writes it. */
         val span: String get() = if (allDay || start.isBlank()) "" else if (end.isBlank()) start else "$start–$end"
@@ -100,6 +109,7 @@ object FamilyCalendar {
             if (end.isNotBlank()) put("end", end)
             if (calendar.isNotBlank()) put("calendar", calendar.take(TITLE_MAX))
             if (color.isNotBlank()) put("color", color)
+            if (link.isNotBlank() && link.length <= LINK_MAX) put("link", link)
         }
 
         companion object {
@@ -108,6 +118,7 @@ object FamilyCalendar {
                 start = o.optString("start").takeIf(::isClock).orEmpty(), end = o.optString("end").takeIf(::isClock).orEmpty(),
                 calendar = o.optString("calendar").take(TITLE_MAX),
                 color = o.optString("color").takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }.orEmpty(),
+                link = o.optString("link").takeIf { eventOf(EuLink.parse(it)) != null }.orEmpty(),
             )
             private fun isClock(s: String) = Regex("^\\d{2}:\\d{2}$").matches(s)
         }
@@ -121,7 +132,12 @@ object FamilyCalendar {
     /** A day's rows cut to [MAX_PER_DAY], the rest counted. */
     fun dayOf(date: LocalDate, all: List<Row>): Day = Day(date, all.take(MAX_PER_DAY), (all.size - MAX_PER_DAY).coerceAtLeast(0))
 
-    fun toJson(days: List<Day>): String = JSONObject().put("v", 1).put("days", JSONArray().apply {
+    fun toJson(days: List<Day>): String {
+        val whole = write(days)
+        return if (whole.length <= JSON_MAX) whole else write(days.map { d -> d.copy(rows = d.rows.map { it.copy(link = "") }) })
+    }
+
+    private fun write(days: List<Day>): String = JSONObject().put("v", 1).put("days", JSONArray().apply {
         for (d in days) if (d.count > 0) put(JSONObject().put("date", d.date.toString()).put("rows", JSONArray().apply { d.rows.take(MAX_PER_DAY).forEach { put(it.toJson()) } }).apply {
             if (d.more > 0) put("more", d.more)
         })

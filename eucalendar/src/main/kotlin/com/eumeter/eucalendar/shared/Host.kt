@@ -28,6 +28,11 @@ interface CalHost {
 
     fun copy(text: String)
 
+    /** An event's place in whichever map app the person has. False when none took it (a computer has none). */
+    fun openMap(place: String): Boolean
+    /** One of the device's own events in the app it belongs to. */
+    fun openDeviceEvent(row: Shown): Boolean
+
     /** What a family link opened has been left: back to the app it was tapped in. Windows on a computer stand side by side, so there it is nothing. */
     fun giveBack() = Unit
 

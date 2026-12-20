@@ -84,12 +84,16 @@ class AgendaTest {
         val days = Agenda.glance(all, d("2026-12-07"), d("2026-12-09"), paris)
         assertEquals(listOf(d("2026-12-07"), d("2026-12-08"), d("2026-12-09")), days.map { it.date })
         val eighth = days[1]
+        fun FamilyCalendar.Row.bare() = copy(link = "")
         assertFalse(eighth.rows.any { it.title == "Wake" })
-        assertEquals(FamilyCalendar.Row("Away", true, calendar = "Mine", color = "#FBB82E"), eighth.rows[0])
-        assertEquals(FamilyCalendar.Row("Zebra crossing duty", false, "09:00", "10:00", "Mine", "#FBB82E"), eighth.rows[1])
+        assertEquals(FamilyCalendar.Row("Away", true, calendar = "Mine", color = "#FBB82E"), eighth.rows[0].bare())
+        assertEquals(FamilyCalendar.Row("Zebra crossing duty", false, "09:00", "10:00", "Mine", "#FBB82E"), eighth.rows[1].bare())
         // an event that runs into the next day has no end on its first day, and is "all day" where it only continues
-        assertEquals(FamilyCalendar.Row("Night shift", false, "22:00", "", "Mine", "#FBB82E"), eighth.rows[4])
-        assertEquals(FamilyCalendar.Row("Night shift", true, calendar = "Mine", color = "#FBB82E"), days[2].rows[1])
+        assertEquals(FamilyCalendar.Row("Night shift", false, "22:00", "", "Mine", "#FBB82E"), eighth.rows[4].bare())
+        assertEquals(FamilyCalendar.Row("Night shift", true, calendar = "Mine", color = "#FBB82E"), days[2].rows[1].bare())
+        // each row opens its own event, on the day it stands on
+        assertEquals(d("2026-12-08"), FamilyCalendar.eventDay(com.eumeter.common.EuLink.parse(eighth.rows[1].link)))
+        assertTrue(FamilyCalendar.eventOf(com.eumeter.common.EuLink.parse(eighth.rows[1].link)) != null)
         // and it goes over the seam and back
         assertEquals(eighth.rows, FamilyCalendar.parse(FamilyCalendar.toJson(days))!![d("2026-12-08")]!!.rows)
     }

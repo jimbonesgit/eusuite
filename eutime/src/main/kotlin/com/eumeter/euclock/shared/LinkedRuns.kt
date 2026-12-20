@@ -122,7 +122,10 @@ internal fun LinkedRuns(clocks: Clocks, tie: Tie, exclude: String = "", refresh:
 
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(16.dp))
-        Text("In ${page?.name?.ifBlank { null } ?: tie.metricName} in eumeter", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("In ${page?.name?.ifBlank { null } ?: tie.metricName} in eumeter", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            OpenMetric(tie.metricUid, tie.metricName)
+        }
         val p = page
         when {
             p == null && failed -> Text("eumeter didn't answer.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

@@ -62,27 +62,18 @@ object Upcoming {
         return at.takeIf { it <= now }
     }
 
-    private fun hhmm(at: Long, zone: java.util.TimeZone): String {
-        val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = at }
-        return "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
-    }
-
     /**
      * EVERY RING IN [from]..[to], named: the day strip. A reminder set's ring
      * is put to the line it belongs to — the line whose next it is, else the
-     * line whose time of day it is; only a ring that fits no line keeps the
-     * set's name.
+     * line whose time of day it is (FamilyClock.Item.linesAt: two at the same
+     * minute are two); only a ring that fits no line keeps the set's name.
      */
     fun strip(listing: FamilyClock.Listing?, from: Long, to: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Occurrence> =
         listing?.items.orEmpty().flatMap { i ->
-            i.rings.filter { it in from..to }.map { r ->
-                if (i.kind == FamilyClock.Kind.REMINDER && i.lines.isNotEmpty()) {
-                    val armed = i.lines.filter { it.armed }.ifEmpty { i.lines }
-                    val l = armed.firstOrNull { it.next == r }
-                        ?: armed.firstOrNull { it.time?.hhmm == hhmm(r, zone) }
-                        ?: armed.singleOrNull()
-                    if (l != null) Occurrence(r, lineTitle(i, l), i.kind, i.uid, l.index) else Occurrence(r, title(i), i.kind, i.uid)
-                } else Occurrence(r, title(i), i.kind, i.uid)
+            i.rings.filter { it in from..to }.flatMap { r ->
+                val lines = if (i.kind == FamilyClock.Kind.REMINDER) i.linesAt(r, zone) else emptyList()
+                if (lines.isEmpty()) listOf(Occurrence(r, title(i), i.kind, i.uid))
+                else lines.map { l -> Occurrence(r, lineTitle(i, l), i.kind, i.uid, l.index) }
             }
         }.sortedWith(compareBy({ it.at }, { it.title.lowercase() }))
 }

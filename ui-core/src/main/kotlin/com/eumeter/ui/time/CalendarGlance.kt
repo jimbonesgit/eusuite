@@ -176,7 +176,10 @@ fun CalendarGlance(
             val day = lent?.get(picked)
             if (day != null) SelectionContainer {
                 Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp)) {
-                    for (l in day.lines) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 1.dp)) {
+                    for (l in day.lines) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        // an appointment opens itself in the calendar app; one that cannot be named, its day
+                        .clickable(onClickLabel = "Open in ${events.app}") { if (l.link.isBlank()) events.open(year, month, picked) else events.openLine(l); onOpened() }
+                        .padding(vertical = 5.dp)) {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(l.rgb?.let { Color(0xFF000000 or (it.toLong() and 0xFFFFFF)) } ?: MaterialTheme.colorScheme.primary))
                         Spacer(Modifier.width(6.dp))
                         // a time of day follows eumeter's own "hide the clock"
@@ -189,7 +192,7 @@ fun CalendarGlance(
                     }
                     if (day.more > 0) Text(
                         "and ${day.more} more", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { events.open(year, month, picked); onOpened() }.padding(start = 12.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                     )
                 }
             }
@@ -207,8 +210,8 @@ fun CalendarGlance(
     }
 }
 
-/** One event of a lent day: its time as the device's clock reads it ("" for all day), its title, its calendar's dot (0xRRGGBB). */
-class GlanceLine(val time: String, val title: String, val rgb: Int? = null)
+/** One event of a lent day: its time as the device's clock reads it ("" for all day), its title, its calendar's dot (0xRRGGBB), and the link that opens it ("" = only its day can be opened). */
+class GlanceLine(val time: String, val title: String, val rgb: Int? = null, val link: String = "")
 
 /** One lent day: the first few events, and how many more there are. */
 class GlanceDay(val lines: List<GlanceLine>, val more: Int = 0)
@@ -225,6 +228,8 @@ class GlanceEvents(
     val month: suspend (year: Int, month: Int) -> Map<Int, GlanceDay>?,
     /** Opens the app at that day. */
     val open: (year: Int, month: Int, day: Int) -> Unit,
+    /** Opens one event of a day in that app. */
+    val openLine: (GlanceLine) -> Unit = {},
 )
 
 private val CELL = 38.dp

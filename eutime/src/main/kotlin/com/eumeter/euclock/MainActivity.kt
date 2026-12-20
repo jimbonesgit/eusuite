@@ -21,8 +21,6 @@ import com.eumeter.seam.EuSeam
 
 /** A family link to an ended run: eu://eutime/run/<id>. */
 const val LINK_RUN = "run"
-/** A family link to one of eumeter's alarms, timers or reminders: eu://eutime/item/<eumeter uid> (eumeter's double-tap). */
-const val LINK_ITEM = "item"
 
 /**
  * eutime's one activity: the stopwatches, their history, a run's laps and
@@ -33,7 +31,7 @@ class MainActivity : ComponentActivity() {
     private var theme by mutableStateOf(ThemeMode.DARK)
     /** A run a family link asked for. */
     private var wanted by mutableStateOf<String?>(null)
-    private var wantedItem by mutableStateOf<String?>(null)
+    private var wantedItem by mutableStateOf<com.eumeter.common.FamilyClock.ItemRef?>(null)
     /** A stopwatch a family link asked for (eu://eutime/watch/<id>: its tile on a home, "Put on home"). */
     private var wantedWatch by mutableStateOf<String?>(null)
     private var wantedTab by mutableStateOf<String?>(null)
@@ -53,7 +51,7 @@ class MainActivity : ComponentActivity() {
         }
         val link = EuSeam.linkOf(intent, EuApps.EUTIME) ?: return
         if (link.kind == LINK_RUN && ClockStore.get(this).keeper.history.value.run(link.id) != null) wanted = link.id
-        if (link.kind == LINK_ITEM && link.id.isNotBlank()) wantedItem = link.id
+        com.eumeter.common.FamilyClock.itemOf(link)?.let { wantedItem = it }
         // a stopwatch deleted since its tile was put on a home: the Stopwatch page, where the others are
         if (link.kind == com.eumeter.common.FamilyClock.LINK_WATCH) {
             if (ClockStore.get(this).keeper.book.value.watch(link.id) != null) wantedWatch = link.id else wantedTab = "stopwatch"

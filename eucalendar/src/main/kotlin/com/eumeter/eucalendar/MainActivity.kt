@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
         val s = store ?: return
         EuSeam.linkOf(intent, EuApps.EUCALENDAR)?.let { link ->
             FamilyCalendar.dayOf(link)?.let { s.wantedDay = it; return }
-            FamilyCalendar.eventOf(link)?.let { s.wantedEvent = it; return }
+            if (FamilyCalendar.eventOf(link) != null) { s.wantedEvent = link; return }
             return
         }
         // a calendar file opened or shared here: read and put before the person, never added unasked
@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
             val dark = euDark()
             com.eumeter.look.EuBars(this@MainActivity, dark)
             val h = remember { host }
-            CompositionLocalProvider(LocalCalHost provides h) {
+            CompositionLocalProvider(LocalCalHost provides h, com.eumeter.look.LocalEuOpen provides { l -> if (!EuSeam.open(this, l)) s.chips.say("${l.app} is not on this phone, or did not open it.") }) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)

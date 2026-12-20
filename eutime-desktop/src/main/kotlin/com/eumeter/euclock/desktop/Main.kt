@@ -1,5 +1,8 @@
 package com.eumeter.euclock.desktop
 
+import com.eumeter.look.LocalEuOpen
+import com.eumeter.euclock.RingPage
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +100,7 @@ private sealed interface Page {
     data class Run(val id: String) : Page
     data class Watch(val id: String) : Page
     data class Timer(val uid: String) : Page
+    data class Ring(val uid: String, val line: Int? = null) : Page
     data class Edit(val item: FamilyClock.Item?, val kind: FamilyClock.Kind, val from: Page = Home) : Page
     data object Settings : Page
     data object Data : Page
@@ -104,10 +108,9 @@ private sealed interface Page {
 
 private val raiseCount = mutableStateOf(0)
 /** An item eumeter asked to show (eu://eutime/item/<uid>, its editor's "In eutime"): opened once the listing has it. */
-private val handedItem = mutableStateOf<String?>(null)
+private val handedItem = mutableStateOf<FamilyClock.ItemRef?>(null)
 
-private fun itemOf(link: String?): String? =
-    com.eumeter.common.EuLink.parse(link)?.takeIf { it.app == com.eumeter.common.EuApps.EUTIME.name && it.kind == "item" }?.id?.ifBlank { null }
+private fun itemOf(link: String?): FamilyClock.ItemRef? = FamilyClock.itemOf(com.eumeter.common.EuLink.parse(link))
 
 /** A stopwatch a home's tile asked to show (eu://eutime/watch/<id>, "Put on home"): opened at once; one deleted since shows the Stopwatch page. */
 private val handedWatch = mutableStateOf<String?>(null)
@@ -275,9 +278,11 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
     LaunchedEffect(Unit) { clocks.refresh(); store.flushSoon() }
     val wanted = handedItem.value
     LaunchedEffect(wanted, listing) {
-        val item = wanted?.let { w -> listing?.items?.firstOrNull { it.uid == w } } ?: return@LaunchedEffect
-        tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
-        page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); handedItem.value = null
+        val w = wanted ?: return@LaunchedEffect
+        val l = listing ?: return@LaunchedEffect
+        val timer = l.items.firstOrNull { it.uid == w.uid }?.kind == FamilyClock.Kind.TIMER
+        tab = if (timer) Tab.TIMERS else Tab.ALARMS
+        page = if (timer) Page.Timer(w.uid) else Page.Ring(w.uid, w.line); handedItem.value = null
     }
     val wantedWatch = handedWatch.value
     LaunchedEffect(wantedWatch) {
@@ -288,7 +293,11 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
     }
     fun back() { page = when (val p = page) { is Page.Run -> Page.History; is Page.Edit -> p.from; else -> Page.Home } }
 
-    CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val openFamily = remember { { l: com.eumeter.common.EuLink ->
+        scope.launch { if (!kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.eumeter.desk.FamilyOpen.open(l) }) chips.say("${l.app} didn't open. Is it installed on this computer?") }; Unit
+    } }
+    CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory, LocalEuOpen provides openFamily) {
       Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().onEscape {
             if (page != Page.Home) back() else { watchGrid.arranging = false; timerGrid.arranging = false }
@@ -301,6 +310,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                 }
                 is Page.Watch -> WatchPage(store, p.id, records, clocks, onBack = { back() })
                 is Page.Timer -> TimerPage(p.uid, listing, eumeter, clocks, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, say = { chips.say(it) })
+                is Page.Ring -> RingPage(p.uid, p.line, listing, eumeter, clocks, editorPlace, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, say = { chips.say(it) })
                 Page.Settings -> DeskSettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, prefs, eumeter, onBack = { back() })
                 Page.Data -> DeskDataPage(store, prefs, eumeter, clocks, onBack = { back() }, say = { chips.say(it) })
                 is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !clocks.isOwn(p.item?.uid), clocks, editorPlace, onBack = { back() })
@@ -330,7 +340,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                     }
                     when (tab) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
-                        Tab.ALARMS -> AlarmsTab(listing, eumeter, clocks, open = { page = Page.Edit(it, it.kind) },
+                        Tab.ALARMS -> AlarmsTab(listing, eumeter, clocks, open = { page = if (it.manager) Page.Ring(it.uid) else Page.Edit(it, it.kind) },
                             onNewAlarm = { quick = com.eumeter.euclock.QuickAsk() },
                             onNewReminder = if (eumeter == true) ({ page = Page.Edit(null, FamilyClock.Kind.REMINDER) }) else null,
                             say = { chips.say(it) },

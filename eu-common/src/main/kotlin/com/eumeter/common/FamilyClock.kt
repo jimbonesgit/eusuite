@@ -147,7 +147,22 @@ object FamilyClock {
     /** eu://eutime/watch/<id>: one of eutime's stopwatches. */
     const val LINK_WATCH = "watch"
 
-    fun itemLink(uid: String, label: String? = null) = EuLink(EuApps.EUTIME.name, LINK_ITEM, uid, label)
+    /** [line]: which reminder of a set is meant (its [Line.index]); eutime shows the set with that one marked. */
+    fun itemLink(uid: String, label: String? = null, line: Int? = null) =
+        EuLink(EuApps.EUTIME.name, LINK_ITEM, uid, label, line?.let { mapOf("line" to it.toString()) } ?: emptyMap())
+
+    /** What an [itemLink] names. */
+    data class ItemRef(val uid: String, val line: Int? = null)
+    fun itemOf(link: EuLink?): ItemRef? =
+        link?.takeIf { EuApps.byName(it.app) == EuApps.EUTIME && it.kind == LINK_ITEM && it.id.isNotBlank() }?.let { ItemRef(it.id, it.params["line"]?.toIntOrNull()) }
+
+    /**
+     * The same thing in eumeter, where there is no eutime: a reminder in its reminder manager, an alarm in its
+     * own editor (eumeter has no page that only shows one), anything else on its data page.
+     */
+    fun inEumeter(uid: String, kind: Kind?, label: String? = null) = EuLink(EuApps.EUMETER.name, "metric", uid, label,
+        when (kind) { Kind.REMINDER -> mapOf("do" to "reminders"); Kind.ALARM -> mapOf("do" to "edit"); else -> emptyMap() })
+
     fun watchLink(id: String, label: String? = null) = EuLink(EuApps.EUTIME.name, LINK_WATCH, id, label)
 
     /**
@@ -254,16 +269,20 @@ object FamilyClock {
     }
 
     /** One line of a reminder set (eumeter's REMINDER metric): its index there, its words, its switch. */
-    data class Line(val index: Int, val text: String, val armed: Boolean, val next: Long?, val time: Time? = null) {
+    data class Line(val index: Int, val text: String, val armed: Boolean, val next: Long?, val time: Time? = null,
+                    /** What the reminder is about, as a family link (an appointment, a conversation); "" = nothing. */
+                    val link: String = "") {
         fun toJson(): JSONObject = JSONObject().apply {
             put("index", index); put("text", text); put("armed", armed)
             next?.let { put("next", it) }
             time?.let { put("time", it.toJson()) }
+            if (link.isNotBlank()) put("link", link)
         }
         companion object {
             fun from(o: JSONObject): Line = Line(
                 o.optInt("index"), o.optString("text"), o.optBoolean("armed", true),
                 if (o.has("next")) o.optLong("next") else null, Time.from(o.optJSONObject("time")),
+                o.optString("link").takeIf { EuLink.looksLike(it) }.orEmpty(),
             )
         }
     }
@@ -321,6 +340,25 @@ object FamilyClock {
         val linkName: String = "",
         val linkUnit: String = "",
     ) {
+        /**
+         * WHICH REMINDERS OF A SET a ring at [at] is (two may stand at the same minute): the armed lines whose next
+         * ring it is, or whose time and day it is. Empty when none can be told; a lone line is always it.
+         */
+        fun linesAt(at: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Line> {
+            if (lines.isEmpty()) return emptyList()
+            val armedOnes = lines.filter { it.armed }.ifEmpty { lines }
+            val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = at }
+            val hhmm = "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+            val day = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 + 1      // Monday = 1
+            fun fits(l: Line): Boolean {
+                val t = l.time ?: return false
+                if (t.hhmm != hhmm) return false
+                if (t.once) return t.date == "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+                return t.days.isEmpty() || day in t.days
+            }
+            return armedOnes.filter { it.next == at || fits(it) }.ifEmpty { listOfNotNull(armedOnes.singleOrNull()) }
+        }
+
         fun toJson(): JSONObject = JSONObject().apply {
             put("uid", uid); put("kind", kind.name); put("name", name); put("armed", armed)
             if (tile) put("tile", true)

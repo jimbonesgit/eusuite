@@ -37,11 +37,12 @@ object CalendarLink {
                     )?.takeIf { it.optBoolean("ok") }?.optString(FamilyCalendar.KEY_JSON)?.ifBlank { null }
                     FamilyCalendar.parse(json)?.filterKeys { it.year == year && it.monthValue == month + 1 }
                         ?.mapKeys { it.key.dayOfMonth }
-                        ?.mapValues { (_, d) -> GlanceDay(d.rows.map { GlanceLine(it.span, it.title, it.rgb) }, d.more) }
+                        ?.mapValues { (_, d) -> GlanceDay(d.rows.map { GlanceLine(it.span, it.title, it.rgb, it.link) }, d.more) }
                 }
             },
             // the running eucalendar goes to the day and comes forward; a closed one is started at it
             open = { year, month, day -> FamilyOpen.openAsync(FamilyCalendar.dayLink(LocalDate.of(year, month + 1, day))) },
+            openLine = { l -> com.eumeter.common.EuLink.parse(l.link)?.let { FamilyOpen.openAsync(it) } },
         )
     }
 }

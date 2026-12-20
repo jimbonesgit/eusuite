@@ -103,21 +103,31 @@ fun CalendarApp(store: Store) {
     val settingsPages = com.eumeter.look.rememberEuSettingsState()
     // an event a link opened (a reminder of eumeter's) is a visit: left, the app it was tapped in is back
     var visit by remember { mutableStateOf(false) }
+    var dayVisit by remember { mutableStateOf(false) }
     fun back() {
-        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
-        if (visit && stack.isEmpty()) { visit = false; host.giveBack() }
+        val had = stack.isNotEmpty()
+        if (had) stack.removeAt(stack.lastIndex)
+        // a link to a day is left from the month itself; a page opened over it goes back to it first
+        if (visit && stack.isEmpty() && !(had && dayVisit)) { visit = false; dayVisit = false; host.giveBack() }
     }
-    host.Back(stack.isNotEmpty()) { if (stack.lastOrNull() != Page.Settings || !settingsPages.back()) back() }
+    host.Back(stack.isNotEmpty() || dayVisit) { if (stack.lastOrNull() != Page.Settings || !settingsPages.back()) back() }
 
     // a family link: eu://eucalendar/day/<date> (eumeter's "Open eucalendar"), eu://eucalendar/event/<calendar>/<uid> (a reminder's link)
     LaunchedEffect(store.wantedDay) {
-        store.wantedDay?.let { selected = it; month = YearMonth.from(it); stack.clear(); visit = false; store.wantedDay = null }
+        store.wantedDay?.let { selected = it; month = YearMonth.from(it); stack.clear(); visit = true; dayVisit = host.device == "phone"; store.wantedDay = null }
     }
-    LaunchedEffect(store.handed) { if (store.handed != null && stack.lastOrNull() != Page.Calendars) { stack.clear(); visit = false; stack.add(Page.Calendars) } }
+    LaunchedEffect(store.handed) { if (store.handed != null && stack.lastOrNull() != Page.Calendars) { stack.clear(); visit = false; dayVisit = false; stack.add(Page.Calendars) } }
     LaunchedEffect(store.wantedEvent, store.ready) {
-        val (calId, uid) = store.wantedEvent ?: return@LaunchedEffect
+        val link = store.wantedEvent ?: return@LaunchedEffect
+        val (calId, uid) = com.eumeter.common.FamilyCalendar.eventOf(link) ?: run { store.wantedEvent = null; return@LaunchedEffect }
+        val on = com.eumeter.common.FamilyCalendar.eventDay(link)
         if (!store.ready) return@LaunchedEffect
-        store.wantedEvent = null
+        store.wantedEvent = null; dayVisit = false
+        // the day the link was tapped on, as it stands there now (the only way to one of the phone's own events)
+        if (on != null) store.rows(on, on).firstOrNull { it.calendarId == calId && Agenda.eventId(it) == uid }?.let {
+            selected = on; month = YearMonth.from(on); stack.clear(); stack.add(Page.Detail(it, on)); visit = true
+            return@LaunchedEffect
+        }
         val e = store.eventsOf(calId).firstOrNull { it.uid == uid && it.recurrenceId == null } ?: store.eventsOf(calId).firstOrNull { it.uid == uid }
         if (e == null) { store.chips.say("That event is not in eucalendar any more."); return@LaunchedEffect }
         val next = com.eumeter.eucalendar.core.Occurrences.nextStart(store.eventsOf(calId), e, System.currentTimeMillis() - 3_600_000L, store.zone)

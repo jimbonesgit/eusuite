@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.LocalEuOpen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -135,14 +136,17 @@ fun ColumnScope.ClockDataPage(
                     Spacer(Modifier.width(8.dp))
                     Text(TimeText.length(secs * 1000), style = MaterialTheme.typography.bodySmall)
                 }
-                val perMetric = book.assigned.groupBy { it.metricName }.mapValues { (_, a) ->
+                val perMetric = book.assigned.groupBy { it.metricUid to it.metricName }.mapValues { (_, a) ->
                     a.sumOf { x -> book.runs.firstOrNull { it.id == x.target }?.elapsedMs
                         ?: book.laps.firstOrNull { "${it.run}#${it.n}" == x.target }?.splitMs ?: 0L } / 1000
                 }.entries.sortedByDescending { it.value }
                 if (perMetric.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
                     EuSection("Given to eumeter's metrics")
-                    for ((name, secs) in perMetric) Text("$name — ${TimeText.length(secs * 1000)}", style = MaterialTheme.typography.bodyMedium)
+                    val open = LocalEuOpen.current
+                    for ((metric, secs) in perMetric) Text("${metric.second} · ${TimeText.length(secs * 1000)}",
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(enabled = metric.first.isNotBlank()) { open(metricLink(metric.first, metric.second)) }.padding(vertical = 5.dp),
+                        style = MaterialTheme.typography.bodyMedium)
                 }
                 if (s.starts.size >= 3) {
                     Spacer(Modifier.height(20.dp))

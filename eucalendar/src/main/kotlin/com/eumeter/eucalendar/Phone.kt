@@ -54,6 +54,8 @@ internal fun readDocument(ctx: Context, uri: Uri): Pair<String, String>? = runCa
     name to String(bytes, Charsets.UTF_8).removePrefix("﻿")
 }.getOrNull()
 
+private const val DEVICE_EVENT = "device-event-"
+
 /** eucalendar's own folder on the phone (core/Shelf): the app's private files, `shelf/`. */
 fun shelfDir(ctx: Context): File = File(ctx.filesDir, "shelf")
 
@@ -78,6 +80,19 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
 
     override val deviceCalendars: DeviceCalendars = PhoneCalendars(app) { done -> activity.askPermission(Manifest.permission.READ_CALENDAR, done) }
 
+    private fun start(i: Intent): Boolean = runCatching { activity.startActivity(i); true }.getOrDefault(false)
+    /** Any map app answers `geo:` (eumaps among them): the phone's own choice. */
+    override fun openMap(place: String): Boolean = start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place.lines().joinToString(" ") { it.trim() }.trim()))))
+    /** Android's own way to show one event of its calendar store; the moment says which day of a repeat. */
+    override fun openDeviceEvent(row: Shown): Boolean {
+        val id = row.eumeterUid.removePrefix(DEVICE_EVENT).toLongOrNull() ?: return false
+        // an all-day event stands at UTC midnight in that store
+        val begin = if (row.allDay) row.firstDay.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else row.startMs
+        val end = if (row.allDay) row.lastDay.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else row.endMs
+        return start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end))
+    }
+
     override val eumeter: EumeterSide = object : EumeterSide {
         @Volatile private var known: Pair<Long, Boolean>? = null
 
@@ -96,8 +111,8 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
         /** In eutime where it is (the family's home for alarms and reminders), else in eumeter itself. */
         override fun open(row: Shown): Boolean {
             if (row.eumeterUid.isBlank()) return false
-            if (EuSeam.installed(app, EuApps.EUTIME) && EuSeam.open(app, FamilyClock.itemLink(row.eumeterUid, row.title))) return true
-            return EuSeam.open(app, EuLink(EuApps.EUMETER.name, "metric", row.eumeterUid, row.title))
+            if (EuSeam.installed(app, EuApps.EUTIME) && EuSeam.open(app, FamilyClock.itemLink(row.eumeterUid, row.title, row.eumeterLine))) return true
+            return EuSeam.open(app, FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 
         override fun remind(text: String, atMs: Long, link: String, done: (Boolean) -> Unit) {
@@ -181,7 +196,7 @@ class PhoneCalendars(private val app: Context, private val ask: (((Boolean) -> U
                     layer = Layer.DEVICE, calendarId = "device-$calId", calendarName = c.getString(5)?.ifBlank { null } ?: "Calendar",
                     colour = c.getInt(6) and 0xFFFFFF, order = order, place = c.getString(7).orEmpty(), note = c.getString(8).orEmpty(),
                     // told apart in a list by the phone's own id for the event
-                    eumeterUid = "device-event-" + c.getLong(9),
+                    eumeterUid = DEVICE_EVENT + c.getLong(9),
                 )
             }
         }

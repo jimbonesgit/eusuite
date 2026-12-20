@@ -57,7 +57,8 @@ class Store(val host: CalHost) {
         private set
     /** A day or an event another app asked to see (a family link): the app goes there and clears it. */
     var wantedDay by mutableStateOf<LocalDate?>(null)
-    var wantedEvent by mutableStateOf<Pair<String, String>?>(null)
+    /** An event's link (FamilyCalendar.eventLink), waiting for the files to be read. */
+    var wantedEvent by mutableStateOf<com.eumeter.common.EuLink?>(null)
     /** A calendar file another app opened or shared here (its name and text): the calendars' page takes it and asks. */
     var handed by mutableStateOf<Pair<String, String>?>(null)
 
