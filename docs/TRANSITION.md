@@ -150,9 +150,10 @@ eusync carries things between the two through a folder in your own Google Drive,
 On the computer, get eubrowser too (step 0): it is what fills your logins there.
 
 **Do**
-1. Open **eusafe** on the computer › **Keep passwords**, and choose a passphrase. It then asks you to write down **24
-   words** on paper. They are the only way back in if this computer is lost or you forget the passphrase: do it now
-   and keep the paper safe.
+1. Open **eusafe** on the computer › **Keep passwords**, and choose a passphrase. It opens on an empty new login: go
+   back without filling it in. Then Settings › Recovery › **Write down your recovery words**: **24 words**, on paper.
+   They are the only way back in if this computer is lost or you forget the passphrase: do it now and keep the paper
+   safe.
 2. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
    in a synced folder.
 3. eusafe: Settings › Bring in and export › **Bring in passwords** › **Choose the export file**. It shows what would
