@@ -245,13 +245,15 @@ data class WidgetSpec(
     val link: com.eumeter.common.EuLink? get() = if (kind == WidgetKind.LINK) com.eumeter.common.EuLink.parse(url) else null
 
     /**
-     * THE TILE STAYS THE WIDGET: choosing the app a Weather tile opens sets
-     * only what its tap opens; the tile keeps the weather mark (Jim,
-     * 2026-11-24: it "changes icon to app instead of the widget just
-     * added"). The other basics wear the app's icon once one is picked, as
-     * he asked of them on 2026-10-28.
+     * THE ICON IS THE TILE. A basic (Email, Gallery, Phone, Weather…) always wears its own themed
+     * mark; choosing or changing the app it opens sets what its tap opens and nothing else.
+     * Jim, 2026-12-20: "don't remove the icon and change it to the app logo … if that's what they
+     * wanted they'd add the app directly, the icon was the whole point". He had said it of Weather on
+     * 2026-11-24, and then it was mended for Weather alone; this replaces what was asked on 2026-10-28.
+     * Never make a tile take its app's logo because an app was chosen for it: a tile that should
+     * look like an app is an App tile.
      */
-    val keepsOwnFace: Boolean get() = kind == WidgetKind.WEATHER
+    val keepsOwnFace: Boolean get() = kind.basic
 
     /** The site a link stands for, as eubrowser names it: the host, without "www.". "" if there is none. */
     val site: String get() = siteOf(url.ifBlank { desktopTarget })

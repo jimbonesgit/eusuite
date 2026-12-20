@@ -182,10 +182,18 @@ class NoteFindTest {
         assertEquals(emptyList<TextMatch>(), LinesFind(emptyList()).matchesIn(0, ms))
     }
 
-    @Test fun `a weather tile keeps its own face whatever app it opens`() {
-        val w = com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.WEATHER, packageName = "some.app")
-        assertTrue(w.keepsOwnFace)
-        assertEquals(w, com.eumeter.ui.widget.WidgetSpec.parse(w.toConfig()))
-        assertTrue(!w.copy(kind = com.eumeter.ui.widget.WidgetKind.GALLERY).keepsOwnFace)
+    @Test fun `a basic keeps its own icon whatever app it opens, and an app wears the app's`() {
+        for (kind in com.eumeter.ui.widget.WidgetKind.basics) {
+            val w = com.eumeter.ui.widget.WidgetSpec(kind, packageName = "some.app", desktopTarget = "some-program")
+            assertTrue(kind.key, w.keepsOwnFace)
+            assertEquals(w, com.eumeter.ui.widget.WidgetSpec.parse(w.toConfig()))
+        }
+        assertTrue(!com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.APP, packageName = "some.app").keepsOwnFace)
+    }
+
+    @Test fun `changing the app a tile opens leaves the icon chosen for it`() {
+        val before = """{"widget":"app","package":"a.b","icon":"star","drawerUid":"d"}"""
+        val after = org.json.JSONObject(com.eumeter.ui.widget.WidgetSpec.parse(before)!!.copy(packageName = "c.d").toConfig(before))
+        assertEquals("star", after.getString("icon")); assertEquals("d", after.getString("drawerUid")); assertEquals("c.d", after.getString("package"))
     }
 }

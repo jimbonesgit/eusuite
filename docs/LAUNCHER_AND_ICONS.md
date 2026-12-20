@@ -68,6 +68,11 @@ the phone's default**. A basic nothing answers says so and opens its
 settings. Manifest `<queries>` cover the categories so the chooser can
 resolve them.
 
+**A basic's icon is never replaced by an app's** (2026-12-20, Jim: "don't remove the icon and
+change it to the app logo … the icon was the whole point"): choosing or changing the app sets what
+the tap opens and nothing else, on both devices (`WidgetSpec.keepsOwnFace`). A tile that should look
+like an app is an App tile.
+
 On the desktop a basic with an **obvious counterpart** works at once
 (`DesktopCounterparts`, §5); the rest are faded until linked (a web
 address or a command). The New widget dialogs on both devices show the

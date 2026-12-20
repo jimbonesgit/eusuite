@@ -177,11 +177,9 @@ fun WidgetPanelContent(
         val glyphInk = if (on) content else glyphModeInk(iconMode, content)
         val ghost = if (available) 1f else 0.38f
         // THE GLYPH: a chosen icon or picture (PanelIcon) first; then the
-        // linked app's or program's own icon when one has been picked —
-        // a basic pointed at a specific app included (Jim, 2026-10-28:
-        // "update to the local program once picked, vice versa mobile");
-        // then the kind's themed glyph, in the panel's colour. A clock
-        // wears the time.
+        // linked app's or program's own icon, for a tile that IS an app;
+        // a basic keeps its themed glyph whatever app it opens
+        // (WidgetSpec.keepsOwnFace). A clock wears the time.
         val custom = remember(displayConfig) { PanelIcon.of(displayConfig) }
         val isClock = spec?.kind == WidgetKind.CLOCK && !custom.hasGlyph
         // THE ICON NEVER HOLDS UP THE HOME (2026-10-30: loading and styling
