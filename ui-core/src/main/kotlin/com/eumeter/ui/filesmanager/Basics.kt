@@ -455,6 +455,7 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
         .onRightClick { emptyMenu = it }
         .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
         if (arranging) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false }) }
             com.eumeter.look.EuDragColumn(ordered, onMove = { from, to -> prefs.orderSide(SideOrder.moved(ordered.map { it.id }, from, to, stored)) }) { e ->
                 SideRow(e, onClick = {}, grip = { Handle() })
             }
@@ -462,7 +463,6 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
             if (stored != null) androidx.compose.material3.TextButton(onClick = { prefs.orderSide(null) }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 com.eumeter.look.EuLabel("Back to the suggested order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false }) }
         } else {
             var head: String? = null
             ordered.forEach { e ->

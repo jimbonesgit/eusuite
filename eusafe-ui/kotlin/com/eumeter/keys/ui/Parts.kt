@@ -138,8 +138,8 @@ fun Fold(title: String, about: String? = null, startOpen: Boolean = false, conte
 /**
  * The gear at the top right of home, as in every eu app (ui-core's
  * EuGearMenu, mirrored): a tap drops down the few settings worth changing
- * without leaving the page; the last items, under a rule, are always
- * "Other eu apps" (on a phone) and "Open settings".
+ * without leaving the page; the last item, under a rule, is always
+ * "Open settings".
  */
 @Composable
 fun GearMenu(onOpenSettings: () -> Unit, items: @Composable GearMenuScope.() -> Unit = {}) {
@@ -150,7 +150,6 @@ fun GearMenu(onOpenSettings: () -> Unit, items: @Composable GearMenuScope.() -> 
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             scope.items()
             HorizontalDivider()
-            com.eumeter.look.EuOthersItem(close = { open = false }, style = MaterialTheme.typography.bodyLarge)
             com.eumeter.look.EuMenuItem(text = { MenuLabel("Open settings") }, onClick = { open = false; onOpenSettings() })
         }
     }

@@ -24,7 +24,6 @@ import android.content.res.Configuration
  * as the composition is applied, before the frame is drawn), and again whenever it changes.
  */
 fun euBarsAtStart(activity: ComponentActivity, dark: Boolean = true) {
-    if (EuOthers.list == null) EuOthersPhone.bind(activity)     // the gear's "Other eu apps"
     val style = euBarStyle(dark)
     activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
 }

@@ -51,6 +51,8 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Menu
@@ -1538,19 +1540,8 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
         if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
         return
     }
-    if (!tight) {
-        if (arrange != null) entry("Arrange tiles", run = arrange)
-        if (newTab != null) entry("Open in new tab", run = newTab)
-        if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
-        if (select != null) entry("Select", run = select)
-        entry("Select all", run = selectAll)
-        entry("Select matching…") { ask("match") }
-        entry("Show hidden files", trailing = { Checkbox(checked = prefs.showHidden, onCheckedChange = null) }) { prefs.chooseHidden(!prefs.showHidden) }
-        if (zoomIn != null || zoomOut != null) {
-            entry("Bigger", enabled = zoomIn != null) { zoomIn?.invoke() }
-            entry("Smaller", enabled = zoomOut != null) { zoomOut?.invoke() }
-        }
-        entry("Look again", run = refresh)
+    // the folder itself: where it is, and where it is kept at hand
+    @Composable fun keep() {
         if (!readOnly && lib.pathOf(loc) != null) {
             entry("Go to a path…", run = typePath)
             entry("Copy location", run = copyPath)
@@ -1566,6 +1557,33 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
         }
         for (way in lib.homeWays) entry(way) { lib.putOnHome(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc), way) }
         if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
+    }
+    if (!tight) {
+        // A PHONE'S, IN GROUPS (2026-12-20: eighteen lines in one flat list): what is done with the things in it, how it is
+        // shown, and the folder itself. One group is open at a time, so the menu never grows past the screen again.
+        var group by remember { mutableStateOf("") }
+        @Composable fun head(name: String) = com.eumeter.look.EuMenuItem(text = { Text(name) }, onClick = { group = if (group == name) "" else name },
+            trailingIcon = { Icon(if (group == name) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (group == name) "Close" else "Open", tint = MaterialTheme.colorScheme.onSurfaceVariant) })
+        if (arrange != null) entry("Arrange tiles", run = arrange)
+        head("Select")
+        if (group == "Select") Column(Modifier.padding(start = 12.dp)) {
+            if (select != null) entry("One by one", run = select)
+            entry("Select all", run = selectAll)
+            entry("Select matching…") { ask("match") }
+        }
+        head("View")
+        if (group == "View") Column(Modifier.padding(start = 12.dp)) {
+            entry("Show hidden files", trailing = { Checkbox(checked = prefs.showHidden, onCheckedChange = null) }) { prefs.chooseHidden(!prefs.showHidden) }
+            if (zoomIn != null || zoomOut != null) {
+                entry("Bigger", enabled = zoomIn != null) { zoomIn?.invoke() }
+                entry("Smaller", enabled = zoomOut != null) { zoomOut?.invoke() }
+            }
+            if (newTab != null) entry("Open in new tab", run = newTab)
+            if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
+            entry("Look again", run = refresh)
+        }
+        head("This folder")
+        if (group == "This folder") Column(Modifier.padding(start = 12.dp)) { keep() }
     } else {
         // a computer's: the few reached for often, the rest behind "More…" — Copy location among them, one click
         // (Jim, 2026-11-30: "will need to do so much"; GNOME's folder menu has it in plain sight too)
@@ -1617,6 +1635,8 @@ internal fun MenuDoor(onMenu: (() -> Unit)?) {
 private fun BrowseTitleBar(lib: FilesHost, loc: Loc, readOnly: Boolean, count: Int?, tracked: Boolean, onBack: () -> Unit, onForward: (() -> Unit)?,
                            onMenu: (() -> Unit)?, searching: Boolean, onSearch: () -> Unit, moreMenu: Boolean, onMore: (Boolean) -> Unit,
                            special: PlaceActs? = null,
+                           /** The grid is being arranged: the bar's icons give way to Done, as on every home of the family. */
+                           onDone: (() -> Unit)? = null,
                            menu: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // THE BAR'S ARROW IS BACK, the history, as the system's Back is (2026-11-21): from the
@@ -1632,6 +1652,7 @@ private fun BrowseTitleBar(lib: FilesHost, loc: Loc, readOnly: Boolean, count: I
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (onDone != null) { com.eumeter.ui.grid.EditDoneButton(onDone = onDone, modifier = Modifier.padding(end = 8.dp)); return@Row }
         special?.bar?.invoke(count ?: 0)
         val tint = MaterialTheme.colorScheme.onSurfaceVariant
         // the places drawer's door, in every folder (U120: it used to exist only on Home)
@@ -2124,7 +2145,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
             cutOk = { cutOk(it) }, rename = { rename(it) }, ask = { w, t -> ask(w, t) }, openIt = { openIt(it) }, onOpen = onOpen,
             onArchive = onArchive, copyPaths = { copyPaths(it) }, special = special)
     } else {
-        BrowseTitleBar(lib, loc, Virtual.isVirtual(loc), count, tracked = spot != null, special = special, onBack = onBack, onForward = onForward, onMenu = onMenu,
+        BrowseTitleBar(lib, loc, Virtual.isVirtual(loc), count, tracked = spot != null, special = special, onDone = if (canArrange && arranging) ({ arranging = false }) else null, onBack = onBack, onForward = onForward, onMenu = onMenu,
             searching = searching, onSearch = { searching = !searching; if (!searching) query = "" }, moreMenu = moreMenu, onMore = { moreMenu = it }) {
             FolderMenu(lib, prefs, loc, fixed, spot, clip, pasteBlock, close = { moreMenu = false },
                 eumeterAsk = folderRole?.item?.let { { ask("delete-here", emptyList()) } },
@@ -2186,7 +2207,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
         // ── sort and view: one quiet strip — the family's controls (FileSort → eu-look EuListControls) ──
         BoxWithConstraints {
         // (a narrow phone with large letters has no room for both words: there it is in the folder's ⋮)
-        val roomy = maxWidth >= 340.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val roomy = maxWidth >= 360.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
         com.eumeter.look.EuListBar(sort = sortNow,
             // "Custom" is one of the orders of a folder that can be arranged (the grid) or already is
             keys = FileSort.keysFor(loc, custom = !collection && (gridOn || arranged.isNotEmpty())),
@@ -2206,7 +2227,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
             if (!arranging && !collection && !lib.picking && shown.isNotEmpty() && roomy)
                 TextButton(onClick = arrangeHere) {
                     if (computer) { Icon(Icons.Outlined.DashboardCustomize, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp)) }
-                    EuLabel("Arrange", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    EuLabel("Arrange tiles", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // SELECT, as a word in plain sight (U64): a long press still starts it, but is no longer the only way in
             if (!arranging && shown.isNotEmpty() && !(lib.picking && !lib.pickMultiple))
                 TextButton(onClick = { selectMode = true }) { EuLabel("Select", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2215,8 +2236,6 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
                     val before = arranged
                     prefs.arrange(loc, emptyMap()); prefs.did("Put back in order", redo = { prefs.arrange(loc, emptyMap()) }) { prefs.arrange(loc, before) }
                 }) { EuLabel("Put back in order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                // eumeter's Done (HomeHeader's, the same component)
-                com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false })
             }
         }
         }

@@ -732,9 +732,10 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
         if (arranging) arranging = false else { searching = false; query = "" }
     }
     // home's own menu: the ⋮'s, and (a computer) a right click's where nothing under the pointer took it
-    val homeMenu: @Composable (close: () -> Unit) -> Unit = { close ->
+    // Arrange tiles is the gear's line; a right click, which has no gear, names it too (the sweep's B3, 2026-12-20)
+    val homeMenu: @Composable (rightClick: Boolean, close: () -> Unit) -> Unit = { rightClick, close ->
         com.eumeter.look.EuMenuItem(text = { Text("Look again") }, onClick = { close(); lib.refresh() })
-        com.eumeter.look.EuMenuItem(text = { Text("Arrange tiles") }, onClick = { close(); searching = false; query = ""; arranging = true })
+        if (rightClick) com.eumeter.look.EuMenuItem(text = { Text("Arrange tiles") }, onClick = { close(); searching = false; query = ""; arranging = true })
         if (lib.folders.isNotEmpty()) com.eumeter.look.EuMenuItem(text = { Text("Find duplicates") }, onClick = { close(); onDuplicates() })
         if (lib.trash != null) com.eumeter.look.EuMenuItem(text = { Text("Trash") }, onClick = { close(); onTrash() })
         com.eumeter.look.EuMenuItem(text = { Text("If this ${lib.deviceNoun} were lost…") }, onClick = { close(); onReport(me) })
@@ -765,7 +766,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
             }
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = tint) }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) { homeMenu { more = false } }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) { homeMenu(false) { more = false } }
             }
             // The family's gear, last in the bar: how folders are shown, then the full settings.
             com.eumeter.look.EuGearMenu(onOpenSettings = onSettings, tint = tint) {
@@ -774,7 +775,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 View(listView = !prefs.grid) { list -> prefs.chooseGrid(!list) }
                 Sort(FileSort.current(prefs), FileSort.KEYS) { FileSort.choose(prefs, it) }
                 // ARRANGE, FINDABLE (Jim, 2026-12-01: "not clear how to enter arrange mode"): in the gear, where eumeter's
-                // home ("Arrange tiles"), eutime and euweather name it; also ⋮, a right-click and a hold on empty space
+                // home ("Arrange tiles"), eutime and euweather name it; also a right-click and a hold on empty space
                 Divider()
                 Action("Arrange tiles") { searching = false; query = ""; arranging = true }
             }
@@ -980,7 +981,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
         // space under and between the tiles, headings, a tile's own padding — not a row, a chip or a button (they take the press)
         // (a right click nothing on it takes: home's own menu, on a computer)
         menuAt?.let { at -> Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(at.x.toInt(), at.y.toInt()) }) {
-            DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }) { homeMenu { menuAt = null } } } }
+            DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }) { homeMenu(true) { menuAt = null } } } }
         Column(Modifier.fillMaxSize().onRightClick { if (lib.deviceNoun != "phone") menuAt = it }.verticalScroll(homeScroll).arrangeOnHold(rightClick = lib.deviceNoun == "phone") { searching = false; query = ""; arranging = true }) {
             HomeTiles(cells, homeHeights, homeFace)
             Spacer(Modifier.fillMaxWidth().height(160.dp))
