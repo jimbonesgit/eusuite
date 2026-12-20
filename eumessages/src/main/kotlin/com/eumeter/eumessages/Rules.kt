@@ -264,36 +264,7 @@ object Rules {
 
     // ── communities ─────────────────────────────────────────────────────────
 
-    /** A group's title read as "community, then group". */
-    data class Community(val community: String, val group: String, val announcements: Boolean)
-
-    private val communitySeparators = listOf(" › ", " > ", ": ")
-    private val announcementWords = setOf("announcements", "ankündigungen", "annonces", "anuncios", "avisos", "annunci", "aankondigingen", "mededelingen")
-
-    /** "Community: Group" (or with › between): both parts, or null when the title is not of that form. */
-    fun community(title: String): Community? {
-        for (sep in communitySeparators) {
-            val i = title.indexOf(sep)
-            if (i <= 0) continue
-            val a = title.substring(0, i).trim(); val b = title.substring(i + sep.length).trim()
-            if (a.isEmpty() || b.isEmpty()) continue
-            return Community(a, b, b.lowercase() in announcementWords)
-        }
-        return null
-    }
-
-    /**
-     * The community to file a group under, when the notification tells:
-     * its title has the form above AND something confirms the first part is
-     * a community rather than a colon in a name — it is the announcements
-     * group, the app wrote the community under the conversation
-     * ([context]), or another group of the same app has the same first part.
-     * Null = nothing is filed; the person can still group it by hand.
-     */
-    fun fileUnder(title: String, context: String, otherGroupTitles: Collection<String>): String? {
-        val c = community(title) ?: return null
-        val confirmed = c.announcements || context.trim().equals(c.community, ignoreCase = true) ||
-            otherGroupTitles.any { community(it)?.community == c.community }
-        return c.community.takeIf { confirmed }
-    }
+    // The rule is shared with the computer: shared/Communities.kt.
+    fun community(title: String): Communities.Community? = Communities.parse(title)
+    fun fileUnder(title: String, context: String, otherGroupTitles: Collection<String>): String? = Communities.fileUnder(title, context, otherGroupTitles)
 }

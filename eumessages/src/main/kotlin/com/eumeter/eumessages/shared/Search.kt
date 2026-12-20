@@ -26,13 +26,13 @@ object Search {
 
     /**
      * The conversation filter: " AND (…)" per word, and its arguments, in order.
-     * Empty for no words. The conversation table's columns are `id` and `title`; messages are `msg(conv, text)`.
+     * Empty for no words. The conversation table's columns are `id`, `title` and `space` (the community or group it stands under: a group is found by its community's name too); messages are `msg(conv, text)`.
      */
     fun convClause(words: List<String>): Pair<String, List<String>> {
         val sql = StringBuilder(); val args = ArrayList<String>()
         for (w in words) {
-            sql.append(" AND (title LIKE ? ESCAPE '\\' OR id IN (SELECT conv FROM msg WHERE text LIKE ? ESCAPE '\\'))")
-            args += like(w); args += like(w)
+            sql.append(" AND (title LIKE ? ESCAPE '\\' OR space LIKE ? ESCAPE '\\' OR id IN (SELECT conv FROM msg WHERE text LIKE ? ESCAPE '\\'))")
+            args += like(w); args += like(w); args += like(w)
         }
         return sql.toString() to args
     }

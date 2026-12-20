@@ -4,42 +4,15 @@ import com.eumeter.desk.EuShell
 import java.io.File
 
 /**
- * THE APPS, EACH AS ITSELF (Jim, 2026-12-18: "a simpler version … a switch in eumessages … at the top is like just
- * filter for app with notif orbs if any, and tapping goes and you just see that app its full thing itself then below …
- * a messaging app manager rather than the version where its the full messaging app replacement itself").
- *
- * With Settings › "Each app as itself" on, the window is a strip of the messaging programs messages came from, each
- * with an orb for its unread conversations, and below it the chosen program's own window, held there by eushell (the
- * family's way of holding any program's window in a family window: docs/SHARED_TABS.md §21). The first tile,
- * "Together", is eumessages as it always was. A web messenger (its notifications came from a browser) is its own page
- * in eubrowser, in a window of its own, held the same way. Nothing is closed by eumessages: leaving a tile, or closing
- * eumessages, gives the program's window back as it was.
- *
- * Where eushell is not there (another desktop, not installed), the program simply comes forward in its own window.
+ * A PROGRAM AS ITSELF, from By app ("Open WhatsApp"): its own window, found among the desktop's and held beside the
+ * list by eushell (the family's way of holding any program's window in a family window: docs/SHARED_TABS.md §21). A web
+ * messenger (its notifications came from a browser) is its own page in eubrowser, in a window of its own, held the same
+ * way. Nothing is closed by eumessages: leaving it, or closing eumessages, gives the window back as it was. Where eushell
+ * is not there the program simply comes forward in its own window. (Until 2026-12-20 a strip over the inbox did this.)
  *
  * The rules here are plain and tested (AppFrameTest); [AppWindows] does the holding.
  */
 object AppFrame {
-    /** The store's pref for the switch ("1" = on). */
-    const val PREF = "frame"
-    /** The order tiles were first seen in ("\n" between): a tile keeps its place, a new one comes at the end. */
-    const val ORDER = "frame.order"
-    /** The "Together" tile: eumessages' own inbox. */
-    const val TOGETHER = ""
-
-    data class Tile(val pkg: String, val label: String, val unread: Int)
-
-    /**
-     * The tiles, in the order each program was first seen (never A–Z, never jumping about as messages come): [order] is
-     * the kept order, [sources] what messages came from. Returns the tiles and the order to keep.
-     */
-    fun tiles(sources: List<Source>, unread: List<String>, order: List<String>, mailAlone: Boolean, isMail: (String) -> Boolean): Pair<List<Tile>, List<String>> {
-        val shown = sources.filter { it.included && it.lastTime > 0 && (mailAlone || !isMail(it.pkg)) }
-        val (tiles, keep) = com.eumeter.eumessages.FrameOrder.order(shown.map { it.pkg to it.lastTime }, order)
-        val counts = unread.groupingBy { it }.eachCount()
-        return tiles.map { Tile(it, Sources.label(it), counts[it] ?: 0) } to keep
-    }
-
     /** A browser's program (so the messenger is a page, and its window is found by its title). */
     fun isBrowser(exe: String): Boolean = File(exe).name.lowercase().let { n -> BROWSERS.any { it in n } } || "/eubrowser/" in exe
     private val BROWSERS = listOf("firefox", "eubrowser", "chrom", "brave", "vivaldi", "opera", "epiphany", "msedge", "librewolf", "zen")
@@ -66,13 +39,14 @@ object AppFrame {
 }
 
 /**
- * The programs' windows held under the strip, one per tile, each under a key only eumessages and eushell know. All
+ * The programs' windows held in eumessages' own, each under a key only eumessages and eushell know. All
  * calls are slow (the session bus): never on the UI thread.
  */
 class AppWindows(private val store: Store) {
     private val held = java.util.concurrent.ConcurrentHashMap<String, String>()   // pkg → eushell key
+    @Volatile private var left = false
 
-    /** What [bring] did, said under the strip when it is not simply the window. */
+    /** What [bring] did, said there when it is not simply the window. */
     sealed interface Brought {
         data class Held(val key: String) : Brought
         /** No eushell: the program was brought forward (or started) in its own window. */
@@ -98,16 +72,17 @@ class AppWindows(private val store: Store) {
         val key = java.util.UUID.randomUUID().toString().replace("-", "")
         EuShell.adopt(key, found.id) ?: return Brought.OwnWindow(open(pkg, exe, site))
         held[pkg] = key
+        if (left) { giveBack(); return Brought.Nothing("") }
         return Brought.Held(key)
     }
 
-    /** Every held window laid under the strip ([top] dp from the window's top) or out of sight; [shown] is the tile in view. */
-    fun place(window: Long, top: Int, shown: String?, inView: Boolean) {
-        for ((pkg, key) in held) EuShell.host(key, com.eumeter.desk.TabWire.Place(window, 0, top, 0, 0, inView && pkg == shown), focus = inView && pkg == shown)
+    /** [shown]'s window laid from ([left], [top]) dp to the window's far corner, every other held one out of sight. */
+    fun place(window: Long, left: Int, top: Int, shown: String, inView: Boolean) {
+        for ((pkg, key) in held) EuShell.host(key, com.eumeter.desk.TabWire.Place(window, left, top, 0, 0, inView && pkg == shown), focus = inView && pkg == shown)
     }
 
-    /** Every window given back as it was (eumessages closing, or the switch going off). */
-    fun giveBack() { for (k in held.values) EuShell.giveBack(k); held.clear() }
+    /** Every window given back as it was (left, or eumessages closing); one still being brought is given back as soon as it comes. */
+    fun giveBack() { left = true; for (k in held.values) EuShell.giveBack(k); held.clear() }
 
     private fun start(exe: String, site: String?): Boolean = when {
         exe.isNotBlank() && AppFrame.isBrowser(exe) && site != null -> Hand.launch(listOf(eubrowser() ?: exe, "--new-window", site))

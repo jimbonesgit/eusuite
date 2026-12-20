@@ -64,7 +64,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -93,7 +93,8 @@ import com.eumeter.look.EuSettingsGroup
 import com.eumeter.look.EuSettingsPages
 import com.eumeter.look.rememberEuSettingsState
 import androidx.compose.material.icons.outlined.Share
-import com.eumeter.look.EuViewToggle
+import com.eumeter.look.EuViewPick
+import com.eumeter.look.EuViewRow
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sms
@@ -356,10 +357,12 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     var threadFind by rememberSaveable { mutableStateOf("") }
     var threadOpening by rememberSaveable { mutableStateOf(0) }
     val thread = threadId
+    /** …or the one message it opens at (Sent, Reactions, Pictures…; -1 = none). */
+    var threadAt by rememberSaveable { mutableStateOf(-1L) }
     /** Every way into a thread comes through here, so an earlier search never follows a later opening. */
-    fun openThread(id: Long, find: String = "") { threadFind = find; threadOpening++; threadId = id }
+    fun openThread(id: Long, find: String = "", at: Long = -1) { threadFind = find; threadAt = at; threadOpening++; threadId = id }
     var settings by rememberSaveable { mutableStateOf(false) }
-    /** Where Settings opens when the setup card sent the person there: 0 = its top, 1 = Text messages, 2 = Signal (the list's items). */
+    /** Where Settings opens when the setup card sent the person there: 0 = its top, 1 = Text messages, 2 = Signal, 3 = WhatsApp's own page. */
     var settingsAt by rememberSaveable { mutableStateOf(0) }
     var composing by rememberSaveable { mutableStateOf(false) }
     var mirror by rememberSaveable { mutableStateOf(false) }
@@ -386,8 +389,6 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     val context = LocalContext.current
     val look = LocalLook.current
     val holder = rememberSaveableStateHolder()
-    // EACH APP AS ITSELF (Frame.kt; Settings): the home is a strip of the apps over the chosen one
-    val frameOn = loaded(store, initial = false, keep = "frameOn") { store.appsFrame }
     Box(Modifier.fillMaxSize()) {
         // the person's picture behind everything, dimmed towards the theme's background so text stays readable
         if (look.wallpaperAt != 0L) {
@@ -436,7 +437,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         }
                     }, {}, picking = { setShared(null) },
                         pickNote = if (s.shared is Shared.Files) "Pick a conversation: its own app opens with ${(s.shared as Shared.Files).files.let { f -> if (f.size == 1) "“${f[0].name}”" else "the ${f.size} files" }} attached, and you send it there." else null)
-                    is Scr.Thread -> Thread(store, s.id, threadFind, threadOpening, { openThread(it) }) { threadId = -1 }
+                    is Scr.Thread -> Thread(store, s.id, threadFind, threadAt, threadOpening, { openThread(it) }) { threadId = -1 }
                     Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, at = settingsAt) { settings = false; settingsAt = 0 }
                     is Scr.WaPage -> {
                         val c by produceState<Conv?>(null, s.id) { value = withContext(Dispatchers.IO) { store.conv(s.id) } }
@@ -444,8 +445,8 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                     }
                     Scr.Mirror -> Mirror(store, open = { openThread(it) }) { mirror = false }
                     Scr.Compose -> NewMessage(store, { composing = false; openThread(it) }, startWithMail = newMail) { composing = false }
-                    Scr.Home -> FrameHome(store, frameOn) { only -> Inbox(
-                        store, access, askAccess, { openThread(it) }, { settings = true }, only = only,
+                    Scr.Home -> Inbox(
+                        store, access, askAccess, { openThread(it) }, { settings = true }, openAt = { id, msg -> openThread(id, at = msg) },
                         openFound = { id, q -> openThread(id, q) }, startSearch = startSearch,
                         openSettingsAt = { settingsAt = it; settings = true },
                         compose = {
@@ -454,7 +455,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                             if (!(mailSide && Eumail.on(context) && Eumail.compose(context))) { newMail = mailSide; composing = true }
                         },
                         showUnread = showUnread, emailSide = emailSide, setSide = { emailSide = it },
-                    ) }
+                    )
                 }
             }
         } }
@@ -481,40 +482,6 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
         text = { Text("What was shared gave eumessages nothing it could open. It takes shared words, pictures and files (to send on to a conversation), and the chat file an app's own “Export chat” writes.") },
         confirmButton = { TextButton({ setShared(null) }) { EuLabel("OK") } },
     )
-}
-
-/**
- * THE HOME WITH "EACH APP AS ITSELF" ON (Frame.kt): the strip over the chosen tile. Together and the apps eumessages is
- * the client of show here ([inbox] with that app's list, or WhatsApp's own page); any other app opens as itself.
- */
-@Composable
-private fun FrameHome(store: Store, on: Boolean, inbox: @Composable (only: String?) -> Unit) {
-    if (!on) { inbox(null); return }
-    val context = LocalContext.current
-    val chips = LocalChips.current
-    val scope = rememberCoroutineScope()
-    var shown by rememberSaveable { mutableStateOf(store.frameShown) }
-    fun choose(pkg: String) { shown = pkg; store.frameShown = pkg }
-    // a tile that can no longer be shown here (WhatsApp's page unlinked, no longer the SMS app): back to Together
-    val inside = loaded(store, shown, initial = true) { shown == Frame.TOGETHER || Frame.inside(context, shown) }
-    LaunchedEffect(inside) { if (!inside) choose(Frame.TOGETHER) }
-    BackHandler(enabled = shown != Frame.TOGETHER) { choose(Frame.TOGETHER) }
-    Column(Modifier.fillMaxSize()) {
-        FrameStrip(store, shown) { pkg ->
-            if (pkg == Frame.TOGETHER) choose(pkg)
-            else scope.launch {
-                if (withContext(Dispatchers.IO) { Frame.inside(context, pkg) }) choose(pkg)
-                else if (!Frame.open(context, pkg)) chips.say("${appLabel(context, pkg)} isn't on this phone, so it can't be opened.")
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                shown == Frame.TOGETHER -> inbox(null)
-                shown != Sms.PKG && shown != SIGNAL -> com.eumeter.eumessages.web.WaPage(null) { choose(Frame.TOGETHER) }
-                else -> inbox(shown)
-            }
-        }
-    }
 }
 
 /**
@@ -563,7 +530,7 @@ private fun Inbox(
     store: Store, access: Boolean, askAccess: () -> Unit, open: (Long) -> Unit, openSettings: () -> Unit,
     picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0,
     emailSide: Boolean = false, setSide: (Boolean) -> Unit = {},
-    /** Settings at one of its parts (1 = Text messages, 2 = Signal): where the setup card's rows lead. */
+    /** Settings at one of its parts (1 = Text messages, 2 = Signal, 3 = WhatsApp's own page): where the setup card's rows lead. */
     openSettingsAt: ((Int) -> Unit)? = null,
     /** A conversation a search found by a message: opened AT that message ([ThreadFind]). */
     openFound: (Long, String) -> Unit = { id, _ -> open(id) },
@@ -571,21 +538,30 @@ private fun Inbox(
     startSearch: Int = 0,
     /** While picking where something shared goes: what picking will do, said under the bar. */
     pickNote: String? = null,
-    /** Each app as itself (Frame.kt): this list is one app's own (its tile), null = everything. */
-    only: String? = null,
+    /** A conversation opened at one of its messages (a picture, something sent, a reaction). */
+    openAt: (Long, Long) -> Unit = { id, _ -> open(id) },
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
-    var source by rememberSaveable(only) { mutableStateOf(only) }
+    var chosenSource by rememberSaveable { mutableStateOf<String?>(null) }
     var archived by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var later by rememberSaveable { mutableStateOf(false) }
     var space by rememberSaveable { mutableStateOf<String?>(null) }
     var content by rememberSaveable { mutableStateOf<String?>(null) }
+    var communities by rememberSaveable { mutableStateOf(false) }
+    /** Communities shown with every group (shared/Communities.kt). */
+    var openedCommunities by rememberSaveable { mutableStateOf(listOf<String>()) }
     // HOW MAIL SHOWS (Settings, MailView.Shows): one place, two sides (this screen is one of them), or not here.
     val shows = loaded(store, initial = MailView.DEFAULT, keep = "shows") { Eumail.effective(context, store) }
     val onEmailSide = emailSide && shows == MailView.Shows.TWO_SIDES
+    // BY APP (shared/ByApp.kt): the home's third view. [inApp] = the app whose own conversations are open from it.
+    val byApp = look.home == HomeView.BY_APP && picking == null && !onEmailSide
+    var openedApp by rememberSaveable { mutableStateOf<String?>(null) }
+    val inApp = openedApp.takeIf { byApp }
+    /** One app's conversations: the app opened from By app, or a chip of the list. */
+    val source = inApp ?: chosenSource.takeIf { !byApp }
     /** What eumessages itself holds that this list shows: messages, mail ([Rules.EMAILS]) or both (null). */
     val kind = MailView.kindFor(shows, onEmailSide)
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -595,8 +571,11 @@ private fun Inbox(
     var asked by remember { mutableStateOf(query) }
     LaunchedEffect(query) { if (query.isBlank()) asked = query else { delay(250); asked = query } }
     LaunchedEffect(startSearch) { if (startSearch > 0) searching = true }
-    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null } }
+    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; chosenSource = null; openedApp = null; content = null; communities = false } }
     val spaces = loaded(store, initial = emptyList(), keep = "spaces") { store.spaces() }
+    // the groups the person made have a chip each; the communities, which the apps name, share one
+    val ownSpaces = loaded(store, initial = emptyList(), keep = "ownSpaces") { store.spaces(own = true) }
+    val hasCommunities = loaded(store, initial = false, keep = "hasCommunities") { store.hasCommunities() }
     val allSources = loaded(store, initial = emptyList(), keep = "sources") { store.sources() }
     // a mail app has a chip only while mail shows here by itself (Settings › Mail): it would list nothing otherwise
     val mailAlone = loaded(store, initial = false, keep = "mailAlone") { store.showEmails }
@@ -606,13 +585,14 @@ private fun Inbox(
     val archivedCount = loaded(store, initial = -1, keep = "archivedCount") { store.archivedCount() }
     val laterCount = loaded(store, initial = 0, keep = "laterCount") { store.laterCount() }
     val carried = loaded(store, initial = emptyMap(), keep = "carried") { store.contentCounts() }
+    val carriedIn = loaded(store, inApp, initial = emptyMap()) { if (inApp == null) emptyMap() else store.contentCounts(inApp) }
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
     val nextRound = loaded(store, initial = null as Long?) { if (Later.holding(store)) Later.nextRound(store.rounds, System.currentTimeMillis()) else null }
     // a search reaches everything eumessages holds, whichever side it was typed on (search is shared)
     // (the plain list is kept for the next drawing, and each of its conversations for its own opening: [loaded])
-    val plainList = source == null && asked.isBlank() && !archived && !unreadOnly && space == null && !later
-    val allHits = loaded(store, source, asked, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?, keep = if (plainList) "hits$kind" else null) {
-        store.conversations(source, asked, archived, unreadOnly, space, later, if (asked.isNotBlank()) null else kind)
+    val plainList = source == null && asked.isBlank() && !archived && !unreadOnly && space == null && !later && !communities
+    val allHits = loaded(store, source, asked, archived, unreadOnly, space, later, kind, communities, initial = null as List<Hit>?, keep = if (plainList) "hits$kind" else null) {
+        store.conversations(source, asked, archived, unreadOnly, space, later, if (asked.isNotBlank()) null else kind, communities)
             // "Unread N" opens the N it counted: a muted conversation is out of that total (Store.unreadCount), so it is
             // out of this list too. It keeps its grey count on its row in the inbox.
             .let { found -> if (unreadOnly && asked.isBlank()) found.filter { !it.conv.quiet } else found }
@@ -627,7 +607,7 @@ private fun Inbox(
     val chips = LocalChips.current
     // eumail's threads, asked over the seam when this list shows mail (nothing of them is kept here)
     val wantsMail = picking == null && (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank()) &&
-        source == null && !archived && !later && space == null
+        source == null && !archived && !later && space == null && !communities
     // eumail's inbox, asked once whenever this side lists mail: the list's rows and the unread count both read it
     val mailCounted = picking == null && MailView.listsMail(shows, onEmailSide)
     // (asked over the seam only when eumail may have changed, not at every change here: askedOfEumail)
@@ -666,11 +646,18 @@ private fun Inbox(
     val shownMail = remember(mail, mailSort.value, onEmailSide, query) { if (onEmailSide && query.isBlank()) sortThreads(mail, mailSort.value) else mail }
     // one place: put together when the conversations or the mail change, not at every drawing of the list
     val mixed = remember(hits, mail, shows) { if (shows == MailView.Shows.ONE_PLACE && hits != null) MailView.mix(hits, mail) else emptyList() }
+    // COMMUNITIES: each one's groups together under its name, where its newest group stands; a pinned group keeps its place on top
+    fun community(h: Hit) = h.conv.takeIf { it.community && !it.pinned }?.let { it.pkg to it.space }
+    val hitBlocks = remember(hits) { Communities.arrange(hits.orEmpty(), ::community) }
+    val mixedBlocks = remember(mixed) { Communities.arrange(mixed) { r -> (r as? MailView.Row.Conv)?.let { community(it.item) } } }
+    fun toggleCommunity(id: String) { openedCommunities = if (id in openedCommunities) openedCommunities - id else openedCommunities + id }
     val deliver = loaded(store, initial = false, keep = "deliver") { store.deliver }
     val roundsOn = loaded(store, initial = false, keep = "roundsOn") { store.roundsOn && store.roundTimes.isNotBlank() }
-    val filtered = source != null || archived || unreadOnly || later || space != null || content != null
-    fun clear() { source = null; archived = false; unreadOnly = false; later = false; space = null; content = null }
-    BackHandler(picking != null || searching || filtered) {
+    val filtered = (source != null && inApp == null) || archived || unreadOnly || later || space != null || content != null || communities
+    fun clear() { chosenSource = null; communities = false; archived = false; unreadOnly = false; later = false; space = null; content = null }
+    // one Back from an app's own conversations returns to By app, whatever was narrowed inside it
+    BackHandler(inApp != null) { openedApp = null; clear() }
+    BackHandler(picking != null || searching || filtered && inApp == null) {
         when { picking != null && !searching -> picking(); searching -> { searching = false; query = "" }; else -> clear() }
     }
     // SEVERAL AT ONCE: a long press on a row picks it (Selecting.kt); Back leaves the selection first
@@ -684,7 +671,27 @@ private fun Inbox(
     if (unreadOnly && unreadCount == 0 && hits?.isEmpty() == true) unreadOnly = false
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
     if (space != null && space !in spaces && hits?.isEmpty() == true) space = null
-    val grid = look.home == 1 && picking == null && !filtered && !searching && !onEmailSide
+    if (communities && !hasCommunities && hits?.isEmpty() == true) communities = false
+    if (openedApp != null && !byApp) openedApp = null
+    /** By app itself is on screen: not the list, not one app's. */
+    val apps = byApp && inApp == null && !filtered && query.isBlank()
+    val appRows = loaded(store, byApp, kind, initial = null as List<ByApp.Row>?, keep = "apps$kind") { if (byApp) Frame.rows(context, store, kind) else null }
+    // worked out as the view opens and then left alone: nothing moves while it is looked at (ByApp.still)
+    val uses by produceState<List<ByApp.Use>?>(null, apps, kind) { value = null; if (apps) value = withContext(Dispatchers.IO) { store.uses(store.lastByApp(kind).map { it.pkg to it.time }) } }
+    var hand by remember { mutableStateOf(store.byAppHand) }
+    var arrangingApps by remember { mutableStateOf(false) }
+    var othersOpen by rememberSaveable { mutableStateOf(false) }
+    if (!apps && arrangingApps) arrangingApps = false
+    BackHandler(arrangingApps) { arrangingApps = false }
+    /** The opened app's own page is here (WhatsApp's, linked); [keptHere] = the conversations eumessages holds of it instead. */
+    val ownPage = loaded(store, inApp, initial = false) { inApp != null && Frame.page(context, inApp) }
+    val opensItself = loaded(store, inApp, initial = false) { inApp != null && Frame.there(context, inApp) }
+    var keptHere by rememberSaveable(inApp) { mutableStateOf(false) }
+    val onPage = ownPage && inApp != null && !keptHere && !searching
+    fun openItself(pkg: String) { if (!Frame.open(context, pkg)) chips.say("${appLabel(context, pkg)} isn't on this phone, so it can't be opened.") }
+    fun linkApp(pkg: String) { openSettingsAt?.invoke(if (pkg == SIGNAL) 2 else 3) }
+    fun setView(v: Int) { Look.set(context) { it.copy(home = v) }; openedApp = null; clear() }
+    val grid = look.home == HomeView.GRID && picking == null && !filtered && !searching && !onEmailSide
     // the grid's edit mode and picker, shared with this bar: Done stands here, where eumeter's home header has it
     val gridState = remember { GridHomeState() }
     // EACH SIDE ITS OWN SCROLL (Messages | Email, and a search's finds): one list shared by them took the place one had
@@ -699,14 +706,21 @@ private fun Inbox(
             if (searching) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(26.dp),
-                    placeholder = { Text("Search names and messages") }, modifier = Modifier.weight(1f),
+                    placeholder = { Text(if (inApp != null) "Search in ${appLabel(context, inApp)}" else "Search names and messages") }, modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, "Close search") }
+            } else if (inApp != null) {
+                // ONE APP'S OWN CONVERSATIONS: Back to By app, its name, and the one way to the app itself
+                IconButton(onClick = { openedApp = null; clear() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Text(appLabel(context, inApp), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                if (opensItself) OpenItself(appLabel(context, inApp), { openItself(inApp) })
+                if (onPage) IconButton(onClick = { com.eumeter.eumessages.web.WaWeb.again(context) }) { Icon(Icons.Outlined.Refresh, "Load the page again") }
+                else IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
             } else {
                 EuMark(28.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    when { picking != null -> "Send to…"; archived -> "Archived"; later -> "To answer"; space != null -> space!!; else -> "eumessages" },
+                    when { picking != null -> "Send to…"; archived -> "Archived"; later -> "To answer"; space != null -> space!!; communities -> "Communities"; else -> "eumessages" },
                     style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
                 // ARRANGING THE GRID: eumeter's edit-mode header — the bar's buttons give way to one way in
@@ -714,6 +728,8 @@ private fun Inbox(
                 if (grid && gridState.arranging) {
                     IconButton(onClick = { gridState.adding = true }, modifier = Modifier.size(38.dp)) { Icon(Icons.Outlined.Add, "Add to the grid") }
                     com.eumeter.ui.grid.EditDoneButton(onDone = { gridState.arranging = false }, modifier = Modifier.padding(end = 12.dp))
+                } else if (arrangingApps) {
+                    com.eumeter.ui.grid.EditDoneButton(onDone = { arrangingApps = false }, modifier = Modifier.padding(end = 12.dp))
                 } else {
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
@@ -726,7 +742,9 @@ private fun Inbox(
                         MarkAllRead(store, hits?.map { it.conv }, mail, enabled = content == null, scope = scope)
                         if (mailHere) Action(MailView.STOP_TITLE) { keptHint = false; stopShowingMail(context, store, chips) }
                         Divider()
-                        View(look.home == 0, label = "Home") { list -> Look.set(context) { it.copy(home = if (list) 0 else 1) }; clear() }
+                        if (!onEmailSide) View(homeViews(), look.home, label = "Home") { setView(it) }
+                        if (grid) Action("Arrange tiles") { gridState.arranging = true }
+                        if (apps) Action("Arrange tiles") { arrangingApps = true }
                         Divider()
                         Switch("eumessages notifies", deliver) { on ->
                             // switching it on may need Android's own permission, which is asked on the settings page
@@ -742,7 +760,7 @@ private fun Inbox(
             }
         }
         // TWO SIDES: Messages | Email — the same tabs eumeter's Manage screen uses (TabRow + Tab + EuLabel)
-        if (shows == MailView.Shows.TWO_SIDES && !searching) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0) {
+        if (shows == MailView.Shows.TWO_SIDES && !searching && inApp == null) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0) {
             Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { clear(); keptHint = false; setSide(false) } }, text = { EuLabel("Messages") })
             Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { clear(); setSide(true) } }, text = { EuLabel("Email") })
         }
@@ -762,29 +780,51 @@ private fun Inbox(
             Text(if (com.eumeter.look.EuClock.hidden) "$held held for the next round" else "$held held for ${clock(context, nextRound)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { scope.launch(Dispatchers.IO) { Later.bringRound(context, store) }; unreadOnly = true }) { EuLabel("Open now") }
         }
-        if (hits?.isNotEmpty() == true || filtered) Row(
+        // an app with a page of its own here: the page, or the conversations eumessages keeps of it
+        if (ownPage && inApp != null && !searching) TabRow(selectedTabIndex = if (onPage) 0 else 1) {
+            Tab(selected = onPage, onClick = { clear(); keptHere = false }, text = { EuLabel("Its own page") })
+            Tab(selected = !onPage, onClick = { keptHere = true }, text = { EuLabel("Kept here") })
+        }
+        if (!onPage && !arrangingApps && (hits?.isNotEmpty() == true || filtered || (byApp && inApp == null))) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            // the two homes: the list (newest first, always there) and the grid the person arranged
-            // (the family's one view control, eu-look EuViewToggle; the Email side has no grid)
-            if (picking == null && !onEmailSide) EuViewToggle(listView = look.home == 0, { Look.set(context) { l -> l.copy(home = if (it) 0 else 1) }; clear() })
+            // ONE HOME, THREE VIEWS: the list (newest first), the grid the person arranged, and by app
+            // (the family's one view control, eu-look EuViewPick; the Email side has no other view)
+            if (picking == null && !onEmailSide && inApp == null) EuViewPick(homeViews(), look.home, { setView(it) })
             if (filtered) Chip("All", null, false) { clear() }
-            if (unreadCount > 0 || unreadOnly) Chip("Unread $unreadCount", null, unreadOnly) { val v = !unreadOnly; clear(); unreadOnly = v }
-            if (laterCount > 0 || later) Chip("To answer $laterCount", null, later) { val v = !later; clear(); later = v }
-            for (sp in spaces) Chip(sp, null, space == sp) { val v = if (space == sp) null else sp; clear(); space = v }
-            if (sources.size > 1) for (s in sources) Chip(appLabel(context, s.pkg), s.pkg, source == s.pkg) { val v = if (source == s.pkg) null else s.pkg; clear(); source = v }
+            val unreadHere = if (inApp == null) unreadCount else appRows?.firstOrNull { it.pkg == inApp }?.unread ?: 0
+            if (unreadHere > 0 || unreadOnly) Chip("Unread $unreadHere", null, unreadOnly) { val v = !unreadOnly; clear(); unreadOnly = v }
+            if ((laterCount > 0 && inApp == null) || later) Chip("To answer $laterCount", null, later) { val v = !later; clear(); later = v }
+            if (hasCommunities && inApp == null || communities) Chip("Communities", null, communities) { val v = !communities; clear(); communities = v }
+            if (inApp == null) for (sp in ownSpaces) Chip(sp, null, space == sp) { val v = if (space == sp) null else sp; clear(); space = v }
+            // (by app has the apps themselves: their chips never stand beside them)
+            if (sources.size > 1 && !byApp) for (s in sources) Chip(appLabel(context, s.pkg), s.pkg, source == s.pkg) { val v = if (source == s.pkg) null else s.pkg; clear(); chosenSource = v }
             if (archivedCount > 0) Chip("Archived", null, archived) { val v = !archived; clear(); archived = v }
         }
         // by what messages carry: only the kinds there are any of
-        val carriedKinds = contentKinds.filter { (carried[it.first] ?: 0) > 0 || content == it.first }
-        if (carriedKinds.isNotEmpty() && picking == null && !searching) Row(
+        val carriedKinds = Kinds.all.filter { ((if (inApp == null) carried else carriedIn)[it.first] ?: 0) > 0 || content == it.first }
+        if (carriedKinds.isNotEmpty() && picking == null && !searching && !onPage && !arrangingApps) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { for ((k, label) in carriedKinds) Chip(label, null, content == k, small = true) { val v = if (content == k) null else k; clear(); content = v } }
         when {
-            content != null -> FoundList(store, content!!, open)
+            onPage -> com.eumeter.eumessages.web.WaPage(null, bar = false) { openedApp = null }
+            content != null -> FoundList(store, content!!, inApp, ::linkApp, openAt)
             grid -> GridHome(store, gridState, open) { sp -> space = sp }
+            apps && hits?.isEmpty() != true -> Column(Modifier.fillMaxSize()) {
+                if (!access) AccessLost(askAccess, smsApp = Sms.isDefault(context))
+                for (s in hiding) HeldBack(s)
+                val now = appRows; val used = uses
+                if (now != null && used != null) ByAppView(
+                    now, remember(used, hand, now) { ByApp.still(ByApp.order(used, hand), now.map { it.pkg }) }, hand, arrangingApps, homeLook(),
+                    ByAppActs(
+                        open = { openedApp = it }, openItself = ::openItself, link = ::linkApp, noLink = { store.noLink = store.noLink + it },
+                        hand = { hand = it; store.byAppHand = it }, arrange = { arrangingApps = it },
+                    ),
+                    Modifier.weight(1f), othersOpen, { othersOpen = it },
+                )
+            }
             hits == null -> {}
             hits.isEmpty() && mail.isEmpty() && onEmailSide && query.isBlank() -> Quiet(
                 if (hasEumail) MailView.EMPTY_WITH_EUMAIL else MailView.EMPTY_ALONE,
@@ -822,20 +862,10 @@ private fun Inbox(
             // (a list per side, keyed: a state swapped under one list while a fling still ran could spin)
             else -> androidx.compose.runtime.key(if (query.isNotBlank()) 2 else if (onEmailSide) 1 else 0) { LazyColumn(Modifier.fillMaxSize(), state = sideLists[if (query.isNotBlank()) 2 else if (onEmailSide) 1 else 0]) {
                 if (!access) item("access") { AccessLost(askAccess, smsApp = Sms.isDefault(context)) }
-                if (picking == null) items(hiding, key = { "hid" + it.pkg }) { s ->
-                    val app = appLabel(context, s.pkg)
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { if (!InboxService.open(context, s.pkg, "")) chips.say("$app didn't open.") }.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppIcon(s.pkg, 26); Spacer(Modifier.width(10.dp))
-                        Text("$app has a message it isn't showing here: its notification held the name and words back (a locked chat, or $app's own notification setting).", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                if (picking == null) items(hiding, key = { "hid" + it.pkg }) { s -> HeldBack(s) }
                 if (shows == MailView.Shows.ONE_PLACE && query.isBlank()) {
                     // ONE PLACE: chats and eumail's threads in one list, newest first
-                    items(mixed, key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
+                    withCommunities(mixedBlocks, { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }, openedCommunities.toSet(), ::toggleCommunity, { p -> if (source == null) appLabel(context, p) else null }) { r ->
                         when (r) {
                             is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick, unsent = r.item.conv.id in unsent) { open(r.item.conv.id) }
                             is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true, selection, picking == null, pick)
@@ -847,13 +877,28 @@ private fun Inbox(
                     if (onEmailSide && query.isBlank() && mail.isNotEmpty()) item("mailSort") { MailSortBar(mailSort, Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
                     items(shownMail, key = { "mail" + it.id }) { t -> MailThreadRow(t, showSource = query.isNotBlank(), selection, picking == null, pick) }
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead("From mail apps' notifications") }
-                    items(hits, key = { it.conv.id }) { h ->
+                    withCommunities(hitBlocks, { it.conv.id }, openedCommunities.toSet(), ::toggleCommunity, { p -> if (source == null) appLabel(context, p) else null }, all = asked.isNotBlank()) { h ->
                         // found by a message: the thread opens at it; found by its name (or not searching): at its newest
                         ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else open(h.conv.id) }
                     }
                 }
             } }
         }
+    }
+}
+
+/** An app's message whose notification held its name and words back: said, with the way to it. */
+@Composable
+private fun HeldBack(s: Source) {
+    val context = LocalContext.current; val chips = LocalChips.current
+    val app = appLabel(context, s.pkg)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { if (!InboxService.open(context, s.pkg, "")) chips.say("$app didn't open.") }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(s.pkg, 26); Spacer(Modifier.width(10.dp))
+        Text("$app has a message it isn't showing here: its notification held the name and words back (a locked chat, or $app's own notification setting).", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -1119,8 +1164,9 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
 /**
  * Filing a conversation under a group of the person's own naming — a
  * community's groups together, "family", "work". The inbox then offers the
- * group as a chip. (No app says in its notification which community a group
- * belongs to, as far as could be found, so the person says it once.)
+ * group as a chip. (A community an app names in its notification is filed by
+ * itself, shared/Communities.kt; Android has no field for one, so for the rest
+ * the person says it once.)
  */
 @Composable
 private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
@@ -1317,7 +1363,7 @@ private fun linked(text: String, color: Color, find: String = "", mark: Color = 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Thread(store: Store, id: Long, find: String, opening: Int, openOther: (Long) -> Unit, back: () -> Unit) {
+private fun Thread(store: Store, id: Long, find: String, at: Long, opening: Int, openOther: (Long) -> Unit, back: () -> Unit) {
     BackHandler(onBack = back)
     // read, then looked at: "not read yet" and "not there" are different things
     // (known already from the list it was opened from, or from last time: the page is there on the first frame)
@@ -1331,12 +1377,12 @@ private fun Thread(store: Store, id: Long, find: String, opening: Int, openOther
         return
     }
     // the conversation in its own colour, if it has one — as a room is in eumeter
-    Tinted(conv.color.ifEmpty { null }) { ThreadBody(store, conv, find, opening, openOther, back) }
+    Tinted(conv.color.ifEmpty { null }) { ThreadBody(store, conv, find, at, opening, openOther, back) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, openOther: (Long) -> Unit, back: () -> Unit) {
+private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, opening: Int, openOther: (Long) -> Unit, back: () -> Unit) {
     val id = conv.id
     val context = LocalContext.current
     val look = LocalLook.current
@@ -1362,7 +1408,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
         lifecycle.addObserver(watch)
         onDispose { lifecycle.removeObserver(watch); if (store.openConv == id) store.openConv = -1 }
     }
-    LaunchedEffect(id, inFront) { if (inFront) { store.openConv = id; Notifier.cancel(context, id) } }
+    LaunchedEffect(id, inFront) { if (inFront) { store.openConv = id; Notifier.cancel(context, id); withContext(Dispatchers.IO) { store.noteUse(id, ByApp.OPENED) } } }
     LaunchedEffect(id, conv.unread, inFront) {
         if (inFront && conv.unread > 0) {
             // what eumessages carries itself is read where the app keeps it; anything else only by the person's rule (Reading)
@@ -1435,6 +1481,16 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
         val mine = (newest as? Line.Bubble)?.m?.out == true
         if (mine || listState.firstVisibleItemIndex <= added) listState.scrollToItem(0)
     }
+    // OPENED AT ONE MESSAGE (Sent, Reactions, Pictures…): read back as far as it, shown there, marked for a moment
+    var wentTo by rememberSaveable(id, opening) { mutableStateOf(at < 0) }
+    var marked by remember(id, opening) { mutableStateOf(if (wentTo) -1L else at) }
+    LaunchedEffect(id, opening) { if (!wentTo) { val n = withContext(Dispatchers.IO) { store.countFrom(id, at) }; if (n == 0) wentTo = true else wanted = maxOf(wanted, n + 20) } }
+    LaunchedEffect(lines, wentTo) {
+        if (wentTo) return@LaunchedEffect
+        val i = lines.indexOfFirst { (it as? Line.Bubble)?.m?.id == at }
+        if (i >= 0) { listState.scrollToItem(i, -(listState.layoutInfo.viewportSize.height / 3)); wentTo = true }
+    }
+    LaunchedEffect(wentTo) { if (wentTo && marked >= 0) { delay(4000); marked = -1 } }
     // nearing the oldest message read so far: the page before it (once the last one asked for has come)
     LaunchedEffect(listState, shownPage) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -1592,9 +1648,12 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
                         Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // a call: one line with its app's door, never a bubble (shared/Calls.kt)
-                    is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m) else BubbleRow(
+                    is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m)
+                    // a reaction to a message that isn't held: its line as it came, between the messages, never a message's bubble
+                    else if (l.m.react != null) ReactionLine(l.m.react!!, l.m.text, if (com.eumeter.look.EuClock.hidden) "" else clock(context, l.m.time), ring = marked == l.m.id || (finding && current == i))
+                    else BubbleRow(
                         store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }, doors,
-                        find = if (finding) find else "", found = finding && current == i,
+                        find = if (finding) find else "", found = (finding && current == i) || marked == l.m.id,
                         retry = {
                             // by the same route, in the same row; a route that has closed is said, and the words stay
                             scope.launch { if (!withContext(Dispatchers.IO) { Sending.retry(context, store, conv, l.m) }) chips.say(if (conv.pkg == Sms.PKG) "eumessages is no longer this phone's SMS app, so it can't send this. Copy it, or put it back in the box." else "The link this went by is closed, so it can't go from here now. Copy it, or put it back in the box.") }
@@ -2024,7 +2083,6 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     val scope = rememberCoroutineScope()
     val sources = loaded(store, initial = emptyList()) { store.sources() }
     val readThere = loaded(store, initial = false) { store.markReadThere }
-    val frameOn = loaded(store, initial = false) { store.appsFrame }
     val deliver = loaded(store, initial = false) { store.deliver }
     val takeOver = loaded(store, initial = false) { store.takeOver }
     val rounds = loaded(store, initial = "") { store.roundTimes }
@@ -2062,7 +2120,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     // of what is inside, and a search over every setting; each group opens its own page. Every section and row is
     // the one that stood in the single long column before: none removed, none renamed.
     // (from the set-up card's "See how": Settings opens at Text messages or at Signal)
-    val pages = rememberEuSettingsState(open = if (at > 0) "sources" else null, focus = when (at) { 1 -> "Text messages"; 2 -> "Signal"; else -> null })
+    val pages = rememberEuSettingsState(open = if (at > 0) "sources" else null, focus = when (at) { 1 -> "Text messages"; 2 -> "Signal"; 3 -> "WhatsApp's own page"; else -> null })
     BackHandler { if (!pages.back()) back() }
     val gap = @Composable { Spacer(Modifier.height(20.dp)) }
     val groups = listOf(
@@ -2070,7 +2128,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             "sources", "Where messages come from", "Notification access, text messages, Signal, and each app.", Icons.Outlined.MoveToInbox,
             listOf(
                 EuSetting("Notification access", "allow system setting"), EuSetting("What eumessages can and cannot see", "read receipts reactions edits deleted pictures"),
-                EuSetting("Notifications passed over", "skipped"), EuSetting("Text messages", "SMS app texts bring in"), EuSetting("Signal", "link linked device unlink"),
+                EuSetting("Notifications passed over", "skipped"), EuSetting("Text messages", "SMS app texts bring in"), EuSetting("Signal", "link linked device unlink"), EuSetting("WhatsApp's own page", "link whatsapp web whole chat reactions ticks unlink"),
                 EuSetting("WhatsApp backup", "whatsapp backup key 64-digit end-to-end encrypted crypt15 history read"),
                 EuSetting("Apps", "WhatsApp Telegram switch off an app's own notification setting"),
             ),
@@ -2141,17 +2199,6 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             EuSettingAnchor("Rounds") { RoundsSettings(store, rounds, deliver) }
         },
         EuSettingsGroup(
-            "frame", "Each app as itself", "eumessages as a strip of your messaging apps, each shown as itself.", Icons.Outlined.Apps,
-            listOf(EuSetting("Each app as itself", "simple strip manager apps navigator orbs")),
-        ) {
-            EuSettingAnchor("Each app as itself") {
-                EuSwitchRow(
-                    "Each app as itself", frameOn, { store.appsFrame = it },
-                    about = "eumessages opens on a strip of the apps your messages come from, each with its orb, instead of one inbox. Tapping one shows it as itself: WhatsApp's own page once it is linked here, your texts while eumessages is the SMS app, a linked Signal. Android lets no app show another inside itself, so any other app opens as itself, and Back comes back here. The first tile, Together, is everything in one inbox, as now.",
-                )
-            }
-        },
-        EuSettingsGroup(
             "reading", "Reading and sending", "Read marks in other apps, and the moment to take a message back.", Icons.AutoMirrored.Outlined.Send,
             listOf(EuSetting("When you read here, also mark read in other apps", "read receipts seen"), EuSetting("Sending", "take back undo delay seconds at once")),
         ) {
@@ -2179,9 +2226,18 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             EuSettingAnchor(MailView.SETTINGS_TITLE, MailView.ALONE_TITLE, MailView.EUMAIL_TITLE, MailView.HOW_TITLE, "Which inboxes") { MailSettings(store) }
         },
         EuSettingsGroup(
-            "appearance", "Appearance", "Dark or light, text size, spacing, bubbles, background, motion.", Icons.Outlined.Palette,
-            listOf(EuSetting("Appearance", "dark light theme text size roomy close bubbles squarer plain lines colour tones background picture wallpaper classic motion")),
-        ) { EuSettingAnchor("Appearance") { AppearanceSettings() } },
+            "appearance", "Appearance", "List, grid or by app; dark or light, text size, spacing, bubbles, background, motion.", Icons.Outlined.Palette,
+            listOf(EuSetting("Appearance", "dark light theme text size roomy close bubbles squarer plain lines colour tones background picture wallpaper classic motion"), EuSetting("Home", "view list grid by app each app as itself strip manager together")),
+        ) {
+            EuSettingAnchor("Home") {
+                EuViewRow(
+                    homeViews(), LocalLook.current.home, { v -> Look.set(context) { it.copy(home = v) } }, label = "Home",
+                    about = "List: every conversation, newest first. Grid: the people and groups you put there. By app: your messaging apps, the ones you use first, each with its own conversations and what can be done with it here.",
+                )
+            }
+            gap()
+            EuSettingAnchor("Appearance") { AppearanceSettings() }
+        },
         EuSettingsGroup(
             "people", "Computer and contacts", "The link with your computer, and finding people by name.", Icons.Outlined.Devices,
             listOf(EuSetting("Computer", "desktop link Bluetooth pair carry eusync sealed"), EuSetting("Contacts", "names people calls WhatsApp Signal")) +
@@ -2277,15 +2333,16 @@ private const val CAN_AND_CANNOT =
     "· A picture, when the notification carries it. It is copied the moment it arrives; afterwards it cannot be fetched.\n" +
     "· That you answered or read somewhere else: the app takes its notification down, or lists your own message in it. The conversation is then marked read here.\n" +
     "· That a sender deleted or edited a message, while its notification is still up and the app changes it. What arrived is kept and marked “Deleted by sender”; an edited message keeps its earlier words (tap “Edited”).\n" +
-    "· A reaction, in apps that notify of it: the app sends it as a line of text (“Reacted 👍 to …”); eumessages reads it and shows it as a chip under the message it is about. Tap the chip for the line as it came.\n" +
-    "· What you send from the app itself or another device, when the app lists it in its notification: shown as yours.\n\n" +
+    "· A reaction, in apps that notify of it: the app sends it as a line of text (“Reacted 👍 to …”); eumessages reads it and shows it as a chip under the message it is about. Tap the chip for the line as it came. Every reaction held is under Reactions on the home, also where the message it is about isn't held.\n" +
+    "· What you send from the app itself or another device, when the app lists it in its notification: shown as yours. Everything of yours held here is under Sent on the home.\n" +
+    "· Which community a group belongs to, when the notification says so: in the group's title (“Community: Group”) or in the line under it. The list then shows it under its community.\n\n" +
     "IT CANNOT SEE\n" +
     "· Whether others received or read what you sent. Ticks and read receipts are never in a notification.\n" +
     "· Reactions to other people's messages, or anything in a muted chat, a locked chat, or an app set to hide content.\n" +
     "· Messages from before access was allowed, and what you write inside the other app.\n" +
     "· The sound of a voice message, a video, a document: the notification only says there is one.\n" +
     "· Which of two things happened when a chat's only shown message vanishes with its notification: it was read elsewhere, or deleted. It is taken as read, and the message is kept.\n" +
-    "· Which community a group belongs to, unless its title says so (“Community: Group”).\n\n" +
+    "· Which community a group belongs to, when the notification doesn't name it. ⋮ on the conversation files it by hand, and Details there shows what the notification said.\n\n" +
     "IT CANNOT DO\n" +
     "· React to a message, edit one, or unsend one, except in a one-to-one Signal conversation while Signal is linked (Settings › Signal), where all three work, and it shows when your message was read. A notification's reply door carries text only. Only an app that puts its own reaction button on its notification can be reacted through; otherwise React says it isn't possible. eumessages never sends an emoji in a reaction's place. Replying to one particular message (quoting it) isn't possible either: a reply goes to the conversation as a whole.\n" +
     "· Send the first message of a new chat by itself: it hands your words to the app. For WhatsApp, linking its own page (Settings › WhatsApp's own page) lifts this: any chat can be written to at any time, and the whole chat, with its reactions and ticks, can be seen and answered there.\n\n" +

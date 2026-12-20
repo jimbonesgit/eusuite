@@ -659,7 +659,7 @@ from `eu-look/kotlin/com/eumeter/look/EuListControls.kt` and nowhere else:
 | `EuViewPick(listView, onChange)` | both glyphs in one soft pill, the chosen one lit | where a view is chosen rather than flipped: a setting |
 | `EuViewPick(options, selected, onSelect, tooltip)` | the same pill for any number of views, each an `EuViewOption(value, icon, label)`; the label is the content description and, where the host passes its `tooltip` (eumeter: `LabelTooltip`), the tooltip | a screen with several views that are not list/grid: eumeter's log (`ui-core/…/log/LogViewPick.kt`: Browse · Timeline · Grid) |
 | `EuListBar(sort, keys, onSort, listView, onListView, actions)` | the order at the start, the screen's own actions, the view toggle at the end | the row above a list |
-| `EuGearMenuScope.Sort` / `.View` | the gear's rows: "Sort by   Modified ↓" (unfolds the keys) and "View" + `EuViewPick` | an app's gear (§6) |
+| `EuGearMenuScope.Sort` / `.View` | the gear's rows: "Sort by   Modified ↓" (unfolds the keys) and "View" + `EuViewPick` (any number of views: the overload that takes `options`) | an app's gear (§6) |
 | `EuSortRow` / `EuViewRow` | a settings row: label (and muted about) on the left, `EuSortButton` / `EuViewPick` at the end | settings pages (§8) |
 
 - **The pick rule** (`EuSorts.pick`), in every part: picking the key the
@@ -709,7 +709,7 @@ What every list in the family showed before this section, and where it stands.
 | eufiles + eufiles-desktop · folder (`ui-core/…/filesmanager/BrowseScreen.kt` 543, 567) | text button "Modified ↓" + menu (`↑ ↓` typed); view `IconButton` | Name, Modified, Size, Type; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` |
 | eufiles · gear (`ManagerUi.kt` 479, 481) | `Choice("View", ["List","Grid"])`, `Choice("Sort by", …)` | default view, default order | **words for the view**; no direction | to adopt `View` / `Sort` gear items |
 | eufiles · settings page (`ManagerUi.kt` 1059–1062) | chips "View: List · Grid", "Sort by: …", "Order: Ascending · Descending" | the same | **words for the view and the direction** | to adopt `EuViewRow` + `EuSortRow` |
-| eumessages · inbox row (`MainActivity.kt` ~461) | two-icon pill (`ViewList` / `GridView`), chosen one lit | home as list / grid | its own pill (the model for `EuViewPick`) | to adopt `EuViewToggle` in the row |
+| eumessages phone + desktop · home (`shared/HomeParts.kt` `homeViews()`) | `EuViewPick(options, …)` beside the chips; gear `View(options, …)` (desktop); Settings `EuViewRow(options, …)` | list / grid / by app | adopted 2026-12-20, three views | done |
 | eumessages · gear (`MainActivity.kt` ~434) | `Choice("Home", ["List","Grid"])` | the same | **words for the view** | to adopt `View(label = "Home")` |
 | eumessages · inbox filters | own `Chip` (pill, accent border) | All, kinds, unread, to answer, spaces, sources, archived | its own chip | open: to `FilterChip` (the family's filter) — the inbox's look, Jim's call |
 | euweather · every table of figures (`euweather/…/DataTable.kt`) | header text with `↑ ↓` typed beside the word; "By High ↓" above | any column, three-state (its way, the other, the table's own order) | own header, typed arrows | `EuSortHead(…, onClear)` with `EuSorts.cycle`; the summary line draws `EuSortArrow` |

@@ -16,10 +16,10 @@ class SearchTest {
         assertEquals("%c:\\\\d%", Search.like("c:\\d"))
     }
 
-    @Test fun oneClausePerWordWithTwoArguments() {
+    @Test fun oneClausePerWordNameCommunityOrMessage() {
         val (sql, args) = Search.convClause(listOf("a", "b"))
         assertEquals(2, Regex("AND \\(title LIKE").findAll(sql).count())
-        assertEquals(listOf("%a%", "%a%", "%b%", "%b%"), args)
+        assertEquals(listOf("%a%", "%a%", "%a%", "%b%", "%b%", "%b%"), args)
         assertEquals("" to emptyList<String>(), Search.convClause(emptyList()))
     }
 

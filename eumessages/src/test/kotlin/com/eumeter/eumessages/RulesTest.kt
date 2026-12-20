@@ -175,8 +175,8 @@ class RulesTest {
     // ── communities ─────────────────────────────────────────────────────────
 
     @Test fun communityTitleForms() {
-        assertEquals(Rules.Community("Elm Street", "Gardening", false), Rules.community("Elm Street: Gardening"))
-        assertEquals(Rules.Community("Elm Street", "Announcements", true), Rules.community("Elm Street › Announcements"))
+        assertEquals(Communities.Community("Elm Street", "Gardening", false), Rules.community("Elm Street: Gardening"))
+        assertEquals(Communities.Community("Elm Street", "Announcements", true), Rules.community("Elm Street › Announcements"))
         assertNull(Rules.community("Family"))
         assertNull(Rules.community(": odd"))
     }

@@ -57,9 +57,9 @@ import com.eumeter.look.EuTopBar
 /** Opens WhatsApp's page over everything: at a conversation (its id), or at its list (-1). */
 val LocalWaPage = staticCompositionLocalOf<(Long) -> Unit> { {} }
 
-/** WhatsApp's own web page, the whole screen of it ([WaWeb]). [conv]: the chat it opens at; null = its list. */
+/** WhatsApp's own web page, the whole screen of it ([WaWeb]). [conv]: the chat it opens at; null = its list. [bar] off: it stands under a bar of its host's (By app). */
 @Composable
-fun WaPage(conv: Conv?, back: () -> Unit) {
+fun WaPage(conv: Conv?, bar: Boolean = true, back: () -> Unit) {
     val context = LocalContext.current
     val chips = LocalChips.current
     val state by WaWeb.state.collectAsState()
@@ -84,7 +84,7 @@ fun WaPage(conv: Conv?, back: () -> Unit) {
         onDispose { answer?.onReceiveValue(null); WaWeb.hide() }
     }
     Column(Modifier.fillMaxSize()) {
-        EuTopBar(conv?.title ?: "WhatsApp", onBack = back) {
+        if (bar) EuTopBar(conv?.title ?: "WhatsApp", onBack = back) {
             IconButton(onClick = { WaWeb.again(context) }) { Icon(Icons.Outlined.Refresh, "Load the page again") }
         }
         if (state == WaWeb.State.OPENING) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))

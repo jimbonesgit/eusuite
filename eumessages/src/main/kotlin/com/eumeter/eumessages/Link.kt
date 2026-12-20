@@ -238,9 +238,12 @@ object Link {
         // each conversation's notifications (quiet / always through): one choice on both ends
         val notify = JSONArray()
         for ((pkg, key, n) in store.notifyConvs()) notify.put(JSONObject().put("pkg", pkg).put("key", key).put("n", n))
-        val state = convs.toString() + notify.toString()
+        // the community each group stands under (shared/Communities.kt)
+        val filed = JSONArray()
+        for ((pkg, key, c) in store.filedConvs()) filed.put(JSONObject().put("pkg", pkg).put("key", key).put("c", c))
+        val state = convs.toString() + notify.toString() + filed.toString()
         if (state != lastState) {
-            if (send(JSONObject().put("t", "state").put("convs", convs).put("label", labels(store)).put("notify", notify))) lastState = state else drop("The link dropped.")
+            if (send(JSONObject().put("t", "state").put("convs", convs).put("label", labels(store)).put("notify", notify).put("filed", filed))) lastState = state else drop("The link dropped.")
         }
     }
 

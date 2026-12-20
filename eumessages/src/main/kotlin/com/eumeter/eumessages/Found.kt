@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,18 +38,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** The kinds of thing a message can carry, as the content chips name them. */
-val contentKinds = listOf("pictures" to "Pictures", "links" to "Links", "files" to "Files", "starred" to "Kept")
-
 /**
- * EVERYTHING OF ONE KIND, across every conversation, newest first: the
- * pictures as a wall of pictures, the rest as the messages they came in.
- * A tap goes to the conversation.
+ * EVERYTHING OF ONE KIND, across every conversation (or one app's, [pkg]), newest first: the
+ * pictures as a wall of pictures, the rest as the messages they came in; what the person sent and
+ * every reaction in lists of their own (shared/HomeParts.kt). A tap goes to the conversation, at that message.
  */
 @Composable
-fun FoundList(store: Store, kind: String, open: (Long) -> Unit) {
+fun FoundList(store: Store, kind: String, pkg: String? = null, link: (String) -> Unit = {}, open: (conv: Long, msg: Long) -> Unit) {
     val context = LocalContext.current
-    val found = loaded(store, kind, initial = emptyList()) { store.found(kind) }
+    if (Kinds.always(kind)) {
+        var max by rememberSaveable(kind, pkg) { mutableStateOf(Kinds.PAGE) }
+        val look = homeLook()
+        val name = { p: String -> appLabel(context, p) }
+        // which app could bring more, if any: the one lately heard from first; put away, it is not offered again
+        val offer = loaded(store, kind, pkg, initial = null as String?) { if (kind in store.noLink) null else Frame.linkable(context, pkg?.let { listOf(it) } ?: store.lastByApp(Rules.MESSAGES).map { it.pkg }).firstOrNull() }
+        fun why(empty: Boolean) = Kinds.why(kind, empty, offer?.let(name))
+        val putAway = { store.noLink = store.noLink + kind }
+        if (kind == Kinds.SENT) {
+            val rows = loaded(store, kind, pkg, max, initial = null as List<Kinds.Sent>?, keep = "sent$pkg") { store.sent(max, pkg) } ?: return
+            SentList(rows, name, look, why(rows.isEmpty()), offer?.let(name), { offer?.let(link) }, putAway, { if (rows.size >= max) max += Kinds.PAGE }, open = open)
+        } else {
+            val rows = loaded(store, kind, pkg, max, initial = null as List<Kinds.Reaction>?, keep = "reactions$pkg") { store.reactions(max, pkg) } ?: return
+            ReactionList(rows, name, look, why(rows.isEmpty()), offer?.let(name), { offer?.let(link) }, putAway, { if (rows.size >= max) max += Kinds.PAGE }, open = open)
+        }
+        return
+    }
+    val found = loaded(store, kind, pkg, initial = emptyList()) { store.found(kind, pkg = pkg) }
     var shown by remember { mutableStateOf<File?>(null) }
     if (kind == "pictures") LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(6.dp)) {
         items(found, key = { it.msg.id }) { f ->
@@ -60,7 +75,7 @@ fun FoundList(store: Store, kind: String, open: (Long) -> Unit) {
         }
     } else LazyColumn(Modifier.fillMaxSize()) {
         items(found, key = { it.msg.id }) { f ->
-            Row(Modifier.fillMaxWidth().clickable { open(f.conv) }.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { open(f.conv, f.msg.id) }.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(f.pkg, 30); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row {
@@ -76,4 +91,11 @@ fun FoundList(store: Store, kind: String, open: (Long) -> Unit) {
         }
     }
     shown?.let { PictureView(it) { shown = null } }
+}
+
+/** This phone's dress for the shared home pieces. */
+@Composable
+internal fun homeLook(): HomeLook {
+    val context = LocalContext.current
+    return HomeLook({ p, size -> AppIcon(p, size.value.toInt()) }, { shortWhen(context, it) }, accentBrush(), onAccent())
 }

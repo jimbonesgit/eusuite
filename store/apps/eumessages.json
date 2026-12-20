@@ -1,0 +1,289 @@
+{
+  "app": "eumessages",
+  "line": "Your chats and texts in one place, as one list or app by app.",
+  "about": [
+    "Messages reach you through many apps. eumessages gathers them in one place: your texts, Signal, and whatever your other apps announce in notifications, sorted by person rather than by app.",
+    "It can be your SMS app, and it can open WhatsApp's own web page inside. Linking your Signal account as another device is built, but has not been tried with a real account yet. For the rest it shows what the notification said, and replies where that app allows it.",
+    "Messages are kept on your device."
+  ],
+  "platforms": [
+    "phone",
+    "computer"
+  ],
+  "groups": [
+    {
+      "title": "One inbox",
+      "items": [
+        {
+          "title": "List, grid or by app",
+          "text": "One home, three views: every conversation newest first, the people you put on a grid, or your messaging apps with the ones you really use on top."
+        },
+        {
+          "title": "What each app lets you do here",
+          "text": "By app, every app says it plainly: Here, Reply here, or Read here. Tap one for its own conversations, with a button that opens the app itself."
+        },
+        {
+          "title": "Sent and Reactions",
+          "text": "What you sent and the reactions you got, as far as eumessages holds them, newest first. Tap one to land on that message."
+        },
+        {
+          "title": "Communities",
+          "text": "A community's groups together under its name, when the app's notification names it. When it does not, you can group them yourself."
+        },
+        {
+          "title": "Rounds",
+          "text": "Look at messages at the times you choose instead of as they come."
+        },
+        {
+          "title": "What waits for an answer",
+          "text": "A view of unread ones and one of those you still owe a reply, with a reminder if you like."
+        },
+        {
+          "title": "Search and codes",
+          "text": "Search everything at once. One-time codes are picked out, ready to copy."
+        },
+        {
+          "title": "Pin, mute, archive, group",
+          "text": "Put people in groups, pin a few, mute others, or let someone always through."
+        }
+      ]
+    },
+    {
+      "title": "Writing",
+      "items": [
+        {
+          "title": "Texts",
+          "text": "Send and receive SMS as your phone's SMS app."
+        },
+        {
+          "title": "Signal",
+          "text": "Linked like a computer: write to one person at a time, with replies, reactions, edits and taking a message back, and pictures you receive. So far tried only against a stand-in, not a real account."
+        },
+        {
+          "title": "WhatsApp",
+          "text": "Its own web page in a tab, signed in by you."
+        },
+        {
+          "title": "Replies through notifications",
+          "text": "For other apps, where they allow it."
+        },
+        {
+          "title": "Send later, and a moment to undo",
+          "text": "Choose a time for a message, or catch it in the seconds after you press send."
+        }
+      ]
+    },
+    {
+      "title": "Your history",
+      "items": [
+        {
+          "title": "Bring old chats in",
+          "text": "Chats exported from WhatsApp or Signal, or WhatsApp's own encrypted backup with your 64-digit key."
+        },
+        {
+          "title": "On the computer",
+          "text": "The phone's history carried over locked by eusync, to read and search there."
+        },
+        {
+          "title": "Mail beside messages",
+          "text": "With eumail, its mail can be shown here too."
+        }
+      ]
+    },
+    {
+      "title": "On the computer",
+      "items": [
+        {
+          "title": "Notifications gathered",
+          "text": "What your computer's programs announce, kept in the same kind of inbox."
+        },
+        {
+          "title": "The phone nearby",
+          "text": "Read and answer the phone's messages over Bluetooth."
+        }
+      ]
+    }
+  ],
+  "custom": [
+    {
+      "title": "What the first page is",
+      "text": "A list, a grid of people, or your apps."
+    },
+    {
+      "title": "The order of your apps",
+      "text": "By use over the last 30 days, or drag one where you want it and pin others to the top."
+    },
+    {
+      "title": "Rounds",
+      "text": "How many, and at which times of the day."
+    },
+    {
+      "title": "Who gets through",
+      "text": "Mute an app or a person, and mark those who always come through."
+    },
+    {
+      "title": "A colour for a conversation",
+      "text": "So you know where you are without reading the name."
+    },
+    {
+      "title": "Groups",
+      "text": "Your own: family, work, the choir. Arranged as you like."
+    },
+    {
+      "title": "Look",
+      "text": "Dark, light or as the phone, a colour of your own, and a background picture."
+    },
+    {
+      "title": "Text and rows",
+      "text": "Small, standard, large or larger text; roomy or close rows."
+    },
+    {
+      "title": "Bubbles",
+      "text": "Round, squarer, or plain lines without any."
+    },
+    {
+      "title": "Undo time",
+      "text": "A sent message goes at once, or waits 5, 10 or 30 seconds while you can still undo."
+    },
+    {
+      "title": "Which apps are shown",
+      "text": "Every source has its own switch, mail included."
+    },
+    {
+      "title": "Widget and counts",
+      "text": "A widget for your home screen, and whether other apps' waiting counts are shown."
+    },
+    {
+      "title": "Marking as read",
+      "text": "Choose whether reading here also clears the message in the app it came from."
+    }
+  ],
+  "together": [
+    {
+      "app": "eumail",
+      "text": "Shows your mail beside your messages, as you choose."
+    },
+    {
+      "app": "eusync",
+      "text": "Carries the phone's history to the computer, locked on the way."
+    },
+    {
+      "app": "eusafe",
+      "text": "Holds the key to that history and can keep a locked backup."
+    },
+    {
+      "app": "eumeter",
+      "text": "A conversation or an app can be a tile; routines can hold messages back."
+    },
+    {
+      "app": "eubrowser",
+      "text": "On the computer it opens WhatsApp's page and, if you switch it on, sends what you write here through it."
+    }
+  ],
+  "needs": {
+    "internet": "Yes, to reach Signal and WhatsApp's page when you use them. Nothing is sent to us. Read only from notifications, an app's messages never leave the phone.",
+    "permissions": [
+      {
+        "name": "Notification access",
+        "why": "To show what your other apps announce. This is how most messages arrive here."
+      },
+      {
+        "name": "Texts (SMS and MMS)",
+        "why": "Only if you make it your SMS app: to receive, read and send texts."
+      },
+      {
+        "name": "Contacts",
+        "why": "To show names instead of numbers."
+      },
+      {
+        "name": "Notifications",
+        "why": "To tell you about new texts and Signal messages."
+      },
+      {
+        "name": "Nearby devices (Bluetooth)",
+        "why": "To hand messages to your computer nearby, if you switch that on."
+      }
+    ],
+    "account": "None of ours. Signal and WhatsApp use the accounts you already have on your phone.",
+    "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+  },
+  "notyet": [
+    "Pictures in texts (MMS) cannot be sent or shown yet.",
+    "In Signal, groups are seen only through their notifications; pictures and voice messages cannot be sent.",
+    "Linking to Signal has been tried only against a stand-in, not a real account.",
+    "Reading the phone nearby over Bluetooth has not been tried between real devices.",
+    "For apps read by notification, only what a notification said is known: what you send in the app itself, reactions and a group's community may be missing.",
+    "WhatsApp's page has been tried only against a stand-in page, not the real one.",
+    "Both eumessages and the original app may notify you. Turn one of them off.",
+    "Calls open in the app they belong to."
+  ],
+  "source": "eumessages",
+  "builton": "The link to Signal uses libsignal, by Signal.",
+  "shots": [
+    {
+      "file": "eumessages-people.webp",
+      "where": "phone",
+      "caption": "The people you talk to, as tiles in groups of your own"
+    },
+    {
+      "file": "eumessages-messages.webp",
+      "where": "phone",
+      "caption": "Every app's messages in one list, with the ones still owed a reply"
+    },
+    {
+      "file": "eumessages-chat.webp",
+      "where": "phone",
+      "caption": "A conversation, in the bubbles you like"
+    },
+    {
+      "file": "eumessages-rounds.webp",
+      "where": "phone",
+      "caption": "Rounds: messages at the hours you choose"
+    },
+    {
+      "file": "eumessages-looks.webp",
+      "where": "phone",
+      "caption": "The same chat with other colours, text size and background"
+    },
+    {
+      "file": "eumessages-computer.webp",
+      "where": "computer",
+      "caption": "The inbox on the computer"
+    }
+  ],
+  "new": [
+    {
+      "date": "2026-12-20",
+      "items": [
+        "Three views of one home: List, Grid and By app. By app puts the apps you really use first and says what you can do with each.",
+        "Sent and Reactions have lists of their own, across every app.",
+        "A community's groups stand together under its name.",
+        "The strip of apps from two days ago is gone; By app takes its place."
+      ]
+    },
+    {
+      "date": "2026-12-19",
+      "items": [
+        "The phone's messages can be read and searched on the computer, carried locked by eusync."
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "items": [
+        "A strip of your apps over the list (By app took its place on 2026-12-20)."
+      ]
+    },
+    {
+      "date": "2026-12-13",
+      "items": [
+        "The same short message sent twice is kept twice."
+      ]
+    },
+    {
+      "date": "2026-11-22",
+      "items": [
+        "Hide the clock is followed here too."
+      ]
+    }
+  ]
+}
