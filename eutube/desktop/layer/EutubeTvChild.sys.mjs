@@ -29,9 +29,35 @@ const IN_PAGE = `(() => {
 })();`;
 
 export class EutubeTvChild extends JSWindowActorChild {
-  #video = null; #id = null; #parts = []; #let = new Set(); #mine = false;
+  #video = null; #id = null; #parts = []; #let = new Set(); #mine = false; #told = 0;
 
-  receiveMessage({ name }) { if (name === "pause") for (const v of this.document.querySelectorAll("video")) v.pause(); }
+  async receiveMessage({ name }) {
+    const d = this.document;
+    if (name === "pause") for (const v of d.querySelectorAll("video")) v.pause();
+    if (name === "field") { const f = this.#field(); f?.focus(); f?.select?.(); }
+    if (name === "full") {                        // the window's button, pressed for the page: its own full screen, so its controls come along
+      const w = this.contentWindow, button = d.querySelector(".ytp-fullscreen-button"), v = this.#video ?? d.querySelector("video");
+      d.notifyUserGestureActivation();
+      if (button) button.click(); else try { await v?.requestFullscreen(); } catch (e) {}
+      for (let i = 0; i < 12 && !d.fullscreenElement; i++) await new Promise(r => w.setTimeout(r, 50));
+      return !!d.fullscreenElement;
+    }
+  }
+  /** YouTube's ordinary page has a search field of its own. */
+  #field() { return this.document.querySelector('ytd-masthead input[name="search_query"], #masthead input[name="search_query"], input#search, ytd-masthead input, #masthead input'); }
+  #lookForField(tries = 12) {
+    const w = this.contentWindow; if (!w || !this.manager) return;
+    const found = !!this.#field(); if (found || !tries) { try { this.sendAsyncMessage("field", found); } catch (e) {} return; }
+    w.setTimeout(() => { try { this.#lookForField(tries - 1); } catch (e) {} }, 500);
+  }
+  /** The video this page is about: after the # on the television page, in the address on the ordinary one. */
+  #asked() { const u = this.contentWindow.location; return /^\/watch/.test(u.pathname) ? new URLSearchParams(u.search).get("v") : /^\/live\/([\w-]{11})/.exec(u.pathname)?.[1] ?? new URLSearchParams(u.hash.split("?")[1] ?? "").get("v"); }
+  /** How far it is, for "Go on watching": now and then, and when it stops. */
+  #at(always) {
+    const v = this.#video, w = this.contentWindow, now = Date.now(); if (!this.#id || !v || !always && now - this.#told < 5000) return;
+    this.#told = now; const m = w.navigator.mediaSession?.metadata;
+    this.sendAsyncMessage("at", { v: this.#id, title: m?.title || this.document.title.replace(/^\(\d+\) /, "").replace(/ [-–] YouTube$/, ""), by: m?.artist ?? "", at: v.currentTime, length: v.duration });
+  }
 
   handleEvent(e) {
     const w = this.contentWindow; if (!w || w !== w.top) return;
@@ -42,17 +68,21 @@ export class EutubeTvChild extends JSWindowActorChild {
         Cu.evalInSandbox(IN_PAGE, own);
       } catch (x) { console.error("eutube: advertising could not be taken out", x); }
       // media events do not bubble: caught on the way down
-      for (const t of ["timeupdate", "seeking", "loadedmetadata", "play"]) w.addEventListener(t, this, { capture: true, mozSystemGroup: true });
+      for (const t of ["timeupdate", "seeking", "loadedmetadata", "play", "pause"]) w.addEventListener(t, this, { capture: true, mozSystemGroup: true });
       return;
     }
+    if (e.type === "DOMContentLoaded") { if (!/^\/tv/.test(w.location.pathname)) this.#lookForField(); return; }
     if (e.target?.localName !== "video") return;
+    // the ordinary page plays small previews beside the video, and, where it shows advertising, plays that in its place
+    const player = this.document.getElementById("movie_player"); if (player && (!player.contains(e.target) || player.classList.contains("ad-showing"))) return;
     this.#video = e.target;
-    const id = new URLSearchParams(w.location.hash.split("?")[1] ?? "").get("v");
+    const id = this.#asked();
     if (id !== this.#id) {
       this.#id = id; this.#parts = []; this.#let.clear();
       if (id) this.sendQuery("marked", id).then(p => { if (this.#id === id) this.#parts = p ?? []; }, () => {});
     }
     if (e.type === "play") { if (id) this.sendAsyncMessage("watching"); return; }
+    if (e.type === "timeupdate" || e.type === "pause") this.#at(e.type === "pause");
     const t = this.#video.currentTime;
     if (e.type === "seeking") {
       // going back into a part is wanting to see it

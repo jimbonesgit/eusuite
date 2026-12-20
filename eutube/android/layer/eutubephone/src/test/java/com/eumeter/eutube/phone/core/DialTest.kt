@@ -213,6 +213,81 @@ class DialTest {
         assertTrue(lounge.asked.isEmpty())
     }
 
+    // ── the look: what is sent, when, and to whom, with no network ──
+
+    /** A network with a clock of its own: [reply] gets every packet sent and may put an answer on its way. */
+    private class Air(val reply: Air.(to: String) -> Unit) : DialAir {
+        var clock = 0L
+        val sent = ArrayList<Pair<Long, String>>()
+        val coming = ArrayDeque<Pair<String, String>>()
+        override fun send(text: String, to: String) { assertEquals(Dial.search(), text); sent += clock to to; reply(to) }
+        override fun hear(ms: Int): Pair<String, String>? = if (coming.isEmpty()) { clock += ms; null } else { clock += 1; coming.removeFirst() }
+    }
+    private fun look(air: Air, sweep: List<String> = emptyList()): List<Pair<String, String>> {
+        val heard = ArrayList<Pair<String, String>>()
+        DialLook(air, { air.clock }, sweep, { true }, { heard.isNotEmpty() }) { a, from -> heard += a.usn to from }.run()
+        return heard
+    }
+    private val home = Dial.neighbours("192.168.1.7", 24)
+
+    @Test fun `a TV that misses the first questions hears a later one, and is told of once`() {
+        var asked = 0
+        val heard = look(Air { to -> if (to == Dial.GROUP && ++asked >= 4) { coming += answer to "192.168.1.20" } }, home)
+        assertEquals(listOf("uuid:0a1b2c3d-0000-4000-8000-00000000abcd" to "192.168.1.20"), heard)
+        assertEquals(5, asked)
+    }
+
+    @Test fun `where the router keeps the question to all from the TV, the TV is asked by its own address`() {
+        val air = Air { to -> if (to == "192.168.1.20") coming += answer to to }
+        assertEquals("192.168.1.20", look(air, home).single().second)
+        assertTrue(air.sent.filter { it.second != Dial.GROUP }.all { it.first >= DialLook.SWEEP_AFTER_MS })
+        assertEquals(home.size, air.sent.count { it.second != Dial.GROUP })
+    }
+
+    @Test fun `a TV found by the question to all - nobody else is asked`() {
+        val air = Air { to -> if (to == Dial.GROUP) coming += answer to "192.168.1.20" }
+        look(air, home)
+        assertTrue(air.sent.all { it.second == Dial.GROUP })
+    }
+
+    @Test fun `only a home's own addresses are asked one by one, never this phone's or a large network's`() {
+        assertEquals(253, home.size)
+        assertFalse("192.168.1.7" in home || "192.168.1.0" in home || "192.168.1.255" in home)
+        assertEquals(listOf("10.0.0.65"), Dial.neighbours("10.0.0.66", 30))
+        assertTrue(Dial.neighbours("10.0.0.66", 16).isEmpty())
+        assertTrue(Dial.neighbours("10.0.0.66", 23).isEmpty())
+        assertTrue(Dial.neighbours("8.8.8.8", 24).isEmpty())
+    }
+
+    /** A TV on a cable and on Wi-Fi: it writes the cable's address, and only the Wi-Fi's can be reached from here. */
+    private inner class TwoAddresses(val reachable: String) : LocalAsk {
+        val asked = ArrayList<String>()
+        override fun get(url: String): LocalAsk.Reply {
+            asked += url
+            if (Dial.authority(url) != reachable) throw java.io.IOException("connect timed out")
+            return if (url.endsWith("/dd.xml")) LocalAsk.Reply(200, description, "http://192.168.1.20:8090/apps/") else LocalAsk.Reply(200, state("stopped"))
+        }
+        override fun post(url: String, body: String): LocalAsk.Reply = throw java.io.IOException()
+    }
+
+    @Test fun `a TV that names an address this phone cannot reach is asked where its answer came from`() {
+        val tv = Dial.describe(TwoAddresses("192.168.1.31:8090"), Dial.answer(answer)!!, "192.168.1.31")!!
+        assertEquals("http://192.168.1.31:8090/apps/YouTube", tv.appUrl)
+        assertEquals("Living room & den (eutube)", tv.name)
+    }
+
+    @Test fun `a TV that names the address it has is asked there and nowhere else`() {
+        val ask = TwoAddresses("192.168.1.20:8090")
+        assertEquals("http://192.168.1.20:8090/apps/YouTube", Dial.describe(ask, Dial.answer(answer)!!, "192.168.1.31")!!.appUrl)
+        assertTrue(ask.asked.all { "192.168.1.20:8090" in it })
+    }
+
+    @Test fun `an answer from outside the local network moves nothing`() {
+        val ask = TwoAddresses("8.8.8.8:8090")
+        assertNull(Dial.describe(ask, Dial.answer(answer)!!, "8.8.8.8"))
+        assertTrue(ask.asked.none { "8.8.8.8" in it })
+    }
+
     @Test fun `an app address that is not local is never asked`() {
         val tv = Tv()
         val failed = runCatching { link(tv, Lounge({ null })).screen(found.copy(appUrl = "http://tv.example/apps/YouTube")) }.exceptionOrNull() as DialLink.Failed

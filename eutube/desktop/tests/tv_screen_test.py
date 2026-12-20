@@ -84,7 +84,7 @@ try:
         for k, v in [("network.proxy.type", "1"), ("network.proxy.http", '"127.0.0.1"'), ("network.proxy.http_port", "9"), ("network.proxy.ssl", '"127.0.0.1"'), ("network.proxy.ssl_port", "9"), ("app.update.disabledForTesting", "true"),
                      ("network.captive-portal-service.enabled", "false"), ("network.connectivity-service.enabled", "false"), ("services.settings.server", '"data:,#remote-settings-dummy/v1"'), ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
             f.write('user_pref("%s", %s);\n' % (k, v))
-    env = dict(os.environ, EUTUBE_TV="1", EUTUBE_TV_SELFTEST=result, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_TESTS=me, EUTUBE_TV_FILMS=me + "/films", EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_NAME="eutube · desk & co", EUTUBE_TV_HOME_DIR=work,
+    env = dict(os.environ, EUTUBE_TV="1", EUTUBE_TV_MODE="tv", EUTUBE_TV_SELFTEST=result, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_TESTS=me, EUTUBE_TV_FILMS=me + "/films", EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_NAME="eutube · desk & co", EUTUBE_TV_HOME_DIR=work,
                EUTUBE_TV_SCREEN="DP-2", EUTUBE_TV_SCREENS='[["DP-2","DELL"],["eDP-1","this computer\'s screen"]]', MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=tempfile.mkdtemp(dir=work), XDG_DATA_HOME=home + "/d", XDG_CONFIG_HOME=home + "/c", XDG_CACHE_HOME=home + "/k")
     if "--pictures" in sys.argv: env["EUTUBE_TV_PICTURES"] = os.path.abspath(sys.argv[sys.argv.index("--pictures") + 1])
     for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
@@ -106,7 +106,7 @@ try:
     check("pairingCode=phone-1" in r["linked"], "the page gets the phone's code", r["linked"]); check(r["tabs"] == 1, "never a second tab", r["tabs"])
     check(r["skipped"].startswith("at 7"), "a marked part is skipped", r["skipped"]); check(r["said"] == "Skipped a sponsor's message", "and said", r["said"])
     asked = [a for a in ASKED if "skipSegments" in a]; check(asked and all("abcdefghijk" not in a for a in asked), "SponsorBlock is not told the video", asked)
-    check(r["bar"][0] and r["bar"][1] == ["Films and series", "To this computer's screen", "In a window", "Skip marked parts", "Phones can find it", "Close"] and "Play on TV" in r["bar"][2], "the mouse brings the bar", r["bar"])
+    check(r["bar"][0] and r["bar"][1] == ["Films and series", "To this computer's screen", "Leave the TV screen", "Skip marked parts", "Phones can find it", "Close"] and "Play on TV" in r["bar"][2], "the mouse brings the bar", r["bar"])
     check(r["fits"], "the bar fits the window"); check(not r["away"], "and it goes again", r["away"])
     f = r["films"]; looked = [U.parse_qs(U.urlsplit(a).query)["title"][0] for a in ASKED if "/search/title" in a]
     check(f["first"], "with nothing set, the strip is the setting up"); check(f["refused"].startswith("The catalogue did not accept"), "a refused key is said", f["refused"])

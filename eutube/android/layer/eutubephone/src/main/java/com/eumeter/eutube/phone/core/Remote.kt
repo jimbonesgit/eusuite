@@ -137,6 +137,8 @@ data class RemoteUi(
     val looked: Boolean = false,
     /** False when the last look could not be made because the phone is on no local network. */
     val onLocalNetwork: Boolean = true,
+    /** During the last look a VPN carried this phone's traffic, which can hide the TVs beside it. */
+    val behindVpn: Boolean = false,
     /** The found TV being linked or that could not be: its name, for the words on screen. */
     val linkingFound: String? = null,
     /** Which linked screen a found TV is, by the id the TV announces ([FoundTv.usn] to [RemoteDevice.id]). */
@@ -241,8 +243,8 @@ class RemoteModel(
      * found, that TV is the one meant: it is linked and the video goes there, without a tap.
      * Two or more, or none, and the person chooses.
      */
-    fun looked(onLocalNetwork: Boolean = true) {
-        set(ui.copy(looking = false, looked = true, onLocalNetwork = onLocalNetwork, found = if (onLocalNetwork) ui.found else emptyList()))
+    fun looked(onLocalNetwork: Boolean = true, behindVpn: Boolean = false) {
+        set(ui.copy(looking = false, looked = true, onLocalNetwork = onLocalNetwork, behindVpn = behindVpn, found = if (onLocalNetwork) ui.found else emptyList()))
         val only = ui.found.singleOrNull() ?: return
         if (ui.waiting != null && ui.waiting?.address == null && ui.link == Link.OFF && ui.devices.isEmpty()) linkFound(only)
     }
@@ -305,7 +307,7 @@ class RemoteModel(
 
     /** Nothing linked, nothing playing; what the screen knows of this network stays. */
     private fun cleared(devices: List<RemoteDevice>, foundIds: Map<String, String> = ui.foundIds) =
-        RemoteUi(devices = devices, found = ui.found, looking = ui.looking, looked = ui.looked, onLocalNetwork = ui.onLocalNetwork, foundIds = foundIds)
+        RemoteUi(devices = devices, found = ui.found, looking = ui.looking, looked = ui.looked, onLocalNetwork = ui.onLocalNetwork, behindVpn = ui.behindVpn, foundIds = foundIds)
 
     /** The screen leaves the list; if it is the one linked, the link ends. */
     fun forget(device: RemoteDevice) {
