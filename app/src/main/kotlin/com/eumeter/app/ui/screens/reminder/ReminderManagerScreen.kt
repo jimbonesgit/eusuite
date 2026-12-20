@@ -18,7 +18,6 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.ui.reminder.ReminderFiring
 import com.eumeter.ui.reminder.ReminderManagerContent
-import com.eumeter.ui.reminder.reminderNoteText
 import com.eumeter.ui.reminder.reminderNoteWithText
 import com.eumeter.ui.util.ReminderEditItem
 import com.eumeter.ui.util.parseReminderEditItems
@@ -90,8 +89,8 @@ class ReminderManagerViewModel @Inject constructor(
         .map { rows ->
             rows.filter { !it.isReset && !it.isSummary }
                 .sortedByDescending { it.timestamp }
-                .take(40)
-                .map { ReminderFiring(it.timestamp, it.valueText.orEmpty(), it.valueInt != null, uid = it.uid.orEmpty(), note = reminderNoteText(it.note)) }
+                .take(80)
+                .map { com.eumeter.ui.reminder.reminderFiringOf(it.timestamp, it.valueText, it.valueInt, it.note, it.uid.orEmpty()) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

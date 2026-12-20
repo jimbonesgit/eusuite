@@ -340,7 +340,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                     }
                     when (tab) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
-                        Tab.ALARMS -> AlarmsTab(listing, eumeter, clocks, open = { page = if (it.manager) Page.Ring(it.uid) else Page.Edit(it, it.kind) },
+                        Tab.ALARMS -> AlarmsTab(listing, eumeter, clocks, open = { page = if (it.kind == FamilyClock.Kind.REMINDER) Page.Ring(it.uid) else Page.Edit(it, it.kind) },
                             onNewAlarm = { quick = com.eumeter.euclock.QuickAsk() },
                             onNewReminder = if (eumeter == true) ({ page = Page.Edit(null, FamilyClock.Kind.REMINDER) }) else null,
                             say = { chips.say(it) },

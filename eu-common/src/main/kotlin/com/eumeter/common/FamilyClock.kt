@@ -72,6 +72,14 @@ import org.json.JSONObject
  *                 write keeps its guard ([OP_ENTRY] and [OP_ENTRY_DELETE]
  *                 take eutime's own entries only).
  *
+ *  - [OP_REMINDERS] arg [RemindersAct] → [RemindersPage]: ONE REMINDER
+ *                 METRIC WHOLE (2026-12-20): every reminder in it with all
+ *                 its times, and what came of the past ones; and the acts of
+ *                 eumeter's own reminder manager on it. What lets eutime and
+ *                 eucalendar SHOW a reminder that is tapped there and let it
+ *                 be changed on the spot (ui-core reminder/FamilyReminders.kt)
+ *                 rather than name its set and point at another app.
+ *
  * Replies carry their JSON under [KEY_JSON]. A null reply means "absent"
  * (eumeter not installed, older, or the caller not eutime) — eutime then
  * runs its own plain engine (C4).
@@ -88,7 +96,8 @@ object FamilyClock {
     const val OP_ENTRY_DELETE = "clock-entry-delete"
     const val OP_ENTRIES = "clock-entries"
     const val OP_ROW = "clock-row"
-    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY, OP_ENTRY_DELETE, OP_ENTRIES, OP_ROW)
+    const val OP_REMINDERS = "clock-reminders"
+    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY, OP_ENTRY_DELETE, OP_ENTRIES, OP_ROW, OP_REMINDERS)
 
     /** A metric a run can go into: the length itself, or a number of minutes / seconds / hours. */
     const val TYPE_DURATION = "DURATION"
@@ -271,8 +280,11 @@ object FamilyClock {
     /** One line of a reminder set (eumeter's REMINDER metric): its index there, its words, its switch. */
     data class Line(val index: Int, val text: String, val armed: Boolean, val next: Long?, val time: Time? = null,
                     /** What the reminder is about, as a family link (an appointment, a conversation); "" = nothing. */
-                    val link: String = "") {
+                    val link: String = "",
+                    /** This reminder's own rings inside the asked window, whatever kind of time they come from. */
+                    val rings: List<Long> = emptyList()) {
         fun toJson(): JSONObject = JSONObject().apply {
+            if (rings.isNotEmpty()) put("rings", JSONArray(rings))
             put("index", index); put("text", text); put("armed", armed)
             next?.let { put("next", it) }
             time?.let { put("time", it.toJson()) }
@@ -283,6 +295,7 @@ object FamilyClock {
                 o.optInt("index"), o.optString("text"), o.optBoolean("armed", true),
                 if (o.has("next")) o.optLong("next") else null, Time.from(o.optJSONObject("time")),
                 o.optString("link").takeIf { EuLink.looksLike(it) }.orEmpty(),
+                longs(o.optJSONArray("rings")),
             )
         }
     }
@@ -346,6 +359,8 @@ object FamilyClock {
          */
         fun linesAt(at: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Line> {
             if (lines.isEmpty()) return emptyList()
+            // told by eumeter itself, for every kind of time (an extra one, every N hours, a random one)
+            lines.filter { at in it.rings }.ifEmpty { null }?.let { return it }
             val armedOnes = lines.filter { it.armed }.ifEmpty { lines }
             val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = at }
             val hhmm = "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
@@ -682,6 +697,86 @@ object FamilyClock {
             }.getOrNull()
         }
     }
+
+    /**
+     * ONE ACT ON ONE REMINDER METRIC ([OP_REMINDERS]). [act]:
+     *  - "read"    nothing but the page;
+     *  - "set"     the whole set, [items] carried onto the record from [base] (what the copy started from), both
+     *              eumeter's stored `reminders` array as text, so a change made elsewhere meanwhile is never lost;
+     *  - "arm"     the switch of reminder [index] to [on];
+     *  - "done"    reminder [index] is done: it leaves the set and its completion is recorded under [entry];
+     *  - "answer"  the past ring [entry] was seen to (a repeating reminder stays, only that ring is answered);
+     *  - "restore" the done reminder recorded by [entry] comes back;
+     *  - "note"    the person's own words on the past ring [entry]: [text].
+     * [text] beside an [index] is that reminder's words: the set may have moved, and the act is for THAT reminder.
+     */
+    data class RemindersAct(
+        val uid: String, val act: String = "read", val index: Int? = null, val text: String? = null, val on: Boolean? = null,
+        val entry: String? = null, val base: String? = null, val items: String? = null,
+    ) {
+        fun toJson(): String = JSONObject().apply {
+            put("uid", uid); put("do", act)
+            index?.let { put("index", it) }; text?.let { put("text", it) }; on?.let { put("on", it) }
+            entry?.let { put("entry", it) }; base?.let { put("base", it) }; items?.let { put("items", it) }
+        }.toString()
+
+        companion object {
+            val ACTS = setOf("read", "set", "arm", "done", "answer", "restore", "note")
+            fun parse(text: String?): RemindersAct? = runCatching {
+                val o = JSONObject(text ?: return null)
+                fun s(k: String) = if (o.has(k) && !o.isNull(k)) o.optString(k) else null
+                val a = RemindersAct(o.optString("uid").ifBlank { return null }, o.optString("do", "read"), if (o.has("index")) o.optInt("index") else null,
+                    s("text"), if (o.has("on")) o.optBoolean("on") else null, s("entry")?.takeIf { it.isNotBlank() && it.length <= 100 }, s("base"), s("items"))
+                a.takeIf {
+                    when (it.act) {
+                        "read" -> true
+                        "set" -> isArray(it.base) && isArray(it.items)
+                        "arm" -> it.index != null && it.on != null
+                        "done" -> it.index != null && it.entry != null
+                        "answer", "restore" -> it.entry != null
+                        "note" -> it.entry != null && it.text != null
+                        else -> false
+                    }
+                }
+            }.getOrNull()
+            private fun isArray(t: String?) = t != null && runCatching { JSONArray(t) }.isSuccess
+        }
+    }
+
+    /** One past ring of a reminder, as the record keeps it (said in words by ui-core `reminderHappened`): [secs] = how long until it was answered, null = not. */
+    data class Happened(val entry: String, val at: Long, val text: String, val secs: Long?, val note: String = "", val restorable: Boolean = false) {
+        fun toJson(): JSONObject = JSONObject().put("entry", entry).put("at", at).put("text", text).apply {
+            secs?.let { put("secs", it) }; if (note.isNotBlank()) put("note", note); if (restorable) put("back", true)
+        }
+        companion object {
+            fun from(o: JSONObject) = Happened(o.optString("entry"), o.optLong("at"), o.optString("text"), if (o.has("secs")) o.optLong("secs") else null,
+                o.optString("note"), o.optBoolean("back", false))
+        }
+    }
+
+    /** [OP_REMINDERS]'s answer: the metric as it is after the act. [reminders]: eumeter's stored array, as text. [ok] false: the act was not taken ([why]). */
+    data class RemindersPage(val uid: String, val name: String, val single: Boolean, val reminders: String, val history: List<Happened>,
+                             val ok: Boolean = true, val why: String = "") {
+        fun toJson(): String = JSONObject().put("uid", uid).put("name", name).put("single", single).put("reminders", reminders).put("ok", ok).apply {
+            if (why.isNotBlank()) put("why", why)
+            put("history", JSONArray().apply { history.forEach { put(it.toJson()) } })
+        }.toString()
+
+        companion object {
+            /** How many past rings a page brings. */
+            const val HISTORY = 80
+            fun parse(text: String?): RemindersPage? = runCatching {
+                val o = JSONObject(text ?: return null)
+                if (!o.has("reminders")) return null
+                val h = o.optJSONArray("history") ?: JSONArray()
+                RemindersPage(o.optString("uid"), o.optString("name"), o.optBoolean("single"), o.optString("reminders", "[]"),
+                    (0 until h.length()).mapNotNull { h.optJSONObject(it)?.let(Happened::from) }, o.optBoolean("ok", true), o.optString("why"))
+            }.getOrNull()
+        }
+    }
+
+    /** [OP_REMINDERS]'s answer when there is no such reminder (any more): a page that says so, never silence (which means "no eumeter"). */
+    fun remindersGone(uid: String): String = RemindersPage(uid, "", false, "[]", emptyList(), ok = false, why = "gone").toJson()
 
     /** One alarm ring, for eutime's data page ([OP_ANSWERS]). [outcome]: "off", "missed" or "did-not-ring". */
     data class Answer(val uid: String, val name: String, val at: Long, val outcome: String, val latencySecs: Long?, val snoozes: Int) {

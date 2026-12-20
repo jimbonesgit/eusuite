@@ -680,7 +680,11 @@ written twice**, not a good idea appearing in more than one app.
   metric named). `clock-edit` carries a timer's link (eumeter's own
   `timerLink`) and makes nothing with a tile; `clock-timer`'s `quick` is
   refused (a one-off timer is the companion's own and writes nothing to the
-  record).
+  record). *Since 2026-12-20* `clock-reminders` (`FamilyClock.RemindersAct` →
+  `RemindersPage`): one reminder metric whole, its reminders, what came of the
+  past ones, and the acts of eumeter's own manager (change, switch, done,
+  answer, bring back, note). Answered to eutime and to eucalendar, so both show
+  and change a tapped reminder themselves.
 - **Choice, not family first.** Where eumeter opens "the weather app" or
   "the browser", the person chooses which. A family app is one of the
   choices, never imposed.

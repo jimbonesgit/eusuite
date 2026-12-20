@@ -152,6 +152,9 @@ fun reportFigureText(m: ReportMetric, entries: List<PanelEntry>, endMs: Long? = 
                 a.didNotRing.takeIf { it > 0 }?.let { "$it did not ring" },
             ).joinToString(" · ")
         }
+        m.inputType == "REMINDER" -> es.count { it.valueInt != null }.let { done ->
+            "${if (es.size == 1) "1 reminder" else "${es.size} reminders"} · $done done or answered"
+        }
         m.inputType == "TIMER" -> "${if (es.size == 1) "1 run" else "${es.size} runs"} · total ${formatDurationSecs(es.sumOf { reportSecs(it) })}"
         numeric && m.holds -> {
             val vs = es.mapNotNull { numberOf(it) }
@@ -192,6 +195,7 @@ fun reportEntryText(inputType: String, e: PanelEntry): String? = when (inputType
         com.eumeter.ui.time.TIMER_END_STOPPED -> " · stopped early"
         else -> ""
     }
+    "REMINDER" -> com.eumeter.ui.reminder.reminderRowText(e.valueText, e.valueInt, e.note)
     else -> null
 }
 
@@ -279,5 +283,7 @@ fun reportBehind(section: ReportSection, m: ReportMetric, entries: List<PanelEnt
     return DataBehind(section.heading, how, tally,
         // a duration's row is kept in seconds: its length is said beside it as time
         if (mine.isEmpty()) emptyList() else listOf(BehindGroup("", "", null, null, null,
-            mine.map { BehindRow(it, extra = if (duration) formatExactSecs(reportSecs(it)) else reportEntryText(m.inputType, it)) })), value)
+            // a reminder's row as words from the start: its stored number and stamp are machinery
+            if (m.inputType == "REMINDER") mine.map { BehindRow(it.copy(valueText = reportEntryText(m.inputType, it), valueInt = null, note = saidNote(com.eumeter.ui.model.PanelInputType.REMINDER, it.note))) }
+            else mine.map { BehindRow(it, extra = if (duration) formatExactSecs(reportSecs(it)) else reportEntryText(m.inputType, it)) })), value)
 }

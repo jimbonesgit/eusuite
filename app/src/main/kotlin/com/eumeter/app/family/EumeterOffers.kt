@@ -42,6 +42,9 @@ interface RoutineDoorEntryPoint {
  *    `clock-answers` — eutime, the richer home for eumeter's alarms, timers
  *    and reminders ([ClockDoor]; docs/EUTIME.md). The record and the one
  *    ringing engine stay eumeter's; eutime alone may ask.
+ *    `clock-reminders` (one reminder metric whole: its reminders, what came
+ *    of the past ones, and the manager's own acts) is answered to
+ *    eucalendar too, which shows a tapped reminder's content itself.
  *  - `clock-sound` + the `sound/<hash>.<ext>` pipe — the custom ring sounds
  *    eumeter keeps, so a sound eutime picks is copied into the app that
  *    rings it ([ClockDoor.sound], [ClockDoor.openSound]); eutime alone.
@@ -78,8 +81,8 @@ class EumeterOffers : EuOffers {
             else { com.eumeter.ui.time.ClockHide.showAgain(); Bundle().apply { putBoolean("ok", true) } }
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
         in com.eumeter.common.FamilyClock.OPS ->
-            // every clock op is eutime's alone, but the list, which eucalendar may also read (ClockDoor.mayList)
-            if (ClockDoor.allowed(ctx, caller) || (method == com.eumeter.common.FamilyClock.OP_LIST && ClockDoor.mayList(ctx, caller))) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
+            // every clock op is eutime's; eucalendar reads the list and works with what it shows (ClockDoor.mayTouch)
+            if (ClockDoor.allowed(ctx, caller) || ClockDoor.mayTouch(ctx, caller, method, arg)) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
         com.eumeter.common.FamilyClock.OP_SOUND ->
             if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor.sound(ctx, arg) }.getOrNull() else null
         else -> answer(ctx, method, arg, extras)

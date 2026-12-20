@@ -275,7 +275,7 @@ fun ClockApp(
                     if ((eumeter == false && tab == Tab.ALARMS) || tab == Tab.TIMERS) RingHealthBanner()
                     com.eumeter.look.EuPageMotion(tab, tab.ordinal, Modifier.weight(1f)) { t -> Column(Modifier.fillMaxSize()) { when (t) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
-                        Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = if (it.manager) Page.Ring(it.uid) else Page.Edit(it, it.kind) },
+                        Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = if (it.kind == FamilyClock.Kind.REMINDER) Page.Ring(it.uid) else Page.Edit(it, it.kind) },
                             onNewAlarm = { quick = QuickAsk() },
                             // only eumeter keeps reminders: offered while it answers, never offered and then refused (U60)
                             onNewReminder = if (eumeter == true) ({ page = Page.Edit(null, FamilyClock.Kind.REMINDER) }) else null,

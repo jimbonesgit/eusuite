@@ -320,9 +320,12 @@ class Store(val host: CalHost) {
         }
     }
 
+    /** Something of eumeter's was changed or looked at here: the rows are read again. */
+    fun looked() { changes++ }
+
     fun open(row: Shown) {
         scope.launch(Dispatchers.IO) {
-            if (!runCatching { host.eumeter.open(row) }.getOrDefault(false)) chips.say("Neither eumeter nor eutime opened it. Nothing was changed.")
+            if (!runCatching { host.eumeter.open(row) }.getOrDefault(false)) chips.say("eumeter did not open. Nothing was changed.")
         }
     }
 }

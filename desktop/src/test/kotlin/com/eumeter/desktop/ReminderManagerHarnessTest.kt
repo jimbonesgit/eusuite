@@ -27,7 +27,7 @@ import java.nio.file.Files
  * the REAL RemindersScreen over a real store, typing through key events.
  */
 class ReminderManagerHarnessTest {
-    private val RESTORE_Y = 267f
+    private val RESTORE_Y = 316f
 
 
     private class Rig(val s: DesktopStore, val uid: String, home: Boolean = false, scaffold: Boolean = false, height: Int = 600) {

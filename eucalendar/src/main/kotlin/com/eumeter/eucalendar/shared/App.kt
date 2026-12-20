@@ -82,6 +82,8 @@ import java.util.Locale
 sealed interface Page {
     /** One row, looked at on [day]. */
     data class Detail(val row: Shown, val day: LocalDate) : Page
+    /** One of eumeter's alarms or reminders, whole, to read and change (EumeterPages.kt). */
+    data class Eumeter(val row: Shown) : Page
     /** A new event on [day] ([event] null), or an own event being changed. */
     data class Edit(val calId: String?, val event: Event?, val day: LocalDate) : Page
     data object Calendars : Page
@@ -140,6 +142,7 @@ fun CalendarApp(store: Store) {
         com.eumeter.look.EuPageMotion(stack.lastOrNull(), stack.size) { p -> when (p) {
             null -> MonthScreen(store, month, { month = it }, selected, { selected = it; if (YearMonth.from(it) != month) month = YearMonth.from(it) }, open = { stack.add(it) })
             is Page.Detail -> DetailScreen(store, p.row, p.day, back = ::back, edit = { calId, e -> stack.add(Page.Edit(calId, e, p.day)) })
+            is Page.Eumeter -> EumeterScreen(store, p.row, back = ::back)
             is Page.Edit -> EditorScreen(store, p.calId, p.event, p.day, done = { saved ->
                 back()
                 // the page under an edited event showed what it was: back to the day, which shows what it is
@@ -394,7 +397,7 @@ private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page)
             rows == null -> Text("Reading the calendars…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.isEmpty() -> Text("Nothing on this day.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(rows, key = { it.key }) { s -> DayRow(store, s, day) { if (s.layer == Layer.EUMETER) store.open(s) else open(Page.Detail(s, day)) } }
+                items(rows, key = { it.key }) { s -> DayRow(store, s, day) { open(if (s.layer == Layer.EUMETER) Page.Eumeter(s) else Page.Detail(s, day)) } }
             }
         }
     }
@@ -407,10 +410,9 @@ private fun DayRow(store: Store, s: Shown, day: LocalDate, onClick: () -> Unit) 
         Box(Modifier.size(10.dp).background(Color(0xFF000000 or s.colour.toLong()), CircleShape))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (s.layer == Layer.EUMETER) c.onSurfaceVariant else c.onSurface)
+            Text(s.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurface)
             val under = listOf(spanWords(store, s, day), s.place, if (s.layer == Layer.EUMETER || s.layer == Layer.DEVICE) s.calendarName else "").filter { it.isNotBlank() }.joinToString(" · ")
             Text(under, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (s.layer == Layer.EUMETER) Icon(EuIcons.Into, "Opens in its home", tint = c.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }

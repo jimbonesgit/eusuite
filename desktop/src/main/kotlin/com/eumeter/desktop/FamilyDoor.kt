@@ -34,6 +34,7 @@ import org.json.JSONObject
  *    `clock-answers` — eutime-desktop lists and edits eumeter's alarms,
  *    timers and reminders (eu-common FamilyClock, the phone's ops; answered
  *    by [com.eumeter.desktop.store.ClockDesk]): `{op, arg}` → `{ok, json}`.
+ *    `clock-reminders`: one reminder metric whole, for eutime and eucalendar.
  *
  * It is also the single-instance lock (2026-11-18). Before it, a second
  * launch started a second eumeter on the same folder under the same writer

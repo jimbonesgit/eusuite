@@ -78,11 +78,22 @@ class ClockDoor(private val ctx: Context) {
 
         /**
          * True when [caller] may READ what rings and when ([FamilyClock.OP_LIST] alone): eutime, and eucalendar,
-         * which shows eumeter's alarms and reminders on their days (docs/EUCALENDAR.md §4) and opens them in
-         * their home. eucalendar is answered no other clock op: it cannot change, arm, delete or start anything.
+         * which shows eumeter's alarms and reminders on their days (docs/EUCALENDAR.md §4).
          */
         fun mayList(ctx: Context, caller: String?): Boolean =
             allowed(ctx, caller) || (caller != null && caller == EuApps.EUCALENDAR.androidPackage && EuTriggers.signedAlike(ctx, caller))
+
+        /**
+         * WHAT EUCALENDAR MAY DO WITH WHAT IT SHOWS (Jim, 2026-12-20: a reminder tapped there showed "NONE of the
+         * content … or ability to edit or work with"): read and change a reminder that is tapped
+         * ([FamilyClock.OP_REMINDERS]), switch one or an alarm on and off, and change an alarm that EXISTS. It can
+         * make nothing, delete nothing, start nothing, and reads none of the rest of the record.
+         */
+        fun mayTouch(ctx: Context, caller: String?, method: String, arg: String?): Boolean = mayList(ctx, caller) && when (method) {
+            FamilyClock.OP_LIST, FamilyClock.OP_REMINDERS, FamilyClock.OP_ARM -> true
+            FamilyClock.OP_EDIT -> FamilyClock.Edit.parse(arg)?.let { it.uid != null && it.kind == FamilyClock.Kind.ALARM } == true
+            else -> false
+        }
 
         /**
          * `clock-sound` (eu-common FamilyClock.OP_SOUND): the custom ring sounds
@@ -136,6 +147,7 @@ class ClockDoor(private val ctx: Context) {
             FamilyClock.OP_ENTRY_DELETE -> FamilyClock.parseEntryDelete(arg)?.let { entryDelete(it) }
             FamilyClock.OP_ENTRIES -> FamilyClock.EntriesAsk.parse(arg)?.let { entries(it) }
             FamilyClock.OP_ROW -> FamilyClock.RowAct.parse(arg)?.let { row(it) }
+            FamilyClock.OP_REMINDERS -> FamilyClock.RemindersAct.parse(arg)?.let { reminders(it) }
             else -> null
         }
         json?.let { Bundle().apply { putString(FamilyClock.KEY_JSON, it) } }
@@ -401,6 +413,44 @@ class ClockDoor(private val ctx: Context) {
             else -> return FamilyClock.okJson(false, why = "kind")
         }
         return FamilyClock.okJson(true, a.uid)
+    }
+
+    /**
+     * `clock-reminders`: one reminder metric whole, and the acts of eumeter's
+     * own reminder manager on it, through the same engine calls the manager
+     * makes (so what is changed is armed at once): what eutime and eucalendar
+     * show when a reminder is tapped there. Answered with the metric as it is
+     * after the act.
+     */
+    private suspend fun reminders(a: FamilyClock.RemindersAct): String {
+        val m = byUid(a.uid)?.takeIf { it.inputType == Metric.InputType.REMINDER } ?: return FamilyClock.remindersGone(a.uid)
+        val engine = d.reminderEngine()
+        var why = ""
+        suspend fun at(): Int? = ClockConfig.reminderAt(byUid(a.uid)?.config, a.index ?: -1, a.text).also { if (it == null) why = "moved" }
+        fun items(t: String?) = com.eumeter.ui.util.parseReminderEditItems(JSONObject().put("reminders", org.json.JSONArray(t ?: "[]")).toString())
+        when (a.act) {
+            "set" -> {
+                engine.replaceItems(m.id, items(a.base), items(a.items))
+                // a single reminder is called by its own words: changed here, the tile's name follows as from eumeter's editor
+                byUid(a.uid)?.let { now ->
+                    ClockConfig.singleNameAfter(now.name, m.config, now.config)
+                        ?.let { d.metricRepository().updateMetric(now.copy(name = d.names().freeName(it, d.names().scopeRoomIdOf(now.id), exceptId = now.id))) }
+                }
+            }
+            "arm" -> at()?.let { engine.setArmed(m.id, it, a.on == true) }
+            "done" -> at()?.let { engine.markDone(m.id, it, a.entry!!) }
+            "answer" -> if (d.metricRepository().getEntryByUid(a.entry!!)?.metricId == m.id) engine.respond(a.entry!!) else why = "entry"
+            "restore" -> engine.restoreDone(m.id, a.entry!!)
+            "note" -> d.metricRepository().getEntryByUid(a.entry!!)?.takeIf { it.metricId == m.id }?.let { row ->
+                val next = com.eumeter.ui.reminder.reminderNoteWithText(row.note, a.text!!)
+                if (next != row.note) d.metricRepository().updateEntry(row.copy(note = next))
+            }
+        }
+        val now = byUid(a.uid) ?: return FamilyClock.remindersGone(a.uid)
+        val history = d.metricRepository().getRawEntriesInRange(m.id, 0L, Long.MAX_VALUE)
+            .filter { !it.isReset && !it.isSummary }.sortedByDescending { it.timestamp }.take(FamilyClock.RemindersPage.HISTORY)
+            .map { FamilyClock.Happened(it.uid.orEmpty(), it.timestamp, it.valueText.orEmpty(), it.valueInt, it.note.orEmpty()) }
+        return ClockConfig.remindersPage(a.uid, now.name, now.config, history, why.isEmpty(), why).toJson()
     }
 
     /** ARCHIVED, never erased: it comes back from eumeter's archive. Its tiles go (eumeter's archive does that). */

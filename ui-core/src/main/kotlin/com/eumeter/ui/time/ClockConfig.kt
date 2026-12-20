@@ -179,6 +179,37 @@ object ClockConfig {
         return c.toString()
     }
 
+    /** One metric's reminder set carried from [base] to [items] (both a stored `reminders` array), onto what [config] holds now. */
+    fun withReminderSet(config: String?, base: String, items: String): String {
+        fun read(a: String) = com.eumeter.ui.util.parseReminderEditItems(JSONObject().put("reminders", JSONArray(a)).toString())
+        val merged = com.eumeter.ui.reminder.rebaseReminderItems(read(base), read(items), com.eumeter.ui.util.parseReminderEditItems(config))
+        return configWithReminders(config, merged)
+    }
+
+    /** The place of the reminder that says [text], looked for at [index] first (the set may have moved); null when it is not there. */
+    fun reminderAt(config: String?, index: Int, text: String?): Int? {
+        val items = parseReminders(config)
+        if (text == null) return index.takeIf { it in items.indices }
+        val t = text.trim()
+        return index.takeIf { items.getOrNull(it)?.text?.trim() == t } ?: items.indexOfFirst { it.text.trim() == t }.takeIf { it >= 0 }
+    }
+
+    /** The new name of a single reminder's metric after a change, when the old name was only its old words; null = it keeps its name. */
+    fun singleNameAfter(name: String, before: String?, after: String?): String? {
+        if (reminderMode(after) != "single") return null
+        fun one(c: String?) = parseReminders(c).firstOrNull()?.let { it.text to timeOf(it.spec)?.hhmm }
+        val was = one(before); val now = one(after) ?: return null
+        if (was != null && !isSingleReminderName(name, was.first, was.second)) return null
+        return singleReminderName(now.first, now.second).take(120).takeIf { it != name && now.first != was?.first }
+    }
+
+    /** What eucalendar and eutime show of a reminder metric (FamilyClock.OP_REMINDERS). [history]: its past rings, newest first. */
+    fun remindersPage(uid: String, name: String, config: String?, history: List<FamilyClock.Happened>, ok: Boolean = true, why: String = ""): FamilyClock.RemindersPage {
+        val back = doneReminderEntryUids(config)
+        return FamilyClock.RemindersPage(uid, name, reminderMode(config) == "single", (cfg(config).optJSONArray("reminders") ?: JSONArray()).toString(),
+            history.take(FamilyClock.RemindersPage.HISTORY).map { it.copy(restorable = it.entry in back) }, ok, why)
+    }
+
     /** A parsed schedule as a plain time, when it is one (a reminder line's main time). */
     fun timeOf(spec: AlarmSpec?): FamilyClock.Time? = when (spec) {
         is AlarmSpec.Once -> FamilyClock.Time(spec.hour, spec.minute, once = true, date = spec.date)
@@ -280,8 +311,9 @@ object ClockConfig {
         }
         FamilyClock.Kind.REMINDER -> {
             val items = parseReminders(config)
-            val lines = items.mapIndexed { i, it -> FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), timeOf(it.spec), it.link) }
-            val all = items.flatMap { it.schedules.filter { s -> s.armed } }.flatMap { ringsOf(it.spec, from, to, now = now) }.distinct().sorted()
+            val lines = items.mapIndexed { i, it -> FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), timeOf(it.spec), it.link,
+                rings = it.schedules.filter { s -> s.armed }.flatMap { s -> ringsOf(s.spec, from, to, now = now) }.distinct().sorted()) }
+            val all = lines.flatMap { it.rings }.distinct().sorted()
             val manager = reminderMode(config) == "manager"
             FamilyClock.Item(
                 uid = uid, kind = kind, name = name,

@@ -22,6 +22,8 @@ interface Clocks {
     suspend fun save(e: FamilyClock.Edit): Boolean
     suspend fun arm(uid: String, on: Boolean, index: Int? = null): Boolean
     suspend fun delete(item: FamilyClock.Item): Boolean
+    /** One reminder of eumeter's read whole, or an act on it (FamilyClock.OP_REMINDERS). Blocking; null = eumeter is absent or too old. */
+    fun reminders(act: FamilyClock.RemindersAct): FamilyClock.RemindersPage? = null
     suspend fun timer(act: FamilyClock.Act, uid: String? = null, secs: Long? = null, name: String? = null): Boolean
 
     /**

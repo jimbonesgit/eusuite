@@ -3777,6 +3777,7 @@ class BackupUseCase @Inject constructor(
         // from the base level — a room is the same app, sectioned.
         if (liveRoomsById.isNotEmpty()) {
             val metricNames = metrics.associate { it.id to it.name }
+            val reminderIds = metrics.filter { it.inputType.toString() == "REMINDER" }.map { it.id }.toSet()
             // Attribution (SYNC_ENGINE_SPEC.md §10): inside rooms — the shared
             // surface — every line names its recorder when it wasn't us.
             val knownWritersJson = runCatching {
@@ -3796,11 +3797,14 @@ class BackupUseCase @Inject constructor(
                 val sids = sessions.map { it.id }.toSet()
 
                 fun entryLine(e: com.eumeter.app.data.local.entity.MetricEntryEntity): String {
-                    val value = e.valueNumeric?.let { formatNumber(it) }
+                    // a reminder reads as its words and what came of it, never as the seconds its answer took
+                    val reminder = e.metricId in reminderIds
+                    val value = if (reminder) com.eumeter.ui.reminder.reminderRowText(e.valueText, e.valueInt, e.note)
+                        else e.valueNumeric?.let { formatNumber(it) }
                         ?: e.valueInt?.toString()
                         ?: e.valueBool?.let { if (it) "yes" else "no" }
                         ?: e.valueText ?: ""
-                    val note = e.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: ""
+                    val note = (if (reminder) com.eumeter.ui.reminder.reminderNoteText(e.note) else e.note)?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: ""
                     return "- ${com.eumeter.app.domain.formatAtRecordedOffset(e.timestamp, e.tzOffsetMin)} \u00b7 " +
                         "${metricNames[e.metricId] ?: "metric-${e.metricId}"}: $value$note" +
                         recorderSuffix(e.writerId)

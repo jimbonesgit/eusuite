@@ -26,7 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,11 @@ fun ColumnScope.RingPage(uid: String, line: Int?, listing: FamilyClock.Listing?,
     val open = LocalEuOpen.current
     val item = listing?.items?.firstOrNull { it.uid == uid }
     val mine = eumeter == true && !clocks.isOwn(uid)
+    // A REMINDER IS SHOWN WHOLE AND CHANGED HERE (2026-12-20): the family's one page for it, over eumeter's own manager
+    if (mine && item?.kind == FamilyClock.Kind.REMINDER) {
+        ReminderHere(item, line, clocks, place, onBack, say, Modifier.weight(1f))
+        return
+    }
     fun edit(i: FamilyClock.Item) = if (i.manager) place.openInEumeter(i, EumeterView.REMINDERS) else onEdit(i)
     EuTopBar(item?.let(::itemTitle) ?: "Not here any more", onBack = onBack) {
         if (item != null) IconButton(onClick = { edit(item) }) { Icon(EuIcons.Edit, if (item.manager) "Edit in eumeter" else "Edit") }
@@ -142,4 +151,26 @@ fun ColumnScope.RingPage(uid: String, line: Int?, listing: FamilyClock.Listing?,
             if (mine) TextButton(onClick = { place.openInEumeter(item, EumeterView.DATA) }) { EuLabel("Open its data in eumeter") }
         }
     }
+}
+
+/** eumeter's reminder or set of reminders on the family's one page (ui-core FamilyReminderPage), with eutime's own ways at its foot: onto a home, and delete. */
+@Composable
+private fun ReminderHere(item: FamilyClock.Item, line: Int?, clocks: Clocks, place: EditorPlace, onBack: () -> Unit, say: (String) -> Unit, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    var deleting by remember { mutableStateOf(false) }
+    com.eumeter.ui.reminder.FamilyReminderPage(
+        uid = item.uid, line = line, words = line?.let { l -> item.lines.firstOrNull { it.index == l }?.text }, at = null,
+        ask = { clocks.reminders(it) }, onBack = { scope.launch { clocks.refresh() }; onBack() },
+        onOpenEumeter = { place.openInEumeter(item, EumeterView.REMINDERS) }, say = say, modifier = modifier,
+        foot = { name ->
+            if (!item.tile) PutOnHome(clocks, FamilyClock.itemLink(item.uid), name.ifBlank { itemTitle(item) })
+            TextButton(onClick = { deleting = true }) { EuLabel(if (item.manager) "Delete this set" else "Delete", color = MaterialTheme.colorScheme.error) }
+        },
+    )
+    if (deleting) com.eumeter.look.EuConfirm(
+        title = "Delete ${itemTitle(item)}?", confirm = "Delete", destructive = true,
+        text = "It is archived in eumeter and stops reminding. It can be brought back from eumeter's archive, with its history.",
+        onConfirm = { deleting = false; scope.launch { if (clocks.delete(item)) onBack() else say("It wasn't deleted: " + place.eumeterGone) } },
+        onDismiss = { deleting = false },
+    )
 }

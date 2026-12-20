@@ -4,6 +4,7 @@ import com.eumeter.common.FamilyClock
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.renderId
+import com.eumeter.desktop.model.strOrNull
 import com.eumeter.ui.time.ClockConfig
 import com.eumeter.ui.time.TIMER_MODE_STOPWATCH
 import com.eumeter.ui.time.configWithReminderArmed
@@ -69,6 +70,7 @@ class ClockDesk(
         FamilyClock.OP_ENTRY_DELETE -> FamilyClock.parseEntryDelete(arg)?.let { entryDelete(it) }
         FamilyClock.OP_ENTRIES -> FamilyClock.EntriesAsk.parse(arg)?.let { entries(it) }
         FamilyClock.OP_ROW -> FamilyClock.RowAct.parse(arg)?.let { row(it) }
+        FamilyClock.OP_REMINDERS -> FamilyClock.RemindersAct.parse(arg)?.let { reminders(it) }
         else -> null
     }
 
@@ -308,6 +310,41 @@ class ClockDesk(
             else -> return FamilyClock.okJson(false, why = "kind")
         }
         return FamilyClock.okJson(true, a.uid)
+    }
+
+    /**
+     * `clock-reminders`: one reminder metric whole, and the acts of eumeter's
+     * own reminder manager on it ([ReminderWrites]): what eutime and
+     * eucalendar show when a reminder is tapped there. Answered with the
+     * metric as it is after the act.
+     */
+    private fun reminders(a: FamilyClock.RemindersAct): String {
+        val m = byUid(a.uid)?.takeIf { kindOf(it) == FamilyClock.Kind.REMINDER }
+            ?: return FamilyClock.remindersGone(a.uid)
+        var why = ""
+        fun at(): Int? = ClockConfig.reminderAt(config(byUid(a.uid) ?: m), a.index ?: -1, a.text).also { if (it == null) why = "moved" }
+        when (a.act) {
+            "set" -> store.atomically {
+                val before = config(byUid(a.uid) ?: m)
+                val out = ClockConfig.withReminderSet(before, a.base!!, a.items!!)
+                if (out != before) {
+                    val name = ClockConfig.singleNameAfter(m.optString("name"), before, out)?.let { Ops.freeMetricName(store, it, exceptUid = a.uid) }
+                    store.editRow(T.METRICS, a.uid) { put("config", out); name?.let { put("name", it) } }
+                }
+            }
+            "arm" -> at()?.let { ReminderWrites.arm(store, a.uid, it, a.on == true) }
+            "done" -> at()?.let { ReminderWrites.done(store, a.uid, it, a.entry!!) }
+            "answer" -> if (!ReminderWrites.answer(store, a.uid, a.entry!!)) why = "entry"
+            "restore" -> ReminderWrites.restore(store, a.uid, a.entry!!)
+            "note" -> ReminderWrites.note(store, a.uid, a.entry!!, a.text!!)
+        }
+        val now = byUid(a.uid) ?: return FamilyClock.remindersGone(a.uid)
+        val history = store.entriesOf(a.uid)
+            .filter { it.isLive && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            .sortedByDescending { it.optLong("timestamp") }.take(FamilyClock.RemindersPage.HISTORY)
+            .map { FamilyClock.Happened(it.optString("uid"), it.optLong("timestamp"), it.strOrNull("valueText").orEmpty(),
+                if (it.isNull("valueInt")) null else it.optLong("valueInt"), it.strOrNull("note").orEmpty()) }
+        return ClockConfig.remindersPage(a.uid, now.optString("name"), config(now), history, why.isEmpty(), why).toJson()
     }
 
     /** ARCHIVED, never erased (as on the phone): its tiles go, it comes back from the archive with its history. */

@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.app.ui.toPanelInputType
+import com.eumeter.app.ui.toPanelEntry
 import androidx.compose.ui.text.style.TextOverflow
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.background
@@ -531,7 +533,9 @@ private fun SessionEntryRow(
             onDiscard     = { onDelete(entry) },
         )
     }
-    val value = entry.valueNumeric?.toString()
+    val kind = metric.inputType.toPanelInputType()
+    val value = com.eumeter.ui.data.saidEntry(kind, entry.toPanelEntry())
+        ?: entry.valueNumeric?.toString()
         ?: entry.valueInt?.toString()
         ?: entry.valueBool?.let { if (it) "yes" else "no" }
         ?: entry.valueText.orEmpty()
@@ -548,7 +552,7 @@ private fun SessionEntryRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            entry.note?.takeIf { it.isNotBlank() }?.let {
+            com.eumeter.ui.data.saidNote(kind, entry.note)?.let {
                 Text(
                     text  = "“$it”",
                     style = MaterialTheme.typography.bodySmall,

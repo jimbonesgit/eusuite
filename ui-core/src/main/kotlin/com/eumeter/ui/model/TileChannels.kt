@@ -691,6 +691,7 @@ class TileLive internal constructor(
         val e = entries.filter { !it.isSummary && !it.isReset }.maxWithOrNull(compareBy<PanelEntry> { it.timestamp }.thenBy { it.id })
         when {
             e == null -> null
+            metric.inputType == PanelInputType.REMINDER -> com.eumeter.ui.reminder.reminderRowText(e.valueText, e.valueInt, e.note)
             e.valueNumeric != null -> e.valueNumeric.let { v -> if (v == Math.floor(v) && Math.abs(v) < 1e15) v.toLong().toString() else v.toString() }
             e.valueInt != null -> e.valueInt.toString()
             e.valueBool != null -> if (e.valueBool) "Yes" else "No"

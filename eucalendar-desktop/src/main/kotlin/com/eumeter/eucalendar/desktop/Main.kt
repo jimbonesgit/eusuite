@@ -110,10 +110,14 @@ class DeskHost(private val backs: DeskBack) : CalHost {
                     ?.takeIf { it.optBoolean("ok") }?.optString(FamilyClock.KEY_JSON)?.ifBlank { null },
             )
 
-        /** In eutime where it is installed (the family's home for alarms and reminders), else in eumeter itself. */
+        private fun ask(op: String, arg: String): String? = FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", op).put("arg", arg), 6_000)
+            ?.takeIf { it.optBoolean("ok") }?.optString(FamilyClock.KEY_JSON)?.ifBlank { null }
+        override fun reminders(act: FamilyClock.RemindersAct) = FamilyClock.RemindersPage.parse(ask(FamilyClock.OP_REMINDERS, act.toJson()))
+        override fun arm(a: FamilyClock.Arm) = FamilyClock.parseOk(ask(FamilyClock.OP_ARM, a.toJson()))?.ok == true
+        override fun edit(e: FamilyClock.Edit) = FamilyClock.parseOk(ask(FamilyClock.OP_EDIT, e.toJson()))?.ok == true
+
         override fun open(row: Shown): Boolean {
             if (row.eumeterUid.isBlank()) return false
-            if (FamilyOpen.program(EuApps.EUTIME.name) != null && FamilyOpen.open(FamilyClock.itemLink(row.eumeterUid, row.title, row.eumeterLine))) return true
             return FamilyOpen.open(FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 

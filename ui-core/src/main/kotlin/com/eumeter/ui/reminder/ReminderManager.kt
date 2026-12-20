@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -123,6 +124,15 @@ fun ReminderManagerContent(
      *  is still there on return, not discarded (Jim, 2026-09-23). */
     draftKey     : String? = null,
     modifier     : Modifier = Modifier,
+    /** False: no title bar of its own — the host (eutime, eucalendar) has drawn the family's. */
+    bar          : Boolean = true,
+    /** What stands above the rows and scrolls with them (the reminder that was tapped, whole), and below the history. */
+    header       : @Composable () -> Unit = {},
+    footer       : @Composable () -> Unit = {},
+    /** A SINGLE reminder: the one row, with nothing to add, drag or take out. */
+    single       : Boolean = false,
+    /** The record row to open for editing; asked again whenever [openAsk] changes to another non-null value. */
+    openAsk      : ReminderOpenAsk? = null,
 ) {
     // The working copy: follows the record whenever nothing is mid-edit —
     // seeded from the stash when this set was left mid-edit.
@@ -145,29 +155,6 @@ fun ReminderManagerContent(
     val latestItems by rememberUpdatedState(items)
     val latestOnItemsChange by rememberUpdatedState(onItemsChange)
 
-    // THE NOTE ON A PAST FIRING. One history line at a time is open; its
-    // field is this screen's own text from the moment it opens — the
-    // record moving under it (a sync, "seen" landing) never replaces what
-    // is being typed. Typing is written a moment after it stops, and at
-    // once on Done, on opening another line and on leaving the screen.
-    val latestOnHistoryNote by rememberUpdatedState(onHistoryNote)
-    var noteOpen by remember { mutableStateOf<String?>(null) }
-    var noteDraft by remember { mutableStateOf("") }
-    var noteSaved by remember { mutableStateOf("") }
-    fun flushNote() {
-        val uid = noteOpen ?: return
-        if (noteDraft != noteSaved) { noteSaved = noteDraft; latestOnHistoryNote?.invoke(uid, noteDraft) }
-    }
-    fun openNote(f: ReminderFiring?) {
-        flushNote()
-        noteOpen = f?.uid
-        noteDraft = f?.note.orEmpty()
-        noteSaved = noteDraft
-    }
-    LaunchedEffect(noteOpen, noteDraft) {
-        if (noteOpen != null && noteDraft != noteSaved) { delay(400L); flushNote() }
-    }
-    DisposableEffect(Unit) { onDispose { flushNote() } }
     // The row whose text field should take focus once it is open — the
     // reminder Enter just created, or the last of a pasted list.
     var focusIndex by remember { mutableStateOf<Int?>(null) }
@@ -334,8 +321,19 @@ fun ReminderManagerContent(
         }
     }
 
+    val scroll = rememberScrollState()
+    val rowTops = remember { HashMap<Int, Float>() }
+    LaunchedEffect(openAsk) {
+        val at = openAsk?.let { ask -> draft.indices.filter { draft[it].text.isNotBlank() }.getOrNull(ask.index) } ?: return@LaunchedEffect
+        flushText()
+        openRow(null)
+        editing = at.takeIf { it in draft.indices }
+        focusIndex = editing
+        delay(60L)
+        rowTops[at]?.let { scroll.animateScrollTo((it - 24f).toInt().coerceAtLeast(0)) }
+    }
     Column(modifier.fillMaxSize()) {
-        Row(
+        if (bar) Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -359,9 +357,10 @@ fun ReminderManagerContent(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 12.dp),
         ) {
+            header()
             if (draft.isEmpty()) {
                 Text(
                     "Nothing here yet.",
@@ -427,7 +426,7 @@ fun ReminderManagerContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { rowHeights[index] = it.size.height }
+                        .onGloballyPositioned { rowHeights[index] = it.size.height; rowTops[index] = it.positionInParent().y }
                         .zIndex(if (index == from) 1f else 0f)
                         .graphicsLayer { translationY = shift },
                 ) {
@@ -573,7 +572,7 @@ fun ReminderManagerContent(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 )
                             }
-                            IconButton(onClick = {
+                            if (!single) IconButton(onClick = {
                                 pendingText = null
                                 editing = null
                                 fresh = false
@@ -660,7 +659,7 @@ fun ReminderManagerContent(
             Spacer(Modifier.height(4.dp))
             // Quiet, like the rest: Enter in a new reminder here starts the
             // next one and a pasted list becomes several — no caption needed.
-            TextButton(
+            if (!single || draft.isEmpty()) TextButton(
                 onClick = {
                     flushText()
                     openRow(null)
@@ -674,111 +673,9 @@ fun ReminderManagerContent(
                 Spacer(Modifier.width(4.dp))
                 EuLabel("Add reminder")
             }
-            // WHAT FIRED, newest first — the set's own history, on the
-            // page (Jim: "no history in reminders??"). Each line is a
-            // firing row in the record; "done" is a firing that was
-            // answered from the notification.
-            if (history.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    "History",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                Spacer(Modifier.height(4.dp))
-                if (onHistoryNote != null) Text(
-                    "Tap a line to add a note",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                val clockHidden = com.eumeter.look.EuClock.hidden
-                val whenFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "EEE yyyy/MM/dd" else "EEE yyyy/MM/dd HH:mm", Locale.getDefault()) }
-                history.forEach { f ->
-                    val canNote = onHistoryNote != null && f.uid.isNotBlank()
-                    val open = canNote && noteOpen == f.uid
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                            .then(if (canNote) Modifier.clickable { openNote(if (open) null else f) } else Modifier)
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            whenFmt.format(Date(f.at)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(132.dp),
-                        )
-                        Text(
-                            f.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        // A reminder checked off by hand can come back from here.
-                        if (f.restorable) TextButton(
-                            onClick = { onRestore(f.uid) },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) { Text("Restore", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                        else if (f.answered) Text(
-                            "done",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (open) {
-                        // The line in full (the row above cuts it to one
-                        // line), selectable, then the note's own field.
-                        Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
-                            if (f.text.isNotBlank()) SelectionContainer {
-                                Text(
-                                    f.text,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            val noteFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { noteFocus.requestFocus() } }
-                            com.eumeter.look.EuOutlinedTextField(
-                                value = noteDraft,
-                                onValueChange = { noteDraft = it },
-                                placeholder = { Text("Note: cancelled, how it went…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                                minLines = 1,
-                                maxLines = 6,
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(noteFocus),
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-                                // the small editor's one act: tonal (FAMILY_UI §10)
-                                FilledTonalButton(onClick = { openNote(null) }) { EuLabel("Done") }
-                            }
-                        }
-                    } else if (f.note.isNotBlank()) {
-                        // The note under its line: selectable to copy, the
-                        // pencil (or the line itself) to change it.
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            modifier = Modifier.fillMaxWidth().padding(start = 136.dp, end = 4.dp, bottom = 4.dp),
-                        ) {
-                            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
-                                Text(
-                                    f.note,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } }
-                            if (canNote) Icon(
-                                Icons.Outlined.Edit,
-                                contentDescription = "Edit note",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 8.dp).size(16.dp).clickable { openNote(f) },
-                            )
-                        }
-                    }
-                }
-            }
+            // WHAT CAME OF THEM, by day, in words (ReminderHistoryView.kt).
+            ReminderHistoryBlock(history, now, onRestore, onHistoryNote)
+            footer()
             Spacer(Modifier.height(96.dp))
         }
     }
@@ -806,7 +703,16 @@ data class ReminderFiring(
     /** The person's own note on this firing ([reminderNoteText] of the
      *  row's note), "" when there is none. */
     val note: String = "",
+    /** What came of it, in words ("Done", "Answered 12 min later", "Not answered"): [reminderHappened]. */
+    val outcome: String = "",
 )
+
+/** A past firing from a row of the record: [secs] is its valueInt, [note] its whole stored note. */
+fun reminderFiringOf(at: Long, words: String?, secs: Long?, note: String?, uid: String, restorable: Boolean = false): ReminderFiring =
+    reminderHappened(words, secs, note).let { h -> ReminderFiring(at, h.words, h.answered, uid, restorable, h.note, h.outcome) }
+
+/** "Open reminder [index] for editing" ([index]: its place in the record); a new object is a new ask. */
+class ReminderOpenAsk(val index: Int)
 
 /** "9h 12m" / "42m" / "under a minute" — coarse on purpose. */
 private fun formatWaitShort(ms: Long): String {

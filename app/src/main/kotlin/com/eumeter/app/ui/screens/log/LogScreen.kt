@@ -824,7 +824,8 @@ private fun MetricEntryRow(
         )
     }
 
-    val valueDisplay = entry.valueNumeric?.let { "%.4g".format(it) }
+    // a reminder by its words, a ring and a run as what happened, a length as time: never the number kept for it (2026-12-20)
+    val valueDisplay = com.eumeter.ui.data.saidEntry(metric.inputType, entry) ?: entry.valueNumeric?.let { "%.4g".format(it) }
         ?: entry.valueInt?.toString()
         ?: entry.valueBool?.toString()
         ?: entry.valueText
@@ -873,7 +874,7 @@ private fun MetricEntryRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                entry.note?.takeIf { it.isNotBlank() }?.let {
+                com.eumeter.ui.data.saidNote(metric.inputType, entry.note)?.let {
                     Text(
                         text  = "“$it”",
                         style = MaterialTheme.typography.bodySmall,
@@ -941,7 +942,7 @@ private fun MetricEntryEditDetail(
     viewModel: LogViewModel,
 ) {
     var noteText           by remember(entry.id) {
-        val n = entry.note ?: ""
+        val n = com.eumeter.ui.data.saidNote(metric.inputType, entry.note).orEmpty()
         mutableStateOf(TextFieldValue(n, TextRange(n.length)))
     }
     var showDeleteConfirm  by remember { mutableStateOf(false) }
@@ -975,7 +976,7 @@ private fun MetricEntryEditDetail(
             }
             PanelInputType.REMINDER -> {
                 Text(
-                    text  = "Reminder firings record what actually happened — they can't be rewritten.",
+                    text  = com.eumeter.ui.data.saidEntry(metric.inputType, entry).orEmpty() + "\nWhat it said and what came of it stay as they were. Your own note on it can be changed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -991,6 +992,15 @@ private fun MetricEntryEditDetail(
             modifier      = Modifier.fillMaxWidth().padding(top = 8.dp),
             singleLine    = false,
         )
+        // These two have no value box, whose Save takes the note along: a note typed here was never kept (2026-12-20).
+        if (metric.inputType == PanelInputType.REMINDER || metric.inputType == PanelInputType.ALARM) {
+            TextButton(onClick = {
+                val words = noteText.text
+                viewModel.saveMetricEntry(entry.id) {
+                    it.copy(note = if (metric.inputType == PanelInputType.REMINDER) com.eumeter.ui.reminder.reminderNoteWithText(it.note, words) else words.ifBlank { null })
+                }
+            }) { EuLabel("Save note") }
+        }
         // Recorded time — editable: THE retroactive correction. Shown and
         // parsed at the entry's recorded offset so travel doesn't skew edits.
         com.eumeter.ui.time.EntryTimeField(
@@ -2438,7 +2448,7 @@ private fun HabitGridView(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                val value = when {
+                                val value = com.eumeter.ui.data.saidEntry(metric.inputType, entry) ?: when {
                                     entry.valueBool    != null -> if (entry.valueBool) "✓" else "✗"
                                     entry.valueNumeric != null -> "%.2g".format(entry.valueNumeric).trimEnd('0').trimEnd('.')
                                     entry.valueInt     != null -> entry.valueInt.toString()
@@ -2453,7 +2463,7 @@ private fun HabitGridView(
                                 )
                                 AnnotateIconButton { showAnnotate = true }
                             }
-                            entry.note?.takeIf { it.isNotBlank() }?.let {
+                            com.eumeter.ui.data.saidNote(metric.inputType, entry.note)?.let {
                                 Text(
                                     text  = "“$it”",
                                     style = MaterialTheme.typography.bodySmall,

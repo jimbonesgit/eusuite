@@ -156,7 +156,7 @@ class GeneratePeriodReportsUseCase @Inject constructor(
             for (entry in rawEntries) {
                 val timeStr  = entryFmt.format(Date(entry.timestamp))
                 val valueStr = formatValue(entry, metric)
-                val noteStr  = entry.note?.takeIf { it.isNotBlank() }?.let { "  _(${it})_" } ?: ""
+                val noteStr  = (if (metric.inputType == Metric.InputType.REMINDER) com.eumeter.ui.reminder.reminderNoteText(entry.note) else entry.note)?.takeIf { it.isNotBlank() }?.let { "  _(${it})_" } ?: ""
                 sb.appendLine("- $timeStr · $valueStr$noteStr")
             }
 
@@ -173,7 +173,7 @@ class GeneratePeriodReportsUseCase @Inject constructor(
 
     private fun formatValue(entry: MetricEntry, metric: Metric): String = when {
         // an alarm's ring and a timer's run, said as what happened and not as the seconds kept (2026-12-09)
-        metric.inputType == Metric.InputType.ALARM || metric.inputType == Metric.InputType.TIMER ->
+        metric.inputType == Metric.InputType.ALARM || metric.inputType == Metric.InputType.TIMER || metric.inputType == Metric.InputType.REMINDER ->
             com.eumeter.ui.data.reportEntryText(metric.inputType.name, entry.toPanelEntry()) ?: "—"
         // a length of time is kept in seconds: written as time, not as a bare number (2026-12-08, second pass)
         metric.inputType == Metric.InputType.DURATION && (entry.valueInt != null || entry.valueNumeric != null) ->

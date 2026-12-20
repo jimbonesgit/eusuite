@@ -699,7 +699,8 @@ private fun EntryRow(
     val isNote = metric.inputType.isNoteLike
     val duration = remember(metric.config) { isDurationLike(metric.inputType.toPanelInputType()) }
     val isAlarmRow = metric.inputType == Metric.InputType.ALARM
-    val value = when {
+    val kind = metric.inputType.toPanelInputType()
+    val value = if (kind == com.eumeter.ui.model.PanelInputType.REMINDER) com.eumeter.ui.data.saidEntry(kind, e.toPanelEntry()).orEmpty() else when {
         isAlarmRow -> when {
             e.valueText == "missed" -> "missed"
             e.valueInt != null      -> "off after " + com.eumeter.app.data.time.formatDurationSecs(e.valueInt)
@@ -742,7 +743,7 @@ private fun EntryRow(
                     maxLines = if (isNote && !expanded) 2 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
                 )
-                e.note?.takeIf { it.isNotBlank() }?.let {
+                com.eumeter.ui.data.saidNote(kind, e.note)?.let {
                     Text(
                         text  = "“$it”",
                         style = MaterialTheme.typography.bodySmall,

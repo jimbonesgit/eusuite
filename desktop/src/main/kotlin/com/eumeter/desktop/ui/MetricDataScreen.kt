@@ -487,7 +487,7 @@ private fun EntryRow(
     val valueInt = e.opt("valueInt")?.takeIf { !e.isNull("valueInt") }?.let { (it as? Number)?.toLong() }
     val valueBool = e.opt("valueBool")?.takeIf { !e.isNull("valueBool") } as? Boolean
     val valueText = e.strOrNull("valueText")
-    val value = when {
+    val value = if (type == PanelInputType.REMINDER) com.eumeter.ui.reminder.reminderRowText(valueText, valueInt, e.strOrNull("note")) else when {
         isAlarmRow -> when {
             valueText == "missed" -> "missed"
             valueInt != null -> "off after " + com.eumeter.ui.data.formatExactSecs(valueInt)
@@ -529,7 +529,7 @@ private fun EntryRow(
                     maxLines = if (isNote && !expanded) 2 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
                 )
-                e.strOrNull("note")?.takeIf { it.isNotBlank() }?.let {
+                com.eumeter.ui.data.saidNote(type, e.strOrNull("note"))?.let {
                     Text("“$it”", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 annotation?.takeIf { it.isNotBlank() }?.let {

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components
 
+import com.eumeter.app.ui.toPanelInputType
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Delete
@@ -73,13 +74,15 @@ fun EntryEditSheet(
     // Saveable: a turn of the phone kept nothing typed (walkthrough 2026-11-21).
     var valueText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) {
         mutableStateOf(
-            entry.valueNumeric?.toString()
-                ?: entry.valueInt?.toString()
-                ?: entry.valueText
-                ?: "",
+            // THE FIELD THAT IS SAVED IS THE FIELD THAT IS SHOWN. A reminder's row keeps its words AND the seconds until it
+            // was answered: the seconds were shown here and then saved over the words (2026-12-20).
+            if (isWordsType(metric.inputType)) entry.valueText.orEmpty()
+            else entry.valueNumeric?.toString() ?: entry.valueInt?.toString() ?: entry.valueText ?: "",
         )
     }
-    var noteText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(entry.note ?: "") }
+    var noteText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) {
+        mutableStateOf(com.eumeter.ui.data.saidNote(metric.inputType.toPanelInputType(), entry.note).orEmpty())
+    }
     var tags     by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(entry.tags) }
     var pendingTimestamp by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(entry.timestamp) }
     var annotationText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(initialAnnotation ?: "") }
@@ -94,7 +97,7 @@ fun EntryEditSheet(
 
     fun buildSaved(): MetricEntry? {
         var e = entry.copy(
-            note      = noteText.ifBlank { null },
+            note      = if (metric.inputType == Metric.InputType.REMINDER) com.eumeter.ui.reminder.reminderNoteWithText(entry.note, noteText) else noteText.ifBlank { null },
             tags      = tags,
             timestamp = pendingTimestamp,
         )
@@ -222,3 +225,7 @@ fun EntryEditSheet(
         )
     }
 }
+
+/** The types whose editor saves the entry's words ([MetricEntry.valueText]), as `buildSaved` decides it. */
+private fun isWordsType(t: Metric.InputType): Boolean = t != Metric.InputType.NUMERIC && t != Metric.InputType.INTEGER &&
+    t != Metric.InputType.DURATION && t != Metric.InputType.TIMER && t != Metric.InputType.BOOLEAN

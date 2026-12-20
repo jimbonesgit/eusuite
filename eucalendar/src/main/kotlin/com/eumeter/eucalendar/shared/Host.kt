@@ -70,7 +70,13 @@ interface EumeterSide {
     fun present(): Boolean
     /** What rings between two moments (eu-common FamilyClock.OP_LIST); null = absent. */
     fun list(fromMs: Long, toMs: Long): FamilyClock.Listing?
-    /** One of eumeter's rows opened IN ITS HOME (eutime where it is, else eumeter): never a copy here. False when nothing took it. */
+    /** One reminder of eumeter's read whole, or an act on it (FamilyClock.OP_REMINDERS); null = eumeter is absent or too old. */
+    fun reminders(act: FamilyClock.RemindersAct): FamilyClock.RemindersPage?
+    /** An alarm's switch. */
+    fun arm(a: FamilyClock.Arm): Boolean
+    /** A change to an alarm that exists. */
+    fun edit(e: FamilyClock.Edit): Boolean
+    /** One of eumeter's rows opened in eumeter itself, when the person asks for that. False when nothing took it. */
     fun open(row: Shown): Boolean
     /**
      * Hands eumeter a reminder ([text] at [atMs], with a [link] back to the event): eumeter asks the person the

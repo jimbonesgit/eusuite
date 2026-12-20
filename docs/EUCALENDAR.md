@@ -80,7 +80,14 @@ app is installed). One read was widened: eumeter's `clock-list` (what rings and 
 is now also answered to eucalendar (`ClockDoor.mayList`); every other clock op stays eutime's alone.
 
 **eumeter's alarms and reminders in eucalendar.** Read with `clock-list` each time a month or day is shown, never
-kept. A tap opens the item in eutime where it is installed, else in eumeter. Switchable in Calendars and in Settings.
+kept. Switchable in Calendars and in Settings.
+
+- **A reminder opens here, with its content** (2026-12-20; Jim: "i tap it … NONE of the … CONTENT"): its words in full,
+  when it comes next, its repeat, its note; Done, Later, Edit, its switch; then every reminder of the same set and what
+  came of the past ones. No other app comes forward. `shared/EumeterPages.kt` draws ui-core's `FamilyReminderPage`, the
+  same page eutime has, over eumeter's op `clock-reminders`: eumeter writes, eucalendar keeps nothing. "Open in eumeter"
+  stands at the foot. An eumeter older than that op: the old way (the item opens in eutime, else eumeter).
+- An alarm opens in eutime where it is installed, else in eumeter.
 
 **Reminders.** eucalendar shows no notification and arms no alarm of its own, on the phone or the computer (the
 question put to Jim on 2026-12-14, "Remove it, or keep it as a quiet fallback?": "remove"). Until then the phone armed

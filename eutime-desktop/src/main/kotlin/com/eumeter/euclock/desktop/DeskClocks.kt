@@ -231,6 +231,8 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         refresh(); ok
     }
 
+    override fun reminders(act: FamilyClock.RemindersAct): FamilyClock.RemindersPage? = FamilyClock.RemindersPage.parse(call(FamilyClock.OP_REMINDERS, act.toJson()))
+
     override suspend fun delete(item: FamilyClock.Item): Boolean = withContext(Dispatchers.IO) {
         val ok = if (isEumeter() && !isOwn(item.uid)) FamilyClock.parseOk(call(FamilyClock.OP_DELETE, JSONObject().put("uid", item.uid).toString()))?.ok == true
             else {

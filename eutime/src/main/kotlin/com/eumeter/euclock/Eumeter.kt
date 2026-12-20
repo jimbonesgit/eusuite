@@ -43,6 +43,7 @@ object Eumeter {
 
     fun edit(ctx: Context, e: FamilyClock.Edit): FamilyClock.Ok? = FamilyClock.parseOk(call(ctx, FamilyClock.OP_EDIT, e.toJson()))
     fun arm(ctx: Context, a: FamilyClock.Arm): FamilyClock.Ok? = FamilyClock.parseOk(call(ctx, FamilyClock.OP_ARM, a.toJson()))
+    fun reminders(ctx: Context, a: FamilyClock.RemindersAct): FamilyClock.RemindersPage? = FamilyClock.RemindersPage.parse(call(ctx, FamilyClock.OP_REMINDERS, a.toJson()))
     fun delete(ctx: Context, uid: String): FamilyClock.Ok? =
         FamilyClock.parseOk(call(ctx, FamilyClock.OP_DELETE, org.json.JSONObject().put("uid", uid).toString()))
     fun timer(ctx: Context, t: FamilyClock.TimerAct): FamilyClock.Ok? = FamilyClock.parseOk(call(ctx, FamilyClock.OP_TIMER, t.toJson()))

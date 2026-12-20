@@ -108,10 +108,13 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
             if (!present()) null
             else FamilyClock.Listing.parse(EuSeam.call(app, EuApps.EUMETER, FamilyClock.OP_LIST, FamilyClock.window(fromMs, toMs), timeoutMs = 4_000L)?.getString(FamilyClock.KEY_JSON))
 
-        /** In eutime where it is (the family's home for alarms and reminders), else in eumeter itself. */
+        private fun ask(op: String, arg: String): String? = EuSeam.call(app, EuApps.EUMETER, op, arg, timeoutMs = 6_000L)?.getString(FamilyClock.KEY_JSON)
+        override fun reminders(act: FamilyClock.RemindersAct) = FamilyClock.RemindersPage.parse(ask(FamilyClock.OP_REMINDERS, act.toJson()))
+        override fun arm(a: FamilyClock.Arm) = FamilyClock.parseOk(ask(FamilyClock.OP_ARM, a.toJson()))?.ok == true
+        override fun edit(e: FamilyClock.Edit) = FamilyClock.parseOk(ask(FamilyClock.OP_EDIT, e.toJson()))?.ok == true
+
         override fun open(row: Shown): Boolean {
             if (row.eumeterUid.isBlank()) return false
-            if (EuSeam.installed(app, EuApps.EUTIME) && EuSeam.open(app, FamilyClock.itemLink(row.eumeterUid, row.title, row.eumeterLine))) return true
             return EuSeam.open(app, FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 

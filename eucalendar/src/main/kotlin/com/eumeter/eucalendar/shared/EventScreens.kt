@@ -76,7 +76,7 @@ import java.time.ZoneOffset
  * AN EVENT'S PAGE. Everything on it can be selected and copied. An own event
  * has Edit and Delete; an imported one says where it came from and how it
  * changes (a newer export); one of the phone's says it is changed in its own
- * app. (eumeter's rows never come here: they open in their home.)
+ * app. (eumeter's rows have their own page: EumeterPages.kt.)
  */
 @Composable
 internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> Unit, edit: (String, Event) -> Unit) {

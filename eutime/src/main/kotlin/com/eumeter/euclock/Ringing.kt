@@ -148,6 +148,8 @@ class Ringing private constructor(private val app: Context) : Clocks {
         refresh(); ok
     }
 
+    override fun reminders(act: FamilyClock.RemindersAct): FamilyClock.RemindersPage? = Eumeter.reminders(app, act)
+
     override suspend fun delete(item: FamilyClock.Item): Boolean = withContext(Dispatchers.IO) {
         val ok = if (isEumeter() && !isOwn(item.uid)) Eumeter.delete(app, item.uid)?.ok == true else {
             if (item.kind == FamilyClock.Kind.TIMER) {

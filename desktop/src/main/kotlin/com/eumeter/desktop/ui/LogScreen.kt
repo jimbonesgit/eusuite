@@ -808,7 +808,8 @@ private fun titleOf(entry: LogEntry): String = when (entry) {
     is LogEntry.LifecycleLogEntry ->
         "${entry.metricName} — ${entry.event.lowercase().replace('_', ' ')}"
     is LogEntry.MetricLogEntry -> {
-        val value = entry.entry.valueText
+        val value = com.eumeter.ui.data.saidEntry(entry.metric.inputType, entry.entry)
+            ?: entry.entry.valueText
             ?: entry.entry.valueNumeric?.toString()
             ?: entry.entry.valueInt?.toString()
             ?: entry.entry.valueBool?.let { if (it) "✓" else "✗" }
@@ -820,7 +821,7 @@ private fun bodyOf(entry: LogEntry): String? = when (entry) {
     is LogEntry.NoteLogEntry -> entry.note.text.takeIf { entry.note.type.uppercase() != "WORD" }
     is LogEntry.AudioLogEntry -> entry.audio.text
     is LogEntry.PulseLogEntry -> entry.pulse.note
-    is LogEntry.MetricLogEntry -> entry.entry.note
+    is LogEntry.MetricLogEntry -> com.eumeter.ui.data.saidNote(entry.metric.inputType, entry.entry.note)
     is LogEntry.SessionLogEntry -> entry.session.note
     is LogEntry.LifecycleLogEntry -> entry.detail
     else -> null
@@ -1000,6 +1001,8 @@ internal fun EditStoredRowDialog(
         metricType == com.eumeter.ui.model.PanelInputType.STRING ||
             metricType == com.eumeter.ui.model.PanelInputType.MULTIPLE_CHOICE ||
             metricType == com.eumeter.ui.model.PanelInputType.NOTE ||
+            // a reminder's row: its words, never the seconds kept beside them (2026-12-20)
+            metricType == com.eumeter.ui.model.PanelInputType.REMINDER ||
             metricType == com.eumeter.ui.model.PanelInputType.TODO -> "valueText"
         metricType != null && metricType.name in setOf("SURVEY", "ROOM", "SPACER", "WIDGET") -> null
         row?.has("valueNumeric") == true && !row.isNull("valueNumeric") -> "valueNumeric"
@@ -1018,7 +1021,7 @@ internal fun EditStoredRowDialog(
         onCreateTag = { store.addTag(it) },
         title = title,
         textLabel = textField?.let { "note" },
-        initialText = initialText,
+        initialText = if (metricType == com.eumeter.ui.model.PanelInputType.REMINDER) com.eumeter.ui.reminder.reminderNoteText(initialText) else initialText,
         initialTags = initialTags,
         initialValue = pulseScore?.toString() ?: initialValue,
         valueMultiline = valueField == "valueText" && metricType != com.eumeter.ui.model.PanelInputType.MULTIPLE_CHOICE,
@@ -1045,6 +1048,9 @@ internal fun EditStoredRowDialog(
             store.editRow(table, uid) {
                 if (textField != null) {
                     when {
+                        // the engine's stamp stays in the note's first line; only the person's words change
+                        metricType == com.eumeter.ui.model.PanelInputType.REMINDER && textField == "note" ->
+                            put(textField, com.eumeter.ui.reminder.reminderNoteWithText(strOrNull("note"), text) ?: JSONObject.NULL)
                         text.isNotBlank() -> put(textField, text)
                         // notes.text is REQUIRED (a blank note is a delete,
                         // not an empty field) — leave it untouched.

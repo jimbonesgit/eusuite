@@ -920,3 +920,14 @@ custom whatever one likes even in the future".
   shows it, a tap hides it, and it is hidden again whenever home is left.
 - Words on small tiles are shown whole or not at all; nothing is cut through the middle of a letter.
 - Seen on the emulator with a made-up metric. Not tried on a real phone.
+- **A reminder's page shows the reminder** (Jim: "just a screen with the name of it and a button to manage in
+  eumeter"): the words, when, the repeat, the note, Done / Later / Edit, its set and its history, all here
+  (`RingPage.ReminderHere` → ui-core `reminder/FamilyReminders.kt`; eumeter's op `clock-reminders`). Putting it on home
+  and deleting the set stand under it.
+- **History in words** (ui-core `reminder/ReminderHistory.kt`, `ReminderHistoryView.kt`, for eumeter, eutime and
+  eucalendar alike): by day, the reminder's own words first, then the time and what came of it ("Answered 12 min later",
+  "Not answered", "Done"); one that rang many times in a day is one line, opened by a tap. The stored row is unchanged
+  (the words in `valueText`, the seconds an answer took in `valueInt`, the engine's stamp in the note's first line);
+  `ui/data/SaidEntry.kt` is the one place that turns any such row into words, and the log, a session, the data page, a
+  report and a tile ask it. Cause of rows with no words: eumeter's entry sheet showed the seconds in "Value" and saved
+  them over the words. Mended; words already lost cannot come back, and such a row says "Reminder".

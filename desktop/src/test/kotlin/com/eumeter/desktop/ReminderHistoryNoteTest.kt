@@ -14,7 +14,7 @@ import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import com.eumeter.desktop.ui.RemindersScreen
-import com.eumeter.desktop.ui.setReminderHistoryNote
+import com.eumeter.desktop.store.ReminderWrites
 import com.eumeter.ui.reminder.reminderNoteSeen
 import com.eumeter.ui.reminder.reminderNoteText
 import org.jetbrains.skia.EncodedImageFormat
@@ -47,7 +47,7 @@ class ReminderHistoryNoteTest {
             val b = DesktopStore(folder, "writer-b").also { it.load() }
 
             // B writes the note; A sees it under the stamp A wrote.
-            setReminderHistoryNote(b, metric, entry, "cancelled, she was ill")
+            ReminderWrites.note(b, metric, entry, "cancelled, she was ill")
             a.load()
             assertEquals("🔔 09:00\ncancelled, she was ill", note(a, entry))
             assertEquals("writer-b", a.row(T.ENTRIES, entry)!!.optString("writerId"))
@@ -58,7 +58,7 @@ class ReminderHistoryNoteTest {
             assertEquals("🔔 09:00 · seen 09:04\ncancelled, she was ill", note(b, entry))
 
             // B rewrites the words on the row as it is NOW: "seen" stays.
-            setReminderHistoryNote(b, metric, entry, "cancelled, rebooked for Friday")
+            ReminderWrites.note(b, metric, entry, "cancelled, rebooked for Friday")
             a.load()
             assertEquals("🔔 09:00 · seen 09:04\ncancelled, rebooked for Friday", note(a, entry))
             assertEquals(240L, a.row(T.ENTRIES, entry)!!.optLong("valueInt"))
@@ -68,7 +68,7 @@ class ReminderHistoryNoteTest {
             assertEquals("cancelled, rebooked for Friday", reminderNoteText(note(c, entry)))
 
             // Cleared: the stamp alone is left, everywhere.
-            setReminderHistoryNote(a, metric, entry, "")
+            ReminderWrites.note(a, metric, entry, "")
             b.load()
             assertEquals("🔔 09:00 · seen 09:04", note(b, entry))
         } finally { folder.deleteRecursively() }
@@ -80,11 +80,11 @@ class ReminderHistoryNoteTest {
         try {
             val s = DesktopStore(folder, "writer-a").also { it.load() }
             val (metric, entry) = firing(s)
-            setReminderHistoryNote(s, metric, entry, "went fine")
+            ReminderWrites.note(s, metric, entry, "went fine")
             val stamped = s.row(T.ENTRIES, entry)!!.optLong("updatedAt")
-            setReminderHistoryNote(s, metric, entry, "  went fine ")
+            ReminderWrites.note(s, metric, entry, "  went fine ")
             assertEquals(stamped, s.row(T.ENTRIES, entry)!!.optLong("updatedAt"))
-            setReminderHistoryNote(s, "some-other-metric", entry, "not mine")
+            ReminderWrites.note(s, "some-other-metric", entry, "not mine")
             assertEquals("🔔 09:00\nwent fine", note(s, entry))
         } finally { folder.deleteRecursively() }
     }
@@ -155,5 +155,5 @@ class ReminderHistoryNoteTest {
         } finally { scene.close(); folder.deleteRecursively() }
     }
 
-    private companion object { const val LINE_Y = 215f }
+    private companion object { const val LINE_Y = 266f }
 }
