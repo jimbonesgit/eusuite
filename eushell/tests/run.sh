@@ -2,7 +2,7 @@
 # Family apps as built, with eushell, on an invisible desktop of their own: do tabs really go from one program's window
 # into another's? (docs/SHARED_TABS.md)
 #   scripts/gb :desktop:packageDeb :euhome-desktop:packageDeb :eustudio-desktop:packageDeb :eusync-desktop:packageDeb
-#   eushell/tests/run.sh [pictures' folder]
+#   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py)
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
 # is no network, and it all ends with the command.
 set -euo pipefail
@@ -17,9 +17,10 @@ if [ -z "${EUT_IN:-}" ]; then
     [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
     dpkg-deb -x "$deb" "$IN"
     apps+=(--ro-bind "$IN/opt/$n" "/opt/$n"); done
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} USER="$USER" HOME="$HOME" \
+  # (/var/lib/dpkg is emptied in there: an app's launcher asks dpkg where its Java is, and dpkg knows only what is installed)
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
-    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd \
+    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" --ro-bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice \
       --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/run.sh"; exit
 fi
@@ -34,4 +35,4 @@ gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1600x1000 --way
 sleep 7
 export WAYLAND_DISPLAY=eu-t DISPLAY="$(sed -n 's/.*public X11 display \(:[0-9]*\).*/\1/p' /tmp/out/shell.log | head -1)"
 export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
-python3 -I "$HERE/tabs.py"
+python3 -I "$HERE/${EUT_PLAY:-tabs}.py"

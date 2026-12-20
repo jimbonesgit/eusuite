@@ -189,7 +189,7 @@ eu-desk; nothing to install, no other Java.
 | Resize edges | 6 dp strips inside each edge and corner, `_NET_WM_MOVERESIZE` 0–7 | right edge only |
 | Double click | maximise / restore | yes |
 | Right click | `_GTK_SHOW_WINDOW_MENU`: GNOME's own window menu | yes |
-| Shadow | mutter draws it for an undecorated window | yes; corners are square |
+| Shadow | mutter draws it for an undecorated window | yes; corners round, 15, at all four since 2026-12-20 (eushell corners.js, FAMILY_UI.md §20) |
 | Buttons and order | `org.gnome.desktop.wm.preferences button-layout`, `action-double-click-titlebar`, `-right-click-`, `-middle-click-` in the same schema | read only; no buttons drawn |
 
 `button-layout` answered `appmenu:close` (close alone) when read; an Ubuntu

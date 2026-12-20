@@ -1,7 +1,7 @@
 {
   "uuid": "eushell@eumeter.com",
   "name": "eushell",
-  "description": "Shows one eu family app's tab inside another: holds the page's window over the place the other app gives it. Also, when the person asks for it in eubrowser: a window of any other program held in a family app's tab the same way (picked from a list, or dragged by its title bar onto a family app's tab strip, and passed between family apps' strips), and a program named in eubrowser's address bar started as the dock starts it. And a single left click on a family app's tray icon opens what the app gives for it (the right click, its menu). A family app closing a window on purpose may ask that what was in it is not shown again while it closes (shown if it asks something, or after a few seconds if it is still there). Stays on while the screen is locked only so that what is in a tab stays in its tab: nothing is shown, raised, focused or started then. While a window is held in a tab, a drag on the edges or corners of the window it is in (and the keyboard's or the window menu's Resize) resizes that window, never the one in the tab. Does nothing else.",
+  "description": "Shows one eu family app's tab inside another: holds the page's window over the place the other app gives it. Also, when the person asks for it in eubrowser: a window of any other program held in a family app's tab the same way (picked from a list, or dragged by its title bar onto a family app's tab strip, and passed between family apps' strips), and a program named in eubrowser's address bar started as the dock starts it. And a single left click on a family app's tray icon opens what the app gives for it (the right click, its menu). A family app closing a window on purpose may ask that what was in it is not shown again while it closes (shown if it asks something, or after a few seconds if it is still there). Stays on while the screen is locked only so that what is in a tab stays in its tab: nothing is shown, raised, focused or started then. While a window is held in a tab, a drag on the edges or corners of the window it is in (and the keyboard's or the window menu's Resize) resizes that window, never the one in the tab. And the family's windows all have the same rounded corners. Does nothing else.",
   "shell-version": [
     "50"
   ],
@@ -9,5 +9,5 @@
     "user",
     "unlock-dialog"
   ],
-  "version-name": "9"
+  "version-name": "10"
 }

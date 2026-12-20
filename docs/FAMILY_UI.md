@@ -1073,3 +1073,20 @@ always is in the dark mode style."
 - Before the first frame: Android windows name the family's dark ground
   (`android:windowBackground`); desktop windows get it from eu-desk
   `WindowGround`, laid by `WindowMemory.follow`.
+
+## 20. A window's corners (computer)
+
+Jim, 2026-12-20: "rounded vs sharp corner at app edges, wildly varying!!! make aesthetics CONSISTENT please."
+
+Who draws a window's edge used to decide its corners: GNOME rounds a titled window's top and leaves its foot square,
+Firefox and Thunderbird round their own, and a window whose tabs are its title bar was square all round.
+
+- **Every family window has the same four corners: round, radius 15** (the desktop's own, libadwaita's).
+- **A window that fills the screen, or its whole height or width, has square ones**, as GNOME's have.
+- **A page laid in another window's tab has none of its own**: it takes the curve only where its corner is its host's.
+- It is done in ONE place, eushell (`corners.js`), by not drawing what lies outside the curve. **No app rounds, or
+  squares, its own window.** A new family app is included by being of the family (eushell knows them by their program).
+- No other program's window is touched. Without eushell, or on another desktop, a window has what its desktop gives it.
+
+Checked by `EUT_PLAY=corners eushell/tests/run.sh [folder]`: euhome, eusync and eumeter as built, measured in pictures.
+The layer apps (eubrowser, eumail, euoffice) go the same way but were not in that measurement.

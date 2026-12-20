@@ -378,6 +378,7 @@ class Page {
     }
 
     layNow() {
+        this.shell.corners?.soon();
         const {left, top, right, bottom, shown} = this.host;
         const actor = this.guestWin.get_compositor_private();
         // never maximised in a tab (MAXIMISED ESCAPED THE TAB, [unmax]); one made full screen before it is first shown
@@ -1804,10 +1805,19 @@ class Shell {
 export default class EushellExtension extends Extension {
     enable() {
         this._shell = new Shell();
+        const shell = this._shell;
+        import('./corners.js').then(c => {
+            // (turned off again before it was read: nothing to hold)
+            if (this._shell !== shell)
+                return;
+            shell.corners = new c.RoundCorners(w => PROGRAMS.has(shell.programOf(w.get_pid())),
+                w => [...shell.pages.values()].find(p => p.guestWin === w && p.laid)?.hostWin ?? null);
+        }).catch(e => console.warn(`eushell corners: ${e}`));
         import('./tray.js').then(t => t.attach(this, PROGRAMS)).catch(e => console.warn(`eushell tray: ${e}`));
     }
 
     disable() {
+        this._shell?.corners?.destroy();
         this._shell?.destroy();
         this._shell = null;
     }

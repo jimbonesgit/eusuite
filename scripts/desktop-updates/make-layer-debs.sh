@@ -116,7 +116,7 @@ done
 at=$(git -C "$repo" log -1 --format=%ct "$REF" -- eushell/eushell@eumeter.com scripts/desktop-updates/make-layer-debs.sh)
 ver=$(date -u -d "@$at" +%Y.%m.%d.%H%M); d="$work/eushell"; ext="$d/usr/share/gnome-shell/extensions/eushell@eumeter.com"
 mkdir -p "$ext" "$d/DEBIAN"
-for f in metadata.json extension.js tray.js; do git -C "$repo" show "$REF:eushell/eushell@eumeter.com/$f" > "$ext/$f"; done
+for f in metadata.json extension.js tray.js corners.js; do git -C "$repo" show "$REF:eushell/eushell@eumeter.com/$f" > "$ext/$f"; done
 cat > "$d/DEBIAN/control" <<CTL
 Package: eushell
 Version: $ver
