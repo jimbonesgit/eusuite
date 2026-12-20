@@ -43,7 +43,18 @@ internal object EumailReplyButtons {
         all.visibility = reply.visibility
 
         // The new button takes the first one's place (same box, same anchors); the first moves one place left.
-        row.addView(all, ConstraintLayout.LayoutParams(replyParams))
+        // Params of its own, never ConstraintLayout's copy of the first one's: that copy carries the first view's
+        // own place in the layout (its ConstraintWidget) along, and the two buttons stood exactly on each other,
+        // Reply hidden under Reply all (seen on an emulator, 2026-12-20).
+        val place = ConstraintLayout.LayoutParams(replyParams.width, replyParams.height)
+        place.endToStart = replyParams.endToStart
+        place.endToEnd = replyParams.endToEnd
+        place.topToTop = replyParams.topToTop
+        place.bottomToBottom = replyParams.bottomToBottom
+        place.setMargins(replyParams.leftMargin, replyParams.topMargin, replyParams.rightMargin, replyParams.bottomMargin)
+        place.marginStart = replyParams.marginStart
+        place.marginEnd = replyParams.marginEnd
+        row.addView(all, place)
         replyParams.endToStart = all.id
         reply.layoutParams = replyParams
         reply.setTag(tag, all)
