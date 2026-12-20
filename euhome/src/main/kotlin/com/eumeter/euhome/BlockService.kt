@@ -49,10 +49,24 @@ class BlockService : AccessibilityService() {
         lastPkg = pkg; lastAt = now
         // Home first, so the app is behind; then the block screen over it.
         runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
+        showBlocked(block.id, pkg)
+        // GOING HOME ANSWERS BEFORE IT HAS HAPPENED: the launcher may land a few
+        // milliseconds after the block screen started and cover it, so the app
+        // just vanished with no word (seen 2026-12-20 on Android 16). Looked at
+        // again, and brought back, if it isn't what is in front.
+        main.removeCallbacksAndMessages(null)
+        for (after in longArrayOf(350L, 1_000L)) {
+            main.postDelayed({ if (!BlockedActivity.inFront) showBlocked(block.id, pkg) }, after)
+        }
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun showBlocked(id: String, pkg: String) {
         runCatching {
             startActivity(
                 Intent(this, BlockedActivity::class.java)
-                    .putExtra(BlockedActivity.EXTRA_ID, block.id)
+                    .putExtra(BlockedActivity.EXTRA_ID, id)
                     .putExtra(BlockedActivity.EXTRA_PKG, pkg)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
             )
@@ -65,6 +79,7 @@ class BlockService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean { gone(); return super.onUnbind(intent) }
     override fun onDestroy() { gone(); super.onDestroy() }
     private fun gone() {
+        main.removeCallbacksAndMessages(null)
         if (instance !== this) return
         instance = null
         runCatching { Blocks.serviceChanged(applicationContext) }

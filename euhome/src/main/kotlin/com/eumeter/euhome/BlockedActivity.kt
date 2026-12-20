@@ -75,6 +75,9 @@ class BlockedActivity : ComponentActivity() {
     /** Something asked for here didn't happen: said on the screen until the next press (F1). */
     private var said by mutableStateOf<String?>(null)
 
+    override fun onResume() { super.onResume(); inFront = true }
+    override fun onPause() { inFront = false; super.onPause() }
+
     override fun onStop() {
         super.onStop()
         val screenOn = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
@@ -336,6 +339,9 @@ class BlockedActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Is this screen what the person sees right now? (BlockService looks: the launcher can land on top of it.) */
+        @Volatile var inFront = false
+            private set
         const val EXTRA_ID = "com.eumeter.euhome.block.ID"
         /** The app kept closed. Absent when euhome's page opens this screen for the block itself. */
         const val EXTRA_PKG = "com.eumeter.euhome.block.PKG"
