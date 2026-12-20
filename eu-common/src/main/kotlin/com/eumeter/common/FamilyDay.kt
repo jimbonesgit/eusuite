@@ -56,6 +56,12 @@ object FamilyDay {
 
     fun follow(dayChangeMinute: Int) { if (dayChangeMinute in 0 until 24 * 60) minute = dayChangeMinute }
 
+    /**
+     * THE DAY THE WEEK BEGINS ON: eumeter's "week start" inside eumeter (ui-core DayStart.setWeekStart says it here),
+     * Monday elsewhere. Never the language's (English (United States) begins its week on Sunday).
+     */
+    @Volatile var weekStart: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY
+
     /** The day a clock moment belongs to, by its name (the calendar date that day starts on). */
     fun dateOf(local: java.time.LocalDateTime, dayChangeMinute: Int = minute): LocalDate =
         if (local.hour * 60 + local.minute < clamp(dayChangeMinute)) local.toLocalDate().minusDays(1) else local.toLocalDate()

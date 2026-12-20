@@ -45,6 +45,7 @@ object DayStart {
             "SUN" -> java.time.DayOfWeek.SUNDAY
             else -> return
         }
+        com.eumeter.common.FamilyDay.weekStart = weekStart
     }
 
     /**

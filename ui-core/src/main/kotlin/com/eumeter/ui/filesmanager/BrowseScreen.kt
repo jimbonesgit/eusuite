@@ -407,7 +407,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val narrowOn = searching && narrow.on
     // (the span is worked out when the choice changes: "today" is today's while the search stands)
     val narrowRange = remember(narrow) { SearchNarrow.range(narrow, System.currentTimeMillis(), java.time.ZoneId.systemDefault(),
-        com.eumeter.ui.time.DayStart.weekStart) }   // (never the language's: English (United States) begins its week on Sunday)
+        com.eumeter.common.FamilyDay.weekStart) }   // (never the language's: English (United States) begins its week on Sunday)
     // with a kind or a time chosen, the walk needs no words: "every picture changed today, here and below"
     val deepOn = searching && (deep || insideOn) && (q.length >= 2 || (narrowOn && deep))
     LaunchedEffect(q, deepOn, showHidden, insideOn, deep, narrow) {
