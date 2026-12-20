@@ -13,6 +13,7 @@ import com.eumeter.look.EuSettingsGroup
 import com.eumeter.look.EuSettingsPages
 import com.eumeter.look.EuSettingsState
 import com.eumeter.look.rememberEuSettingsState
+import com.eumeter.look.euBarBleed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Build
@@ -2268,26 +2269,10 @@ private fun HomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spacer(Modifier.height(8.dp))
-        // ── Header ──
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painterResource(R.drawable.ic_plane),
-                contentDescription = null,
-                modifier = Modifier.size(30.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("eusync", style = MaterialTheme.typography.titleLarge,
-                    color = EuColors.OnSurfaceWarm)
-                // The build time is a developer's fact: it lives in Settings ›
-                // Checks › Diagnostics, not under the name everyone sees.
-                Text(
-                    "all of eumeter's sync and backup",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EuColors.OnSurfaceMuted,
-                )
-            }
+        // ── Header: the family's bar (2026-12-20), as every app's home ──
+        com.eumeter.look.EuTopBar("eusync", onBack = null, modifier = Modifier.euBarBleed(), divider = false, start = {
+            Image(painterResource(R.drawable.ic_plane), contentDescription = null, modifier = Modifier.size(28.dp))
+        }) {
             // THE GEAR (docs/FAMILY_UI.md §6), the last thing at the top
             // right: the few things worth reaching without scrolling — each
             // of them also on the settings page — and "Open settings".
@@ -2299,6 +2284,9 @@ private fun HomeScreen(
                 Action("Sync history", onClick = { showSyncLog = true })
             }
         }
+        // The build time is a developer's fact: it lives in Settings ›
+        // Checks › Diagnostics, not under the name everyone sees.
+        Text("all of eumeter's sync and backup", style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceMuted)
 
         StatusLines(busy, error, queuedNote)
 

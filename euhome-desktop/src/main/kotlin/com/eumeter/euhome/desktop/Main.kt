@@ -1,5 +1,6 @@
 package com.eumeter.euhome.desktop
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +50,12 @@ import com.eumeter.desk.SelfWindow
 import com.eumeter.desk.TabDoor
 import com.eumeter.desk.TabWire
 import com.eumeter.desk.XdgPaths
+import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuTheme
+import com.eumeter.look.EuThemeChoice
+import com.eumeter.look.EuThemeRow
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.LocalStripExtras
 import com.eumeter.look.StripExtras
 import com.eumeter.look.TabItem
@@ -55,6 +65,8 @@ import com.eumeter.look.desk.EuWindowEdges
 import com.eumeter.look.desk.HostTabs
 import com.eumeter.look.desk.HostTabsPlacing
 import com.eumeter.look.desk.TabDragHelp
+import com.eumeter.look.desk.euMouseBack
+import com.eumeter.look.desk.familyIcon
 import com.eumeter.look.desk.tabDropTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -88,6 +100,7 @@ fun main(args: Array<String>) {
         FamilySocket.ask("euhome", "show")
         return
     }
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euhome") { com.eumeter.look.EuTide.enabled = it }
     com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("euhome")) { com.eumeter.desk.ThemePref.set("euhome", it) }
     application {
         remember {
@@ -108,9 +121,12 @@ fun main(args: Array<String>) {
         )
         // closing the window closes what is in it, other programs' windows first, their questions waited for (docs/SHARED_TABS.md §25)
         val close: () -> Unit = { val h = host; val end = { h?.closing(); exitApplication() }; if (h != null) h.closeThen(end) else end() }
-        Window(onCloseRequest = close, title = "euhome", icon = painterResource("euhome-icon.png"), undecorated = oneBar, state = state) {
+        Window(onCloseRequest = close, title = "euhome", icon = painterResource("euhome-icon.png"), undecorated = oneBar, state = state, onPreviewKeyEvent = { backs.key(it) }) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "euhome"); onDispose { m.close() } }
             val extras = remember { StripExtras() }
+            var settings by remember { mutableStateOf(false) }
+            val pages = com.eumeter.look.rememberEuSettingsState()
+            backs.Register(settings) { if (!pages.back()) settings = false }
             val kept = remember { File(XdgPaths.config, "euhome/guests.json") }
             val tabs = remember { HostTabs("euhome", extras, runCatching { kept.readText() }.getOrNull(), keep = { t -> runCatching { com.eumeter.common.SafeFile.writeText(kept, t) } }) }
             DisposableEffect(tabs) {
@@ -121,13 +137,16 @@ fun main(args: Array<String>) {
             }
             HostTabsPlacing(tabs, window)
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalStripExtras provides extras) {
                         Box(Modifier.fillMaxSize().tabDropTarget { d -> tabs.take(d.text()) }) {
                             Column(Modifier.fillMaxSize()) {
                                 // its own tab's ✕ is the window's close, as every family strip's last tab (docs/SHARED_TABS.md §16)
                                 com.eumeter.look.FamilyTabs(listOf(TabItem("home", "Family")), 0, onSelect = {}, onClose = { close() }, onNew = null)
-                                Box(Modifier.weight(1f)) { Family(tabs) }
+                                Box(Modifier.weight(1f)) {
+                                    if (settings) com.eumeter.look.EuSettingsPages(settingsGroups, pages, onBack = { settings = false })
+                                    else Family(tabs) { settings = true }
+                                }
                             }
                             if (oneBar) EuWindowEdges(window)
                         }
@@ -137,6 +156,22 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+/** Back on the computer, the family's own: Escape, Alt+Left, the mouse's back button. */
+private val backs = com.eumeter.look.desk.DeskBack()
+
+/** The few settings euhome has here: how it looks. */
+private val settingsGroups = listOf(
+    com.eumeter.look.EuSettingsGroup(
+        "appearance", "Appearance", "Theme, colour tones.", Icons.Outlined.Build,
+        listOf(com.eumeter.look.EuSetting("Theme", "dark light computer"), com.eumeter.look.EuSetting(com.eumeter.look.EuTones.LABEL, "colour tones day seasons")),
+    ) {
+        Column {
+            com.eumeter.look.EuSettingAnchor("Theme") { EuThemeRow(device = "computer") }
+            com.eumeter.look.EuSettingAnchor(com.eumeter.look.EuTones.LABEL) { com.eumeter.look.EuTonesRow() }
+        }
+    },
+)
 
 /** One app of the family as this computer has it now. */
 private data class Member(val app: EuApps.App, val installed: Boolean, val running: Boolean, val windows: List<EuShell.Win>, val tabs: List<Tab>)
@@ -163,32 +198,34 @@ private fun bringHere(owner: String, tab: String): Boolean =
     FamilySocket.ask(TabDoor.socket(owner), JSONObject().put("op", TabWire.OP).put("v", TabWire.VERSION).put("act", "give").put("tab", tab).put("host", "euhome"), 9_000)?.optBoolean("ok") == true
 
 @Composable
-private fun Family(tabs: HostTabs) {
+private fun Family(tabs: HostTabs, onSettings: () -> Unit) {
     var family by remember { mutableStateOf<List<Member>>(emptyList()) }
     var note by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf(0) }
     LaunchedEffect(ask) { while (true) { family = withContext(Dispatchers.IO) { runCatching { look() }.getOrDefault(family) }; delay(3_000) } }
     val shell = EuShell.seen
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val all = family.flatMap { m -> m.tabs.filter { it.host == null }.map { m.app.name to it.id } }
+    fun gather() = Thread({ val n = all.count { (o, t) -> bringHere(o, t) }; note = if (n == all.size) null else "${all.size - n} of the tabs stayed where they were."; ask++ }, "euhome-gather").start()
+    Column(Modifier.fillMaxSize()) {
+    // the family's bar, as every app's home: the name at the left, the gear last at the right
+    EuTopBar("euhome", onBack = null, start = { Image(painterResource("euhome-icon.png"), null, Modifier.size(28.dp)) }) {
+        if (all.isNotEmpty()) FilledTonalButton(onClick = { gather() }) { EuLabel("Bring every tab here") }
+        EuGearMenu(onOpenSettings = onSettings, tint = MaterialTheme.colorScheme.onSurfaceVariant) {
+            Choice("Theme", EuThemeChoice.entries.map { it.label("computer") }, EuTheme.choice.ordinal) { EuTheme.set(EuThemeChoice.entries[it]) }
+        }
+    }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) {
-                    Column {
-                        Text("The family on this computer", style = MaterialTheme.typography.titleLarge)
-                        Text(if (shell) "Any app's tab can be brought here, or dragged out of its strip onto any family window."
-                            else "Tabs come here and go between the apps once eushell, the family's GNOME extension, is on.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                val all = family.flatMap { m -> m.tabs.filter { it.host == null }.map { m.app.name to it.id } }
-                if (all.isNotEmpty()) FilledTonalButton(onClick = {
-                    Thread({ val n = all.count { (o, t) -> bringHere(o, t) }; note = if (n == all.size) null else "${all.size - n} of the tabs stayed where they were."; ask++ }, "euhome-gather").start()
-                }) { EuLabel("Bring every tab here") }
+            SelectionContainer(Modifier.padding(top = 12.dp)) {
+                Text(if (shell) "Any app's tab can be brought here, or dragged out of its strip onto any family window."
+                    else "Tabs come here and go between the apps once eushell, the family's GNOME extension, is on.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             note?.let { SelectionContainer { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) } }
         }
         items(family, key = { it.app.name }) { m -> MemberCard(m) { ask++ } }
         item { Spacer(Modifier.padding(12.dp)) }
+    }
     }
 }
 
@@ -197,6 +234,7 @@ private fun MemberCard(m: Member, changed: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                familyIcon(m.app.name)?.let { Image(it, null, Modifier.size(28.dp)); Spacer(Modifier.width(12.dp)) }
                 SelectionContainer(Modifier.weight(1f)) {
                     Column {
                         Text(m.app.name, style = MaterialTheme.typography.titleMedium)

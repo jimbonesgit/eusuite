@@ -702,7 +702,7 @@ private fun Inbox(
     Column(Modifier.fillMaxSize()) {
         if (selection.active) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             InboxSelectionBar(store, selection, hits.orEmpty().map { it.conv }, roomy = maxWidth >= 520.dp, shownMail = mail) { c, expanded, dismiss -> ConvMenu(store, c, expanded, dismiss) }
-        } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (!searching && (inApp != null || picking != null || archived || later || space != null || communities)) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(26.dp),
@@ -717,8 +717,10 @@ private fun Inbox(
                 if (onPage) IconButton(onClick = { com.eumeter.eumessages.web.WaWeb.again(context) }) { Icon(Icons.Outlined.Refresh, "Load the page again") }
                 else IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
             } else {
-                EuMark(28.dp)
-                Spacer(Modifier.width(10.dp))
+                // anything but the whole inbox has its way back at the left, like every page (2026-12-20)
+                if (picking != null) IconButton(onClick = picking) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                else if (archived || later || space != null || communities) IconButton(onClick = { clear() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                else { EuMark(28.dp); Spacer(Modifier.width(10.dp)) }
                 Text(
                     when { picking != null -> "Send to…"; archived -> "Archived"; later -> "To answer"; space != null -> space!!; communities -> "Communities"; else -> "eumessages" },
                     style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -732,8 +734,7 @@ private fun Inbox(
                     com.eumeter.ui.grid.EditDoneButton(onDone = { arrangingApps = false }, modifier = Modifier.padding(end = 12.dp))
                 } else {
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
-                if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
-                else {
+                if (picking == null) {
                     IconButton(onClick = compose) { Icon(Icons.Outlined.Add, "New") }
                     // the gear: the few things flipped often, then the way to everything else
                     EuGearMenu(onOpenSettings = openSettings) {

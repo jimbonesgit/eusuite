@@ -136,6 +136,8 @@ fun EuTopBar(
     divider: Boolean = true,
     /** The title can be pressed (a calendar's month: go to another); it carries a small arrow then. */
     onTitle: (() -> Unit)? = null,
+    /** What stands before the title on an app's home (its mark, 28 dp); a page with a way back has the arrow there. */
+    start: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -144,6 +146,7 @@ fun EuTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(EuIcons.Back, contentDescription = "Back") }
+            else if (start != null) { start(); Spacer(Modifier.width(10.dp)) }
             if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             else Row(Modifier.weight(1f)) {
                 Row(Modifier.heightIn(min = 48.dp).clickable(onClick = onTitle), verticalAlignment = Alignment.CenterVertically) {
