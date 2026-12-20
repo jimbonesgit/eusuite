@@ -12,7 +12,7 @@
  * at the time. Thunderbird's full compose window stays one click away (⋯ › Open in the full
  * composer, or Shift with Write/Reply), for what this pane does not do (encryption, receipts…).
  *
- * The pane is the default; the gear's "Write in the main window" (eumail.compose.pane) turns it
+ * The pane is the default; the settings page's "Write in the main window" (eumail.compose.pane) turns it
  * off, and "Replies and forwards too" (eumail.compose.pane_replies) keeps replies in it.
  *
  * Loaded by EumailUi.sys.mjs, which hands over its small helpers (setup()).

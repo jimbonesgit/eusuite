@@ -90,10 +90,10 @@ is the person's (`core/Arrangement.kt`, `ui/PhoneArrangeActivity`):
   SmartTube's sections then the sources in the order they were added,
   nothing hidden, every shape "as it comes". A new source or a section
   SmartTube adds later takes its place at the end of its kind.
-- **"Arrange"** is a chip at the end of the strip and a long press on any
+- **"Arrange tiles"** is a chip at the end of the strip and a long press on any
   place; Your sources has the button too.
 - **"Back to the suggested arrangement"** is on the Arrange screen whenever
-  the arrangement is not the suggested one, with Undo.
+  the arrangement is not the suggested one; the Undo chip takes it back.
 - Kept in our preferences (`home.arrangement`), and in our settings file
   (sources.md §7).
 
@@ -112,7 +112,7 @@ family's look). The TV face is not arrangeable by us at all yet.
 
 Asked by the lead session: "a list with buttons is not it".
 
-Holding any place in home's strip (or the Arrange chip) turns home into a
+Holding any place in home's strip (or the Arrange tiles chip) turns home into a
 **board of tiles**, one per place, hidden ones included and dimmed
 (`ui/ArrangeBoard`). A tile held is picked up and **dragged to its
 place**; the others step aside as it moves; near the top or bottom the
@@ -120,8 +120,11 @@ board scrolls under it; let go, it is kept; a touch taken away, or Back
 while a tile is held, puts everything back. On each tile: *Put first*,
 *Hide / Show*, and one chip that says how the place is drawn and goes to
 the next way when tapped (As it comes → Rows → Grid). Above: *Done*,
-*Back to the suggested arrangement* (only when it is not), *Undo* after
-it, and *As a list*.
+*Back to the suggested arrangement* (only when it is not), and *As a
+list*. Since 2026-12-20 every change, not only going back to the suggested
+arrangement, is taken back by the family's chip (`ui/UndoChip`): a pill at
+the bottom for about ten seconds, also after *Done*; a tap again takes back
+the change before that; swiped, it goes. Not in an APK yet.
 
 **The list screen stays** (`PhoneArrangeActivity`, "As a list" on the
 board and the button in Your sources): the same things by buttons alone,

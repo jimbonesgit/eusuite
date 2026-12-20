@@ -25,7 +25,7 @@
  * the line, date), and "Search all mail for …". Arrow keys, Enter, Escape; a click; a middle click or Ctrl+click for a
  * new tab.
  *
- * IN PLACE, A TAB ONLY WHEN ASKED (eumail.inPlace, default true; the gear): a search, a person, a mail picked from the
+ * IN PLACE, A TAB ONLY WHEN ASKED (eumail.inPlace, default true; the settings page): a search, a person, a mail picked from the
  * suggestions, "Open message in conversation", Thunderbird's search from the address book or the quick filter, a
  * double click or Enter on a mail — all in the tab the person is in. A mail opened by double click or Enter fills the
  * tab's mail area (the list steps aside) until Back, Esc or ✕. Back / Forward (Thunderbird's own commands, which the

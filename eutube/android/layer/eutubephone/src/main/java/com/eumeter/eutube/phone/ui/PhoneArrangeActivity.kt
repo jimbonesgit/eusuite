@@ -21,8 +21,8 @@ import com.eumeter.eutube.phone.ui.Look.show
 /**
  * Arranging home (docs/GRID_PRINCIPLE.md): every place of home, YouTube's sections and the
  * person's sources alike, in the person's order; each can be moved, put first, hidden, shown
- * again, and drawn as rows or a grid; and one button goes back to the suggested arrangement, with
- * an undo. The rules are core/Arrangement. Stage 1 of arranging is this list; dragging tiles on
+ * again, and drawn as rows or a grid; and one button goes back to the suggested arrangement.
+ * The family's chip takes the last change back (ui/UndoChip). The rules are core/Arrangement. Stage 1 of arranging is this list; dragging tiles on
  * home itself is the home grid still to come (eutube/docs/home-grid.md).
  */
 class PhoneArrangeActivity : Activity() {
@@ -30,14 +30,14 @@ class PhoneArrangeActivity : Activity() {
     private lateinit var arrangement: Arrangement
     private lateinit var rows: LinearLayout
     private lateinit var reset: TextView
-    private lateinit var undo: TextView
-    private var before: String? = null
+    private lateinit var undo: UndoChip
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         store = PhoneStore(this)
         arrangement = Arrangement(store)
         setContentView(build())
+        undo = UndoChip(this) { was -> arrangement.restore(was); draw() }
         draw()
     }
 
@@ -52,11 +52,10 @@ class PhoneArrangeActivity : Activity() {
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
         top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_arrange_title); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(32)) }
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(88)) }   // the last row clears the chip
         val ends = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        reset = Look.button(this, getString(R.string.eutubephone_arrange_reset)) { before = arrangement.reset(); draw() }
-        undo = Look.button(this, getString(R.string.eutubephone_undo)) { before?.let { arrangement.restore(it) }; before = null; draw() }
-        ends.addView(reset, beside()); ends.addView(undo, beside())
+        reset = Look.button(this, getString(R.string.eutubephone_arrange_reset)) { act { arrangement.reset() } }
+        ends.addView(reset, beside())
         page.addView(ends, below(0))
         rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(rows, below(4))
@@ -64,13 +63,12 @@ class PhoneArrangeActivity : Activity() {
         return root
     }
 
-    private fun act(change: () -> Unit) { before = null; change(); draw() }
+    private fun act(change: () -> Unit) { arrangement.step(change)?.let(undo::offer); draw() }
 
     private fun draw() {
         val sources = sources()
         val places = arrangement.places(sources)
         reset.show(!arrangement.suggested)
-        undo.show(before != null)
         rows.removeAllViews()
         places.forEachIndexed { at, place -> rows.addView(row(place, at, places.lastIndex), below(12)) }
     }

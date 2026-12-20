@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- eumail's settings (Jim, 2026-12-20): every choice of eumail's own, in groups, with a search. Opened from the gear.
+     The lines and what each does are in settings.mjs. Nothing is fetched; every word can be selected. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome: resource:">
+<title>eumail's settings</title>
+<link rel="stylesheet" href="chrome://eumail/content/settings.css">
+<script type="module" src="chrome://eumail/content/settings.mjs"></script>
+</head>
+<body>
+  <header>
+    <h1>eumail's settings</h1>
+    <input id="find" type="search" placeholder="Find a setting" aria-label="Find a setting" spellcheck="false" autocomplete="off">
+  </header>
+  <main id="groups"></main>
+  <p id="none" role="status" hidden></p>
+</body>
+</html>

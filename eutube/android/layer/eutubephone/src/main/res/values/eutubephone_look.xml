@@ -145,7 +145,6 @@
     <string name="eutubephone_link_note">TVs are looked for on this Wi-Fi while this screen is open, the way the YouTube app finds them; nothing looks at other times. A TV found there, or linked by a code, is then controlled through YouTube\'s servers: both devices need the internet, only YouTube videos can be sent, no account is used, and anyone on the same Wi-Fi can link to such a TV the same way. eutube\'s own link stays on your network, is encrypted, and can also send your own sources\' media.</string>
 
     <!-- Arranging home -->
-    <string name="eutubephone_arrange">Arrange</string>
     <string name="eutubephone_arrange_title">Arrange tiles</string>
     <string name="eutubephone_arrange_reset">Back to the suggested arrangement</string>
     <string name="eutubephone_undo">Undo</string>
@@ -156,7 +155,7 @@
     <string name="eutubephone_shape_auto">As it comes</string>
     <string name="eutubephone_shape_rows">Rows</string>
     <string name="eutubephone_shape_grid">Grid</string>
-    <string name="eutubephone_all_hidden">Every place of home is hidden. Arrange shows them again.</string>
+    <string name="eutubephone_all_hidden">Every place of home is hidden. Arrange tiles shows them again.</string>
 
     <!-- Our settings as a file -->
     <string name="eutubephone_export">Save settings to a file</string>

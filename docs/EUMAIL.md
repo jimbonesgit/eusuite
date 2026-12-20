@@ -509,14 +509,15 @@ it covers goes straight down; an added one takes the first free place reading do
 One per about:3pane, laid over the message pane whenever no mail is shown there (closed, nothing picked yet, or our
 start page §10.10 showing: the plain area looks as before, the start page through it).
 
-- **Plain by default**: no tile, nothing said; only a quiet "Arrange" at the bottom right corner (eubrowser's new
+- **Plain by default**: no tile, nothing said; only a quiet "Arrange tiles" at the bottom right corner (eubrowser's new
   tab has the same button in the same place).
-- **Ways in** (the family's, docs/GRID_PRINCIPLE.md): the Arrange button; a hold (half a second, still) anywhere on
+- **Ways in** (the family's, docs/GRID_PRINCIPLE.md): the Arrange tiles button; the gear's Arrange tiles; a hold (half a second, still) anywhere on
   the area that has no use of its own for a press (not on a row, the search box or a button); a right click ›
   "Arrange this area" / "Add a tile ›". While arranging: drag a tile to move it, its amber corner to resize it, × to
   take it off; arrows move the focused tile, Shift+arrows resize it, Delete takes it off, Ctrl+Z undoes, Esc is Done.
   The bar: "+ Unread", "+ Recent from people", "+ Search", "+ A folder" (every account's folders, in the folder
-  list's order), "Suggested arrangement" (back to plain; Undo brings it back), Undo, Done.
+  list's order), "Suggested arrangement" (back to plain) and Done. Every change is taken back by the family's Undo chip, over the
+  bar for about ten seconds, also after Done (2026-12-20; it was a button in the bar).
 - **Tiles** (decided here, small set): **Unread** (each account's Inbox with its unread count in amber, then every
   other folder that has unread mail, plain count; Junk, Bin, Sent, Drafts, Templates, Outbox, archives and saved
   searches left out so nothing is counted twice); **Recent from people** (the newest mails of every Inbox, newest
@@ -529,7 +530,7 @@ start page §10.10 showing: the plain area looks as before, the start page throu
   new tab, and Copy when words are selected. Counts and rows follow as mail comes, goes and is read (a folder listener; refreshed only while seen).
 - **Kept** per profile in the pref `eumail.grid.tiles` (JSON; nothing kept while plain, so a better suggestion could
   still reach whoever never arranged); every 3-pane tab shows the same and follows a change made in another.
-  `eumail.grid` false (the gear's "Tiles where no mail is open (Arrange)") takes the grid and the button away.
+  `eumail.grid` false (eumail's settings, "Tiles where no mail is open") takes the grid and the button away.
 - **Tested**: `tests/grid_rules_test.mjs` (any Node, 31 checks) and `tests/grid_test.py` (headless, a copy of the
   engine, a throwaway profile, made-up local mail, two starts, 26 checks: plain and over the start page, giving way to
   a mail, the bar, every tile's contents, drag, keys, Undo, ×, opening a mail and a folder from a tile, the count
@@ -1939,3 +1940,18 @@ failed. eu-common's TonesFamilyTest passes with eumail a target. apply.py lays a
 at midday against night, the switch's place in Display, Settings made again on turning it, eumeter's "Apply to all"
 reaching eumail. The German, French and Japanese texts were written here, not read by a speaker. A screen left open
 keeps its older-screen grounds until it is opened again (by design; the step is far below what an eye sees).
+
+## 19. A short gear and eumail's settings page (2026-12-20)
+
+The gear on the computer had grown into a settings page in a menu. It now holds what is reached for often (the colours,
+Conversation view, Show empty folders, Arrange tiles, Scheduled mails, How new mail arrives, and the way to its own
+window or another app's), then "Open eumail's settings" and "Open Thunderbird's settings". Every other choice eumail adds
+is on one page, in groups, with a search (`layer/ui/settings.html`, `.css`, `.mjs`). Where this document says "the gear's
+…", it is that page's line unless it is named here. New there: how long Undo send waits, and the two-line mail list.
+
+Dates in the mail list are written 2026/12/20 (a default, changeable; today's mails show the time), and a folded
+conversation's row shows its newest mail's date. Thunderbird's own full composer should then write the date that way in
+"On … wrote:" too; that was not tested. eumail's own pane is as it was.
+
+Tested headless on a copy of the engine: `ui_test.py` 118, `compose_test.py` 59, `conversation_test.py` 29, `grid_test.py`
+28. The open gear could not be pictured (a headless Thunderbird draws no menus); its lines are checked by the test.

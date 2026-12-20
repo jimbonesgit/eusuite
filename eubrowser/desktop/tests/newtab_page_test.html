@@ -110,6 +110,7 @@ await sleep(100);
 
 if (q.has("show")) {
   if (q.has("arranging")) $("#arrange").click();
+  if (q.has("step")) $(".tile[data-id=bookmarks] .away").click(); // the Undo chip over the bar
   if (q.has("menu")) {
     // A picture is taken of a window that is not in front, which closes a menu: show a copy of it that stays.
     await sleep(300);
@@ -128,6 +129,7 @@ if (q.has("show")) {
     const r = el.getBoundingClientRect();
     el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 7, clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2 + dy, ...opts }));
   };
+  const undoChip = () => $("#chip").hidden || $("#chip span") ? null : $$("#chip button").find(b => b.textContent === "Undo");
   const barButton = text => $$("#bar button").find(b => b.textContent.includes(text));
   const item = text => $$("#menu button").find(b => b.textContent === text);
   const menuWords = () => $$("#menu > *").map(b => (b.tagName === "HR" ? "|" : b.textContent)).join(",");
@@ -311,7 +313,7 @@ if (q.has("show")) {
     await sleep(60);
     const pulled = lastLayout().tiles.find(t => t.url === "https://karten.example/");
     check(saves().length === stepsBefore + 1 && pulled && pulled.x === 11 && pulled.y === 0 && !shown().includes("Karten"), "let go, it stays where it was put, and has left the sites (" + JSON.stringify(pulled) + ")");
-    barButton("Undo").click();
+    undoChip().click();
     await sleep(60);
     check(!lastLayout().tiles.some(t => t.url === "https://karten.example/") && shown().includes("Karten"), "one Undo takes the whole step back");
     $(".tile.placed[data-id=site2] .away").click();
@@ -320,13 +322,13 @@ if (q.has("show")) {
     barButton("Suggested").click();
     await sleep(60);
     check(placedIds() === "" && shown().includes("Lexikon") && lastLayout() === null, "'Suggested arrangement' puts every placed site back among the sites");
-    barButton("Undo").click();
+    undoChip().click();
     await sleep(60);
     check(placedIds() === "site1=Lexikon", "and Undo brings the placed tile back");
     barButton("Suggested").click();
     await sleep(60);
     barButton("Done").click();
-    $("#chip button")?.click();
+    await sleep(10300); // the chip goes by itself, and the steps with it
 
     // ── arranging ──
     // A short press is not a hold.
@@ -357,15 +359,15 @@ if (q.has("show")) {
     check(click.defaultPrevented, "the press that held opens nothing");
     await sleep(30);
     check(saves().length === before + 1 && saves().at(-1).data.layout.tiles.find(t => t.id === "bookmarks").y > 6, "dragging on moved the bookmarks down and kept it");
-    check(barButton("Undo") && barButton("Suggested") && barButton("Done") && barButton("Add a site"), "the bar offers Add a site, Suggested arrangement, Undo, Done");
+    check(undoChip() && !barButton("Undo") && barButton("Suggested") && barButton("Done") && barButton("Add a site"), "the bar offers Add a site, Suggested arrangement, Done; Undo is the chip");
     check(barButton("Recently visited") && barButton("eubrowser"), "and the two tiles that can be added");
     await sleep(900);
     ev = rightClick($(".sites .site"));
     check(!ev.defaultPrevented && $("#menu").hidden, "no site menu while arranging");
 
-    barButton("Undo").click();
+    undoChip().click();
     await sleep(30);
-    check(saves().at(-1).data.layout === null && !barButton("Undo") && !barButton("Suggested"), "Undo is back at the suggested arrangement; nothing more to undo (" + JSON.stringify(saves().map(m => m.data.layout)) + ")");
+    check(saves().at(-1).data.layout === null && !undoChip() && !barButton("Suggested"), "Undo is back at the suggested arrangement; nothing more to undo (" + JSON.stringify(saves().map(m => m.data.layout)) + ")");
 
     barButton("Recently visited").click();
     await sleep(60);
@@ -394,14 +396,26 @@ if (q.has("show")) {
 
     barButton("Suggested").click();
     await sleep(60);
-    check(ids() === "bookmarks,search,sites" && saves().at(-1).data.layout === null && barButton("Undo"), "Suggested arrangement puts the page back, and can be undone");
-    barButton("Undo").click();
+    check(ids() === "bookmarks,search,sites" && saves().at(-1).data.layout === null && undoChip(), "Suggested arrangement puts the page back, and can be undone");
+    undoChip().click();
     await sleep(60);
     check(ids() === "search,sites,visited", "Undo brings the person's own arrangement back");
 
+    $(".tile[data-id=visited] .away").click();
+    await sleep(60);
+    check(undoChip() && $("#chip").getBoundingClientRect().bottom <= $("#bar").getBoundingClientRect().top, "after a change the Undo chip stands over the bar, clear of it");
     barButton("Done").click();
     check(!document.body.classList.contains("arranging") && $("#bar").hidden, "Done ends arranging");
+    check(!!undoChip(), "the chip outlives Done");
+    undoChip().click();
+    await sleep(60);
+    check(ids() === "search,sites,visited", "and takes the change back then too");
+    if (undoChip()) await sleep(10300);
+    check($("#chip").hidden && ids() === "search,sites,visited", "and goes by itself after about ten seconds");
     $("#arrange").click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    await sleep(30);
+    check(ids() === "search,sites,visited", "gone, it leaves nothing to take back");
     check(document.body.classList.contains("arranging"), "the Arrange button starts it too");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check(!document.body.classList.contains("arranging"), "Escape ends it");

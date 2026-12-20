@@ -85,6 +85,7 @@
     // Arrange; every tile; a folder from the folder menu
     g.arrange.click();
     out.bar = barLabels(g);
+    out.chipBefore = g.chip.hidden;
     press(g, "+ Unread"); press(g, "+ Recent from people"); press(g, "+ Search");
     g.folderMenu(g.menu);
     out.folderMenu = Array.from(g.menu.querySelectorAll("menu, menuitem")).map(function (m) { return m.getAttribute("label"); });
@@ -113,14 +114,24 @@
     ue.focus();
     ue.dispatchEvent(new about.KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true, cancelable: true }));
     out.wider = R.tile(g.layout, "unread").w;
-    press(g, "Undo");
+    g.chip.click();
     out.undone = R.tile(g.layout, "unread").w;
+    var cr = g.chip.getBoundingClientRect(), br = g.bar.getBoundingClientRect();
+    out.chip = { shown: !g.chip.hidden, text: g.chip.textContent, overBar: cr.height > 0 && cr.bottom <= br.top, inBar: barLabels(g).includes("Undo") };
     // × on a tile, + offers it again; Undo brings it back
     tileEl(g, "people").querySelector(".eg-away").click();
     out.away = { gone: !R.tile(g.layout, "people"), offered: barLabels(g).includes("+ Recent from people") };
-    press(g, "Undo");
+    g.chip.click();
     press(g, "Done");
     out.done = { arranging: g.arranging, tiles: g.layout.tiles.length };
+    // the chip outlives Done, still takes back, and goes by itself
+    g.arrange.click(); tileEl(g, "people").querySelector(".eg-away").click(); press(g, "Done");
+    var after = { gone: !R.tile(g.layout, "people"), shown: !g.chip.hidden };
+    g.chip.click();
+    after.back = !!R.tile(g.layout, "people");
+    await wait(win, 10600);
+    after.hidden = g.chip.hidden; after.left = g.undo.length;
+    out.chipAfter = after;
     if (Services.prefs.getBoolPref("eumail.test.look", false)) { await look(win, "grid-look.png"); }
     var anyRow = tileEl(g, "people").querySelector(".eg-mrow");
     out.selectable = about.getComputedStyle(anyRow).userSelect;

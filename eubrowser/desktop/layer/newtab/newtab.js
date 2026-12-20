@@ -14,7 +14,9 @@
  * put and size like any other; taken off the page it is one of the sites
  * again. A hold on any other part of the page, or the Arrange button, starts
  * arranging: drag a tile to move it, drag its corner to resize it, × takes it
- * off, the bar adds one back, undoes, or returns to the suggested arrangement.
+ * off, the bar adds one back or returns to the suggested arrangement. After a
+ * change the family's chip takes it back (docs/FAMILY_UI.md §14): about ten
+ * seconds, also after Done; while arranging Ctrl+Z still does after that.
  *
  * The page itself may do nothing a web page may not. What it shows and
  * everything it changes go through the browser (EubrowserNewtabChild hears
@@ -26,7 +28,7 @@ import * as G from "./grid.mjs";
 const HOLD_MS = 500;
 const HOLD_SLOP = 8;
 const KINDS = ["sites", "bookmarks", "visited"];
-const CHIP_MS = 8000;
+const CHIP_MS = 10000; // as the family's UndoChip
 
 const grid = document.getElementById("grid");
 const bar = document.getElementById("bar");
@@ -40,7 +42,8 @@ let drawn = false; // nothing is drawn until the person's own arrangement is kno
 let data = { sites: [], bookmarks: null, visited: [] };
 let privateWindows = true;
 let arranging = false;
-let undo = []; // arrangements to go back to, while arranging
+let undo = []; // arrangements the chip and Ctrl+Z go back to, the last change last
+let stepShown = false; // the chip now shown is that one
 const tiles = new Map(); // id → element
 const items = new WeakMap(); // a site tile or a list row → what it stands for
 let shownRows = 0; // rows of sites now drawn
@@ -84,7 +87,11 @@ const got = k => (k === "bookmarks" ? !!data.bookmarks : data[k].length > 0);
 async function load() {
   const first = await ask("Load", { kinds: kinds() });
   if (!first) { if (!drawn) render(); return; }
-  if (!arranging) layout = G.normalise(first.layout); // while arranging, the page's own is the newest
+  if (!arranging) { // while arranging, the page's own is the newest
+    const kept = G.normalise(first.layout);
+    if (stepShown && !G.same(kept, layout)) hush(); // arranged elsewhere since: that is not this chip's to undo
+    layout = kept;
+  }
   privateWindows = first.privateWindows !== false;
   for (const [url, icon] of Object.entries(first.icons || {})) if (icon) icons.set(url, icon);
   // The stored arrangement may show more than the suggested one this was asked for.
@@ -437,7 +444,7 @@ function placeSite(s) {
 }
 
 /* A change to the arrangement made from a menu. While arranging it is a step
- * like any other (Undo in the bar); otherwise the word after it offers Undo. */
+ * like any other (the chip); otherwise the word after it offers Undo. */
 function change(next, word) {
   if (arranging) { commit(next); return; }
   if (G.same(next, layout)) return;
@@ -471,6 +478,8 @@ async function copy(text) {
 let chipTimer = 0;
 function say(text, action, act) {
   clearTimeout(chipTimer);
+  stepShown = false;
+  if (!arranging) undo = [];
   const parts = [el("span", { textContent: text })];
   if (action) {
     const b = el("button", { type: "button", textContent: action });
@@ -483,8 +492,21 @@ function say(text, action, act) {
 }
 function hush() {
   clearTimeout(chipTimer);
+  stepShown = false;
+  if (!arranging) undo = [];
   chip.hidden = true;
   chip.replaceChildren();
+}
+/* The chip for the arrangement's own steps: Undo alone. Each press takes one more step back. */
+function offerBack() {
+  if (!undo.length) { hush(); return; }
+  clearTimeout(chipTimer);
+  const b = el("button", { type: "button", textContent: "Undo", title: "Take the last change back" });
+  b.addEventListener("click", back);
+  chip.replaceChildren(b);
+  chip.hidden = false;
+  stepShown = true;
+  chipTimer = setTimeout(hush, CHIP_MS);
 }
 
 /** A web address as typed → the address, or null. "example.org" is https://example.org/. */
@@ -532,7 +554,7 @@ function setArranging(on) {
   if (arranging === on) return;
   closeMenu(false);
   arranging = on;
-  undo = [];
+  if (!stepShown) undo = [];
   document.body.classList.toggle("arranging", on);
   bar.hidden = !on;
   render();
@@ -547,6 +569,7 @@ function commit(next, before = layout) {
   layout = next;
   save();
   show();
+  offerBack();
 }
 /** Draw the arrangement, and fetch what a tile that has just come onto the page shows. */
 function show() {
@@ -559,6 +582,7 @@ function back() {
   layout = undo.pop();
   save();
   show();
+  offerBack();
 }
 
 function drawBar() {
@@ -577,12 +601,16 @@ function drawBar() {
   }
   if (parts.length) parts.push(el("span", { class: "gap" }));
   if (!G.isSuggested(layout)) parts.push(button("Suggested arrangement", () => commit(G.suggested()), "Back to how the page started (Undo brings yours back)"));
-  if (undo.length) parts.push(button("Undo", back));
   parts.push(button("Done", () => setArranging(false)));
   const had = document.activeElement?.parentNode === bar ? document.activeElement.textContent : null;
   bar.replaceChildren(...parts);
+  measureBar();
   if (had) ([...bar.querySelectorAll("button")].find(b => b.textContent === had) || bar.lastChild).focus({ preventScroll: true });
 }
+
+// The chip stands over the bar, however many lines the bar has.
+const measureBar = () => document.body.style.setProperty("--bar", bar.offsetHeight + "px");
+new ResizeObserver(measureBar).observe(bar);
 
 function metrics() {
   const cs = getComputedStyle(document.documentElement);

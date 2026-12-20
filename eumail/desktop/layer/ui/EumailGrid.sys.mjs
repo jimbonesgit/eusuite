@@ -7,11 +7,12 @@
  * (docs/GRID_PRINCIPLE.md; the rules are eubrowser's new tab's, EumailGridRules.sys.mjs): the Arrange button, a hold
  * on any part of the area that has no use of its own for a press, or a right click › "Arrange tiles". Drag a
  * tile to move it (what it covers goes down), its corner to resize it, × to take it off; the bar adds one (Unread,
- * Recent from people, Search, a folder), undoes, goes back to the suggested arrangement (plain), Done. Arrows move
+ * Recent from people, Search, a folder), goes back to the suggested arrangement (plain), Done. Each change brings the
+ * family's chip, which takes it back (about ten seconds, also after Done; docs/FAMILY_UI.md §14). Arrows move
  * the focused tile, Shift+arrows resize it, Delete takes it off, Ctrl+Z undoes, Esc is Done.
  *
  * Kept per profile in the pref `eumail.grid.tiles` (nothing kept while plain); every 3-pane tab shows the same.
- * `eumail.grid` false: no grid and no Arrange button (the gear's "Tiles where no mail is open").
+ * `eumail.grid` false: no grid and no Arrange button (eumail's settings, "Tiles where no mail is open").
  *
  * What the tiles show is read from Thunderbird's own folders (counts, the newest mails' headers), never fetched;
  * opening goes through eumail's search module (Back returns), a middle click or Ctrl+click opens a tab.
@@ -29,6 +30,7 @@ export const P = {
 const SHEET = "resource://eumail-ui/grid.css";
 const ROW = 40, GAP = 10;
 const HOLD_MS = 500, HOLD_SLOP = 8;
+const CHIP_MS = 10000;   // as ui-core's GridUndo
 const F = Ci.nsMsgFolderFlags;
 const QUIET = F.Junk | F.Trash | F.SentMail | F.Drafts | F.Templates | F.Queue | F.Virtual | F.Archive;
 let H = null;   // { el, pref, report, typing }
@@ -112,8 +114,7 @@ function author(h) {
 function when(us) {
   const d = new Date(us / 1000), now = new Date();
   if (d.toDateString() == now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  if (d.getFullYear() == now.getFullYear()) return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return d.getFullYear() + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0");   // the family's date (eu-common EuDate)
 }
 const unread = f => { try { return Math.max(0, f.getNumUnread(false)); } catch (e) { return 0; } };
 /** A folder's name as the folder list shows it (Thunderbird renamed prettyName to localizedName for folders). */
@@ -128,6 +129,23 @@ export function attach(about) {
   about.eumailGrid = new Grid(about, pane);
 }
 
+/** The gear's "Arrange tiles": the mail area of [win]'s folder tab (the one in front, else the first) emptied and arranged. */
+export function arrange(win) {
+  const tabmail = win.document.getElementById("tabmail");
+  if (!tabmail.currentAbout3Pane) { const t = tabmail.tabInfo.find(x => x.mode.name == "mail3PaneTab"); if (t) tabmail.switchToTab(t); }
+  const about = tabmail.currentAbout3Pane, grid = about?.eumailGrid;
+  if (!grid) return;
+  try { if (about.paneLayout?.messagePaneSplitter?.isCollapsed) about.paneLayout.messagePaneSplitter.isCollapsed = false; } catch (e) { report("mail area", e); }
+  if (!grid.plain()) about.eumailCloseMail?.();
+  let tries = 0;
+  const go = () => {   // (the mail leaves a moment after it is closed)
+    grid.check();
+    if (!grid.root.hidden) grid.setArranging(true);
+    else if (tries++ < 20) about.setTimeout(go, 50);
+  };
+  go();
+}
+
 class Grid {
   constructor(about, pane) {
     this.about = about;
@@ -135,7 +153,7 @@ class Grid {
     this.doc = about.document;
     this.layout = stored();
     this.arranging = false;
-    this.undo = [];
+    this.undo = [];                  // what the chip and Ctrl+Z go back to, the last change last
     this.tiles = new Map();          // id → { el, body }
     this.rowsOf = new WeakMap();     // a mail row → its header; a folder row → its folder
     this.dirty = true;
@@ -149,7 +167,10 @@ class Grid {
     this.scroller.appendChild(this.grid);
     this.bar = el(doc, "div", { class: "eg-bar", role: "toolbar", "aria-label": "Arranging", hidden: "hidden" });
     this.arrange = el(doc, "button", { class: "eg-arrange", type: "button", title: "Put tiles here: unread mail, people, a folder, a search (or hold on an empty part)" }, "Arrange tiles");
-    this.root.append(this.scroller, this.bar, this.arrange);
+    this.chip = el(doc, "button", { class: "eg-chip", type: "button", title: "Take the last change back", hidden: "hidden" }, "Undo");
+    this.foot = el(doc, "div", { class: "eg-foot" });   // the chip stands over the bar, whatever its height
+    this.foot.append(this.chip, this.bar);
+    this.root.append(this.scroller, this.foot, this.arrange);
     pane.appendChild(this.root);
     this.menu = xul(doc, "menupopup", { id: "eumailGridMenu" });
     (doc.querySelector("popupset") || doc.body || doc.documentElement).appendChild(this.menu);
@@ -193,7 +214,7 @@ class Grid {
       try { web.addProgressListener(this.web, Ci.nsIWebProgress.NOTIFY_LOCATION); } catch (e) { /* checked on every hidden change anyway */ }
     }
     this.prefs = { observe: (s, t, name) => {
-      if (name == P.tiles && !this.saving) { this.layout = stored(); this.undo = []; this.render(); }
+      if (name == P.tiles && !this.saving) { this.layout = stored(); this.hush(true); this.render(); }
       if (name == P.on) this.check();
     } };
     Services.prefs.addObserver(P.tiles, this.prefs);
@@ -213,6 +234,7 @@ class Grid {
     }, { once: true });
 
     this.arrange.addEventListener("click", () => this.setArranging(true));
+    this.chip.addEventListener("click", () => this.back());
     this.root.addEventListener("contextmenu", e => this.context(e));
     this.root.addEventListener("pointerdown", e => this.down(e), true);
     this.root.addEventListener("pointermove", e => this.moved(e));
@@ -367,7 +389,7 @@ class Grid {
   setArranging(on) {
     if (this.arranging == on) return;
     this.arranging = on;
-    this.undo = [];
+    if (!on && this.chip.hidden) this.undo = [];
     this.bar.hidden = !on;
     this.endHold();
     this.render();
@@ -380,6 +402,7 @@ class Grid {
     this.layout = next;
     this.save();
     this.render();
+    this.say();
     for (const t of next.tiles) if (!R.tile(before, t.id)) this.fill(t);
   }
   save() { this.saving = true; try { keep(this.layout); } catch (e) { report("keep", e); } finally { this.saving = false; } }
@@ -388,6 +411,18 @@ class Grid {
     this.layout = this.undo.pop();
     this.save();
     this.render();
+    this.say();
+  }
+  /** The chip, while there is a change to take back. It goes by itself; while arranging, Ctrl+Z still goes back after that. */
+  say() {
+    this.about.clearTimeout(this.chipTimer);
+    this.chip.hidden = !this.undo.length;
+    if (this.undo.length) this.chipTimer = this.about.setTimeout(() => this.hush(), CHIP_MS);
+  }
+  hush(all = false) {
+    this.about.clearTimeout(this.chipTimer);
+    if (!this.arranging || all) this.undo = [];
+    this.chip.hidden = true;
   }
   drawBar() {
     const doc = this.doc;
@@ -401,7 +436,6 @@ class Grid {
     parts.push(button("+ A folder", (ev, b) => { this.folderMenu(this.menu); this.menu.openPopup(b, "before_start", 0, -4, false, false); }, "A folder's newest mails and its unread count"));
     parts.push(el(doc, "span", { class: "eg-gap" }));
     if (!R.isSuggested(this.layout)) parts.push(button("Suggested arrangement", () => this.commit(R.suggested()), "Back to how the area started: plain (Undo brings yours back)"));
-    if (this.undo.length) parts.push(button("Undo", () => this.back()));
     parts.push(button("Done", () => this.setArranging(false)));
     const had = doc.activeElement?.parentNode === this.bar ? doc.activeElement.textContent : null;
     this.bar.replaceChildren(...parts);

@@ -181,6 +181,8 @@ def main():
     apps = os.path.join(home, ".local/share/applications"); os.makedirs(apps, exist_ok=True)
     with open(os.path.join(apps, "test-viewer.desktop"), "w") as f:
         f.write(f"[Desktop Entry]\nType=Application\nName=Test viewer\nExec={viewer} %f\nMimeType=text/plain;\n")
+    look = os.path.abspath(sys.argv[sys.argv.index("--look") + 1]) if "--look" in sys.argv else None   # pictures of the gear and the settings page, kept there
+    if look: prefs["eumail.test.look"] = True
     with open(os.path.join(profile, "user.js"), "w") as f:
         for k, v in prefs.items():
             f.write(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n")
@@ -212,7 +214,11 @@ def main():
         try: return json.load(open(path))
         except (OSError, ValueError): return {}
 
-    r = start(1)
+    r = start(1, wait=150)
+    if look:
+        os.makedirs(look, exist_ok=True)
+        for n in os.listdir(profile):
+            if n.startswith("look-"): __import__("shutil").copy(os.path.join(profile, n), look)
     print("     first start:", json.dumps(r, indent=1))
     check("the self-test ran without an error", bool(r) and not r.get("errors"), r.get("errors"))
     check("name: the window's title says eumail, not Thunderbird", "eumail" in r.get("title", "") and "Thunderbird" not in r.get("title", ""), r.get("title"))
@@ -234,9 +240,43 @@ def main():
     check("tones: switched off, the plain palette; kept where eumeter's switch for every app keeps it; and on again", t.get("off") == "" and t.get("file") == "off" and t.get("again") == t.get("want") and t.get("file2") == "on", t)
     check("gear at the top right, before Thunderbird's menu button", bool(r.get("gear") and r.get("gearBeforeAppMenu")), r)
     menu = r.get("gearMenu") or []
-    check("gear: empty folders, conversation, mail only, checking, other addresses, Open settings last",
-          menu[-1:] == ["Open settings"] and "Conversation view" in menu and "Show empty folders" in menu and "Thunderbird's calendar, tasks, chat and address book" in menu
-          and any("Test account: " in m for m in menu) and any(m.startswith("Your other addresses") for m in menu), menu)
+    check("gear: short, in the family's order, eumail's settings then Thunderbird's last",
+          menu == ["Dark", "Light", "As the device", "-", "Conversation view", "Show empty folders", "Arrange tiles", "-", "Scheduled mails", "How new mail arrives", "-",
+                   "Open eumail's settings", "Open Thunderbird's settings"], menu)
+    check("gear: How new mail arrives, an account a line, Account settings at its end",
+          r.get("gearArrives") == ["Test account: only when you ask (Get Messages)", "-", "Account settings"], r.get("gearArrives"))
+    sp = r.get("settings") or {}
+    want = {  # every line the gear had before 2026-12-20 that is not in it now, and the group it went to
+        "Look": ["Colours", "Dark", "Light", "As the device", "Tones follow the day and seasons", "The family's tabs", "Tiles where no mail is open"],
+        "Reading": ["Conversation view", "Show empty folders", "eumeter on a mail's menu", "“Open with” on attachments", "Attachments open by what the file is"],
+        "Writing and sending": ["Write in the main window", "Replies and forwards there too", "Undo send", "Send later", "Pasted text drops the page's colours and typefaces", "Sent mail is always read"],
+        "Search": ["People, suggestions, best results", "Searches and opened mails in the same tab"],
+        "Conversations in the list": ["One entry per conversation, everyone in it named", "Conversations opened out, a row per mail", "Each mail separately, no conversations"],
+        "Other languages": ["Translate them, on this computer", "Offer to translate", "Leave them as they are"],
+        "New mail and accounts": ["Test account", "Your other addresses (send as)", "All of this account's server settings", "Account settings"],
+        "From Gmail": ["Coming from Gmail", "Gmail's keys", "Gmail labels under a mail", "Edit Gmail labels from a mail"],
+        "Thunderbird's own parts": ["Thunderbird's calendar, tasks, chat and address book", "Side bar: contacts, calendar, tasks, chat", "Thunderbird's settings"],
+    }
+    gr = sp.get("groups") or {}
+    check("settings page: opens in a tab from the gear, eumail's own address", sp.get("opened") is True and sp.get("url") == "chrome://eumail/content/settings.html" and sp.get("tabTitle") == "eumail's settings", [sp.get("url"), sp.get("tabTitle")])
+    check("settings page: every line the gear had, in its group, the groups in order", list(gr) == list(want) and all(x in gr[g] for g in want for x in want[g]), gr)
+    check("settings page: no em dash in its words", "—" not in (sp.get("says") or "—"), sp.get("says"))
+    check("settings page: a switch turns the setting; the setting changed elsewhere turns the switch", sp.get("live") == [False, True, False], sp.get("live"))
+    flips = {"Tones follow the day and seasons": "eu.tones", "The family's tabs": "eumail.familyTabs", "Two-line mail list": "eumail.layout.gmail", "Tiles where no mail is open": "eumail.grid",
+             "Conversation view": "eumail.conversation", "Show empty folders": "eumail.folders.show_empty", "eumeter on a mail's menu": "eumail.family.menu", "“Open with” on attachments": "eumail.attachments.open_with",
+             "Attachments open by what the file is": "eumail.attachments.kind_by_file", "Write in the main window": "eumail.compose.pane", "Replies and forwards there too": "eumail.compose.pane_replies",
+             "Send later": "eumail.compose.send_later", "Pasted text drops the page's colours and typefaces": "eumail.compose.cleanPaste", "Sent mail is always read": "eumail.sent.read",
+             "People, suggestions, best results": "eumail.search", "Searches and opened mails in the same tab": "eumail.inPlace", "Gmail's keys": "eumail.keys.gmail", "Gmail labels under a mail": "eumail.labels.show",
+             "Edit Gmail labels from a mail": "eumail.labels.edit", "Thunderbird's calendar, tasks, chat and address book": "eumail.mailOnly"}
+    check("settings page: each switch turns its own setting, only that, and back", sp.get("flips") == {k: [v] for k, v in flips.items()}, sp.get("flips"))
+    check("settings page: replies there too waits for writing in the main window", sp.get("needs") == [True, False], sp.get("needs"))
+    check("settings page: undo send, conversations in the list, other languages, the colours", sp.get("undo") == [0, 10] and sp.get("threads") == ["separate", "conversation"] and sp.get("translate") == "ask" and sp.get("light") and sp.get("dark"), [sp.get(k) for k in ("undo", "threads", "translate", "light", "dark")])
+    check("settings page: how an account's new mail arrives, changed there and said", sp.get("arrives") == ["New mail arrives every 15 minutes.", "New mail arrives only when you ask (Get Messages)."], sp.get("arrives"))
+    check("settings page: it scrolls, nothing sideways, its words can be selected", sp.get("scrolls") is True and sp.get("wide") is True and sp.get("select") == "text", [sp.get("scrolls"), sp.get("wide"), sp.get("select")])
+    check("settings page: the search leaves the lines that say it; none says so", sp.get("find") == ["Gmail labels under a mail", "Edit Gmail labels from a mail"] and (sp.get("findNone") or [1])[0] == 0 and "zebra" in sp["findNone"][1]
+          and sp.get("findAll") == sum(len(v) for v in gr.values()), [sp.get("find"), sp.get("findNone"), sp.get("findAll")])
+    check("settings page: opened again, the same tab", sp.get("tabs") == 1 and sp.get("there") is True, [sp.get("tabs"), sp.get("there")])
+    check("gear: Arrange tiles arranges the empty mail area, from any tab", sp.get("arranging") is True, sp.get("arranging"))
     check("checking said in words", r.get("checked") == ["Test account: only when you ask (Get Messages)"], r.get("checked"))
     check("start page is eumail's own file", r.get("startPage", "").startswith("file://") and r.get("startPage", "").endswith("/eumail-ui/start.html"), r.get("startPage"))
     check("tab bar always shown; a mail opens in a tab", r.get("autoHide") is False and r.get("openBehavior") == 2, [r.get("autoHide"), r.get("openBehavior")])
@@ -262,9 +302,6 @@ def main():
     check("dark by default (Thunderbird's dark theme; the look is dark)", d.get("theme") == "thunderbird-compact-dark@mozilla.org" and r.get("dark") is True, [d.get("theme"), r.get("dark")])
     check("no policy (no \"managed by an organization\"); the profile's extensions are looked at, not held",
           d.get("managed") is False and d.get("scan") == 5 and d.get("autoDisable") == 14, d)
-    check("gear: Dark · Light · As the device, keys, undo send, labels, Coming from Gmail",
-          all(x in menu for x in ("Dark", "Light", "As the device", "Gmail labels under a mail", "Coming from Gmail"))
-          and any(m.startswith("Gmail's keys") for m in menu) and any(m.startswith("Undo send") for m in menu), menu)
     cn = r.get("counts") or []
     check("folders: only the inbox's count is the amber pill", any(c["type"] == "inbox" for c in cn) and any(c["type"] != "inbox" for c in cn)
           and all(c["plain"] == (c["type"] != "inbox") for c in cn), cn)
@@ -373,11 +410,7 @@ def main():
     fo = cm.get("fromOutside")
     check("eumail -compose (eu://eumail/compose) opens a pane, not a window", fo is None or (fo.get("to") == "dora@example.invalid" and fo.get("subject") == "From outside" and fo.get("prevented") is True and fo.get("windows") is True), fo)
     check("templates: saved from a pane, put into another (subject and text)", cm.get("template") == {"found": True, "subject": "Canned answer", "text": True}, cm.get("template"))
-    check("compose: the gear turns it off; Shift and templates go to Thunderbird's window", cm.get("offTakes") is False and cm.get("takes") == [True, False, False], cm)
-    gm = cm.get("gear") or []
-    check("gear: Write in the main window, replies there too, Send later, Scheduled mails, labels, eumeter, Open with",
-          all(x in gm for x in ("Write in the main window", "Replies and forwards there too", "Send later (beside Send)", "Edit Gmail labels from a mail"))
-          and any(m.startswith("Scheduled mails") for m in gm) and any(m.startswith("eumeter on a mail") for m in gm) and any("Open with" in m for m in gm), gm)
+    check("compose: its setting turns it off; Shift and templates go to Thunderbird's window", cm.get("offTakes") is False and cm.get("takes") == [True, False, False], cm)
     sl = r.get("later") or {}
     check("send later: Gmail's choices (tomorrow morning, afternoon, Monday morning)", sl.get("times") == ["Tomorrow morning 2 8", "Tomorrow afternoon 2 13", "Monday morning 1 8"], sl.get("times"))
     check("send later: listed, kept in Drafts, the pane closed; nothing sent early", sl.get("listed") == ["Scheduled test"] and sl.get("inDrafts") == 1 and sl.get("paneGone") is True and sl.get("early") == 0, sl)

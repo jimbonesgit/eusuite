@@ -47,7 +47,7 @@
    side, so tab and page are one surface; words only, 12 px, 500; a ✕ on every tab while there
    are two or more, an 18 px round ground under the pointer; the one under the pointer a
    shade lighter. Thunderbird's tab elements are only dressed: dragging, the tab list, the
-   menus stay its own. eumail.familyTabs false (the gear) gives the flat strip below. */
+   menus stay its own. eumail.familyTabs false (eumail's settings) gives the flat strip below. */
 @media -moz-pref("eumail.familyTabs") {
   :root:is([theme-effective-id^="thunderbird-compact"], [theme-effective-id^="default-theme"], :not([theme-effective-id])) {
     --eu-band: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d0, #0D0A08));
@@ -369,7 +369,7 @@ li.eumail-empty { display: none !important; }
 
 /* Mail only (Jim, 2026-12-18: "eumail doesnt need thunderbirds calendar/tasks/chat/address book sidebar stuff"):
    their side bar and its button, the today pane, their menu entries and buttons out of sight while eumail.mailOnly
-   (the gear's "Thunderbird's calendar, tasks, chat and address book" brings them back). Nothing is deleted. */
+   (the settings page's "Thunderbird's calendar, tasks, chat and address book" brings them back). Nothing is deleted. */
 @media -moz-pref("eumail.mailOnly") {
   :is(#spacesToolbar, #spacesPinnedButton, #spacesToolbarReveal, #today-pane-panel, #today-splitter, #todayPaneSplitter,
       #appmenu_spacesToolbar, #appmenu-new-calendar, #appmenu-open-calendar, #appmenu-new-chat-account,

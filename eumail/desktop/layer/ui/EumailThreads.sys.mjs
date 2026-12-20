@@ -3,7 +3,7 @@
  * [the sender] then in the entries list should say all members not just latest, maybe latest first").
  *
  * Thunderbird's own model, nothing faked: a folder's view is threaded or not (its view flags, kThreadedDisplay), and a
- * threaded view shows each thread folded to one row or opened out (kExpandAll). The gear's choice, `eumail.threads`:
+ * threaded view shows each thread folded to one row or opened out (kExpandAll). The choice in eumail's settings, `eumail.threads`:
  *
  *   "conversation"  one entry per conversation: threaded, folded (the default, new and existing profiles)
  *   "open"          conversations opened out: threaded, every mail of a thread its own row under the first
@@ -14,7 +14,12 @@
  *
  * WHO IS IN IT: a folded conversation's row names everyone in it, latest first ("Ann, Bob, me (4)"), where Thunderbird
  * names one sender. The mails are the thread's in that folder (nsIMsgThread) and the person's own replies to it from
- * the Sent folders (a Gmail inbox holds none of them); the count is all of them. Only the row's text changes; the
+ * the Sent folders (a Gmail inbox holds none of them); the count is all of them.
+ *
+ * ITS DATE is its newest mail's in that folder (2026-12-20). Thunderbird sorts a thread by its newest mail
+ * (mailnews.sort_threads_by_root is false) but writes the oldest one's date on the row, so the list read as out of order.
+ *
+ * Only the row's text changes; the
  * row, its selection, sort and everything else are Thunderbird's.
  */
 
@@ -170,8 +175,36 @@ export function participants(thread) {
   return { text: shown.join(", ") + (all.length > 1 ? ` (${all.length})` : ""), title: whole.join("\n"), count: all.length };
 }
 
+// Thunderbird's own ways to write a date in the list (mail.ui.display.dateformat.*, the person's to set), followed here
+// because it writes one only for a mail that has a row. 0 the time alone · 1 long · 2 short · 3 year and month · 4 weekday
+const WAYS = { 1: { dateStyle: "long" }, 2: { dateStyle: "short" }, 3: { year: "numeric", month: "2-digit" }, 4: { weekday: "short" } };
+export function dateSaid(us, now = new Date()) {
+  const d = new Date(us / 1000), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.ceil((midnight - d) / 86400000);      // 0: today (or later), 1: yesterday
+  const which = d.toDateString() == now.toDateString() ? "today" : d < now && days < 7 ? "thisweek" : "default";
+  const way = WAYS[Services.prefs.getIntPref("mail.ui.display.dateformat." + which, which == "today" ? 0 : 2)];
+  const write = o => new Services.intl.DateTimeFormat(undefined, o).format(d);
+  if (!way) return write({ timeStyle: "short" });
+  if (way.dateStyle) return write({ ...way, timeStyle: "short" });
+  return write(way) + " " + write({ timeStyle: "short" });
+}
+
+/** A folded conversation's row carries the date of its newest mail here. */
+function date(row) {
+  const v = row.view, i = row._index;
+  if (!v || i == null || i < 0) return;
+  let thread = null, root = null;
+  try { if (!v.isContainer(i) || v.isContainerOpen(i)) return; thread = v.getThreadContainingIndex(i); root = v.getMsgHdrAt(i); } catch (e) { return; }
+  let newest = 0;
+  for (let n = 0; n < (thread?.numChildren || 0); n++) { const h = thread.getChildHdrAt(n); if (h && h.date > newest) newest = h.date; }
+  if (!newest || newest == root.date) return;
+  const cell = row.dateLine || row.querySelector(".datecol-column");
+  if (cell) cell.textContent = dateSaid(newest);
+}
+
 /** A row of the list that is a folded conversation: its sender text names everyone in it. */
 function dress(row) {
+  date(row);
   if (mode() != "conversation") return;
   const v = row.view, i = row._index;
   if (!v || i == null || i < 0) return;

@@ -8,8 +8,8 @@
  *              calendar / contacts / tasks / chat hidden (its button stays in the top bar)
  *   keepSize   the window's size and place are written down a moment after they change, not
  *              only at a clean quit
- *   gear       a gear at the top right: eumail's few choices, how often mail is checked,
- *              and "Open settings" last (the family's gear)
+ *   gear       a gear at the top right: the few choices reached for often, how new mail arrives,
+ *              then eumail's settings page (settings.html) and Thunderbird's
  *   closeMail  a ✕ over the open mail, and Esc: nothing shown, a plain area
  *   grid       that plain area is a grid of tiles the person arranges, plain until they do (EumailGrid.sys.mjs)
  *   conversation  a thread is one scrolling page (EumailConversation.sys.mjs, docs/EUMAIL.md §11)
@@ -22,7 +22,7 @@
  *   keys       Gmail's single keys (j k e # r a f c s / u …); Thunderbird's j (junk) and
  *              a (archive) no longer act under a Gmail hand
  *   undoSend   a mail waits a few seconds before it leaves: Undo brings the window back
- *   layout     two-line rows in the mail list (the gear goes back to Thunderbird's three)
+ *   layout     two-line rows in the mail list (the settings page goes back to Thunderbird's three)
  *   gmail      a Gmail account, once: no second copy of All Mail / Important downloaded or
  *              indexed, Gmail's spam filter trusted, a "Coming from Gmail" page
  *   search     Gmail's words in the search box (from: subject: is:unread has:attachment
@@ -39,7 +39,7 @@
  *   openWith   an attachment's menu: "Open with" lists the programs this computer has for its
  *              kind (eufiles / euview among them when they take it), the default first
  *
- * Every visible thing has a setting named eumail.* (about:config) to turn it off.
+ * Every visible thing has a setting named eumail.* to turn it off, on eumail's settings page (settings.mjs).
  */
 import * as Compose from "resource://eumail-ui/EumailCompose.sys.mjs";
 import * as Conversation from "resource://eumail-ui/EumailConversation.sys.mjs";
@@ -50,7 +50,6 @@ import * as Threads from "resource://eumail-ui/EumailThreads.sys.mjs";
 import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
 import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
 import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
-import * as Addresses from "resource://eumail-ui/EumailAddresses.sys.mjs";
 import * as Grid from "resource://eumail-ui/EumailGrid.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
@@ -88,6 +87,7 @@ function intPref(name, fallback) {
 
 let started = false;
 let chromeHandle = null; // kept: the overrides live as long as this does
+let pagesHandle = null;  // the same for chrome://eumail/content/ (the settings page)
 
 function pref(name, fallback) {
   try { return Services.prefs.getBoolPref(name, fallback); } catch (e) { return fallback; }
@@ -128,6 +128,10 @@ export function init(dir) {
   if (started) return;
   started = true;
   try { Translate.init(); } catch (e) { report("translate", e); }
+  try {
+    pagesHandle = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup)
+      .registerChrome(Services.io.newFileURI(dir), [["content", "eumail", "resource://eumail-ui/"]]);
+  } catch (e) { report("settings page", e); }
   try { Services.prefs.addObserver(P.mailOnly, () => mailOnlyAll()); } catch (e) { report("mail only", e); }
   if (pref(P.brand, true)) {
     try { brand(dir); } catch (e) { report("brand", e); }
@@ -400,6 +404,9 @@ function gear(win) {
   b.addEventListener("click", () => { fillGear(win, popup); popup.openPopup(b, "after_end", 0, 0, false, false); });
 }
 
+/* SHORT, AND THE REST ON ONE PAGE (Jim, 2026-12-20, the sweep's A11: it had grown to some forty lines). Here: the few
+ * things worth changing without leaving the mails, and what is an act (arranging, the mails waiting, moving to another
+ * app). Every setting, these too, is on eumail's settings page (settings.html, settings.mjs), in groups, with a search. */
 function fillGear(win, popup) {
   const doc = win.document;
   popup.replaceChildren();
@@ -410,129 +417,82 @@ function fillGear(win, popup) {
     return m;
   };
   const sep = () => popup.appendChild(el(doc, "menuseparator", {}, true));
-  // The family's gear (docs/FAMILY_UI.md §6): quick choices first, "Open settings" last.
-  const show = pref(P.showEmpty, false);
-  item("Show empty folders", () => Services.prefs.setBoolPref(P.showEmpty, !show),
-    show ? { type: "checkbox", checked: "true" } : { type: "checkbox" });
-  const conv = pref(P.conversation, true);
-  item("Conversation view", () => {
-    Services.prefs.setBoolPref(P.conversation, !conv);
-    const about = win.document.getElementById("tabmail")?.currentAbout3Pane;
-    if (about) Conversation.reshow(about);
-  }, conv ? { type: "checkbox", checked: "true" } : { type: "checkbox" });
-  // eumail is for mail (Jim, 2026-12-18): Thunderbird's calendar, tasks, chat and address book are out of sight; this brings them back
-  const only = pref(P.mailOnly, true);
-  item("Thunderbird's calendar, tasks, chat and address book", () => Services.prefs.setBoolPref(P.mailOnly, only),
-    only ? { type: "checkbox" } : { type: "checkbox", checked: "true" });
-  const bar = win.gSpacesToolbar;
-  if (bar && !only) {
-    item("Side bar: contacts, calendar, tasks, chat", () => bar.toggleToolbar(!bar.isHidden),
-      bar.isHidden ? { type: "checkbox" } : { type: "checkbox", checked: "true" });
-  }
-  // The look and the habits brought from Gmail: each a switch, on by default.
   const check = (label, on, fn) => item(label, fn, on ? { type: "checkbox", checked: "true" } : { type: "checkbox" });
-  sep();
   // the family's three: Dark · Light · As the device (Thunderbird's dark, light and system themes)
-  const theme = Services.prefs.getCharPref("extensions.activeThemeID", "");
-  for (const [label, id] of [["Dark", DARK_THEME], ["Light", LIGHT_THEME], ["As the device", SYSTEM_THEME]]) {
+  const theme = currentTheme();
+  for (const [label, id] of THEMES) {
     item(label, () => setTheme(id).catch(e => report("theme", e)),
       theme == id ? { type: "radio", name: "eumail-look", checked: "true" } : { type: "radio", name: "eumail-look" });
   }
-  check("Tones follow the day and seasons", pref("eu.tones", true), () => Services.prefs.setBoolPref("eu.tones", !pref("eu.tones", true)));
-  check("The family's tabs", pref(P.familyTabs, true), () => Services.prefs.setBoolPref(P.familyTabs, !pref(P.familyTabs, true)));
-  check("Tiles where no mail is open (Arrange)", pref(Grid.P.on, true), () => Services.prefs.setBoolPref(Grid.P.on, !pref(Grid.P.on, true)));
-  check("Two-line mail list", pref(P.layout, true), () => Services.prefs.setBoolPref(P.layout, !pref(P.layout, true)));
-  check("Gmail's keys (j k e # r a f c s /)", pref(P.keys, true), () => Services.prefs.setBoolPref(P.keys, !pref(P.keys, true)));
-  const undo = intPref(P.undo, 10);
-  check(undo > 0 ? `Undo send (${undo} seconds)` : "Undo send", undo > 0, () => Services.prefs.setIntPref(P.undo, undo > 0 ? 0 : 10));
-  check("Gmail labels under a mail", pref(P.labels, true), () => Services.prefs.setBoolPref(P.labels, !pref(P.labels, true)));
-  item("Coming from Gmail", () => openPage(win, "gmail.html"));
-  // shown as a tab of another family app (eubrowser's "Open eumail in a tab"): its own window again
-  const host = Tabs.lentTo();
-  if (host) item(`Back to its own window (now in ${host})`, () => Tabs.takeBack());
-  // eumail into another family app's strip, as any family app's tab (docs/SHARED_TABS.md §14)
-  for (const h of Tabs.hosts()) item(`Move to ${h}`, () => Tabs.moveTo(h).catch(e => report("move to", e)));
-  // writing (§10.6): in the main window, Send later, the mails waiting to be sent
   sep();
-  check("Write in the main window", pref(P.pane, true), () => Services.prefs.setBoolPref(P.pane, !pref(P.pane, true)));
-  check("Replies and forwards there too", pref(P.paneReplies, true), () => Services.prefs.setBoolPref(P.paneReplies, !pref(P.paneReplies, true)));
-  check("Send later (beside Send)", pref(P.later, true), () => Services.prefs.setBoolPref(P.later, !pref(P.later, true)));
+  const conv = pref(P.conversation, true), show = pref(P.showEmpty, false);
+  check("Conversation view", conv, () => setConversation(!conv));
+  check("Show empty folders", show, () => Services.prefs.setBoolPref(P.showEmpty, !show));
+  if (pref(Grid.P.on, true)) item("Arrange tiles", () => Grid.arrange(win));
+  sep();
   const scheduled = el(doc, "menu", { id: "eumail-gear-scheduled", label: "Scheduled mails" }, true);
   const schedPopup = el(doc, "menupopup", {}, true);
   scheduled.appendChild(schedPopup);
   schedPopup.addEventListener("popupshowing", ev => { if (ev.target == schedPopup) Compose.scheduleMenu(win, schedPopup).catch(e => report("scheduled", e)); });
   popup.appendChild(scheduled);
   Compose.readSchedule().then(l => { scheduled.setAttribute("label", l.length ? `Scheduled mails (${l.length})` : "Scheduled mails"); }).catch(() => {});
-  check("Edit Gmail labels from a mail", pref(P.labelsEdit, true), () => Services.prefs.setBoolPref(P.labelsEdit, !pref(P.labelsEdit, true)));
-  check("eumeter on a mail's menu (link, reminder, home)", pref(P.family, true), () => Services.prefs.setBoolPref(P.family, !pref(P.family, true)));
-  check("\"Open with\" on attachments", pref(P.openWith, true), () => Services.prefs.setBoolPref(P.openWith, !pref(P.openWith, true)));
-  check("Attachments open by what the file is, not the sender's label", pref(P.trueKinds, true), () => Services.prefs.setBoolPref(P.trueKinds, !pref(P.trueKinds, true)));
-  check("Pasted text drops the page's colours and typefaces", pref(P.cleanPaste, true), () => Services.prefs.setBoolPref(P.cleanPaste, !pref(P.cleanPaste, true)));
-  check("Sent mail is always read", pref(P.sentRead, true), () => Services.prefs.setBoolPref(P.sentRead, !pref(P.sentRead, true)));
-  // A mail in another language (Jim 2026-12-07; EumailTranslate.sys.mjs): translated on this computer, offered, or left
-  sep();
-  popup.appendChild(el(doc, "menuitem", { label: "Mails in another language", disabled: "true" }, true));
-  const trm = Translate.mode();
-  for (const [label, m] of [["Translate them, on this computer", "auto"], ["Offer to translate", "ask"], ["Leave them as they are", "off"]])
-    item(label, () => Translate.setMode(m), trm == m ? { type: "radio", name: "eumail-translate", checked: "true" } : { type: "radio", name: "eumail-translate" });
-  sep();
-  // search and opening (Jim 2026-12-02; EumailSearch.sys.mjs): eumail's suggestions and results, and everything in the
-  // tab the person is in (a tab only when asked: middle click, Ctrl+click, Alt+Enter, "Open in New Tab")
-  check("Search: people, suggestions, best results", pref(Search.P.on, true), () => Services.prefs.setBoolPref(Search.P.on, !pref(Search.P.on, true)));
-  check("Searches and opened mails in the same tab", pref(Search.P.inPlace, true), () => Services.prefs.setBoolPref(Search.P.inPlace, !pref(Search.P.inPlace, true)));
-  // Conversations in the mail list (Jim 2026-12-01; EumailThreads.sys.mjs): one entry each (Gmail's way, the default),
-  // opened out, or every mail on its own row
-  sep();
-  popup.appendChild(el(doc, "menuitem", { label: "Conversations in the mail list", disabled: "true" }, true));
-  const tm = Threads.mode();
-  for (const [label, m] of [["One entry per conversation, everyone in it named", "conversation"], ["Conversations opened out, a row per mail", "open"], ["Each mail separately, no conversations", "separate"]])
-    item(label, () => Threads.setMode(m), tm == m ? { type: "radio", name: "eumail-threads", checked: "true" } : { type: "radio", name: "eumail-threads" });
   // How new mail arrives: said per account in plain words, and changed right here (Jim 2026-12-01: "transparent
   // and editable, easy to find"). The same settings as the account's own server page, which stays one click away.
   const servers = checked();
-  if (servers.length) {
-    sep();
-    const head = el(doc, "menuitem", { label: "How new mail arrives", disabled: "true" }, true);
-    popup.appendChild(head);
-    for (const s of servers) {
-      const menu = el(doc, "menu", { label: s.name + ": " + s.says }, true);
-      const sub = el(doc, "menupopup", {}, true);
-      menu.appendChild(sub);
-      arrivalChoices(doc, sub, s.server, () => win.MsgAccountManager("am-server.xhtml", s.server));
-      popup.appendChild(menu);
-    }
-    sep();
-    for (const s of servers) addressMenu(win, popup, s, servers.length > 1);
+  const arrives = el(doc, "menu", { id: "eumail-gear-arrives", label: "How new mail arrives" }, true);
+  const each = el(doc, "menupopup", {}, true);
+  arrives.appendChild(each);
+  for (const s of servers) {
+    const menu = el(doc, "menu", { label: s.name + ": " + s.says }, true);
+    const sub = el(doc, "menupopup", {}, true);
+    menu.appendChild(sub);
+    arrivalChoices(doc, sub, s.server, () => serverSettings(win, s.server));
+    each.appendChild(menu);
   }
+  if (servers.length) each.appendChild(el(doc, "menuseparator", {}, true));
+  const acc = el(doc, "menuitem", { label: "Account settings" }, true);
+  acc.addEventListener("command", () => { try { accountSettings(win); } catch (e) { report("gear", e); } });
+  each.appendChild(acc);
+  popup.appendChild(arrives);
+  // shown as a tab of another family app (eubrowser's "Open eumail in a tab"): its own window again
+  const host = Tabs.lentTo(), hosts = Tabs.hosts();
+  if (host || hosts.length) sep();
+  if (host) item(`Back to its own window (now in ${host})`, () => Tabs.takeBack());
+  // eumail into another family app's strip, as any family app's tab (docs/SHARED_TABS.md §14)
+  for (const h of hosts) item(`Move to ${h}`, () => Tabs.moveTo(h).catch(e => report("move to", e)));
   sep();
-  item("Account settings", () => win.MsgAccountManager(null));
-  item("Open settings", () => win.openTab("preferencesTab", {}));
+  item("Open eumail's settings", () => openSettings(win));
+  item("Open Thunderbird's settings", () => thunderbirdSettings(win));
 }
 
-/** One account's other addresses: those found in its sent mail, a click each, and Thunderbird's own page for any other. */
-function addressMenu(win, popup, s, named) {
-  const doc = win.document;
-  const menu = el(doc, "menu", { label: "Your other addresses (send as)" + (named ? ": " + s.name : ""), class: "eumail-addresses" }, true);
-  const sub = el(doc, "menupopup", {}, true);
-  const other = el(doc, "menuitem", { label: "Another address…" }, true);
-  other.addEventListener("command", () => { try { win.MsgAccountManager("am-main.xhtml", s.server); } catch (e) { report("addresses", e); } });
-  sub.appendChild(other);
-  menu.appendChild(sub);
-  popup.appendChild(menu);
-  let asked = false;
-  sub.addEventListener("popupshowing", ev => {
-    if (ev.target != sub || asked) return;
-    asked = true;
-    const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-    const account = MailServices.accounts.findAccountForServer(s.server);
-    Addresses.offer(doc, sub, other, account, (ids, who) => {
-      if (ids.length) win.eumailCompose?.say?.(`Added: ${who.map(w => w.email).join(", ")}${who.some(w => w.signature) ? ", with the signature found in your sent mail" : ""}. Choose it under From when you write.`);
-    }).catch(e => report("addresses", e));
-    // the addresses already set up: a signature found in their sent mail is offered, never put on unasked
-    Addresses.offerSignatures(doc, sub, other, account, id => {
-      win.eumailCompose?.say?.(`Signature taken for ${id.email}. Change it in Account settings.`);
-    }).catch(e => report("signatures", e));
-  });
+// ── what the settings page asks of this module (settings.mjs) ────────────────────────────
+export const THEMES = [["Dark", DARK_THEME], ["Light", LIGHT_THEME], ["As the device", SYSTEM_THEME]];
+export const currentTheme = () => Services.prefs.getCharPref("extensions.activeThemeID", "");
+export const accountSettings = win => win.MsgAccountManager(null);
+export const serverSettings = (win, server) => win.MsgAccountManager("am-server.xhtml", server);
+export const addressSettings = (win, server) => win.MsgAccountManager("am-main.xhtml", server);
+export const thunderbirdSettings = win => win.openTab("preferencesTab", {});
+export const comingFromGmail = win => openPage(win, "gmail.html");
+const SETTINGS = "chrome://eumail/content/settings.html";
+/** eumail's settings page, in a tab; the one already open is gone to. (A chrome address: the page changes the program's settings, which a file's page may not.) */
+export function openSettings(win) {
+  win.document.getElementById("tabmail").openTab("contentTab", { url: SETTINGS, background: false });
+}
+/** The conversation view on or off, and the mails now shown drawn the new way. */
+export function setConversation(on) {
+  Services.prefs.setBoolPref(P.conversation, on);
+  for (const w of Services.wm.getEnumerator("mail:3pane")) {
+    for (const t of w.document.getElementById("tabmail")?.tabInfo || []) {
+      const about = t.chromeBrowser?.contentWindow;
+      if (about?.eumailConversation && about.threadTree?.selectedIndex >= 0) Conversation.reshow(about);
+    }
+  }
+}
+/** The timed checks offered, in minutes; one the person set elsewhere is among them. */
+export function minutesFor(server) {
+  const mins = [1, 5, 10, 15, 30, 60];
+  if (server.doBiff && !mins.includes(server.biffMinutes)) mins.push(server.biffMinutes), mins.sort((a, b) => a - b);
+  return mins;
 }
 
 /** One account's choices: push (IMAP only), the timed check (off or every N minutes), and its full server page. */
@@ -550,9 +510,7 @@ function arrivalChoices(doc, sub, server, more) {
   }
   const name = "eumail-biff-" + server.key;
   add("Only when I ask (Get Messages)", !server.doBiff, () => { server.doBiff = false; }, { type: "radio", name });
-  const mins = [1, 5, 10, 15, 30, 60];
-  if (server.doBiff && !mins.includes(server.biffMinutes)) mins.push(server.biffMinutes), mins.sort((a, b) => a - b);
-  for (const n of mins) {
+  for (const n of minutesFor(server)) {
     add("Check every " + n + (n == 1 ? " minute" : " minutes"), server.doBiff && server.biffMinutes == n,
       () => { server.biffMinutes = n; server.doBiff = true; }, { type: "radio", name });
   }
@@ -704,7 +662,7 @@ export async function setTheme(id) {
 // ── layout ───────────────────────────────────────────────────────────────────────────────
 // Thunderbird's first window is already Gmail's "reading pane on the right": the list of
 // cards, threads, newest first. What differs is the row: Thunderbird gives each mail three
-// lines, Gmail one or two. Two lines here; the gear's "Two-line mail list" goes back to three.
+// lines, Gmail one or two. Two lines here; the settings page's "Two-line mail list" goes back to three.
 // Set as the DEFAULT, so a number the person picks in Thunderbird's own menu still wins.
 function layout() {
   Services.prefs.getDefaultBranch("").setIntPref("mail.threadpane.cardsview.rowcount", pref(P.layout, true) ? 2 : 3);
@@ -1497,7 +1455,7 @@ export function mailLink(hdr) {
  * that really, its a mail service moreso, we have eu alternatives for those anyway that itnegrate better").
  * eumail-chrome.css hides their side bar, buttons, menus and the today pane under the pref; here the tabs of theirs a
  * session brought back are closed and their keys made to do nothing. Nothing is deleted: contacts stay and still
- * suggest addresses, calendars and chat accounts stay as they were, and the gear's switch brings it all back.
+ * suggest addresses, calendars and chat accounts stay as they were, and the settings page's switch brings it all back.
  */
 const NOT_MAIL_TABS = new Set(["calendar", "tasks", "chat", "addressBookTab"]);
 const NOT_MAIL_KEYS = ["key_addressbook", "todaypanekey", "calendar-new-event-key", "calendar-new-todo-key", "calendar-go-to-today-key",

@@ -79,6 +79,13 @@ def main():
         print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {got}"))
         if not ok: bad.append(name)
     check("ran without an error", not r["errors"] and not r.get("console"), [r["errors"], r.get("console")])
+    dt = r.get("dates", {}); own = dt.get("own", {}); ca = dt.get("cards", {}).get("rows", {}); ta = dt.get("table", {}).get("rows", {})
+    import re as _re
+    check("the list's dates are the family's: 2026/11/19 and the time", len(own) == 11 and all(_re.match(r"2026/11/19, \d", v or "") for v in own.values()), own)
+    newest = {"Garden plan": "g4", "Evil": "e2", "Inline": "i2", "Far": "f2", "Lunch": "l1", "Alone": "a1"}
+    for what, rows in (("cards", ca), ("table", ta)):
+        check(f"a conversation's row carries its newest mail's date ({what})", {k: (v or [0, 0])[1] for k, v in rows.items()} == {k: own.get(v) for k, v in newest.items()}, [rows, own])
+    check("and the rows stand in that order, newest first", dt.get("cards", {}).get("order") == ["f1", "i1", "e1", "a1", "l1", "g1"], dt.get("cards", {}).get("order"))
     t = r.get("thread", {})
     check("a thread is one page: all its mails, mine from Sent in its place", t.get("visible") and t.get("ids") == "g1,g2,g3,g4" and t.get("me") == "Me", t)
     check("the newest open, the older folded with their first words; Thunderbird's panes away", t.get("open") == "g4" and "First of the garden" in t.get("sub", "") and t.get("stock"), t)

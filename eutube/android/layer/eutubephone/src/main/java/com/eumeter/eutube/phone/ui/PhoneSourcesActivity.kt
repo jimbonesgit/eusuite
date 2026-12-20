@@ -72,7 +72,7 @@ class PhoneSourcesActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(32)) }
         page.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_sources_about); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(0))
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(Look.button(this, getString(R.string.eutubephone_arrange)) { startActivity(android.content.Intent(this, PhoneArrangeActivity::class.java)) }, beside())
+        tools.addView(Look.button(this, getString(R.string.eutubephone_arrange_title)) { startActivity(android.content.Intent(this, PhoneArrangeActivity::class.java)) }, beside())
         tools.addView(Look.button(this, getString(R.string.eutubephone_export)) { export() }, beside())
         tools.addView(Look.button(this, getString(R.string.eutubephone_import)) { import() }, beside())
         page.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tools) }, below(12))

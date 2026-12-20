@@ -25,7 +25,7 @@ if [ "${1:-}" = "shot" ]; then
   echo "$2"; exit 0
 fi
 
-out="$("$CHROME" "${common[@]}" --virtual-time-budget=20000 --dump-dom "$URL" 2>/dev/null)"
+out="$("$CHROME" "${common[@]}" --virtual-time-budget=40000 --dump-dom "$URL" 2>/dev/null)"
 result="$(printf '%s' "$out" | python3 -c 'import sys,re,html; m=re.search(r"<pre id=\"result\">(.*?)</pre>", sys.stdin.read(), re.S); print(html.unescape(m.group(1)) if m else "FAIL the page never finished")')"
 printf '%s\n' "$result" | sed 's/^/  /'
 printf '%s' "$result" | tail -1 | grep -q '^PASS$'

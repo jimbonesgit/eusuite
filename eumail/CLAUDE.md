@@ -107,8 +107,20 @@ change is Jim's call).
   composer via ⋯ or Shift. On a mail's menu: copy its eu:// link, "Remind me
   in eumeter" / "Put on eumeter's home" (eumeter's socket ops `capture`,
   `pin`); on an attachment: "Open with" (the system's programs for the
-  kind). Every visible thing has an `eumail.*` pref and a gear entry.
+  kind). Every visible thing has an `eumail.*` pref and a line on eumail's
+  settings page.
   docs/EUMAIL.md §10.
+- **A short gear, and eumail's settings page** (2026-12-20, Jim): the gear holds only what is reached for often (Dark /
+  Light / As the device, Conversation view, Show empty folders, Arrange tiles, Scheduled mails, How new mail arrives, Move
+  to / Back to its own window, then "Open eumail's settings" and "Open Thunderbird's settings"; `fillGear`). Everything
+  else eumail adds is on ONE page, `layer/ui/settings.html` + `.css` + `.mjs`, in groups with a search: **a new choice goes
+  into `GROUPS` there, not into the gear.** It opens in a tab as `chrome://eumail/content/settings.html` (registered at run
+  time in `init`, onto the module folder; a chrome address, because the page writes prefs), one tab of it at a time, and
+  follows a pref changed elsewhere. Older notes here that say "the gear's …" mean its line on that page. ui_test.py
+  (`--look FOLDER` also pictures it).
+- **Dates are the family's** (2026-12-20): `intl.date_time.pattern_override.date_short` defaults to `yyyy/MM/dd`
+  (eumail.cfg; the time alone for today stays Thunderbird's). A folded conversation's row shows its newest mail's date
+  (`date(row)` in EumailThreads.sys.mjs), which is what Thunderbird already sorts by. conversation_test.py.
 - **eumail as a tab of eubrowser** (2026-11-29, docs/SHARED_TABS.md §12): `layer/ui/EumailTabs.sys.mjs`
   serves `$XDG_RUNTIME_DIR/eu/eumail-tabs.sock`; lent, the main window is laid by eushell over
   the page area of the eubrowser window its tab is in (its window buttons hidden, `eu-lent` in eumail-chrome.css); given back, it
@@ -319,9 +331,9 @@ change is Jim's call).
   message builder is untouched; a mail sent later is dated when it goes (`EumailSendLater.freshDate`).
 - **The empty mail area as tiles** (2026-12-18; Jim 2026-11-23: "a custom grid that starts out plain"):
   `layer/ui/EumailGrid.sys.mjs` + `grid.css`, rules `EumailGridRules.sys.mjs` (eubrowser's new tab's). Over the message
-  pane while no mail is shown; plain until arranged (a quiet Arrange at its corner, a hold, or right click › Arrange
-  this area); tiles Unread, Recent from people, Search, any folder; kept in `eumail.grid.tiles`; `eumail.grid` false
-  (gear: "Tiles where no mail is open") removes it. `tests/grid_rules_test.mjs` (Node), `tests/grid_test.py` (~2 min,
+  pane while no mail is shown; plain until arranged (a quiet "Arrange tiles" at its corner, the gear, a hold, or a right
+  click); after a change the family's Undo chip stands over the bar about ten seconds, also after Done; tiles Unread, Recent from people, Search, any folder; kept in `eumail.grid.tiles`; `eumail.grid` false
+  (settings: "Tiles where no mail is open") removes it. `tests/grid_rules_test.mjs` (Node), `tests/grid_test.py` (~2 min,
   two starts). docs/EUMAIL.md §10.4.
 - **Mail only** (2026-12-19; Jim: "eumail doesnt need thunderbirds calendar/tasks/chat/address book sidebar stuff or
   any of that really, its a mail service moreso, we have eu alternatives for those anyway"): pref `eumail.mailOnly`

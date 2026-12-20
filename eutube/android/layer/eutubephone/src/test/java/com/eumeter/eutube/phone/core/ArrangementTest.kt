@@ -30,6 +30,18 @@ class ArrangementTest {
         assertEquals(site, a.shown(both).first().source)
     }
 
+    @Test fun everyChangeCanBeTakenBackAndNothingIsOfferedForNone() {
+        val first = a.step { a.hide(both, "y:TRENDING", true) }
+        val second = a.step { a.first(both, "s:s2") }
+        assertEquals("", first)
+        assertTrue(a.step { a.move(both, "s:s2", -1) } == null)      // already first: nothing to take back
+        val third = a.step { a.reset() }
+        assertTrue(a.suggested)
+        a.restore(third!!); assertEquals("s:s2", keys().first())
+        a.restore(second!!); assertFalse("y:TRENDING" in keys()); assertEquals("all", keys().first())
+        a.restore(first!!); assertTrue(a.suggested)
+    }
+
     @Test fun movingStopsAtTheEnds() {
         a.move(both, "all", -1)
         assertEquals(today, keys())

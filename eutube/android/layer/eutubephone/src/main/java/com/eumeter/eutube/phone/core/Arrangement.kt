@@ -76,8 +76,12 @@ class Arrangement(private val store: TextStore) {
         save(list.map { if (it.key == key) how(it) else it })
     }
 
+    /** The arrangement as it is now, to [restore] it by. */
+    fun now(): String = store.read(KEY).orEmpty()
     /** Back to the suggested arrangement. What it was is returned, so an undo can [restore] it. */
-    fun reset(): String { val was = store.read(KEY).orEmpty(); store.write(KEY, ""); return was }
+    fun reset(): String { val was = now(); store.write(KEY, ""); return was }
+    /** Make [change]; what the arrangement was before it, or null when nothing changed and there is nothing to take back. */
+    fun step(change: () -> Unit): String? { val was = now(); change(); return was.takeIf { it != now() } }
     fun restore(was: String) = store.write(KEY, was)
 
     private fun save(list: List<Place>) = store.write(KEY, Rows.encode(list.map { listOf(it.key, if (it.hidden) "hidden" else "shown", it.shape.name, it.size.name) }))

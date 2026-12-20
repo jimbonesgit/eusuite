@@ -33,7 +33,7 @@
  *
  * eumail.translate = "auto" (default) | "ask" (the line offers, nothing is done until asked) | "off".
  * eumail.translate.never = languages never translated, comma-separated ("de,fr").
- * The gear: "Mails in another language".
+ * eumail's settings: "Mails in another language".
  *
  * It works wherever a mail is shown by Thunderbird's own page (about:message): the mail pane, a mail in
  * its own tab or window, and each mail of eumail's conversation view.

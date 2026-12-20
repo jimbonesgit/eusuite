@@ -18,8 +18,11 @@
  *     remove, take off the grid, arrange);
  *   - a hold on empty grid space (or "Arrange tiles" in a tile's menu) starts arranging: drag a tile to
  *     move it, × takes it off the grid (nothing is unpinned or deleted), "Add" puts back what was
- *     taken off, pins a bookmark, or adds a site by its address; "Suggested arrangement", "Undo" and
- *     "Done" are shown when they can do something.
+ *     taken off, pins a bookmark, or adds a site by its address; "Suggested arrangement" is shown when
+ *     it can do something, and "Done";
+ *   - after a change the family's chip takes it back (docs/FAMILY_UI.md §14): about ten seconds, also
+ *     after Done; swiped away it is gone;
+ *   - with no site to show, one quiet line says that a hold there arranges and adds.
  *
  * The arrangement (the order, and what was taken off) is kept in the app's own preferences. The
  * sites themselves, pinning, editing and removing stay Firefox's (the same interactor its own
@@ -35,6 +38,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -97,8 +101,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mozilla.components.concept.storage.BookmarkNode
 import mozilla.components.feature.top.sites.TopSite
@@ -133,6 +139,12 @@ private const val MIN_COLUMNS = 4
 private const val MAX_COLUMNS = 8
 private const val BOOKMARKS_OFFERED = 60
 private const val REMEMBERED_MAX = 200
+
+/** How long the Undo chip stays: the family's (ui-core's UndoChip). */
+private const val CHIP_MS = 10_000L
+
+/** The line of an empty home waits this long: at a start the sites are still being read. */
+private const val EMPTY_LINE_AFTER_MS = 1_500L
 
 private const val KEY_ORDER = "eubrowser.home_grid.order"
 private const val KEY_HIDDEN = "eubrowser.home_grid.hidden"
@@ -243,10 +255,10 @@ internal fun EubrowserHomeGrid(
     val shown = remember(sites, arrangement) { arranged(sites, arrangement) }
     val takenOff = remember(sites, arrangement) { sites.filter { it.url in arrangement.hidden } }
 
-    // Every finished change goes through here: remembered for Undo (while arranging), kept, drawn.
+    // Every finished change goes through here: remembered for the Undo chip, kept, drawn.
     val keep: (HomeArrangement, HomeArrangement) -> Unit = { next, before ->
         val tidy = tidied(sites, next)
-        if (tidy != before && arranging) undo.add(before)
+        if (tidy != before) undo.add(before)
         arrangement = tidy
         preferences.writeArrangement(tidy)
     }
@@ -280,8 +292,6 @@ internal fun EubrowserHomeGrid(
                 shown = shown,
                 columns = columns,
                 cellWidth = cellWidth,
-                // With everything taken off there is still a row to hold on, to get it back.
-                leastRows = if (arranging || takenOff.isNotEmpty()) 1 else 0,
                 arranging = arranging,
                 onDragStart = { beforeDrag = arrangement },
                 onMove = { from, to -> arrangement = moved(sites, arrangement, from, to) },
@@ -316,25 +326,32 @@ internal fun EubrowserHomeGrid(
                     onBound = onTopSitesItemBound,
                 )
             }
+
+            if (shown.isEmpty() && !arranging) EmptyLine(color = state.colors.titleTextColor)
         }
 
         if (arranging) {
             ArrangeBar(
                 canReturn = !arrangement.isSuggested,
-                canUndo = undo.isNotEmpty(),
                 onAdd = { adding = true },
                 onSuggested = { keep(HomeArrangement(), arrangement) },
+                onDone = { arranging = false },
+            )
+        }
+
+        if (undo.isNotEmpty()) {
+            LaunchedEffect(undo.toList()) {
+                delay(CHIP_MS)
+                undo.clear()
+            }
+            UndoChip(
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 8.dp),
                 onUndo = {
-                    if (undo.isNotEmpty()) {
-                        val before = undo.removeAt(undo.lastIndex)
-                        arrangement = before
-                        preferences.writeArrangement(before)
-                    }
+                    val before = undo.removeAt(undo.lastIndex)
+                    arrangement = before
+                    preferences.writeArrangement(before)
                 },
-                onDone = {
-                    arranging = false
-                    undo.clear()
-                },
+                onDismiss = { undo.clear() },
             )
         }
     }
@@ -373,7 +390,6 @@ private fun SiteTiles(
     shown: List<TopSite>,
     columns: Int,
     cellWidth: Dp,
-    leastRows: Int,
     arranging: Boolean,
     onDragStart: () -> Unit,
     onMove: (Int, Int) -> Unit,
@@ -383,7 +399,7 @@ private fun SiteTiles(
     val density = LocalDensity.current
     val cellW = with(density) { cellWidth.toPx() }
     val cellH = with(density) { CellHeight.toPx() }
-    val rows = ((shown.size + columns - 1) / columns).coerceAtLeast(leastRows)
+    val rows = ((shown.size + columns - 1) / columns).coerceAtLeast(1) // an empty home keeps a row to hold on
 
     val current by rememberUpdatedState(shown)
     val dragStart by rememberUpdatedState(onDragStart)
@@ -571,10 +587,8 @@ private fun SiteFavicon(site: TopSite) {
 @Suppress("LongParameterList")
 private fun ArrangeBar(
     canReturn: Boolean,
-    canUndo: Boolean,
     onAdd: () -> Unit,
     onSuggested: () -> Unit,
-    onUndo: () -> Unit,
     onDone: () -> Unit,
 ) {
     Row(
@@ -584,8 +598,54 @@ private fun ArrangeBar(
     ) {
         Tonal(text = "Add", onClick = onAdd)
         if (canReturn) Tonal(text = "Suggested arrangement", onClick = onSuggested)
-        if (canUndo) Tonal(text = "Undo", onClick = onUndo)
         Tonal(text = "Done", onClick = onDone)
+    }
+}
+
+/** The family's chip (eu-look's EuChip): a pill that takes the last change back; swiped sideways it goes. */
+@Composable
+private fun UndoChip(modifier: Modifier, onUndo: () -> Unit, onDismiss: () -> Unit) {
+    var swipe by remember { mutableStateOf(0f) }
+    val dismiss by rememberUpdatedState(onDismiss)
+    Surface(
+        onClick = onUndo,
+        modifier =
+            modifier
+                .offset { IntOffset(swipe.roundToInt(), 0) }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { if (abs(swipe) > 80.dp.toPx()) dismiss() else swipe = 0f },
+                        onDragCancel = { swipe = 0f },
+                    ) { _, amount -> swipe += amount }
+                },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Text(
+            text = "Undo",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+/** What an empty home says, quietly; gone once there is a site. The hold itself is the ground's, under it. */
+@Composable
+private fun EmptyLine(color: Color) {
+    val ready by
+        produceState(initialValue = false) {
+            delay(EMPTY_LINE_AFTER_MS)
+            value = true
+        }
+    if (!ready) return
+    Box(modifier = Modifier.fillMaxWidth().height(CellHeight), contentAlignment = Alignment.Center) {
+        Text(
+            text = "Hold here to arrange tiles or add a site",
+            color = color.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+            style = FirefoxTheme.typography.caption,
+        )
     }
 }
 

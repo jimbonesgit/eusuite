@@ -234,6 +234,12 @@ export function add(account, who) {
 
 export const words = e => `${e.name ? `${e.name} <${e.email}>` : e.email} (${e.count} sent)`;
 
+/** Sets up [some] of those found, each with the signature its sent mails carry; the identities made. */
+export async function take(account, some) {
+  for (const e of some) { try { e.signature = await signatureFor(account, e.email); } catch (x) { e.signature = null; } }
+  return some.map(e => add(account, e)).filter(Boolean);
+}
+
 /**
  * Puts them at the head of a menu that is open or opening, before [before]: one line each, and all at once where there
  * are several. [done] is told what was added. Nothing found: nothing is shown.
@@ -249,8 +255,7 @@ export async function offer(doc, popup, before, account, done) {
     popup.insertBefore(m, before);
   };
   const put = async some => {
-    for (const e of some) { try { e.signature = await signatureFor(account, e.email); } catch (x) { e.signature = null; } }
-    const ids = some.map(e => add(account, e)).filter(Boolean);
+    const ids = await take(account, some);
     if (done) done(ids, some);
   };
   line("Add, from your sent mail:", null, { disabled: "true" });
@@ -259,16 +264,13 @@ export async function offer(doc, popup, before, account, done) {
   popup.insertBefore(doc.createXULElement("menuseparator"), before);
 }
 
-const short = (s, n) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? one.slice(0, n - 1).trimEnd() + "…" : one; };
-
 /**
- * For each address already set up in [account]: a signature found in its sent mail that it lacks here, offered on one
- * line ("Signature found for …: take it", what it says beside it); one it has already, offered only where the one
- * found differs ("…: use it instead of yours"). Nothing is changed until a line is clicked; a signature kept in a file
- * is left alone. [done] is told (identity, signature) after one is taken.
+ * For each address already set up in [account]: a signature found in its sent mail that it lacks here, or, where it has
+ * one, only if the one found differs: [{ id, sig, label, act }], for the settings page to offer. Nothing is changed until
+ * the person takes one (takeSignature); a signature kept in a file is left alone.
  */
-export async function offerSignatures(doc, popup, before, account, done) {
-  const lines = [];
+export async function signatureOffers(account) {
+  const out = [];
   for (const id of account.identities) {
     if (!id.email) continue;
     const now = hasSignature(id);
@@ -276,15 +278,7 @@ export async function offerSignatures(doc, popup, before, account, done) {
     let sig = null;
     try { sig = await signatureFor(account, id.email); } catch (e) {}
     if (!sig || (now && same(now, sig.preview))) continue;
-    lines.push({ id, sig, label: `${now ? "Another signature" : "Signature"} found for ${id.email}: ${now ? "use it instead of yours" : "take it"} (“${short(sig.preview, 48)}”)` });
+    out.push({ id, sig, label: `${now ? "Another signature" : "Signature"} found for ${id.email}`, act: now ? "Use it instead of yours" : "Take it" });
   }
-  if (!lines.length || !popup.isConnected) return;
-  for (const l of lines) {
-    const m = doc.createXULElement("menuitem");
-    m.setAttribute("label", l.label); m.className = "eumail-found-signature";
-    m.setAttribute("tooltiptext", l.sig.preview);
-    m.addEventListener("command", () => { takeSignature(l.id, l.sig); if (done) done(l.id, l.sig); });
-    popup.insertBefore(m, before);
-  }
-  popup.insertBefore(doc.createXULElement("menuseparator"), before);
+  return out;
 }

@@ -31,19 +31,18 @@ import kotlin.math.abs
  * Home being arranged, on home itself (docs/GRID_PRINCIPLE.md): every place of home is a tile.
  * A tile held is picked up and dragged to its place, the others stepping aside; near the top or
  * the bottom the board scrolls. On each tile: put first, hide or show, and how it is drawn. Above:
- * Done, the way back to the suggested arrangement, and its undo. The same things by buttons alone
+ * Done and the way back to the suggested arrangement. Every change is said to [changed] with the
+ * arrangement as it was, for the Undo chip over home (ui/UndoChip), which outlives Done. The same things by buttons alone
  * are the list ([PhoneArrangeActivity]), one tap away, for a keyboard, a switch or a screen reader.
  *
  * Where tiles sit, which place a finger is over, how the others step aside and how fast the edge
  * scrolls are core/Tiles.kt; this lays views where it says.
  */
 @SuppressLint("ViewConstructor")
-class ArrangeBoard(context: Context, private val arrangement: Arrangement, private val sources: () -> List<Source>, private val nameOf: (Place) -> String, private val onDone: () -> Unit) : LinearLayout(context) {
+class ArrangeBoard(context: Context, private val arrangement: Arrangement, private val sources: () -> List<Source>, private val nameOf: (Place) -> String, private val changed: (String) -> Unit, private val onDone: () -> Unit) : LinearLayout(context) {
     private val field = FrameLayout(context)
     private val scroll = ScrollView(context)
     private val reset: TextView
-    private val undo: TextView
-    private var before: String? = null
     private var grid = TileGrid(1, 1, 1, 0)
     private val tiles = LinkedHashMap<String, View>()
     private val main = Handler(Looper.getMainLooper())
@@ -68,9 +67,8 @@ class ArrangeBoard(context: Context, private val arrangement: Arrangement, priva
         addView(top, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
         val tools = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }
         fun beside() = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
-        reset = Look.button(context, context.getString(R.string.eutubephone_arrange_reset)) { before = arrangement.reset(); fill() }
-        undo = Look.button(context, context.getString(R.string.eutubephone_undo)) { before?.let { arrangement.restore(it) }; before = null; fill() }
-        tools.addView(reset, beside()); tools.addView(undo, beside())
+        reset = Look.button(context, context.getString(R.string.eutubephone_arrange_reset)) { act { arrangement.reset() } }
+        tools.addView(reset, beside())
         tools.addView(Look.button(context, context.getString(R.string.eutubephone_arrange_as_list)) { context.startActivity(Intent(context, PhoneArrangeActivity::class.java)) }, beside())
         addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(tools) })
         addView(Look.text(context, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_arrange_how); setPadding(dp(16), dp(10), dp(16), dp(6)) })
@@ -88,7 +86,6 @@ class ArrangeBoard(context: Context, private val arrangement: Arrangement, priva
         grid = TileGrid.fit(room, dp(150), dp(132), dp(10))
         val places = arrangement.places(sources())
         reset.show(!arrangement.suggested)
-        undo.show(before != null)
         field.removeAllViews(); tiles.clear()
         field.layoutParams = FrameLayout.LayoutParams(grid.width, grid.height(places.size))
         places.forEachIndexed { at, place ->
@@ -99,7 +96,7 @@ class ArrangeBoard(context: Context, private val arrangement: Arrangement, priva
         }
     }
 
-    private fun act(change: () -> Unit) { before = null; change(); fill() }
+    private fun act(change: () -> Unit) { arrangement.step(change)?.let(changed); fill() }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun tile(place: Place, at: Int): View {
@@ -222,7 +219,7 @@ class ArrangeBoard(context: Context, private val arrangement: Arrangement, priva
         main.removeCallbacks(edge)
         view?.parent?.requestDisallowInterceptTouchEvent(false)
         val to = if (keep) now.drop() else null
-        if (to != null) { before = null; arrangement.moveTo(sources(), now.key, to) } else now.cancel()
+        if (to != null) arrangement.step { arrangement.moveTo(sources(), now.key, to) }?.let(changed) else now.cancel()
         fill()
     }
 

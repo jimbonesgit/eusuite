@@ -97,6 +97,8 @@ def main():
         check("a tile dragged to the top: it stays there, what it covered goes down", mv.get("search") == [0, 0, 12, 1] and mv.get("unreadY") == 1 and mv.get("sound"), mv)
         check("Shift+→ makes the focused tile wider", r.get("wider") == 7, r.get("wider"))
         check("Undo takes the last step back", r.get("undone") == 6, r.get("undone"))
+        check("Undo is a chip over the bar, not a button in it; none before a change", r.get("chipBefore") is True and r.get("chip") == {"shown": True, "text": "Undo", "overBar": True, "inBar": False}, [r.get("chipBefore"), r.get("chip")])
+        check("the chip outlives Done, takes the change back, goes by itself after ten seconds", r.get("chipAfter") == {"gone": True, "shown": True, "back": True, "hidden": True, "left": 0}, r.get("chipAfter"))
         check("× takes a tile off, and + offers it again", r.get("away") == {"gone": True, "offered": True}, r.get("away"))
         check("Done: arranging ends, the arrangement stays", r.get("done") == {"arranging": False, "tiles": 4}, r.get("done"))
         check("a mail from a tile opens in this tab", r.get("openedMail") == {"shown": True, "subject": "Garden plan", "gridHidden": True}, r.get("openedMail"))

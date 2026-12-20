@@ -217,11 +217,20 @@ class PhoneHomeActivity : Activity() {
 
     // ── arranging home, on home ──
     private var board: ArrangeBoard? = null
+    private var undo: UndoChip? = null
+
+    /** Left for another screen, which may arrange too: what the chip held is not the last change any more. */
+    override fun onPause() { undo?.forget(); super.onPause() }
 
     /** Home becomes a board of tiles, one per place, until Done (ui/ArrangeBoard). */
     private fun arrange() {
         if (board != null) return
-        val made = ArrangeBoard(this, arrangement, { sources.list }, ::nameOf) { arranged() }
+        val chip = undo ?: UndoChip(this) { was ->
+            arrangement.restore(was)
+            val open = board
+            if (open != null) open.fill() else onResume()     // after Done: home as it was
+        }.also { undo = it }
+        val made = ArrangeBoard(this, arrangement, { sources.list }, ::nameOf, changed = chip::offer) { arranged() }
         board = made
         addContentView(made, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         made.post { made.fill() }

@@ -179,7 +179,87 @@
         if (gear) {
           gear.click();
           out.gearMenu = Array.from(doc.getElementById("eumail-gear-menu").children).map(function (m) { return m.getAttribute("label") || "-"; });
+          out.gearArrives = Array.from(doc.querySelectorAll("#eumail-gear-arrives > menupopup > *")).map(function (m) { return m.getAttribute("label") || "-"; });
+          var shot = async function (w, name) {   // --look: a picture of what is drawn
+            if (!Services.prefs.getBoolPref("eumail.test.look", false)) return;
+            await wait(win, 500);
+            var bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "black");
+            var c = w.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = bmp.width; c.height = bmp.height; c.getContext("2d").drawImage(bmp, 0, 0);
+            var bytes = new Uint8Array(await (await new Promise(function (r) { c.toBlob(r, "image/png"); })).arrayBuffer());
+            await win.IOUtils.write(win.PathUtils.join(Services.dirsvc.get("ProfD", Ci.nsIFile).path, name), bytes);
+          };
+          await shot(win, "look-gear.png");
           doc.getElementById("eumail-gear-menu").hidePopup();
+          // eumail's settings page, opened from the gear: its groups, a switch both ways, the search, one tab of it
+          try {
+            var SP = out.settings = {}, tm0 = doc.getElementById("tabmail"), tabs0 = tm0.tabInfo.length;
+            var gearItem = async function (label) {
+              gear.click(); await wait(win, 200);
+              var m = Array.from(doc.getElementById("eumail-gear-menu").children).find(function (x) { return x.getAttribute("label") == label; });
+              doc.getElementById("eumail-gear-menu").hidePopup(); m.doCommand();
+            };
+            await gearItem("Open eumail's settings");
+            var sb = await until(win, function () { var t = tm0.currentTabInfo, d = t.browser && t.browser.contentDocument; return d && d.querySelector("#groups .row") && t.browser; }, 40);
+            SP.opened = !!sb; SP.url = tm0.currentTabInfo.browser.currentURI.spec;
+            var sw = sb.contentWindow, sd = sb.contentDocument;
+            SP.tabTitle = tm0.currentTabInfo.title;
+            var rowsOf = function () { return Array.from(sd.querySelectorAll("#groups .row, #groups .kind")).filter(function (r) { return !r.hidden; }); };
+            var label = function (r) { return (r.querySelector(".words > div") || r).textContent; };
+            SP.groups = {};
+            for (var g of sd.querySelectorAll("#groups section")) SP.groups[g.querySelector("h2").textContent] = Array.from(g.querySelectorAll(".row, .kind")).map(label);
+            SP.says = sd.body.textContent;
+            var rowOf = function (t) { return rowsOf().find(function (r) { return label(r) == t; }); };
+            var boxOf = function (t) { return rowOf(t).querySelector("input, select, button"); };
+            // a switch on the page turns the setting; the setting changed elsewhere turns the switch
+            SP.live = [boxOf("Show empty folders").checked]; boxOf("Show empty folders").click();
+            SP.live.push(Services.prefs.getBoolPref("eumail.folders.show_empty"));
+            Services.prefs.setBoolPref("eumail.folders.show_empty", false); await wait(win, 300);
+            SP.live.push(boxOf("Show empty folders").checked);
+            // every yes/no line turns what it says, and back
+            SP.flips = {};
+            var before = function () { var o = {}; for (var b of ["eumail.", "eu."]) for (var n of Services.prefs.getChildList(b)) if (Services.prefs.getPrefType(n) == 128) o[n] = Services.prefs.getBoolPref(n); return o; };
+            for (var r of rowsOf()) {
+              var x = r.querySelector("input.switch"); if (!x || x.disabled || /Side bar/.test(label(r))) continue;
+              var a = before(), was = x.checked; x.click(); await wait(win, 120); var b2 = before();
+              SP.flips[label(r)] = Object.keys(b2).filter(function (n) { return a[n] !== b2[n]; });
+              if (x.checked == was) SP.flips[label(r)].push("the switch did not stay");
+              x.click(); await wait(win, 120);
+              var c2 = before(); if (Object.keys(c2).some(function (n) { return a[n] !== c2[n]; })) SP.flips[label(r)].push("not back");
+            }
+            // one that needs another
+            Services.prefs.setBoolPref("eumail.compose.pane", false); await wait(win, 300);
+            SP.needs = [boxOf("Replies and forwards there too").disabled]; Services.prefs.setBoolPref("eumail.compose.pane", true); await wait(win, 300);
+            SP.needs.push(boxOf("Replies and forwards there too").disabled);
+            // choices
+            var choose = function (box, v) { box.value = v; box.dispatchEvent(new sw.Event("change", { bubbles: true })); };
+            choose(boxOf("Undo send"), "0"); SP.undo = [Services.prefs.getIntPref("eumail.send.undo_seconds")]; choose(boxOf("Undo send"), "10"); SP.undo.push(Services.prefs.getIntPref("eumail.send.undo_seconds"));
+            boxOf("Each mail separately, no conversations").click(); SP.threads = [Services.prefs.getCharPref("eumail.threads")]; boxOf("One entry per conversation, everyone in it named").click(); SP.threads.push(Services.prefs.getCharPref("eumail.threads"));
+            var tr0 = Services.prefs.getCharPref("eumail.translate"); boxOf("Offer to translate").click(); SP.translate = Services.prefs.getCharPref("eumail.translate"); Services.prefs.setCharPref("eumail.translate", tr0);
+            boxOf("Light").click(); SP.light = await until(win, function () { return Services.prefs.getCharPref("extensions.activeThemeID") == "thunderbird-compact-light@mozilla.org"; }, 20);
+            await shot(sw, "look-settings-light.png");
+            boxOf("Dark").click(); SP.dark = await until(win, function () { return Services.prefs.getCharPref("extensions.activeThemeID") == "thunderbird-compact-dark@mozilla.org" && boxOf("Dark").checked; }, 20);
+            // how an account's new mail arrives, changed here and said again
+            choose(boxOf("Test account"), "15"); await wait(win, 400);
+            SP.arrives = [rowOf("Test account").querySelector(".note").textContent]; choose(boxOf("Test account"), "0"); await wait(win, 400);
+            SP.arrives.push(rowOf("Test account").querySelector(".note").textContent);
+            await shot(sw, "look-settings.png");
+            sd.scrollingElement.scrollTop = 900; await shot(sw, "look-settings-2.png"); sd.scrollingElement.scrollTop = 99999; await shot(sw, "look-settings-3.png");
+            SP.scrolls = sd.scrollingElement.scrollTop > 300; SP.wide = sd.documentElement.scrollWidth <= sd.documentElement.clientWidth;
+            sd.scrollingElement.scrollTop = 0;
+            SP.select = sw.getComputedStyle(rowOf("Gmail's keys").querySelector(".note")).userSelect; SP.ground = sw.getComputedStyle(sd.body).backgroundColor;
+            // the search
+            var find = sd.getElementById("find"), ask = function (t) { find.value = t; find.dispatchEvent(new sw.Event("input")); return rowsOf().map(label); };
+            SP.find = ask("gmail label"); await shot(sw, "look-settings-find.png");
+            SP.findNone = [ask("zebra").length, sd.getElementById("none").textContent]; SP.findAll = ask("").length;
+            // opened again: the same tab
+            tm0.switchToTab(0); await gearItem("Open eumail's settings"); await wait(win, 400);
+            SP.tabs = tm0.tabInfo.length - tabs0; SP.there = tm0.currentTabInfo.browser == sb;
+            // Arrange tiles, from this page: the first folder tab's empty mail area, being arranged
+            await gearItem("Arrange tiles");
+            var ar = await until(win, function () { var a3 = tm0.currentAbout3Pane; return a3 && a3.eumailGrid && a3.eumailGrid.arranging && a3; }, 20);
+            SP.arranging = !!ar; if (ar) ar.eumailGrid.setArranging(false);
+            for (var t of tm0.tabInfo.slice()) if (t.browser == sb) tm0.closeTab(t);
+          } catch (e) { out.errors.push("settings page: " + e + " @ " + e.stack); }
         }
         // the 3-pane: folders, a mail open, closed again
         var tabmail = doc.getElementById("tabmail");
@@ -528,9 +608,6 @@
           cm.takes = [C.takes(Ci.nsIMsgCompType.New, 0, null, []), C.takes(Ci.nsIMsgCompType.New, Ci.nsIMsgCompFormat.OppositeOfDefault, null, []),
                       C.takes(Ci.nsIMsgCompType.Template, 0, null, ["x"])];
           // the gear says it
-          gear.click();
-          cm.gear = Array.from(doc.getElementById("eumail-gear-menu").children).map(function (m) { return m.getAttribute("label") || "-"; });
-          doc.getElementById("eumail-gear-menu").hidePopup();
         } catch (e) { out.errors.push("compose: " + e + " @ " + e.stack); }
         // Send later: kept in Drafts, sent at its time, off the list
         var sl = out.later = {};

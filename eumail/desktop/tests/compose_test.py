@@ -156,7 +156,7 @@ def main():
     check("From: ⋯ lists the addresses the sent mail shows, the most used first, with the name last used", (fr.get("found") or [])[:5] == [
         "Hale, Robin (Office) <Office@hale.invalid> (6 sent)", "Robin Dash <dash@hale.invalid> (3 sent)", "Robin Sig <sig@hale.invalid> (2 sent)",
         "club@hale.invalid (2 sent)", "All 4 of them"], fr.get("found"))
-    check("From: the gear lists them too", fr.get("gear") == fr.get("found"), fr.get("gear"))
+    check("From: eumail's settings page lists them too", fr.get("page") == fr.get("found"), fr.get("page"))
     check("From: one click sets it up and writes from it, its name on it, the account's signature not", fr.get("added") == ["Office@hale.invalid", "Hale, Robin (Office)", "", True], fr.get("added"))
     check("From: what is set up is no longer offered", fr.get("left") == ["Robin Dash <dash@hale.invalid> (3 sent)", "Robin Sig <sig@hale.invalid> (2 sent)",
         "club@hale.invalid (2 sent)", "All 3 of them"], fr.get("left"))
@@ -177,14 +177,14 @@ def main():
     check("signatures: a plain '-- ' signature the same in the newest mails comes as plain text, the quote after it left", sg.get("plain") == ["Robin Dash\n+1 555 0100", False], sg.get("plain"))
     check("signatures: an address with none gets none", sg.get("none") == ["", False], sg.get("none"))
     off = sg.get("offered") or []
-    check("signatures: the address set up from the start is offered the one found under the gear, and only it",
-          len(off) == 1 and off[0].startswith("Signature found for robin@hale.invalid: take it") and "Robin Hale Main line" in off[0], off)
+    check("signatures: the address set up from the start is offered the one found on the settings page, and only it",
+          len(off) == 1 and off[0].startswith("Signature found for robin@hale.invalid") and "Robin Hale\nMain line" in off[0] and off[0].endswith("| Take it"), off)
     check("signatures: nothing changed before the click", sg.get("untouched") == ["", False], sg.get("untouched"))
     check("signatures: the click takes it", (sg.get("taken") or [""])[0] == "Robin Hale<br>Main line" and sg["taken"][1] is True, sg.get("taken"))
     check("signatures: once taken, not offered again", sg.get("afterTaken") == [], sg.get("afterTaken"))
     dif = sg.get("differs") or []
     check("signatures: one of the person's own that differs is offered to replace, and kept until clicked",
-          len(dif) == 1 and "use it instead of yours" in dif[0] and sg.get("keptOwn") == ["My own words", False], [dif, sg.get("keptOwn")])
+          len(dif) == 1 and "Use it instead of yours" in dif[0] and sg.get("keptOwn") == ["My own words", False], [dif, sg.get("keptOwn")])
     import re as _re
     ln = r.get("lines") or {}
     mails = {}

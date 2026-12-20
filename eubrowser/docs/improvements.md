@@ -370,7 +370,7 @@ sites as well. Its own menu: Edit… · Open in new window · Open in private
 window · Copy address · Take off the page | Arrange the page. Taking it off
 dismisses nothing: the site is one of the sites again if it is pinned or
 visited. Outside arranging each of these is followed by a pill with Undo;
-while arranging they are steps for the bar's Undo; "Suggested arrangement"
+while arranging they are steps for the Undo chip (over the bar, about ten seconds, also after Done); "Suggested arrangement"
 puts every placed site back.
 
 **Search shortcuts** ("@google", "@amazon": Jim, 2026-11-22: "search
@@ -443,8 +443,11 @@ section stay Firefox's.
   and a ×; drag to move (the others make room); × takes a tile off the grid
   without unpinning or deleting anything; the bar under the grid has **Add**
   (what was taken off, the person's bookmarks newest first → pinned, or "A
-  site by its address…"), **Suggested arrangement** and **Undo** when they
-  can do something, **Done**. No resizing (not cheap there).
+  site by its address…"), **Suggested arrangement** when it
+  can do something, **Done**. A change is taken back by the family's Undo
+  chip (about ten seconds, also after Done; 2026-12-20). With no site to
+  show, one quiet line says a hold there arranges and adds. No resizing
+  (not cheap there).
 - The arrangement (order, and what was taken off) is two keys in the app's
   own preferences (`eubrowser.home_grid.order` / `.hidden`).
 - Our "add a site" is a small dialog of ours, not Firefox's sheet (which

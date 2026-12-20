@@ -309,7 +309,7 @@ def main(src):
     # add a bookmark or a site, suggested arrangement, undo). All of it is in
     # layer/home/EubrowserHomeGrid.kt, which takes exactly what Firefox's own
     # section took, so the edit to Firefox's file is the call's name and one
-    # import. Firefox's section and everything it used stay in the source.
+    # import, and that an empty list still shows it (its line says how to add). Firefox's section and everything it used stay in the source.
     # The other sections keep their switches in Settings > Homepage and start
     # OFF, so out of the box the home is the search bar and the grid: "jump
     # back in", the trackers-blocked card and the stories button (Mozilla's
@@ -327,6 +327,9 @@ def main(src):
         edit(java + "home/ui/Homepage.kt", "home grid: import",
              "import org.mozilla.fenix.home.fake.FakeHomepagePreview\n",
              "import org.mozilla.fenix.home.eubrowser.EubrowserHomeGrid\nimport org.mozilla.fenix.home.fake.FakeHomepagePreview\n")
+        # With no site at all Firefox leaves the whole section out; the grid then says in one line how to add one.
+        edit(java + "home/topsites/TopSiteState.kt", "home grid: there on an empty home too",
+             ".takeIf { settings.showTopSitesFeature && it.isNotEmpty() }", ".takeIf { settings.showTopSitesFeature }")
         edit("nimbus.fml.yaml", "home: the other sections start off",
              '            "top-sites": true,\n            "jump-back-in": true,\n            "pocket": true,\n            "pocket-sponsored-stories": true,\n'
              '            "synced-tabs": true,\n            "collections": true,\n            "privacy-report": true,\n',

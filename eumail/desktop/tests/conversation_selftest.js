@@ -35,6 +35,22 @@
     await until(win, function () { return about.gFolder == inbox && about.gDBView && about.gDBView.rowCount > 4; });
     await wait(win, 1500);
     var C = about.eumailConversation;
+    // the list's dates: the family's form, and a folded conversation's is its newest mail's (as Thunderbird writes that mail's own)
+    var dates = async function (list) {
+      Services.prefs.setIntPref("mail.threadpane.listview", list); await wait(win, 900);
+      var o = {}, rows = {}, at = [];
+      for (var i = 0; i < about.gDBView.rowCount; i++) {
+        var h = about.gDBView.getMsgHdrAt(i), row = about.threadTree.getRowAtIndex(i), cell = row && (row.dateLine || row.querySelector(".datecol-column"));
+        rows[h.mime2DecodedSubject] = [h.messageId.split("@")[0], cell && cell.textContent]; at.push(h.messageId.split("@")[0]);
+      }
+      o.rows = rows; o.order = at; return o;
+    };
+    out.dates = { cards: await dates(0), table: await dates(1) };
+    about.gViewWrapper.showUnthreaded = true; await wait(win, 900);
+    var own = out.dates.own = {}, col = about.gDBView;
+    for (var j = 0; j < col.rowCount; j++) { var t = {}, l = {}; own[col.getMsgHdrAt(j).messageId.split("@")[0]] = col.cellDataForColumns(j, ["dateCol"], t, l)[0]; }
+    about.gViewWrapper.showThreaded = true; Services.prefs.setIntPref("mail.threadpane.listview", 0); await wait(win, 900);
+    about.commandController.doCommand("cmd_collapseAllThreads"); await wait(win, 300);
     var asked = [], realCompose = win.ComposeMessage;
     win.ComposeMessage = function (type, format, fld, uris) { asked.push([type, uris.map(function (u) { return MailServices.messageServiceFromURI(u).messageURIToMsgHdr(u).messageId; }).join()]); };
     var rowOf = function (subject) { for (var i = 0; i < about.gDBView.rowCount; i++) if (about.gDBView.getMsgHdrAt(i).mime2DecodedSubject == subject) return i; return -1; };

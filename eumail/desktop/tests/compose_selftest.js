@@ -219,10 +219,22 @@
         await until(win, function () { return found(popup()).length; }, 20);
         fr.found = says(popup());
         popup().hidePopup();
-        var gear = doc.getElementById("eumail-gear"), gp;
-        gear.click(); await wait(win, 600);
-        gp = doc.querySelector("menu.eumail-addresses");
-        if (gp) { gp.openMenu ? gp.openMenu(true) : (gp.open = true); await until(win, function () { return found(gp).length; }, 20); fr.gear = says(gp); for (var q = gp; q; q = q.parentNode) if (q.hidePopup) q.hidePopup(); }
+        // …and eumail's settings page lists them too, once asked to look in the sent mail
+        var UIm = ChromeUtils.importESModule("resource://eumail-ui/EumailUi.sys.mjs"), tmb = doc.getElementById("tabmail");
+        var onPage = async function () {
+          UIm.openSettings(win);
+          var br = await until(win, function () { var t = tmb.currentTabInfo, d = t.browser && t.browser.contentDocument; return d && d.querySelector('[id^="addresses-"]') && t.browser; }, 40);
+          var d = br.contentDocument, row = d.querySelector('[id^="addresses-"]');
+          row.querySelector("button").click();
+          await until(win, function () { return Array.from(d.querySelectorAll("[data-of]")).some(function (r) { return /Another address|Nothing in your/.test(r.textContent); }); }, 40);
+          await wait(win, 300);
+          var of = function (c) { return Array.from(d.querySelectorAll("[data-of]")).filter(function (r) { return c.test(r.className); }); };
+          return { of: of, text: function (r) { return Array.from(r.querySelectorAll(".words > div, button")).map(function (x) { return x.textContent; }).join(" | "); },
+            close: async function () { var t = tmb.tabInfo.find(function (x) { return x.browser == br; }); tmb.switchToTab(0); if (t) tmb.closeTab(t); await wait(win, 300); } };
+        };
+        var pg = await onPage();
+        fr.page = pg.of(/address|all/).map(function (r) { return r.querySelector(".words > div").textContent; });
+        await pg.close();
         var defId = MailServices.accounts.defaultAccount.defaultIdentity;
         defId.htmlSigText = "Robin, account signature";
         p.moreMenu(); await until(win, function () { return found(popup()).length; }, 20);
@@ -285,27 +297,17 @@
           sg.plain = s2 ? [s2.htmlSigText, s2.htmlSigFormat] : null;
           var s3 = await addVia("club@hale.invalid");
           sg.none = s3 ? [s3.htmlSigText, s3.htmlSigFormat] : null;
-          // the address set up from the start: offered under the gear, not changed until clicked
-          var gearSigs = async function () {
-            gear.click(); await wait(win, 600);
-            var g = doc.querySelector("menu.eumail-addresses");
-            if (!g) return { labels: null };
-            g.openMenu ? g.openMenu(true) : (g.open = true);
-            await until(win, function () { return g.querySelector(".eumail-found-signature") || g.querySelector(".eumail-found-address"); }, 20);
-            await wait(win, 1500);   // every address looked at
-            var items = [...g.querySelectorAll(".eumail-found-signature")];
-            return { g: g, items: items, labels: items.map(function (m) { return m.getAttribute("label"); }) };
-          };
-          var closeAll = function (g) { for (var q = g; q; q = q.parentNode) if (q.hidePopup) q.hidePopup(); };
-          var o = await gearSigs();
+          // the address set up from the start: offered on the settings page, not changed until clicked
+          var sigs = async function () { var g = await onPage(), l = g.of(/signature/); return { g: g, items: l, labels: l.map(g.text) }; };
+          var o = await sigs();
           sg.offered = o.labels;
           sg.untouched = [me.htmlSigText, me.htmlSigFormat];
-          if (o.items && o.items[0]) { o.items[0].doCommand(); await wait(win, 300); }
+          if (o.items[0]) { o.items[0].querySelector("button").click(); await wait(win, 1500); }
           sg.taken = [me.htmlSigText, me.htmlSigFormat];
-          closeAll(o.g);
-          o = await gearSigs(); sg.afterTaken = o.labels; closeAll(o.g);
+          await o.g.close();
+          o = await sigs(); sg.afterTaken = o.labels; await o.g.close();
           me.htmlSigText = "My own words"; me.htmlSigFormat = false;
-          o = await gearSigs(); sg.differs = o.labels; closeAll(o.g);
+          o = await sigs(); sg.differs = o.labels; await o.g.close();
           sg.keptOwn = [me.htmlSigText, me.htmlSigFormat];
           me.htmlSigText = ""; me.htmlSigFormat = false;
           for (var x of [s1, s2, s3]) if (x) acct.removeIdentity(x);
