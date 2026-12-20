@@ -69,8 +69,8 @@ internal fun FirstRun(store: Store, bus: Bus?, link: Link?, new: () -> Unit, set
                 for (k in listOf(own.whatsapp, own.signal)) {
                     val name = Sources.label(k.pkg)
                     Way(
-                        "$name, without the phone",
-                        ownState(k, v).ifBlank { "Not linked. eumessages keeps $name's own program running out of sight and sends by itself. Linking opens its window once, to sign in." },
+                        "$name on this computer",
+                        ownState(k, v).ifBlank { "Not linked. Press Link: $name's own window opens here and shows a code. Scan it with your phone ($name › Settings › Linked devices). When your chats appear, close that window." },
                         when { !k.possible -> null; k.on -> "Open its window"; else -> "Link" }, { k.link() },
                     )
                 }
@@ -104,7 +104,7 @@ private fun Way(name: String, state: String, action: String? = null, act: () -> 
 internal fun ownState(k: Own.Kept, v: Int): String = remember(v, k.linking, k.ready, k.running, k.trouble) {
     when {
         !k.possible -> if (k.pkg == Sources.WHATSAPP) "needs eubrowser installed" else "needs Signal installed"
-        k.linking -> "its window is open — sign in there, then close it"
+        k.linking -> "its window is open on this screen. On your phone: ${Sources.label(k.pkg)} › Settings › Linked devices, and scan the code it shows. When your chats appear, close that window"
         k.ready -> "linked"
         k.on && k.running -> "starting, or not signed in yet"
         // the person asked for it and it did not come up: why, not just "not running"

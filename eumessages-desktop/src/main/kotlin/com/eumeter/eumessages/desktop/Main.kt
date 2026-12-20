@@ -433,7 +433,7 @@ fun App(
                 Row {
                     Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
                         open = { id, find -> pane = Pane.Thread(id, find) }, openAt = { id, msg -> pane = Pane.Thread(id, at = msg) }, openItself = { pane = Pane.Program(it) },
-                        toLink = { settingsAt = "Without the phone"; pane = Pane.Settings }, settings = { settingsAt = null; pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
+                        toLink = { settingsAt = "WhatsApp and Signal on this computer"; pane = Pane.Settings }, settings = { settingsAt = null; pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
                         new = { pane = Pane.New }, quit = quit, delete = delete, homeBack = homeBack)
                     Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                     Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -1096,7 +1096,7 @@ internal fun ColourRow(current: String?, pick: (String?) -> Unit) {
         for (hex in Swatches) {
             val on = hex == current
             Box(
-                Modifier.size(30.dp).clip(CircleShape).then(if (hex == null) Modifier.background(BrandBrush) else Modifier.background(parseColor(hex)!!))
+                Modifier.size(30.dp).clip(CircleShape).then(if (hex == null) Modifier.background(FamilyAmber) else Modifier.background(parseColor(hex)!!))
                     .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier).clickable { pick(hex) },
             )
         }
@@ -1572,11 +1572,11 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
             }
         },
         if (link == null) null else com.eumeter.look.EuSettingsGroup(
-            "linked", "Phone and messengers", "The link with your phone, and messengers kept running here without it.", Icons.Outlined.Devices,
+            "linked", "WhatsApp, Signal and your phone", "Link WhatsApp and Signal to this computer, and the phone's eumessages.", Icons.Outlined.Devices,
             listOfNotNull(
                 S("Phone", "Bluetooth pair link paired"),
                 if (link.carry != null) S("Through eusync", "carry sealed phone history search eusafe") else null,
-                if (link.own != null) S("Without the phone", "WhatsApp Signal link unlink own program") else null,
+                if (link.own != null) S("WhatsApp and Signal on this computer", "without the phone link unlink own program QR code scan") else null,
             ),
         ) {
             com.eumeter.look.EuSettingAnchor("Phone") {
@@ -1620,10 +1620,10 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 }
             }
             link.own?.let { own ->
-                com.eumeter.look.EuSettingAnchor("Without the phone") {
-                    Head("Without the phone")
+                com.eumeter.look.EuSettingAnchor("WhatsApp and Signal on this computer") {
+                    Head("WhatsApp and Signal on this computer")
                     SelectionContainer {
-                        Text("eumessages can keep a messenger's own program running out of sight, linked to your account the way any computer is. It then hears and sends by itself: Enter here, and it has gone — phone off, nothing else open. Linking shows the messenger's own window once; close it when it is signed in.",
+                        Text("1. Press Link, here on the computer. The messenger's own window opens on this screen and shows a code.\n2. On your phone, open that messenger: its Settings, then Linked devices, then Link a device. Point the phone at this screen.\n3. When your chats appear in that window, close it. From then on eumessages hears and sends by itself, also with the phone off.",
                             style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                     }
                     for (k in listOf(own.whatsapp, own.signal)) {
@@ -1633,7 +1633,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(Sources.label(k.pkg), style = MaterialTheme.typography.bodyLarge, color = if (k.possible) c.onSurface else c.onSurfaceVariant, modifier = Modifier.width(96.dp))
                             if (k.possible) {
-                                Chip(if (k.on) "Open its window" else "Link", false) { k.link() }
+                                Chip(if (k.on) "Open its window" else "Link ${Sources.label(k.pkg)}", false) { k.link() }
                                 if (k.on) Chip("Unlink", false) { k.unlink() }
                             }
                             SelectionContainer { Text(state, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }

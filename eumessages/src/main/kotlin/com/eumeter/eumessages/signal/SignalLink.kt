@@ -117,8 +117,11 @@ object SignalLink {
      * settings page: it survives rotation and leaving the page (F2). What it
      * cannot survive is the process ending — [interrupted] says so afterwards.
      */
-    fun startLink(context: Context) {
-        val app = context.applicationContext
+    fun startLink(context: Context) { renewals = 0; again(context.applicationContext) }
+
+    @Volatile private var renewals = 0
+
+    private fun again(app: Context) {
         if (_busy.value || _linkUrl.value != null) return
         _busy.value = true
         say("Asking Signal for a code…")
@@ -149,7 +152,9 @@ object SignalLink {
                     }
                     override fun onConnectionInterrupted(conn: ProvisioningConnection, e: ChatServiceException) {
                         if (provisioning !== conn && provisioning != null) return       // an earlier, cancelled try
-                        if (_linkUrl.value != null) { _linkUrl.value = null; say("The code ran out, or the connection dropped, before Signal scanned it. Ask for a new one."); linkingOver(app) }
+                        // shown on another screen: a fresh code by itself, a few times, so nobody races a clock
+                        if (_linkUrl.value != null && CodePage.running && renewals < 12) { renewals++; _linkUrl.value = null; linkingOver(app); provisioning = null; again(app) }
+                        else if (_linkUrl.value != null) { _linkUrl.value = null; say("The code ran out, or the connection dropped, before Signal scanned it. Ask for a new one."); linkingOver(app) }
                         // the line dropped before any code came: said, or the page would wait on "Asking…" for ever
                         else if (_busy.value && _state.value.startsWith("Asking")) { _busy.value = false; say("The connection to Signal dropped before a code came. Try again."); linkingOver(app) }
                     }

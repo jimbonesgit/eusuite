@@ -37,16 +37,16 @@ Lines set apart like this one are typed in the computer's Terminal (press the Su
 | # | From | To | Ready? |
 |---|---|---|---|
 | 0 | | Get the apps, with euinstaller | Do this first |
-| 1 | 1Password | eusafe | Yes. Keep 1Password for a month beside it |
+| 1 | 1Password | eusafe | Computer: yes. Phone: filling in other apps is not yet tried on a real phone. Keep 1Password for a month beside it |
 | 2 | Chrome or Firefox | eubrowser | Yes |
 | 3 | Thunderbird, or Gmail's page | eumail on the computer | Yes |
-| 4 | GNOME Files | eufiles | Yes: one switch in eufiles' Settings (folders and "Show in folder"); new, little tried |
+| 4 | GNOME Files | eufiles | Built, little tried: one switch in eufiles' Settings (folders and "Show in folder") |
 | 5 | Google Calendar or Outlook | eucalendar | Yes |
-| 6 | Zotero | eureferences | First try. Keep Zotero for shared papers |
-| 7 | Kindle | eubooks | Yes: every book at once, with one switch in eubooks |
-| 8 | Signal and WhatsApp | eumessages | New: keep the original apps |
-| 9 | Gmail's app | eumail on the phone | Yes, with an app password or a sign-in code |
-| 10 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | New: keep SmartTube until yours works |
+| 6 | Zotero | eureferences | First try, not yet on a real manuscript. Keep Zotero for shared papers |
+| 7 | Kindle | eubooks | **Not ready: wait.** Only EPUB books open, and books don't go from phone to computer yet. Both are being built |
+| 8 | Signal and WhatsApp | eumessages | Built, not yet tried with a real account: keep the original apps |
+| 9 | Gmail's app | eumail on the phone | Yes, with an app password. The sign-in code is not yet tried with Google |
+| 10 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | Built, not yet seen on a real TV: keep SmartTube until yours works |
 | 11 | Word or WPS | euoffice | Yes |
 
 ## Extras you can switch on
@@ -373,17 +373,26 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
 eumessages on in Android's list. (If Android says the setting is restricted: step 0.) Most messages arrive this way, also
 once the links below are made.
 
-**Do, Signal** (about 5 minutes)
-1. If Signal is on this same phone, have a computer or another phone ready: Signal only links by scanning with the
-   camera, and a phone can't scan its own screen.
-2. In eumessages: Settings › Where messages come from › Signal › **Link with Signal**. A code appears; it lasts only a
-   short while.
-3. Show that code on the other screen: take a screenshot and send it there (a mail to yourself will do). Or **Copy
-   link** and make a QR code of it there. Don't close eumessages meanwhile.
-4. In Signal: Settings › Linked devices › Link a new device, and scan the other screen. If the code ran out, ask for a
-   new one.
+**Signal and WhatsApp on the computer's eumessages** (about 5 minutes; you need the phone in your hand)
+1. **Computer:** open eumessages › the gear › Settings › **WhatsApp, Signal and your phone** › **Link Signal** (or **Link WhatsApp**).
+   The messenger's own window opens on the computer and shows a code. (Signal's button needs Signal's program on this
+   computer; WhatsApp's needs eubrowser.)
+2. **Phone:** open Signal (or WhatsApp) › Settings › **Linked devices** › **Link a device**, and point the phone at the
+   computer's screen.
+3. **Computer:** when your chats appear in that window, close it. eumessages goes on by itself.
 
-**Do, WhatsApp** (about 3 minutes)
+**Signal on the phone's eumessages** (about 5 minutes; the computer is only the second screen)
+1. **Phone:** join the Wi-Fi the computer is on. eumessages › Settings › Where messages come from › Signal › **Link with
+   Signal**. It shows an address, such as `http://192.168.1.23:4711/7391`.
+2. **Computer:** open any browser, type that address at the top, Enter. The code appears there.
+3. **Phone:** open Signal › your picture at the top › **Linked devices** › **Link a new device**, and point the phone at
+   the computer's screen.
+4. **Phone:** come back to eumessages. It says **Linked**.
+
+   (From eusuite's build after 2026-12-20.4. Older ones only show the code on the phone itself, where nothing can scan it:
+   wait for the update.)
+
+**WhatsApp on the phone's eumessages** (about 3 minutes, all on the phone)
 1. In eumessages: Settings › Where messages come from › WhatsApp's own page › **Link WhatsApp**.
 2. On the page choose "Log in with phone number" and enter your number; it shows a code.
 3. In WhatsApp: Settings › Linked devices › Link a device › Link with phone number instead, and type the code.

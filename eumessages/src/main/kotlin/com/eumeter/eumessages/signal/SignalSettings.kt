@@ -132,33 +132,48 @@ fun SignalSettings(store: Store) {
             modifier = Modifier.padding(top = 8.dp),
         ) { EuLabel("Link with Signal") }
     }
-    url?.let { u ->
-        val qr = remember(u) { qr(u, 640) }
-        Image(qr, "Code to scan with Signal", Modifier.padding(vertical = 8.dp).size(240.dp).background(Color.White).padding(8.dp))
+    // THE CODE ON ANOTHER SCREEN (CodePage): Signal's scanner is a camera, and a camera can't see its own screen.
+    val linking = url != null || (busy && !linked)
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    var here by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(linking, linked) {
+        if (linking && !linked) page = withContext(Dispatchers.IO) { CodePage.start({ CodePage.Standing(SignalLink.linkUrl.value, SignalLink.linked(context)) }) }
+        else if (page != null) { kotlinx.coroutines.delay(6_000); CodePage.stop(); page = null }        // long enough for that screen to say Linked
+    }
+    if (linking) {
+        val ink = MaterialTheme.colorScheme.onSurface
+        @Composable fun step(n: Int, t: String) = Row(Modifier.padding(top = 10.dp)) {
+            Text("$n", Modifier.size(24.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(t, style = MaterialTheme.typography.bodyMedium, color = ink)
+        }
         SelectionContainer {
-            Column {
-                Text("Scan this with Signal: Settings › Linked devices › Link a new device.", style = MaterialTheme.typography.bodySmall, color = muted)
-                // THE SAME-PHONE CASE, said as it is: Signal's scanner is a camera, and a camera can't see its own screen.
-                // Nothing here opens Signal's linking screen for the person: Signal links only from a code it scans itself.
-                Text(
-                    "If Signal is on this phone, it can't scan its own screen, and it links a device only from a code its camera scans — not from a link opened or pasted. " +
-                        "What works: get the code onto another screen. Take a screenshot of it and send that to a computer, a tablet or someone else's phone; or copy the link below and make a QR code of it there. Then scan that screen with Signal on this phone. " +
-                        "Switching to Signal to scan is fine; don't close eumessages meanwhile. The code lasts only a short while: if it has run out, ask for a new one.",
-                    Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted,
-                )
-                Text(u, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.padding(top = 8.dp)) {
+                Text("You need a second screen: Signal links by looking at a code, and this phone can't look at itself.", style = MaterialTheme.typography.bodyMedium, color = ink)
+                val at = page
+                if (at != null) {
+                    step(1, "On your computer (or a tablet, on the same Wi-Fi as this phone): open any browser, type this address at the top, and press Enter.")
+                    Text("http://$at", Modifier.padding(start = 24.dp, top = 6.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                    step(2, "On the computer: the code appears.")
+                    step(3, "On this phone: open Signal, touch your picture at the top, then Linked devices, then Link a new device. Point the phone at the computer's screen.")
+                    step(4, "On this phone: come back to eumessages. It says Linked.")
+                } else Text("Join your Wi-Fi with this phone, the one your computer uses, and come back here: eumessages then shows an address to type on the computer.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = ink)
             }
         }
         Row {
+            TextButton(onClick = { here = !here }, contentPadding = PaddingValues(0.dp)) { EuLabel(if (here) "Hide the code" else "Signal is on another phone: show the code here") }
+            Spacer(Modifier.size(24.dp))
+            TextButton(onClick = { SignalLink.cancelLink(context); CodePage.stop(); page = null }, contentPadding = PaddingValues(0.dp)) { EuLabel("Cancel") }
+        }
+        url?.takeIf { here }?.let { u ->
+            val qr = remember(u) { qr(u, 640) }
+            Image(qr, "Code to scan with Signal", Modifier.padding(vertical = 8.dp).size(240.dp).background(Color.White).padding(8.dp))
             TextButton(
                 onClick = {
                     val ok = runCatching { context.getSystemService(ClipboardManager::class.java)!!.setPrimaryClip(ClipData.newPlainText("Signal link", u)) }.isSuccess
-                    chips.say(if (ok) "Link copied." else "The link couldn't be copied. Press and hold it to select it.")
+                    chips.say(if (ok) "Link copied." else "The link couldn't be copied.")
                 },
                 contentPadding = PaddingValues(0.dp),
-            ) { EuLabel("Copy link") }
-            Spacer(Modifier.size(24.dp))
-            TextButton(onClick = { SignalLink.cancelLink(context) }, contentPadding = PaddingValues(0.dp)) { EuLabel("Cancel") }
+            ) { EuLabel("Copy the code's link") }
         }
     }
     if (linked && unopened > 0) SelectionContainer {
