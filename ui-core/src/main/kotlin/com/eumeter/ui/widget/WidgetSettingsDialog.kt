@@ -65,6 +65,8 @@ fun WidgetSettingsSection(
                 )
             }
             if (picking) WorldClockPicker(onPick = { z -> onChange(spec.copy(zone = z.id)); picking = false })
+            com.eumeter.look.EuSwitchRow("Hidden until tapped", spec.peek, { onChange(spec.copy(peek = it)) }, Modifier.padding(top = 8.dp),
+                about = "A tap shows the time, another hides it again, also while eumeter hides the clock.")
         }
         // THE DOT, per panel (Jim, 2026-10-29: "each panel should of
         // course be able to turn off notif dots") — only where the device

@@ -24,6 +24,19 @@ object Places {
         return best
     }
 
+    /** Every book's newest line, in one reading of the file. */
+    fun newestOfEach(lines: List<String>): Map<String, JSONObject> {
+        val best = HashMap<String, JSONObject>()
+        for (l in lines) {
+            val o = parse(l) ?: continue
+            val book = o.optString("book")
+            if (book.isEmpty()) continue
+            val had = best[book]
+            if (had == null || o.optLong("at") >= had.optLong("at")) best[book] = o
+        }
+        return best
+    }
+
     /**
      * The file made small again: each book's newest line and nothing else,
      * oldest first (so a reader that takes the last line, as eubooks did, is

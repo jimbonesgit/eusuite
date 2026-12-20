@@ -59,6 +59,12 @@ interface BooksHost {
      */
     fun lookPlaces(ways: Set<String>, downloads: Boolean): List<LookPlace> = emptyList()
 
+    /** Takes a file of the library away: into the wastebasket where the device has one. False when it could not. */
+    fun discard(file: File): Boolean = runCatching { file.delete() }.getOrDefault(false)
+
+    /** The lower edges of the page belong to the page: pulling a corner there turns it and is not the system's Back (the phone). */
+    fun pageEdges(m: androidx.compose.ui.Modifier): androidx.compose.ui.Modifier = m
+
     /** A link out of the book (https://…), offered to the person's own browser; never opened unasked. */
     fun openOutside(url: String)
 

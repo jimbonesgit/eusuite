@@ -62,7 +62,7 @@ class PhonePageActivity : Activity() {
         top.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { web.reload() })
         top.addView(Look.button(this, getString(R.string.eutubephone_open_in_browser)) { Look.openOutside(this, web.url ?: start) })
         bar = top
-        root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 56)))
+        root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 48)))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 3)))
         mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 12), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 4)) }

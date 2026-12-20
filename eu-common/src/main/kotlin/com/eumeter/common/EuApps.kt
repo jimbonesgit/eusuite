@@ -84,8 +84,8 @@ object EuApps {
     /** eustudio (docs/EUSTUDIO.md): making music from nothing. Desktop since 2026-12-04, phone since 2026-12-09 (one studio, compiled by both). */
     val EUSTUDIO = App("eustudio", "com.eumeter.eustudio", "eustudio", "making music from nothing: tap a beat, hum a tune, draw a sound", motto = "know thy sounds")
 
-    /** eureferences (docs/EUREFERENCES.md, window since 2026-12-16): references put right by rule, and a library of them. Desktop only. */
-    val EUREFERENCES = App("eureferences", null, "eureferences", "your references in one place, cited and listed in any style", motto = "know thy sources")
+    /** eureferences (docs/EUREFERENCES.md, window since 2026-12-16): references put right by rule, and a library of them. Phone since 2026-12-20 (the same screens). */
+    val EUREFERENCES = App("eureferences", "com.eumeter.eureferences", "eureferences", "your references in one place, cited and listed in any style", motto = "know thy sources")
 
     /** eumusic (docs/EUMUSIC.md, 2026-12-16): every player on the phone in one place, and the gate between them. Plays nothing itself. Phone only so far. */
     val EUMUSIC = App("eumusic", "com.eumeter.eumusic", null, "every player in one place: see it, steer it, one at a time", motto = "know thy music")

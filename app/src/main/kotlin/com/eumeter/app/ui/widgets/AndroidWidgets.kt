@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.foundation.border
@@ -1573,7 +1574,11 @@ fun NewWidgetDialog(
                             WidgetKind.basics.forEach { k ->
                                 NewWidgetTile(widgetKindIcon(k), k.title) { onCreate(k.title, WidgetSpec(k)) }
                                 // A WORLD CLOCK is a clock with a place (Jim, 2026-10-27) — beside the clock.
-                                if (k == WidgetKind.CLOCK) NewWidgetTile(Icons.Outlined.Public, "World clock") { worldClock = true }
+                                if (k == WidgetKind.CLOCK) {
+                                    NewWidgetTile(Icons.Outlined.Public, "World clock") { worldClock = true }
+                                    // "–:–" until a tap shows the time (Jim, 2026-12-20)
+                                    NewWidgetTile(Icons.Outlined.VisibilityOff, "Hidden clock") { onCreate("Hidden clock", WidgetSpec(k, peek = true)) }
+                                }
                             }
                         }
                         WidgetKind.appWays.forEach { k ->
@@ -1711,7 +1716,7 @@ private fun NewWidgetTile(icon: androidx.compose.ui.graphics.vector.ImageVector,
             Icon(icon, contentDescription = title, tint = cs.primary, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(4.dp))
-        Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = MaterialTheme.typography.labelSmall, letterSpacing = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -840,6 +840,15 @@ not seeming to work at all - absolutely nothin visible".
   (nothing was asked of it), the panel on two real screens, the drag in a
   real GNOME session.
 
+## Explore opens with a question (2026-12-20)
+
+Jim: "more open ended like what do you want to explore and where … use Wikipedia climate section as reference". Explore
+starts with two choices, what one wants to know and where (`shared/ExploreStart.kt`): the climate table Wikipedia's
+articles on towns carry (means, highs and lows, rain, snow, sun, by month; `core/ClimateBox.kt`), warming, extremes, this
+year against the usual, two places against each other, or any question of one's own. An exploration left before is offered
+as "As you left it". It is ONE page now, however it is reached, and Back goes to where it was opened from.
+Tests pass; not seen with real weather.
+
 ## Not built
 
 More map layers (satellite, model fields — the latter needs a bake of our

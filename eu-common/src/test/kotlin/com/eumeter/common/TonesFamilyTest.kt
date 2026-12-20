@@ -17,7 +17,7 @@ class TonesFamilyTest {
     }
 
     @Test fun desktopTargetsAreTheDesktopProgramsOnly() {
-        assertEquals(listOf("eusync", "euview", "eufiles", "euweather", "eumessages", "eubrowser", "eusafe", "eutime", "eumail", "eubooks", "eucalendar", "eustudio", "eureferences"), TonesFamily.desktopTargets().map { it.name })
+        assertEquals(listOf("eusync", "euview", "eufiles", "euweather", "eumessages", "eubrowser", "eusafe", "eutime", "eumail", "eubooks", "eucalendar", "eustudio", "eureferences", "euinstaller"), TonesFamily.desktopTargets().map { it.name })
     }
 
     /** The renamed apps are targets under their names of today only (eulock → eusafe, euclock → eutime). */

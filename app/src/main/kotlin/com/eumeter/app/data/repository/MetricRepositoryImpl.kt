@@ -277,8 +277,7 @@ class MetricRepositoryImpl @Inject constructor(
         // down every metric flow that mapped past it (home, log, widget,
         // both engines): a bricked install for running last month's app.
         // An unknown type renders as plain text until the app updates.
-        inputType = runCatching { Metric.InputType.valueOf(inputType) }
-            .getOrDefault(Metric.InputType.STRING),
+        inputType = Metric.InputType.fromStored(inputType),
         surveyId = surveyId,
         config = config,
         unit = unit,
@@ -288,7 +287,7 @@ class MetricRepositoryImpl @Inject constructor(
         description = description,
         groupTag = groupTag,
         tags = tags,
-        editLockMode = Metric.EditLockMode.valueOf(editLockMode),
+        editLockMode = Metric.EditLockMode.fromStored(editLockMode),
         editGraceMinutes = editGraceMinutes,
         isArchived = isArchived,
         createdAt = createdAt,

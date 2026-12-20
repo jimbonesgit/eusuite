@@ -110,6 +110,8 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
         }
     }
 
+    override fun giveBack() = EuSeam.giveBack(activity)
+
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
 }
 

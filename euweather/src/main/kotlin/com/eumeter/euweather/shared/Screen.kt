@@ -133,7 +133,7 @@ private const val MANNERS_MS = 60_000L
 /** The phone's position is read again on coming back only after this long: weather does not move with a street. */
 private const val LOCATE_MS = 10 * 60_000L
 
-private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY, EXPLORE, SEARCH, MAP }
+private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY, SEARCH, MAP }
 
 /** Asked for as a page (the desktop tray's "Settings"): the gear's page, More, opens. */
 const val SETTINGS_PAGE = "settings"
@@ -433,6 +433,25 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
         if (peek?.key != p.key) leavePeek()
         peekSaved = peekCode(p)
     }
+    // EXPLORE IS ONE PAGE (Jim, 2026-12-20: "things being the same screen two places and looking different like euweather
+    // explore"): every way in turns to it, begun at the places it was asked about, and Back returns to where that was:
+    // the place's page, the place looked at, the map.
+    var exploreWhere by remember { mutableStateOf<List<Place>?>(null) }
+    var exploreAsk by rememberSaveable { mutableStateOf(0) }
+    var exploreFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    var exploreFromPeek by rememberSaveable { mutableStateOf<String?>(null) }
+    var exploreFromMap by rememberSaveable { mutableStateOf(false) }
+    fun explore(where: List<Place>) {
+        exploreFrom = store.selected?.page; exploreFromPeek = peekSaved; exploreFromMap = overlay == Overlay.MAP
+        exploreWhere = where; exploreAsk++
+        // the place looked at is set aside, not let go: Back shows it again
+        peekSaved = null; overlay = Overlay.NONE; back = Overlay.NONE; goTo = EXPLORE_PAGE
+    }
+    /** Explore left another way (a swipe, a place picked): what it would have gone back to is let go. */
+    fun exploreLeft() {
+        exploreFromPeek?.let(::peekOf)?.let { p -> appScope.launch(Dispatchers.IO) { store.forgetUnsaved(p) } }
+        exploreFrom = null; exploreFromPeek = null; exploreFromMap = false; exploreWhere = null
+    }
     // a page asked for from outside: a family link (eu://euweather/place/<key>)
     LaunchedEffect(wanted) {
         if (wanted == null) return@LaunchedEffect
@@ -462,7 +481,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Switch("Notify me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
             Divider()
             // The page's tiles: moved, resized, taken off, put back (also: a hold on the empty space under the last tile).
-            Action("Arrange", enabled = store.places.isNotEmpty()) { overlay = Overlay.NONE; leavePeek(); goTo = store.selected?.page; arranging = true }
+            Action("Arrange tiles", enabled = store.places.isNotEmpty()) { overlay = Overlay.NONE; leavePeek(); goTo = store.selected?.page; arranging = true }
         }
     }
 
@@ -509,6 +528,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     // A view opened from a tile of ANOTHER place (its Source, its Climate, its models' record) is about that place.
     var about by remember { mutableStateOf<Place?>(null) }
     LaunchedEffect(overlay) { if (overlay == Overlay.NONE) about = null }
+    fun elsewhereAbout(p: Place) { about = p }
     // (made each time: its ways read what is shown now)
     val elsewhere = run {
         Elsewhere(
@@ -555,6 +575,12 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                 if (i >= 0) pager.animateScrollToPage(i)
                 goTo = null
             }
+            // turned away from Explore (not on the way to it): its way back is done with
+            var wasExplore by remember { mutableStateOf(pager.settledPage == 0) }
+            LaunchedEffect(pager.settledPage) {
+                if (pager.settledPage == 0) wasExplore = true
+                else if (wasExplore) { wasExplore = false; exploreLeft() }
+            }
             // A turn asked by the desktop's keys (Ctrl+PageUp/PageDown): to the next or the previous page, never past the ends.
             LaunchedEffect(turn) {
                 val t = turn ?: return@LaunchedEffect
@@ -567,7 +593,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             val st = shown?.let { stateOf(it) }
             // Back from Explore (or search, or adding) is back to the weather, not out of the app.
             BackHandler(enabled = (page == 0 || adding || finding) && overlay == Overlay.NONE && peek == null) {
-                scope.launch { pager.animateScrollToPage(max(1, ids.indexOf((store.selected ?: places.first()).page))) }
+                if (page == 0 && (exploreFromPeek != null || exploreFromMap)) {
+                    peekSaved = exploreFromPeek; exploreFromPeek = null
+                    if (exploreFromMap) overlay = Overlay.MAP
+                    exploreFromMap = false
+                }
+                val to = exploreFrom?.takeIf { page == 0 } ?: (store.selected ?: places.first()).page
+                scope.launch { pager.animateScrollToPage(max(1, ids.indexOf(to))) }
             }
             // Back from arranging is Done.
             BackHandler(enabled = arranging && overlay == Overlay.NONE) { arranging = false }
@@ -598,7 +630,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     onPlaces = { overlay = Overlay.PLACES },
                     onRefresh = if (st != null && !st.busy) ({ st.force = true; st.asked++ }) else null,
                     // on Explore itself the button is the map's: each has its own screen
-                    onExplore = if (page == 0) null else ({ open(Overlay.EXPLORE) }), onMap = { open(Overlay.MAP) }, hasMap = host.hasMap,
+                    onExplore = if (page == 0) null else ({ explore(listOfNotNull(shown ?: store.selected)) }), onMap = { open(Overlay.MAP) }, hasMap = host.hasMap,
                     gear = gear,
                     onPage = if (host.pointer) ({ i -> scope.launch { pager.animateScrollToPage(i) } }) else null,
                     onDone = if (arranging) ({ arranging = false }) else null,
@@ -613,8 +645,9 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         val about = store.selected ?: places.firstOrNull()
                         // Begun only once the page is settled on: a peek mid-swipe must not ask the archive for thirty years.
                         if (about != null) ExplorePage(
-                            store, about, zone = stateOf(about).forecast?.zone, live = pager.settledPage == 0,
-                            onClimate = { climateDate = null; open(Overlay.PAST) }, onModels = { open(Overlay.ACCURACY) },
+                            store, exploreWhere?.takeIf { it.isNotEmpty() } ?: listOf(about), exploreAsk, zone = stateOf(about).forecast?.zone,
+                            live = pager.settledPage == 0, backs = page == 0 && overlay == Overlay.NONE && peek == null,
+                            onClimate = { p -> elsewhereAbout(p); climateDate = null; open(Overlay.PAST) }, onModels = { p -> elsewhereAbout(p); open(Overlay.ACCURACY) },
                         )
                     } else if (ids.getOrNull(n) == ADD) {
                         AddPlacePage(store, onAdded = { goTo = it.page })
@@ -640,7 +673,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             onSource = { open(Overlay.SOURCE) },
                             onClimate = { d -> climateDate = d; open(Overlay.PAST) },
                             onAccuracy = { open(Overlay.ACCURACY) },
-                            onExplore = { open(Overlay.EXPLORE) },
+                            onExplore = { explore(listOf(place)) },
                             onMap = { open(Overlay.MAP) },
                             onArrange = { arranging = true },
                             elsewhere = elsewhere,
@@ -680,7 +713,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         onSource = { open(Overlay.SOURCE) },
                         onClimate = { d -> climateDate = d; open(Overlay.PAST) },
                         onAccuracy = { open(Overlay.ACCURACY) },
-                        onExplore = { open(Overlay.EXPLORE) },
+                        onExplore = { explore(listOf(peek)) },
                         onMap = { open(Overlay.MAP) },
                         onArrange = {},
                         elsewhere = elsewhere,
@@ -691,7 +724,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
 
         // Places and More lie OVER the pages, so they are as they were on return.
         if (overlay != Overlay.NONE) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            BackHandler { if (overlay == Overlay.PLACES || overlay == Overlay.MORE || overlay == Overlay.EXPLORE) { overlay = Overlay.NONE; back = Overlay.NONE } else goBack() }
+            BackHandler { if (overlay == Overlay.PLACES || overlay == Overlay.MORE) { overlay = Overlay.NONE; back = Overlay.NONE } else goBack() }
             val done = { goBack() }
             // A place looked at is the place its views are about, while it is shown — unless the view was opened
             // from a tile of another place, which it is about then.
@@ -703,19 +736,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                 Overlay.PAST -> if (place != null) ClimateScreen(store, place, st?.forecast, climateDate, done)
                 Overlay.SOURCE -> st?.forecast?.let { f -> if (place != null) SourceScreen(store, place, f, st.runs, done) }
                 Overlay.ACCURACY -> if (place != null) AccuracyScreen(store, place, done)
-                // EXPLORE: the past of any places, asked any way; Climate and the models' record open from it and come back to it.
-                Overlay.EXPLORE -> if (place != null) ExploreScreen(
-                    store, place, st?.forecast?.zone, onDone = { overlay = Overlay.NONE; back = Overlay.NONE },
-                    onClimate = { climateDate = null; open(Overlay.PAST, from = Overlay.EXPLORE) },
-                    onModels = { open(Overlay.ACCURACY, from = Overlay.EXPLORE) },
-                )
                 // THE MAP: radar for any place, opened from a place's Radar, or the bar. Back is back to where it was opened.
                 Overlay.MAP -> if (place != null) Column(Modifier.fillMaxSize()) {
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { Header(if (host.hasMap) "Map" else "Radar", done) }
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         MapPage(store, place, forecastOf = { if (it.page == peek?.page) peekState.forecast else stateOf(it).forecast },
                             onOpen = { leavePeek(); goTo = it.page; overlay = Overlay.NONE; back = Overlay.NONE },
-                            onExplore = { overlay = Overlay.EXPLORE; back = Overlay.NONE })
+                            onExplore = { explore(it) })
                     }
                 }
                 else -> MoreScreen(store, onDone = { overlay = Overlay.NONE })
@@ -800,7 +827,9 @@ private fun TopBar(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (here) GlyphIcon(Glyph.HERE, scheme.primary, Modifier.padding(end = 7.dp).size(15.dp))
-                Text(title, style = MaterialTheme.typography.titleLarge, color = scheme.onBackground, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // a long name takes a second, smaller line: beside the buttons it was cut to "Harbour …" (2026-12-20)
+                val long = with(androidx.compose.ui.platform.LocalDensity.current) { tm.measure(title, MaterialTheme.typography.titleLarge).size.width.toDp() } > this@BoxWithConstraints.maxWidth - 48.dp * (if (onDone != null) 2 else 4) - 60.dp
+                Text(title, style = if (long) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = scheme.onBackground, maxLines = if (long) 2 else 1, softWrap = long, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 GlyphIcon(Glyph.DOWN, scheme.onSurfaceVariant, Modifier.padding(start = 4.dp).size(18.dp))
             }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -825,12 +854,13 @@ private fun TopBar(
         }
         if (onDone != null) com.eumeter.ui.grid.EditDoneButton(onDone, Modifier.padding(end = 8.dp))
         else {
+        // on Explore the map stands at the left, where a place has its update: never in the spot of Explore's own button
+        if (onExplore == null) IconBtn(Glyph.MAP, if (hasMap) "Map" else "Radar", onClick = onMap)
         if (placePage) IconBtn(Glyph.REFRESH, "Update the forecast", onClick = { onRefresh?.invoke() }, enabled = onRefresh != null)
         // Quick search (Jim, 2026-11-26 and 2026-12-03, as eumeter's bar has its search): look up any place without saving it; Back comes back here.
         if (onSearch != null) IconBtn(Glyph.BAR_SEARCH, "Find a place without saving it", onClick = onSearch)
-        // Explore: the past of any places, asked any way. On Explore itself, the map stands here: a screen of its own.
+        // Explore: the past of any places, asked any way (the page itself has no need of it).
         if (onExplore != null) IconBtn(Glyph.CHART, "Explore the past", onClick = onExplore)
-        else IconBtn(Glyph.MAP, if (hasMap) "Map" else "Radar", onClick = onMap)
         // The gear is the LAST action: a tap drops the quick settings down, "Open settings" under them.
         gear()
         }

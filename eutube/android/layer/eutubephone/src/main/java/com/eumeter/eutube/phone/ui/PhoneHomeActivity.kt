@@ -248,13 +248,15 @@ class PhoneHomeActivity : Activity() {
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 16), 0, Look.dp(context, 4), 0) }
         // The name in plain type: there is no eutube mark yet.
-        bar.addView(Look.text(this, 20f).apply { text = applicationInfo.loadLabel(packageManager); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) },
+        bar.addView(Look.text(this, 20f).apply { text = applicationInfo.loadLabel(packageManager); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(Look.icon(this, R.drawable.eutubephone_tv, R.string.eutubephone_play_on_tv) { startActivity(Intent(this, PhoneRemoteActivity::class.java)) })
         bar.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { refresh() })
         bar.addView(Look.icon(this, R.drawable.eutubephone_search, R.string.eutubephone_search) { startActivity(Intent(this, PhoneSearchActivity::class.java)) })
-        bar.addView(Look.icon(this, R.drawable.eutubephone_settings, R.string.eutubephone_settings) { startActivity(Intent(this, PhoneSettingsActivity::class.java)) })
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 56)))
+        val gear = FrameLayout(this)
+        gear.addView(Look.icon(this, R.drawable.eutubephone_settings, R.string.eutubephone_settings) { quickMenu(gear) })
+        bar.addView(gear)
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 48)))
 
         chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Look.dp(context, 12), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 8)) }
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) },
@@ -291,6 +293,20 @@ class PhoneHomeActivity : Activity() {
         return root
     }
 
+    /** The gear drops the family's quick menu down, as every family app's does: what is reached for often, then the whole settings. */
+    private fun quickMenu(anchor: View) {
+        val menu = android.widget.PopupMenu(this, anchor)
+        fun add(text: Int, act: () -> Unit) = menu.menu.add(text).apply { setOnMenuItemClickListener { act(); true } }
+        val watched = com.eumeter.eutube.phone.data.Watched(this)
+        val all = com.eumeter.eutube.phone.core.EndMode.ALL
+        add(R.string.eutubephone_arrange_title) { arrange() }
+        add(R.string.eutubephone_sources_title) { startActivity(Intent(this, PhoneSourcesActivity::class.java)) }
+        add(R.string.eutubephone_set_autoplay) { watched.endMode = if (watched.endMode == all) com.eumeter.eutube.phone.core.EndMode.PAUSE else all }
+            .apply { isCheckable = true; isChecked = watched.endMode == all }
+        add(R.string.eutubephone_open_settings) { startActivity(Intent(this, PhoneSettingsActivity::class.java)) }
+        menu.show()
+    }
+
     /** YouTube's sections, then the person's sources in their order, then the chip that adds and arranges them. */
     private fun drawChips() {
         chips.removeAllViews()
@@ -303,7 +319,8 @@ class PhoneHomeActivity : Activity() {
             add(Look.chip(this, label, on) { if (!on || place.source?.kind == SourceKind.PAGE) openPlace(place, visit = true) }.apply { setOnLongClickListener { arrange(); true } })
         }
         add(Look.chip(this, "+", false) { startActivity(Intent(this, PhoneSourcesActivity::class.java)) }.apply { contentDescription = getString(R.string.eutubephone_sources_title) })
-        add(Look.chip(this, getString(R.string.eutubephone_arrange), false) { arrange() })
+        // behind the gear once home has been arranged; said here until then, so it is found
+        if (arrangedAs == null) add(Look.chip(this, getString(R.string.eutubephone_arrange_title), false) { arrange() })
     }
 
     private fun draw(state: HomeState) {
@@ -325,7 +342,7 @@ class PhoneHomeActivity : Activity() {
         when (state) {
             is HomeState.Shown -> if (section == Section.CREATORS || Arrangement.asGrid(shape, state.shelves.size, state.arriving)) drawGrid(if (state.shelves.size == 1) state.shelves[0].cards else com.eumeter.eutube.phone.core.newCards(emptyList(), state.shelves.flatMap { it.cards })) else drawRows(state)
             is HomeState.Empty -> message.text = PhoneSignInActivity.say(this, state.blank, getString(SECTION_NAMES.getValue(section)))
-            is HomeState.Failed -> message.text = if (state.offline) getString(R.string.eutubephone_blank_offline) + "\n\n" + state.message else getString(R.string.eutubephone_failed_said, getString(SECTION_NAMES.getValue(section)), state.message)
+            is HomeState.Failed -> message.text = if (state.offline) getString(R.string.eutubephone_blank_offline) else getString(R.string.eutubephone_failed_said, getString(SECTION_NAMES.getValue(section)), state.message)
             HomeState.Loading -> Unit
         }
     }

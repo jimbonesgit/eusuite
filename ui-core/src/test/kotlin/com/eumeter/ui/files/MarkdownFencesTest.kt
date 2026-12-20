@@ -65,4 +65,21 @@ class MarkdownFencesTest {
         assertTrue(shown, shown.contains("val x = 1"))
         assertEquals("val x = 1", shown.substring(r.blocks.single().first, r.blocks.single().last + 1))
     }
+
+    private val table = "Beds\n\n| Plant | Water |\n|:--|--:|\n| Mint | much |\n| Sage \\| thyme | little |\n\nEnd"
+
+    @Test fun `a table's columns line up where they fit`() {
+        val t = MarkdownFences.render(table, SpanStyle(), 40) { AnnotatedString(it) }.text.text
+        assertEquals("Beds\n\nPlant         Water\nMint          much\nSage | thyme  little\n\nEnd", t)
+    }
+
+    @Test fun `a table too wide for the page is read row by row`() {
+        val t = MarkdownFences.render(table, SpanStyle(), 12) { AnnotatedString(it) }.text.text
+        assertEquals("Beds\n\nMint\nWater: much\n\nSage | thyme\nWater: little\n\nEnd", t)
+    }
+
+    @Test fun `bars without a line of dashes are text`() {
+        val t = MarkdownFences.render("a | b\nc | d", SpanStyle()) { AnnotatedString(it) }.text.text
+        assertEquals("a | b\nc | d", t)
+    }
 }

@@ -24,6 +24,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -37,6 +41,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import com.eumeter.look.EuFamily
 import com.eumeter.look.EuIcons
+import com.eumeter.look.euBarBleed
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
@@ -2136,14 +2142,14 @@ private fun runApp(args: Array<String>) = application {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoAutoScroll,
             ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().euMouseBack { eusyncBack.back() }, color = MaterialTheme.colorScheme.background) {
                     // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
                     com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EusyncWindow(manager) }
                 }
             }
         }
     }
-    com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eusync-tile.png")) { page() }
+    com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eusync-tile.png"), onKey = { eusyncBack.key(it) }) { page() }
     Window(
         // close = to tray, not quit. With no tray icon at all there is nowhere
         // to go to: the window is minimised instead, so eusync stays reachable.
@@ -2153,6 +2159,7 @@ private fun runApp(args: Array<String>) = application {
         title = "eusync",
         // the mark on the family's rounded dark tile, as every family app's window and launcher icon (2026-11-23)
         icon = painterResource("eusync-tile.png"),
+        onPreviewKeyEvent = { eusyncBack.key(it) },
     ) {
         // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
         androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eusync"); onDispose { m.close() } }
@@ -2179,6 +2186,9 @@ private fun runApp(args: Array<String>) = application {
         com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { page() }
     }
 }
+
+/** Back on the computer, the family's own: Escape, Alt+Left, the mouse's back button. */
+private val eusyncBack = com.eumeter.look.desk.DeskBack()
 
 @Composable
 private fun EusyncWindow(manager: SyncManager) {
@@ -2808,6 +2818,7 @@ private fun MainView(
     onInvite: (DeskPrefs.Room) -> Unit,
 ) {
     var settingsOpen by remember { mutableStateOf(false) }
+    val settingsPages = com.eumeter.look.rememberEuSettingsState()
     var historyOpen by remember { mutableStateOf(false) }
 
     var conflictsOpen by remember { mutableStateOf(false) }
@@ -2960,21 +2971,25 @@ private fun MainView(
     }
     val roomEntries = rooms.filter { it.kind != "main" }
 
+    // SETTINGS ARE A PAGE, as in every family app: the gear opens them, Back (arrow, Escape, the mouse's) leaves them
+    val leaveSettings = { if (!settingsPages.back()) settingsOpen = false }
+    eusyncBack.Register(settingsOpen) { leaveSettings() }
+    val homeScroll = rememberScrollState()
+    if (settingsOpen) {
+        com.eumeter.look.EuSettingsPages(settingsGroups(manager, job), settingsPages, onBack = { settingsOpen = false },
+            lead = if (EumeterPage.installed()) ({ WhatIsRecorded() }) else null, leadWords = "what is recorded data eumeter tracked kept sent")
+        return
+    }
+
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp2p()),
+        Modifier.fillMaxSize().verticalScroll(homeScroll).padding(20.dp2p()),
         verticalArrangement = Arrangement.spacedBy(12.dp2p()),
     ) {
         // a first Nearby link waiting on the codes, first of all (nothing shows when there is none)
         com.eumeter.eusync.desktop.nearby.NearbyPairingCard()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource("eusync-icon.png"), null, Modifier.size(34.dp2p()))
-            Spacer(Modifier.width(10.dp2p()))
-            Column {
-                Text("eusync", style = MaterialTheme.typography.titleLarge, color = Eu.OnSurfaceWarm)
-                Text("all of eumeter's sync and backup",
-                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
-            }
-            Spacer(Modifier.weight(1f))
+        com.eumeter.look.EuTopBar("eusync", onBack = null, modifier = Modifier.euBarBleed(gutter = 20.dp2p()), divider = false, start = {
+            Image(painterResource("eusync-icon.png"), null, Modifier.size(28.dp2p()))
+        }) {
             // SELECTABLE, like every status and error in this window: an
             // error you cannot copy cannot be searched, reported, or pasted
             // back to anyone (Jim).
@@ -2991,7 +3006,16 @@ private fun MainView(
                     )
                 }
             }
+            // THE GEAR (docs/FAMILY_UI.md §6), last at the top right as on the phone
+            com.eumeter.look.EuGearMenu(onOpenSettings = { settingsOpen = true }, tint = Eu.OnSurfaceMuted) {
+                if (mainEntry != null) {
+                    Switch("Runs on its own", !paused) { paused = !it; DeskPrefs.paused = !it }
+                    Action("Sync all", onClick = { job("sync all\u2026") { manager.syncAll() } })
+                }
+                Action("Sync history", onClick = { historyOpen = true })
+            }
         }
+        Text("all of eumeter's sync and backup", style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted)
         error?.let {
             // Neutral, not red: what lands here is usually "no network
             // right now", and red on a dark ground read as an alarm.
@@ -3043,9 +3067,6 @@ private fun MainView(
         // a label is never squeezed or broken (docs/FAMILY_UI.md §3).
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
-            TextButton(onClick = { settingsOpen = !settingsOpen }) {
-                FoldLabel("Settings", settingsOpen)
-            }
             TextButton(onClick = { historyOpen = !historyOpen }) {
                 FoldLabel("Sync history", historyOpen)
             }
@@ -3092,7 +3113,7 @@ private fun MainView(
                 // Renaming this device is the identity surface eusync
                 // already owns — send them there rather than growing a
                 // second place to set the same name.
-                onRename = { settingsOpen = true },
+                onRename = { settingsPages.go("names", "Names & identity"); settingsOpen = true },
                 onRevoke = { d, wipe -> revokeDevice(d, wipe) },
                 onPurge = { d ->
                     // eumeter owns the data, so it does the removing.
@@ -3331,9 +3352,6 @@ private fun MainView(
                 }
             }
         }
-        if (settingsOpen) {
-            SettingsSection(manager, job)
-        }
     }
 }
 
@@ -3510,175 +3528,202 @@ private fun RoomCard(
     }
 }
 
-/** All the knobs, in one collapsed place: Drive connection, rooms folder,
- *  interval, autostart. Power users open it; nobody else has to.
- *  FAM-6 (2026-11-23): under ten settings in four cards, so it stays one
- *  page (plain case plain) rather than the family's grouped pages. */
+/** The settings as the family's pages, in the phone's order: what runs, Nearby, names and places, appearance. */
+private fun settingsGroups(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit): List<com.eumeter.look.EuSettingsGroup> {
+    fun s(label: String, words: String = "") = com.eumeter.look.EuSetting(label, words)
+    return listOf(
+        com.eumeter.look.EuSettingsGroup(
+            "runs", "How it runs", "How often it looks for changes, starting at login.", Icons.Outlined.Refresh,
+            listOf(s("Look for other devices' changes", "interval minutes every often"), s("Start in background at login", "autostart tray")),
+        ) { HowItRuns() },
+        com.eumeter.look.EuSettingsGroup(
+            "nearby", "Nearby", "This computer and your phone, over Bluetooth: links, clipboard, files.", EuIcons.Share,
+            listOf(s("Nearby", "bluetooth phone link clipboard files open codes pair")),
+        ) { com.eumeter.eusync.desktop.nearby.NearbySection() },
+        com.eumeter.look.EuSettingsGroup(
+            "names", "Names and places", "Your name and this computer's, the Google account.", Icons.Outlined.Person,
+            listOf(s("Names & identity", "your name rooms device name"), s("Google Drive", "account sign in disconnect diagnostics")),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+                com.eumeter.look.EuSettingAnchor("Names & identity") { NamesCard() }
+                com.eumeter.look.EuSettingAnchor("Google Drive") { DriveCard(manager, job) }
+            }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "appearance", "Appearance", "Colour tones.", Icons.Outlined.Build,
+            listOf(s("Appearance", "colour tones theme day seasons")),
+        ) { AppearanceCard() },
+    )
+}
+
 @Composable
-private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
-        // Nearby: the device link with the person's phone (docs/DEVICE_LINK.md); needs no account
-        com.eumeter.eusync.desktop.nearby.NearbySection()
-        // eumeter's "What is recorded" (docs/TRACKED.md), first as it is in
-        // eumeter: every kind of data the eu apps keep or send, each with its
-        // switch. Only when eumeter is on this computer.
-        if (EumeterPage.installed()) {
-            Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
-                modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 14.dp2p())) {
-                    com.eumeter.look.EuNavRow(
-                        "What is recorded",
-                        onClick = { EumeterPage.open(com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUMETER.name, "page", "tracked")) },
-                        about = "In eumeter: every kind of data the eu apps keep or send, each with its switch.",
-                    )
-                }
+private fun WhatIsRecorded() {
+    // eumeter's "What is recorded" (docs/TRACKED.md), first as it is in eumeter; only when eumeter is on this computer
+    com.eumeter.look.EuNavRow(
+        "What is recorded",
+        onClick = { EumeterPage.open(com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUMETER.name, "page", "tracked")) },
+        about = "In eumeter: every kind of data the eu apps keep or send, each with its switch.",
+    )
+}
+
+@Composable
+private fun NamesCard() {
+    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Text("Names & identity", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Names live here in eusync — eumeter itself stays nameless. " +
+                    "The default name is what rooms suggest; every room can " +
+                    "override it with its own.",
+                style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+            )
+            var userDraft by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
+            var deviceDraft by remember { mutableStateOf(DeskPrefs.userDeviceName ?: "") }
+            com.eumeter.look.EuOutlinedTextField(userDraft, { userDraft = it },
+                label = { EuLabel("Your name (default for rooms)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            com.eumeter.look.EuOutlinedTextField(deviceDraft, { deviceDraft = it },
+                label = { EuLabel("Device name (shown on your other devices)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            TextButton(onClick = { DeskPrefs.setIdentity(userDraft, deviceDraft) }) {
+                EuLabel("Save names")
             }
         }
-        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
-            modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
-                Text("Names & identity", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Names live here in eusync — eumeter itself stays nameless. " +
-                        "The default name is what rooms suggest; every room can " +
-                        "override it with its own.",
-                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
-                )
-                var userDraft by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
-                var deviceDraft by remember { mutableStateOf(DeskPrefs.userDeviceName ?: "") }
-                com.eumeter.look.EuOutlinedTextField(userDraft, { userDraft = it },
-                    label = { EuLabel("Your name (default for rooms)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                com.eumeter.look.EuOutlinedTextField(deviceDraft, { deviceDraft = it },
-                    label = { EuLabel("Device name (shown on your other devices)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { DeskPrefs.setIdentity(userDraft, deviceDraft) }) {
-                    EuLabel("Save names")
-                }
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
-            modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
-                Text("Google Drive", style = MaterialTheme.typography.titleMedium)
-                val connected = !DeskPrefs.driveRefreshToken.isNullOrBlank()
-                Text(
-                    when {
-                        connected -> "Connected. eusync sees only the " +
-                            "\u201Ceumeter\u201D folder it created \u2014 nothing else in " +
-                            "your Drive."
-                        // A keyless build must not promise a wizard that will
-                        // dead-end the moment it's opened.
-                        !DeskPrefs.driveClientReady() ->
-                            "Not available in this build \u2014 it was packaged " +
-                                "without a Google sign-in key. Syncing to your own " +
-                                "server works and needs no account."
-                        else -> "Only needed when something syncs via Drive \u2014 " +
-                            "you'll be asked at the moment it's required, and " +
-                            "signing in is the whole step."
-                    },
-                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
-                )
-                if (connected) {
-                    // Google can kill a stored token behind our back (revoked
-                    // at myaccount.google.com, password change, the Testing-
-                    // status 7-day expiry). Recovery must not require
-                    // Disconnect first — that path also looked like "start
-                    // over" to a user who did nothing wrong. Sign in again
-                    // just replaces the refresh token; folder id and per-file
-                    // sync state are untouched.
-                    var showReconnect by remember { mutableStateOf(false) }
-                    Row {
-                        TextButton(onClick = { showReconnect = true }) {
-                            EuLabel("Sign in again")
-                        }
-                        TextButton(onClick = {
-                            DeskPrefs.driveRefreshToken = null
-                            DriveAuth.invalidate()
-                        }) { EuLabel("Disconnect") }
+    }
+}
+
+@Composable
+private fun DriveCard(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Text("Google Drive", style = MaterialTheme.typography.titleMedium)
+            val connected = !DeskPrefs.driveRefreshToken.isNullOrBlank()
+            Text(
+                when {
+                    connected -> "Connected. eusync sees only the " +
+                        "\u201Ceumeter\u201D folder it created \u2014 nothing else in " +
+                        "your Drive."
+                    // A keyless build must not promise a wizard that will
+                    // dead-end the moment it's opened.
+                    !DeskPrefs.driveClientReady() ->
+                        "Not available in this build \u2014 it was packaged " +
+                            "without a Google sign-in key. Syncing to your own " +
+                            "server works and needs no account."
+                    else -> "Only needed when something syncs via Drive \u2014 " +
+                        "you'll be asked at the moment it's required, and " +
+                        "signing in is the whole step."
+                },
+                style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+            )
+            if (connected) {
+                // Google can kill a stored token behind our back (revoked
+                // at myaccount.google.com, password change, the Testing-
+                // status 7-day expiry). Recovery must not require
+                // Disconnect first — that path also looked like "start
+                // over" to a user who did nothing wrong. Sign in again
+                // just replaces the refresh token; folder id and per-file
+                // sync state are untouched.
+                var showReconnect by remember { mutableStateOf(false) }
+                Row {
+                    TextButton(onClick = { showReconnect = true }) {
+                        EuLabel("Sign in again")
                     }
-                    if (showReconnect) {
-                        ConnectDriveDialog(
-                            job = job,
-                            onDismiss = { showReconnect = false },
-                            onConnected = { DriveAuth.invalidate() },
-                        )
-                    }
-                }
-                // FACT 4 of the Drive sharing experiment (phone: ShareTest.kt):
-                // does this desktop — a different OAuth client in the same
-                // Google project, same account — inherit a pick made on the
-                // phone? Paste a picked file's id and read it.
-                // A developer's experiment, so FOLDED under Diagnostics at the
-                // card's foot — never a field everyone sees (walkthrough 2026-11-21).
-                var testId by remember { mutableStateOf("") }
-                var testSaid by remember { mutableStateOf<String?>(null) }
-                var diagnosticsOpen by remember { mutableStateOf(false) }
-                if (connected) {
-                    com.eumeter.look.EuFoldHeader("Diagnostics", count = 1, isOpen = diagnosticsOpen) {
-                        diagnosticsOpen = !diagnosticsOpen
-                    }
-                }
-                if (connected && diagnosticsOpen) {
-                    com.eumeter.look.EuOutlinedTextField(testId, { testId = it },
-                        label = { EuLabel("Drive sharing test: a file id picked on the phone") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
-                        val id = testId.trim()
-                        if (id.isNotBlank()) job("reading\u2026") {
-                            testSaid = runCatching {
-                                val text = String(manager.driveRest().download(id), Charsets.UTF_8)
-                                "Reads: \u201C$text\u201D \u2192 FACT 4 (the desktop inherits the phone's pick): YES"
-                            }.getOrElse {
-                                "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
-                            }
-                        }
-                    }) { EuLabel("Read it here") }
-                    testSaid?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.labelSmall) } }
+                        DeskPrefs.driveRefreshToken = null
+                        DriveAuth.invalidate()
+                    }) { EuLabel("Disconnect") }
                 }
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
-            modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
-                var interval by remember { mutableStateOf(DeskPrefs.syncIntervalMin.toString()) }
-                Text(
-                    "Rooms live inside your eumeter folder (rooms/) — they appear " +
-                        "in the eumeter app by themselves.",
-                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
-                )
-                com.eumeter.look.EuOutlinedTextField(interval, {
-                    interval = it
-                    it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
-                // The tick is the QUICK pass (DeskPrefs.syncIntervalMin); the
-                // full walk is about daily, night-gated (WalkSchedule) — the
-                // old label promised a full check this often.
-                }, label = { EuLabel("Look for other devices' changes every (minutes)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Start in background at login",
-                            style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            if (Autostart.installed()) "Starts hidden in the tray when you log in."
-                            else "Takes effect once eusync is installed (the deb).",
-                            style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
-                        )
-                    }
-                    com.eumeter.look.EuSwitch(
-                        checked = autostart,
-                        onCheckedChange = { on -> Autostart.set(on); autostart = Autostart.isEnabled() },
+                if (showReconnect) {
+                    ConnectDriveDialog(
+                        job = job,
+                        onDismiss = { showReconnect = false },
+                        onConnected = { DriveAuth.invalidate() },
                     )
                 }
             }
-        }
-        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
-            modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                com.eumeter.look.EuTonesRow()
+            // FACT 4 of the Drive sharing experiment (phone: ShareTest.kt):
+            // does this desktop — a different OAuth client in the same
+            // Google project, same account — inherit a pick made on the
+            // phone? Paste a picked file's id and read it.
+            // A developer's experiment, so FOLDED under Diagnostics at the
+            // card's foot — never a field everyone sees (walkthrough 2026-11-21).
+            var testId by remember { mutableStateOf("") }
+            var testSaid by remember { mutableStateOf<String?>(null) }
+            var diagnosticsOpen by remember { mutableStateOf(false) }
+            if (connected) {
+                com.eumeter.look.EuFoldHeader("Diagnostics", count = 1, isOpen = diagnosticsOpen) {
+                    diagnosticsOpen = !diagnosticsOpen
+                }
             }
+            if (connected && diagnosticsOpen) {
+                com.eumeter.look.EuOutlinedTextField(testId, { testId = it },
+                    label = { EuLabel("Drive sharing test: a file id picked on the phone") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = {
+                    val id = testId.trim()
+                    if (id.isNotBlank()) job("reading\u2026") {
+                        testSaid = runCatching {
+                            val text = String(manager.driveRest().download(id), Charsets.UTF_8)
+                            "Reads: \u201C$text\u201D \u2192 FACT 4 (the desktop inherits the phone's pick): YES"
+                        }.getOrElse {
+                            "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
+                        }
+                    }
+                }) { EuLabel("Read it here") }
+                testSaid?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.labelSmall) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HowItRuns() {
+    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            var interval by remember { mutableStateOf(DeskPrefs.syncIntervalMin.toString()) }
+            Text(
+                "Rooms live inside your eumeter folder (rooms/) — they appear " +
+                    "in the eumeter app by themselves.",
+                style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+            )
+            com.eumeter.look.EuOutlinedTextField(interval, {
+                interval = it
+                it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
+            // The tick is the QUICK pass (DeskPrefs.syncIntervalMin); the
+            // full walk is about daily, night-gated (WalkSchedule) — the
+            // old label promised a full check this often.
+            }, label = { EuLabel("Look for other devices' changes every (minutes)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Start in background at login",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (Autostart.installed()) "Starts hidden in the tray when you log in."
+                        else "Takes effect once eusync is installed (the deb).",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                }
+                com.eumeter.look.EuSwitch(
+                    checked = autostart,
+                    onCheckedChange = { on -> Autostart.set(on); autostart = Autostart.isEnabled() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceCard() {
+    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            com.eumeter.look.EuTonesRow()
         }
     }
 }
@@ -3755,7 +3800,7 @@ private fun ConnectDriveDialog(
                         "That's the whole step. Google may warn that the app " +
                             "is unverified; that's expected, choose Advanced " +
                             "and continue. If Google ever signs this computer " +
-                            "out, Settings → Google Drive → Sign in again " +
+                            "out, Settings → Names and places → Google Drive → Sign in again " +
                             "reconnects it.",
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )

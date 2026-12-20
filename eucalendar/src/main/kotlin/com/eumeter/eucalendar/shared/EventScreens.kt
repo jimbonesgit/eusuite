@@ -330,7 +330,7 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
             Spacer(Modifier.height(4.dp))
             SegmentedSelector(
                 label = null,
-                options = listOfNotNull("none" to "No repeat", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "yearly" to "Yearly", if (plainKind(rule, day) == "kept") "kept" to "As it is" else null),
+                options = listOfNotNull("none" to "Never", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "yearly" to "Yearly", if (plainKind(rule, day) == "kept") "kept" to "As it is" else null),
                 selected = repeat, onSelect = { repeat = it },
             )
             if (repeat == "kept" && rule != null) Text(Recurrence.words(rule, startOf?.date ?: day) + ". Kept as it is; choose another kind to change it.",

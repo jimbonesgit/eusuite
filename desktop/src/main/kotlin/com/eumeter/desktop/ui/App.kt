@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -1262,7 +1263,7 @@ fun MainScaffold(
     val chromeBackdrop by store.backgroundFile.collectAsState()
     var chromeBottomPx by remember { mutableStateOf(0f) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().euMouseBack { if (activeInnerBack == null && trail.isEmpty()) false else { goBack(); true } }) {
             // Hidden means HIDDEN. An icon-only rail is barely narrower
             // than a labelled one, so it gave back almost none of the
             // window — the point of collapsing is to leave the record

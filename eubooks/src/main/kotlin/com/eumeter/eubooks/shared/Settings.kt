@@ -1,0 +1,135 @@
+package com.eumeter.eubooks
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuNavRow
+import com.eumeter.look.EuSetting
+import com.eumeter.look.EuSettingAnchor
+import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.EuSettingsState
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuThemeRow
+import com.eumeter.look.EuTonesRow
+
+/** The few glyphs Material's core set lacks (outlined shapes on the 24 grid). */
+internal object BookGlyphs {
+    private fun glyph(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
+    val Bookmark by lazy { glyph("Bookmark", "M17,3H7c-1.1,0 -2,0.9 -2,2v16l7,-3 7,3V5c0,-1.1 -0.9,-2 -2,-2zM17,18l-5,-2.18L7,18V5h10v13z") }
+    val Bookmarked by lazy { glyph("Bookmarked", "M17,3H7c-1.1,0 -2,0.9 -2,2v16l7,-3 7,3V5c0,-1.1 -0.9,-2 -2,-2z") }
+    val Contrast by lazy { glyph("Contrast", "M12,22c5.52,0 10,-4.48 10,-10S17.52,2 12,2 2,6.48 2,12s4.48,10 10,10zM13,4.07c3.94,0.49 7,3.85 7,7.93s-3.05,7.44 -7,7.93V4.07z") }
+    val Words by lazy { glyph("Words", "M2.5,4v3h5v12h3V7h5V4h-13zM21.5,9h-9v3h3v7h3v-7h3V9z") }
+}
+
+/** One of a few, as chips in a row that scrolls: the family's theme row, for any choice. */
+@Composable
+internal fun <T> PickRow(label: String, options: List<T>, chosen: T, name: (T) -> String, onPick: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (o in options) FilterChip(selected = o == chosen, onClick = { onPick(o) }, label = { EuLabel(name(o)) })
+        }
+    }
+}
+
+/** How a book's page looks and turns: the same rows under "Aa" in a book and in Settings. */
+@Composable
+internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    EuSettingAnchor("Text size") {
+        Text("Text size", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Slider(store.textSize, { store.chooseTextSize(it) }, valueRange = 12f..40f)
+    }
+    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
+        Text("It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.",
+            Modifier.padding(horizontal = (14 * store.sides.times).dp, vertical = 12.dp), color = colors.onBackground,
+            fontSize = store.textSize.sp, lineHeight = store.leading.em.em, textAlign = if (store.justify) TextAlign.Justify else TextAlign.Start,
+            fontFamily = if (store.sans) FontFamily.SansSerif else FontFamily.Serif)
+    }
+    EuSettingAnchor("Typeface") { PickRow("Typeface", listOf(false, true), store.sans, { if (it) "Sans serif" else "Serif" }) { store.chooseSans(it) } }
+    EuSettingAnchor("Room between lines") { PickRow("Room between lines", Leading.entries, store.leading, { it.label }) { store.chooseLeading(it) } }
+    EuSettingAnchor("Margins") { PickRow("Margins", Sides.entries, store.sides, { it.label }) { store.chooseSides(it) } }
+    EuSettingAnchor("Straight right edge") { EuSwitchRow("Straight right edge", store.justify, { store.chooseJustify(it) }) }
+    EuSettingAnchor("Page turn") { PickRow("Page turn", TurnStyle.entries, store.turn, { it.label }) { beforeTurn(); store.chooseTurn(it) } }
+}
+
+/** eubooks' settings, on the family's settings pages (eu-look EuSettings): grouped, with a search. */
+@Composable
+internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> Unit, onKindle: () -> Unit) {
+    val host = LocalHost.current
+    val back = { if (!pages.back()) onClose() }
+    host.Back(true, back)
+    val groups = listOf(
+        EuSettingsGroup("reading", "Reading", "Text, margins and how a page turns.", BookGlyphs.Words,
+            listOf(EuSetting("Text size", "font bigger smaller letters"), EuSetting("Typeface", "font serif sans"), EuSetting("Room between lines", "line spacing leading"),
+                EuSetting("Margins", "sides width"), EuSetting("Straight right edge", "justify justified align"), EuSetting("Page turn", "curl slide scroll none animation"),
+                EuSetting("Highlight colour", "yellow blue pink orange marker"))) {
+            ReadingRows(store)
+            EuSettingAnchor("Highlight colour") { PickRow("Highlight colour", Mark.entries, store.lastMark, { it.label }) { store.chooseMark(it) } }
+            Quiet("The colour a new highlight takes. It follows the one you used last.")
+        },
+        EuSettingsGroup("look", "Look", "Dark or light, and the tones.", BookGlyphs.Contrast,
+            listOf(EuSetting("Theme", "dark light appearance night"), EuSetting("Tones", "colour tide warm"))) {
+            EuSettingAnchor("Theme") { EuThemeRow(device = host.device) }
+            EuSettingAnchor("Tones") { EuTonesRow() }
+        },
+        EuSettingsGroup("library", "Library", "The order of your books, and where they are kept.", EuIcons.GridView,
+            listOf(EuSetting("Order", "sort last read newest"), EuSetting("Where your books are", "folder files backup"))) {
+            EuSettingAnchor("Order") { PickRow("Order", ShelfOrder.entries, store.order, { it.label }) { store.chooseOrder(it) } }
+            Spacer(Modifier.height(8.dp))
+            EuSettingAnchor("Where your books are") {
+                Text("Where your books are", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                if (host.pointer) {
+                    Quiet("In ${host.libraryDir.path}. An EPUB put there by any program is in the library. eubooks never changes a book's file.")
+                    TextButton(onClick = { host.libraryDir.mkdirs(); host.showFolder(host.libraryDir) }) { Text("Open the folder") }
+                } else Quiet("Inside eubooks on this phone, as copies: the files you added stay where they were. eubooks never changes a book's file.")
+            }
+        },
+        EuSettingsGroup("kindle", "Kindle", "Highlights and notes from your Kindle life.", EuIcons.Into,
+            listOf(EuSetting("Bring your Kindle", "amazon import highlights notebook clippings"), EuSetting("All books at once", "browser helper notebook")) +
+                (if (host.doorDir != null) listOf(EuSetting("Also look in Downloads", "folder exports")) else emptyList())) {
+            EuSettingAnchor("Bring your Kindle") { EuNavRow("Bring your Kindle", onKindle, about = "The steps for where you read, and what has come over.") }
+            EuSettingAnchor("All books at once") {
+                EuSwitchRow("All books at once from Kindle in a browser", store.kindleAllAtOnce, { store.chooseKindleAllAtOnce(it) },
+                    about = "A small helper you run yourself on your own notebook page. Its steps are on the Kindle page while this is on.")
+            }
+            if (host.doorDir != null) EuSettingAnchor("Also look in Downloads") {
+                EuSwitchRow("Also look in Downloads", store.kindleDownloads, { store.chooseKindleDownloads(it) }, about = "Only files that are Kindle notes are taken.")
+            }
+        },
+    )
+    EuSettingsPages(groups, pages, onBack = back)
+}
+
+@Composable
+internal fun Quiet(text: String, modifier: Modifier = Modifier) = SelectionContainer {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}

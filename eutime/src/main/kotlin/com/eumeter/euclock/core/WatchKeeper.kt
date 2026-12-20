@@ -118,7 +118,7 @@ class WatchKeeper(
         return e.first
     }
 
-    fun tie(id: String, tie: Tie?) = apply { it.tie(id, tie) }
+    fun tie(id: String, tie: Tie?, stays: Boolean = false) = apply { it.tie(id, tie, stays) }
 
     /**
      * A RUN THAT IS NO STOPWATCH'S — a countdown of eutime's own engine that

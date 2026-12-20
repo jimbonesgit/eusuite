@@ -98,7 +98,7 @@ private fun timerTime(t: FamilyClock.Item, now: Long): String {
  * the run ends into the metric (for a timer eumeter keeps it IS eumeter's
  * stop, which logs the run where the timer is linked; for a countdown of
  * eutime's own it sends the run). Not linked, and eumeter takes runs
- * ([records]): **Record into…** opens the picker right there, as on a
+ * ([records]): **Link…** opens the picker right there, as on a
  * stopwatch.
  */
 object TimerActs {
@@ -108,13 +108,13 @@ object TimerActs {
     data class Act(val kind: String, val word: String, val keep: Int)
 
     fun of(run: FamilyClock.Run?, eumeter: Boolean, linked: Boolean = false, records: Boolean = false): List<Act> = when {
-        run == null -> listOfNotNull(Act(TOGGLE, "Start", 0), Act(LINK, "Record into…", 1).takeIf { records && !linked })
+        run == null -> listOfNotNull(Act(TOGGLE, "Start", 0), Act(LINK, WatchActs.LINK_WORD, 1).takeIf { records && !linked })
         run.finishedAt != null -> listOf(Act(OFF, "Off", 0))
         else -> buildList {
             add(Act(TOGGLE, if (run.running) "Pause" else "Resume", 0))
             if (run.targetMs != null && run.running) add(Act(EXTEND, "+1 min", 3))
             if (linked) add(Act(STOP, "Record", 2)) else if (eumeter) add(Act(STOP, "Stop", 2))
-            if (records && !linked) add(Act(LINK, "Record into…", 4))
+            if (records && !linked) add(Act(LINK, WatchActs.LINK_WORD, 4))
             add(Act(RESET, "Reset", 1))
         }
     }
@@ -263,7 +263,7 @@ fun ColumnScope.TimersTab(
             onDismiss = { removing = null },
         )
     }
-    // "Record into…" on a tile: the stopwatch's picker, right there
+    // "Link…" on a tile: the stopwatch's picker, right there
     linking?.let { uid ->
         val t = timers.firstOrNull { it.uid == uid }
         if (t == null) linking = null
@@ -416,8 +416,7 @@ fun ColumnScope.TimerPage(
     }
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
-            Text(timerTime(t, now), style = TabularFigures, fontSize = 64.sp, fontWeight = FontWeight.Light, maxLines = 1, softWrap = false,
-                color = if (finished) c.error else if (run == null || run.paused) c.onSurfaceVariant else c.onSurface)
+            BigTime(timerTime(t, now), color = if (finished) c.error else if (run == null || run.paused) c.onSurfaceVariant else c.onSurface)
             run?.targetMs?.takeIf { it > 0 && !finished }?.let { target ->
                 LinearProgressIndicator(progress = { ((run.remainingMs(now) ?: 0L).toFloat() / target).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
             }
@@ -432,7 +431,7 @@ fun ColumnScope.TimerPage(
             // the tile's own acts (TimerActs), by their words
             val withEumeter = eumeter == true && !ringing.isOwn(uid)
             val linked = t.tie()
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActsFlow {
                 for (a in TimerActs.of(run, withEumeter, linked = linked != null, records = records)) when (a.kind) {
                     // where its runs go stands just below, with Change and Remove
                     TimerActs.LINK -> {}

@@ -104,11 +104,11 @@ class WatchBookTest {
         assertEquals(listOf("toggle", "record", "reset"), kinds(paused.copy(tie = reading)))
         // without eumeter: no word about recording anywhere, and Reset all the same
         assertEquals(listOf("toggle", "lap", "reset"), kinds(running.copy(tie = reading), records = false))
-        // at rest: Start; a named one with no link offers one; a last run recorded nowhere offers itself
+        // at rest: Start; a named one with no link offers one; a last run recorded nowhere offers itself too
         assertEquals(listOf("toggle", "link"), kinds(idle))
         assertEquals(listOf("toggle"), kinds(idle.copy(tie = reading)))
         val last = RunRow("x", 0, 60_000, 60_000, 0, 0)
-        assertEquals(listOf("toggle", "record-last"), kinds(idle.copy(last = last)))
+        assertEquals(listOf("toggle", "record-last", "link"), kinds(idle.copy(last = last)))
         assertEquals(listOf("toggle"), kinds(idle.copy(tie = reading, last = last, lastTie = reading)))
         // the three a notification holds are the ones kept first: start/pause, Reset, Record
         assertEquals(setOf("toggle", "reset", "record"), com.eumeter.euclock.WatchActs.of(running.copy(tie = reading), true).sortedBy { it.keep }.take(3).map { it.kind }.toSet())
@@ -222,6 +222,29 @@ class WatchBookTest {
         // and a Reset ends the choice too: it was for that run
         val c = WatchBook().start(Watch.GENERAL, "g1", at(2_000_000)).tie(Watch.GENERAL, reading).reset(Watch.GENERAL, at(2_100_000), 0).first
         assertNull(c.watch(Watch.GENERAL)!!.tie); assertTrue(c.outbox.isEmpty())
+    }
+
+    /** Jim, 2026-12-20: "possible to permanently link to metric not just run by run" — the general stopwatch too. */
+    @Test fun aLinkForGoodStaysOnTheGeneralStopwatchUntilRemoved() {
+        var b = WatchBook().tie(Watch.GENERAL, reading, stays = true)
+        b = b.start(Watch.GENERAL, "g1", at(2_000_000)).record(Watch.GENERAL, at(2_100_000), 0).first
+        b = b.start(Watch.GENERAL, "g2", at(3_000_000)).record(Watch.GENERAL, at(3_100_000), 0).first
+        assertEquals(listOf("g1", "g2"), b.outbox.map { it.run.id })
+        assertEquals(b, WatchBook.parse(b.toJson()))
+        b = b.tie(Watch.GENERAL, null)
+        assertNull(b.watch(Watch.GENERAL)!!.tie); assertFalse(b.watch(Watch.GENERAL)!!.tieStays)
+        // chosen for one run afterwards, it is for that run only again
+        b = b.start(Watch.GENERAL, "g3", at(4_000_000)).tie(Watch.GENERAL, reading).reset(Watch.GENERAL, at(4_100_000), 0).first
+        assertNull(b.watch(Watch.GENERAL)!!.tie)
+    }
+
+    /** The cause of "run by run": a last run not recorded hid the way to link. */
+    @Test fun atRestWithAnUnrecordedRunTheLinkIsStillOffered() {
+        val w = WatchBook().add("r", "Reading", 0L).start("r", "run1", at(2_000_000)).reset("r", at(2_100_000), 0).first.watch("r")!!
+        fun kinds(w: Watch) = com.eumeter.euclock.WatchActs.of(w, true).map { it.kind }
+        assertEquals(listOf("toggle", "record-last", "link"), kinds(w))
+        assertEquals(listOf("toggle", "record-last"), kinds(w.copy(tie = reading)))
+        assertEquals(listOf("toggle", "link"), kinds(Watch(Watch.GENERAL)))
     }
 
     /** The person deletes or archives the metric in eumeter, the normal way: eutime copes, and makes nothing in its place. */

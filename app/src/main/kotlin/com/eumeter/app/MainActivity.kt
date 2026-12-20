@@ -277,7 +277,8 @@ open class MainActivity : ComponentActivity() {
                 // in eumeter…"): eumeter's own create form, every field and the name the person's. Nothing
                 // is made by the link; leaving the form makes nothing.
                 if (link.kind == "metric" && link.params["do"] == "new") {
-                    pendingRoute.value = com.eumeter.app.ui.navigation.Screen.CreateMetric.baseRoute
+                    pendingRoute.value = if (link.params["type"] == "duration") com.eumeter.app.ui.navigation.Screen.CreateMetric.routeForType("START:DURATION")
+                        else com.eumeter.app.ui.navigation.Screen.CreateMetric.baseRoute
                     return@let
                 }
                 // "What is recorded" (eu://eumeter/page/tracked — eusync's line to it): a page, nothing is changed by opening it

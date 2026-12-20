@@ -103,7 +103,7 @@ def main():
         check("a folder from a tile opens in this tab", r.get("openedFolder") == "Projects", r.get("openedFolder"))
         check("the mail opened from a tile is read: the count follows", r.get("countFollows") == "2", r.get("countFollows"))
         check("a hold on an empty part arranges; Esc is Done", r.get("hold") == [True, False], r.get("hold"))
-        check("a right click: Arrange this area, Add a tile", r.get("menu", [])[-2:] == ["Arrange this area", "Add a tile"], r.get("menu"))
+        check("a right click: Arrange tiles, Add a tile", r.get("menu", [])[-2:] == ["Arrange tiles", "Add a tile"], r.get("menu"))
         check("a second tab shows the same tiles", r.get("secondTab") == ["search", "unread", "folder1"], r.get("secondTab"))
         check("the gear turns it off and on", r.get("gearOff") == {"hidden": True, "back": True}, r.get("gearOff"))
         s = r2 or {}

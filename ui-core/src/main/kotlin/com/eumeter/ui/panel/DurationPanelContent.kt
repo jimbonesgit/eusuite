@@ -105,6 +105,7 @@ fun DurationPanelContent(
                     color    = contentColor.copy(alpha = 0.5f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.wholeOrNothing(),
                 )
             }
         }

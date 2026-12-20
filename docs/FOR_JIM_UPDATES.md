@@ -18,6 +18,18 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eustudio: "Hear it" silent, no undo, rows of buttons (20 December) | Built: it was silent for every drawn and recorded sound, always. Undo and Redo on every page; five places: Song, Record, Notes, Sound, Mix. Not run on a phone or heard through a speaker |
 | eutube on the computer: forced full screen, no logo (20 December) | Built: an ordinary window with its mark and a start page; full screen only when asked. Only tried on a stand-in for YouTube's page |
 | eutube: the TV not found (20 December) | The phone looks harder, and linking with the TV's code is in plain sight. Likeliest cause, not proved: SmartTube's own switch (Settings › Remote control › Show in YouTube cast list) is off by default |
+| Going from one app to another and back (20 December) | Built and seen on an emulator: an appointment or reminder opens in one tap, and Back returns to the same day; every gear has "Other eu apps"; Back goes one step in every app |
+| eutime: link a stopwatch or timer to a metric for good (20 December) | Built and seen: "Linked to a metric"; every run is then recorded by itself |
+| A clock that hides until tapped (20 December) | Built and seen: eumeter's home › + › New widget › Hidden clock |
+| A room's session time, shown or hidden (20 December) | Built and seen: the room's ⋮ › Show session time; on the computer also in the room's settings |
+| euoffice on the phone: a comment's tap, the list, the drag (20 December) | Built and tested in the phone's page. Not tried on a phone |
+| eubooks: settings and getting about (20 December) | Built and seen: a gear, find, bookmarks, a slider, the book being read first |
+| eumusic: more than a player (20 December) | Built: each app's own buttons and widget on its tile, and playlists kept by their link. It cannot list your Spotify playlists by itself: that needs a Spotify key and internet, and eumusic has none. Not tried with Spotify |
+| eumaps: colours by kind, a place just outside the map (20 December) | Built. Not tried against the real map service |
+| eureferences on the phone (20 December) | Built and seen |
+| euweather: Explore starts open (20 December) | Built: what you want to know, and where; the climate table of a Wikipedia article first. Not seen with real weather |
+| euhome: settings and a top bar like the others (20 December) | Built, phone and computer; the phone's seen |
+| eucreate, a drawing app (20 December) | A sketch to read ([EUCREATE.md](EUCREATE.md)) and eight marks to choose from ([the sheet](marks/eucreate-candidates.png)). Nothing built |
 | Found while taking the pictures, not asked (20 December) | euview's PDFs and EPUBs blank on the phone; euhome's page over a blocked app hidden by the home screen; eumail's read mails almost black on black on the phone; eubrowser's "Recently visited" always empty. All fixed |
 | euweather: places to the right, no new place or map on the left (5 times) | Built, phone and desktop |
 | eumeter's own tabs in another app's window (6 dates) | Built, and followed there and back in the packaged apps: eumeter, euoffice, eusync and eustudio. Needs eushell/install.sh. eusafe does not: see the decisions |

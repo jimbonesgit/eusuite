@@ -24,6 +24,22 @@ enum class Mark(val key: String, val label: String, val argb: Long) {
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: YELLOW }
 }
 
+/** The order the library stands in. Never the alphabet: the book being read, or the newest. */
+enum class ShelfOrder(val key: String, val label: String) {
+    READ("read", "Last read"), ADDED("added", "Newest");
+    companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: READ }
+}
+
+/** The room between lines and at the sides, in three steps each. */
+enum class Leading(val key: String, val label: String, val em: Float) {
+    TIGHT("tight", "Close", 1.32f), NORMAL("normal", "Normal", 1.5f), WIDE("wide", "Open", 1.75f);
+    companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: NORMAL }
+}
+enum class Sides(val key: String, val label: String, val times: Float) {
+    NARROW("narrow", "Narrow", 0.55f), NORMAL("normal", "Normal", 1f), WIDE("wide", "Wide", 1.7f);
+    companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: NORMAL }
+}
+
 /** A book in the library: its file and what its package says. */
 data class Shelved(val file: File, val id: String, val title: String, val authors: List<String>, val cover: String?)
 
@@ -55,6 +71,16 @@ class Store(private val host: BooksHost, deviceName: String) {
         private set
     var lastMark by mutableStateOf(Mark.of(settings.getProperty("mark")))
         private set
+    var sans by mutableStateOf(settings.getProperty("typeface") == "sans")
+        private set
+    var leading by mutableStateOf(Leading.of(settings.getProperty("leading")))
+        private set
+    var sides by mutableStateOf(Sides.of(settings.getProperty("sides")))
+        private set
+    var justify by mutableStateOf(settings.getProperty("justify") != "false")
+        private set
+    var order by mutableStateOf(ShelfOrder.of(settings.getProperty("order")))
+        private set
     /** Bumped when highlights change, so open pages redraw. */
     var notesVersion by mutableStateOf(0)
         private set
@@ -83,6 +109,12 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun chooseTextSize(s: Float) { textSize = s.coerceIn(12f, 40f); set("textSize", textSize.toString()) }
     fun chooseMark(m: Mark) { lastMark = m; set("mark", m.key) }
 
+    fun chooseSans(on: Boolean) { sans = on; set("typeface", if (on) "sans" else "serif") }
+    fun chooseLeading(l: Leading) { leading = l; set("leading", l.key) }
+    fun chooseSides(s: Sides) { sides = s; set("sides", s.key) }
+    fun chooseJustify(on: Boolean) { justify = on; set("justify", on.toString()) }
+    fun chooseOrder(o: ShelfOrder) { order = o; set("order", o.key) }
+
     private fun set(k: String, v: String) {
         settings.setProperty(k, v)
         runCatching { host.dataDir.mkdirs(); SafeFile.writeProperties(settingsFile, settings, "eubooks settings") }
@@ -107,6 +139,20 @@ class Store(private val host: BooksHost, deviceName: String) {
         if (changed) runCatching { SafeFile.writeProperties(indexFile, index, "eubooks: book file -> hash") }
         return out
     }
+
+    /**
+     * The shelf in the person's order. Last read: the book being read first, then everything by when it was
+     * last touched (read, or added), so a book just brought in is never at the bottom.
+     */
+    fun inOrder(books: List<Shelved>, read: Map<String, Place>): List<Shelved> {
+        val added = compareByDescending<Shelved> { it.file.lastModified() }
+        if (order == ShelfOrder.ADDED) return books.sortedWith(added)
+        val first = books.filter { it.id in read }.maxByOrNull { read.getValue(it.id).at }
+        return listOfNotNull(first) + books.filter { it !== first }.sortedByDescending { maxOf(it.file.lastModified(), read[it.id]?.at ?: 0L) }
+    }
+
+    /** Takes a book's file out of the library (the computer's wastebasket where there is one). Its highlights and place stay: the same file added again finds them. */
+    fun remove(b: Shelved): Boolean = host.discard(b.file).also { if (it) libraryVersion++ }
 
     /**
      * Copies a chosen file into the library (the original stays where it was). The same book
@@ -151,6 +197,11 @@ class Store(private val host: BooksHost, deviceName: String) {
         return Annotation.current(lines).filter { it.book == book }
     }
 
+    /** Every book's current rows: for the library's search. */
+    fun allNotes(): List<Annotation> = Annotation.current(
+        notesDir.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().asSequence()
+            .flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).asSequence() }).toList()
+
     /** Every device's rows for [book] as they stand, the removed ones too (an import must not bring those back). */
     fun rowsWithRemoved(book: String): Map<String, Annotation> {
         val lines = notesDir.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().asSequence()
@@ -182,6 +233,11 @@ class Store(private val host: BooksHost, deviceName: String) {
                 Place(book, it.optInt("chapter"), it.optInt("offset"), it.optInt("percent"), it.optLong("at"), it.optString("device"), it.optString("name"))
             }
         }
+
+    /** Where this device is in every book it has opened. */
+    fun myPlaces(): Map<String, Place> =
+        com.eumeter.eubooks.core.Places.newestOfEach(runCatching { File(placesDir, "$deviceId.jsonl").readLines() }.getOrDefault(emptyList()))
+            .mapValues { (book, o) -> Place(book, o.optInt("chapter"), o.optInt("offset"), o.optInt("percent"), o.optLong("at"), o.optString("device"), o.optString("name")) }
 
     /**
      * This device's own places file made small when it has grown long: a line

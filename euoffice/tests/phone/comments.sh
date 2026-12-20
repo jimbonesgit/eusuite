@@ -6,7 +6,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; OFFICE="$(cd "$HERE/../.." && pwd)"; TREE="$(cd "$OFFICE/../.." && pwd)/euoffice-collabora/android"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT; export OUT="${1:-}"; bad=0
 cp -r "$OFFICE/desktop/out/stage/opt/euoffice/share/coolwsd/browser/dist" "$TMP/dist"
-cp "$TREE/android/lib/src/release/assets/dist/bundle.js" "$TMP/dist/bundle.js"
+# the newest of the two: what the app was last built with, or what `make` in the tree made since
+B="$(ls -t "$TREE/android/lib/src/release/assets/dist/bundle.js" "$TREE/browser/dist/bundle.js" 2>/dev/null | head -1)"; cp "$B" "$TMP/dist/bundle.js"
+cp "$OFFICE/branding/"branding*.css "$TMP/dist/"
 # the desktop's page, told it is a small touch screen
 python3 -I - "$TMP/dist/global.js" <<'P' || exit 1
 import re, sys
@@ -15,7 +17,7 @@ for a, b in ((r"isSmallScreenDevice:\s*function\s*\(\)\s*\{", "isSmallScreenDevi
     s, n = re.subn(a, b, s); assert n == 1, (a, n)
 open(p, "w").write(s)
 P
-python3 "$OFFICE/tests/live/mkcomments.py" "$TMP/c.docx" "Ada Example"
+FAR=1 python3 "$OFFICE/tests/live/mkcomments.py" "$TMP/c.docx" "Ada Example"
 for k in xlsx pptx; do python3 "$OFFICE/tests/live/mkcomments_more.py" "$TMP/c.$k"; done
 for k in ${KINDS:-docx xlsx pptx}; do
   echo "== $k"; EUZ_DIST="$TMP/dist" timeout 140 "$OFFICE/tests/zotero/run.sh" "$HERE/comments.mjs" "$TMP/c.$k" > "$TMP/log" 2>&1

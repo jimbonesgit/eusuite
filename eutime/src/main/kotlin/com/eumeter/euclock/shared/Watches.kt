@@ -141,14 +141,15 @@ fun rememberWatchNow(keeper: WatchKeeper, book: WatchBook): Mark {
 }
 
 /** "Into Reading" / "This run into Reading" — what a link says on a tile and a page. */
-private fun tieWords(w: Watch): String? = w.tie?.let { if (w.general) "This run into ${it.words}" else "Into ${it.words}" }
+private fun tieWords(w: Watch): String? = w.tie?.let { if (!w.linkedForGood) "This run into ${it.words}" else "Into ${it.words}" }
 
 /** What the picker is open for: the stopwatch's link, or its last run alone. */
 private enum class PickFor { TIE, LAST }
 
-/** The link picked: the stopwatch's from now on, or the last run's alone. Nothing else is recorded by picking. */
-private fun WatchHost.picked(w: Watch, why: PickFor, tie: Tie) {
-    if (why == PickFor.LAST) keeper.recordLast(w.id, tie) else keeper.tie(w.id, tie)
+/** The link picked: for [every] run from now on, or for one run alone (the last one, or the general stopwatch's under way). */
+private fun WatchHost.picked(w: Watch, why: PickFor, tie: Tie, every: Boolean) {
+    if (why == PickFor.LAST) keeper.recordLast(w.id, tie)
+    if (why == PickFor.TIE || every) keeper.tie(w.id, tie, stays = every)
     flushSoon()
 }
 
@@ -159,7 +160,7 @@ private fun WatchHost.picked(w: Watch, why: PickFor, tie: Tie) {
  * arrange), the general one first. EVERYTHING A RUN NEEDS IS ON ITS TILE
  * (Jim, 2026-11-22: "what good is a panel when nothing is useful unless you
  * click it"): start / pause / resume, Lap, Reset, and Record — into the
- * metric it is linked to, or "Record into…" to choose one right there.
+ * metric it is linked to, or "Link…" to choose one right there.
  * Opening a tile is for depth: its laps, its last run, its name.
  */
 @Composable
@@ -205,17 +206,25 @@ fun ColumnScope.StopwatchesPage(
 /** The metric picker, worded for [w] and [why]; a pick is kept at once ([picked]). */
 @Composable
 private fun WatchPick(host: WatchHost, clocks: Clocks, w: Watch, why: PickFor, onClose: () -> Unit) {
+    // one run, or every run: asked where both make sense. A named stopwatch is one thing done again and again, so its
+    // link is for good unless the person says otherwise; the general one is "decide later", so it is for the one run.
+    // Moving a run that is recorded already never touches the link.
+    val one = why == PickFor.LAST || (w.general && w.run != null)
+    val askEvery = one && !(why == PickFor.LAST && w.lastTie != null)
+    var every by remember { mutableStateOf(if (one) (w.linkedForGood || !w.general) && askEvery && (w.general || w.tie == null) else true) }
     MetricPickDialog(
         clocks = clocks,
-        title = if (why == PickFor.LAST || w.general) "Record this run into" else "Record ${w.title} into",
+        title = if (one) "Record this run into" else "Link ${w.title} to",
+        every = if (askEvery) every else null, onEvery = { every = it },
         about = when {
+            one && every -> "This run goes there" + (if (why == PickFor.LAST) "" else " when you press Record") + ", and so does every run you record from now on."
             why == PickFor.LAST -> "This one run goes there, with its name, laps and tags."
-            w.general -> "When you press Record, this run goes there. Nothing else does."
+            one -> "When you press Record, this run goes there. Nothing else does."
             else -> "Record then puts a run there. Reset never does. Change or remove this whenever you like."
         },
         current = if (why == PickFor.LAST) w.lastTie else w.tie,
         sampleSecs = if (why == PickFor.LAST) w.last?.let { (it.elapsedMs + 500) / 1000 } else null,
-        onPick = { tie -> onClose(); host.picked(w, why, tie) },
+        onPick = { tie -> onClose(); host.picked(w, why, tie, every) },
         onNone = when {
             why == PickFor.TIE && w.tie != null -> ({ onClose(); host.keeper.tie(w.id, null) })
             // only where eutime can name the entry (or it hasn't gone yet): one recorded before 2026-11-22 is changed in eumeter
@@ -283,8 +292,12 @@ fun ClockTile(
     val main = acts.firstOrNull { it.main }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val high = maxHeight
+        // the person's text size counts: larger letters need a taller tile before a row of acts fits under them, or the
+        // acts are cut off at its foot (Jim, 2026-12-20: "buttons/text often cut off at sizes")
+        val type = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        fun room(plain: Int, letters: Int): Dp = (plain + letters * (type - 1f)).coerceAtLeast(plain * 0.9f).dp
         val tiny = high < 56.dp || maxWidth < 84.dp
-        val tall = high >= 104.dp
+        val tall = high >= room(104, 56)
         val side = if (tiny) 6.dp else 10.dp
         val inner = maxWidth - side - 6.dp
         val tapStarts = tiny && atRest && main != null
@@ -306,24 +319,24 @@ fun ClockTile(
                 @Composable fun Bar() { progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 4.dp)) } }
                 when {
                     tiny -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                        if (high >= 40.dp) EuLabel(title, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                        if (high >= room(44, 40)) EuLabel(title, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
                         Time(18f, inner)
                     }
                     tall -> Column(Modifier.fillMaxSize()) {
                         EuLabel(title, style = MaterialTheme.typography.labelLarge, color = ink)
-                        Time(if (high >= 150.dp) 34f else 26f, inner)
+                        Time(if (high >= room(150, 82)) 34f else 26f, inner)
                         Bar()
-                        if (line != null && high >= 126.dp) EuLabel(line, style = MaterialTheme.typography.labelSmall, color = if (lineAccent) c.primary else c.onSurfaceVariant)
+                        if (line != null && high >= room(122, 71)) EuLabel(line, style = MaterialTheme.typography.labelSmall, color = if (lineAccent) c.primary else c.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
-                        TileActs(acts, inner, rows = if (high >= 178.dp) 2 else 1, mouse = mouse)
+                        TileActs(acts, inner, rows = if (high >= room(178, 82)) 2 else 1, mouse = mouse)
                     }
                     else -> {
                         // the acts take what the time can spare: the round button always, the next ones while they fit
                         val forActs = (inner - 76.dp).coerceAtLeast(40.dp)
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                EuLabel(title, style = MaterialTheme.typography.labelMedium, color = ink)
-                                Time(22f, inner - TileActsPlan.of(acts, forActs, 1).width - 4.dp)
+                                if (high >= room(60, 46)) EuLabel(title, style = MaterialTheme.typography.labelMedium, color = ink)
+                                Time(22f, inner - TileActsPlan.of(acts, forActs, 1, type).width - 4.dp)
                                 Bar()
                             }
                             TileActs(acts, forActs, rows = 1, mouse = mouse)
@@ -348,20 +361,22 @@ class TileActsPlan(val rows: List<List<TileAct>>, val words: Boolean, val width:
         val MAIN = 40.dp
         /** The round button among icons: a little smaller, so the usual tile (half a phone's width) holds all four of a running stopwatch's acts. */
         val MAIN_SMALL = 36.dp
-        fun wordWidth(a: TileAct): Dp = if (a.main) MAIN else (22 + a.word.length * 8).dp.coerceAtLeast(48.dp)
+        /** [type] = the person's text size (1 = as designed): a word's button grows with its letters. */
+        fun wordWidth(a: TileAct, type: Float = 1f): Dp = if (a.main) MAIN else (22 + a.word.length * 8 * type).dp.coerceAtLeast(48.dp)
         private fun iconWidth(a: TileAct): Dp = if (a.main) MAIN_SMALL else ICON
         private fun total(ws: List<Dp>): Dp = if (ws.isEmpty()) 0.dp else ws.fold(0.dp) { s, w -> s + w } + GAP * (ws.size - 1)
 
-        fun of(acts: List<TileAct>, width: Dp, rows: Int): TileActsPlan {
+        fun of(acts: List<TileAct>, width: Dp, rows: Int, type: Float = 1f): TileActsPlan {
+            fun wordWidth(a: TileAct) = wordWidth(a, type)
             if (acts.isEmpty()) return TileActsPlan(emptyList(), true, 0.dp)
             // by their words, filled row by row
             val lines = ArrayList<MutableList<TileAct>>()
             for (a in acts) {
                 val cur = lines.lastOrNull()
-                if (cur != null && total(cur.map(::wordWidth) + wordWidth(a)) <= width) cur += a else lines += arrayListOf(a)
+                if (cur != null && total(cur.map { wordWidth(it) } + wordWidth(a)) <= width) cur += a else lines += arrayListOf(a)
             }
-            if (lines.size <= rows && lines.all { total(it.map(::wordWidth)) <= width })
-                return TileActsPlan(lines, true, lines.maxOf { total(it.map(::wordWidth)) })
+            if (lines.size <= rows && lines.all { total(it.map { wordWidth(it) }) <= width })
+                return TileActsPlan(lines, true, lines.maxOf { total(it.map { wordWidth(it) }) })
             // by their icons: all of them, or the ones kept first
             var shown = acts
             while (shown.size > 1 && total(shown.map(::iconWidth)) > width) {
@@ -375,13 +390,14 @@ class TileActsPlan(val rows: List<List<TileAct>>, val words: Boolean, val width:
 
 @Composable
 private fun TileActs(acts: List<TileAct>, width: Dp, rows: Int, mouse: Boolean) {
-    val plan = TileActsPlan.of(acts, width, rows)
+    val type = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val plan = TileActsPlan.of(acts, width, rows, type)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (row in plan.rows) Row(horizontalArrangement = Arrangement.spacedBy(TileActsPlan.GAP), verticalAlignment = Alignment.CenterVertically) {
             for (a in row) when {
                 a.main -> FilledTonalIconButton(onClick = a.onClick, modifier = Modifier.size(if (plan.words) TileActsPlan.MAIN else TileActsPlan.MAIN_SMALL)) { Icon(a.icon, contentDescription = a.word) }
                 plan.words -> FilledTonalButton(onClick = a.onClick, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp).width(TileActsPlan.wordWidth(a))) { EuLabel(a.word, style = MaterialTheme.typography.labelLarge) }
+                    modifier = Modifier.height(36.dp).width(TileActsPlan.wordWidth(a, type))) { EuLabel(a.word, style = MaterialTheme.typography.labelLarge) }
                 else -> EuTooltipBox(a.word, mouse) {
                     FilledTonalIconButton(onClick = a.onClick, modifier = Modifier.size(TileActsPlan.ICON)) { Icon(a.icon, contentDescription = a.word, modifier = Modifier.size(20.dp)) }
                 }
@@ -396,10 +412,11 @@ private fun TileActs(acts: List<TileAct>, width: Dp, rows: Int, mouse: Boolean) 
  * has):
  *
  *  - at rest: Start; and **Record last** while its last run is recorded
- *    nowhere (a Reset meant as a Record is one tap from put right), or
- *    **Record into…** to link a named stopwatch that has no link;
- *  - running: Pause · Lap · Record (linked) or Record into… · Reset;
- *  - paused: Resume · Record or Record into… · Reset.
+ *    nowhere (a Reset meant as a Record is one tap from put right), and
+ *    **Link…** while it has no link (both: until 2026-12-20 the first hid
+ *    the second, so linking was offered only run by run);
+ *  - running: Pause · Lap · Record (linked) or Link… · Reset;
+ *  - paused: Resume · Record or Link… · Reset.
  *
  * RESET IS ALWAYS THERE while a run is in progress, linked or not: it lets
  * the run go without recording it. [records] false (no eumeter): no word
@@ -408,21 +425,22 @@ private fun TileActs(acts: List<TileAct>, width: Dp, rows: Int, mouse: Boolean) 
 object WatchActs {
     const val TOGGLE = "toggle"; const val LAP = "lap"; const val RECORD = "record"; const val LINK = "link"
     const val RECORD_LAST = "record-last"; const val RESET = "reset"
+    /** One word for it on a stopwatch and a timer alike. */
+    const val LINK_WORD = "Link…"
 
     data class Act(val kind: String, val word: String, val keep: Int)
 
     fun of(w: Watch, records: Boolean, lastWaiting: Boolean = false): List<Act> = buildList {
         add(Act(TOGGLE, when { w.running -> "Pause"; w.paused -> "Resume"; else -> "Start" }, 0))
         if (w.run == null) {
-            when {
-                !records -> {}
-                w.last != null && w.lastTie == null && !lastWaiting -> add(Act(RECORD_LAST, "Record last", 1))
-                w.tie == null && !w.general -> add(Act(LINK, "Record into…", 1))
+            if (records) {
+                if (w.last != null && w.lastTie == null && !lastWaiting) add(Act(RECORD_LAST, "Record last", 1))
+                if (w.tie == null) add(Act(LINK, LINK_WORD, 2))
             }
             return@buildList
         }
         if (w.running) add(Act(LAP, "Lap", 3))
-        if (records) add(if (w.tie != null) Act(RECORD, "Record", 2) else Act(LINK, "Record into…", 2))
+        if (records) add(if (w.tie != null) Act(RECORD, "Record", 2) else Act(LINK, LINK_WORD, 2))
         add(Act(RESET, "Reset", 1))
     }
 }
@@ -455,6 +473,51 @@ private fun WatchTile(w: Watch, now: Mark, waiting: Boolean, records: Boolean, m
             }
         },
     )
+}
+
+/** A stopwatch's or a timer's acts on its page: every one in sight, onto a second line when one is full (never off the side). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun ActsFlow(content: @Composable () -> Unit) = androidx.compose.foundation.layout.FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp),
+    modifier = Modifier.fillMaxWidth()) { content() }
+
+/** The time large on a page, as large as the width holds (64 sp at most): hours and tenths at a large text size are never cut off. */
+@Composable
+internal fun BigTime(time: String, color: androidx.compose.ui.graphics.Color) = BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val fits = with(density) { maxWidth.toPx() / (time.length.coerceAtLeast(4) * 0.56f) / (this.density * fontScale) }
+    Text(time, style = Tabular, fontSize = fits.coerceIn(20f, 64f).sp, fontWeight = FontWeight.Light, maxLines = 1, softWrap = false, color = color)
+}
+
+/**
+ * THE LINK TO A METRIC, on a stopwatch's page and a timer's alike: where the
+ * runs go, what that means, and Change · Remove (no ask: nothing in eumeter
+ * changes, and the link is one tap from back), or "Link to a metric…". The
+ * buttons stand under the words, so a long metric name is not cut short by them.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun LinkSection(tie: Tie?, words: String?, about: String, onPick: () -> Unit, onRemove: () -> Unit, more: @Composable () -> Unit = {}) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        if (tie == null) {
+            Text("Not linked to a metric", style = MaterialTheme.typography.bodyLarge)
+            Text("Linked once, every run you record goes into that metric in eumeter.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        } else {
+            Text(words.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = c.primary)
+            Text(about, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val edge = PaddingValues(horizontal = 4.dp)
+            if (tie == null) TextButton(onClick = onPick, contentPadding = edge) { EuLabel("Link to a metric…") }
+            else {
+                more()
+                TextButton(onClick = onPick, contentPadding = edge) { EuLabel("Change") }
+                TextButton(onClick = onRemove, contentPadding = edge) { EuLabel("Remove") }
+            }
+        }
+    }
 }
 
 // ── one stopwatch ─────────────────────────────────────────────────────────
@@ -493,8 +556,7 @@ fun ColumnScope.WatchPage(
         item {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 SelectionContainer {
-                    Text(TimeText.watch(w.elapsed(now)), style = Tabular, fontSize = 64.sp, fontWeight = FontWeight.Light, maxLines = 1, softWrap = false,
-                        color = if (w.paused || w.run == null) c.onSurfaceVariant else c.onSurface)
+                    BigTime(TimeText.watch(w.elapsed(now)), color = if (w.paused || w.run == null) c.onSurfaceVariant else c.onSurface)
                 }
                 val laps = w.run?.laps().orEmpty()
                 if (laps.isNotEmpty()) {
@@ -508,7 +570,7 @@ fun ColumnScope.WatchPage(
                 }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
                 // the tile's own acts (WatchActs), by their words
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ActsFlow {
                     for (a in WatchActs.of(w, records, lastWaiting = waiting.any { it.run.id == w.last?.id })) when (a.kind) {
                         WatchActs.TOGGLE -> FilledTonalButton(onClick = { if (w.running) host.keeper.pause(id) else host.start(id) },
                             contentPadding = if (w.run == null) PaddingValues(horizontal = 28.dp, vertical = 12.dp) else androidx.compose.material3.ButtonDefaults.ContentPadding) {
@@ -529,25 +591,14 @@ fun ColumnScope.WatchPage(
                 )
             }
         }
-        // where Record puts its runs (the general stopwatch: the run in progress; after it, under Last run)
-        if (records && !(w.general && w.run == null)) item {
+        // where Record puts its runs
+        if (records) item {
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    val tie = w.tie
-                    if (tie != null) {
-                        EuLabel(tieWords(w)!!, style = MaterialTheme.typography.bodyLarge, color = c.primary)
-                        EuLabel(if (w.general) "When you press Record, this run goes there." else "A run goes there when you press Record.",
-                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                    } else EuLabel("Not linked to a metric", style = MaterialTheme.typography.bodyLarge)
-                }
-                if (w.tie == null) TextButton(onClick = { picking = PickFor.TIE }) { EuLabel("Record into…") }
-                else {
-                    TextButton(onClick = { picking = PickFor.TIE }) { EuLabel("Change") }
-                    // no ask: nothing in eumeter changes, and the link is one tap from back
-                    TextButton(onClick = { host.keeper.tie(id, null) }) { EuLabel("Remove") }
-                }
+            LinkSection(w.tie, words = tieWords(w),
+                about = if (w.linkedForGood) "Every run goes there when you press Record." else "When you press Record, this run goes there. The next one is yours to choose.",
+                onPick = { picking = PickFor.TIE }, onRemove = { host.keeper.tie(id, null) }) {
+                if (w.tie != null && !w.linkedForGood) TextButton(onClick = { host.keeper.tie(id, w.tie, stays = true) }) { EuLabel("Keep for every run") }
             }
             HorizontalDivider()
         }
@@ -744,6 +795,8 @@ internal fun justMade(first: Set<String>?, now: List<FamilyClock.MetricChoice>):
  *    here ("Just made") to pick. NOTHING IS MADE FROM HERE — the row that
  *    made a metric called "Stopwatch" at a tap (and "Stopwatch (2)" at the
  *    next) is gone (Jim, 2026-11-22).
+ *  - **Every run from now on** ([every], where one run and every run both
+ *    make sense): a switch at the top, so a link is made once, not run by run.
  *  - **Don't record** ([onNone], while there is a link or a record to
  *    remove): the way out that isn't another metric.
  */
@@ -756,6 +809,9 @@ fun MetricPickDialog(
     current: Tie? = null,
     /** The run's length when it is one run being recorded (the number shown for each unit); null: an example. */
     sampleSecs: Long? = null,
+    /** The switch "Every run from now on" (null: not asked). */
+    every: Boolean? = null,
+    onEvery: (Boolean) -> Unit = {},
     onPick: (Tie) -> Unit,
     onNone: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -793,8 +849,9 @@ fun MetricPickDialog(
             } else Column {
                 Text(about, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
+                if (every != null) EuSwitchRow("Every run from now on", checked = every, onChange = onEvery)
                 if (onNone != null) FoldRow(name = "Don't record", detail = current?.let { "Not into ${it.metricName}, nor anywhere" }.orEmpty(), onClick = onNone)
-                FoldRow(name = "New metric in eumeter…", detail = "Made there the usual way, with your name; it then shows here to pick",
+                FoldRow(name = "New metric in eumeter…", detail = "It then stands here to pick",
                     onClick = { scope.launch { if (clocks.openNewMetric()) { making = true; notOpened = false } else notOpened = true } },
                     trailing = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp)) })
                 if (notOpened) Text("eumeter didn't open. Make the metric in eumeter, then pick it here.", style = MaterialTheme.typography.bodySmall, color = c.error)

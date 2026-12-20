@@ -272,7 +272,7 @@ private fun CalDialog(store: Store, cal: Shelf.Cal, onDismiss: () -> Unit, expor
 
 // ── settings ─────────────────────────────────────────────────────────────
 
-private val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+internal val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 /** The family's settings pages (eu-look EuSettingsPages): groups on the first page, search over every setting's words. */
 @Composable

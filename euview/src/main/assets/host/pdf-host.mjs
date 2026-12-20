@@ -174,6 +174,22 @@ eventBus.on('switchannotationeditormode', evt => {
   mode = evt.mode
   try { viewer.annotationEditorMode = evt } catch (e) { /* no editor */ }
 })
+// HIGHLIGHTING WITH A FINGER. pdf.js makes the highlight when a press that selected words ends; Android takes a
+// held finger for its own selection and that end never comes, so the words were only selected (2026-12-20). Here:
+// with Highlight in hand and a finger (not a mouse or a pen), the highlight is made once the selection has stood
+// still a moment, so its handles can still be pulled first.
+let byTouch = false, settle = 0
+addEventListener('pointerdown', e => { byTouch = e.pointerType === 'touch' }, true)
+document.addEventListener('selectionchange', () => {
+  clearTimeout(settle)
+  if (!byTouch || mode !== T.HIGHLIGHT) return
+  settle = setTimeout(() => {
+    const sel = document.getSelection()
+    if (mode !== T.HIGHLIGHT || !ui || !sel || sel.isCollapsed || !sel.toString().trim()) return
+    if (!sel.anchorNode?.parentElement?.closest('.textLayer')) return
+    try { ui.highlightSelection('main_toolbar') } catch (e) { /* the selection left the page */ }
+  }, 900)
+})
 function setTool(name) {
   const m = TOOLS[name]
   if (m === undefined || !ui || !doc) return

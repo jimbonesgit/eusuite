@@ -80,7 +80,7 @@ class ExploreScreensPreview {
                 CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
                     com.eumeter.look.EuFamily(true) {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            ExploreScreen(store, berlin, null, onDone = {}, onClimate = {}, onModels = {}, preloaded = loaded, today = today, openFolds = name == "warmer")
+                            ExploreScreen(store, listOf(berlin), null, begun = true, onClimate = {}, onModels = {}, preloaded = loaded, today = today, openFolds = name == "warmer")
                         }
                     }
                 }

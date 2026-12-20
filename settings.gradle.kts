@@ -87,5 +87,7 @@ include(":euinstaller-desktop")
 include(":eucalendar-desktop")
 // eureferences desktop (docs/EUREFERENCES.md): the library, bringing in from Zotero, Word documents.
 include(":eureferences-desktop")
+// eureferences on the phone (2026-12-20): the same screens; shared/ is compiled by both.
+include(":eureferences")
 // eu-runtime (docs/SHARED_RUNTIME.md): the Java and the libraries the desktop apps share, gathered once. No program.
 include(":eu-runtime")

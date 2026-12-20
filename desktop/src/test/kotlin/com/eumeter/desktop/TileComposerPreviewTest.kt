@@ -250,7 +250,7 @@ class TileComposerPreviewTest {
 
     @Test fun `the shelf offers the tiles and then the metrics that are on no tile`() {
         val sleep = PanelMetric(3, "Sleep", PanelInputType.NUMERIC, uid = "u3", unit = "h", config = """{"goalValue":8,"resetMode":"fixed"}""")
-        val all = entries + PanelEntry(id = 300, metricId = 3, timestamp = now - 5 * 3_600_000L, valueNumeric = 6.0)
+        val all = entries + PanelEntry(id = 300, metricId = 3, timestamp = now - 60_000L, valueNumeric = 6.0)
         // The home's pass with the whole record handed over, as the desktop's does.
         val home = enrichPanels(panels, all, now, others = listOf(sleep, steps, water))
         val offered = kotlinx.coroutines.runBlocking { com.eumeter.ui.model.TileChoices.source!!.invoke() }

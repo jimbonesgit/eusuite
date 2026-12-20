@@ -277,6 +277,7 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
     // THE ENCODING: guessed (UTF-8, UTF-16, else Windows-1252), and the person's to change when the guess reads wrong
     var encoding by remember(source) { mutableStateOf<java.nio.charset.Charset?>(null) }
     val loaded = rememberLoaded(source, limit, encoding) ?: return Loading()
+    if (loaded.failed) return InfoBody(source, kind, reason = UNREADABLE)
     val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, kind)
     if (edit.editing) return TextEditor(edit, mono = kind != FileKind.TEXT, closeAfterSave = false)
@@ -426,6 +427,7 @@ internal fun prettyJson(text: String): String? = runCatching {
 @Composable
 internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (Long) -> Unit) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
+    if (loaded.failed) return InfoBody(source, FileKind.MARKDOWN, reason = UNREADABLE)
     val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, FileKind.MARKDOWN)
     // Markdown edits its source, and goes back to the page once saved.
@@ -436,10 +438,15 @@ internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (L
     val onSurface = MaterialTheme.colorScheme.onSurface
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     // Fenced code is taken out first (MarkdownFences): the note renderer knows no fences, and shows their lines as text.
-    val page = remember(raw, render, accent, onSurface) {
+    // A table's columns line up where the page is wide enough for them: how many of the code face's letters (0.6 of 0.9 of the body's size) go on a line.
+    var wide by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val letter = with(density) { MaterialTheme.typography.bodyLarge.scaled(prefs.textScale).fontSize.toPx() } * 0.9f * 0.6f
+    val columns = if (wide == 0) 30 else ((minOf(wide.toFloat(), with(density) { prefs.readingWidth.toPx() }) - with(density) { 40.dp.toPx() }) / letter).toInt()
+    val page = remember(raw, render, accent, onSurface, columns) {
         render?.let { r ->
             runCatching {
-                MarkdownFences.render(raw, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em)) { r(it, accent, onSurface, codeBg) }
+                MarkdownFences.render(raw, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em), columns) { r(it, accent, onSurface, codeBg) }
             }.getOrNull()
         } ?: MarkdownFences.Rendered(AnnotatedString(raw), emptyList())
     }
@@ -481,7 +488,7 @@ internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (L
         }
         if (find.open) FindBar(find, matches.size)
         Column(
-            Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height }.verticalScroll(scroll),
+            Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height; wide = it.width }.verticalScroll(scroll),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (loaded.truncated) TruncatedNote(FileLimits.TEXT_BYTES)
@@ -515,6 +522,7 @@ internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (L
 @Composable
 private fun TableBody(source: FileSource) {
     val loaded = rememberLoaded(source, FileLimits.TABLE_BYTES) ?: return Loading()
+    if (loaded.failed) return InfoBody(source, FileKind.TABLE, reason = UNREADABLE)
     val raw = loaded.text ?: return InfoBody(source, FileKind.TABLE)
     val rows = remember(raw) { Csv.parse(raw, Csv.sniffDelimiter(raw, source.name)) }
     if (rows.isEmpty()) return InfoBody(source, FileKind.TABLE, reason = "This table is empty.")
@@ -667,6 +675,9 @@ internal fun ImageBody(source: FileSource, kind: FileKind) {
 // ── V6: PDF — PdfView.kt ───────────────────────────────────────────────────
 
 // ── V9: everything else ─────────────────────────────────────────────────────
+
+/** A file that could not be read is never shown as an empty one. */
+private const val UNREADABLE = "Couldn't read this file. It may have moved, or the app it came from may no longer lend it."
 
 @Composable
 internal fun InfoBody(source: FileSource, kind: FileKind, reason: String? = null) {

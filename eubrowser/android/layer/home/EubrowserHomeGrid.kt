@@ -16,7 +16,7 @@
  *
  *   - a tap opens the site; a hold on a tile opens its menu (open in a private tab, pin, edit,
  *     remove, take off the grid, arrange);
- *   - a hold on empty grid space (or "Arrange" in a tile's menu) starts arranging: drag a tile to
+ *   - a hold on empty grid space (or "Arrange tiles" in a tile's menu) starts arranging: drag a tile to
  *     move it, × takes it off the grid (nothing is unpinned or deleted), "Add" puts back what was
  *     taken off, pins a bookmark, or adds a site by its address; "Suggested arrangement", "Undo" and
  *     "Done" are shown when they can do something.
@@ -301,7 +301,7 @@ internal fun EubrowserHomeGrid(
                         add(TileAction("Take off the grid") { takeOff(site) })
                         add(TileAction(forget) { interactor.onRemoveTopSiteClicked(site) })
                     }
-                    add(TileAction("Arrange") { arranging = true })
+                    add(TileAction("Arrange tiles") { arranging = true })
                 }
 
                 SiteTile(

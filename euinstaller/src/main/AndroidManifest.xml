@@ -35,6 +35,7 @@
         <package android:name="com.eumeter.eubooks" />
         <package android:name="com.eumeter.eucalendar" />
         <package android:name="com.eumeter.eustudio" />
+        <package android:name="com.eumeter.eureferences" />
         <package android:name="com.eumeter.eumusic" />
         <package android:name="com.eumeter.eubrowser" />
         <package android:name="com.eumeter.eumail" />

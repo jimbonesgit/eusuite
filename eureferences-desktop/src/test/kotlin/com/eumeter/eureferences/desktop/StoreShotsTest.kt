@@ -1,5 +1,7 @@
 package com.eumeter.eureferences.desktop
 
+import com.eumeter.eureferences.shared.*
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface

@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                         wantedTab = wantedTab,
                         wantedAsk = wantedAsk,
                         onWantedTaken = { wanted = null; wantedItem = null; wantedWatch = null; wantedTab = null; wantedAsk = null },
+                        onGiveBack = { EuSeam.giveBack(this@MainActivity) },
                     )
                   }
                   }

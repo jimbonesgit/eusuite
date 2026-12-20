@@ -1,5 +1,11 @@
 package com.eumeter.eureferences.desktop
 
+import com.eumeter.look.desk.euMouseBack
+import com.eumeter.eureferences.shared.Backs
+import com.eumeter.eureferences.shared.ReferencesApp
+import com.eumeter.eureferences.shared.Side
+import com.eumeter.eureferences.shared.Store
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,25 +35,9 @@ import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-/** Back on the desktop: Escape, given to the newest Back that is enabled (as euweather's and eubooks' DeskBack). */
-class DeskBack {
-    private class Holder(var enabled: Boolean, var onBack: () -> Unit)
-    private val holders = ArrayList<Holder>()
-
-    @Composable
-    fun Register(enabled: Boolean, onBack: () -> Unit) {
-        val h = remember { Holder(enabled, onBack) }
-        h.enabled = enabled; h.onBack = onBack
-        DisposableEffect(h) {
-            synchronized(holders) { holders.add(h) }
-            onDispose { synchronized(holders) { holders.remove(h) } }
-        }
-    }
-
-    fun back(): Boolean {
-        val h = synchronized(holders) { holders.lastOrNull { it.enabled } } ?: return false
-        h.onBack(); return true
-    }
+/** Back on the computer: the family's own (eu-look/desktop DeskBack: Escape, Alt+Left, the mouse's back button). */
+class DeskBack : com.eumeter.look.desk.DeskBack(), Backs {
+    @Composable override fun Register(enabled: Boolean, onBack: () -> Unit) = super.Register(enabled, onBack)
 }
 
 /** Plain text, and the same with its italics for a program that takes them (Word, LibreOffice, euoffice). */
@@ -120,7 +110,7 @@ fun main(args: Array<String>) {
         quitNow = { onWindow.execute { quit() } }
         val page: @Composable () -> Unit = {
             EuFamily(euDark()) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {
                     com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { ReferencesApp(store, backs) }
                 }
             }
@@ -141,7 +131,7 @@ fun main(args: Array<String>) {
                     size = DpSize(o.width.dp, o.height.dp),
                 )
             },
-            onPreviewKeyEvent = { e -> e.type == KeyEventType.KeyDown && e.key == Key.Escape && backs.back() },
+            onPreviewKeyEvent = { backs.key(it) },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eureferences"); onDispose { m.close() } }
             DisposableEffect(window) {

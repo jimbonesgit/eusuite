@@ -110,6 +110,9 @@ fun WidgetPanelContent(
     // to know it worked"): lit on the press, fading after the release.
     val pressCue = LocalPointerDialect.current == PointerDialect.Mouse
     var pressed by remember { mutableStateOf(false) }
+    // A CLOCK HIDDEN UNTIL TAPPED (WidgetSpec.peek): shown by a tap, hidden by the next, and hidden again whenever home is left
+    val peek = spec?.kind == WidgetKind.CLOCK && spec.peek
+    var peeking by remember(metric.id) { mutableStateOf(false) }
     // The dot sits OUTSIDE the clipped face, so it may lean a little past
     // the panel's corner (Jim, 2026-10-29: "can, but doesn't have to").
     // A LIVE WIDGET takes its own taps (they are handed to it); the panel's
@@ -128,7 +131,8 @@ fun WidgetPanelContent(
                 when (event) {
                     is PanelGestureEvent.Tap -> if (spec != null && !liveHosted) {
                         // A ghosted widget's tap is the way to wake it.
-                        if (available) host?.run(metric.id, metric.name, spec)
+                        if (peek) peeking = !peeking
+                        else if (available) host?.run(metric.id, metric.name, spec)
                         else host?.configure(metric.id, metric.name, spec)
                     }
                     // Two taps: a switch's settings page; anything else runs
@@ -240,7 +244,7 @@ fun WidgetPanelContent(
         ) {
             if (shownDisplay != WidgetDisplay.NAME) {
                 when {
-                    isClock -> ClockFace(content, zone = spec?.zone ?: "", modifier = if (fill || shownDisplay == WidgetDisplay.ICON) Modifier.fillMaxSize() else Modifier)
+                    isClock -> ClockFace(content, zone = spec?.zone ?: "", show = if (peek) peeking else null, modifier = if (fill || shownDisplay == WidgetDisplay.ICON) Modifier.fillMaxSize() else Modifier)
                     fill -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val big = (minOf(maxWidth, maxHeight) * 0.58f)
                         if (custom.hasGlyph) PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = title)
@@ -405,20 +409,22 @@ fun liveTimeText(zone: String = ""): String {
 /** A clock widget's face: the time, sized to the room it has; a world
  *  clock adds "tomorrow"/"yesterday" when its date is not ours. */
 @Composable
-private fun ClockFace(color: Color, zone: String = "", modifier: Modifier = Modifier) {
+private fun ClockFace(color: Color, zone: String = "", /** A clock hidden until tapped: shown or not, whatever the rest of eumeter does; null = an ordinary clock. */ show: Boolean? = null, modifier: Modifier = Modifier) {
     // THE CLOCK HIDDEN (ui-core ClockHide; a room's rule or a routine's step):
     // the face stays where it is, so the grid does not move, and says nothing.
-    val hidden = com.eumeter.ui.time.ClockHide.hidden
+    val hidden = if (show != null) !show else com.eumeter.ui.time.ClockHide.hidden
     val text = if (hidden) "\u2013:\u2013" else liveTimeText(zone)
     val hint = remember(text, zone, hidden) { if (hidden) "" else WorldZones.dayHint(zone) }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Digits run about 0.6em wide; the time takes most of the width it
         // has, and never more height than the panel.
-        val byWidth = maxWidth.value / (text.length * 0.62f)
+        // a place too small for "7:21 AM" shows the figures whole, never a piece of a letter
+        val shown = if (maxWidth.value / (text.length * 0.62f) < 14f) text.substringBefore(' ') else text
+        val byWidth = maxWidth.value / (shown.length * 0.62f)
         val byHeight = maxHeight.value / 1.5f
         val size = minOf(byWidth, byHeight).coerceIn(14f, 44f)
         Text(
-            text,
+            shown,
             color = color,
             fontSize = size.sp,
             fontWeight = FontWeight.SemiBold,

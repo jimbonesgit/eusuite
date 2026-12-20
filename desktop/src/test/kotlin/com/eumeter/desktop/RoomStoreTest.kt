@@ -94,4 +94,18 @@ class RoomStoreTest {
         assertTrue(File(folder, "journal/writer-a.jsonl").exists())
         assertTrue(File(folder, "journal/writer-b.jsonl").exists())
     }
+
+    /** A tile added inside a room was kept in the room's layout without the
+     *  room's uid, so the room's own page filtered it away: added, never seen. */
+    @Test
+    fun `a tile added in a room is on the room's page`() {
+        val a = roomStore("writer-a")
+        a.ensureOwnRoomLayout()
+        assertTrue(com.eumeter.desktop.store.PanelOps.addPanelForMetric(a, "metric-1", 7L))
+        val tile = a.ownRoomLayout()!!.getJSONArray("panels").getJSONObject(0)
+        assertEquals("room-uid-1", tile.optString("roomUid"))
+        a.load()
+        assertEquals("room-uid-1",
+            a.ownRoomLayout()!!.getJSONArray("panels").getJSONObject(0).optString("roomUid"))
+    }
 }

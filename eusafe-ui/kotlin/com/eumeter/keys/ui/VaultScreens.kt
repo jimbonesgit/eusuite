@@ -135,12 +135,14 @@ fun LockedScreen(model: LockModel) {
 sealed interface Route {
     /** Home: what the person keeps, and the doors to add more. */
     data object List : Route
-    class View(val uid: String) : Route
+    /** [from]: the page it was opened from, where Back goes. */
+    class View(val uid: String, val from: Route = List) : Route
     /**
      * [code]: a scanned one-time-code key to put into the entry being edited.
      * [resume]: the text an editor held when the vault locked, put back as it was.
+     * [from]: the page the entry was opened from, or the one a new entry was begun on.
      */
-    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null, val resume: EntryDraft? = null) : Route
+    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null, val resume: EntryDraft? = null, val from: Route = List) : Route
     /** Every one-time code at once. */
     data object Codes : Route
     /** The settings' front page: a row for each place below. */
@@ -176,7 +178,7 @@ sealed interface Route {
     class Person(val uid: String) : Route
     class Collection(val cid: String) : Route
     /** "Share" on one entry. */
-    class ShareEntry(val uid: String) : Route
+    class ShareEntry(val uid: String, val from: Route = List) : Route
     /** A sealed page for someone without eusafe, holding [uids] (none: chosen on the page). [from]: where Back goes. */
     class SealedPage(val uids: kotlin.collections.List<String>, val from: Route) : Route
 }
@@ -244,10 +246,15 @@ fun OpenVault(model: LockModel) {
     com.eumeter.look.EuPageArrive(route, when (route) { Route.List -> 0; is Route.Edit, is Route.ShareEntry, is Route.Person, is Route.Collection, is Route.SealedPage, is Route.Breach, is Route.Restore, Route.AddPerson -> 2; else -> 1 }) { when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
             settings = settings, go = { route = it })
-        is Route.View -> EntryScreen(model, r.uid, back = home, edit = { route = Route.Edit(r.uid, it) }, share = { route = Route.ShareEntry(r.uid) })
+        is Route.View -> EntryScreen(model, r.uid, back = { route = r.from }, edit = { route = Route.Edit(r.uid, it, from = r.from) }, share = { route = Route.ShareEntry(r.uid, r.from) })
         is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume,
-            done = { saved -> route = if (saved != null) Route.View(saved) else if (r.uid != null) Route.View(r.uid) else Route.List })
-        Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it) })
+            done = { saved -> route = when {
+                // an entry that was there goes back to its page; a new one kept is shown, and Back from it is home
+                r.uid != null -> Route.View(saved ?: r.uid, r.from)
+                saved != null -> Route.View(saved)
+                else -> r.from
+            } })
+        Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it, Route.Codes) })
         Route.Settings -> SettingsScreen(model, back = { while (settingsPages.back()) Unit; home() }, go = { route = it }, pages = settingsPages)
         is Route.Device -> DevicePage(model, r.fingerOn, back = if (r.fromHome) home else settings, words = { route = Route.Words() })
         Route.Recovery -> LaunchedEffect(Unit) { recovery() }
@@ -258,15 +265,15 @@ fun OpenVault(model: LockModel) {
         is Route.Restore -> RestorePage(model, back = { route = Route.Protect(r.fromHome) })
         is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
         Route.Export -> ExportPage(model, back = settings)
-        Route.Add -> AddPage(model, back = home, add = { route = Route.Edit(null, it) })
-        is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it) }, breach = { route = Route.Breach(r) })
+        Route.Add -> AddPage(model, back = home, add = { route = Route.Edit(null, it, from = Route.Add) })
+        is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it, r) }, breach = { route = Route.Breach(r) })
         is Route.Breach -> BreachPage(model, back = { route = r.from })
         is Route.Sites -> SitesPage(model, back = if (r.fromHome) home else settings)
         is Route.Sharing -> { sharingFromHome = r.fromHome; SharingPage(model, back = if (r.fromHome) home else settings, go = { route = it }, fromHome = r.fromHome) }
         Route.AddPerson -> AddPersonPage(model, back = sharing, done = { route = Route.Person(it) })
         is Route.Person -> PersonPage(model, r.uid, back = sharing)
         is Route.Collection -> CollectionPage(model, r.cid, back = sharing, go = { route = it })
-        is Route.ShareEntry -> ShareEntryPage(model, r.uid, back = { route = Route.View(r.uid) }, go = { route = it })
+        is Route.ShareEntry -> ShareEntryPage(model, r.uid, back = { route = Route.View(r.uid, r.from) }, go = { route = it })
         is Route.SealedPage -> SealedPagePage(model, r.uids, back = { route = r.from })
         Route.PlaceCode -> when {
             batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
@@ -463,7 +470,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { add(EntryVersion.KIND_LOGIN) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add a login") }
                     // every other kind, behind one button
-                    OutlinedButton(onClick = { go(Route.Add) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add…") }
+                    TextButton(onClick = { go(Route.Add) }, enabled = can) { com.eumeter.look.EuLabel("Something else") }
                     OutlinedButton(onClick = { go(Route.Codes) }) { IconLabel(Icons.Outlined.Timer, "Codes") }
                     if (scan != null) OutlinedButton(onClick = scan, enabled = can) { IconLabel(Icons.Outlined.QrCodeScanner, "Scan a code") }
                 }

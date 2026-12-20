@@ -135,7 +135,7 @@ class StoreShotsTest {
             s.useExploration(Exploration(places, p.period(1940, 2025, false), p.query.copy(highlight = if (id == "year") setOf(2026) else emptySet())))
             val big = name.endsWith("computer")
             shot(name, if (big) 1120 else 360, if (big) 720 else 780, if (big) 1.5f else 3f, s, 50, 25) {
-                ExploreScreen(s, town, null, onDone = {}, onClimate = {}, onModels = {}, preloaded = loaded, today = LocalDate.of(2026, 12, 20), openFolds = big)
+                ExploreScreen(s, listOf(town), null, begun = true, onClimate = {}, onModels = {}, preloaded = loaded, today = LocalDate.of(2026, 12, 20), openFolds = big)
             }
         }
     }

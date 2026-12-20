@@ -15,6 +15,7 @@ import com.eumeter.eubooks.LocalHost
 import com.eumeter.eubooks.Store
 import com.eumeter.look.EuFamily
 import org.jetbrains.skia.EncodedImageFormat
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -110,10 +111,18 @@ class ReaderSceneTest {
         }
         tap(w / 2f, h / 2f); tap(w / 2f, h / 2f)
         shot(scene, "7-bars", t)
-        // the bar's buttons, right to left: Aa, Highlights, Contents
-        tap(w - 40f, 30f); shot(scene, "8-reading-settings", t)
-        tap(40f, 40f)   // the sheet's Back
-        tap(w / 2f, h / 2f); tap(w - 150f, 30f); shot(scene, "9-highlights", t)
+        // the foot's words, left to right: Contents, Highlights, Aa; the top's icons: find, bookmark
+        tap(w - 30f, 36f); shot(scene, "7b-bookmarked", t)
+        tap(w * 5 / 6f, h - 34f); shot(scene, "8-reading-settings", t)
+        tap(36f, 36f)   // the sheet's Back
+        tap(w / 2f, h / 2f); tap(w / 2f, h - 34f); shot(scene, "9-highlights", t)
+        tap(36f, 36f); tap(w / 2f, h / 2f); tap(w - 100f, 36f); shot(scene, "10-find", t)
+
+        // laid out again and again (the keyboard over Find does it too), the book stays where it was read
+        val before = store.myPlaces().values.single()
+        assertTrue("turned past the first page: $before", before.offset > 0 || before.chapter > 0)
+        for (size in listOf(33f, 15f, 27f, 19f)) { store.chooseTextSize(size); t = pump(scene, t, 40) }
+        assertEquals(before.chapter to before.offset, store.myPlaces().values.single().let { it.chapter to it.offset })
         scene.close()
 
         val notes = File(data, "notes").listFiles().orEmpty().flatMap { it.readLines() }

@@ -136,6 +136,8 @@ fun EuTopBar(
     divider: Boolean = true,
     /** The title can be pressed (a calendar's month: go to another); it carries a small arrow then. */
     onTitle: (() -> Unit)? = null,
+    /** What stands before the title on an app's home (its mark, 28 dp); a page with a way back has the arrow there. */
+    start: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -144,6 +146,7 @@ fun EuTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(EuIcons.Back, contentDescription = "Back") }
+            else if (start != null) { start(); Spacer(Modifier.width(10.dp)) }
             if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             else Row(Modifier.weight(1f)) {
                 Row(Modifier.heightIn(min = 48.dp).clickable(onClick = onTitle), verticalAlignment = Alignment.CenterVertically) {
@@ -273,8 +276,9 @@ fun EuConfirm(
 
 /**
  * THE GEAR AT THE TOP RIGHT OF AN APP'S HOME. Tapping it drops down the few
- * settings worth changing without leaving the page; the last item, under a
- * divider, is always "Open settings", which leads to full control.
+ * settings worth changing without leaving the page; the last items, under a
+ * divider, are always "Other eu apps" ([EuOthers], on a phone) and "Open
+ * settings", which leads to full control.
  *
  * The quick items are written in the [EuGearMenuScope]: [EuGearMenuScope.Switch]
  * (flips in place, the menu stays open), [EuGearMenuScope.Choice] (one of
@@ -321,6 +325,7 @@ fun EuGearMenuItems(
     val scope = remember(style) { EuGearMenuScope(style) { closeNow() } }
     scope.items()
     HorizontalDivider()
+    EuOthersItem(close = close, style = style)
     EuMenuItem(text = { EuLabel("Open settings", style = style) }, onClick = { close(); onOpenSettings() })
 }
 

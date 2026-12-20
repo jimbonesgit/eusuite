@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -104,6 +105,12 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
     override val doorDir: File? = null
 
     override fun showFolder(dir: File) {}
+
+    /** Android lets an app claim 200 dp of each edge: the lowest 200, where a page's corner is taken. Back works from everywhere above. */
+    override fun pageEdges(m: Modifier): Modifier = m.systemGestureExclusion { c ->
+        val h = 200f * activity.resources.displayMetrics.density
+        androidx.compose.ui.geometry.Rect(0f, (c.size.height - h).coerceAtLeast(0f), c.size.width.toFloat(), c.size.height.toFloat())
+    }
 
     override fun openOutside(url: String) {
         // the person's own browser, whichever they chose; never a family app forced

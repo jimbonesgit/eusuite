@@ -74,7 +74,7 @@ object Eumeter {
 
     /** eumeter's own form for a new metric (eu://eumeter/metric/new?do=new): made there, by the person. Nothing is made from here. */
     fun openNewMetric(ctx: Context): Boolean =
-        EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", "new", null, mapOf("do" to "new")))
+        EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", "new", null, mapOf("do" to "new", "type" to "duration")))
 
     /**
      * ONE FINISHED RUN, into the metric its stopwatch is linked to

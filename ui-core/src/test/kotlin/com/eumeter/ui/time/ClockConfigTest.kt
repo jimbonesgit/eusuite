@@ -162,8 +162,11 @@ class ClockConfigTest {
         val to = from + 7 * 86_400_000L
         val weekday = ClockConfig.alarmRings("""{"alarms":[{"anchor":"MON,TUE,WED,THU,FRI 07:30"}]}""", true, from, to)
         assertEquals(5, weekday.size)
-        val once = ClockConfig.alarmRings("""{"alarms":[{"anchor":"07:30","once":true}]}""", true, from, to)
+        val once = ClockConfig.alarmRings("""{"alarms":[{"anchor":"07:30","once":true}]}""", true, from, to, now = from)
         assertEquals(1, once.size)
+        // "once at 07:30" in a month's window is the next 07:30 from now, never the window's first day
+        val now = from + 4 * 86_400_000L + 9 * 3_600_000L
+        assertEquals(from + 5 * 86_400_000L + 7 * 3_600_000L + 30 * 60_000L, ClockConfig.alarmRings("""{"alarms":[{"anchor":"07:30","once":true}]}""", true, from, to, now = now).single())
         assertEquals(emptyList<Long>(), ClockConfig.alarmRings("""{"alarms":[{"anchor":"07:30"}]}""", false, from, to))
     }
 

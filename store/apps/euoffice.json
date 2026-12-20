@@ -168,6 +168,15 @@
  ],
  "new": [
   {
+   "date": "2026-12-20",
+   "items": [
+    "On the phone, a touch on a comment opens that comment, not the whole list.",
+    "A touch on a comment in the list goes to its place in the text.",
+    "The comments can be pulled up, down and away by their bar.",
+    "A document with comments opens at the width of the screen."
+   ]
+  },
+  {
    "date": "2026-12-19",
    "items": [
     "A References side bar on the computer: check, cite, change the style and correct."

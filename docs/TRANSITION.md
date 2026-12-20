@@ -318,7 +318,7 @@ works; on its page, the download button). Zotero › Refresh should find three c
 ## 7. Kindle → eubooks
 
 **Do**
-1. Put the EPUBs you own into eubooks: **Add books** (top right), or on the computer drop them on the window. (EPUB is the
+1. Put the EPUBs you own into eubooks: **+** (Add books, top right), or on the computer drop them on the window. (EPUB is the
    usual file of an e-book bought outside Amazon.)
 2. Books read on a Kindle e-reader, on the computer: **Bring your Kindle** (top right) › switch on **A Kindle e-reader** ›
    **Show the steps**. Then connect it by USB with eubooks open: all its highlights come at once.

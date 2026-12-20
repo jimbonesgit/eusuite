@@ -4,9 +4,10 @@
  "about": [
   "Hand eureferences a Word document and it compares what you cited in the text with what stands in your list: what is missing, what was never cited, where a year or a name differs, what appears twice.",
   "Then it corrects: in a style you choose, from your own library, always into a new copy so your document is never changed under you.",
-  "Everything is done by fixed rules. There is no AI in it, and nothing leaves your computer."
+  "Everything is done by fixed rules. There is no AI in it, and nothing leaves your device."
  ],
  "platforms": [
+  "phone",
   "computer"
  ],
  "groups": [
@@ -99,20 +100,30 @@
   }
  ],
  "needs": {
-  "internet": "None. Zotero is read from your own computer.",
+  "internet": "None. On the computer, Zotero is read from your own computer.",
   "permissions": [],
   "account": "None.",
-  "system": "Computer only: 64-bit Linux, Ubuntu or Debian."
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
  },
  "notyet": [
   "It has not yet been used on a real, long manuscript. Read the corrected copy before you send it.",
   "It works with Word files (.docx). Add-ons for Word and Google Docs exist but are not in any store.",
   "It does not look works up online: what is in no library of yours stays a question.",
-  "There is no phone app."
+  "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
  ],
  "source": "eureferences-desktop",
  "builton": "",
  "shots": [
+  {
+   "file": "eureferences-phone.webp",
+   "where": "phone",
+   "caption": "Your library on the phone"
+  },
+  {
+   "file": "eureferences-phone-work.webp",
+   "where": "phone",
+   "caption": "One work in the style you choose, ready to copy"
+  },
   {
    "file": "eureferences-check.webp",
    "where": "computer",
@@ -130,6 +141,12 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "A phone app: your library, and a document's citations checked and corrected."
+   ]
+  },
   {
    "date": "2026-12-19",
    "items": [

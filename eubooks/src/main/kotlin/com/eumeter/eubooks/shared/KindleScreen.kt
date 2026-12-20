@@ -42,6 +42,7 @@ import com.eumeter.eubooks.core.KindleHelper
 import com.eumeter.eubooks.core.KindleTransfer
 import com.eumeter.look.EuFoldHeader
 import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.launch
 
 /**
@@ -156,10 +157,8 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
     fun receive(files: List<Pair<String, () -> java.io.InputStream>>) { scope.launch { kindle.receive(files) } }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onClose) { Text("Back") }
-            Text("Bring your Kindle", style = MaterialTheme.typography.titleLarge, color = colors.onBackground, modifier = Modifier.weight(1f))
-            if (kindle.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        EuTopBar("Bring your Kindle", onBack = onClose) {
+            if (kindle.busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(20.dp), strokeWidth = 2.dp)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // what just happened

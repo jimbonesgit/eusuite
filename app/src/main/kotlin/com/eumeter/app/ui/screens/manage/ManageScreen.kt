@@ -309,7 +309,7 @@ private fun MetricListItem(
             IconButton(onClick = onAddToHome) {
                 Icon(
                     imageVector        = Icons.Outlined.AddHome,
-                    contentDescription = "Add to home screen",
+                    contentDescription = "Put on home",
                     tint               = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -2154,7 +2154,7 @@ internal fun MetricTypeFields(
             modifier          = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Use sessions in this room",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface)
@@ -2200,7 +2200,7 @@ internal fun MetricTypeFields(
             modifier          = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Store in personal data",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface)

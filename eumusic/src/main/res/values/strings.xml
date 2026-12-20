@@ -4,4 +4,5 @@
     <string name="access_label">eumusic: see and steer what plays</string>
     <string name="widget_label">Players</string>
     <string name="widget_description">What plays, with its buttons. Taller, it shows more of your players.</string>
+    <string name="keep_label">Keep in eumusic</string>
 </resources>

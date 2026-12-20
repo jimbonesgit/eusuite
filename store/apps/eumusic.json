@@ -32,6 +32,14 @@
     {
      "title": "Wake a closed app",
      "text": "Start a player from its tile even when the app is not open, where the app allows it."
+    },
+    {
+     "title": "Playlists you keep",
+     "text": "Share a playlist, an album or a link from Spotify, YouTube or another app to eumusic and it stands there as a tile with play and, where it can be had, shuffle."
+    },
+    {
+     "title": "The player's own buttons",
+     "text": "Shuffle, repeat, like and whatever else a player offers stand on its page."
     }
    ]
   }
@@ -56,6 +64,10 @@
   {
    "title": "Dark, light or as the phone",
    "text": "With backgrounds that follow the hour or keep still."
+  },
+  {
+   "title": "A player's own widget",
+   "text": "The widget an app brings can be its tile here."
   }
  ],
  "together": [
@@ -85,7 +97,7 @@
  },
  "notyet": [
   "It is new and has not been tried with the well-known music apps yet. How much works depends on what each app allows.",
-  "It cannot search in or choose music from another app.",
+  "It cannot search inside another app. It shows an app's own lists only where that app allows it; for the others, share a playlist to eumusic.",
   "There is no computer version."
  ],
  "source": "eumusic",
@@ -108,6 +120,13 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "Keep playlists, albums and links from Spotify, YouTube and others as tiles, with play and, where it can be had, shuffle.",
+    "A player's own buttons, like shuffle and like, stand on its page, and its own widget can be its tile."
+   ]
+  },
   {
    "date": "2026-12-17",
    "items": [

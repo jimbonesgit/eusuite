@@ -105,19 +105,19 @@ class TimerLinkTest {
         assertEquals(1, keeper.book.value.outbox.size)
     }
 
-    @Test fun `a timer's acts - Record when linked, Record into when not, Reset always`() {
+    @Test fun `a timer's acts - Record when linked, Link when not, Reset always`() {
         val running = FamilyClock.Run(now, 600_000L)
         fun words(run: FamilyClock.Run?, eumeter: Boolean, linked: Boolean, records: Boolean) = TimerActs.of(run, eumeter, linked, records).map { it.word }
         // one of eumeter's timers
-        assertEquals(listOf("Pause", "+1 min", "Stop", "Record into…", "Reset"), words(running, eumeter = true, linked = false, records = true))
+        assertEquals(listOf("Pause", "+1 min", "Stop", "Link…", "Reset"), words(running, eumeter = true, linked = false, records = true))
         assertEquals(listOf("Pause", "+1 min", "Record", "Reset"), words(running, eumeter = true, linked = true, records = true))
         // a countdown of eutime's own (a quick timer beside eumeter): no Stop of its own, but Record once it is linked
-        assertEquals(listOf("Pause", "+1 min", "Record into…", "Reset"), words(running, eumeter = false, linked = false, records = true))
+        assertEquals(listOf("Pause", "+1 min", "Link…", "Reset"), words(running, eumeter = false, linked = false, records = true))
         assertEquals(listOf("Pause", "+1 min", "Record", "Reset"), words(running, eumeter = false, linked = true, records = true))
         // eutime alone: no word about recording at all
         assertEquals(listOf("Pause", "+1 min", "Reset"), words(running, eumeter = false, linked = false, records = false))
         // at rest: Start, and the link one tap away while there is none
-        assertEquals(listOf("Start", "Record into…"), words(null, eumeter = true, linked = false, records = true))
+        assertEquals(listOf("Start", "Link…"), words(null, eumeter = true, linked = false, records = true))
         assertEquals(listOf("Start"), words(null, eumeter = true, linked = true, records = true))
         // when the icons don't all fit, Reset and Record outlast +1 min and the link
         val keep = TimerActs.of(running, true, linked = true, records = true).sortedBy { it.keep }.map { it.word }

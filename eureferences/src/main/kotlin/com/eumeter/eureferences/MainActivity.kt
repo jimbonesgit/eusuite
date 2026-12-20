@@ -1,0 +1,151 @@
+package com.eumeter.eureferences
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.eumeter.eureferences.shared.Backs
+import com.eumeter.eureferences.shared.ReferencesApp
+import com.eumeter.eureferences.shared.Side
+import com.eumeter.eureferences.shared.Store
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuTheme
+import com.eumeter.look.euDark
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * eureferences' one activity: the window's own screens (shared/) on the phone. A file chosen or shared is copied in
+ * before it is read, and one written is made here first ([out]), then put where the person says in Android's own chooser.
+ */
+class MainActivity : ComponentActivity(), Side {
+    private lateinit var store: Store
+    override val phone = true
+
+    // ── Android's choosers (registered before the activity starts, as Android requires) ──
+
+    private var picked: ((List<File>) -> Unit)? = null
+    private val one = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> took(listOfNotNull(u)) }
+    private val some = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> took(l) }
+    private fun took(l: List<Uri>) { val then = picked; picked = null; if (then != null && l.isNotEmpty()) copyIn(l, then) }
+
+    override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) {
+        picked = done
+        runCatching { if (several) some.launch(arrayOf("*/*")) else one.launch(arrayOf(DOCX, "application/octet-stream")) }
+            .onFailure { picked = null; store.chips.say("This phone has no file chooser to pick with.") }
+    }
+
+    /** What was chosen, as files of our own under their own names (the rules read the ending). Off the main thread. */
+    private fun copyIn(l: List<Uri>, done: (List<File>) -> Unit) {
+        Thread({
+            val dir = File(cacheDir, "in").apply { deleteRecursively(); mkdirs() }
+            val got = l.mapIndexedNotNull { i, u -> runCatching {
+                val name = (nameOf(u) ?: "file").replace('/', '_').take(120)
+                File(File(dir, "$i").apply { mkdirs() }, name).also { f -> contentResolver.openInputStream(u)!!.use { s -> f.outputStream().use { s.copyTo(it) } } }
+            }.getOrNull() }
+            runOnUiThread { if (got.size < l.size) store.chips.say(if (l.size == 1) "That file could not be read." else "${l.size - got.size} files could not be read."); if (got.isNotEmpty()) done(got) }
+        }, "eureferences-in").start()
+    }
+    private fun nameOf(u: Uri): String? = runCatching { contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: u.lastPathSegment
+
+    /** Written here first: the person says where it goes once it is whole ([written]). */
+    override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) {
+        val dir = File(cacheDir, "out").apply { deleteRecursively(); mkdirs() }
+        done(File(dir, suggested.name))
+    }
+
+    private var placing: Pair<File, (String) -> Unit>? = null
+    private val place = registerForActivityResult(object : ActivityResultContracts.CreateDocument("*/*") {
+        override fun createIntent(context: android.content.Context, input: String) = super.createIntent(context, input).setType(typeOf(input))
+    }) { u ->
+        val (file, said) = placing ?: return@registerForActivityResult; placing = null
+        if (u == null) { said("Not saved"); return@registerForActivityResult }
+        Thread({
+            val ok = runCatching { contentResolver.openOutputStream(u, "wt")!!.use { o -> file.inputStream().use { it.copyTo(o) } } }.isSuccess
+            val name = nameOf(u) ?: file.name
+            runOnUiThread { said(if (ok) "Saved as $name" else "It could not be written there. Try another place.") }
+        }, "eureferences-out").start()
+    }
+    override fun written(file: File, said: (String) -> Unit) {
+        placing = file to said
+        runCatching { place.launch(file.name) }.onFailure { placing = null; said("This phone has no file chooser to save with.") }
+    }
+
+    override fun copy(plain: String, html: String?) {
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(if (html == null) ClipData.newPlainText("eureferences", plain) else ClipData.newHtmlText("eureferences", plain, html))
+    }
+
+    /** A web address in the person's browser; a document written here in the app they choose. */
+    override fun open(address: String) {
+        val u = Uri.parse(address)
+        val go = if (u.scheme == "file") {
+            val f = File(u.path ?: return)
+            Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(this, "com.eumeter.eureferences.out", f), typeOf(f.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } else Intent(Intent.ACTION_VIEW, u)
+        runCatching { startActivity(go) }.onFailure { store.chips.say("No app on this phone opens it.") }
+    }
+
+    // ── what another app handed over ──
+
+    private fun take(i: Intent?) {
+        val u: Uri? = when (i?.action) {
+            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_SEND -> @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> return
+        }
+        if (u != null) copyIn(listOf(u)) { store.handed(it) }
+        else i.getStringExtra(Intent.EXTRA_TEXT)?.take(2_000_000)?.let { store.sharedText(it) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        com.eumeter.look.euBarsAtStart(this)
+        super.onCreate(savedInstanceState)
+        EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
+        // no Zotero beside a phone: its way in is not shown, and nothing is ever asked
+        store = Store(File(filesDir, "library"), this, work, ContextCompat.getMainExecutor(this), zotero = { throw ZoteroUnavailable(ZoteroUnavailable.Why.NOT_RUNNING, "Zotero is on your computer. Export your library there and open the file here.") })
+        if (savedInstanceState == null) take(intent)
+        val backs = object : Backs { @Composable override fun Register(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack) }
+        setContent {
+            val dark = euDark()
+            com.eumeter.look.EuBars(this, dark)
+            EuFamily(dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    com.eumeter.look.EuClockBar(window) { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { ReferencesApp(store, backs) } }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
+
+    /** One Back = one step (the family's fix, found in eufiles 2026-11-18). */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    companion object {
+        /** The library's file is touched on one thread, whichever window is up. */
+        private val work = Executors.newSingleThreadExecutor { Thread(it, "library") }
+        private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        private fun typeOf(name: String) = when (name.substringAfterLast('.').lowercase()) { "docx" -> DOCX; "json" -> "application/json"; "bib" -> "application/x-bibtex"; else -> "application/octet-stream" }
+    }
+}

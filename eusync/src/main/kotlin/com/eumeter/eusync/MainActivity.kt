@@ -11,7 +11,9 @@ import com.eumeter.look.EuSetting
 import com.eumeter.look.EuSettingAnchor
 import com.eumeter.look.EuSettingsGroup
 import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.EuSettingsState
 import com.eumeter.look.rememberEuSettingsState
+import com.eumeter.look.euBarBleed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Build
@@ -1493,6 +1495,10 @@ private fun EusyncApp(store: EusyncStore) {
     var showDevices by remember { mutableStateOf(false) }
     /** "What gets synced": the record, what apps add to it, what is carried for them. */
     var showWhatSynced by remember { mutableStateOf(false) }
+    /** SETTINGS OUTLIVE A PAGE OPENED FROM THEM (2026-12-20): What gets synced, Nearby, Devices and Conflicts
+     *  lie over home and come back to the settings page they were opened from, not to home. */
+    var showSettings by remember { mutableStateOf(false) }
+    val settingsPages = rememberEuSettingsState()
     /** Set when another screen asks for the names dialog — HomeScreen owns
      *  that dialog, so the request has to travel back with the navigation. */
     var openNamesOnHome by remember { mutableStateOf(false) }
@@ -1679,7 +1685,7 @@ private fun EusyncApp(store: EusyncStore) {
         BackHandler { showWhatSynced = false }
         WhatSyncedScreen(
             carryingRecord = rooms.any { it.kind == "main" && it.mirrored },
-            onSetUpRecord = { showWhatSynced = false; startRecordSetup() },
+            onSetUpRecord = { showWhatSynced = false; showSettings = false; startRecordSetup() },
             onBack = { showWhatSynced = false },
         )
     } else if (showConflicts) {
@@ -1817,6 +1823,9 @@ private fun EusyncApp(store: EusyncStore) {
             deviceCount = roster?.mine?.size ?: 0,
             onOpenDevices = { showDevices = true; rescanDevices() },
             onOpenWhatSynced = { showWhatSynced = true },
+            settingsOpen = showSettings,
+            onSettingsOpen = { on -> if (on && !showSettings) while (settingsPages.back()) Unit; showSettings = on },
+            settingsPages = settingsPages,
             revokedNotice = rooms.firstNotNullOfOrNull { r ->
                 store.revoked(r.key)?.let { r.name to it }
             },
@@ -2084,8 +2093,8 @@ private fun WelcomeScreen(
                 style = MaterialTheme.typography.bodyLarge)
             Hint(
                 "One-time step: confirm eumeter's storage folder. eusync then " +
-                    "handles all its backup and sync — to Drive or your own " +
-                    "server — and can carry shared rooms too.",
+                    "handles all its backup and sync, to Drive or your own " +
+                    "server, and can carry shared rooms too.",
             )
         }
         SectionCard(Modifier.clickable(onClick = onBringRecord)) {
@@ -2093,12 +2102,12 @@ private fun WelcomeScreen(
                 style = MaterialTheme.typography.bodyLarge)
             Hint(
                 "Bring it here: install eumeter, confirm its folder, then point " +
-                    "eusync at the Drive or server folder your record lives in — " +
+                    "eusync at the Drive or server folder your record lives in: " +
                     "it flows down onto this phone and keeps flowing both ways.",
             )
         }
         SectionCard(Modifier.clickable(onClick = onOpenEumeter)) {
-            Text("I'm brand new — eumeter isn't set up yet",
+            Text("I'm brand new, eumeter isn't set up yet",
                 style = MaterialTheme.typography.bodyLarge)
             Hint(
                 "Start in eumeter: open it, pick its storage folder, record " +
@@ -2110,7 +2119,7 @@ private fun WelcomeScreen(
         // No join-only side door (Jim): rooms are always in a house, and
         // the house is eumeter — shared rooms arrive once it's connected.
         Text(
-            "Joining a shared room? That comes right after — rooms live " +
+            "Joining a shared room? That comes right after: rooms live " +
                 "inside your eumeter.",
             style = MaterialTheme.typography.labelSmall,
             color = EuColors.OnSurfaceMuted,
@@ -2185,6 +2194,10 @@ private fun HomeScreen(
     onOpenDevices: () -> Unit,
     /** "What gets synced": the record, what other apps add to it or have carried. */
     onOpenWhatSynced: () -> Unit,
+    /** The settings page (the gear's "Open settings"), lying over home; kept by the caller, so a page opened from it comes back to it. */
+    settingsOpen: Boolean,
+    onSettingsOpen: (Boolean) -> Unit,
+    settingsPages: EuSettingsState,
     /** Set when this device has been removed from a record it carries. */
     revokedNotice: Pair<String, EusyncStore.Revoked>?,
     onForgetRevokedRecord: () -> Unit,
@@ -2218,8 +2231,6 @@ private fun HomeScreen(
     }
     var showSyncLog by remember { mutableStateOf(false) }
     var confirmStopCarry by remember { mutableStateOf(false) }
-    /** The settings page (the gear's "Open settings"), lying over home. */
-    var showSettings by remember { mutableStateOf(false) }
 
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
     val roomEntries = rooms.filter { it.kind != "main" }
@@ -2258,30 +2269,14 @@ private fun HomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spacer(Modifier.height(8.dp))
-        // ── Header ──
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painterResource(R.drawable.ic_plane),
-                contentDescription = null,
-                modifier = Modifier.size(30.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("eusync", style = MaterialTheme.typography.titleLarge,
-                    color = EuColors.OnSurfaceWarm)
-                // The build time is a developer's fact: it lives in Settings ›
-                // Checks › Diagnostics, not under the name everyone sees.
-                Text(
-                    "all of eumeter's sync and backup",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EuColors.OnSurfaceMuted,
-                )
-            }
+        // ── Header: the family's bar (2026-12-20), as every app's home ──
+        com.eumeter.look.EuTopBar("eusync", onBack = null, modifier = Modifier.euBarBleed(), divider = false, start = {
+            Image(painterResource(R.drawable.ic_plane), contentDescription = null, modifier = Modifier.size(28.dp))
+        }) {
             // THE GEAR (docs/FAMILY_UI.md §6), the last thing at the top
             // right: the few things worth reaching without scrolling — each
             // of them also on the settings page — and "Open settings".
-            EuGearMenu(onOpenSettings = { showSettings = true }, tint = EuColors.OnSurfaceMuted) {
+            EuGearMenu(onOpenSettings = { onSettingsOpen(true) }, tint = EuColors.OnSurfaceMuted) {
                 if (mainEntry != null) {
                     Switch("Runs on its own", !paused) { onSetPaused(!it) }
                     Action("Quick sync", onClick = onQuickSync)
@@ -2289,6 +2284,9 @@ private fun HomeScreen(
                 Action("Sync history", onClick = { showSyncLog = true })
             }
         }
+        // The build time is a developer's fact: it lives in Settings ›
+        // Checks › Diagnostics, not under the name everyone sees.
+        Text("all of eumeter's sync and backup", style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceMuted)
 
         StatusLines(busy, error, queuedNote)
 
@@ -2879,9 +2877,9 @@ private fun HomeScreen(
     // inside, a search over every setting, a page per group. Every row is the
     // one that stood in the single column before: none removed, none renamed.
     // Appearance (one row) shares a page with the checks.
-    if (showSettings) {
-        val pages = rememberEuSettingsState()
-        BackHandler { if (!pages.back()) showSettings = false }
+    if (settingsOpen) {
+        val pages = settingsPages
+        BackHandler { if (!pages.back()) onSettingsOpen(false) }
         val gap = @Composable { Spacer(Modifier.height(20.dp)) }
         val trackedCtx = LocalContext.current
         val eumeterHere = com.eumeter.seam.EuSeam.installed(trackedCtx, com.eumeter.common.EuApps.EUMETER)
@@ -2913,9 +2911,9 @@ private fun HomeScreen(
                         else "The overnight check may use mobile data.",
                     )
                 }
-                EuSettingAnchor("Quick sync") { EuNavRow("Quick sync", onClick = { showSettings = false; onQuickSync() }, about = "Exchanges what changed recently — a few seconds.") }
-                EuSettingAnchor("Full check") { EuNavRow("Full check", onClick = { showSettings = false; onSyncRecord() }, about = "Compares every file here and in the folder.") }
-                EuSettingAnchor("What gets synced") { EuNavRow("What gets synced", onClick = { showSettings = false; onOpenWhatSynced() }, about = "Your record, and what other eu apps add to it or have carried.") }
+                EuSettingAnchor("Quick sync") { EuNavRow("Quick sync", onClick = { onSettingsOpen(false); onQuickSync() }, about = "Exchanges what changed recently — a few seconds.") }
+                EuSettingAnchor("Full check") { EuNavRow("Full check", onClick = { onSettingsOpen(false); onSyncRecord() }, about = "Compares every file here and in the folder.") }
+                EuSettingAnchor("What gets synced") { EuNavRow("What gets synced", onClick = onOpenWhatSynced, about = "Your record, and what other eu apps add to it or have carried.") }
             },
             EuSettingsGroup(
                 "happened", "What has happened", "Sync history, conflicts, devices" + (if (eumeterHere) ", what is recorded." else "."), Icons.AutoMirrored.Outlined.List,
@@ -2947,7 +2945,7 @@ private fun HomeScreen(
             ) {
                 EuSection("Nearby")
                 EuSettingAnchor("Nearby") {
-                    EuNavRow("Nearby", onClick = { showSettings = false; com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true },
+                    EuNavRow("Nearby", onClick = { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true },
                         about = "Open pages, copy text and send files between this phone and your computer, with no network.")
                 }
             },
@@ -2960,8 +2958,8 @@ private fun HomeScreen(
             ) {
                 EuSection("Names and places")
                 EuSettingAnchor("Names & identity") { EuNavRow("Names & identity", onClick = { showIdentity = true }, about = "Your name in rooms, and this device's name.") }
-                EuSettingAnchor("Change eumeter folder") { EuNavRow("Change eumeter folder", onClick = { showSettings = false; onChangeBaseFolder() }) }
-                EuSettingAnchor("Switch Google account") { EuNavRow("Switch Google account", onClick = { showSettings = false; onSwitchAccount() }, about = accountName?.let { "Signed in: $it" }) }
+                EuSettingAnchor("Change eumeter folder") { EuNavRow("Change eumeter folder", onClick = { onSettingsOpen(false); onChangeBaseFolder() }) }
+                EuSettingAnchor("Switch Google account") { EuNavRow("Switch Google account", onClick = { onSettingsOpen(false); onSwitchAccount() }, about = accountName?.let { "Signed in: $it" }) }
             },
             EuSettingsGroup(
                 "more", "Appearance and checks", "Colour tones, the connection check, diagnostics.", Icons.Outlined.Build,
@@ -2977,7 +2975,7 @@ private fun HomeScreen(
                 gap()
                 EuSection("Checks")
                 // What these find is said on home (its status lines), so they go back there.
-                EuSettingAnchor("Connection check") { EuNavRow("Connection check", onClick = { showSettings = false; onConnCheck() }) }
+                EuSettingAnchor("Connection check") { EuNavRow("Connection check", onClick = { onSettingsOpen(false); onConnCheck() }) }
                 // DEVELOPER LEFTOVERS, FOLDED: the Drive sharing experiment
                 // and the build time are for someone diagnosing eusync,
                 // never in front of everyone (walkthrough 2026-11-21).
@@ -2988,7 +2986,7 @@ private fun HomeScreen(
                         diagnosticsOpen = !diagnosticsOpen
                     }
                     if (diagnosticsOpen) {
-                        EuNavRow("Drive sharing test", onClick = { showSettings = false; onShareTest() })
+                        EuNavRow("Drive sharing test", onClick = { onSettingsOpen(false); onShareTest() })
                         Text(
                             "build ${com.eumeter.eusync.BuildConfig.BUILD_TIME}",
                             style = MaterialTheme.typography.labelSmall,
@@ -3000,7 +2998,7 @@ private fun HomeScreen(
         )
         Surface(Modifier.fillMaxSize(), color = EuColors.BackgroundDeep) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                EuSettingsPages(groups, pages, onBack = { showSettings = false })
+                EuSettingsPages(groups, pages, onBack = { onSettingsOpen(false) })
             }
         }
     }

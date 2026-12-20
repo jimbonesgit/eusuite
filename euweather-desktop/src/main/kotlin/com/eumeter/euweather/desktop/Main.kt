@@ -2,6 +2,7 @@ package com.eumeter.euweather.desktop
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -219,7 +220,7 @@ private fun run(startedHidden: Boolean) = application {
         onKeyEvent = { e ->
             if (e.type != KeyEventType.KeyDown) false
             else when {
-                e.key == Key.Escape -> back.back()
+                com.eumeter.look.euIsBackKey(e) -> back.back()
                 e.isCtrlPressed && e.key == Key.PageUp -> { turn = PageTurn((turn?.n ?: 0) + 1, -1); true }
                 e.isCtrlPressed && e.key == Key.PageDown -> { turn = PageTurn((turn?.n ?: 0) + 1, 1); true }
                 else -> false
@@ -245,7 +246,7 @@ private fun run(startedHidden: Boolean) = application {
         val dark = darkNow
         CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
             com.eumeter.look.EuFamily(dark) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().euMouseBack { back.back() }, color = MaterialTheme.colorScheme.background) {
                     // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
                     com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) {
                         com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { App(store, resumed, wantedPage.value, onWantedTaken = { wantedPage.value = null }, turn = turn) }

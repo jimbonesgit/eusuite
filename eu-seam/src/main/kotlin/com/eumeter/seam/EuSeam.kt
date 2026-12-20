@@ -111,13 +111,45 @@ object EuSeam {
      * Opens a family link in the app it names (an ordinary VIEW, sent to that
      * package). False when the app is absent or doesn't take the link; the
      * caller then shows the link's label ghosted, never an error dialog.
+     *
+     * BACK COMES BACK. A thing of eumeter's or eutime's is opened over the
+     * screen it was tapped on, in the same task, and Back (or Save) there
+     * returns to that screen. Sent to the other app's own task, Back walked
+     * through that app instead, and with eumeter as the phone's home it
+     * ended on the grid. eumeter itself still sends its links away: its task
+     * is the phone's home while it is the launcher, and nothing may pile up
+     * on that; the app opened gives the screen back ([giveBack]).
      */
     fun open(ctx: Context, link: EuLink): Boolean {
         val pkg = link.target?.androidPackage ?: return false
+        val front = EuFront.of(ctx)
+        if (front != null && ctx.packageName != EuApps.EUMETER.androidPackage) {
+            val over = Intent(Intent.ACTION_VIEW, Uri.parse(link.format()))
+            val here = when (link.app) {
+                // eumeter's link window (FamilyLinkActivity): it takes what opens, never what asks (delete, the navigator's ops)
+                EuApps.EUMETER.name -> if (link.kind in OPENS_OVER && link.params["do"] != "delete") over.setClassName(pkg, "$pkg.FamilyLinkActivity") else null
+                EuApps.EUTIME.name -> over.setPackage(pkg)
+                else -> null
+            }
+            // an older eumeter without that window: the old way below
+            if (here != null && runCatching { front.startActivity(here); true }.getOrDefault(false)) return true
+        }
         val i = Intent(Intent.ACTION_VIEW, Uri.parse(link.format()))
             .setPackage(pkg)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try { ctx.startActivity(i); true } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
+    }
+
+    /** eumeter's things that only open: a note, a metric (its editor, its reminders, a new one), a page. */
+    private val OPENS_OVER = setOf("note", "metric", "page")
+
+    /**
+     * The thing a link opened has been left: back to where the link was
+     * tapped. Over another app's screen that is ending this one; in a task
+     * of its own, putting that task away, which shows the one it was opened from.
+     */
+    fun giveBack(activity: android.app.Activity) {
+        if (activity.isTaskRoot) activity.moveTaskToBack(true) else activity.finish()
     }
 
     /** The link an incoming VIEW intent carries, when it is a family link for [self]. */

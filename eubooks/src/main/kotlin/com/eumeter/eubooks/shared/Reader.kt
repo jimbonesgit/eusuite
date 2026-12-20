@@ -25,7 +25,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -49,6 +49,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -71,6 +73,7 @@ import com.eumeter.eubooks.core.Placement
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -97,7 +100,7 @@ private class OpenBook(val book: Epub, val id: String) {
 private data class Pos(val chapter: Int, val page: Int)
 
 @Composable
-fun ReaderScreen(shelved: Shelved, store: Store, onClose: () -> Unit) {
+fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onNotes: Boolean = false, onClose: () -> Unit) {
     val host = LocalHost.current
     var opened by remember { mutableStateOf<OpenBook?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
@@ -106,7 +109,7 @@ fun ReaderScreen(shelved: Shelved, store: Store, onClose: () -> Unit) {
         runCatching { withContext(Dispatchers.IO) { OpenBook(Epub.open(shelved.file), shelved.id) } }
             .onSuccess { opened = it }.onFailure { failed = it.message ?: "This book couldn't be opened." }
     }
-    host.Back(true, onClose)
+    if (opened == null) host.Back(true, onClose)
     val ob = opened
     when {
         failed != null -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -116,12 +119,12 @@ fun ReaderScreen(shelved: Shelved, store: Store, onClose: () -> Unit) {
             }
         }
         ob == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        else -> Reading(ob, store, onClose)
+        else -> Reading(ob, store, at, onNotes, onClose)
     }
 }
 
 @Composable
-private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
+private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Boolean, close: () -> Unit) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -137,7 +140,18 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
     // where we are: this device's own place, never another's unasked
     val start = remember { store.myPlace(ob.id) }
     var pos by remember { mutableStateOf<Pos?>(null) }
-    var pendingOffset by remember { mutableStateOf<Pair<Int, Int>?>(start?.let { it.chapter.coerceIn(0, ob.book.chapters.size - 1) to it.offset } ?: (0 to 0)) }
+    var pendingOffset by remember { mutableStateOf<Pair<Int, Int>?>((at ?: start?.let { it.chapter to it.offset })?.let { (c, o) -> c.coerceIn(0, ob.book.chapters.size - 1) to o } ?: (0 to 0)) }
+    // The very place read at. Laying the book out again (the keyboard over Find, another text size, the phone turned) keeps THIS,
+    // not the start of whichever page it fell on: that start lies a little earlier each time, so the book slipped back a page.
+    var kept by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // where the person was before a jump (a link, the contents, a search, the slider): one tap, or Back, returns there
+    var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { it.chapter.coerceIn(0, ob.book.chapters.size - 1) to it.offset }) }
+    var turnsSince by remember { mutableStateOf(0) }
+    // opened only to look at one place (a highlight found from the library): closed again without reading on, the place in the book stays what it was
+    var looking by remember { mutableStateOf(at != null && start != null) }
+    val finder = remember { com.eumeter.eubooks.core.BookFind(ob.book.chapters.indices.map { i -> { ob.book.chapters[i].text } }) }
+    var words by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<com.eumeter.eubooks.core.BookFind.Hit?>(null) }
     var chrome by remember { mutableStateOf(false) }
     var other by remember { mutableStateOf(store.otherPlace(ob.id)) }
     var notes by remember { mutableStateOf(store.notes(ob.id)) }
@@ -147,19 +161,22 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
     var selChapter by remember { mutableStateOf(-1) }
     var active by remember { mutableStateOf<Annotation?>(null) }
     var noteFor by remember { mutableStateOf<Annotation?>(null) }
-    var sheet by remember { mutableStateOf<String?>(null) }   // "contents" | "notes" | "look"
+    var sheet by remember { mutableStateOf(if (onNotes) "notes" else null) }   // "contents" | "notes" | "look" | "find"
+    val onClose = { if (looking && start != null) store.savePlace(ob.id, start.chapter, start.offset, start.percent); close() }
+    host.Back(true, onClose)
     val turn = remember { TurnState() }
     val focus = remember { FocusRequester() }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
         val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
         val scroll = store.turn == TurnStyle.SCROLL
-        val spec = PageSpec(wPx, hPx, store.textSize, look.ink, look.muted, colors.primary, density.density, flow = scroll)
+        val spec = PageSpec(wPx, hPx, store.textSize, look.ink, look.muted, colors.primary, density.density, flow = scroll,
+            sans = store.sans, line = store.leading.em, margins = store.sides.times, justify = store.justify)
 
         // a new page size, text size or way of reading lays the book out again, keeping the place
         LaunchedEffect(spec) {
             if (ob.specKey == spec) return@LaunchedEffect
-            val keepAt = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
+            val keepAt = pos?.let { p -> kept?.takeIf { it.first == p.chapter } ?: ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
             ob.specKey = spec; ob.pages.clear()
             if (keepAt != null) pendingOffset = keepAt
             pos = null
@@ -181,7 +198,7 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
         LaunchedEffect(pendingOffset, spec) {
             val (ch, off) = pendingOffset ?: return@LaunchedEffect
             val cp = ensure(ch) ?: return@LaunchedEffect
-            pos = Pos(ch, cp.pageOf(off)); pendingOffset = null
+            kept = ch to off; pos = Pos(ch, cp.pageOf(off)); pendingOffset = null
         }
         // neighbours ready before they're needed: the first frame of a turn already has both pages
         LaunchedEffect(pos?.chapter, spec) { pos?.let { p -> ensure(p.chapter + 1); ensure(p.chapter - 1) } }
@@ -189,7 +206,8 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
         LaunchedEffect(pos) {
             val p = pos ?: return@LaunchedEffect
             val page = ob.pages[p.chapter]?.pages?.getOrNull(p.page) ?: return@LaunchedEffect
-            withContext(Dispatchers.IO) { store.savePlace(ob.id, p.chapter, page.start, ob.percent(page)) }
+            val k = kept?.takeIf { it.first == p.chapter && ob.pages[p.chapter]?.pageOf(it.second) == p.page } ?: (p.chapter to page.start).also { kept = it }
+            withContext(Dispatchers.IO) { store.savePlace(ob.id, k.first, k.second, ob.percent(page)) }
         }
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -211,12 +229,34 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
                 Dir.NEXT -> if (p.page + 1 < cur.pages.size) p.copy(page = p.page + 1) else if (ob.pages[p.chapter + 1] != null) Pos(p.chapter + 1, 0) else p
                 Dir.PREV -> if (p.page > 0) p.copy(page = p.page - 1) else ob.pages[p.chapter - 1]?.let { Pos(p.chapter - 1, it.pages.size - 1) } ?: p
             }
-            selection = null; active = null
+            selection = null; active = null; found = null; looking = false
+            // read on for a few pages: the place left behind is no longer a place to go back to
+            if (cameFrom != null && ++turnsSince >= 6) cameFrom = null
         }
-        fun jump(ch: Int, off: Int) { turn.finishNow(); pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
+        fun here(): Pair<Int, Int>? = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
+        fun jump(ch: Int, off: Int, keep: Boolean = true) {
+            // several jumps in a row go back to where the reading was, not to the jump before
+            if (keep) { if (cameFrom == null) cameFrom = here(); turnsSince = 0; looking = false } else cameFrom = null
+            turn.finishNow(); pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
 
         fun marksIn(ch: Int): List<Marked> = notes.filter { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == ch }
-            .map { Marked(it.anchor!!.start, it.anchor!!.end, Color(Mark.of(it.colour).argb).copy(alpha = if (dark) 0.36f else 0.42f)) }
+            .map { Marked(it.anchor!!.start, it.anchor!!.end, Color(Mark.of(it.colour).argb).copy(alpha = if (dark) 0.36f else 0.42f)) } +
+            listOfNotNull(found?.takeIf { it.chapter == ch }?.let { Marked(it.start, it.end, colors.primary.copy(alpha = 0.45f)) })
+
+        // a bookmark is a row as a highlight is (core/Annotation): a place with no words, the page's first words kept to know it by
+        fun bookmarkHere(): Annotation? = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page) }?.let { pg ->
+            notes.lastOrNull { it.kind == Kind.BOOKMARK && it.anchor?.chapter == pg.chapter && it.anchor!!.start >= pg.start && (it.anchor!!.start < pg.end || it.anchor!!.start == pg.start) }
+        }
+        fun toggleBookmark() {
+            val had = bookmarkHere()
+            if (had != null) { store.write(had.copy(deleted = true)); notes = notes.filter { it.uid != had.uid }; return }
+            val (c, o) = here() ?: return
+            val text = ob.book.chapters[c].text
+            val a = Annotation(uid = UUID.randomUUID().toString(), book = ob.id, kind = Kind.BOOKMARK, anchor = Anchor("", chapter = c, start = o, end = o),
+                placement = Placement.PLACED, quote = text.substring(o.coerceIn(0, text.length), (o + 90).coerceAtMost(text.length)).replace('\n', ' ').trim(), source = "eubooks")
+            store.write(a); notes = notes + a
+        }
+        host.Back(cameFrom != null) { cameFrom?.let { (c, o) -> jump(c, o, keep = false) } }
 
         val footStyle = TextStyle(color = look.muted, fontSize = 11.sp)
         fun foot(page: Page?): androidx.compose.ui.text.TextLayoutResult? = page?.let {
@@ -228,6 +268,7 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
             return notes.lastOrNull { it.kind == Kind.HIGHLIGHT && it.anchor?.chapter == page.chapter && o >= it.anchor!!.start && o < it.anchor!!.end }
         }
         fun tapOn(page: Page?, p: Offset, width: Float, paged: Boolean) {
+            found = null
             if (selection != null || active != null) { selection = null; active = null; return }
             if (page != null) {
                 page.linkAt(p)?.let { href ->
@@ -271,8 +312,10 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
             selection = null; active = a
         }
 
-        Box(Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown || scroll || sheet != null || noteFor != null) return@onPreviewKeyEvent false
+        Box(host.pageEdges(Modifier.fillMaxSize()).focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown || sheet != null || noteFor != null) return@onPreviewKeyEvent false
+            if (e.key == Key.F && (e.isCtrlPressed || e.isMetaPressed)) { sheet = "find"; return@onPreviewKeyEvent true }
+            if (scroll) return@onPreviewKeyEvent false
             when (e.key) {
                 Key.DirectionRight, Key.PageDown, Key.Spacebar -> { turn.launchTurn(scope, Dir.NEXT, store.turn); true }
                 Key.DirectionLeft, Key.PageUp -> { turn.launchTurn(scope, Dir.PREV, store.turn); true }
@@ -333,7 +376,13 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
                 }
             }
 
-            if (chrome) ReaderBars(ob, pos, store, onClose = onClose, onSheet = { sheet = it; chrome = false },
+            // the way back after a jump
+            if (!chrome && active == null && selection == null) cameFrom?.let { (c, o) ->
+                com.eumeter.look.EuChip("Back to ${ob.percent(c, o)}%", onDismiss = { cameFrom = null }, onText = { jump(c, o, keep = false) },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+            }
+
+            if (chrome) ReaderBars(ob, pos, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose, onSheet = { sheet = it; chrome = false },
                 onPercent = { pct ->
                     var acc = 0L; val target = ob.total.toLong() * pct / 100
                     var ch = 0
@@ -370,15 +419,18 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
                 }
                 if (ob.book.toc.isEmpty()) item { Text("This book has no list of contents.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
             }
-            "notes" -> ListSheet("Highlights and notes", onClose = { sheet = null }) {
+            "notes" -> ListSheet("Highlights, notes and bookmarks", onClose = { sheet = null }) {
                 val list = notes.sortedWith(compareBy({ it.anchor?.chapter ?: Int.MAX_VALUE }, { it.anchor?.start ?: 0 }))
-                if (list.isEmpty()) item { Text("Press and drag over words to highlight them.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+                if (list.isEmpty()) item { Text("Press and drag over words to highlight them. A bookmark is in the bar a tap in the middle of the page shows.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
                 items(list, key = { it.uid }) { a ->
+                    val mark = a.kind == Kind.BOOKMARK
                     Row(Modifier.fillMaxWidth().clickable(enabled = a.anchor != null) { a.anchor?.let { jump(it.chapter, it.start) } }
                         .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Box(Modifier.padding(top = 6.dp).size(10.dp).background(Color(Mark.of(a.colour).argb), CircleShape))
+                        if (mark) Icon(BookGlyphs.Bookmarked, "Bookmark", Modifier.padding(top = 3.dp).size(16.dp), tint = colors.onSurfaceVariant)
+                        else Box(Modifier.padding(top = 6.dp).size(10.dp).background(Color(Mark.of(a.colour).argb), CircleShape))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
+                            a.anchor?.takeIf { it.chapter in ob.lengths.indices }?.let { Text((if (mark) "Bookmark · " else "") + "${ob.percent(it.chapter, it.start)}%", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
                             Text(a.anchor?.exact?.ifBlank { null } ?: a.quote, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             if (a.note.isNotBlank()) Text(a.note, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
                             when {
@@ -389,24 +441,15 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
                     }
                 }
             }
-            "look" -> ListSheet("Reading", onClose = { sheet = null }) {
+            "look" -> ListSheet("How it reads", onClose = { sheet = null }) {
                 item {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Text size", color = colors.onSurface)
-                        Slider(store.textSize, { store.chooseTextSize(it) }, valueRange = 12f..40f)
-                        Spacer(Modifier.height(8.dp))
-                        Text("Page turn", color = colors.onSurface)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (t in TurnStyle.entries) {
-                                if (t == store.turn) FilledTonalButton(onClick = {}) { Text(t.label) }
-                                else TextButton(onClick = { turn.finishNow(); store.chooseTurn(t) }) { Text(t.label) }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
+                        ReadingRows(store, beforeTurn = { turn.finishNow() })
                         com.eumeter.look.EuThemeRow(device = host.device)
                     }
                 }
             }
+            "find" -> FindSheet(finder, words, { words = it }, place = { h -> chapterName(ob, h.chapter, h.start) }, onClose = { sheet = null }) { h -> jump(h.chapter, h.start); found = h }
         }
     }
 }
@@ -430,42 +473,87 @@ private fun HighlightBar(a: Annotation, modifier: Modifier, onColour: (Mark) -> 
     }
 }
 
+/** The contents' own name for a place, with how far in it is. */
+private fun chapterName(ob: OpenBook, chapter: Int, offset: Int): String {
+    val t = ob.book.toc.filter { it.chapter < chapter || (it.chapter == chapter && it.offset <= offset) }.maxWithOrNull(compareBy({ it.chapter }, { it.offset }))
+    return listOfNotNull(t?.title?.ifBlank { null }, "${ob.percent(chapter, offset)}%").joinToString(" · ")
+}
+
+/** Find in the book: every place, in reading order, with the line around it; a tap goes there and the way back is offered. */
 @Composable
-private fun ReaderBars(ob: OpenBook, pos: Pos?, store: Store, onClose: () -> Unit, onSheet: (String) -> Unit, onPercent: (Int) -> Unit) {
+private fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String, onWords: (String) -> Unit, place: (com.eumeter.eubooks.core.BookFind.Hit) -> String,
+                      onClose: () -> Unit, onPick: (com.eumeter.eubooks.core.BookFind.Hit) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val hits by androidx.compose.runtime.produceState<List<com.eumeter.eubooks.core.BookFind.Hit>?>(null, words) {
+        value = null
+        if (words.trim().length < 2) return@produceState
+        kotlinx.coroutines.delay(200)
+        value = withContext(Dispatchers.Default) { val job = coroutineContext; finder.find(words, limit = 500) { !job.isActive } }
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (words.isEmpty()) runCatching { focus.requestFocus() } }
+    ListSheet("Find in this book", onClose, top = {
+        OutlinedTextField(words, onWords, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), singleLine = true,
+            placeholder = { Text("Words in the book") }, leadingIcon = { Icon(EuIcons.Search, null) },
+            trailingIcon = { if (words.isNotEmpty()) EuIconAction(EuIcons.Close, "Clear", onClick = { onWords("") }) })
+    }) {
+        val h = hits
+        if (words.trim().length >= 2) item {
+            Text(when { h == null -> "Looking…"; h.isEmpty() -> "Not in this book."; h.size == 1 -> "1 place"; h.size >= 500 -> "The first 500 places"; else -> "${h.size} places" },
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        }
+        items(h.orEmpty()) { x ->
+            Column(Modifier.fillMaxWidth().clickable { onPick(x) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    append(x.line)
+                    addStyle(androidx.compose.ui.text.SpanStyle(color = colors.primary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), x.from, x.to)
+                }, color = colors.onSurface)
+                Text(place(x), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/** Over the page after a tap in its middle: what is done at the top, where to go at the foot (a thumb's reach). */
+@Composable
+private fun ReaderBars(ob: OpenBook, pos: Pos?, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onPercent: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Surface(color = colors.surface, tonalElevation = 2.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                EuIconAction(EuIcons.Back, "Library", onClick = onClose)
-                Text(ob.book.title, Modifier.weight(1f).padding(horizontal = 8.dp), color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { onSheet("contents") }) { Text("Contents") }
-                TextButton(onClick = { onSheet("notes") }) { Text("Highlights") }
-                TextButton(onClick = { onSheet("look") }) { Text("Aa") }
+            com.eumeter.look.EuTopBar(ob.book.title, onBack = onClose, divider = false) {
+                EuIconAction(EuIcons.Search, "Find in this book", onClick = { onSheet("find") })
+                EuIconAction(if (marked) BookGlyphs.Bookmarked else BookGlyphs.Bookmark, if (marked) "Remove the bookmark" else "Bookmark this page", onClick = onMark)
             }
         }
         Spacer(Modifier.weight(1f))
         Surface(color = colors.surface, tonalElevation = 2.dp) {
             val page = pos?.let { ob.pages[it.chapter]?.pages?.getOrNull(it.page) }
             var pct by remember(page) { mutableStateOf(page?.let { ob.percent(it) }?.toFloat() ?: 0f) }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Slider(pct, { pct = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { onPercent(pct.toInt()) })
-                Spacer(Modifier.width(12.dp))
-                Text("${pct.toInt()}%", color = colors.onSurfaceVariant)
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Slider(pct, { pct = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { onPercent(pct.toInt()) },
+                        // the part still to read is a line one can see on the bar, not the bar's own colour
+                        colors = androidx.compose.material3.SliderDefaults.colors(inactiveTrackColor = colors.onSurface.copy(alpha = 0.22f)))
+                    Spacer(Modifier.width(12.dp))
+                    Text("${pct.toInt()}%", color = colors.onSurfaceVariant)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = { onSheet("contents") }) { com.eumeter.look.EuLabel("Contents") }
+                    TextButton(onClick = { onSheet("notes") }) { com.eumeter.look.EuLabel("Highlights") }
+                    TextButton(onClick = { onSheet("look") }) { com.eumeter.look.EuLabel("Aa") }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ListSheet(title: String, onClose: () -> Unit, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun ListSheet(title: String, onClose: () -> Unit, top: @Composable () -> Unit = {}, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     LocalHost.current.Back(true, onClose)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                EuIconAction(EuIcons.Back, "Back", onClick = onClose)
-                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-            }
-            HorizontalDivider()
+            com.eumeter.look.EuTopBar(title, onBack = onClose)
+            top()
             LazyColumn(Modifier.fillMaxSize(), content = content)
         }
     }

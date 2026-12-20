@@ -226,6 +226,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-20",
+   "items": [
+    "Back from an entry returns to the page you opened it from."
+   ]
+  },
+  {
    "date": "2026-12-19",
    "items": [
     "Message history from the phone can be unlocked and read on the computer."

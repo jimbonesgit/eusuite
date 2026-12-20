@@ -40,6 +40,9 @@ dependencies {
 // ("euinstaller"), StartupWMClass pinned, a version-stamped icon path (fresh cache key).
 tasks.matching { it.name == "packageDeb" }.configureEach {
     val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
+    // read here, not inside doLast: a task that holds the project fails the whole family's build at its very end
+    // ("cannot serialize … Project"), every app built and the build still red (2026-12-20)
+    val makeDeb = rootProject.layout.projectDirectory.file("scripts/desktop-updates/make-deb.sh").asFile.absolutePath
     doLast {
         val debDir = debDirProvider.get().asFile
         val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
@@ -75,7 +78,7 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
                 fi
             done
             # the update helper and its units, in the same package
-            "${rootProject.projectDir}/scripts/desktop-updates/make-deb.sh" --into patch-work
+            "$makeDeb" --into patch-work
             dpkg-deb --root-owner-group -Zxz -b patch-work '${deb.name}'
             rm -rf patch-work
         """.trimIndent()

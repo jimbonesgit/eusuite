@@ -43,13 +43,48 @@ import com.eumeter.eubooks.core.Epub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import com.eumeter.eubooks.core.Annotation
+import com.eumeter.eubooks.core.Fold
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuIconAction
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuTheme
+import com.eumeter.look.EuThemeChoice
+import com.eumeter.look.EuTopBar
+import com.eumeter.look.rememberEuSettingsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
+/** A book to open, and where: null = where this device was. [notes]: on its list of highlights. */
+private class Opening(val book: Shelved, val at: Pair<Int, Int>? = null, val notes: Boolean = false)
 
 /** eubooks: the library, and a book open over it. */
 @Composable
 fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; remember { KindleIn(store, h) } }, startOnKindle: Boolean = false) {
     val host = LocalHost.current
-    var open by remember { mutableStateOf<Shelved?>(null) }
+    var open by remember { mutableStateOf<Opening?>(null) }
     var onKindle by remember(startOnKindle) { mutableStateOf(startOnKindle) }
+    var onSettings by remember { mutableStateOf(false) }
+    val settings = rememberEuSettingsState()
+    // what was typed in the library's search, kept while a book found by it is open
+    var query by remember { mutableStateOf<String?>(null) }
     // the door stays ready: on the desktop eubooks looks in its places by itself while it is open
     if (host.doorDir != null) LaunchedEffect(kindle) {
         while (true) { runCatching { kindle.look() }; kotlinx.coroutines.delay(4000) }
@@ -57,40 +92,65 @@ fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; r
     // a book came into the library: whatever Kindle highlights were waiting for it go in
     LaunchedEffect(store.libraryVersion) { if (kindle.transfer.dir.isDirectory) runCatching { kindle.refresh() } }
     val o = open
-    com.eumeter.look.EuPageArrive(o ?: onKindle, if (o != null) 2 else if (onKindle) 1 else 0) { when {
-        o != null -> ReaderScreen(o, store, onClose = { open = null })
-        onKindle -> KindleScreen(store, kindle, onClose = { onKindle = false }, onOpen = { open = it })
-        else -> LibraryScreen(store, onOpen = { open = it }, onKindle = { onKindle = true }, kindle = kindle)
+    val page = when { o != null -> "book"; onKindle -> "kindle"; onSettings -> "settings"; else -> "library" }
+    com.eumeter.look.EuPageArrive(page, when (page) { "book" -> 3; "kindle" -> 2; "settings" -> 1; else -> 0 }) { when {
+        o != null -> ReaderScreen(o.book, store, at = o.at, onNotes = o.notes, onClose = { open = null })
+        onKindle -> KindleScreen(store, kindle, onClose = { onKindle = false }, onOpen = { open = Opening(it) })
+        onSettings -> BooksSettings(store, settings, onClose = { onSettings = false }, onKindle = { onKindle = true })
+        else -> LibraryScreen(store, onOpen = { open = Opening(it) }, onKindle = { onKindle = true }, kindle = kindle,
+            query = query, onQuery = { query = it },
+            onOpenAt = { b, c, p -> open = Opening(b, c to p) }, onNotes = { open = Opening(it, notes = true) },
+            onSettings = { onSettings = true })
     } }
 }
 
+private class Shelf(val books: List<Shelved>, val read: Map<String, Place>)
+
 @Composable
-fun LibraryScreen(store: Store, onOpen: (Shelved) -> Unit, onKindle: () -> Unit = {}, kindle: KindleIn? = null) {
+fun LibraryScreen(
+    store: Store, onOpen: (Shelved) -> Unit, onKindle: () -> Unit = {}, kindle: KindleIn? = null,
+    query: String? = null, onQuery: (String?) -> Unit = {},
+    onOpenAt: (Shelved, Int, Int) -> Unit = { b, _, _ -> onOpen(b) }, onNotes: (Shelved) -> Unit = onOpen, onSettings: () -> Unit = {},
+) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var version by remember { mutableIntStateOf(0) }
     var said by remember { mutableStateOf<String?>(null) }
-    val shelf by produceState<List<Shelved>?>(null, version, store.libraryVersion) { value = withContext(Dispatchers.IO) { runCatching { store.shelf() }.getOrDefault(emptyList()) } }
+    var removing by remember { mutableStateOf<Shelved?>(null) }
+    val shelf by produceState<Shelf?>(null, version, store.libraryVersion) {
+        value = withContext(Dispatchers.IO) { Shelf(runCatching { store.shelf() }.getOrDefault(emptyList()), runCatching { store.myPlaces() }.getOrDefault(emptyMap())) }
+    }
+    fun add() = host.chooseBooks { chosen ->
+        scope.launch {
+            val words = withContext(Dispatchers.IO) { chosen.map { (name, input) -> runCatching { store.add(name, input) }.getOrElse { "$name: ${it.message}" } } }
+            said = gathered(words).joinToString("\n"); version++
+        }
+    }
+    host.Back(query != null) { onQuery(null) }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("eubooks", style = MaterialTheme.typography.titleLarge, color = colors.onBackground, modifier = Modifier.weight(1f))
+        EuTopBar("eubooks", onBack = null) {
             if (kindle != null) {
                 val toSee = kindle.toSee
-                androidx.compose.material3.TextButton(onClick = onKindle) {
-                    Text(if (store.kindleWays.isEmpty()) "Bring your Kindle" else if (toSee > 0) "Kindle · $toSee to confirm" else "Kindle")
-                }
-                Spacer(Modifier.width(4.dp))
+                // in words until the Kindle has been brought, then only when something waits for the person; always in the gear
+                if (store.kindleWays.isEmpty() && shelf?.books?.isEmpty() == false) TextButton(onClick = onKindle) { EuLabel("Bring your Kindle") }
+                else if (toSee > 0) TextButton(onClick = onKindle) { EuLabel("Kindle · $toSee to confirm") }
             }
-            FilledTonalButton(onClick = {
-                host.chooseBooks { chosen ->
-                    scope.launch {
-                        val words = withContext(Dispatchers.IO) { chosen.map { (name, input) -> runCatching { store.add(name, input) }.getOrElse { "$name: ${it.message}" } } }
-                        said = words.joinToString("\n"); version++
-                    }
-                }
-            }) { Text("Add books") }
+            EuIconAction(EuIcons.Add, "Add books", onClick = { add() })
+            EuIconAction(EuIcons.Search, "Search your books", onClick = { onQuery(if (query == null) "" else null) })
+            EuGearMenu(onOpenSettings = onSettings) {
+                Choice("Order", ShelfOrder.entries.map { it.label }, store.order.ordinal) { store.chooseOrder(ShelfOrder.entries[it]) }
+                Choice("Theme", EuThemeChoice.entries.map { it.label(host.device) }, EuTheme.choice.ordinal) { EuTheme.set(EuThemeChoice.entries[it]) }
+                if (kindle != null) Action("Bring your Kindle") { onKindle() }
+            }
+        }
+        if (query != null) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
+            OutlinedTextField(query, { onQuery(it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), singleLine = true,
+                placeholder = { EuLabel("A title, an author, words you highlighted") }, leadingIcon = { Icon(EuIcons.Search, null) },
+                trailingIcon = { EuIconAction(EuIcons.Close, "Close the search", onClick = { onQuery(null) }) })
         }
         said?.let { s ->
             Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { said = null }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
@@ -103,40 +163,121 @@ fun LibraryScreen(store: Store, onOpen: (Shelved) -> Unit, onKindle: () -> Unit 
                 Text(kindle.said.first() + if (kindle.said.size > 1) "  (+${kindle.said.size - 1})" else "", Modifier.padding(12.dp), color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
-        val books = shelf
+        val sh = shelf
+        val words = query?.let { Fold.key(it) }.orEmpty().split(' ').filter { it.isNotEmpty() }
+        val books = sh?.let { s -> store.inOrder(s.books, s.read).filter { b -> val t = Fold.key(b.title + " " + b.authors.joinToString(" ")); words.all { it in t } } }
+        // the person's own highlights and notes, with the words in them
+        val marks by produceState<List<Annotation>>(emptyList(), query, sh) {
+            val known = sh?.books.orEmpty().map { it.id }.toSet()
+            value = if (words.isEmpty()) emptyList() else {
+                kotlinx.coroutines.delay(150)
+                withContext(Dispatchers.IO) { runCatching { store.allNotes() }.getOrDefault(emptyList()) }
+                    .filter { a -> a.book in known && a.anchor != null && Fold.key(a.quote + " " + a.anchor!!.exact + " " + a.note).let { t -> words.all { it in t } } }
+                    .sortedByDescending { it.updatedAt }.take(200)
+            }
+        }
         when {
-            books == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            books.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-                SelectionContainer {
-                    Text("Your books will be here.\n\nAdd EPUB books with “Add books”, or put them in\n${host.libraryDir.path}",
-                        color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-                }
+            books == null || sh == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+            sh.books.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                Text("Your books will be here.", color = colors.onBackground, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text("eubooks reads EPUB books you own" + if (host.pointer) ". Add them, or drop them on this window." else ".", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(16.dp))
+                FilledTonalButton(onClick = { add() }) { Text("Add books") }
+                TextButton(onClick = onKindle) { Text("Bring your Kindle") }
+                if (host.pointer) TextButton(onClick = { host.libraryDir.mkdirs(); host.showFolder(host.libraryDir) }) { Text("Open the library's folder") }
             }
             else -> LazyVerticalGrid(GridCells.Adaptive(132.dp), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                items(books, key = { it.file.path }) { b -> BookTile(b, store) { onOpen(b) } }
+                // the way straight back into the book being read
+                val now = sh.read.filterKeys { id -> sh.books.any { it.id == id } }.values.maxByOrNull { it.at }
+                if (words.isEmpty() && now != null && now.percent < 100) item(key = "now", span = { GridItemSpan(maxLineSpan) }) {
+                    val b = sh.books.first { it.id == now.book }
+                    Surface(Modifier.fillMaxWidth().clickable { onOpen(b) }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Go on reading", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                                Text(b.title, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text("${now.percent}%", color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                items(books, key = { it.file.path }) { b ->
+                    BookTile(b, sh.read[b.id]?.percent, onOpen = { onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b })
+                }
+                if (words.isNotEmpty()) {
+                    if (marks.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) { Text("In your highlights", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
+                    items(marks, key = { it.uid }, span = { GridItemSpan(maxLineSpan) }) { a ->
+                        val b = sh.books.first { it.id == a.book }
+                        Row(Modifier.fillMaxWidth().clickable { onOpenAt(b, a.anchor!!.chapter, a.anchor!!.start) }) {
+                            Box(Modifier.padding(top = 6.dp).size(10.dp).background(androidx.compose.ui.graphics.Color(Mark.of(a.colour).argb), androidx.compose.foundation.shape.CircleShape))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(a.anchor!!.exact.ifBlank { a.quote }, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                if (a.note.isNotBlank()) Text(a.note, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
+                                Text(b.title, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if (books.isEmpty() && marks.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
+                        Text("Nothing here has those words. To look through a book's text, open it and use its search.", color = colors.onSurfaceVariant)
+                    }
+                }
             }
         }
     }
+
+    removing?.let { b ->
+        EuConfirm(title = "Remove “${b.title}”?", confirm = "Remove", destructive = true,
+            text = (if (host.pointer) "Its file goes to the wastebasket. " else "eubooks' copy of the book is deleted from this phone. ") +
+                "Your highlights, notes and place are kept: add the same file again and they are back.",
+            onConfirm = {
+                removing = null
+                scope.launch { if (!withContext(Dispatchers.IO) { store.remove(b) }) said = "${b.title} couldn't be removed." else version++ }
+            }, onDismiss = { removing = null })
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookTile(b: Shelved, store: Store, onOpen: () -> Unit) {
+private fun BookTile(b: Shelved, percent: Int?, onOpen: () -> Unit, onNotes: () -> Unit, onStart: () -> Unit, onRemove: () -> Unit) {
     val host = LocalHost.current
     val colors = MaterialTheme.colorScheme
     val cover by produceState<ImageBitmap?>(null, b.file) {
         value = withContext(Dispatchers.IO) { b.cover?.let { c -> runCatching { Epub.open(b.file).use { it.resource(c) } }.getOrNull()?.let { host.decodeImage(it) } } }
     }
-    val percent by produceState<Int?>(null, b.id) { value = withContext(Dispatchers.IO) { store.myPlace(b.id)?.percent } }
-    Column(Modifier.clickable(onClick = onOpen)) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.combinedClickable(onClick = onOpen, onLongClick = { menu = true }).pointerInput(Unit) {
+        // the mouse's right button, beside the hold
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; menu = true }
+            }
+        }
+    }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(colors.surfaceVariant, MaterialTheme.shapes.small), Alignment.Center) {
             val c = cover
             if (c != null) Image(c, contentDescription = b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Text(b.title, Modifier.padding(10.dp), color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            DropdownMenu(menu, { menu = false }) {
+                EuMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; onOpen() })
+                EuMenuItem(text = { EuLabel("Highlights and notes") }, onClick = { menu = false; onNotes() })
+                if ((percent ?: 0) > 0) EuMenuItem(text = { EuLabel("Open at the beginning") }, onClick = { menu = false; onStart() })
+                EuMenuItem(text = { EuLabel("Remove…", color = colors.error) }, onClick = { menu = false; onRemove() })
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(b.title, color = colors.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         if (b.authors.isNotEmpty()) Text(b.authors.joinToString(", "), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-        percent?.let { Text("$it%", color = colors.primary, style = MaterialTheme.typography.labelSmall) }
+        percent?.let { Text(if (it >= 100) "Read" else "$it%", color = colors.primary, style = MaterialTheme.typography.labelSmall) }
     }
+}
+
+/** Several books brought in at once are one line; whatever did not come in keeps its own. */
+internal fun gathered(words: List<String>): List<String> {
+    val (added, other) = words.partition { it.startsWith("Added ") }
+    return if (added.size < 3) words else listOf("${added.size} books added.") + other
 }

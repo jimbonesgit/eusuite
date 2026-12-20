@@ -838,6 +838,7 @@ fun HomeScreen(
                 onUnsorted = roomUnsorted?.let { u -> { viewModel.enterDrawerView(u.uid) } },
                 onNoPanel  = if (noPanelHere.isNotEmpty()) ({ noPanelOpen = true }) else null,
                 onRemovedPanels = if (removedPanels.isNotEmpty()) ({ removedOpen = true }) else null,
+                onArrange = if (listView && activeDrawerUid != null) null else ({ viewModel.enterEditMode() }),
                 onStart   = { viewModel.requestStartSession(chromeRoom.id) },
                 // A note in THIS room's own Unsorted (or the room cabinet you
                 // stand in) — the room's record, never the general one —
@@ -1028,6 +1029,7 @@ fun HomeScreen(
                 listView     = listView,
                 onToggleView = { viewModel.setCabinetListView(!listView) },
                 onSearch     = { cabinetSearch = true },
+                onArrange    = { viewModel.enterEditMode() },
                 onTidy       = { viewModel.tidyDrawerSurface(cur) },
                 onFolder     = { folderPickerOpen = true },
                 hasFolder    = chain.lastOrNull()?.folderLink != null,
@@ -2761,16 +2763,16 @@ private fun HomeHeader(
                 ) {
                 val darkTheme by settingsVm.isDarkTheme.collectAsStateWithLifecycle()
                 Switch("Dark theme", darkTheme) { settingsVm.setIsDarkTheme(it) }
-                // What the sync arrow beside this gear asks for (Settings › Sync).
-                if (eusyncLaunch != null) Choice(
-                    "Sync button", listOf("Quick sync", "Full check"), if (syncMode == "full") 1 else 0,
-                ) { settingsVm.setSyncMode(if (it == 1) "full" else "quick") }
                 // EDIT MODE BY NAME, as the desktop's gear has it: a hold
                 // nobody told you about is not a door.
                 // HOW HOME IS SHOWN, the family's view item (FAMILY_UI.md §12,
                 // Jim 2026-11-20 "same icons everywhere"): the list and grid
                 // glyphs, the chosen one lit — once the words "View home as a list".
                 View(listView = homeListView, label = "Home") { if (it != homeListView) onToggleHomeList() }
+                // What the sync arrow beside this gear asks for (Settings › Sync).
+                if (eusyncLaunch != null) Choice(
+                    "Sync button", listOf("Quick sync", "Full check"), if (syncMode == "full") 1 else 0,
+                ) { settingsVm.setSyncMode(if (it == 1) "full" else "quick") }
                 // THE CLOCK, BACK BY HAND (docs/ROUTINES.md §11.4): only while a
                 // routine or a room's rule hides it — never a trap.
                 if (com.eumeter.ui.time.ClockHide.hidden) Action("Show the clock") { com.eumeter.ui.time.ClockHide.showAgain() }
@@ -5129,6 +5131,8 @@ private fun DrawerBreadcrumb(
     listView: Boolean = false,
     onToggleView: () -> Unit = {},
     onSearch: () -> Unit = {},
+    /** "Arrange tiles", the same as home's gear: first in the menu, ghosted in the list. */
+    onArrange: () -> Unit = {},
     /** "Tidy up": doors first, then the rest, no gaps (HomeViewModel.tidyDrawerSurface). */
     onTidy: (() -> Unit)? = null,
     /** A picture under the bar: the icons take the header's quiet well. */
@@ -5191,6 +5195,11 @@ private fun DrawerBreadcrumb(
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = tint)
                     }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(
+                            text = { EuLabel("Arrange tiles") },
+                            enabled = !listView,
+                            onClick = { more = false; onArrange() },
+                        )
                         DropdownMenuItem(
                             text = { EuLabel("Tidy up \u2014 cabinets first, no gaps") },
                             enabled = !listView,
@@ -5712,6 +5721,8 @@ private fun RoomModeHeader(
     onNoPanel: (() -> Unit)? = null,
     /** Open the "Removed panels" shelf; null while it is empty. */
     onRemovedPanels: (() -> Unit)? = null,
+    /** "Arrange tiles", the same as home's gear; null where a list is shown. */
+    onArrange: (() -> Unit)? = null,
     /** NEW NOTE into this room's own Unsorted (or the room cabinet stood in). */
     onNewNote: (() -> Unit)? = null,
     /** When the start survey was filled in ahead; null = nothing prepared. */
@@ -5733,6 +5744,9 @@ private fun RoomModeHeader(
     // running from before the switch was turned off keeps its controls
     // until it ends.
     val usesSessions = remember(room.config) { HomeViewModel.roomUsesSessions(room) }
+    val timeContext = androidx.compose.ui.platform.LocalContext.current
+    var showTime by remember(room.uid) { mutableStateOf(SessionTimeShown.get(timeContext, room.uid)) }
+    val flipTime = { showTime = !showTime; SessionTimeShown.set(timeContext, room.uid, showTime) }
     val paused = session?.pauseStartedAt != null
     var confirmDiscard by remember(session?.id) { mutableStateOf(false) }
 
@@ -5780,8 +5794,10 @@ private fun RoomModeHeader(
                     text  = when {
                         session == null && !usesSessions -> "room"
                         session == null -> "room · no session running"
-                        else            -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock, where)
+                        else            -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock.takeIf { showTime }, where)
                     },
+                    // a tap hides the running time, another brings it back; the switch by name is in the menu
+                    modifier = if (session != null) Modifier.clickable(onClickLabel = if (showTime) "Hide the time" else "Show the time") { flipTime() } else Modifier,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -5854,13 +5870,19 @@ private fun RoomModeHeader(
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            if (onUnsorted != null || onNoPanel != null || onRemovedPanels != null) {
+            if (onArrange != null || session != null || others.isNotEmpty() || onUnsorted != null || onNoPanel != null || onRemovedPanels != null) {
                 var more by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { more = true }) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        if (onArrange != null) DropdownMenuItem(text = { EuLabel("Arrange tiles") }, onClick = { more = false; onArrange() })
+                        if (session != null || others.isNotEmpty()) DropdownMenuItem(
+                            text = { EuLabel(com.eumeter.ui.room.SessionsAcross.TIME_SWITCH) },
+                            trailingIcon = { com.eumeter.look.EuSwitch(checked = showTime, onCheckedChange = { flipTime() }) },
+                            onClick = { flipTime() },
+                        )
                         if (onUnsorted != null) DropdownMenuItem(text = { EuLabel("Unsorted notes") }, onClick = { more = false; onUnsorted() })
                         if (onNoPanel != null) DropdownMenuItem(text = { EuLabel("No tile here") }, onClick = { more = false; onNoPanel() })
                         if (onRemovedPanels != null) DropdownMenuItem(text = { EuLabel("Removed tiles") }, onClick = { more = false; onRemovedPanels() })
@@ -5914,7 +5936,7 @@ private fun RoomModeHeader(
             val oh = oMs / 3_600_000
             val oClock = if (oh > 0) "%d:%02d:%02d".format(oh, (oMs / 60_000) % 60, (oMs / 1_000) % 60) else "%02d:%02d".format((oMs / 60_000) % 60, (oMs / 1_000) % 60)
             Text(
-                text  = com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, oClock, whose),
+                text  = com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, oClock.takeIf { showTime }, whose),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -6326,7 +6348,7 @@ private fun RoomSettingsDialog(
                     modifier          = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Use sessions in this room",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface)
@@ -6401,6 +6423,15 @@ private fun RoomSettingsDialog(
                         onCheckedChange = { c -> sessionCleanSlate = c },
                     )
                 }
+                if (requireSession) {
+                    val timeContext = androidx.compose.ui.platform.LocalContext.current
+                    var showTime by remember(room.uid) { mutableStateOf(SessionTimeShown.get(timeContext, room.uid)) }
+                    com.eumeter.look.EuSwitchRow(
+                        com.eumeter.ui.room.SessionsAcross.TIME_SWITCH, showTime,
+                        { on -> showTime = on; SessionTimeShown.set(timeContext, room.uid, on) },
+                        about = "In the room's banner, on this phone. A tap on the time there does the same.",
+                    )
+                }
                 // ── Start survey — BELOW the sessions switch, because it is a
                 // consequence of sessions: it is asked when one begins, so
                 // without sessions there is nothing for it to hang off and
@@ -6462,7 +6493,7 @@ private fun RoomSettingsDialog(
                         modifier          = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Store in personal data",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface)
@@ -6600,7 +6631,7 @@ private fun EusyncClosedNudge() {
     ) {
         Text(
             text = if (neverCarried) {
-                "eusync isn't carrying yet — your record stays on this phone."
+                "eusync isn't carrying yet: your record stays on this phone."
             } else {
                 "eusync hasn't carried in over a day — it may have been stopped."
             },

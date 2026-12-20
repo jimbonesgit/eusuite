@@ -53,8 +53,6 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/epub+zip" />
                 <data android:mimeType="text/html" />
-                <data android:mimeType="text/csv" />
-                <data android:mimeType="text/comma-separated-values" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>

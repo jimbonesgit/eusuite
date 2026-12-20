@@ -109,7 +109,7 @@ object DriveAuth {
                     throw ReconnectNeeded(
                         "Google has signed this computer out of Drive " +
                             "(token expired or revoked). Open eusync's window: " +
-                            "Settings → Google Drive → Sign in again.",
+                            "Settings → Names and places → Google Drive → Sign in again.",
                     )
                 }
                 throw IOException("token refresh failed: $json")

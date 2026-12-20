@@ -164,7 +164,10 @@
   {
    "date": "2026-12-20",
    "items": [
-    "On the phone, PDFs and EPUB books open again. They had come up blank."
+    "On the phone, PDFs and EPUB books open again. They had come up blank.",
+    "On a phone, holding and dragging over words in a PDF highlights them.",
+    "Text, tables and Markdown that cannot be read say so, instead of looking empty.",
+    "A table in a Markdown file shows as a table."
    ]
   },
   {

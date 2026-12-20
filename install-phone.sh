@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eusafe     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eusafe eutime eubooks eucalendar eustudio eumusic euinstaller eubrowser eumail euoffice eutube. Naming apps is how a new or risky one goes on by itself
+# eusafe eutime eubooks eucalendar eustudio eureferences eumusic euinstaller eubrowser eumail euoffice eutube. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -35,14 +35,14 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(euinstaller eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic eubrowser eumail euoffice eutube)
+ALL_APPS=(euinstaller eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eureferences eumusic eubrowser eumail euoffice eutube)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eumusic|euinstaller|eubrowser|eumail|euoffice|eutube) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eureferences|eumusic|euinstaller|eubrowser|eumail|euoffice|eutube) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done

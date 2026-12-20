@@ -225,7 +225,7 @@ private fun RowEditDialog(row: FamilyClock.EntryRow, type: String, unit: String,
 /**
  * WHERE A TIMER'S RUNS GO, set, changed and removed — the stopwatch's own
  * section, in the stopwatch's words: "Into <metric>" with Change and Remove
- * (no ask: nothing in eumeter changes), or "Record into…". The picker is
+ * (no ask: nothing in eumeter changes), or "Link to a metric…". The picker is
  * the stopwatch's ([MetricPickDialog]: any duration or number metric, the
  * unit asked for a number metric, "Don't record" as the way out).
  */
@@ -236,21 +236,8 @@ internal fun TimerLink(clocks: Clocks, t: FamilyClock.Item, say: (String) -> Uni
     var picking by remember { mutableStateOf(false) }
     val tie = t.tie()
     fun set(next: Tie?) { scope.launch { if (!clocks.link(t, next)) say("${itemTitle(t)}: the link wasn't kept.") } }
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            if (tie != null) {
-                EuLabel("Into ${tie.words}", style = MaterialTheme.typography.bodyLarge, color = c.primary)
-                EuLabel("A run goes there when it finishes, or when you press Record.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-            } else EuLabel("Not linked to a metric", style = MaterialTheme.typography.bodyLarge)
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (tie == null) TextButton(onClick = { picking = true }) { EuLabel("Record into…") }
-            else {
-                TextButton(onClick = { picking = true }) { EuLabel("Change") }
-                TextButton(onClick = { set(null) }) { EuLabel("Remove") }
-            }
-        }
-    }
+    LinkSection(tie, words = tie?.let { "Into ${it.words}" }, about = "Every run goes there when it finishes, or when you press Record.",
+        onPick = { picking = true }, onRemove = { set(null) })
     if (picking) TimerPick(clocks, t, onPick = { picking = false; set(it) }, onClose = { picking = false })
 }
 
@@ -259,8 +246,8 @@ internal fun TimerLink(clocks: Clocks, t: FamilyClock.Item, say: (String) -> Uni
 internal fun TimerPick(clocks: Clocks, t: FamilyClock.Item, onPick: (Tie?) -> Unit, onClose: () -> Unit) {
     MetricPickDialog(
         clocks = clocks,
-        title = "Record ${itemTitle(t)} into",
-        about = "A run goes there when it finishes, or when you press Record. Reset never records. Change or remove this whenever you like.",
+        title = "Link ${itemTitle(t)} to",
+        about = "Every run goes there when it finishes, or when you press Record. Reset never records. Change or remove this whenever you like.",
         current = t.tie(),
         onPick = { onPick(it) },
         onNone = if (t.link.isNotBlank()) ({ onPick(null) }) else null,

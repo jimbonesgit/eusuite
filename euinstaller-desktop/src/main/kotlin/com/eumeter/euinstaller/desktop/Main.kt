@@ -1,5 +1,6 @@
 package com.eumeter.euinstaller.desktop
 
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,26 +37,8 @@ import com.eumeter.euinstaller.shared.StoreHost
 import com.eumeter.look.EuSwitchRow
 import java.util.concurrent.Executors
 
-/** Back on the desktop: Escape, given to the newest Back that is enabled (as euweather's and eubooks' DeskBack). */
-class DeskBack {
-    private class Holder(var enabled: Boolean, var onBack: () -> Unit)
-    private val holders = ArrayList<Holder>()
-
-    @Composable
-    fun Register(enabled: Boolean, onBack: () -> Unit) {
-        val h = remember { Holder(enabled, onBack) }
-        h.enabled = enabled; h.onBack = onBack
-        DisposableEffect(h) {
-            synchronized(holders) { holders.add(h) }
-            onDispose { synchronized(holders) { holders.remove(h) } }
-        }
-    }
-
-    fun back(): Boolean {
-        val h = synchronized(holders) { holders.lastOrNull { it.enabled } } ?: return false
-        h.onBack(); return true
-    }
-}
+/** Back on the computer: the family's own (eu-look/desktop DeskBack: Escape, Alt+Left, the mouse's back button). */
+typealias DeskBack = com.eumeter.look.desk.DeskBack
 
 /** Everything that reads, downloads or waits for the helper, one after another and off the window's thread. */
 private val line = Executors.newSingleThreadExecutor { r -> Thread(r, "euinstaller-work").apply { isDaemon = true } }
@@ -124,7 +107,7 @@ fun main(args: Array<String>) {
         val page: @Composable () -> Unit = {
             run {
                 EuFamily(euDark()) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {
                         val ui by computer.ui.collectAsState()
                         StoreApp(ui, host)
                     }
@@ -147,7 +130,7 @@ fun main(args: Array<String>) {
                     size = DpSize(o.width.dp, o.height.dp),
                 )
             },
-            onPreviewKeyEvent = { e -> e.type == KeyEventType.KeyDown && e.key == Key.Escape && backs.back() },
+            onPreviewKeyEvent = { backs.key(it) },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "euinstaller"); onDispose { m.close() } }
             // the window came back to the front: an app may have been closed, and its new version be on, meanwhile

@@ -1536,7 +1536,57 @@ fun LayoutGridScreen(
                     // THE CLOCK, BACK BY HAND (docs/ROUTINES.md §11.4): only while a
                     // routine or a room's rule hides it — the phone's entry.
                     if (com.eumeter.ui.time.ClockHide.hidden) Action("Show the clock") { com.eumeter.ui.time.ClockHide.showAgain() }
-                    if (!inRoom) Divider()
+                    // ARRANGE, findable. Hold or right-click a panel gets
+                    // there, and so does a right-click on dead space — but
+                    // a gesture nobody told you about is not a door. The
+                    // gear is where a person looks for "how do I change
+                    // this", so edit mode is named here too.
+                    com.eumeter.look.EuMenuItem(
+                        text = { EuLabel("Arrange tiles") },
+                        onClick = {
+                            layoutMenu = false
+                            slider = null
+                            manualEntry = null
+                            editMode = true
+                        },
+                    )
+                    androidx.compose.material3.HorizontalDivider()
+                    // ROUTINES (Jim, 2026-11-22: "manage routines should be with
+                    // manage surveys manages tags etc in eumeter gear drop-down.
+                    // Very key"). Metrics, surveys and tags are tabs on a
+                    // computer; routines have none, so this is their door from
+                    // home: the list Settings › Routines opens. The main record's.
+                    if (!inRoom) com.eumeter.look.EuMenuItem(
+                        text = { EuLabel("Manage routines") },
+                        onClick = { layoutMenu = false; DesktopRoutineOpen.list = true; onOpenSettings() },
+                    )
+                    // RECENT NOTES, buried on purpose (Jim: not in your
+                    // face, but somewhere to look for the note you just had
+                    // open). Same entry as the phone's gear menu.
+                    com.eumeter.look.EuMenuItem(
+                        text = { EuLabel("Recent notes") },
+                        onClick = { layoutMenu = false; recentOpen = true },
+                    )
+                    // WHAT IS HERE WITH NO PANEL (Jim, 2026-11-07), the
+                    // phone's entry: only while there is something to list.
+                    if (noPanelHere.isNotEmpty()) com.eumeter.look.EuMenuItem(
+                        text = { EuLabel("No tile here") },
+                        onClick = { layoutMenu = false; noPanelOpen = true },
+                    )
+                    // WHAT LEFT A GRID WITH CONTENT — on any device — comes
+                    // back from here, whole (Jim, 2026-11-09). Only while there is something.
+                    if (!inRoom && removedPanels.isNotEmpty()) com.eumeter.look.EuMenuItem(
+                        text = { EuLabel("Removed tiles") },
+                        onClick = { layoutMenu = false; removedOpen = true },
+                    )
+                    Divider()
+                    // Other devices' arrangements: one line, as on the phone; the devices under it when it is opened.
+                    var layoutsOpen by remember { mutableStateOf(false) }
+                    com.eumeter.look.EuMenuItem(
+                        text = { EuLabel(if (inRoom) "Use someone's arrangement…" else "Import a layout…") },
+                        onClick = { layoutsOpen = !layoutsOpen },
+                    )
+                    if (layoutsOpen) {
                     others.forEach { other ->
                         com.eumeter.look.EuMenuItem(
                             text = {
@@ -1593,50 +1643,7 @@ fun LayoutGridScreen(
                             )
                         }
                     }
-                    androidx.compose.material3.HorizontalDivider()
-                    // ROUTINES (Jim, 2026-11-22: "manage routines should be with
-                    // manage surveys manages tags etc in eumeter gear drop-down.
-                    // Very key"). Metrics, surveys and tags are tabs on a
-                    // computer; routines have none, so this is their door from
-                    // home: the list Settings › Routines opens. The main record's.
-                    if (!inRoom) com.eumeter.look.EuMenuItem(
-                        text = { EuLabel("Manage routines") },
-                        onClick = { layoutMenu = false; DesktopRoutineOpen.list = true; onOpenSettings() },
-                    )
-                    // RECENT NOTES, buried on purpose (Jim: not in your
-                    // face, but somewhere to look for the note you just had
-                    // open). Same entry as the phone's gear menu.
-                    com.eumeter.look.EuMenuItem(
-                        text = { EuLabel("Recent notes") },
-                        onClick = { layoutMenu = false; recentOpen = true },
-                    )
-                    // WHAT IS HERE WITH NO PANEL (Jim, 2026-11-07), the
-                    // phone's entry: only while there is something to list.
-                    if (noPanelHere.isNotEmpty()) com.eumeter.look.EuMenuItem(
-                        text = { EuLabel("No tile here") },
-                        onClick = { layoutMenu = false; noPanelOpen = true },
-                    )
-                    // WHAT LEFT A GRID WITH CONTENT — on any device — comes
-                    // back from here, whole (Jim, 2026-11-09). Only while there is something.
-                    if (!inRoom && removedPanels.isNotEmpty()) com.eumeter.look.EuMenuItem(
-                        text = { EuLabel("Removed tiles") },
-                        onClick = { layoutMenu = false; removedOpen = true },
-                    )
-                    androidx.compose.material3.HorizontalDivider()
-                    // ARRANGE, findable. Hold or right-click a panel gets
-                    // there, and so does a right-click on dead space — but
-                    // a gesture nobody told you about is not a door. The
-                    // gear is where a person looks for "how do I change
-                    // this", so edit mode is named here too.
-                    com.eumeter.look.EuMenuItem(
-                        text = { EuLabel("Arrange tiles") },
-                        onClick = {
-                            layoutMenu = false
-                            slider = null
-                            manualEntry = null
-                            editMode = true
-                        },
-                    )
+                    }
                     // EUSYNC, ONE CLICK AWAY (Jim, 2026-09-30: "should have
                     // open eusync there right away accessible, not just
                     // through settings"). Only where eusync is installed —

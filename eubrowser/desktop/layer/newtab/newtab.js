@@ -317,7 +317,7 @@ function siteMenu(s, place) {
     return [
       { label: "Unpin", act: () => ask("Unpin", { url: s.url }) },
       null,
-      { label: "Arrange the page", act: () => setArranging(true) },
+      { label: "Arrange tiles", act: () => setArranging(true) },
     ];
   }
   return [
@@ -329,7 +329,7 @@ function siteMenu(s, place) {
     ...openItems(s),
     { label: "Dismiss", act: () => dismiss(s, place) },
     null,
-    { label: "Arrange the page", act: () => setArranging(true) },
+    { label: "Arrange tiles", act: () => setArranging(true) },
   ];
 }
 /** The menu of a bookmark or a visit. */
@@ -339,7 +339,7 @@ function linkMenu(s) {
     ...(G.placed(layout).some(t => t.url === s.url) ? [] : [{ label: "Place on the page", act: () => placeSite(s) }]),
     ...openItems(s),
     null,
-    { label: "Arrange the page", act: () => setArranging(true) },
+    { label: "Arrange tiles", act: () => setArranging(true) },
   ];
 }
 /** The menu of a site placed as a tile of its own. */
@@ -349,7 +349,7 @@ function placedMenu(s, id) {
     ...openItems(s),
     { label: "Take off the page", act: () => change(G.remove(layout, id), "Taken off the page") },
     null,
-    { label: "Arrange the page", act: () => setArranging(true) },
+    { label: "Arrange tiles", act: () => setArranging(true) },
   ];
 }
 function openItems(s) {

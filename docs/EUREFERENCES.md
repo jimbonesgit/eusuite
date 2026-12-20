@@ -11,8 +11,8 @@ italics marked for a host that can set them), proposes corrections,
 writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
 tests (`scripts/gb :eureferences-core:test`) and, once, on Jim's own Zotero
-library ("The real library" below); never on a real manuscript. Not built: a phone app; the add-ons' store
-listings (Jim's, docs/DEVELOPER_STEPS.md step 14). The Crossref client is written but has never
+library ("The real library" below); never on a real manuscript. A phone app since 2026-12-20 ("The phone" below).
+Not built: the add-ons' store listings (Jim's, docs/DEVELOPER_STEPS.md step 14). The Crossref client is written but has never
 spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
@@ -33,6 +33,13 @@ since 2026-12-16, unchanged.
 
 So: write a reference however it comes to mind, and the program works out
 which work is meant and puts it right, in the text and in the bibliography.
+
+## The phone (2026-12-20; Jim: "no eureferences in mobile?")
+
+`eureferences/` is the desktop window's own library, documents and bring-in screens on a phone: `shared/Store.kt` and
+`shared/Screens.kt` are compiled by both, and what differs (picking and saving files, Zotero) is handed in. No internet
+and no permission. A phone has no Zotero beside it, so the library comes in as a file (Zotero's export, or
+eureferences' own from the computer), shared to it or opened from it.
 
 ## The parts
 

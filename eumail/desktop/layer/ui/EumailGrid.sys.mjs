@@ -3,9 +3,9 @@
  * plain"; docs/EUMAIL.md §10.4). One per about:3pane, laid over the message pane while no mail is shown there (the ✕
  * and Esc of closeMail, nothing picked yet, our start page).
  *
- * It starts PLAIN: nothing on it but a quiet "Arrange" at its corner. Arranging, as in every family grid
+ * It starts PLAIN: nothing on it but a quiet "Arrange tiles" at its corner. Arranging, as in every family grid
  * (docs/GRID_PRINCIPLE.md; the rules are eubrowser's new tab's, EumailGridRules.sys.mjs): the Arrange button, a hold
- * on any part of the area that has no use of its own for a press, or a right click › "Arrange this area". Drag a
+ * on any part of the area that has no use of its own for a press, or a right click › "Arrange tiles". Drag a
  * tile to move it (what it covers goes down), its corner to resize it, × to take it off; the bar adds one (Unread,
  * Recent from people, Search, a folder), undoes, goes back to the suggested arrangement (plain), Done. Arrows move
  * the focused tile, Shift+arrows resize it, Delete takes it off, Ctrl+Z undoes, Esc is Done.
@@ -148,7 +148,7 @@ class Grid {
     this.grid = el(doc, "div", { class: "eg-grid" });
     this.scroller.appendChild(this.grid);
     this.bar = el(doc, "div", { class: "eg-bar", role: "toolbar", "aria-label": "Arranging", hidden: "hidden" });
-    this.arrange = el(doc, "button", { class: "eg-arrange", type: "button", title: "Put tiles here: unread mail, people, a folder, a search (or hold on an empty part)" }, "Arrange");
+    this.arrange = el(doc, "button", { class: "eg-arrange", type: "button", title: "Put tiles here: unread mail, people, a folder, a search (or hold on an empty part)" }, "Arrange tiles");
     this.root.append(this.scroller, this.bar, this.arrange);
     pane.appendChild(this.root);
     this.menu = xul(doc, "menupopup", { id: "eumailGridMenu" });
@@ -439,7 +439,7 @@ class Grid {
     const row = !this.arranging && e.target.closest?.(".eg-row, .eg-open");
     if (row) { item("Open", () => this.open(row, false)); item("Open in a new tab", () => this.open(row, true)); }
     if (popup.childElementCount) popup.appendChild(xul(doc, "menuseparator", {}));
-    if (!this.arranging) item("Arrange this area", () => this.setArranging(true));
+    if (!this.arranging) item("Arrange tiles", () => this.setArranging(true));
     const add = xul(doc, "menu", { label: "Add a tile" });
     const sub = xul(doc, "menupopup", {});
     for (const id of R.removed(this.layout)) {

@@ -180,7 +180,7 @@ def main():
         check("In the menu" in (k.get("menu") or []) and k.get("gone") is None, "the bookmarks menu opens as a folder; a folder that does not exist gives nothing")
         m = st.get("menu") or {}
         check(m.get("prevented") is True and m.get("open") is True and m.get("closed") is True, "a right-click on a site opens its menu on the real page, Escape closes it (%s)" % m)
-        check(m.get("words") == ["Pin", "Edit…", "Place on the page", "Open in new window", "Open in private window", "Copy address", "Dismiss", "|", "Arrange the page"], "the menu: %s" % m.get("words"))
+        check(m.get("words") == ["Pin", "Edit…", "Place on the page", "Open in new window", "Open in private window", "Copy address", "Dismiss", "|", "Arrange tiles"], "the menu: %s" % m.get("words"))
         o = st.get("open") or {}
         check(o.get("answers") == [True, True] and o.get("window") == {"private": False} and o.get("private") == {"private": True}, "a new window and a new private window open when asked (%s)" % o)
         check(r.get("privateNewTabURL") == "about:privatebrowsing", "a private window keeps Firefox's page (%s)" % r.get("privateNewTabURL"))

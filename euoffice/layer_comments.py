@@ -7,6 +7,11 @@ upstream opens a comment at its place only on slides, whose marker is a button o
   editing    the touch is the text's (the caret goes there, as everywhere in the text), and the bar's button then opens
              the comment the caret stands in, or the whole list where it stands in none.
   early      the list opened before the comments have come fills when they come (it stayed at "No Comments").
+  alone      a touched comment opens by itself, with its answers; "Comments (5)" in its bar is the whole list (Jim,
+             2026-12-20: "any comment tap brings up list of all comments"). Upstream meant to choose it in the list, but
+             clicked the row's outer box, which listens to nothing.
+  the list   a touch on one of it goes to its place in the text and marks it; the list stays to go on to the next.
+  a sheet    the comments' bar is pulled up and down by the finger, as eumaps' list is; pulled to the foot, it closes.
   slides     one slide is shown while editing: the markers of the other slides go (they stood on the empty board).
 
 Phone only (android/apply.py). Checked by tests/phone/comments.mjs, which runs the phone's page with the real engine."""
@@ -61,6 +66,65 @@ EDITS = {
          "\t\tapp.events.on('updatepermission', () => setTimeout(() => { // euoffice (layer_comments.py)\n"
          "\t\t\tif (!app.map._docLayer.isWriter() && !app.map._docLayer.isCalc()) this.showHideComments();\n\t\t}, 0));\n"
          "\t\tthis.map.on('AnnotationScrollUp', this.onAnnotationScrollUp, this);\n"),
+    ],
+    "browser/src/layer/tile/CanvasTileLayer.js": [
+        # a document with comments opened with its page a third of a phone's width (seen 2026-12-20)
+        ("no room is kept beside the page for a column of comments a small screen never draws",
+         "\t\t\t\tif (app.activeDocument.partHasComments) {\n\t\t\t\t\tif ((recalcFirstFit",
+         "\t\t\t\tif (app.activeDocument.partHasComments && !window.mode.isSmallScreenDevice()) { // euoffice (layer_comments.py)\n\t\t\t\t\tif ((recalcFirstFit"),
+        ("a touched comment opens alone, and its bar is a handle",
+         "\t\tvar menuData = this._map._docLayer.getCommentWizardStructure();\n\t\tthis._map.fire('mobilewizard', {data: menuData});\n\n"
+         "\t\t// if annotation is provided we can select particular comment\n\t\tif (annotation) {\n"
+         "\t\t\t$('#comment' + annotation.sectionProperties.data.id).click();\n\t\t}\n\t},\n",
+         "\t\tvar menuData = this._map._docLayer.getCommentWizardStructure();\n"
+         "\t\t// euoffice (layer_comments.py): the touched comment alone, with its answers; the others one touch away\n"
+         "\t\tvar data = annotation && annotation.sectionProperties && annotation.sectionProperties.data;\n"
+         "\t\tvar mine = data ? menuData.children.filter(function (c) {\n"
+         "\t\t\treturn c.annotation && (c.data.id === data.id || c.data.id === data.parent);\n\t\t}).slice(0, 1) : [];\n"
+         "\t\tif (mine.length && menuData.children.length > 1) {\n"
+         "\t\t\tvar bar = menuData.customTitle;\n"
+         "\t\t\tif (!bar) {\n"
+         "\t\t\t\tbar = menuData.customTitle = window.L.DomUtil.create('div', 'mobile-wizard-titlebar-btn-container');\n"
+         "\t\t\t\twindow.L.DomUtil.create('span', '', bar).innerText = _('Comment');\n\t\t\t}\n"
+         "\t\t\tvar all = document.createElement('button');\n"
+         "\t\t\tall.className = 'eu-all-comments';\n"
+         "\t\t\tall.innerText = _('Comments') + ' (' + menuData.children.length + ')';\n"
+         "\t\t\tall.onclick = this._openCommentWizard.bind(this, undefined);\n"
+         "\t\t\tbar.insertBefore(all, bar.querySelector('#insert_comment'));\n"
+         "\t\t\tmenuData.children = mine;\n\t\t}\n"
+         "\t\tthis._map.fire('mobilewizard', {data: menuData});\n"
+         "\t\tthis._euSheet();\n"
+         "\t\tvar row = mine.length && document.getElementById(mine[0].id);\n"
+         "\t\trow = row && row.querySelector('.cool-annotation');\n"
+         "\t\tif (row) row.click();\n\t},\n\n"
+         "\t// euoffice: the sheet is as high as the person pulled it, until euoffice is closed\n"
+         "\t_euSheet: function() {\n"
+         "\t\tvar sheet = document.getElementById('mobile-wizard'), bar = document.getElementById('mobile-wizard-titlebar');\n"
+         "\t\tif (!sheet || !bar || !window.mode.isSmallScreenDevice()) return;\n"
+         "\t\tsheet.classList.add('eu-sheet');\n"
+         "\t\tif (window.euSheetHeight) sheet.style.height = window.euSheetHeight + 'px';\n"
+         "\t\tif (bar.euPulled) return;\n"
+         "\t\tbar.euPulled = true;\n"
+         "\t\tvar from = null, high = 0, drawn = 0;\n"
+         "\t\tbar.addEventListener('pointerdown', function (e) {\n"
+         "\t\t\tif (sheet.classList.contains('eu-sheet')) { from = e.clientY; high = 0; }\n\t\t});\n"
+         "\t\tbar.addEventListener('pointermove', function (e) {\n"
+         "\t\t\tif (from === null || (!high && Math.abs(e.clientY - from) < 8)) return; // a touch on a button stays a touch\n"
+         "\t\t\tif (!high) bar.setPointerCapture(e.pointerId);\n"
+         "\t\t\tvar foot = sheet.getBoundingClientRect().bottom;\n"
+         "\t\t\thigh = Math.max(40, Math.min(foot - e.clientY + 12, window.innerHeight * 0.85));\n"
+         "\t\t\tif (!drawn) drawn = requestAnimationFrame(function () { drawn = 0; if (high) sheet.style.height = high + 'px'; });\n\t\t});\n"
+         "\t\tvar let_go = function () {\n"
+         "\t\t\tif (high && high < 110) app.dispatcher.dispatch('comment_wizard');\n"
+         "\t\t\telse if (high) window.euSheetHeight = high;\n"
+         "\t\t\tfrom = null; high = 0;\n\t\t};\n"
+         "\t\tbar.addEventListener('pointerup', let_go);\n"
+         "\t\tbar.addEventListener('pointercancel', let_go);\n\t},\n"),
+    ],
+    "browser/src/control/Control.MobileWizardWindow.js": [
+        ("the comments' handle is the comments' alone",
+         "\t\tthis.mobileWizard.removeClass('busypopup');\n\t},\n",
+         "\t\tthis.mobileWizard.removeClass('busypopup');\n\t\tthis.mobileWizard.removeClass('eu-sheet'); // euoffice (layer_comments.py)\n\t},\n"),
     ],
     "browser/src/docdispatcher.ts": [
         ("the bar's comments button opens the comment the caret stands in",

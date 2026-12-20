@@ -172,6 +172,10 @@ fun ReminderPanelContent(
                         overflow  = TextOverflow.Ellipsis,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
+                    val wait = nextAt?.let { "in " + formatWaitShort(it - now) }
+                    // the whole line where it fits; on a small tile the one part that says most (it was cut after the dot)
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.wholeOrNothing()) {
+                    val letters = maxWidth.value / (6.2f * androidx.compose.ui.platform.LocalDensity.current.fontScale)
                     Text(
                         text  = when {
                             item.schedules.isEmpty() -> ""
@@ -179,12 +183,18 @@ fun ReminderPanelContent(
                             overdue != null -> overdueLabel(overdue)
                             !item.armed    -> "off · tap to arm"
                             // the clock hidden (EuClock): neither the time nor how long until it
-                            nextAt != null -> if (com.eumeter.look.EuClock.hidden) "coming up" else "in ${formatWaitShort(nextAt - now)} · " + timeFmt.format(Date(nextAt))
+                            nextAt != null -> if (com.eumeter.look.EuClock.hidden) "coming up" else {
+                                val at = timeFmt.format(Date(nextAt))
+                                if ("$wait · $at".length <= letters) "$wait · $at" else if (nextAt - now < 24 * 3_600_000L) at else wait.orEmpty()
+                            }
                             else           -> "nothing coming up"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = contentColor.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    }
                 }
                 return@Column
             }
