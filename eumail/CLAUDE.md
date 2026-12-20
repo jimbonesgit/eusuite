@@ -437,10 +437,12 @@ eu-seam's providers answer it.
 
 ## State
 
-2026-12-20 (phone, evening): **the standing notice "Waiting for new emails" can be hidden from eumail itself**: the
-drawer's "How new mail arrives" has a row with Hide it / Show it, which opens Android's own page for that one notice
-(channel `push`; `apply.py` fails loudly if upstream renames it). Mail still arrives at once. `out/eumail.apk` built with
-it. Not seen on a phone.
+2026-12-20 (phone, night; docs/EUMAIL.md §20): **no standing notice at all**: push runs from an ordinary service
+(`EumailPush.kt`; apply.py takes `startForeground` out of PushService), so "Waiting for new emails" is gone; with battery
+use "Unrestricted" mail still arrives at once, the drawer's line says which. **People from all mail** (`EumailHeaders`,
+`EumailHeader`) and **search as on the computer** (`EumailSearchPanel`, `EumailSearchCore`): people first, then the
+server's mails as one types. Seen on an emulator against a stand-in server (`imap_standin.py` now answers word searches;
+IDLE added only in a scratch copy). Published in a release that day.
 
 2026-12-20 (phone, later): **Reply stood UNDER Reply all** since it was built on 2026-12-08 (never seen on a phone till
 now): ConstraintLayout's copy of a view's params carries that view's own place along. `EumailReplyButtons` gives the second

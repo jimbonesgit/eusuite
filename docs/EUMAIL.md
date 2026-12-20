@@ -1955,3 +1955,36 @@ conversation's row shows its newest mail's date. Thunderbird's own full composer
 
 Tested headless on a copy of the engine: `ui_test.py` 118, `compose_test.py` 59, `conversation_test.py` 29, `grid_test.py`
 28. The open gear could not be pictured (a headless Thunderbird draws no menus); its lines are checked by the test.
+
+## 20. Round 2026-12-20 (phone): no standing notice; people and search as on the computer
+
+Jim: "make double extra super sure that the constant … 'waiting for new emails' banner is gone"; "mobile eumail doesn't
+seem to have the intelligence of contacts and past mail names and priorities that we did before"; "I search a name and
+it's just blank with nothing, very bad"; "search suggestions should show people like desktop does and then load
+everything with them if searched".
+
+**The notice.** Upstream keeps push in a FOREGROUND service, and Android shows a notification for every one while it
+runs. `EumailPush.kt` (into legacy/core) makes PushService an ordinary service: apply.py takes `startForeground` out of
+it, so there is no notice to hide (the old channel `push` is deleted). An ordinary service is stopped by Android about a
+minute after the app is left unless the app's battery use is "Unrestricted" (only read, never asked by a dialog); so
+unrestricted: mail at once; otherwise the timed check, and at once while eumail is open. The drawer's line says which
+("New mail arrives at once · also checks every 15 minutes" / "Checks every 15 minutes · tap for mail at once"), and its
+dialog opens the app's page. Seen on an emulator with a stand-in IMAP server that answers IDLE: the push service ran,
+not in the foreground, with no eumail notification, 90 s after eumail was left (Unrestricted), and the line changed.
+**Not proved:** a new mail arriving at once in the background (the stand-in does not announce new mail during IDLE).
+
+**People.** The phone keeps only the newest 25 mails a folder, so a person met long ago was unknown to it.
+`EumailHeaders.kt` reads the From/To/Cc lines of the server's mails (headers only, in the background, kept per account)
+and `EumailPeople` ranks them by the desktop's rules (§12, `EumailPeopleCore`: every name an address goes by, accents and
+"Surname, Firstname" ignored, the last used address first, noreply last). The composer suggests from the first letter.
+
+**Search** (`EumailSearchPanel.kt` + `EumailSearchCore.kt`, under upstream's search box): as one types, People (address,
+how many mails) and Mails (sender, subject, the line with the words marked, date); from three letters each account's
+server is asked too (`UID SEARCH`, TEXT where the server has it, else SUBJECT/FROM/TO/CC/BCC), and a mail found only
+there is fetched when tapped. A person tapped searches by their address, everything. Enter asks the servers for all of
+it. "Show as a list" opens upstream's own list. Back from a found mail comes back to the search (upstream opens a mail by
+a new intent on the same screen, which threw the search away; the panel keeps the words ten minutes).
+
+Seen on an emulator (stand-in server, Wanda's 40 mails all older than the newest 25): "W" in To suggests Wanda
+Lindqvist; "Wa" in search shows her under People (40 mails) and her mails from the server; tapping her lists them all;
+one opens with its text. The Back fix was compiled but not yet seen. `tests/people_test.sh` passes.
