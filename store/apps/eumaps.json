@@ -182,6 +182,16 @@
    "caption": "Two wishes at once, and the reason beside each place"
   },
   {
+   "file": "eumaps-name-found.webp",
+   "where": "phone",
+   "caption": "A place found by its name though it was misspelt and outside the map"
+  },
+  {
+   "file": "eumaps-colours.webp",
+   "where": "phone",
+   "caption": "One colour for each kind of place, everywhere"
+  },
+  {
    "file": "eumaps-filters.webp",
    "where": "phone",
    "caption": "Filters, with categories of your own"
@@ -195,6 +205,11 @@
    "file": "eumaps-layers.webp",
    "where": "phone",
    "caption": "Other base maps, and what else is drawn on them"
+  },
+  {
+   "file": "eumaps-name-look-further.webp",
+   "where": "phone",
+   "caption": "Nothing by that name here: look further, when you ask"
   }
  ],
  "new": [
