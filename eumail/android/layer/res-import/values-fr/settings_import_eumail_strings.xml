@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: said before and after accounts are brought in (layer/kotlin/EumailImportNotes.kt; docs/EUMAIL.md §17.4). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="settings_import_eumail_before_scan">Sur l\'ordinateur, dans eumail ou Thunderbird : Paramètres › Exporter vers le mobile (Export for Mobile).\n\nUn compte qui y utilise un mot de passe peut l\'apporter.\n\nUn compte qui s\'y connecte par une page web, comme Gmail le plus souvent, ne peut pas apporter sa connexion. Après le scan, eumail demande un mot de passe d\'application à la place.</string>
+    <string name="settings_import_eumail_password_google">Google n\'accepte ici qu\'un mot de passe d\'application, pas votre mot de passe habituel : 16 lettres que Google crée pour une seule application.\n1. Sur n\'importe quel appareil, ouvrez https://myaccount.google.com/apppasswords\n2. Nommez-le eumail et touchez « Créer ».\n3. Saisissez les 16 lettres ici.\nSi Google indique que ce n\'est pas disponible, activez d\'abord la validation en deux étapes (Compte Google › Sécurité). Certains comptes professionnels ou scolaires n\'autorisent pas les mots de passe d\'application.</string>
+    <string name="settings_import_eumail_password_app">Ce fournisseur n\'accepte ici qu\'un mot de passe d\'application, pas votre mot de passe habituel. Il se crée dans les réglages de sécurité du compte, sur le site du fournisseur.</string>
+    <string name="settings_import_eumail_password_microsoft">Outlook.com et Hotmail ne peuvent pas encore se connecter sur le téléphone : Microsoft n\'accepte pas les mots de passe des applications de courrier, et eumail ne sait pas encore utiliser la page de Microsoft.</string>
+</resources>

@@ -697,6 +697,18 @@
           while (tm.tabInfo.length > n0) { tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1], true); await wait(win, 200); }
           out.undoClose = uc;
         } catch (e) { out.errors.push("undo close: " + e + " @ " + e.stack); }
+        // Settings > Export for Mobile says what the phone will ask for (EumailUi exportNote)
+        try {
+          var tmp = doc.getElementById("tabmail");
+          win.openPreferencesTab("paneQrExport"); await wait(win, 1500);
+          var pt = tmp.currentTabInfo, pdoc = await until(win, function () { var d = pt.browser.contentDocument; return d.getElementById("qrExportIntroForm") && d; });
+          await wait(win, 800);
+          var nt = pdoc && pdoc.getElementById("eumail-export-note");
+          out.exportNote = { uri: pdoc && pdoc.documentURI, text: nt ? nt.textContent : null, seen: !!nt && nt.getBoundingClientRect().height > 0,
+            aboveExport: !!nt && !!(nt.compareDocumentPosition(pdoc.getElementById("qrExportStart")) & 4),
+            store: pdoc && /euinstaller/.test(pdoc.getElementById("qrExportIntro").textContent) && !pdoc.querySelector('#qrExportIntro a[href*="play.google.com"]') };
+          tmp.closeTab(pt, true); await wait(win, 300);
+        } catch (e) { out.errors.push("export note: " + e + " @ " + e.stack); }
         // a size the person gives the window is kept for the next start
         win.resizeTo(940, 640);
         await wait(win, 4000);

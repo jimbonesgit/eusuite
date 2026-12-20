@@ -1,11 +1,11 @@
 # eu family: look for newer builds once a day, and a quarter of an hour after the computer starts (a day missed
-# while it was off is caught up). "sudo eu-apply-updates fetch off" switches it off. docs/EUINSTALLER.md.
+# while it was off or asleep is caught up: the clock's time counts, not the time awake). "sudo eu-apply-updates fetch off" switches it off. docs/EUINSTALLER.md.
 [Unit]
 Description=eu family: look for newer builds once a day
 
 [Timer]
 OnBootSec=15min
-OnUnitActiveSec=1d
+OnCalendar=*-*-* 12:00
 RandomizedDelaySec=1h
 Persistent=true
 

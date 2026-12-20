@@ -1776,8 +1776,27 @@ and which of the ways into that state was his is not known.
   AccountAutoDiscoveryContent +4 (one call). The notice is attached from the line MessageHomeActivity already had.
   Nothing above "a few lines" in any one file.
 - **Not done:** signing in to Google or Microsoft without a password still waits for Jim's OAuth clients (§10.1).
-  An account brought in from the desktop by QR code is therefore told what to do, not mended. A second account's
+  (An account brought in by QR code is mended since 2026-12-20: §17.4.) A second account's
   trouble shows after the first one's is solved or put aside (one line at a time).
+
+### 17.4 Signing in is plain before anyone picks a way (2026-12-20)
+
+Jim: "the qr code seems appealing and most users will try it if its not clear that it wont work for them"; "put the
+info in the app not only the guide so its there before they get misled".
+
+- **What was wrong.** Start led to a page offering "Sign in with Thundermail", which needs a client eumail has not got;
+  the address page offered that and a bare "Scan QR code". A Gmail account scanned from the computer arrived set to
+  Google's page with nothing to sign in with, and stood on a lone Outbox for good.
+- **Phone.** Start opens the address page at once. Under the empty address: what comes next, that Gmail wants an app
+  password, that Outlook.com can't sign in yet; "Bring accounts from a computer" says what a QR code can and cannot
+  bring before it offers the camera (`EumailBeforeAddress`); so does Import settings. Under a Google password field:
+  the steps, and "Open Google's page". **An imported account whose provider's page eumail cannot use is brought in with
+  a password instead** (`EumailImportSignIn`), so the import asks for one and says which (`EumailImportNotes`). With a
+  sign-in code kept on the phone the provider's page opens as upstream has it.
+- **Computer.** Settings › Export for Mobile says above Export what the phone will ask for (`exportNote`, EumailUi);
+  Thunderbird hides its own note exactly when every chosen account signs in on a web page. Its link to Thunderbird on
+  Google Play now names euinstaller.
+- Built; the computer's part in `ui_test.py`. **The phone's screens have not been seen on a phone.**
 
 ### 17.3 Common complaints about Thunderbird for Android, ranked (searched 2026-12-08)
 

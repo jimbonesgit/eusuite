@@ -110,7 +110,7 @@ internal object EumailSignInNotice {
             if (advice == R.string.eumail_signin_oauth &&
                 EumailSignInFacts.provider(incoming.host, account.email) == Provider.GOOGLE
             ) {
-                hintText += "\n" + activity.getString(R.string.eumail_signin_gmail)
+                hintText += "\n" + activity.getString(R.string.eumail_signin_again_google)
             }
             hint.text = hintText
             hint.isVisible = hintText != null

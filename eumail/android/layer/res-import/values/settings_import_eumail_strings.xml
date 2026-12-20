@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: said before and after accounts are brought in (layer/kotlin/EumailImportNotes.kt; docs/EUMAIL.md §17.4). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="settings_import_eumail_before_scan">On the computer, in eumail or Thunderbird: Settings › Export for Mobile.\n\nAn account that uses a password there can bring it along.\n\nAn account that signs in on a web page there, as Gmail usually does, can\'t bring its sign-in. After the scan, eumail asks for an app password instead.</string>
+    <string name="settings_import_eumail_password_google">Google takes only an app password here, not your usual password: 16 letters that Google makes for one app.\n1. On any device, open https://myaccount.google.com/apppasswords\n2. Name it eumail and touch Create.\n3. Type the 16 letters here.\nIf Google says it isn\'t available, first turn on 2-Step Verification (Google account › Security). Some work and school accounts don\'t allow app passwords.</string>
+    <string name="settings_import_eumail_password_app">This provider takes only an app password here, not your usual password. You make it in the account\'s security settings on the provider\'s website.</string>
+    <string name="settings_import_eumail_password_microsoft">Outlook.com and Hotmail can\'t sign in on the phone yet: Microsoft takes no passwords from mail apps, and eumail can\'t use Microsoft\'s own page yet.</string>
+</resources>

@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eumail: the line under a password field for providers that do not take the usual password (layer/kotlin/EumailAppPasswordHint.kt; docs/EUMAIL.md §17) (fr). Laid by eumail/android/apply.py. -->
 <resources>
-    <string name="account_server_settings_eumail_hint_google">Google n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans Compte Google › Sécurité › Validation en deux étapes › Mots de passe des applications.</string>
-    <string name="account_server_settings_eumail_hint_app_password">Ce fournisseur n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans les réglages de sécurité du compte, sur le site du fournisseur.</string>
-    <string name="account_server_settings_eumail_hint_microsoft">Microsoft n\'accepte plus les mots de passe venant d\'applications de courrier, et eumail ne sait pas encore se connecter par la page de Microsoft : ce compte sera très probablement refusé.</string>
+    <string name="account_server_settings_eumail_hint_google">Google n\'accepte ici qu\'un mot de passe d\'application, pas votre mot de passe habituel : 16 lettres que Google crée pour une seule application.\n1. Sur n\'importe quel appareil, ouvrez https://myaccount.google.com/apppasswords\n2. Nommez-le eumail et touchez « Créer ».\n3. Saisissez les 16 lettres ici.\nSi Google indique que ce n\'est pas disponible, activez d\'abord la validation en deux étapes (Compte Google › Sécurité). Certains comptes professionnels ou scolaires n\'autorisent pas les mots de passe d\'application.</string>
+    <string name="account_server_settings_eumail_hint_app_password">Ce fournisseur n\'accepte ici qu\'un mot de passe d\'application, pas votre mot de passe habituel. Il se crée dans les réglages de sécurité du compte, sur le site du fournisseur.</string>
+    <string name="account_server_settings_eumail_hint_microsoft">Outlook.com et Hotmail ne peuvent pas encore se connecter sur le téléphone : Microsoft n\'accepte pas les mots de passe des applications de courrier, et eumail ne sait pas encore utiliser la page de Microsoft.</string>
     <string name="account_server_settings_eumail_code_open">J\'ai un code de connexion pour Google</string>
     <string name="account_server_settings_eumail_code_label">Code de connexion</string>
     <string name="account_server_settings_eumail_code_wrong">Ce n\'est pas un code de connexion. Il se termine par .apps.googleusercontent.com.</string>
     <string name="account_server_settings_eumail_code_about">Collez le code reçu, ou l\'identifiant client que vous avez enregistré vous-même chez Google. La page de Google vous connecte ensuite.</string>
     <string name="account_server_settings_eumail_code_forget">Utiliser un mot de passe d\'application ou un autre code</string>
+    <string name="account_server_settings_eumail_open_google">Ouvrir la page de Google</string>
+    <string name="account_server_settings_eumail_before">Saisissez votre adresse et touchez « Suivant ». eumail montre ensuite ce que votre fournisseur demande.\n\nGmail : un mot de passe d\'application créé par Google, pas votre mot de passe habituel.\nOutlook.com et Hotmail : connexion pas encore possible sur le téléphone.</string>
+    <string name="account_server_settings_eumail_scan_open">Reprendre les comptes d\'un ordinateur</string>
+    <string name="account_server_settings_eumail_scan_about">Sur l\'ordinateur, dans eumail ou Thunderbird : Paramètres › Exporter vers le mobile (Export for Mobile).\n\nUn compte qui y utilise un mot de passe peut l\'apporter.\n\nUn compte qui s\'y connecte par une page web, comme Gmail le plus souvent, ne peut pas apporter sa connexion. Après le scan, eumail demande un mot de passe d\'application à la place.\n\nVous avez un code de connexion pour Google ? Ne scannez pas : saisissez votre adresse ci-dessus.</string>
+    <string name="account_server_settings_eumail_scan_go">Scanner le code QR</string>
 </resources>

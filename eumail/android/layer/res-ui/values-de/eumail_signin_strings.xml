@@ -9,10 +9,11 @@
     <string name="eumail_signin_no_folders">Bis das gelingt, ist nur der Postausgang zu sehen.</string>
     <string name="eumail_signin_gmail">Google nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird unter Google-Konto › Sicherheit › Bestätigung in zwei Schritten › App-Passwörter erstellt.</string>
     <string name="eumail_signin_app_password">Dieser Anbieter nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird in den Sicherheitseinstellungen des Kontos auf der Website des Anbieters erstellt.</string>
-    <string name="eumail_signin_microsoft">Microsoft nimmt von Mail-Apps keine Passwörter mehr an, und eumail kann sich noch nicht über Microsofts eigene Seite anmelden.</string>
-    <string name="eumail_signin_oauth">Dieses Konto ist auf die Anmeldung über die Seite des Anbieters eingestellt; das kann eumail dafür noch nicht. Unter „Passwort prüfen“ die Authentifizierung auf „Normales Passwort“ stellen.</string>
+    <string name="eumail_signin_microsoft">Outlook.com und Hotmail können sich auf dem Telefon noch nicht anmelden: Microsoft nimmt von Mail-Apps keine Passwörter an, und eumail kann Microsofts eigene Seite noch nicht nutzen.</string>
+    <string name="eumail_signin_oauth">Dieses Konto meldet sich über die Seite des Anbieters an, und diese Anmeldung fehlt oder gilt nicht mehr. Das Konto entfernen (Einstellungen › das Konto › im Menü „Konto entfernen“) und durch Eingabe der Adresse neu hinzufügen.</string>
     <string name="eumail_signin_check">Passwort prüfen</string>
     <string name="eumail_signin_retry">Erneut versuchen</string>
     <string name="eumail_signin_trying">Wird versucht …</string>
     <string name="eumail_signin_hide">Nicht jetzt</string>
+    <string name="eumail_signin_again_google">Beim neuen Hinzufügen fragt eumail nach einem App-Passwort oder nimmt einen Anmeldecode für Google an, falls vorhanden.</string>
 </resources>

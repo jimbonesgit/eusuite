@@ -29,3 +29,17 @@ OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 "$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT" \
   "$LAYER/kotlin/EumailSignInFacts.kt" "$HERE/SignInTest.kt"
 "$JAVA" -Xmx300m -cp "$OUT:$STDLIB" SignInTestKt
+# an account brought in by QR code or file can be signed in to (EumailImportSignIn; upstream's ValidatedSettings as it is)
+TB="${EUMAIL_THUNDERBIRD:-$(cd "$HERE/../../../.." && pwd)/eumail-thunderbird}/src"; mkdir "$OUT/2"
+cat > "$OUT/Standins.kt" <<'K'
+package app.k9mail.legacy.di
+object DI { fun <T> get(c: Class<T>): T = error("no app here") }
+K
+cat > "$OUT/Standins2.kt" <<'K'
+package net.thunderbird.core.common.oauth
+interface OAuthConfigurationProvider { fun getConfiguration(hostname: String): Any? }
+K
+"$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT/2" \
+  "$LAYER/kotlin/EumailImportSignIn.kt" "$HERE/ImportSignInTest.kt" "$OUT/Standins.kt" "$OUT/Standins2.kt" \
+  "$TB/legacy/core/src/main/java/com/fsck/k9/preferences/ValidatedSettings.kt"
+"$JAVA" -Xmx300m -cp "$OUT/2:$STDLIB" com.fsck.k9.preferences.ImportSignInTestKt

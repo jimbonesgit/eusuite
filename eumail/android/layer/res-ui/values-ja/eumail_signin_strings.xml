@@ -9,10 +9,11 @@
     <string name="eumail_signin_no_folders">解決するまで送信トレイだけが表示されます。</string>
     <string name="eumail_signin_gmail">Google はここではアプリ パスワードのみ受け付けます（アカウントの通常のパスワードは使えません）。Google アカウント › セキュリティ › 2 段階認証プロセス › アプリ パスワード で作成します。</string>
     <string name="eumail_signin_app_password">このプロバイダーはここではアプリ パスワードのみ受け付けます（通常のパスワードは使えません）。プロバイダーのサイトのアカウントのセキュリティ設定で作成します。</string>
-    <string name="eumail_signin_microsoft">Microsoft はメール アプリからのパスワードを受け付けなくなりました。eumail はまだ Microsoft のサインイン ページに対応していません。</string>
-    <string name="eumail_signin_oauth">このアカウントはプロバイダーのページでサインインする設定ですが、eumail はまだ対応していません。「パスワードを確認」で認証を「通常のパスワード認証」にしてください。</string>
+    <string name="eumail_signin_microsoft">Outlook.com と Hotmail は、まだ電話ではサインインできません。Microsoft はメール アプリからのパスワードを受け付けず、eumail はまだ Microsoft のページを使えません。</string>
+    <string name="eumail_signin_oauth">このアカウントはプロバイダーのページでサインインしますが、そのサインインがないか、無効になっています。アカウントを削除し（設定 › アカウント › メニューのアカウント削除）、アドレスを入力してもう一度追加してください。</string>
     <string name="eumail_signin_check">パスワードを確認</string>
     <string name="eumail_signin_retry">再試行</string>
     <string name="eumail_signin_trying">試行中…</string>
     <string name="eumail_signin_hide">あとで</string>
+    <string name="eumail_signin_again_google">追加し直すと、eumail がアプリ パスワードを求めます。Google のサインイン コードがあれば、それも使えます。</string>
 </resources>

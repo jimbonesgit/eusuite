@@ -72,6 +72,10 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     line changed (the header's Reply replies at once). Drafts' count plain and muted (EumailQuietBadge):
     FolderListItem 1 line. "How new mail arrives" also names notifications off and battery saving
     (EumailCheckLine, layer file only).
+  - signing in is plain before anyone picks a way (2026-12-20; §17.4): EumailBeforeAddress (in EumailAppPasswordHint),
+    EumailImportSignIn (legacy/core), EumailImportNotes (feature/settings/import), texts; OnboardingNavHost 1 line,
+    AccountAutoDiscoveryContent 4, SettingsImporter 1, PasswordPromptDialogFragment 1, SettingsImportFragment 1,
+    its layout 1 text.
   - To/Cc/Bcc suggest the people of the mails, not only the phone's contacts (Jim, 2026-12-17; §13): EumailPeople,
     EumailPeopleCore; RecipientLoader 1 line.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
@@ -560,6 +564,62 @@ def main(src):
          f"                host = {host_of}, address = state.emailAddress.value,\n"
          f"                onForgotten = {again},\n"
          "            )\n")
+    # 3g2 · Signing in is plain before anyone picks a way (Jim, 2026-12-20: "put the info in the app … before they get
+    #       misled"; docs/EUMAIL.md §17.4). "Start" opens the address page at once: the page between offered Thundermail's
+    #       own sign-in, which needs a client eumail has not got. The address page says what comes next, and what a QR
+    #       code can bring before the camera opens; an imported account eumail cannot sign in to on the provider's page
+    #       asks for a password, and says which.
+    edit("feature/onboarding/main/src/main/kotlin/app/k9mail/feature/onboarding/main/navigation/OnboardingNavHost.kt",
+         "Start opens the address page",
+         "                onStartClick = { onFinish(OnboardingRoute.ThundermailAddAccount) },\n",
+         "                onStartClick = { navController.navigateToAccountSetup() }, // eumail: no Thundermail page between\n")
+    setup_page = "feature/account/setup/src/main/kotlin/app/k9mail/feature/account/setup/ui/autodiscovery/AccountAutoDiscoveryContent.kt"
+    edit(setup_page, "no Thundermail or bare QR button above the address",
+         "        AnimatedVisibility(state.emailAddress.value.isBlank()) {\n",
+         "        AnimatedVisibility(false) { // eumail: EumailBeforeAddress, below the address, instead\n")
+    edit(setup_page, "what comes next, under the address",
+         "            modifier = Modifier.testTag(\"account_setup_email_address_input\"),\n"
+         "        )\n",
+         "            modifier = Modifier.testTag(\"account_setup_email_address_input\"),\n"
+         "        )\n"
+         "        if (state.emailAddress.value.isBlank()) { // eumail (layer file)\n"
+         "            app.k9mail.feature.account.server.settings.ui.common.EumailBeforeAddress(onScan = onScanQrCodeClick)\n"
+         "        }\n")
+    overlay("legacy/core/src/main/java/com/fsck/k9/preferences/EumailImportSignIn.kt",
+            source=os.path.join(layer, "kotlin", "EumailImportSignIn.kt"))
+    edit("legacy/core/src/main/java/com/fsck/k9/preferences/SettingsImporter.kt", "an imported account can be signed in to",
+         "        val currentAccount = accountSettingsUpgrader.upgrade(contentVersion, validatedAccount)\n",
+         "        val currentAccount = EumailImportSignIn.usable(accountSettingsUpgrader.upgrade(contentVersion, validatedAccount)) // eumail\n")
+    imports = "feature/settings/import/src/main"
+    overlay(f"{imports}/kotlin/app/k9mail/feature/settings/import/ui/EumailImportNotes.kt",
+            source=os.path.join(layer, "kotlin", "EumailImportNotes.kt"))
+    for values in LAYER_VALUES:
+        overlay(f"{imports}/res/{values}/settings_import_eumail_strings.xml",
+                source=os.path.join(layer, "res-import", values, "settings_import_eumail_strings.xml"))
+    edit(f"{imports}/kotlin/app/k9mail/feature/settings/import/ui/PasswordPromptDialogFragment.kt",
+         "the password question says which password",
+         "        incomingServerNameView.text = getString(",
+         "        EumailImportNotes.password(passwordPromptIntro, incomingServerName, outgoingServerName) // eumail\n"
+         "        incomingServerNameView.text = getString(")
+    edit(f"{imports}/res/layout/fragment_settings_import.xml", "what a QR code brings, above the import buttons",
+         "    <com.google.android.material.button.MaterialButton\n"
+         "        android:id=\"@+id/pickDocumentButton\"\n",
+         "    <!-- eumail -->\n"
+         "    <com.google.android.material.textview.MaterialTextView\n"
+         "        android:id=\"@+id/eumailBeforeScan\"\n"
+         "        android:layout_width=\"match_parent\"\n"
+         "        android:layout_height=\"wrap_content\"\n"
+         "        android:padding=\"16dp\"\n"
+         "        android:text=\"@string/settings_import_eumail_before_scan\"\n"
+         "        android:textAppearance=\"?attr/textAppearanceBodyMedium\"\n"
+         "        app:layout_constraintTop_toTopOf=\"parent\"\n"
+         "        />\n\n"
+         "    <com.google.android.material.button.MaterialButton\n"
+         "        android:id=\"@+id/pickDocumentButton\"\n")
+    edit(f"{imports}/kotlin/app/k9mail/feature/settings/import/ui/SettingsImportFragment.kt", "that text only beside the button",
+         "        scanQrCodeButton.isInvisible = !model.isScanQrCodeButtonVisible\n",
+         "        scanQrCodeButton.isInvisible = !model.isScanQrCodeButtonVisible\n"
+         "        requireView().findViewById<View>(R.id.eumailBeforeScan).isVisible = model.isScanQrCodeButtonVisible // eumail\n")
     # upstream reads its list of sign-in clients once, at start; a code pasted later must count at once
     edit("core/common/src/commonMain/kotlin/net/thunderbird/core/common/oauth/InMemoryOAuthConfigurationProvider.kt",
          "sign-in clients read each time",
@@ -646,7 +706,10 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_signin_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_tones_strings.xml"),
     ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
+    ("feature/settings/import/src/main/res", "settings_import_eumail_strings.xml"),
     ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
+    "legacy/core/src/main/java/com/fsck/k9/preferences/EumailImportSignIn.kt",
+    "feature/settings/import/src/main/kotlin/app/k9mail/feature/settings/import/ui/EumailImportNotes.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailDeleteUndo.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailSendLater.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailComposeSendLater.kt",

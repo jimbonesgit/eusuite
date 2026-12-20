@@ -34,6 +34,7 @@ for d in "" pending work current failed keep log status from public fetch; do
 done
 if [ "$changed" = 1 ]; then
   systemctl daemon-reload
+  ! systemctl is-active --quiet eu-updates-fetch.timer || systemctl restart eu-updates-fetch.timer   # (a changed timetable)
   echo "eu-updates: set up (apps that are running get their new version when they next close)"
 fi
 systemctl is-enabled --quiet eu-updates.path 2>/dev/null || systemctl enable --quiet eu-updates.path

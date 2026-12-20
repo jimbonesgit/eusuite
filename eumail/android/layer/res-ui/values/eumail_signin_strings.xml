@@ -9,10 +9,11 @@
     <string name="eumail_signin_no_folders">Until this works, only the Outbox is shown.</string>
     <string name="eumail_signin_gmail">Google only takes an app password here, not the account\'s usual one. It is made at Google account › Security › 2-Step Verification › App passwords.</string>
     <string name="eumail_signin_app_password">This provider only takes an app password here, not the account\'s usual one. It is made in the account\'s security settings on the provider\'s website.</string>
-    <string name="eumail_signin_microsoft">Microsoft no longer takes passwords from mail apps, and eumail cannot yet sign in on Microsoft\'s own page.</string>
-    <string name="eumail_signin_oauth">This account is set to sign in on the provider\'s own page, which eumail cannot do for it yet. Under Check password, set Authentication to “Normal password”.</string>
+    <string name="eumail_signin_microsoft">Outlook.com and Hotmail can\'t sign in on the phone yet: Microsoft takes no passwords from mail apps, and eumail can\'t use Microsoft\'s own page yet.</string>
+    <string name="eumail_signin_oauth">This account signs in on the provider\'s own page, and that sign-in is missing or no longer works. Remove the account (Settings › the account › Remove account, in its menu) and add it again by typing its address.</string>
     <string name="eumail_signin_check">Check password</string>
     <string name="eumail_signin_retry">Try again</string>
     <string name="eumail_signin_trying">Trying…</string>
     <string name="eumail_signin_hide">Not now</string>
+    <string name="eumail_signin_again_google">When you add it again, eumail asks for an app password, or takes a sign-in code for Google if you have one.</string>
 </resources>

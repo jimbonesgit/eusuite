@@ -19,7 +19,7 @@ with syncing.
 
 | | Phone | Computer |
 |---|---|---|
-| Where | `euinstaller/` (Gradle module, `com.eumeter.euinstaller`) | `scripts/desktop-updates/eu-apply-updates fetch`, run daily by `eu-updates-fetch.timer` |
+| Where | `euinstaller/` (Gradle module, `com.eumeter.euinstaller`) | `scripts/desktop-updates/eu-apply-updates fetch`, run daily by `eu-updates-fetch.timer` (by the clock, caught up after sleep). A computer set up from the source takes eubrowser, eumail, eutube and eushell from the releases too after `scripts/desktop-updates/follow-releases.sh` |
 | Shown as | its own app: the family, what this phone has, Update / Get | no window: `eu-apply-updates status` and the helper's log |
 | Installs | a newer build of the apps the phone has (by itself, once a day on an unmetered network, switch on by default); a new app only when the person presses Get | a newer build of the apps the computer has, each when that app is next closed; a new app only when asked by name: `sudo eu-apply-updates get <app…>` (or `all`; with no name it lists them) |
 | Public users get it as | `euinstaller.apk` in a release (the same file as `euinstaller-<date>.apk`, under a name that never changes: `…/releases/latest/download/euinstaller.apk`) | `euinstaller.deb`, likewise (`scripts/desktop-updates/make-deb.sh`) |

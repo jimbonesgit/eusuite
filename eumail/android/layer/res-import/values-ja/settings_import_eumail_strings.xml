@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: said before and after accounts are brought in (layer/kotlin/EumailImportNotes.kt; docs/EUMAIL.md §17.4). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="settings_import_eumail_before_scan">パソコンの eumail または Thunderbird で、設定 › モバイルへエクスポート（Export for Mobile）を開きます。\n\nパソコンでパスワードを使っているアカウントは、パスワードも取り込めます。\n\nGmail の多くのように、パソコンでウェブページからサインインしているアカウントは、サインインを取り込めません。スキャンの後、代わりにアプリ パスワードを入力します。</string>
+    <string name="settings_import_eumail_password_google">Google はここではアプリ パスワードのみ受け付けます。いつものパスワードは使えません。アプリ パスワードは、Google がアプリごとに作る 16 文字です。\n1. どの端末でもよいので https://myaccount.google.com/apppasswords を開きます\n2. 名前を eumail にして「作成」をタップします。\n3. 16 文字をここに入力します。\n利用できないと表示されたら、先に 2 段階認証プロセスをオンにしてください（Google アカウント › セキュリティ）。職場や学校のアカウントでは使えないことがあります。</string>
+    <string name="settings_import_eumail_password_app">このプロバイダーはここではアプリ パスワードのみ受け付けます。いつものパスワードは使えません。プロバイダーのサイトにあるアカウントのセキュリティ設定で作成します。</string>
+    <string name="settings_import_eumail_password_microsoft">Outlook.com と Hotmail は、まだ電話ではサインインできません。Microsoft はメール アプリからのパスワードを受け付けず、eumail はまだ Microsoft のページを使えません。</string>
+</resources>

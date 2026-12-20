@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eumail: the line under a password field for providers that do not take the usual password (layer/kotlin/EumailAppPasswordHint.kt; docs/EUMAIL.md §17). Laid by eumail/android/apply.py. -->
 <resources>
-    <string name="account_server_settings_eumail_hint_google">Google only takes an app password here, not the account\'s usual one. It is made at Google account › Security › 2-Step Verification › App passwords.</string>
-    <string name="account_server_settings_eumail_hint_app_password">This provider only takes an app password here, not the account\'s usual one. It is made in the account\'s security settings on the provider\'s website.</string>
-    <string name="account_server_settings_eumail_hint_microsoft">Microsoft no longer takes passwords from mail apps, and eumail cannot yet sign in on Microsoft\'s own page: this account will most likely be refused.</string>
+    <string name="account_server_settings_eumail_hint_google">Google takes only an app password here, not your usual password: 16 letters that Google makes for one app.\n1. On any device, open https://myaccount.google.com/apppasswords\n2. Name it eumail and touch Create.\n3. Type the 16 letters here.\nIf Google says it isn\'t available, first turn on 2-Step Verification (Google account › Security). Some work and school accounts don\'t allow app passwords.</string>
+    <string name="account_server_settings_eumail_hint_app_password">This provider takes only an app password here, not your usual password. You make it in the account\'s security settings on the provider\'s website.</string>
+    <string name="account_server_settings_eumail_hint_microsoft">Outlook.com and Hotmail can\'t sign in on the phone yet: Microsoft takes no passwords from mail apps, and eumail can\'t use Microsoft\'s own page yet.</string>
     <string name="account_server_settings_eumail_code_open">I have a sign-in code for Google</string>
     <string name="account_server_settings_eumail_code_label">Sign-in code</string>
     <string name="account_server_settings_eumail_code_wrong">This is not a sign-in code. It ends in .apps.googleusercontent.com.</string>
     <string name="account_server_settings_eumail_code_about">Paste the code you were given, or the client ID you registered with Google yourself. Then Google\'s own page signs you in.</string>
     <string name="account_server_settings_eumail_code_forget">Use an app password or another code</string>
+    <string name="account_server_settings_eumail_open_google">Open Google\'s page</string>
+    <string name="account_server_settings_eumail_before">Type your address and touch Next. eumail then shows what your provider asks for.\n\nGmail: an app password that Google makes for you, not your usual one.\nOutlook.com and Hotmail: can\'t sign in on the phone yet.</string>
+    <string name="account_server_settings_eumail_scan_open">Bring accounts from a computer</string>
+    <string name="account_server_settings_eumail_scan_about">On the computer, in eumail or Thunderbird: Settings › Export for Mobile.\n\nAn account that uses a password there can bring it along.\n\nAn account that signs in on a web page there, as Gmail usually does, can\'t bring its sign-in. After the scan, eumail asks for an app password instead.\n\nHave a sign-in code for Google? Don\'t scan: type your address above.</string>
+    <string name="account_server_settings_eumail_scan_go">Scan QR code</string>
 </resources>

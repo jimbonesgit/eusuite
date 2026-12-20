@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eumail: the line under a password field for providers that do not take the usual password (layer/kotlin/EumailAppPasswordHint.kt; docs/EUMAIL.md §17) (de). Laid by eumail/android/apply.py. -->
 <resources>
-    <string name="account_server_settings_eumail_hint_google">Google nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird unter Google-Konto › Sicherheit › Bestätigung in zwei Schritten › App-Passwörter erstellt.</string>
-    <string name="account_server_settings_eumail_hint_app_password">Dieser Anbieter nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird in den Sicherheitseinstellungen des Kontos auf der Website des Anbieters erstellt.</string>
-    <string name="account_server_settings_eumail_hint_microsoft">Microsoft nimmt von Mail-Apps keine Passwörter mehr an, und eumail kann sich noch nicht über Microsofts eigene Seite anmelden: dieses Konto wird sehr wahrscheinlich abgelehnt.</string>
+    <string name="account_server_settings_eumail_hint_google">Google nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort: 16 Buchstaben, die Google für eine einzelne App erstellt.\n1. Auf einem beliebigen Gerät https://myaccount.google.com/apppasswords öffnen\n2. Als Namen eumail eingeben und auf „Erstellen“ tippen.\n3. Die 16 Buchstaben hier eingeben.\nWenn Google meldet, dass es nicht verfügbar ist, zuerst die Bestätigung in zwei Schritten einschalten (Google-Konto › Sicherheit). Manche Arbeits- und Schulkonten erlauben keine App-Passwörter.</string>
+    <string name="account_server_settings_eumail_hint_app_password">Dieser Anbieter nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort. Es wird in den Sicherheitseinstellungen des Kontos auf der Website des Anbieters erstellt.</string>
+    <string name="account_server_settings_eumail_hint_microsoft">Outlook.com und Hotmail können sich auf dem Telefon noch nicht anmelden: Microsoft nimmt von Mail-Apps keine Passwörter an, und eumail kann Microsofts eigene Seite noch nicht nutzen.</string>
     <string name="account_server_settings_eumail_code_open">Ich habe einen Anmeldecode für Google</string>
     <string name="account_server_settings_eumail_code_label">Anmeldecode</string>
     <string name="account_server_settings_eumail_code_wrong">Das ist kein Anmeldecode. Er endet auf .apps.googleusercontent.com.</string>
     <string name="account_server_settings_eumail_code_about">Den erhaltenen Code einfügen, oder die selbst bei Google registrierte Client-ID. Danach meldet Googles eigene Seite an.</string>
     <string name="account_server_settings_eumail_code_forget">App-Passwort oder anderen Code verwenden</string>
+    <string name="account_server_settings_eumail_open_google">Googles Seite öffnen</string>
+    <string name="account_server_settings_eumail_before">Adresse eingeben und auf „Weiter“ tippen. eumail zeigt dann, was der Anbieter verlangt.\n\nGmail: ein App-Passwort, das Google erstellt, nicht das gewohnte.\nOutlook.com und Hotmail: Anmeldung auf dem Telefon noch nicht möglich.</string>
+    <string name="account_server_settings_eumail_scan_open">Konten von einem Computer holen</string>
+    <string name="account_server_settings_eumail_scan_about">Auf dem Computer, in eumail oder Thunderbird: Einstellungen › Für Mobilgerät exportieren (Export for Mobile).\n\nEin Konto, das dort ein Passwort nutzt, kann es mitbringen.\n\nEin Konto, das sich dort über eine Webseite anmeldet, wie Gmail meistens, kann seine Anmeldung nicht mitbringen. Nach dem Scannen fragt eumail stattdessen nach einem App-Passwort.\n\nEs gibt einen Anmeldecode für Google? Dann nicht scannen, sondern oben die Adresse eingeben.</string>
+    <string name="account_server_settings_eumail_scan_go">QR-Code scannen</string>
 </resources>

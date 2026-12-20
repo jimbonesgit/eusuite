@@ -5,9 +5,14 @@
 Description=eu family: fetch newer builds of the installed apps
 Wants=network-online.target
 After=network-online.target
+# no connection (just woken, on a train): tried again every 20 minutes, at most 6 times a day
+StartLimitIntervalSec=1d
+StartLimitBurst=6
 
 [Service]
 Type=oneshot
+Restart=on-failure
+RestartSec=20min
 Environment=EU_FROM_TIMER=1
 ExecStart=/usr/local/sbin/eu-apply-updates fetch
 Nice=10

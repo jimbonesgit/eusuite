@@ -252,6 +252,9 @@ def main():
     ar = r.get("afterResize") or {}
     check("a size given to the window is written down", str(ar.get("width")) == "940" and str(ar.get("height")) == "640", ar)
 
+    en = r.get("exportNote") or {}
+    check("Export for Mobile: what the phone will ask for, above Export; no way to Thunderbird on Google Play",
+          en.get("seen") is True and en.get("aboveExport") is True and en.get("store") is True and "app password" in (en.get("text") or ""), en)
     d = r.get("defaults") or {}
     check("defaults: reply above the quote, signature above it, one archive folder",
           d.get("replyOnTop") == 1 and d.get("sigBottom") is False and d.get("archive") == 0, d)

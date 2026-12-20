@@ -1,10 +1,13 @@
 package app.k9mail.feature.account.server.settings.ui.common
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +29,7 @@ import net.thunderbird.components.ui.bolt.theme.BoltTheme
  * the line right under a password field when the server is one that does not take the account's usual password
  * (Google: an app password, and where it is made; Yahoo, AOL, iCloud, Fastmail: an app password; Microsoft: no
  * password at all). Shown in account setup's password step and in the incoming / outgoing server settings.
- * Nothing for any other server. No link: the path is written out.
+ * Nothing for any other server. Google's page is written out, and one touch opens it (2026-12-20).
  */
 @Composable
 fun EumailAppPasswordHint(
@@ -41,13 +44,49 @@ fun EumailAppPasswordHint(
         Provider.APP_PASSWORD -> R.string.account_server_settings_eumail_hint_app_password
         null -> return
     }
-    TextBodySmall(
-        text = stringResource(text),
-        color = BoltTheme.colors.onSurfaceVariant,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(contentPadding),
-    )
+    val context = LocalContext.current
+    Column(modifier = modifier.fillMaxWidth().padding(contentPadding)) {
+        SelectionContainer {
+            TextBodySmall(text = stringResource(text), color = BoltTheme.colors.onSurfaceVariant)
+        }
+        if (text == R.string.account_server_settings_eumail_hint_google) {
+            ButtonText(
+                text = stringResource(R.string.account_server_settings_eumail_open_google),
+                onClick = {
+                    // the person's own browser; with none, the address above can be typed on another device
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(APP_PASSWORDS))) }
+                },
+            )
+        }
+    }
+}
+
+private const val APP_PASSWORDS = "https://myaccount.google.com/apppasswords"
+
+/**
+ * eumail: under setup's address field while it is empty (docs/EUMAIL.md §17.4): what comes next, for whoever it is,
+ * and the way over from a computer. What a QR code can and cannot bring is said BEFORE the camera opens.
+ */
+@Composable
+fun EumailBeforeAddress(onScan: () -> Unit, modifier: Modifier = Modifier) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth().padding(top = BoltTheme.spacings.double)) {
+        TextBodySmall(
+            text = stringResource(R.string.account_server_settings_eumail_before),
+            color = BoltTheme.colors.onSurfaceVariant,
+        )
+        ButtonText(
+            text = stringResource(R.string.account_server_settings_eumail_scan_open),
+            onClick = { open = !open },
+        )
+        if (open) {
+            TextBodySmall(
+                text = stringResource(R.string.account_server_settings_eumail_scan_about),
+                color = BoltTheme.colors.onSurfaceVariant,
+            )
+            ButtonText(text = stringResource(R.string.account_server_settings_eumail_scan_go), onClick = onScan)
+        }
+    }
 }
 
 private fun codes(context: Context) =

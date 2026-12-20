@@ -310,7 +310,44 @@ function onDocument(doc) {
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {
     each("undo send", () => undoSend(win));
     win.addEventListener("load", () => { try { corner(win); } catch (e) { report("compose", e); } }, { once: true });
+  } else if (url.startsWith("about:preferences") || url.startsWith("chrome://messenger/content/preferences/preferences.xhtml")) {
+    whenReady(win, () => each("export for mobile", () => exportNote(win)));
   }
+}
+
+// ── EXPORT FOR MOBILE SAYS WHAT THE PHONE WILL ASK (Jim, 2026-12-20; docs/EUMAIL.md §17.4) ─────────────
+// Thunderbird hides its own note exactly when every chosen account signs in on a web page (a Gmail account, usually),
+// so such a code looked complete and the phone then had nothing to sign in with. Said here above Export, always. The
+// page's link went to Thunderbird on Google Play; eumail comes from euinstaller. The pane is made when first opened.
+function exportNote(win) {
+  const doc = win.document;
+  const lay = () => {
+    const form = doc.getElementById("qrExportIntroForm");
+    if (!form) return false;
+    if (doc.getElementById("eumail-export-note")) return true;
+    const note = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    note.id = "eumail-export-note";
+    note.className = "inset";
+    note.style.userSelect = "text";
+    for (const text of [
+      "What the phone will ask for:",
+      "An account that uses a password here: nothing, if you include the passwords.",
+      "An account that signs in on a web page here, as Gmail usually does: its sign-in can't travel in the code. The phone asks for an app password, which you make at myaccount.google.com/apppasswords.",
+      "Have a sign-in code for Google? Don't scan: type the address on the phone instead.",
+      "Outlook.com and Hotmail can't sign in on the phone yet.",
+    ]) {
+      const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "p");
+      p.textContent = text;
+      note.append(p);
+    }
+    form.insertBefore(note, form.querySelector(".qr-nav"));
+    const store = doc.querySelector('#qrExportIntro [data-l10n-id="qr-export-get-app-google-play"]');
+    if (store) { store.removeAttribute("data-l10n-id"); store.textContent = "Get eumail on the phone with euinstaller."; }
+    return true;
+  };
+  if (lay()) return;
+  const seen = new win.MutationObserver(() => { try { if (lay()) seen.disconnect(); } catch (e) { seen.disconnect(); report("export for mobile", e); } });
+  seen.observe(doc.documentElement, { childList: true, subtree: true });
 }
 
 // ── NEWEST AT THE TOP IN EVERY FOLDER (Jim, 2026-11-30: "weird that spam seems to default newest bottom

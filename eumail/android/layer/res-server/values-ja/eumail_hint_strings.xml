@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eumail: the line under a password field for providers that do not take the usual password (layer/kotlin/EumailAppPasswordHint.kt; docs/EUMAIL.md §17) (ja). Laid by eumail/android/apply.py. -->
 <resources>
-    <string name="account_server_settings_eumail_hint_google">Google はここではアプリ パスワードのみ受け付けます（アカウントの通常のパスワードは使えません）。Google アカウント › セキュリティ › 2 段階認証プロセス › アプリ パスワード で作成します。</string>
-    <string name="account_server_settings_eumail_hint_app_password">このプロバイダーはここではアプリ パスワードのみ受け付けます（通常のパスワードは使えません）。プロバイダーのサイトのアカウントのセキュリティ設定で作成します。</string>
-    <string name="account_server_settings_eumail_hint_microsoft">Microsoft はメール アプリからのパスワードを受け付けなくなりました。eumail はまだ Microsoft のサインイン ページに対応していないため、このアカウントはおそらく拒否されます。</string>
+    <string name="account_server_settings_eumail_hint_google">Google はここではアプリ パスワードのみ受け付けます。いつものパスワードは使えません。アプリ パスワードは、Google がアプリごとに作る 16 文字です。\n1. どの端末でもよいので https://myaccount.google.com/apppasswords を開きます\n2. 名前を eumail にして「作成」をタップします。\n3. 16 文字をここに入力します。\n利用できないと表示されたら、先に 2 段階認証プロセスをオンにしてください（Google アカウント › セキュリティ）。職場や学校のアカウントでは使えないことがあります。</string>
+    <string name="account_server_settings_eumail_hint_app_password">このプロバイダーはここではアプリ パスワードのみ受け付けます。いつものパスワードは使えません。プロバイダーのサイトにあるアカウントのセキュリティ設定で作成します。</string>
+    <string name="account_server_settings_eumail_hint_microsoft">Outlook.com と Hotmail は、まだ電話ではサインインできません。Microsoft はメール アプリからのパスワードを受け付けず、eumail はまだ Microsoft のページを使えません。</string>
     <string name="account_server_settings_eumail_code_open">Google のサインイン コードを持っている</string>
     <string name="account_server_settings_eumail_code_label">サインイン コード</string>
     <string name="account_server_settings_eumail_code_wrong">これはサインイン コードではありません。コードは .apps.googleusercontent.com で終わります。</string>
     <string name="account_server_settings_eumail_code_about">受け取ったコード、または自分で Google に登録したクライアント ID を貼り付けてください。その後、Google のページでサインインします。</string>
     <string name="account_server_settings_eumail_code_forget">アプリ パスワードまたは別のコードを使う</string>
+    <string name="account_server_settings_eumail_open_google">Google のページを開く</string>
+    <string name="account_server_settings_eumail_before">アドレスを入力して「次へ」をタップしてください。プロバイダーが必要とするものを eumail が案内します。\n\nGmail: いつものパスワードではなく、Google が作るアプリ パスワード。\nOutlook.com と Hotmail: まだ電話ではサインインできません。</string>
+    <string name="account_server_settings_eumail_scan_open">パソコンからアカウントを取り込む</string>
+    <string name="account_server_settings_eumail_scan_about">パソコンの eumail または Thunderbird で、設定 › モバイルへエクスポート（Export for Mobile）を開きます。\n\nパソコンでパスワードを使っているアカウントは、パスワードも取り込めます。\n\nGmail の多くのように、パソコンでウェブページからサインインしているアカウントは、サインインを取り込めません。スキャンの後、代わりにアプリ パスワードを入力します。\n\nGoogle のサインイン コードをお持ちの場合は、スキャンせずに上にアドレスを入力してください。</string>
+    <string name="account_server_settings_eumail_scan_go">QR コードをスキャン</string>
 </resources>
