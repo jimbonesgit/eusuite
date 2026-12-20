@@ -1,9 +1,8 @@
-package com.eumeter.eureferences.desktop
+package com.eumeter.eureferences.shared
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,11 +51,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
-import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -115,9 +113,9 @@ private val SORTS = listOf(
     EuSortKey(SortBy.AUTHOR, "Author"), EuSortKey(SortBy.TITLE, "Title"),
 )
 
-/** EUREFERENCES, every screen. Back (Escape) is the window's, handed in as [backs]. */
+/** EUREFERENCES, every screen, on a computer and a phone alike. Back is the device's (Escape, Android's Back), handed in as [backs]. */
 @Composable
-fun ReferencesApp(store: Store, backs: DeskBack) {
+fun ReferencesApp(store: Store, backs: Backs) {
     val stack = remember { mutableStateListOf<Page>() }
     val settings = rememberEuSettingsState()
     val selection = rememberEuSelection<String>()
@@ -152,6 +150,9 @@ fun ReferencesApp(store: Store, backs: DeskBack) {
     leave?.let { go -> EuConfirm("Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
 }
 
+/** An icon's word on a rest of the mouse; on a phone, on a hold. */
+private fun tip(store: Store): com.eumeter.look.EuTooltip = if (store.side.phone) { label, content -> com.eumeter.look.EuTooltipBox(label, mouse = false, content = content) } else EuMouseTooltip
+
 @Composable
 internal fun Quiet(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
@@ -161,7 +162,7 @@ private fun Sheet(gap: Int, content: @Composable androidx.compose.foundation.lay
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().verticalScroll(scroll)) { Column(Modifier.padding(16.dp).widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content) }
-        VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        SideBar(scroll)
     }
 }
 
@@ -191,16 +192,16 @@ private fun LibraryScreen(store: Store, selection: EuSelection<String>, query: S
             Column(m) {
                 if (selection.active) {
                     val picked = shown.filter { it.id in selection }.map { it.work }
-                    EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = EuMouseTooltip) {
-                        EuIconAction(Icons.Outlined.FormatQuote, "Copy as one citation", { store.copyCitation(picked) }, tooltip = EuMouseTooltip)
-                        EuIconAction(Icons.Outlined.ContentCopy, "Copy as a list", { store.copyList(picked) }, tooltip = EuMouseTooltip)
-                        EuIconAction(Icons.Outlined.FileDownload, "Export", { store.export(selection.keys) }, tooltip = EuMouseTooltip)
-                        EuIconAction(EuIcons.Delete, "Delete", { deleting = selection.keys }, tint = MaterialTheme.colorScheme.error, tooltip = EuMouseTooltip)
+                    EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = tip(store)) {
+                        EuIconAction(Icons.Outlined.FormatQuote, "Copy as one citation", { store.copyCitation(picked) }, tooltip = tip(store))
+                        EuIconAction(Icons.Outlined.ContentCopy, "Copy as a list", { store.copyList(picked) }, tooltip = tip(store))
+                        EuIconAction(Icons.Outlined.FileDownload, "Export", { store.export(selection.keys) }, tooltip = tip(store))
+                        EuIconAction(EuIcons.Delete, "Delete", { deleting = selection.keys }, tint = MaterialTheme.colorScheme.error, tooltip = tip(store))
                     }
                 } else EuTopBar("eureferences", onBack = null) {
-                    EuIconAction(EuIcons.Add, "Add a work", { open(Page.Edit(null)) }, tooltip = EuMouseTooltip)
-                    EuIconAction(Icons.Outlined.LibraryBooks, "Bring in from Zotero or a file", { open(Page.BringIn) }, tooltip = EuMouseTooltip)
-                    EuIconAction(Icons.Outlined.Description, "A Word document", { open(Page.Document) }, tooltip = EuMouseTooltip)
+                    EuIconAction(EuIcons.Add, "Add a work", { open(Page.Edit(null)) }, tooltip = tip(store))
+                    EuIconAction(Icons.Outlined.LibraryBooks, if (store.side.phone) "Bring in a library or a reference" else "Bring in from Zotero or a file", { open(Page.BringIn) }, tooltip = tip(store))
+                    EuIconAction(Icons.Outlined.Description, "A Word document", { open(Page.Document) }, tooltip = tip(store))
                     EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
                         Choice("Style", Style.entries.map { it.label }, store.style.ordinal) { store.takeStyle(Style.entries[it]) }
                         Action("Export the library", enabled = store.rows.isNotEmpty()) { store.export(null) }
@@ -208,7 +209,7 @@ private fun LibraryScreen(store: Store, selection: EuSelection<String>, query: S
                 }
                 store.damaged?.let { SelectionContainer { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
                 Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                if (store.ready && store.rows.isEmpty() && store.damaged == null) Empty(open)
+                if (store.ready && store.rows.isEmpty() && store.damaged == null) Empty(store, open)
                 else if (store.rows.isNotEmpty()) {
                     EuOutlinedTextField(query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp).testTag("search"), singleLine = true,
                         placeholder = { Text("Name, year, title, journal", maxLines = 1) }, leadingIcon = { Icon(EuIcons.Search, null, Modifier.size(18.dp)) },
@@ -236,16 +237,16 @@ private fun LibraryScreen(store: Store, selection: EuSelection<String>, query: S
 }
 
 @Composable
-private fun Empty(open: (Page) -> Unit) {
+private fun Empty(store: Store, open: (Page) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Your references, in one place", style = MaterialTheme.typography.titleMedium)
-        Quiet("Bring in your Zotero library, or a file from another program. Zotero itself is never changed.")
+        Quiet(if (store.side.phone) "Bring in a file from eureferences on your computer or from another program, or paste a reference." else "Bring in your Zotero library, or a file from another program. Zotero itself is never changed.")
         FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
         TextButton({ open(Page.Edit(null)) }) { EuLabel("Add a work by hand") }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Works(shown: List<Row>, selection: EuSelection<String>, openId: String?, open: (Page) -> Unit) {
     val state = rememberLazyListState()
@@ -257,7 +258,7 @@ private fun Works(shown: List<Row>, selection: EuSelection<String>, openId: Stri
                 val on = r.id in selection
                 Column(
                     Modifier.fillMaxWidth().background(if (on) c.secondaryContainer else if (r.id == openId) c.surfaceContainerHigh else c.background)
-                        .onPointerEvent(PointerEventType.Press) { ctrl = it.keyboardModifiers.isCtrlPressed }
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press) ctrl = e.keyboardModifiers.isCtrlPressed } } }
                         .combinedClickable(onLongClick = { selection.toggle(r.id) }) { if (selection.active || ctrl) selection.toggle(r.id) else open(Page.Work(r.id)) }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
@@ -268,7 +269,7 @@ private fun Works(shown: List<Row>, selection: EuSelection<String>, openId: Stri
                 HorizontalDivider(color = c.outlineVariant.copy(alpha = 0.4f))
             }
         }
-        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        SideBar(state)
     }
 }
 
@@ -283,9 +284,9 @@ private fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Un
     val w = r.work; val style = store.style
     Column(modifier) {
         EuTopBar(Formatter.authorsInText(w, Style.APA7, narrative = true) + (w.year?.let { " $it" } ?: ""), onBack) {
-            EuIconAction(EuIcons.Edit, "Edit", edit, tooltip = EuMouseTooltip)
-            EuIconAction(EuIcons.Delete, "Delete", delete, tint = MaterialTheme.colorScheme.error, tooltip = EuMouseTooltip)
-            if (onBack == null) EuIconAction(EuIcons.Close, "Close", close, tooltip = EuMouseTooltip)
+            EuIconAction(EuIcons.Edit, "Edit", edit, tooltip = tip(store))
+            EuIconAction(EuIcons.Delete, "Delete", delete, tint = MaterialTheme.colorScheme.error, tooltip = tip(store))
+            if (onBack == null) EuIconAction(EuIcons.Close, "Close", close, tooltip = tip(store))
         }
         val scroll = remember(r.id) { androidx.compose.foundation.ScrollState(0) }
         Box(Modifier.fillMaxSize()) {
@@ -293,10 +294,10 @@ private fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Un
                 SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
                 StylePick(store)
                 val inText = store.citationOf(listOf(w))
-                Copied("In the text", { store.copy(inText, "Citation") }) { Text(inText, style = MaterialTheme.typography.bodyMedium) }
-                if (!style.numeric) { val n = Formatter.narrative(w, style); Copied("In the sentence", { store.copy(n, "Citation") }) { Text(n, style = MaterialTheme.typography.bodyMedium) } }
+                Copied(store, "In the text", { store.copy(inText, "Citation") }) { Text(inText, style = MaterialTheme.typography.bodyMedium) }
+                if (!style.numeric) { val n = Formatter.narrative(w, style); Copied(store, "In the sentence", { store.copy(n, "Citation") }) { Text(n, style = MaterialTheme.typography.bodyMedium) } }
                 val entry = store.listOf(listOf(w)).single()
-                Copied("In the list", { store.copy(entry, "Entry") }) { Text(styled(entry), style = MaterialTheme.typography.bodyMedium) }
+                Copied(store, "In the list", { store.copy(entry, "Entry") }) { Text(styled(entry), style = MaterialTheme.typography.bodyMedium) }
                 HorizontalDivider()
                 val address = if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url
                 if (address.startsWith("http://") || address.startsWith("https://")) FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") }
@@ -304,7 +305,7 @@ private fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Un
                 Field("Summary", Json.text(r.item.csl["abstract"]))
                 if (r.item.added.length >= 10) Quiet("Added ${r.item.added.take(10)}" + if (r.item.edited) ", changed here since" else "")
             }
-            VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            SideBar(scroll)
         }
     }
 }
@@ -325,10 +326,10 @@ private fun Field(label: String, value: String) {
 }
 
 @Composable
-private fun Copied(label: String, copy: () -> Unit, text: @Composable () -> Unit) {
+private fun Copied(store: Store, label: String, copy: () -> Unit, text: @Composable () -> Unit) {
     LayoutRow(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) { Quiet(label); SelectionContainer { text() } }
-        EuIconAction(Icons.Outlined.ContentCopy, "Copy", copy, tooltip = EuMouseTooltip)
+        EuIconAction(Icons.Outlined.ContentCopy, "Copy", copy, tooltip = tip(store))
     }
 }
 
@@ -434,10 +435,13 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
                 HorizontalDivider()
             }
             val free = store.busy == null && store.damaged == null
+            if (!store.side.phone) {
             EuSection("From Zotero", "Zotero has to be open on this computer. It is read, never changed, and you can do this again whenever you like: only what is new or different comes in.")
             FilledTonalButton({ store.fromZotero() }, enabled = free) { EuLabel("Read my Zotero library") }
             HorizontalDivider()
-            EuSection("From a file", "What Zotero, Mendeley, EndNote or a database exports: BibTeX (.bib), CSL JSON (.json) or RIS (.ris). You can also drop it on this window.")
+            }
+            EuSection("From a file", "What Zotero, Mendeley, EndNote or a database exports: BibTeX (.bib), CSL JSON (.json) or RIS (.ris). " +
+                if (store.side.phone) "Your library from the computer: there, the gear, Export the library, then open that file here. Again later, only what is new or different comes in." else "You can also drop it on this window.")
             FilledTonalButton({ store.side.pickFiles("Choose library files", true) { store.fromFiles(it) } }, enabled = free) { EuLabel("Choose a file") }
             HorizontalDivider()
             EuSection("From text", "Paste BibTeX, RIS, or a reference list as it stands in a paper, one work a line.")
@@ -461,14 +465,14 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
             if (d == null) {
                 Quiet("Open a .docx to see how its citations and its reference list fit, to make typed citations live, or to change its style. Live citations are Zotero's own kind: people who use Zotero in Word, on Windows or Mac, can go on working with them. Your document is never written over; changes go into a new one.")
                 FilledTonalButton({ choose() }, enabled = store.busy == null) { EuLabel("Choose a document") }
-                Quiet("Or drop it on this window.")
+                Quiet(if (store.side.phone) "Or share one to eureferences from any app." else "Or drop it on this window.")
                 return@Sheet
             }
             store.docResult?.let { r ->
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (r.file == null) "There was nothing to change, and nothing was written." else r.done.joinToString("; ").replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.bodyLarge)
-                        r.file?.let { Quiet("Written to ${it.path}") }
+                        r.file?.let { Quiet(r.where ?: if (store.side.phone) "Written. Choose where to save it." else "Written to ${it.path}") }
                         if (r.left.isNotEmpty()) { Text("Left as they were:", style = MaterialTheme.typography.bodyMedium); for (l in r.left) Quiet(l) }
                     }
                 }
@@ -506,7 +510,7 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
 private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Unit) {
     EuSettingsPages(listOf(
         EuSettingsGroup("look", "Look", "Dark or light, and the tones.", Icons.Outlined.Palette, listOf(EuSetting("Theme", "dark light appearance"), EuSetting("Tones", "colour tide warm"))) {
-            EuSettingAnchor("Theme") { EuThemeRow(device = "computer") }
+            EuSettingAnchor("Theme") { EuThemeRow(device = if (store.side.phone) "phone" else "computer") }
             EuSettingAnchor("Tones") { EuTonesRow() }
         },
         EuSettingsGroup("writing", "Writing", "The style citations and lists are written in.", Icons.Outlined.FormatQuote, listOf(EuSetting("Style", "apa harvard chicago vancouver ieee mla citation"))) {
@@ -515,15 +519,16 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
         },
         EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex json zotero backup"))) {
             EuSettingAnchor("Where it is kept") {
-                Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet("${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. What you deleted is named in removed.json beside it.") } }
+                Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. What you deleted is named in removed.json beside it.") } }
             }
             Spacer(Modifier.height(8.dp))
-            EuSettingAnchor("Export the library") { EuNavRow("Export the library", { store.export(null) }, about = "CSL JSON, or BibTeX when the name ends in .bib.") }
+            EuSettingAnchor("Export the library") { EuNavRow("Export the library", { store.export(null) }, about = "CSL JSON: everything kept, for eureferences elsewhere and for Zotero") }
+            EuNavRow("Export as BibTeX", { store.export(null, "bib") }, about = "For LaTeX and older programs")
         },
         EuSettingsGroup("about", "About", "What it reaches, and what it never does.", Icons.Outlined.Info, listOf(EuSetting("No internet", "network offline privacy zotero"))) {
             EuSettingAnchor("No internet") {
                 Column { Text("No internet", style = MaterialTheme.typography.bodyMedium)
-                    Quiet("eureferences asks one address only: your own Zotero on this computer, when you press “Read my Zotero library”. Opening a work's page in the browser is the browser's doing. Citations are matched by rules, and what is not sure is left for you.") }
+                    Quiet((if (store.side.phone) "eureferences has no internet on this phone, and asks for no permission. " else "eureferences asks one address only: your own Zotero on this computer, when you press “Read my Zotero library”. ") + "Opening a work's page in the browser is the browser's doing. Citations are matched by rules, and what is not sure is left for you.") }
             }
         },
     ), pages, onBack = back)

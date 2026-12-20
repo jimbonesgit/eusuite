@@ -51,7 +51,9 @@ class PanelRepositoryImpl @Inject constructor(
                 entity.id to Metric(
                     id = entity.id,
                     name = entity.name,
-                    inputType = Metric.InputType.valueOf(entity.inputType),
+                    // A kind this build does not know (a newer device's row) must
+                    // not stop the home from opening: it reads as text.
+                    inputType = Metric.InputType.fromStored(entity.inputType),
                     surveyId = entity.surveyId,
                     config = entity.config,
                     unit = entity.unit,
@@ -61,7 +63,7 @@ class PanelRepositoryImpl @Inject constructor(
                     description = entity.description,
                     groupTag = entity.groupTag,
                     tags = entity.tags,
-                    editLockMode = Metric.EditLockMode.valueOf(entity.editLockMode),
+                    editLockMode = Metric.EditLockMode.fromStored(entity.editLockMode),
                     editGraceMinutes = entity.editGraceMinutes,
                     isArchived = entity.isArchived,
                 )

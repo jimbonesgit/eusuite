@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -322,8 +323,8 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                                 if (tab == Tab.STOPWATCH && history.runs.isNotEmpty()) Action("Earlier runs") { page = Page.History }
                                 Action("Data") { page = Page.Data }
                                 Divider()
-                                Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
-                                Switch("Notify for eutime's own alarms and timers", notificationsOn) { prefs.notifications = it; notificationsOn = it }
+                                Choice("Theme", listOf("Dark", "Light", "As the computer"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
+                                Switch("Show in notifications", notificationsOn) { prefs.notifications = it; notificationsOn = it }
                             }
                         }
                     }
@@ -362,9 +363,10 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
     com.eumeter.euclock.QuickAlarmDial(quick, clocks, chips, onEdit = { page = Page.Edit(it, it.kind) }, onClose = { quick = null })
 }
 
-/** Escape = Back (the desktop's dismiss key, as eumeter desktop's LocalDismissHandler). */
-private fun Modifier.onEscape(back: () -> Unit): Modifier = this.onPreviewKeyEvent { e ->
-    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { if (com.eumeter.euclock.EditorLeave.ask?.invoke() != true) back(); true } else false
+/** Escape, Alt+Left and the mouse's back button = Back (the desktop's dismiss key, as eumeter desktop's LocalDismissHandler). */
+private fun Modifier.onEscape(back: () -> Unit): Modifier {
+    val leave = { if (com.eumeter.euclock.EditorLeave.ask?.invoke() != true) back(); true }
+    return this.onPreviewKeyEvent { e -> com.eumeter.look.euIsBackKey(e) && leave() }.euMouseBack(leave)
 }
 
 /** Settings: the theme, the own engine's notifications, and which engine is in charge. */
@@ -388,7 +390,7 @@ private fun DeskSettingsPage(theme: ThemeMode, setTheme: (ThemeMode) -> Unit, no
             false -> "eumeter isn't running: eutime keeps its own plain alarms and timers. " + com.eumeter.euclock.EditorPlace.OWN_ON_DESKTOP + " When eumeter starts, they are handed over to it."
             null -> ""
         }, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-        com.eumeter.look.EuSwitchRow("Notify for eutime's own alarms and timers", notifications, setNotifications)
+        com.eumeter.look.EuSwitchRow("Show in notifications", notifications, setNotifications)
         Spacer(Modifier.height(16.dp))
         com.eumeter.look.EuSection("Stopwatches")
         var keep by remember { mutableStateOf(prefs.keepRuns) }

@@ -88,8 +88,11 @@ object SessionsAcross {
         sessions.sortedWith(compareBy<S> { whose(it).ordinal }.thenBy { startedAt(it) })
 
     /** "Anna’s session · 0:12:03 · view only" — another person's session, as a quiet line under the person's own. */
-    fun othersLine(paused: Boolean, clock: String, where: String?): String =
-        "${where ?: "someone else’s"} session${if (paused) " (paused)" else ""} · $clock · $VIEW_ONLY"
+    fun othersLine(paused: Boolean, clock: String?, where: String?): String =
+        "${where ?: "someone else’s"} session${if (paused) " (paused)" else ""}${if (clock == null) "" else " · $clock"} · $VIEW_ONLY"
+
+    /** The switch's words, in the banner's ⋮ and in the room's settings. */
+    const val TIME_SWITCH = "Show how long the session has run"
 
     /**
      * The door's session line, several sessions at once, the person's own
@@ -124,9 +127,16 @@ object SessionsAcross {
         Whose.SOMEONE_ELSE -> writer?.userName?.takeIf { it.isNotBlank() }?.let { "$it’s" } ?: "someone else’s"
     }
 
-    /** The banner's second line: "session active · 0:12:03 · on Desktop". */
-    fun headline(paused: Boolean, clock: String, where: String?): String {
-        val base = (if (paused) "session paused" else "session active") + " · " + clock
+    /**
+     * The banner's second line: "session active · 0:12:03 · on Desktop".
+     * [clock] null = the person hid how long it has been running (Jim,
+     * 2026-12-20: "a hide/show switch for the time current session has been
+     * running"): the session still says that it runs. Hiding is this
+     * device's, per room, never the room's: in a shared room one person's
+     * wish must not hide the others' clocks.
+     */
+    fun headline(paused: Boolean, clock: String?, where: String?): String {
+        val base = (if (paused) "session paused" else "session active") + (if (clock == null) "" else " · $clock")
         return if (where == null) base else "$base · $where"
     }
 

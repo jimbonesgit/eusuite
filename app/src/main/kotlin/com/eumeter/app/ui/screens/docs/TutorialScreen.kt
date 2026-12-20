@@ -44,6 +44,7 @@ import javax.inject.Inject
 @HiltViewModel
 class TutorialViewModel @Inject constructor(
     private val settings: SettingsDataStore,
+    private val runner: com.eumeter.app.domain.usecase.BackupRunner,
 ) : ViewModel() {
     fun markSeen() {
         viewModelScope.launch { settings.setTutorialSeen(true) }
@@ -53,7 +54,11 @@ class TutorialViewModel @Inject constructor(
     val storageFolderUri = settings.storageFolderUri
 
     fun setStorageFolder(uri: String) {
-        viewModelScope.launch { settings.setStorageFolderUri(uri) }
+        viewModelScope.launch {
+            settings.setStorageFolderUri(uri)
+            // a folder that already holds a record is read at once
+            runner.start("folder-chosen", queueIfBusy = true)
+        }
     }
 }
 

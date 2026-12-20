@@ -1438,6 +1438,7 @@ class DesktopStore(
         val current = tables[table]?.get(key) ?: return false
         val copy = JSONObject(current.toString())
         copy.mutate()
+        if (inRoom) stampRoom(copy)
         copy.put("updatedAt", SyncStamp.now())
         copy.put("writerId", writerId)
         tables.getValue(table)[key] = copy
@@ -1446,6 +1447,18 @@ class DesktopStore(
         if (!inRoom) recordRemovedPanels(current, copy)
         save()
         return true
+    }
+
+    /** A tile made inside a room belongs to that room's surface, as the phone
+     *  writes it. Without its uid the tile was kept in the room's layout and
+     *  drawn nowhere (the surface filter reads it). Done here, once, so no way
+     *  of adding a tile can forget it. */
+    private fun stampRoom(layout: JSONObject) {
+        val panels = layout.optJSONArray("panels") ?: return
+        for (i in 0 until panels.length()) {
+            val p = panels.optJSONObject(i) ?: continue
+            if (p.isNull("parentPanelId") && p.isNull("roomUid")) p.put("roomUid", roomUid)
+        }
     }
 
     companion object {

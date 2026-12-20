@@ -312,7 +312,7 @@ private fun SurveyHub(
                                 },
                             )
                             com.eumeter.look.EuMenuItem(
-                                text = { EuLabel("Put on home grid") },
+                                text = { EuLabel("Put on home") },
                                 enabled = adapter.rowOf(survey)?.let {
                                     SurveyOps.metricForSurvey(store, it)
                                 } == null,

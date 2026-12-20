@@ -23,10 +23,16 @@ data class Player(
     /** What comes next, where the app says so (most do not). */
     val queue: List<Queued> = emptyList(),
     val queueAt: Long = -1,
+    /** The app's own further buttons, as it gives them to the system (Spotify: shuffle, repeat, like), in its order and its words. */
+    val own: List<Own> = emptyList(),
 ) {
+    data class Own(val action: String, val name: String, val icon: Int) {
+        val shuffles: Boolean get() = (action + " " + name).contains("shuffle", ignoreCase = true)
+    }
+
     /** AWAY: the app has nothing open to control just now; its tile stays and wakes it. */
     enum class State { PLAYING, WAITING, PAUSED, AWAY }
-    enum class Can { PLAY, PAUSE, NEXT, PREVIOUS, SEEK, QUEUE }
+    enum class Can { PLAY, PAUSE, NEXT, PREVIOUS, SEEK, QUEUE, LINK }
     data class Queued(val id: Long, val title: String, val subtitle: String)
 
     /** Sounding, or about to (buffering counts: it was started). */

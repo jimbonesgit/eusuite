@@ -470,6 +470,14 @@ internal fun RoomSettingsDialog(
                     },
                 )
                 Spacer(Modifier.height(8.dp))
+                if (requireSession && room != null) {
+                    var showTime by remember(uid) { mutableStateOf(com.eumeter.desktop.store.Prefs.sessionTimeShown(uid)) }
+                    com.eumeter.look.EuSwitchRow(
+                        com.eumeter.ui.room.SessionsAcross.TIME_SWITCH, showTime,
+                        { on -> showTime = on; com.eumeter.desktop.store.Prefs.setSessionTimeShown(uid, on) },
+                        about = "In the room's banner, on this computer. A click on the time there does the same.",
+                    )
+                }
                 // ── Start survey — BELOW the sessions switch, because it is a
                 // consequence of sessions: asked when one begins, so without
                 // sessions it is not shown at all (the phone's rule).

@@ -29,6 +29,8 @@ class EuFamilyProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         // every family app follows eumeter's "Hide the clock" from its first moment (ClockFollow)
         context?.let { c -> runCatching { ClockFollow.start(c) } }
+        // and knows its screen in front, so what it opens in another family app lies over it (EuSeam.open)
+        context?.let { c -> runCatching { EuFront.start(c) } }
         return true
     }
 

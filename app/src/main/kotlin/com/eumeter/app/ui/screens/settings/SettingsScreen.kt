@@ -169,7 +169,7 @@ fun SettingsScreen(
                     // Creating it can fail (odd provider, read-only tree) —
                     // the picked folder still works as a record root, so fall
                     // back to it rather than leaving the user with nothing.
-                    viewModel.setStorageFolderUri((target ?: uri).toString())
+                    viewModel.chooseStorageFolder((target ?: uri).toString())
                 }
             }
         }
@@ -1359,7 +1359,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                     Spacer(Modifier.height(6.dp))
-                    FilledTonalButton(onClick = openEusync) { EuLabel("Open eusync\u2026") }
+                    FilledTonalButton(onClick = openEusync) { EuLabel("Open eusync") }
                 }
                 else -> {
                     val mins = (System.currentTimeMillis() - lastAt) / 60_000

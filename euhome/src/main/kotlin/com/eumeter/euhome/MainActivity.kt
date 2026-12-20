@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
@@ -500,14 +502,18 @@ class MainActivity : ComponentActivity() {
         // stood in the single column. Clear of the status bar and the bottom
         // buttons: Android draws apps edge to edge now.
         val pages = com.eumeter.look.rememberEuSettingsState()
-        // Back steps out of a group's page (or a search) first; on the first page it is the system's
-        androidx.activity.compose.BackHandler(enabled = pages.open != null || pages.query.isNotEmpty()) { pages.back() }
+        // HOME AND SETTINGS, as in every family app (Jim, 2026-12-20: "euhome no setting and top bar like other
+        // apps"): home says what is on and what needs the person; the gear leads to the settings. A row of home
+        // opens its place in the settings, and Back from there is home again, not the settings' front page.
+        var settings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val atHome = !settings && pages.open == null
+        androidx.activity.compose.BackHandler(enabled = !atHome) { if (!pages.back()) settings = false }
         // A LINK OR A STATUS ROW ASKED FOR ONE SECTION (U45): its group's page opens at it, and it is lit for a moment
         LaunchedEffect(focusNonce) {
             val key = focus ?: return@LaunchedEffect
             focus = null
             val (group, label) = HomePages.place(key)
-            if (group == null) { while (pages.back()) Unit } else pages.go(group, label)
+            if (group == null) { while (pages.back()) Unit; settings = false } else pages.go(group, label)
         }
         val through = BlockWords.throughMissing(contactsOn, screenOn, dndOn, notifsOn)
         val notifs = BlockWords.service(notifsOn, notifBound, BlockService.processAgeMs())
@@ -920,9 +926,16 @@ class MainActivity : ComponentActivity() {
         }
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                com.eumeter.look.EuSettingsPages(
-                    groups, pages, onBack = null, title = "euhome",
-                    lead = {
+                if (atHome) Column(Modifier.fillMaxSize()) {
+                    com.eumeter.look.EuTopBar("euhome", onBack = null) {
+                        com.eumeter.look.EuGearMenu(onOpenSettings = { settings = true }) {
+                            Choice("Theme", com.eumeter.look.EuThemeChoice.entries.map { it.label("phone") },
+                                com.eumeter.look.EuThemeChoice.entries.indexOf(com.eumeter.look.EuTheme.choice)) { com.eumeter.look.EuTheme.set(com.eumeter.look.EuThemeChoice.entries[it]) }
+                            Divider()
+                            Action("Turn everything off\u2026") { focusOn("off") }
+                        }
+                    }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
                         running()
                     // WHERE EACH THING STANDS (U47): the first screen answers "what is on, what needs me"
                     Sect("status") {
@@ -991,9 +1004,11 @@ class MainActivity : ComponentActivity() {
                             title = "If you uninstall euhome",
                         )
                     }
-                    },
-                    leadWords = HomePages.LEAD_WORDS,
-                    // room for the words at the foot (EuChipHost) over the last row
+                        // room for the words at the foot (EuChipHost) over the last row
+                        Gap(56)
+                    }
+                } else com.eumeter.look.EuSettingsPages(
+                    groups, pages, onBack = { while (pages.back()) Unit; settings = false },
                     foot = { Gap(56) },
                 )
                 // WHAT DIDN'T HAPPEN (F1), where the person is looking; long enough to read a sentence

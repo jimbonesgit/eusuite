@@ -899,4 +899,57 @@ val PRESETS: List<Preset> = listOf(
         Query(Measure.TEMP_H, Stat.MEAN, across = Across.HOUR_OF_DAY, form = Form.LINE)) { _, z, _ -> Period(z - 9, z) },
     Preset("frostChance", "Chance of frost by date", "For each date, the share of days with a low under 0 °C over thirty years.",
         Query(Measure.LOW, Stat.BELOW, 0f, Across.DAY_OF_YEAR, form = Form.LINE)) { _, z, _ -> Period(z - 29, z) },
+    // ── What a city's climate section is read for (Jim, 2026-12-20), beside the questions above ──
+    Preset("hottest", "The hottest day of each year", "Each year's highest temperature since 1940, with the trend.",
+        Query(Measure.HIGH, Stat.MAX, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("coldest", "The coldest night of each year", "Each year's lowest temperature since 1940, with the trend.",
+        Query(Measure.LOW, Stat.MIN, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("monthsWarm", "How warm each month is", "Each month's daily highs over thirty years, as boxes: the middle half, nine in ten, the extremes.",
+        Query(Measure.HIGH, Stat.MEAN, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 29, z) },
+    Preset("tropical", "Nights that stay above 20°", "How many nights each year never fell to 20 °C, with the trend.",
+        Query(Measure.LOW, Stat.ABOVE, 20f, Across.TIME, Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("frostDays", "Nights of frost", "How many nights each year fell below 0 °C, with the trend.",
+        Query(Measure.LOW, Stat.BELOW, 0f, Across.TIME, Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("rainYears", "Wet years and dry years", "Each year's precipitation added up since 1940, with the trend.",
+        Query(Measure.RAIN, Stat.SUM, across = Across.TIME, grain = Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("rainChance", "Chance of rain by date", "For each date, the share of days with over 1 mm over thirty years.",
+        Query(Measure.RAIN, Stat.ABOVE, 1f, Across.DAY_OF_YEAR, form = Form.LINE)) { _, z, _ -> Period(z - 29, z) },
+    Preset("wettest", "The wettest day of each year", "The most precipitation in one day, each year since 1940.",
+        Query(Measure.RAIN, Stat.MAX, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("snowYears", "How much snow each year", "Each calendar year's snowfall added up since 1940, with the trend.",
+        Query(Measure.SNOW, Stat.SUM, across = Across.TIME, grain = Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("sunMonths", "Sunny months", "Each month's hours of sunshine over thirty years, as boxes.",
+        Query(Measure.SUN, Stat.SUM, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 29, z) },
+    Preset("cloudMonths", "Cloudy months", "Each month's cloud cover by the hour, over the last ten years.",
+        Query(Measure.CLOUD, Stat.MEAN, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 9, z) },
+    Preset("humidMonths", "How humid each month is", "Relative humidity by the hour over the last ten years, month by month.",
+        Query(Measure.HUMID, Stat.MEAN, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 9, z) },
+    Preset("muggy", "Muggy or dry", "The dew point month by month over the last ten years: from about 16 °C the air feels close.",
+        Query(Measure.DEW, Stat.MEAN, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 9, z) },
+    Preset("windMonths", "Windy months", "Each day's strongest gust over thirty years, month by month, as boxes.",
+        Query(Measure.GUST, Stat.MEAN, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 29, z) },
+    Preset("storms", "The strongest gust of each year", "Each year's highest gust since 1940, with the trend.",
+        Query(Measure.GUST, Stat.MAX, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
 )
+
+/** A subject of the start page: its questions, in the order shown. */
+class Topic(val id: String, val title: String, val about: String, ids: List<String>) {
+    val presets: List<Preset> = ids.map { i -> PRESETS.first { it.id == i } }
+}
+
+/**
+ * WHAT PEOPLE WANT TO KNOW OF A PLACE'S CLIMATE, by subject, after the parts
+ * of a Wikipedia climate section (temperature, precipitation, sunshine,
+ * humidity, wind, frost and snow, change over time). Every preset is in one.
+ */
+val TOPICS: List<Topic> = listOf(
+    Topic("warmth", "Warmth and cold", "How hot, how cold, and when", listOf("monthsWarm", "year", "hottest", "coldest", "hot", "tropical", "dayHours")),
+    Topic("rain", "Rain", "How much, how often, which months", listOf("wet", "rainChance", "rainYears", "wettest", "rainTemp")),
+    Topic("sky", "Sun, cloud and humidity", "Bright or grey, dry or close", listOf("sunMonths", "cloudMonths", "humidMonths", "muggy")),
+    Topic("frost", "Frost and snow", "First and last frost, hard winters", listOf("frost", "lastfrost", "frostChance", "frostDays", "snowYears")),
+    Topic("wind", "Wind", "Windy months, the strongest gusts", listOf("windMonths", "storms")),
+    Topic("change", "Is it changing?", "Since 1940, with the trend and how well it fits", listOf("warmer", "summers", "thenNow")),
+)
+
+/** The subject a question belongs to. */
+fun topicOf(p: Preset): Topic? = TOPICS.firstOrNull { t -> t.presets.any { it.id == p.id } }

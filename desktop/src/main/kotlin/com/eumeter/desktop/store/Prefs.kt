@@ -419,6 +419,15 @@ object Prefs {
         store(p)
     }
 
+    /** Does [roomUid]'s banner say how long the session has been running, on this computer? Shown unless hidden (SessionsAcross.headline). */
+    fun sessionTimeShown(roomUid: String): Boolean = load().getProperty("sessionTimeHidden.$roomUid") != "true"
+
+    fun setSessionTimeShown(roomUid: String, shown: Boolean) {
+        val p = load()
+        if (shown) p.remove("sessionTimeHidden.$roomUid") else p.setProperty("sessionTimeHidden.$roomUid", "true")
+        store(p)
+    }
+
     /**
      * The sessions THIS COMPUTER follows (docs/SESSIONS_ACROSS_DEVICES.md):
      * started here, or joined here ("Join on this computer"). Null = never

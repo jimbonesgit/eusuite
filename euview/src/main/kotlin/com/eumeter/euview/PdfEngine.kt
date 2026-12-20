@@ -374,12 +374,13 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             }
         }
         if (goTo) GoToPageDialog(pages, page, onDismiss = { goTo = false }) { n -> goTo = false; call("euHost.goTo($n)") }
-        // SAVE HAS ITS OWN ROW, only while there is something to save
-        if (changed) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (draftPending && !engineDirty) "Put back, not saved yet" else "Annotations not saved", Modifier.weight(1f),
+        // SAVE HAS ITS OWN ROW: from the moment annotating starts, so the first stroke
+        // never pushes the page down under the finger; otherwise only with something to save
+        if (changed || annotating) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (!changed) "Nothing to save yet" else if (draftPending && !engineDirty) "Put back, not saved yet" else "Annotations not saved", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = { save(asCopy = true) }, enabled = !saving && !parking) { EuLabel("Save a copy…") }
-            if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving && !parking) { EuLabel(if (saving) "Saving…" else "Save") }
+            TextButton(onClick = { save(asCopy = true) }, enabled = changed && !saving && !parking) { EuLabel("Save a copy…") }
+            if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = changed && !saving && !parking) { EuLabel(if (saving) "Saving…" else "Save") }
         }
         if (annotating) AnnotateBar(
             tool = tool, canUndo = canUndo, canRedo = canRedo, enabled = !saving, prefs = prefs,

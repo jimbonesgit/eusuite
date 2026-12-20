@@ -153,7 +153,21 @@ class SmartTubeData(context: Context) : PhoneData {
             if (GeneralData.instance(app).isProxyEnabled) ProxyManager(app).configureSystemProxy()
         }
 
-        fun say(error: Throwable?): String = error?.message?.takeIf { it.isNotBlank() } ?: error?.javaClass?.simpleName ?: "?"
+        /** What went wrong, for a person. A network error's own text is a program's ("java.net.UnknownHostException: …"), so those are said in words. */
+        fun say(error: Throwable?): String {
+            var e: Throwable? = error
+            repeat(8) {
+                when (e) {
+                    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> return "There is no connection to it just now."
+                    is java.net.SocketTimeoutException -> return "It took too long to answer."
+                    is javax.net.ssl.SSLException -> return "A safe connection could not be made."
+                }
+                e = e?.cause
+            }
+            return ownWords(error)
+        }
+
+        private fun ownWords(error: Throwable?): String = error?.message?.takeIf { it.isNotBlank() } ?: error?.javaClass?.simpleName ?: "?"
 
         /** RxHelper.execute with its Java callbacks named, so Kotlin picks the right one of its overloads. */
         fun <T> ask(source: Observable<T>, onResult: (T?) -> Unit, onError: (Throwable?) -> Unit, onDone: () -> Unit): Cancel =

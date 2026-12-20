@@ -17,6 +17,8 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import com.eumeter.eumusic.core.Gate
+import com.eumeter.eumusic.core.Kept
+import com.eumeter.eumusic.core.Links
 import com.eumeter.eumusic.core.Player
 import com.eumeter.eumusic.core.Shelf
 import com.eumeter.widgetkit.EuWidgets
@@ -140,9 +142,11 @@ class Players private constructor(private val ctx: Context) {
                 if (may(PlaybackState.ACTION_SKIP_TO_PREVIOUS)) add(Player.Can.PREVIOUS)
                 if (may(PlaybackState.ACTION_SEEK_TO)) add(Player.Can.SEEK)
                 if (may(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)) add(Player.Can.QUEUE)
+                if (may(PlaybackState.ACTION_PLAY_FROM_URI)) add(Player.Can.LINK)
             },
             queue = c.queue.orEmpty().map { q -> Player.Queued(q.queueId, q.description.title?.toString().orEmpty(), q.description.subtitle?.toString().orEmpty()) },
             queueAt = s?.activeQueueItemId ?: -1,
+            own = s?.customActions.orEmpty().mapNotNull { a -> a.name?.toString()?.takeIf { it.isNotBlank() }?.let { Player.Own(a.action, it, a.icon) } },
         )
     }
 
@@ -191,6 +195,60 @@ class Players private constructor(private val ctx: Context) {
         Gate.toPause(_shown.value, id, prefs.oneAtATime).forEach { controller(it)?.transportControls?.pause() }
         controller(id)?.transportControls?.skipToQueueItem(item)
     }
+    /** One of the app's own buttons pressed. */
+    fun press(id: String, own: Player.Own) { controller(id)?.transportControls?.sendCustomAction(own.action, null) }
+
+    private val icons = HashMap<String, Bitmap?>()
+    /** The app's icon as the system has it, and the picture of one of its own buttons. */
+    fun iconOf(pkg: String): Bitmap? = icons.getOrPut(pkg) { runCatching { drawn(ctx.packageManager.getApplicationIcon(pkg), 96) }.getOrNull() }
+    fun iconOf(pkg: String, own: Player.Own): Bitmap? = icons.getOrPut("$pkg/${own.icon}") {
+        runCatching { drawn(ctx.packageManager.getResourcesForApplication(pkg).getDrawable(own.icon, null), 72) }.getOrNull()
+    }
+    private fun drawn(d: android.graphics.drawable.Drawable, px: Int): Bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, px, px); d.draw(android.graphics.Canvas(b)) }
+
+    /** The gate, before [id] is started another way (a kept playlist, one of its own lists). */
+    fun quietFor(id: String) { Gate.toPause(_shown.value, id, prefs.oneAtATime).forEach { controller(it)?.transportControls?.pause() } }
+
+    // ── what the person keeps ──
+
+    private val _kept = MutableStateFlow(Kept.decode(prefs.kept))
+    val kept: StateFlow<List<Kept>> = _kept
+    private fun setKept(l: List<Kept>) { prefs.kept = Kept.encode(l); _kept.value = Kept.decode(prefs.kept) }
+    fun keep(k: Kept) = setKept(_kept.value.filter { it.link != k.link } + k)
+    fun rename(k: Kept, name: String) = setKept(_kept.value.map { if (it.link == k.link) it.copy(name = name) else it })
+    fun letGo(k: Kept) = setKept(_kept.value.filter { it.link != k.link })
+
+    /** Which apps on this phone open [link]: the service's own first, then whatever else Android names for it. */
+    fun opensWith(link: String): List<String> {
+        val f = Links.of(link) ?: return emptyList()
+        val pm = ctx.packageManager
+        val own = f.service.apps.filter { pm.getLaunchIntentForPackage(it) != null }
+        return (own + pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(f.uri)).addCategory(Intent.CATEGORY_BROWSABLE), 0).map { it.activityInfo.packageName }).distinct()
+    }
+
+    enum class Began { PLAYING, OPENED, NOT }
+
+    /**
+     * A kept thing started: where its app takes a link from outside, it plays at once, shuffled if asked (the app's own
+     * shuffle button, pressed once it shows); else the app opens on it, and its play button is one tap away there.
+     */
+    fun play(from: Context, k: Kept, shuffled: Boolean = false): Began {
+        val f = Links.of(k.link) ?: return Began.NOT
+        val uri = android.net.Uri.parse(f.uri)
+        quietFor(k.app)
+        val c = controller(k.app)
+        if (c != null && Player.Can.LINK in read(c).can) {
+            c.transportControls.playFromUri(uri, null)
+            if (shuffled) main.postDelayed({
+                read(c).own.firstOrNull { it.shuffles && !it.name.contains("disable", true) && !it.name.contains("off", true) }?.let { press(k.app, it) }
+            }, 1_500)
+            return Began.PLAYING
+        }
+        val open = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (k.app.isNotBlank() && runCatching { from.startActivity(Intent(open).setPackage(k.app)) }.isSuccess) return Began.OPENED
+        return if (runCatching { from.startActivity(open) }.isSuccess) Began.OPENED else Began.NOT
+    }
+
     fun pauseAll() { _shown.value.filter { it.on }.forEach { pause(it.id) } }
 
     /** Takes the tile away; the app is not touched, and its tile comes back when it next plays. */

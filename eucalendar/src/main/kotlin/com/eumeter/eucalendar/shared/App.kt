@@ -64,8 +64,11 @@ import com.eumeter.eucalendar.core.Shelf
 import com.eumeter.eucalendar.core.Shown
 import com.eumeter.look.EuChipHost
 import com.eumeter.look.EuClock
+import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuTheme
+import com.eumeter.look.EuThemeChoice
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
@@ -98,14 +101,19 @@ fun CalendarApp(store: Store) {
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
     val settingsPages = com.eumeter.look.rememberEuSettingsState()
-    fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    // an event a link opened (a reminder of eumeter's) is a visit: left, the app it was tapped in is back
+    var visit by remember { mutableStateOf(false) }
+    fun back() {
+        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+        if (visit && stack.isEmpty()) { visit = false; host.giveBack() }
+    }
     host.Back(stack.isNotEmpty()) { if (stack.lastOrNull() != Page.Settings || !settingsPages.back()) back() }
 
     // a family link: eu://eucalendar/day/<date> (eumeter's "Open eucalendar"), eu://eucalendar/event/<calendar>/<uid> (a reminder's link)
     LaunchedEffect(store.wantedDay) {
-        store.wantedDay?.let { selected = it; month = YearMonth.from(it); stack.clear(); store.wantedDay = null }
+        store.wantedDay?.let { selected = it; month = YearMonth.from(it); stack.clear(); visit = false; store.wantedDay = null }
     }
-    LaunchedEffect(store.handed) { if (store.handed != null && stack.lastOrNull() != Page.Calendars) { stack.clear(); stack.add(Page.Calendars) } }
+    LaunchedEffect(store.handed) { if (store.handed != null && stack.lastOrNull() != Page.Calendars) { stack.clear(); visit = false; stack.add(Page.Calendars) } }
     LaunchedEffect(store.wantedEvent, store.ready) {
         val (calId, uid) = store.wantedEvent ?: return@LaunchedEffect
         if (!store.ready) return@LaunchedEffect
@@ -115,7 +123,7 @@ fun CalendarApp(store: Store) {
         val next = com.eumeter.eucalendar.core.Occurrences.nextStart(store.eventsOf(calId), e, System.currentTimeMillis() - 3_600_000L, store.zone)
         val day = next?.firstDay ?: e.start.date
         selected = day; month = YearMonth.from(day); stack.clear()
-        store.rows(day, day).firstOrNull { it.calendarId == calId && it.occurrence?.event?.uid == uid }?.let { stack.add(Page.Detail(it, day)) }
+        store.rows(day, day).firstOrNull { it.calendarId == calId && it.occurrence?.event?.uid == uid }?.let { stack.add(Page.Detail(it, day)); visit = true }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -164,6 +172,7 @@ internal fun today(): LocalDate {
 private fun MonthScreen(
     store: Store, month: YearMonth, onMonth: (YearMonth) -> Unit, selected: LocalDate, onSelect: (LocalDate) -> Unit, open: (Page) -> Unit,
 ) {
+    val host = LocalCalHost.current
     val today = today()
     val away = month != YearMonth.from(today)
     var jumping by remember { mutableStateOf(false) }
@@ -179,7 +188,14 @@ private fun MonthScreen(
             IconButton(onClick = { onMonth(month.minusMonths(1)) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous month") }
             IconButton(onClick = { onMonth(month.plusMonths(1)) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next month") }
             IconButton(onClick = { open(Page.Calendars) }) { Icon(Icons.Outlined.Layers, "Calendars") }
-            IconButton(onClick = { open(Page.Settings) }) { Icon(EuIcons.Settings, "Settings") }
+            // the family's gear: the calendars shown, the week, the theme, then everything
+            EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
+                store.calendars.forEach { c -> Switch(c.name, c.on) { on -> store.change(c.id) { copy(on = on) } } }
+                if (store.eumeterHere) Switch("eumeter's alarms and reminders", store.settings.eumeterLayer) { on -> store.set { copy(eumeterLayer = on) } }
+                Divider()
+                Choice("Week starts on", DAY_NAMES, Shelf.DAYS.indexOf(store.settings.weekStart).coerceAtLeast(0)) { i -> store.set { copy(weekStart = Shelf.DAYS[i]) } }
+                Choice("Theme", EuThemeChoice.entries.map { it.label(host.device) }, EuThemeChoice.entries.indexOf(EuTheme.choice)) { EuTheme.set(EuThemeChoice.entries[it]) }
+            }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val grid: @Composable (Modifier) -> Unit = { m -> com.eumeter.look.EuEndlessPager(

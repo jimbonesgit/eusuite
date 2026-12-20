@@ -26,6 +26,6 @@ class KeyDoors {
 fun handleKey(keys: KeyDoors, ev: KeyEvent): Boolean {
     if (ev.type != KeyEventType.KeyDown) return false
     keys.page?.let { if (it(ev)) return true }
-    if (ev.key == Key.Escape) keys.back?.let { it(); return true }
+    if (com.eumeter.look.euIsBackKey(ev)) keys.back?.let { it(); return true }
     return false
 }

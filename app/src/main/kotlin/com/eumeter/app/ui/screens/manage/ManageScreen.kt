@@ -309,7 +309,7 @@ private fun MetricListItem(
             IconButton(onClick = onAddToHome) {
                 Icon(
                     imageVector        = Icons.Outlined.AddHome,
-                    contentDescription = "Add to home screen",
+                    contentDescription = "Put on home",
                     tint               = MaterialTheme.colorScheme.primary,
                 )
             }

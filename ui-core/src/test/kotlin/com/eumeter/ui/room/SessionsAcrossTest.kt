@@ -26,6 +26,10 @@ class SessionsAcrossTest {
         assertTrue(SessionsAcross.canJoin(w))
         assertEquals("on Pixel", SessionsAcross.where(w, "w-phone", me, phone))
         assertEquals("session active · 0:12:03 · on Pixel", SessionsAcross.headline(false, "0:12:03", "on Pixel"))
+        // the running time hidden: it still says that a session runs, and whose
+        assertEquals("session active · on Pixel", SessionsAcross.headline(false, null, "on Pixel"))
+        assertEquals("session paused", SessionsAcross.headline(true, null, null))
+        assertEquals("Anna’s session · view only", SessionsAcross.othersLine(false, null, "Anna’s"))
     }
 
     @Test fun anotherPersonsSessionIsTheirsAndNeverJoinable() {

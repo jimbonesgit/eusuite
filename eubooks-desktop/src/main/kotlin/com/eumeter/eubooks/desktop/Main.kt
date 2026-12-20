@@ -1,5 +1,6 @@
 package com.eumeter.eubooks.desktop
 
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,30 +35,8 @@ import com.eumeter.look.euDark
 import kotlinx.coroutines.launch
 import java.io.File
 
-/**
- * Back on the desktop: Escape, given to the newest Back that is enabled (the one
- * composed last answers first, as Android's back dispatcher). The same as
- * euweather desktop's DeskBack.
- */
-class DeskBack {
-    private class Holder(var enabled: Boolean, var onBack: () -> Unit)
-    private val holders = ArrayList<Holder>()
-
-    @Composable
-    fun Register(enabled: Boolean, onBack: () -> Unit) {
-        val h = remember { Holder(enabled, onBack) }
-        h.enabled = enabled; h.onBack = onBack
-        DisposableEffect(h) {
-            synchronized(holders) { holders.add(h) }
-            onDispose { synchronized(holders) { holders.remove(h) } }
-        }
-    }
-
-    fun back(): Boolean {
-        val h = synchronized(holders) { holders.lastOrNull { it.enabled } } ?: return false
-        h.onBack(); return true
-    }
-}
+/** Back on the computer: the family's own (eu-look/desktop DeskBack: Escape, Alt+Left, the mouse's back button). */
+typealias DeskBack = com.eumeter.look.desk.DeskBack
 
 /** What only the computer does: the window's Escape, the file chooser, the clipboard, the browser. */
 class DeskHost(private val backs: DeskBack) : BooksHost {
@@ -104,6 +83,10 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     override val doorDir: File get() = File(libraryDir, "From Kindle")
 
     override fun showFolder(dir: File) { runCatching { ProcessBuilder("xdg-open", dir.absolutePath).start() } }
+
+    /** The person's own file in their own folder: into the wastebasket, never gone for good. */
+    override fun discard(file: File): Boolean = runCatching { ProcessBuilder("gio", "trash", file.absolutePath).start().waitFor() == 0 }.getOrDefault(false) ||
+        runCatching { java.awt.Desktop.getDesktop().moveToTrash(file) }.getOrDefault(false)
 
     override fun lookPlaces(ways: Set<String>, downloads: Boolean): List<LookPlace> {
         val out = ArrayList<LookPlace>()
@@ -193,7 +176,7 @@ fun main(args: Array<String>) {
         val page: @Composable () -> Unit = {
             CompositionLocalProvider(LocalHost provides host) {
                 EuFamily(euDark()) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BooksApp(store, kindle) }
+                    Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) { BooksApp(store, kindle) }
                 }
             }
         }
@@ -207,7 +190,7 @@ fun main(args: Array<String>) {
             // made where it was left, so its first frame is there (eu-desk WindowMemory.opening): given only the
             // default size, the window was first drawn there and then moved and resized to the kept place
             state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eubooks", 760, 980, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) },
-            onPreviewKeyEvent = { e -> e.type == KeyEventType.KeyDown && e.key == Key.Escape && backs.back() },
+            onPreviewKeyEvent = { backs.key(it) },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eubooks"); onDispose { m.close() } }
             // one place to drop files: anything dropped on the window goes through the Kindle door (books into the library)

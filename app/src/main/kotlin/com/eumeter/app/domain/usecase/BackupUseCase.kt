@@ -5191,7 +5191,7 @@ class BackupUseCase @Inject constructor(
         return buildString {
             appendLine("---")
             appendLine("metric: ${metric.name}")
-            appendLine("type: ${Metric.InputType.valueOf(metric.inputType).displayName}")
+            appendLine("type: ${runCatching { Metric.InputType.valueOf(metric.inputType).displayName }.getOrDefault(metric.inputType)}")
             metric.tags?.takeIf { it.isNotBlank() }?.let { appendLine("tags: $it") }
             appendLine("---")
             var currentDay: String? = null

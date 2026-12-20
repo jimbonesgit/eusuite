@@ -258,6 +258,17 @@ another app (an EPUB shared or opened *is* taken in, through the Kindle door bel
 on Jim's phone or computer. **A real Export notebook and My
 Clippings.txt from Jim would be the best next test of the import** (only made-up samples were used).
 
+### Settings, finding and getting about (2026-12-20, Jim: "eubooks settings and navigation etc lacking badly")
+
+- **The library** leads with the book being read, then the shelf by what was read last or added last (never by name).
+  Add, Search (titles and everything highlighted) and the gear stand at the top; a book's menu has Remove….
+- **Settings** (`shared/Settings.kt`): size, serifs or not, line spacing, margins, even or ragged edges, page turn, order
+  of the shelf. The reader's **Aa** shows the same rows.
+- **The reader**: Find (Ctrl+F; `core/BookFind.kt`, accents and capitals folded), bookmarks, a slider along the foot.
+  After a jump a chip "Back to N%" and Back both return to the page left.
+- The phone's lower edges are claimed for the page curl (`Host.pageEdges`), so a corner can be pulled.
+
+
 ### Bring your Kindle (2026-11-28)
 
 Jim, 2026-11-28: "automate the process where we can. ideally users can link their kindle, and then eubooks

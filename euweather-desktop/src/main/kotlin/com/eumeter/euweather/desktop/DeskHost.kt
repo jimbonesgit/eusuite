@@ -127,31 +127,8 @@ class DeskHost(private val back: DeskBack, private val store: Store? = null) : W
     }
 }
 
-/**
- * Back on the desktop: Escape, given to the newest Back that is enabled —
- * the same order Android's back dispatcher keeps (the one composed last
- * answers first).
- */
-class DeskBack {
-    private class Holder(var enabled: Boolean, var onBack: () -> Unit)
-    private val holders = ArrayList<Holder>()
-
-    @Composable
-    fun Register(enabled: Boolean, onBack: () -> Unit) {
-        val h = remember { Holder(enabled, onBack) }
-        h.enabled = enabled; h.onBack = onBack
-        DisposableEffect(h) {
-            synchronized(holders) { holders.add(h) }
-            onDispose { synchronized(holders) { holders.remove(h) } }
-        }
-    }
-
-    /** Escape: true when something went back. */
-    fun back(): Boolean {
-        val h = synchronized(holders) { holders.lastOrNull { it.enabled } } ?: return false
-        h.onBack(); return true
-    }
-}
+/** Back on the computer: the family's own (eu-look/desktop DeskBack: Escape, Alt+Left, the mouse's back button). */
+typealias DeskBack = com.eumeter.look.desk.DeskBack
 
 /**
  * TELLING ON THE DESKTOP: what is due ([alertsDue], the phone's very rule)

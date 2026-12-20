@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -870,7 +871,11 @@ fun DesktopNewWidgetDialog(onCreate: (name: String, spec: WidgetSpec) -> Unit, o
                         WidgetKind.basics.forEach { k ->
                             NewWidgetTile(widgetKindIcon(k), k.title) { onCreate(k.title, WidgetSpec(k)) }
                             // A WORLD CLOCK is a clock with a place — beside the clock.
-                            if (k == WidgetKind.CLOCK) NewWidgetTile(Icons.Outlined.Public, "World clock") { worldClock = true }
+                            if (k == WidgetKind.CLOCK) {
+                                NewWidgetTile(Icons.Outlined.Public, "World clock") { worldClock = true }
+                                // "–:–" until a click shows the time (Jim, 2026-12-20)
+                                NewWidgetTile(Icons.Outlined.VisibilityOff, "Hidden clock") { onCreate("Hidden clock", WidgetSpec(k, peek = true)) }
+                            }
                         }
                     }
                     WidgetKind.appWays.forEach { k ->

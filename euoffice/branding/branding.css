@@ -690,3 +690,31 @@ body:has(> #strip[role='tablist']) {
 .eu-ref-hit:hover{outline:1px solid var(--color-primary)}
 .eu-ref-done{opacity:.55}
 .eu-ref-item .eu-ref-btn{background:var(--color-main-background) !important}
+
+/* ── 2026-12-20: a comment's sheet on the phone (layer_comments.py) ───────── */
+#mobile-wizard.eu-sheet #mobile-wizard-titlebar {
+	touch-action: none;
+	padding-top: 8px;
+}
+#mobile-wizard.eu-sheet #mobile-wizard-titlebar::before {
+	content: '';
+	position: absolute;
+	top: 5px;
+	left: 50%;
+	width: 40px;
+	height: 4px;
+	margin-left: -20px;
+	border-radius: 2px;
+	background: var(--color-border-dark, var(--color-border));
+}
+.eu-all-comments {
+	margin: 0 12px 0 auto !important;
+	padding: 4px 12px !important;
+	min-height: 32px;
+	border: none;
+	border-radius: 16px;
+	background-color: var(--color-background-dark);
+	color: var(--color-main-text);
+	font: inherit;
+	font-size: 14px;
+}

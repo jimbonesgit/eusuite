@@ -14,7 +14,7 @@
 set -u
 cd "$(dirname "$0")/.."
 OWNER=jimbonesgit; REPO=eusuite
-PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic euinstaller)
+PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eureferences eumusic euinstaller)
 DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
       euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop euinstaller-desktop)
 LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk

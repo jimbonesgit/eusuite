@@ -215,6 +215,10 @@ data class WidgetSpec(
     /** A CLOCK's time zone (IANA id, "Asia/Tokyo"); blank = wherever the
      *  device is. World clocks are clocks with a zone (Jim, 2026-10-27). */
     val zone: String = "",
+    /** A CLOCK THAT IS HIDDEN UNTIL TAPPED (Jim, 2026-12-20: "a clock that's tap to hide tap to show … to use
+     *  when clock hidden but want to be able to check"): "–:–" until a tap shows the time, another hides it
+     *  again. The person asked to look, so a tap shows it also while eumeter hides the clock. Stored only when on. */
+    val peek: Boolean = false,
     /** The quiet notification dot, on by default; a panel can turn its
      *  own off (Jim, 2026-10-29). Stored only when off. */
     val dot: Boolean = true,
@@ -281,6 +285,7 @@ data class WidgetSpec(
         if (iconMode != null) o.put("iconMode", iconMode.key) else o.remove("iconMode")
         if (glow) o.put("glow", true) else o.remove("glow")
         opt("zone", zone)
+        if (peek) o.put("peek", true) else o.remove("peek")
         if (!dot) o.put("dot", false) else o.remove("dot")
         if (hostedId != 0) o.put("hostedId", hostedId) else o.remove("hostedId")
         opt("hostedProvider", hostedProvider)
@@ -317,6 +322,7 @@ data class WidgetSpec(
                 iconMode = WidgetIconMode.of(o.optString("iconMode").ifBlank { if (o.has("tintIcon")) o.optBoolean("tintIcon").toString() else "" }),
                 glow = o.optBoolean("glow", false),
                 zone = o.optString("zone", ""),
+                peek = o.optBoolean("peek", false),
                 dot = o.optBoolean("dot", true),
                 hostedId = o.optInt("hostedId", 0),
                 hostedProvider = o.optString("hostedProvider", ""),

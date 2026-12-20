@@ -273,8 +273,9 @@ fun EuConfirm(
 
 /**
  * THE GEAR AT THE TOP RIGHT OF AN APP'S HOME. Tapping it drops down the few
- * settings worth changing without leaving the page; the last item, under a
- * divider, is always "Open settings", which leads to full control.
+ * settings worth changing without leaving the page; the last items, under a
+ * divider, are always "Other eu apps" ([EuOthers], on a phone) and "Open
+ * settings", which leads to full control.
  *
  * The quick items are written in the [EuGearMenuScope]: [EuGearMenuScope.Switch]
  * (flips in place, the menu stays open), [EuGearMenuScope.Choice] (one of
@@ -321,6 +322,7 @@ fun EuGearMenuItems(
     val scope = remember(style) { EuGearMenuScope(style) { closeNow() } }
     scope.items()
     HorizontalDivider()
+    EuOthersItem(close = close, style = style)
     EuMenuItem(text = { EuLabel("Open settings", style = style) }, onClick = { close(); onOpenSettings() })
 }
 

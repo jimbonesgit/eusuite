@@ -46,6 +46,6 @@ class PanelDaysTest {
     @Test fun theNames() {
         assertEquals("Tomorrow", panelDayName(f, now, 1))
         val d = t[now].toLocalDate().plusDays(2)
-        assertEquals(d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)), panelDayName(f, now, 2, java.util.Locale.UK))
+        assertEquals(d.format(java.time.format.DateTimeFormatter.ofPattern("EEE yyyy/MM/dd", java.util.Locale.UK)), panelDayName(f, now, 2, java.util.Locale.UK))
     }
 }

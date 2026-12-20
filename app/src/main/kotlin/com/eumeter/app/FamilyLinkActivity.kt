@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * as the launcher are untouched.
  *
  * Only OPEN links are taken here (eu://eumeter/note/<uid>, …/metric/<uid>,
- * with do=versions or do=edit); asks (delete, the record navigator's ops)
+ * with do=versions, do=edit or do=reminders, …/metric/new, …/page/tracked); asks (delete, the record navigator's ops)
  * keep going to MainActivity, where their confirmation lives. Extras are
  * dropped: this window is exported, and none of MainActivity's own extras
  * (routes, responses) may arrive through it.
@@ -40,9 +40,11 @@ class FamilyLinkActivity : MainActivity() {
         super.onCreate(savedInstanceState)
         if (!opens) { finish(); return }
         // a thing this phone doesn't hold opens nothing: say so and return, never an empty window
-        if (savedInstanceState == null) lifecycleScope.launch {
+        // (a new metric's form and "What is recorded" are pages, with nothing to look for)
+        val page = link!!.kind == com.eumeter.ui.tracked.Tracked.LINK_KIND || (link.kind == "metric" && link.params["do"] == "new")
+        if (savedInstanceState == null && !page) lifecycleScope.launch {
             val here = withContext(Dispatchers.IO) {
-                runCatching { metricDaoForLinks.getAllLiveSuspend().any { it.uid == link!!.id } }.getOrDefault(false)
+                runCatching { metricDaoForLinks.getAllLiveSuspend().any { it.uid == link.id } }.getOrDefault(false)
             }
             if (!here) {
                 android.widget.Toast.makeText(this@FamilyLinkActivity, "That isn't on this phone's eumeter.", android.widget.Toast.LENGTH_LONG).show()

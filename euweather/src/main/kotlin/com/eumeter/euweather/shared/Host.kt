@@ -62,7 +62,7 @@ interface WeatherHost {
     /** Is eumeter on this device (so "Let eumeter record these" can mean something)? */
     fun eumeterPresent(): Boolean
 
-    /** A place's own menu items above "Remove…" (the phone: "Put on home screen"); [close] shuts the menu. */
+    /** A place's own menu items above "Remove…" (the phone: "Put on home"); [close] shuts the menu. */
     @Composable fun PlaceMenuItems(place: Place, close: () -> Unit)
 
     /** Settings › Weather history: following the device in the background (the phone only). */

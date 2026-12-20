@@ -24,11 +24,15 @@
     },
     {
      "title": "Find your way",
-     "text": "Contents, all highlights in one list, and your place kept."
+     "text": "Contents, all your highlights in one list, bookmarks, and a slider along the foot. After a jump, one tap takes you back to where you were."
+    },
+    {
+     "title": "Find words",
+     "text": "Search inside the book you are reading; accents and capitals do not matter."
     },
     {
      "title": "Library",
-     "text": "Your books with their covers, in a folder you choose."
+     "text": "The book you are reading first, then the newest. Search titles and everything you highlighted."
     }
    ]
   },
@@ -60,8 +64,12 @@
    "text": "Curl, slide, none or scroll."
   },
   {
-   "title": "Text size",
-   "text": "From small to very large, for every book."
+   "title": "The page's letters",
+   "text": "Size from small to very large, with or without serifs, line spacing, margins, and even or ragged edges."
+  },
+  {
+   "title": "Order of the shelf",
+   "text": "By what you read last, or by what you added last."
   },
   {
    "title": "Four highlight colours",
@@ -69,7 +77,7 @@
   },
   {
    "title": "Where your books are",
-   "text": "Your own folder, as plain files. Nothing is copied into a hidden place."
+   "text": "On the computer, plain files in Documents/eubooks. On the phone, eubooks keeps its own copy of each book you add."
   },
   {
    "title": "Dark or light",
@@ -98,7 +106,7 @@
  },
  "notyet": [
   "Books must be EPUB without a lock. Kindle books themselves cannot be opened here; you need your own copy.",
-  "Other formats and choice of typeface are not there yet.",
+  "Other formats are not there yet, nor any typeface beyond the two.",
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
   "The helper for all books at once has been tried only on a stand-in page."
  ],
@@ -108,7 +116,7 @@
   {
    "file": "eubooks-library.webp",
    "where": "phone",
-   "caption": "Your own books in your own folder"
+   "caption": "Your own books, with their covers"
   },
   {
    "file": "eubooks-curl.webp",
@@ -132,6 +140,15 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "Settings of its own: letters, spacing, margins, page turn, order of the shelf.",
+    "Search in a book and across the library.",
+    "Bookmarks, a slider along the foot, and a way back after a jump.",
+    "A book can be removed from the library."
+   ]
+  },
   {
    "date": "2026-12-19",
    "items": [

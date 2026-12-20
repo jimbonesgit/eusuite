@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = {"eusync": "eusync", "euhome": "euhome", "eumaps": "eumaps/android", "euview": "euview", "eufiles": "eufiles",
            "euweather": "euweather", "eumessages": "eumessages", "eusafe": "eusafe", "eutime": "eutime", "eubooks": "eubooks",
-           "eucalendar": "eucalendar", "eustudio": "eustudio", "eumusic": "eumusic",
+           "eucalendar": "eucalendar", "eustudio": "eustudio", "eureferences": "eureferences", "eumusic": "eumusic",
            "euinstaller": "euinstaller"}
 LAYERS = {"eubrowser": "eubrowser/android/layer/splash", "eumail": "eumail/android/layer/splash",
           "euoffice": "euoffice/android/splash", "eutube": "eutube/android/layer/eutubephone/src/main/res/drawable-xxhdpi"}

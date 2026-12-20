@@ -28,6 +28,9 @@ interface CalHost {
 
     fun copy(text: String)
 
+    /** What a family link opened has been left: back to the app it was tapped in. Windows on a computer stand side by side, so there it is nothing. */
+    fun giveBack() = Unit
+
     /** The calendars already on this device (the phone's calendar provider); null where there is no such thing (the computer). */
     val deviceCalendars: DeviceCalendars?
 

@@ -132,7 +132,7 @@ class PhoneChannelActivity : Activity() {
                 shelves.show(state.shelves)
             }
             is HomeState.Empty -> message.text = PhoneSignInActivity.say(this, state.blank, name ?: getString(R.string.eutubephone_channel))
-            is HomeState.Failed -> message.text = if (state.offline) getString(R.string.eutubephone_blank_offline) + "\n\n" + state.message else getString(R.string.eutubephone_failed_said, name ?: getString(R.string.eutubephone_channel), state.message)
+            is HomeState.Failed -> message.text = if (state.offline) getString(R.string.eutubephone_blank_offline) else getString(R.string.eutubephone_failed_said, name ?: getString(R.string.eutubephone_channel), state.message)
             HomeState.Loading -> Unit
         }
     }

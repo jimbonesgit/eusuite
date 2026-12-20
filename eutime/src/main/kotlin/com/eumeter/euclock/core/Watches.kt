@@ -49,6 +49,10 @@ object EntryUid {
  *  - [tie]: where **Record** puts a run (null = nowhere). RESET NEVER RECORDS,
  *    linked or not: until 2026-11-22 a linked stopwatch had no Reset at all,
  *    only "Record", so a run could not be let go without unlinking first.
+ *  - [tieStays]: the GENERAL stopwatch's link holds for every run from now on
+ *    (Jim, 2026-12-20: "possible to permanently link to metric not just run
+ *    by run"); false = it was chosen for the run in progress only. A named
+ *    stopwatch's link always stays, whatever this says.
  */
 data class Watch(
     val id: String,
@@ -61,7 +65,10 @@ data class Watch(
     val lastTie: Tie? = null,
     val lastEntry: String = "",
     val created: Long = 0L,
+    val tieStays: Boolean = false,
 ) {
+    /** Its link holds for every run, until the person changes it. */
+    val linkedForGood: Boolean get() = tie != null && (!general || tieStays)
     val general: Boolean get() = id == GENERAL
     val running: Boolean get() = run?.running == true
     val paused: Boolean get() = run?.paused == true
@@ -143,8 +150,8 @@ data class WatchBook(
         val sw = w.run?.end(now) ?: return this to null
         val endAt = sw.endedAt ?: now
         val elapsed = sw.elapsed(endAt)
-        // the general stopwatch is "start now, decide later": a metric chosen for it is for that one run
-        val cleared = change(id) { it.copy(run = null, tie = if (it.general) null else it.tie) }
+        // the general stopwatch is "start now, decide later": a metric chosen for one run goes with that run, a link for good stays
+        val cleared = change(id) { it.copy(run = null, tie = it.tie.takeIf { _ -> it.linkedForGood }) }
         if (elapsed < 1000) return cleared to null
         val row = RunRow(sw.id, sw.started.wall, endAt.wall, elapsed, sw.pausedMs(endAt), zoneMin, w.name, w.tags)
         val laps = sw.laps().map { LapRow(sw.id, it.n, it.at.wall, it.totalMs, it.splitMs) }
@@ -156,9 +163,10 @@ data class WatchBook(
     /**
      * Linked to [tie] (null: the link removed — nothing in eumeter changes).
      * A run in progress goes there when it is recorded. On the general
-     * stopwatch it is for the run in progress only.
+     * stopwatch it is for the run in progress only, unless it [stays].
      */
-    fun tie(id: String, tie: Tie?): WatchBook = change(id) { it.copy(tie = tie) }
+    fun tie(id: String, tie: Tie?, stays: Boolean = false): WatchBook =
+        change(id) { it.copy(tie = tie, tieStays = it.general && stays && tie != null) }
 
     /** The run [runId] on its way into [tie], once (a second ask for the same run replaces the first). */
     private fun queue(watch: String, run: RunRow, laps: List<LapRow>, tie: Tie): WatchBook =
@@ -245,7 +253,7 @@ data class WatchBook(
      */
     fun metricGone(o: Outgoing): WatchBook = copy(
         outbox = outbox.filter { it.run.id != o.run.id },
-        watches = watches.map { w -> if (w.tie?.metricUid == o.tie.metricUid) w.copy(tie = null) else w },
+        watches = watches.map { w -> if (w.tie?.metricUid == o.tie.metricUid) w.copy(tie = null, tieStays = false) else w },
     )
 
     fun toJson(): String = JSONObject().apply {
@@ -321,6 +329,7 @@ internal object WatchJson {
         put("id", w.id); put("name", w.name)
         if (w.tags.isNotEmpty()) put("tags", JSONArray(w.tags))
         w.tie?.let { put("tie", tie(it)) }
+        if (w.tieStays) put("tieStays", true)
         w.run?.let { put("run", events(it)) }
         w.last?.let { put("last", run(it)); put("lastLaps", laps(w.lastLaps)) }
         // "lastInto" (the name alone) is what a book written before 2026-11-22 has, and what an older eutime reads
@@ -337,7 +346,7 @@ internal object WatchJson {
         val lastTie = tie(o.optJSONObject("lastTie")) ?: o.optString("lastInto").takeIf { it.isNotBlank() }?.let { Tie("", it) }
         return Watch(id, name, tags, tie(o.optJSONObject("tie")), events(o.optJSONObject("run"), "", emptyList()), last,
             last?.let { laps(o.optJSONArray("lastLaps"), it.id) }.orEmpty(), lastTie.takeIf { last != null },
-            o.optString("lastEntry").takeIf { last != null }.orEmpty(), o.optLong("created"))
+            o.optString("lastEntry").takeIf { last != null }.orEmpty(), o.optLong("created"), o.optBoolean("tieStays"))
     }
 
     fun outgoing(g: Outgoing) = JSONObject().put("watch", g.watch).put("run", run(g.run)).put("laps", laps(g.laps)).put("tie", tie(g.tie))

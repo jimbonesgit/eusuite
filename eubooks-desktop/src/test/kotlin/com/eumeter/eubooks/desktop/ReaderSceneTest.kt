@@ -110,10 +110,12 @@ class ReaderSceneTest {
         }
         tap(w / 2f, h / 2f); tap(w / 2f, h / 2f)
         shot(scene, "7-bars", t)
-        // the bar's buttons, right to left: Aa, Highlights, Contents
-        tap(w - 40f, 30f); shot(scene, "8-reading-settings", t)
-        tap(40f, 40f)   // the sheet's Back
-        tap(w / 2f, h / 2f); tap(w - 150f, 30f); shot(scene, "9-highlights", t)
+        // the foot's words, left to right: Contents, Highlights, Aa; the top's icons: find, bookmark
+        tap(w - 30f, 36f); shot(scene, "7b-bookmarked", t)
+        tap(w * 5 / 6f, h - 34f); shot(scene, "8-reading-settings", t)
+        tap(36f, 36f)   // the sheet's Back
+        tap(w / 2f, h / 2f); tap(w / 2f, h - 34f); shot(scene, "9-highlights", t)
+        tap(36f, 36f); tap(w / 2f, h / 2f); tap(w - 100f, 36f); shot(scene, "10-find", t)
         scene.close()
 
         val notes = File(data, "notes").listFiles().orEmpty().flatMap { it.readLines() }

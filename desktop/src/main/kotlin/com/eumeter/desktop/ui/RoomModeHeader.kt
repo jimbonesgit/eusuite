@@ -2,6 +2,7 @@ package com.eumeter.desktop.ui
 
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.FilledTonalButton
@@ -147,6 +149,8 @@ fun RoomModeHeader(
     val preparedAt = prepared?.takeIf { it.surveyKey == surveyKey }?.answeredAt
 
     val paused = session?.lngOrNull("pauseStartedAt") != null
+    var showTime by remember(store.roomUid) { mutableStateOf(com.eumeter.desktop.store.Prefs.sessionTimeShown(store.roomUid)) }
+    val flipTime = { showTime = !showTime; com.eumeter.desktop.store.Prefs.setSessionTimeShown(store.roomUid, showTime) }
     var confirmDiscard by remember(session?.optString("uid")) { mutableStateOf(false) }
 
     // A live clock while the session runs, so the elapsed time is true
@@ -191,8 +195,10 @@ fun RoomModeHeader(
                     when {
                         session == null && !requireSession -> "room"
                         session == null -> "room · no session running"
-                        else -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock, where?.where)
+                        else -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock.takeIf { showTime }, where?.where)
                     },
+                    // a click hides the running time, another brings it back; the switch by name is in the menu
+                    modifier = if (session != null) Modifier.handCursor().clickable(onClickLabel = if (showTime) "Hide the time" else "Show the time") { flipTime() } else Modifier,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -265,6 +271,21 @@ fun RoomModeHeader(
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
+            if (session != null || others.isNotEmpty()) {
+                var more by remember { mutableStateOf(false) }
+                androidx.compose.foundation.layout.Box {
+                    IconButton(onClick = { more = true }, modifier = Modifier.size(36.dp).handCursor()) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { EuLabel(com.eumeter.ui.room.SessionsAcross.TIME_SWITCH) },
+                            trailingIcon = { com.eumeter.look.EuSwitch(checked = showTime, onCheckedChange = { flipTime() }) },
+                            onClick = { flipTime() },
+                        )
+                    }
+                }
+            }
         }
         // No sessions = no session row at all (the phone's rule). A session
         // still running from before the switch was turned off keeps its
@@ -314,7 +335,7 @@ fun RoomModeHeader(
             val oPausedMs = o.optLong("pausedAccumMs") + (o.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L)
             val secs = ((now - o.optLong("startedAt") - oPausedMs) / 1000).coerceAtLeast(0)
             Text(
-                com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60), whose),
+                com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60).takeIf { showTime }, whose),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -70,6 +70,14 @@ data class Metric(
             ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
             REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One tile manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
         }
+
+        companion object {
+            /** The kind a stored row names. A row written by a newer version
+             *  may name one this build does not know: it reads as text, and
+             *  the row itself is never changed. Read raw, one such row stopped
+             *  eumeter from opening at all (2026-12-20). */
+            fun fromStored(raw: String?): InputType = entries.firstOrNull { it.name == raw } ?: STRING
+        }
     }
 
     enum class EditLockMode {

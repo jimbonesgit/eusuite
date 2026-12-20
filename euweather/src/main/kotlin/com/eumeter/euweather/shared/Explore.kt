@@ -25,10 +25,10 @@ import com.eumeter.euweather.core.Place
  * the radar is NOT the same as explore"): it is a screen of its own ([MapPage]). Begun once settled on ([live]).
  */
 @Composable
-internal fun ExplorePage(store: Store, place: Place, zone: java.time.ZoneId?, live: Boolean, onClimate: () -> Unit, onModels: () -> Unit) {
+internal fun ExplorePage(store: Store, where: List<Place>, ask: Int, zone: java.time.ZoneId?, live: Boolean, backs: Boolean, onClimate: (Place) -> Unit, onModels: (Place) -> Unit) {
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(live) { if (live) started = true }
-    if (started) ExploreScreen(store, place, zone, onDone = null, onClimate = onClimate, onModels = onModels)
+    if (started) ExploreScreen(store, where, zone, onClimate = onClimate, onModels = onModels, ask = ask, live = backs)
     else Box(Modifier.fillMaxSize())
 }
 
@@ -40,7 +40,7 @@ internal fun ExplorePage(store: Store, place: Place, zone: java.time.ZoneId?, li
  * bar. Every place's page also has its own radar fold, and AROUND HERE.
  */
 @Composable
-internal fun MapPage(store: Store, place: Place, forecastOf: (Place) -> Forecast?, onOpen: (Place) -> Unit, onExplore: () -> Unit) {
+internal fun MapPage(store: Store, place: Place, forecastOf: (Place) -> Forecast?, onOpen: (Place) -> Unit, onExplore: (List<Place>) -> Unit) {
     val host = LocalHost.current
     // A spot held on the map, looked at for its climate (any spot on Earth, saved or not).
     var spot by remember { mutableStateOf<Place?>(null) }
@@ -58,9 +58,8 @@ internal fun MapPage(store: Store, place: Place, forecastOf: (Place) -> Forecast
                     Box(Modifier.weight(1f)) { key(s.key) { ClimateScreen(store, s, null, null, onDone = { spot = null }) } }
                     // The held spot beside the places in Explore — any point on Earth, compared.
                     Pill("Explore its past beside your places", onClick = {
-                        val e = store.exploration
-                        val with = (e.places.ifEmpty { listOf(place) }.filterNot { it.key == s.key } + s).takeLast(6)
-                        store.useExploration(e.copy(places = with)); spot = null; onExplore()
+                        val with = (store.exploration.places.ifEmpty { listOf(place) }.filterNot { it.key == s.key } + s).takeLast(MAX_PLACES)
+                        spot = null; onExplore(with)
                     }, glyph = Glyph.ADD, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 }
             }

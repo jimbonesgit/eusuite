@@ -15,7 +15,7 @@ for a, b in ((r"isSmallScreenDevice:\s*function\s*\(\)\s*\{", "isSmallScreenDevi
     s, n = re.subn(a, b, s); assert n == 1, (a, n)
 open(p, "w").write(s)
 P
-python3 "$OFFICE/tests/live/mkcomments.py" "$TMP/c.docx" "Ada Example"
+FAR=1 python3 "$OFFICE/tests/live/mkcomments.py" "$TMP/c.docx" "Ada Example"
 for k in xlsx pptx; do python3 "$OFFICE/tests/live/mkcomments_more.py" "$TMP/c.$k"; done
 for k in ${KINDS:-docx xlsx pptx}; do
   echo "== $k"; EUZ_DIST="$TMP/dist" timeout 140 "$OFFICE/tests/zotero/run.sh" "$HERE/comments.mjs" "$TMP/c.$k" > "$TMP/log" 2>&1

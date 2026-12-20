@@ -123,6 +123,8 @@ fun ClockApp(
     onWantedTaken: () -> Unit,
     /** A stopwatch a family link asked for (its tile on a home). */
     wantedWatch: String? = null,
+    /** What a family link opened has been left (Back, Save, Delete): back to the app it was tapped in. */
+    onGiveBack: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val ringing = remember { Ringing.get(ctx) }
@@ -174,6 +176,11 @@ fun ClockApp(
         }
     }
 
+    // A LINK'S PAGE IS A VISIT (Jim, 2026-12-20): leaving the page a link opened returns to the app it was tapped in,
+    // not to eutime's own tabs. Going deeper from it (a timer's editor) is still the visit.
+    var visit by rememberSaveable { mutableStateOf(-1) }
+    LaunchedEffect(page) { if (visit > 0 && page.depth < visit) { visit = -1; onGiveBack() } }
+
     LaunchedEffect(wantedRun, wantedItem, wantedWatch, wantedTab, wantedAsk, listing) {
         when {
             wantedAsk != null -> {
@@ -186,11 +193,11 @@ fun ClockApp(
                 }
                 onWantedTaken()
             }
-            wantedRun != null -> { tab = Tab.STOPWATCH; page = if (history.run(wantedRun) != null) Page.Run(wantedRun) else Page.Home; onWantedTaken() }
-            wantedWatch != null -> { tab = Tab.STOPWATCH; page = Page.Watch(wantedWatch); onWantedTaken() }
+            wantedRun != null -> { tab = Tab.STOPWATCH; page = if (history.run(wantedRun) != null) Page.Run(wantedRun) else Page.Home; visit = page.depth; onWantedTaken() }
+            wantedWatch != null -> { tab = Tab.STOPWATCH; page = Page.Watch(wantedWatch); visit = page.depth; onWantedTaken() }
             wantedItem != null -> listing?.items?.firstOrNull { it.uid == wantedItem }?.let { item ->
                 tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
-                page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); onWantedTaken()
+                page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); visit = page.depth; onWantedTaken()
             }
             wantedTab != null -> { Tab.of(wantedTab)?.let { tab = it }; page = Page.Home; onWantedTaken() }
         }
@@ -251,7 +258,7 @@ fun ClockApp(
                                 if (tab == Tab.STOPWATCH && history.runs.isNotEmpty()) Action("Earlier runs") { page = Page.History }
                                 Action("Data") { page = Page.Data }
                                 Divider()
-                                Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
+                                Choice("Theme", listOf("Dark", "Light", "As the phone"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
                                 Switch("Show in notifications", notificationsOn) { prefs.notifications = it; notificationsOn = it; Notifier.sync(ctx, store.keeper.book.value) }
                             }
                         }

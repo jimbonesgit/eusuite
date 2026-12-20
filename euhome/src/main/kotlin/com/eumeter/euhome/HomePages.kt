@@ -66,10 +66,7 @@ object HomePages {
         ),
     )
 
-    /** What stays on the first page, above the groups: found by these words while a search is typed. */
-    const val LEAD_WORDS = "running now blocks status what euhome does where each stands if you uninstall euhome"
-
-    /** The sections that stay on the first page. */
+    /** The sections that are home itself, not in the settings. */
     val lead: Map<String, String> = linkedMapOf("blocks" to "Running now", "status" to "Where each stands")
 
     /** The words on the section [key] (what its place on a page is named by). */

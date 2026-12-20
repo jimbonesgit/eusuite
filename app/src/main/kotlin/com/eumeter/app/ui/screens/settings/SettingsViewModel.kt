@@ -30,6 +30,7 @@ class SettingsViewModel @Inject constructor(
     private val tagRepository: com.eumeter.app.domain.repository.TagRepository,
     private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
     private val backgrounds: com.eumeter.app.data.appearance.BackgroundRepository,
+    private val runner: com.eumeter.app.domain.usecase.BackupRunner,
 ) : ViewModel() {
 
     /** The managed tag list, for tagging voice notes as they are imported. */
@@ -133,6 +134,16 @@ class SettingsViewModel @Inject constructor(
 
     fun setStorageFolderUri(uri: String) {
         viewModelScope.launch { settings.setStorageFolderUri(uri) }
+    }
+
+    /** A folder the person CHOSE: what it already holds is read at once, not
+     *  at the next opening (the home kept saying "Welcome" over a whole
+     *  record, 2026-12-20). A move of the record sets its own folder above. */
+    fun chooseStorageFolder(uri: String) {
+        viewModelScope.launch {
+            settings.setStorageFolderUri(uri)
+            runner.start("folder-chosen", queueIfBusy = true)
+        }
     }
 
     fun setSyncMode(mode: String) {

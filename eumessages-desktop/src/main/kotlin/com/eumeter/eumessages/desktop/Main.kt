@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -397,6 +398,19 @@ fun App(
     /** One step back inside the home (out of arranging; an app's conversations back to By app): true = there was one. */
     val homeBack = remember { HomeBack() }
     var settingsPages by remember { mutableStateOf<com.eumeter.look.EuSettingsState?>(null) }
+    fun goBack(): Boolean {
+        val p = pane
+        return when {
+            homeBack.arranging() -> true
+            // a selection first (as it always was), then the find bar, then what is open
+            selection.active -> { selection.clear(); true }
+            p is Pane.Thread && p.find != null -> { pane = p.copy(find = null); true }
+            // in the settings: a group's page back to the groups, a search cleared, before the settings close
+            p == Pane.Settings && settingsPages?.back() == true -> true
+            p != Pane.None -> { pane = Pane.None; true }
+            else -> homeBack.step()
+        }
+    }
     /** Ctrl+F finds (inside the open conversation, else in the inbox), Ctrl+N starts one, Esc goes back a step. */
     fun onKey(e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown) return false
@@ -404,16 +418,8 @@ fun App(
         return when {
             e.isCtrlPressed && e.key == Key.F -> { if (p is Pane.Thread) { if (p.find == null) pane = p.copy(find = "") else findFocus++ } else searchFocus++; true }
             e.isCtrlPressed && e.key == Key.N -> { pane = Pane.New; true }
-            e.key == Key.Escape -> when {
-                homeBack.arranging() -> true
-                // a selection first (as it always was), then the find bar, then what is open
-                selection.active -> { selection.clear(); true }
-                p is Pane.Thread && p.find != null -> { pane = p.copy(find = null); true }
-                // in the settings: a group's page back to the groups, a search cleared, before the settings close
-                p == Pane.Settings && settingsPages?.back() == true -> true
-                p != Pane.None -> { pane = Pane.None; true }
-                else -> homeBack.step()
-            }
+            // Esc, Alt+Left, the mouse's back button (the family's Back on the computer)
+            com.eumeter.look.euIsBackKey(e) -> goBack()
             else -> false
         }
     }
@@ -423,7 +429,7 @@ fun App(
           androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
           // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
           com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
-          Box(Modifier.fillMaxSize().onKeyEvent(::onKey)) {
+          Box(Modifier.fillMaxSize().onKeyEvent(::onKey).euMouseBack { goBack() }) {
                 Row {
                     Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
                         open = { id, find -> pane = Pane.Thread(id, find) }, openAt = { id, msg -> pane = Pane.Thread(id, at = msg) }, openItself = { pane = Pane.Program(it) },

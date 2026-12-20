@@ -16,6 +16,8 @@ kotlin {
     jvmToolchain(17)
     // the family's desktop look: tabs shared between the apps (docs/SHARED_TABS.md §14)
     sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
+    // every screen and the store, the phone's too (eureferences/)
+    sourceSets["main"].kotlin.srcDir("../eureferences/src/main/kotlin/com/eumeter/eureferences/shared")
 }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }

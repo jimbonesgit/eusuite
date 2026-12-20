@@ -298,7 +298,8 @@ class QueryTest {
         for (pr in PRESETS) {
             val q = pr.query.copy(highlight = setOf(2009))
             val a = runQuery(q, listOf(here), pr.period(1950, 2009, false))
-            assertTrue(pr.id, a.panel != null || pr.query.y.isHourly)
+            // (the made-up table has no hours, snow, sun or gusts: those are fetched when first asked for)
+            assertTrue(pr.id, a.panel != null || pr.query.y.isHourly || !here.has(pr.query.y))
             assertEquals(pr.id, q, q.settled())
         }
         // Back and forth through the kept form.

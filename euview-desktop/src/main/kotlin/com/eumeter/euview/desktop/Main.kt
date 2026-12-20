@@ -7,6 +7,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.key.Key
@@ -181,7 +182,7 @@ internal fun Tabs(shown: Win) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // a tab switch takes the caret out of the tab left, so its keys can't reach a tab nobody sees
     LaunchedEffect(shown.id) { runCatching { focus.clearFocus() } }
-    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().euMouseBack { !shown.modal && Keys.back(shown) }.background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
         val extras = remember { Guests.extras.also { extras ->
             extras.ownDrag = { i -> tabs.getOrNull(i)?.let { t -> androidx.compose.ui.Modifier.tabDragOut(t.id, { Lending.drag(t) }, me = "euview") { extras.dragsEnded++ } } ?: androidx.compose.ui.Modifier }
             extras.ownMenu = { i -> tabs.getOrNull(i)?.let { Lending.menu(it) }.orEmpty() }
@@ -284,19 +285,22 @@ internal object Keys {
         else if (win.source != null) Session.changeTextScale(Session.textScale * if (factor > 1f) Win.TEXT_STEP else 1 / Win.TEXT_STEP)
     }
 
-    fun unclaimed(win: Win, e: KeyEvent): Boolean {
-        if (e.type != KeyEventType.KeyDown || win.modal || e.isCtrlPressed || e.isAltPressed) return false
-        val c = win.commands
-        if (e.key == Key.Escape) {
-            // ESC IS BACK, ONE STEP: whatever is open on top first (a find bar; the editor, which asks before dropping
-            // changes), then full screen, then from the file to this window's start screen.
-            return when {
-                win.backs.back() -> true
-                win.full -> { win.full = false; true }
-                win.source != null -> { win.toStart(); true }
-                else -> false
-            }
+    fun back(win: Win): Boolean {
+        // ESC IS BACK, ONE STEP: whatever is open on top first (a find bar; the editor, which asks before dropping
+        // changes), then full screen, then from the file to this window's start screen.
+        return when {
+            win.backs.back() -> true
+            win.full -> { win.full = false; true }
+            win.source != null -> { win.toStart(); true }
+            else -> false
         }
+    }
+
+    fun unclaimed(win: Win, e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown || win.modal || e.isCtrlPressed) return false
+        if (com.eumeter.look.euIsBackKey(e)) return back(win)
+        if (e.isAltPressed) return false
+        val c = win.commands
         if (win.isPicture) {
             // a picture has no caret: the plain keys are free for it
             when (e.key) {

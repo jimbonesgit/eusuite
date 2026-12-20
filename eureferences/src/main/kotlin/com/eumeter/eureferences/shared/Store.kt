@@ -1,4 +1,4 @@
-package com.eumeter.eureferences.desktop
+package com.eumeter.eureferences.shared
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +26,15 @@ import java.io.File
 import java.time.Instant
 import java.util.concurrent.Executor
 
-/** What only a window on a real computer does; tests put their own in. */
+/** The newest Back that is enabled: Escape in a window, Android's Back on a phone. */
+interface Backs { @androidx.compose.runtime.Composable fun Register(enabled: Boolean, onBack: () -> Unit) }
+
+/** What only the device does: a window on a computer, a phone; tests put their own in. */
 interface Side {
+    /** A phone: no Zotero beside it, no dropping, and a file is put where the person says AFTER it is written ([written]). */
+    val phone: Boolean get() = false
+    /** [file] is written; [said] gets the words for where it went, once it is there. */
+    fun written(file: File, said: (String) -> Unit) = said("Written to ${file.path}")
     /** The system's own dialog; [done] is called on the window's thread, with nothing when the person backed out. */
     fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit)
     fun saveFile(title: String, suggested: File, done: (File?) -> Unit)
@@ -47,7 +54,9 @@ class Row(val item: Shelf.Item) {
 enum class SortBy { ADDED, YEAR, AUTHOR, TITLE }
 
 /** What a press on one of the document's buttons came to. */
-class DocResult(val done: List<String>, val left: List<String>, val file: File?)
+class DocResult(val done: List<String>, val left: List<String>, val file: File?, /** Where it went, in words. */ val where: String? = null) {
+    internal fun said(w: String) = DocResult(done, left, file, w)
+}
 
 /** A Word document as it stands open on the document page. */
 class Doc(val file: File, val word: WordFile, val report: DocumentReport, val broken: Int) {
@@ -152,6 +161,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     fun fromText(text: String) { if (text.isNotBlank()) { brought = null; run("Reading…") { s -> take(s, Shelf.itemsOf("", text)) } } }
 
+    /** Words shared from another app (a reference, BibTeX): brought in, on the page that says what came of it. */
+    fun sharedText(text: String) { importAsked++; fromText(text) }
+
     /** What the last bringing in left out because it was deleted here. */
     fun bringBackDeleted() { brought = null; run("Bringing them back…") { s -> take(s, lastBrought, again = true) } }
 
@@ -165,15 +177,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         show { chips.offer(if (ids.size == 1) "Deleted" else "${ids.size} works deleted") { run("Putting back…") { it.putBack(before); show() } } }
     }
 
-    fun export(ids: Set<String>?) {
+    /** [ending] is the name offered; the ending the person gives decides (json or bib). */
+    fun export(ids: Set<String>?, ending: String = "json") {
         val name = if (ids?.size == 1) rows.firstOrNull { it.id in ids }?.work?.let { (it.authors.firstOrNull()?.family?.let(Names::familyFull) ?: "work") + (it.year ?: "") } ?: "work" else "references"
-        side.saveFile("Export for another program (.json or .bib)", File(home(), "$name.json")) { picked ->
+        side.saveFile("Export for another program (.json or .bib)", File(home(), "$name.$ending")) { picked ->
             if (picked == null) return@saveFile
             val to = if (picked.extension.lowercase() in setOf("json", "bib", "bibtex")) picked else File(picked.path + ".json")
             // the ending was added after the dialog asked about the name without it
             if (to != picked && to.exists()) { problem = "${to.name} is there already; choose another name. Nothing was written."; return@saveFile }
             if (to.canonicalFile.parentFile == dir.canonicalFile) { problem = "That folder is where eureferences keeps its own library. Choose another."; return@saveFile }
-            run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(to.name, ids)); ui.execute { chips.say("Written to ${to.path}") } }
+            run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(to.name, ids)); ui.execute { side.written(to) { chips.say(it) } } }
         }
     }
 
@@ -230,7 +243,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                     when {
                         to.canonicalFile == d.file.canonicalFile -> problem = "That is the document itself. Choose another name: it is never written over."
                         to != picked && to.exists() -> problem = "${to.name} is there already; choose another name. Nothing was written."
-                        else -> run("Writing ${to.name}…") { SafeFile.write(to, bytes); ui.execute { docResult = DocResult(c.done, c.left, to) } }
+                        else -> run("Writing ${to.name}…") { SafeFile.write(to, bytes); ui.execute { docResult = DocResult(c.done, c.left, to); side.written(to) { w -> docResult = docResult?.takeIf { it.file == to }?.said(w) ?: docResult } } }
                     }
                 }
             }
@@ -248,7 +261,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
 
     companion object {
-        fun home() = File(System.getProperty("user.home"))
+        fun home() = File(System.getProperty("user.home").orEmpty().ifEmpty { "/" })
         private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         fun html(l: List<Styled>): String = l.joinToString("") { s -> "<p>" + s.runs().joinToString("") { (t, i) -> if (i) "<i>${esc(t)}</i>" else esc(t) } + "</p>" }
     }

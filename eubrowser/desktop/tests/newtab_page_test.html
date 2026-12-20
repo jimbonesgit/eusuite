@@ -154,7 +154,7 @@ if (q.has("show")) {
     // ── a site's menu ──
     let ev = rightClick(siteNamed("Wikipedia").querySelector(".go"));
     check(ev.defaultPrevented && !$("#menu").hidden, "a right-click on a site opens its menu instead of the browser's");
-    check(menuWords() === "Pin,Edit…,Place on the page,Open in new window,Open in private window,Copy address,Dismiss,|,Arrange the page", "the menu: " + menuWords());
+    check(menuWords() === "Pin,Edit…,Place on the page,Open in new window,Open in private window,Copy address,Dismiss,|,Arrange tiles", "the menu: " + menuWords());
     check(document.activeElement === item("Pin"), "the first item has the focus");
     $("#menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check($("#menu").hidden, "Escape closes it");
@@ -245,7 +245,7 @@ if (q.has("show")) {
     await sleep(40);
     check(bm().join() === "Fahrplan,Karten/", "Back goes up one folder");
     rightClick($(".tile[data-id=bookmarks] a.link"));
-    check(menuWords() === "Pin to sites,Place on the page,Open in new window,Open in private window,Copy address,|,Arrange the page", "a bookmark's menu: " + menuWords());
+    check(menuWords() === "Pin to sites,Place on the page,Open in new window,Open in private window,Copy address,|,Arrange tiles", "a bookmark's menu: " + menuWords());
     item("Open in new window").click();
     $(".tile[data-id=bookmarks] .back").click();
     await sleep(40);
@@ -272,7 +272,7 @@ if (q.has("show")) {
     rightClick(siteNamed("Lexikon").querySelector(".go")); item("Place on the page").click();
     await sleep(60);
     rightClick($(".tile.placed .go"));
-    check(menuWords() === "Edit…,Open in new window,Open in private window,Copy address,Take off the page,|,Arrange the page", "the placed tile's menu: " + menuWords());
+    check(menuWords() === "Edit…,Open in new window,Open in private window,Copy address,Take off the page,|,Arrange tiles", "the placed tile's menu: " + menuWords());
     item("Edit…").click();
     form.elements.title.value = "Wörterbuch"; form.requestSubmit();
     await sleep(60);
@@ -405,8 +405,8 @@ if (q.has("show")) {
     check(document.body.classList.contains("arranging"), "the Arrange button starts it too");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check(!document.body.classList.contains("arranging"), "Escape ends it");
-    rightClick($(".sites .site .go")); item("Arrange the page").click();
-    check(document.body.classList.contains("arranging"), "and so does 'Arrange the page' in a site's menu");
+    rightClick($(".sites .site .go")); item("Arrange tiles").click();
+    check(document.body.classList.contains("arranging"), "and so does 'Arrange tiles' in a site's menu");
     barButton("Done").click();
     const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
     check(!overflow, "nothing sticks out sideways");

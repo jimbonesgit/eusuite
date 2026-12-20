@@ -114,10 +114,10 @@ import kotlin.math.roundToInt
  * EXPLORE — the past of any places, asked any way (redesigned 2026-11-21;
  * Jim: "please, try to imagine a user who's interested in exploring").
  *
- * Plain, it is a row of STARTING QUESTIONS ("Getting warmer?", "Every summer
- * since 1940", "First frost", "Days over 30°", "Rain against warmth",
- * "Hot days then and now"…), one tap each, the question in words, and its
- * drawing with every figure under it. Depth is in folds: ASK IT DIFFERENTLY
+ * It begins at [ExploreStart]: where, and what, by subject (since
+ * 2026-12-20). A question asked is drawn here, in words, with every figure
+ * under it, the subject's other questions a tap away and "All questions"
+ * (and Back) the way back to the start. Depth is in folds: ASK IT DIFFERENTLY
  * (what is up, which figure, what is across — time at any step, the day of
  * the year, the month, the hour of the day, another quantity, how often —
  * and how it is drawn), WHICH DAYS, BESIDE IT (another period, years laid
@@ -210,7 +210,7 @@ private fun measureColor(m: Measure, colors: GraphColors): Color = when (m) {
 
 private val YEAR_TINTS = listOf(Color(0xFFB48CFF), Color(0xFF3CCFC0), Color(0xFFFF6B9A), Color(0xFFD6E05A), Color(0xFFCFC6BA))
 
-private const val MAX_PLACES = 6
+internal const val MAX_PLACES = 6
 
 /** A threshold as the person reads it, and back. */
 private fun Units.thresholdShown(kind: Kind, v: Float): Float = show(kind, v)
@@ -271,23 +271,34 @@ internal fun periodText(p: Period, monthName: (Int) -> String): String {
     return years + months
 }
 
+/** This question asked about [places]; a "through the year" one with [year] laid over the usual. */
+internal fun Preset.exploration(places: List<Place>, year: Int): Exploration {
+    val over = if (query.across == Across.DAY_OF_YEAR || query.across == Across.MONTH_OF_YEAR) setOf(year) else emptySet()
+    return Exploration(places, period(ARCHIVE_FIRST.year, year - 1, (places.firstOrNull()?.lat ?: 0.0) < 0), query.copy(highlight = over))
+}
+
 /** Is the exploration the preset as it was set (its question and its days)? */
 private fun Preset.isOn(e: Exploration, first: Int, last: Int, south: Boolean): Boolean =
     e.query.copy(highlight = emptySet()) == query.copy(highlight = emptySet()) && e.period == period(first, last, south)
 
 /**
- * EXPLORE, the screen. [shown] is the place it opens on (until another is
- * chosen). [preloaded] (the previews) skips the loading: nothing is read or
+ * EXPLORE, the page. [where] are the places it begins with (an [ask] from
+ * somewhere else, its number one higher, begins it again there). [preloaded] (the previews) skips the loading: nothing is read or
  * fetched. [onClimate] / [onModels] open the ready-made views of [shown].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExploreScreen(
-    store: Store, shown: Place, zone: ZoneId?, onDone: (() -> Unit)?,
-    onClimate: (() -> Unit)? = null, onModels: (() -> Unit)? = null,
+    store: Store, where: List<Place>, zone: ZoneId?,
+    onClimate: ((Place) -> Unit)? = null, onModels: ((Place) -> Unit)? = null,
     preloaded: Map<String, Loaded>? = null, today: LocalDate = LocalDate.now(zone ?: ZoneId.systemDefault()),
     /** The previews: the chooser's folds drawn open. */
     openFolds: Boolean = false,
+    ask: Int = 0,
+    /** On the page being looked at: Back is this page's while it is. */
+    live: Boolean = true,
+    /** A question is asked already (the previews); else the start. */
+    begun: Boolean = false,
 ) {
     val year = today.year
     val first = year - CLIMATE_YEARS
@@ -298,12 +309,29 @@ internal fun ExploreScreen(
     val units = store.units
     val scheme = MaterialTheme.colorScheme
 
-    // The exploration as left; the first time, the place shown and this year over the usual.
     val kept = store.exploration
-    val ex = remember(kept, shown.key) {
-        if (kept.places.isEmpty()) kept.copy(places = listOf(shown), query = kept.query.copy(highlight = kept.query.highlight.ifEmpty { setOf(year) }))
-        else kept
+    var asked by androidx.compose.runtime.saveable.rememberSaveable(ask) { mutableStateOf(begun) }
+    // the choosers drawn open, for a question of the person's own
+    var own by androidx.compose.runtime.saveable.rememberSaveable(ask) { mutableStateOf(false) }
+    // the places to ask about: the ones it was opened with, then as the person sets them
+    val opened = where.joinToString("|") { it.key }
+    var places by remember(ask, opened) { mutableStateOf(if (asked && kept.places.isNotEmpty()) kept.places else where) }
+    val shown = places.firstOrNull() ?: where.firstOrNull() ?: return
+    fun start() { places = kept.places.ifEmpty { places }; asked = false; own = false }
+    BackHandler(enabled = asked && live) { start() }
+    if (!asked) {
+        val last = kept.takeIf { it.places.isNotEmpty() }
+        ExploreStart(
+            store, places, onWhere = { places = it }, left = last,
+            leftSaid = last?.let { questionText(it.query.settled(), it.period ?: Period(first, year - 1), it.places.map { p -> p.name }, units, ::monthShort) }.orEmpty(),
+            onLeft = { asked = true }, onAsk = { pr -> store.useExploration(pr.exploration(places, year)); asked = true },
+            onOwn = { store.useExploration(Exploration(places, Period(first, year - 1), Query(highlight = setOf(year)))); own = true; asked = true },
+            onClimate = { onClimate?.invoke(shown) }, onModels = { onModels?.invoke(shown) }, today = today, preloaded = preloaded, openFolds = openFolds,
+        )
+        return
     }
+    // The exploration asked, or as left.
+    val ex = remember(kept, opened) { if (kept.places.isEmpty()) kept.copy(places = places) else kept }
     fun use(e: Exploration) = store.useExploration(e.copy(query = e.query.settled()))
     val q = ex.query.settled()
     val period = ex.period ?: Period(first, year - 1)
@@ -338,7 +366,6 @@ internal fun ExploreScreen(
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-        if (onDone != null) Header("Explore", onDone)
         // ── WHICH PLACES: side by side; the first is where it opened. ──
         var adding by remember { mutableStateOf(false) }
         ChipRow {
@@ -354,15 +381,12 @@ internal fun ExploreScreen(
         }
         if (adding) PlacePicker(store, ex.places, onPick = { p -> adding = false; if (ex.places.none { it.key == p.key }) use(ex.copy(places = ex.places + p)) }, onClose = { adding = false })
 
-        // ── START FROM A QUESTION: one tap each. ──
+        // ── The way back to every question, and this subject's others, one tap each. ──
+        val on = PRESETS.firstOrNull { it.isOn(ex, ARCHIVE_FIRST.year, year - 1, south) }
         ChipRow(Modifier.padding(top = 2.dp)) {
-            for (pr in PRESETS) FilterChip(
-                selected = pr.isOn(ex, ARCHIVE_FIRST.year, year - 1, south),
-                onClick = {
-                    val hl = if (pr.query.across == Across.DAY_OF_YEAR || pr.query.across == Across.MONTH_OF_YEAR) setOf(year) else emptySet()
-                    use(ex.copy(query = pr.query.copy(highlight = hl), period = pr.period(ARCHIVE_FIRST.year, year - 1, south)))
-                },
-                label = { EuLabel(pr.title) },
+            TextButton(onClick = { start() }) { EuLabel("All questions") }
+            for (pr in on?.let { com.eumeter.euweather.core.topicOf(it) }?.presets.orEmpty()) FilterChip(
+                selected = pr === on, onClick = { use(pr.exploration(ex.places, year)) }, label = { EuLabel(pr.title) },
             )
         }
 
@@ -373,7 +397,7 @@ internal fun ExploreScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.titleSmall,
             )
         }
-        PRESETS.firstOrNull { it.isOn(ex, ARCHIVE_FIRST.year, year - 1, south) }?.let { Note(it.about) }
+        on?.let { Note(it.about) }
         busy?.let { Note(it) }
         for (p in problems) Note(p)
 
@@ -415,11 +439,11 @@ internal fun ExploreScreen(
         }
 
         // ── ASK IT DIFFERENTLY ──
-        Fold("Ask it differently", "${q.y.short} · ${q.stat.short} · across: ${q.across.short.lowercase()}" + (if (q.grains().isNotEmpty()) " · ${q.grain.title.lowercase()}" else "") + " · ${q.form.title.lowercase()}", key = "explore-ask", initiallyOpen = openFolds) {
+        Fold("Ask it differently", "${q.y.short} · ${q.stat.short} · across: ${q.across.short.lowercase()}" + (if (q.grains().isNotEmpty()) " · ${q.grain.title.lowercase()}" else "") + " · ${q.form.title.lowercase()}", key = if (own) "explore-ask-own" else "explore-ask", initiallyOpen = openFolds || own) {
             Asker(q, units, onChange = { use(ex.copy(query = it)) })
         }
         // ── WHICH DAYS ──
-        Fold("Which days", periodText(period, ::monthShort), key = "explore-days", initiallyOpen = openFolds) {
+        Fold("Which days", periodText(period, ::monthShort), key = if (own) "explore-days-own" else "explore-days", initiallyOpen = openFolds || own) {
             PeriodEditor(period, first, year, ::monthShort, onChange = { use(ex.copy(period = it)) })
         }
         // ── BESIDE IT ──
@@ -483,8 +507,8 @@ internal fun ExploreScreen(
             )
         }
         // ── Ready-made views of the place it opened on ──
-        if (onClimate != null) EuNavRow("Climate of ${shown.name}", onClick = onClimate, modifier = Modifier.padding(horizontal = 8.dp), about = "Thirty years at a glance: this date, the year, months, records")
-        if (onModels != null) EuNavRow("How the models have done at ${shown.name}", onClick = onModels, modifier = Modifier.padding(horizontal = 8.dp), about = "Each model's last 30 days of forecasts, measured")
+        if (onClimate != null) EuNavRow("Climate of ${shown.name}", onClick = { onClimate(shown) }, modifier = Modifier.padding(horizontal = 8.dp), about = "Thirty years at a glance: this date, the year, months, records")
+        if (onModels != null) EuNavRow("How the models have done at ${shown.name}", onClick = { onModels(shown) }, modifier = Modifier.padding(horizontal = 8.dp), about = "Each model's last 30 days of forecasts, measured")
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -749,7 +773,7 @@ private fun Beside(q: Query, period: Period, year: Int, onChange: (Query) -> Uni
 
 /** The places to compare: the saved ones not yet chosen, or any town by name (one search, sent when asked). */
 @Composable
-private fun PlacePicker(store: Store, chosen: List<Place>, onPick: (Place) -> Unit, onClose: () -> Unit) {
+internal fun PlacePicker(store: Store, chosen: List<Place>, onPick: (Place) -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>?>(null) }

@@ -907,7 +907,9 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                         style = MaterialTheme.typography.bodyMedium)
                     Text("Without it, eufiles shows only folders you add one by one: no Recent, no Downloads. " +
                         "Either way eufiles has no internet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // the second button goes under the first where both do not fit: it was cut at a phone's width
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { lib.requestFullAccess() }) { EuLabel("Allow access to all files") }
                         TextButton(onClick = { if (lib.usualPlaces.isEmpty()) onLink() else adding = true }) { EuLabel(if (lib.folders.isEmpty()) "Add one folder instead" else "Add a folder") }
                     }

@@ -35,8 +35,13 @@ data class PageSpec(
     val density: Float,
     /** Continuous reading: no margin at top or foot, so one page's text runs straight on into the next. */
     val flow: Boolean = false,
+    /** The reader's own page: typeface, room between lines, margins, straight right edge. */
+    val sans: Boolean = false,
+    val line: Float = 1.5f,
+    val margins: Float = 1f,
+    val justify: Boolean = true,
 ) {
-    val marginX: Float get() = (if (width > 900 * density) 56f else 24f) * density
+    val marginX: Float get() = (if (width > 900 * density) 56f else 24f) * density * margins
     val marginTop: Float get() = if (flow) 0f else 28f * density
     /** Room at the foot for the place line. */
     val marginBottom: Float get() = if (flow) 0f else 40f * density
@@ -173,12 +178,12 @@ object Paginator {
             fontSize = (spec.textSize * size).sp,
             fontWeight = if (heading) FontWeight.SemiBold else FontWeight.Normal,
             fontStyle = if (p.kind == ParaKind.CAPTION) FontStyle.Italic else FontStyle.Normal,
-            fontFamily = if (p.kind == ParaKind.PRE) FontFamily.Monospace else FontFamily.Serif,
-            lineHeight = (if (heading) 1.3f else 1.5f).em,
+            fontFamily = if (p.kind == ParaKind.PRE) FontFamily.Monospace else if (spec.sans) FontFamily.SansSerif else FontFamily.Serif,
+            lineHeight = (if (heading) minOf(1.3f, spec.line) else spec.line).em,
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
             textAlign = when {
                 p.center || heading -> TextAlign.Center
-                p.kind == ParaKind.BODY || p.kind == ParaKind.QUOTE -> TextAlign.Justify
+                spec.justify && (p.kind == ParaKind.BODY || p.kind == ParaKind.QUOTE) -> TextAlign.Justify
                 else -> TextAlign.Start
             },
             textIndent = null,
