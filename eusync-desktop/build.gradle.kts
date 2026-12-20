@@ -30,9 +30,9 @@ kotlin {
 }
 
 
-// ONE JNA, THE TRAY LIBRARY'S (see libs.jna in gradle/libs.versions.toml). Plain
-// "jna" beside dorkbox's "jna-jpms" is two copies of the same classes; the older
-// one winning is what turned the tray into a white square on 2026-11-21. Whatever
+// ONE JNA, EU-DESK'S (see libs.jna in gradle/libs.versions.toml). Plain
+// "jna" beside "jna-jpms" is two copies of the same classes; the older one
+// winning is what broke the tray (then a library over JNA) on 2026-11-21. Whatever
 // a shared module asks for later, the plain one never reaches this program, and
 // the check below fails the build if any second copy does.
 configurations.all { exclude(group = "net.java.dev.jna", module = "jna") }
@@ -43,7 +43,7 @@ val checkOneJna by tasks.registering {
     inputs.files(files)
     doLast {
         val jna = files.files.map { it.name }.filter { Regex("^jna(-jpms)?-\\d.*\\.jar$").matches(it) }
-        check(jna.size == 1) { "eusync-desktop must carry exactly one JNA (the tray breaks otherwise); found: $jna" }
+        check(jna.size == 1) { "eusync-desktop must carry exactly one JNA (two copies break whichever loads second); found: $jna" }
     }
 }
 tasks.matching { it.name == "createDistributable" || it.name == "packageDeb" || it.name == "run" || it.name == "test" }
@@ -57,9 +57,9 @@ dependencies {
     implementation(compose.material3)
     implementation(libs.coroutines.swing)
     implementation("com.google.zxing:core:3.5.3")
-    // Java's AWT tray drops PNG transparency on Linux (the opaque-square
-    // saga) — dorkbox talks AppIndicator/SNI directly and composites right.
-    implementation("com.dorkbox:SystemTray:4.4")
+    // the tray (DeskTray): the family's tray icon, eu-desk FamilyTray, over D-Bus
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.unixsocket)
 
     testImplementation(libs.junit)
 }
@@ -169,10 +169,11 @@ compose.desktop {
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
-            // JNA (under dorkbox's tray) needs sun.misc.Unsafe from the
+            // JNA (eu-desk's windows) needs sun.misc.Unsafe from the
             // jlinked runtime — without this module the packaged app would
-            // silently fall back to the broken AWT tray.
-            modules("jdk.unsupported")
+            // silently lose them.
+            // dbus-java signs in to the session bus with the user's uid (jdk.security.auth).
+            modules("jdk.unsupported", "jdk.security.auth")
             packageName = "eusync"
             packageVersion = "1.16.12"
             description = "eusync — keeps eumeter in sync"

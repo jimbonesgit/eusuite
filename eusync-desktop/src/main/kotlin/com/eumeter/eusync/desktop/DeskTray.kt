@@ -1,0 +1,172 @@
+package com.eumeter.eusync.desktop
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import com.eumeter.desk.FamilyTray
+import com.eumeter.desk.PanelTone
+import com.eumeter.desk.Pixmap
+import com.eumeter.desk.TrayMark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.awt.image.BufferedImage
+import javax.swing.SwingUtilities
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/**
+ * EUSYNC IN THE TRAY: the family's tray icon (eu-desk FamilyTray, as
+ * euweather's), so the desktop draws the icon and its menu in its own look.
+ *
+ * Until 2026-12-20 this was dorkbox's library over libayatana. It looked the
+ * desktop over first by running `ps x` and waiting for it to END before
+ * reading what it said; on a computer with many programs running that text is
+ * longer than the pipe holds, so `ps` never ended and the thread that draws
+ * the window stood still until the library gave up, a minute later. Every
+ * start, and so every time another app started eusync. With the library went
+ * its ghost icon, the twin-named pictures and the wait for the desktop's tray
+ * at login: FamilyTray takes its place by itself whenever a tray appears.
+ *
+ * Menu-only, as eusync's always was: one click opens it.
+ *
+ * [onNoTray] hears, true or false, whether this desktop has no tray. It is
+ * said only after [patience] without one, because at login the desktop's tray
+ * can be later than eusync.
+ */
+@Composable
+fun DeskTray(
+    /** The state picture's name ("tray-idle.png"); read again whenever the state it is made of changes. */
+    picture: () -> String,
+    statusLine: String,
+    nearby: Boolean,
+    patience: Long,
+    onQuickSync: () -> Unit,
+    onFullCheck: () -> Unit,
+    onToggleWindow: () -> Unit,
+    onQuit: () -> Unit,
+    onSendClipboard: () -> Unit,
+    onSendFile: () -> Unit,
+    onNoTray: (Boolean) -> Unit,
+) {
+    val now by rememberUpdatedState(picture)
+    val quick by rememberUpdatedState(onQuickSync)
+    val full by rememberUpdatedState(onFullCheck)
+    val toggle by rememberUpdatedState(onToggleWindow)
+    val quit by rememberUpdatedState(onQuit)
+    val sendClip by rememberUpdatedState(onSendClipboard)
+    val sendFile by rememberUpdatedState(onSendFile)
+    val told by rememberUpdatedState(onNoTray)
+    var state by remember { mutableStateOf(FamilyTray.State.STARTING) }
+    // the desktop's call comes on a thread of its own; the window's state belongs to the window's
+    val tray = remember {
+        FamilyTray("eusync", "eusync", note = Forensics::note, onState = { s -> SwingUtilities.invokeLater { state = s } })
+    }
+
+    DisposableEffect(tray) { onDispose { tray.close() } }
+
+    // ONE LANE, IN ORDER: each picture is handed over before the next is looked at, and
+    // the newest always comes last, so a frame of the animation never stays up at rest.
+    LaunchedEffect(tray) {
+        withContext(Dispatchers.IO) {
+            guarded { TrayPictures.of(now())?.let(tray::setIcon) }
+            guarded { tray.start() }
+        }
+        snapshotFlow { now() }.collect { name ->
+            withContext(Dispatchers.IO) { guarded { TrayPictures.of(name)?.let(tray::setIcon) } }
+        }
+    }
+
+    LaunchedEffect(statusLine, nearby) {
+        val menu = trayMenu(
+            statusLine, nearby,
+            onQuickSync = { quick() }, onFullCheck = { full() },
+            onSendClipboard = { sendClip() }, onSendFile = { sendFile() },
+            onToggleWindow = { SwingUtilities.invokeLater { toggle() } },
+            onQuit = { SwingUtilities.invokeLater { quit() } },
+        )
+        withContext(Dispatchers.IO) {
+            guarded { tray.setTooltip("eusync — $statusLine"); tray.setMenu(menu) }
+        }
+    }
+
+    // a desktop that forgot the icon without a word is given it again
+    LaunchedEffect(tray) {
+        while (isActive) { delay(60_000L); withContext(Dispatchers.IO) { guarded { tray.look() } } }
+    }
+
+    LaunchedEffect(state) {
+        when (state) {
+            FamilyTray.State.UP -> told(false)
+            FamilyTray.State.NO_TRAY -> { delay(patience); told(true) }
+            FamilyTray.State.STARTING -> Unit
+        }
+    }
+}
+
+private val troubleTold = java.util.concurrent.atomic.AtomicBoolean(false)
+
+/** A carrier must not stop carrying because of an icon: whatever goes wrong here is written down (once) and goes no further. */
+private fun guarded(act: () -> Unit) {
+    try { act() } catch (e: Throwable) {
+        if (troubleTold.compareAndSet(false, true)) Forensics.note("tray: ${e.javaClass.simpleName}: ${e.message}")
+    }
+}
+
+/** The menu, top to bottom: what is up (unclickable) first, then what can be done. */
+internal fun trayMenu(
+    statusLine: String,
+    nearby: Boolean,
+    onQuickSync: () -> Unit,
+    onFullCheck: () -> Unit,
+    onSendClipboard: () -> Unit,
+    onSendFile: () -> Unit,
+    onToggleWindow: () -> Unit,
+    onQuit: () -> Unit,
+): List<FamilyTray.Item> = buildList {
+    add(FamilyTray.Item.Line(statusLine))
+    add(FamilyTray.Item.Action("Quick sync", run = onQuickSync))
+    add(FamilyTray.Item.Action("Full check", run = onFullCheck))
+    if (nearby) {
+        add(FamilyTray.Item.Action("Send clipboard to phone", run = onSendClipboard))
+        add(FamilyTray.Item.Action("Send a file to phone\u2026", run = onSendFile))
+    }
+    add(FamilyTray.Item.Action("Show / hide window", run = onToggleWindow))
+    add(FamilyTray.Item.Action("Quit", run = onQuit))
+}
+
+/**
+ * The state pictures as the desktop takes them, each made once. They are white on
+ * nothing already, so they go as they are, soft edges and all. (The family's bitone, TrayMark.pixmaps, is for solid marks; at a
+ * bar's 16 points it breaks the plane's thin lines into specks.) Black on a light panel.
+ */
+internal object TrayPictures {
+    private val made = java.util.concurrent.ConcurrentHashMap<String, List<Pixmap>>()
+
+    fun of(name: String, light: Boolean = PanelTone.light()): List<Pixmap>? =
+        made[name + light] ?: TrayMark.resource("/$name", TrayPictures::class.java)?.let { img ->
+            TrayMark.SIZES.map { TrayMark.pixmap(fitted(img, it, light)) }
+        }?.also { made[name + light] = it }
+
+    /** [img] at [size], every point the average of what it covers: scaled by the desktop itself, the plane came out jagged. */
+    private fun fitted(img: BufferedImage, size: Int, light: Boolean): BufferedImage {
+        val out = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        val side = img.width.toDouble() / size
+        for (ty in 0 until size) for (tx in 0 until size) {
+            var cover = 0.0
+            for (y in (ty * side).toInt() until minOf(img.height, ceil((ty + 1) * side).toInt())) for (x in (tx * side).toInt() until minOf(img.width, ceil((tx + 1) * side).toInt())) {
+                val w = (minOf(x + 1.0, (tx + 1) * side) - maxOf(x.toDouble(), tx * side)) * (minOf(y + 1.0, (ty + 1) * side) - maxOf(y.toDouble(), ty * side))
+                cover += w * (img.getRGB(x, y) ushr 24)
+            }
+            out.setRGB(tx, ty, ((cover / (side * side)).roundToInt().coerceIn(0, 255) shl 24) or if (light) 0 else 0xFFFFFF)
+        }
+        return out
+    }
+}

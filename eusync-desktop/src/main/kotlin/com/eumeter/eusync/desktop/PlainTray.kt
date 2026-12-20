@@ -15,7 +15,7 @@ import javax.swing.SwingUtilities
 /**
  * THE PLAIN TRAY, WHICH CAN NEVER TAKE EUSYNC DOWN.
  *
- * The tray eusync is meant to have is the desktop's own (dorkbox, in Main.kt).
+ * The tray eusync is meant to have is the desktop's own (DeskTray.kt).
  * This is what stands in when that one cannot start: Java's AWT icon. It is
  * plainer (no transparency on Linux, a Java-looking menu), and until
  * 2026-11-22 it was Compose's `Tray`, which THROWS when the desktop has no

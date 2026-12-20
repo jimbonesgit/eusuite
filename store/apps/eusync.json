@@ -191,7 +191,8 @@
     "Every Quick sync now carries your eusafe vault too, both ways. If it could not, Quick sync says so.",
    "eusafe can ask eusync to take or fetch its vault by itself, so you need not open eusync for it.",
    "On the computer, a gear and a settings page with search, as on the phone.",
-    "A row opened from Settings brings you back to Settings."
+    "A row opened from Settings brings you back to Settings.",
+    "On the computer, eusync starts at once. It could stand still for up to a minute while it looked for the tray."
    ]
   },
   {

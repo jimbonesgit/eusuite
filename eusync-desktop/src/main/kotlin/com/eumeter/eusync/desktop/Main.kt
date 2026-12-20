@@ -1546,24 +1546,6 @@ fun main(args: Array<String>) {
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
 
-    // AUTOSTARTED? THEN WAIT FOR THE TRAY TO EXIST BEFORE STANDING IN IT.
-    //
-    // --hidden is what the login autostart entry (and eumeter's companion
-    // launch) pass, and login is the one moment the shell's appindicator
-    // extension may not yet be on the bus. Creating the indicator before it
-    // is leaves the dead twin icon described in TrayHost. The wait happens
-    // here, after the instance socket is up — so a second launch during it
-    // still gets its "status" answer and taps this one instead of killing
-    // it — and before application{} does any AWT work. Bounded: a desktop
-    // with no tray host at all proceeds as it always did.
-    if ("--hidden" in args) {
-        val t0 = System.currentTimeMillis()
-        val ready = TrayHost.await(maxMs = 90_000L, wanted = { showWindowRequests.value > 0 || pageAsked })
-        val waited = System.currentTimeMillis() - t0
-        if (!ready) Forensics.note("no StatusNotifier host after ${waited}ms — creating the tray anyway")
-        else if (waited > 1_000L) Forensics.note("waited ${waited}ms for the StatusNotifier host")
-    }
-
     runApp(args)
 }
 
@@ -1896,10 +1878,6 @@ private fun runApp(args: Array<String>) = application {
         askSync(quick = true)
     }
 
-    // Java's AWT tray drops PNG alpha on Linux — the icon composited onto an
-    // opaque square (white on white = the blank square Jim kept seeing).
-    // dorkbox speaks AppIndicator/SNI directly, so transparency and theming
-    // actually work. AWT Tray stays as the fallback where dorkbox can't run.
     fun trayIconName() = when (kind) {
         TrayKind.SYNCING -> "tray-sync-$syncFrame.png"
         TrayKind.ERROR -> "tray-error.png"
@@ -1930,299 +1908,42 @@ private fun runApp(args: Array<String>) = application {
     var noTrayAtAll by remember { mutableStateOf(false) }
     // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
     val windowState = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusync", 560, 720, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp2p(), (o.y ?: 0).dp2p()) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = androidx.compose.ui.unit.DpSize(o.width.dp2p(), o.height.dp2p())) }
-    val dorkTray = remember {
-        // Any failure — no SNI host, missing native, packaging gap — lands on
-        // the AWT fallback below instead of crashing at startup.
-        //
-        // At an autostart launch main() has already waited for the shell's
-        // StatusNotifier host (TrayHost): libappindicator created into a
-        // bus with no watcher falls back to a legacy GtkStatusIcon and the
-        // shell keeps that dead icon beside the real one all session.
-        runCatching {
-            // ASK FOR THE NATIVE MENU, EXPLICITLY.
-            //
-            // The menu was rendering in Java's own Swing look-and-feel —
-            // grey chrome, Java's font and metrics — while every other tray
-            // app on the system draws a proper GTK menu in the desktop's
-            // theme. eusync was the odd one out on its own taskbar.
-            //
-            // The cause is a library-name gap, not a missing feature.
-            // dorkbox's AppIndicator backend loads `libappindicator3` by
-            // name; modern Ubuntu ships the ayatana fork, and while
-            // /lib/x86_64-linux-gnu/libappindicator3.so.1 does exist as a
-            // symlink to it, it is NOT in the ldconfig cache — which is what
-            // JNA consults. The load fails, dorkbox quietly falls back to
-            // its Swing tray, and the menu stops looking like anything else
-            // on the machine.
-            //
-            // Naming the type we want makes it try the native path properly
-            // rather than settling for the fallback. AutoDetect is what
-            // produced the wrong answer, so it is exactly the thing not to
-            // leave in place. If the native path genuinely cannot run, the
-            // whole block still fails into the AWT Tray below — the same
-            // safety net as before, just no longer reached by default.
-            //
-            // AUTO_FIX_INCONSISTENCIES is the setting dorkbox itself names in
-            // the errors it raises here, and this app hits two of them: it
-            // runs Compose, which initialises Swing (the build passes
-            // -Dcompose.application.configure.swing.globals=true), and it
-            // runs on Ubuntu. dorkbox's own messages are explicit —
-            //   "Unable to use the SystemTray when Swing is configured to use
-            //    GTK3 and the SystemTray is configured to use GTK2. Aborting."
-            //   "Unable to use the GtkStatusIcons when running on Ubuntu ...
-            //    Please set SystemTray.AUTO_FIX_INCONSISTENCIES=true"
-            // — and without it dorkbox aborts its native path entirely and
-            // the AWT/Swing tray takes over, drawing a Java-looking menu
-            // instead of the GTK one every other app on the taskbar shows.
-            //
-            // Confirmed on this machine: the running eusync had libgtk-3
-            // mapped but NO JNA, NO appindicator and NO dbusmenu, i.e. the
-            // native backend never started at all.
-            dorkbox.systemTray.SystemTray.AUTO_FIX_INCONSISTENCIES = true
-            // Prefer GTK3, matching the Swing that Compose has already set
-            // up — the mismatch above is precisely GTK2-vs-GTK3.
-            dorkbox.systemTray.SystemTray.FORCE_GTK2 = false
-            dorkbox.systemTray.SystemTray.PREFER_GTK3 = true
-            // AppIndicator is what GNOME's ubuntu-appindicators extension
-            // renders, and rendering THROUGH the desktop's own indicator is
-            // what makes the menu look like everyone else's. Undone if it
-            // cannot load: a matching menu is not worth having no tray.
-            dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
-                dorkbox.systemTray.SystemTray.TrayType.AppIndicator
-            // NO LEGACY GHOST. The wait above holds and the ghost still came
-            // back (2026-09-21): libayatana falls back to an XEmbed icon on
-            // more triggers than an absent watcher, and only its own next
-            // successful registration removes it. So the fallback hook is
-            // cleared on the class BEFORE the indicator exists — see
-            // TrayFallback — and the tray's fate is written to eusync.log.
-            Forensics.note(TrayFallback.disable())
-            // WHY IT FAILED IS WRITTEN DOWN. These failures used to be
-            // swallowed whole, which is how a packaging mistake (two JNA
-            // copies, 2026-11-21) turned the tray into a white square with
-            // not one line anywhere saying so.
-            val t = runCatching { dorkbox.systemTray.SystemTray.get() }
-                .onFailure { Forensics.note("tray: the desktop's tray did not start — ${it.javaClass.simpleName}: ${it.message}") }
-                .getOrNull()
-                ?: run {
-                    dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
-                        dorkbox.systemTray.SystemTray.TrayType.AutoDetect
-                    runCatching { dorkbox.systemTray.SystemTray.get() }
-                        .onFailure { Forensics.note("tray: nor on auto-detect — ${it.javaClass.simpleName}: ${it.message}") }
-                        .getOrNull()
-                }
-                ?: run {
-                    Forensics.note("tray: the desktop's tray is unavailable; falling back to the plain Java icon")
-                    return@runCatching null
-                }
-            TrayFallback.observe(t) { Forensics.note(it) }
-            t.setImage(javaClass.getResource("/tray-idle.png"))
-            // WHAT'S UP, first — an unclickable line saying syncing / done /
-            // error (Jim), so opening the menu answers the question the
-            // tooltip only answers on hover, and hover-less desktops never.
-            val statusItem = dorkbox.systemTray.MenuItem("starting…")
-            statusItem.enabled = false
-            t.menu.add(statusItem)
-            t.menu.add(dorkbox.systemTray.MenuItem("Quick sync") { doQuickSync() })
-            t.menu.add(dorkbox.systemTray.MenuItem("Full check") { doFullCheck() })
-            t.menu.add(
-                dorkbox.systemTray.MenuItem("Show / hide window") {
-                    if (pageTabs.away) { windowVisible = true; pageTabs.needed() } else windowVisible = !windowVisible
-                },
-            )
-            t.menu.add(
-                dorkbox.systemTray.MenuItem("Quit") {
-                    runCatching { t.shutdown() }
-                    javax.swing.SwingUtilities.invokeLater { pageTabs.quit { exitApplication() } }
-                },
-            )
-            t to statusItem
-        }.getOrNull()
-    }
-    if (dorkTray != null) {
-        val (tray, statusItem) = dorkTray
-        // NEARBY'S TWO ITEMS, while Nearby is on (after "Full check"): what the person chooses to send to the phone
-        val nearbyOn by com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState()
-        val nearbyItems = remember {
-            listOf(
-                dorkbox.systemTray.MenuItem("Send clipboard to phone") { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard() },
-                dorkbox.systemTray.MenuItem("Send a file to phone\u2026") { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles() },
-            )
-        }
-        val nearbyShown = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-        LaunchedEffect(nearbyOn) {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val want = com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on
-                    if (want && nearbyShown.compareAndSet(false, true)) nearbyItems.forEachIndexed { i, item -> tray.menu.add(item, 3 + i) }
-                    else if (!want && nearbyShown.compareAndSet(true, false)) nearbyItems.forEach { tray.menu.remove(it) }
-                }
-            }
-        }
-        // ALL tray mutations run OFF the UI thread, and text only when it
-        // actually changed. dorkbox hands these to GTK/dbusmenu, and the
-        // Sept-7 wedge (every eusync thread futex-parked, gmain included,
-        // the JVM too stuck to answer even the attach protocol) points at
-        // this seam under load — the status string moves on every sync
-        // step. Deduping cuts menu/tooltip traffic to real changes, and IO
-        // keeps the compose thread breathing even if the native side ever
-        // blocks again.
-        // ONE LANE FOR THE ICON, IN ORDER — and a resting icon that is
-        // asserted under a NEW NAME.
-        //
-        // The old shape was one LaunchedEffect per (kind, frame): each
-        // change cancelled the last effect and started a fresh IO hop, so
-        // two setImage calls could be in flight on two IO threads at once
-        // and reach GTK in either order. When the resting image overtook
-        // the last animation frame, the tray was left showing a
-        // half-drawn trail — the "stable at just the dots while the menu
-        // says idle" Jim kept seeing, worst at startup while the JVM is
-        // still cold and thread scheduling is jittery. The 700ms
-        // re-assert could not heal it: libappindicator only raises
-        // NewIcon when the icon NAME changes, so setting tray-idle.png
-        // again over tray-idle.png is a no-op at the library — a lie left
-        // standing all day.
-        //
-        // Now: every wanted icon goes down one channel and ONE consumer
-        // applies them strictly in order (animation frames that queued up
-        // are skipped ahead, never reordered). Once the icon is at rest and
-        // the lane has been quiet for a moment, the resting image is
-        // asserted again under its twin name (tray-idle-2.png — identical
-        // pixels, different file), which the library cannot dedupe, so the
-        // desktop's indicator is made to redraw. A couple of alternating
-        // beats, then silence.
-        val iconLane = remember { kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED) }
-        // Sent as (kind, frame) so the CONSUMER can tell a stale animation
-        // tick from a real state change: keying the effect on both means a
-        // trailing frame tick can be observed after the kind has already
-        // gone idle, and the lane would then re-send an animation frame over
-        // the resting icon. The consumer drops any sync frame that arrives
-        // while the state is no longer SYNCING.
-        LaunchedEffect(kind, syncFrame) { iconLane.trySend(trayIconName()) }
-        // The consumer loop outlives any one composition, so it reads the
-        // CURRENT kind through the manager rather than a captured snapshot.
-        val kindNow = { manager.kind.value }
-        LaunchedEffect(Unit) {
-            withContext(Dispatchers.IO) {
-                fun apply(name: String) {
-                    runCatching { tray.setImage(javaClass.getResource("/$name")) }
-                }
-                fun twin(name: String): String =
-                    if (name.endsWith("-2.png")) name.removeSuffix("-2.png") + ".png"
-                    else name.removeSuffix(".png") + "-2.png"
-                var shown: String? = null
-                var restingBeats = 0
-                fun isFrame(name: String?) = name?.startsWith("tray-sync-") == true
-                fun settledName(): String =
-                    trayIconName().takeUnless { it.startsWith("tray-sync-") } ?: "tray-idle.png"
-                while (true) {
-                    val next = kotlinx.coroutines.withTimeoutOrNull(1_200L) { iconLane.receive() }
-                    if (next != null) {
-                        // Skip ahead to the newest wanted icon — a backlog
-                        // of animation frames is not worth replaying, and
-                        // the order of what IS applied is still the order
-                        // it was asked for.
-                        var latest = next
-                        while (true) {
-                            latest = iconLane.tryReceive().getOrNull() ?: break
-                        }
-                        // A sync frame is only ever right while a carry is
-                        // actually running. One arriving after the state has
-                        // settled is the stale tick described above — show
-                        // where we really are instead of what it asked for.
-                        if (isFrame(latest) && kindNow() != TrayKind.SYNCING) latest = settledName()
-                        // THE LANDING. The end of a carry is the one moment
-                        // the shell is still busy: the appindicator extension
-                        // loads each icon file asynchronously and cancels the
-                        // load in flight when the next name arrives. A resting
-                        // icon sent hard on the heels of the last frame is the
-                        // one that gets cancelled — and the frame it was meant
-                        // to replace stays up, "stable on the dots" under a
-                        // "record carried" tooltip (Jim, many times). So the
-                        // last frame is given time to land before the resting
-                        // icon goes up, with nothing in flight to race it.
-                        if (isFrame(shown) && !isFrame(latest)) {
-                            delay(500L)
-                            while (true) {
-                                latest = iconLane.tryReceive().getOrNull() ?: break
-                            }
-                            if (isFrame(latest) && kindNow() != TrayKind.SYNCING) latest = settledName()
-                        }
-                        apply(latest)
-                        shown = latest
-                        restingBeats = 0
-                        continue
-                    }
-                    val at = shown ?: continue
-                    // STRANDED ON AN ANIMATION FRAME? That is the one state
-                    // that MUST be repaired, not skipped.
-                    //
-                    // This used to read `if (at.startsWith("tray-sync-")) …
-                    // continue`, on the reasoning that a running animation
-                    // does not need the twin-name nudge — true while it runs,
-                    // and exactly backwards once it has stopped. Nothing else
-                    // re-asserts the icon, so a sync frame left behind by the
-                    // end of a carry stayed on screen for good: the partial
-                    // artwork under a "record carried" label. If we are at
-                    // rest (the lane has been quiet for 1.2s) and the icon is
-                    // still an animation frame, put the real resting icon up.
-                    if (isFrame(at)) {
-                        val settled = settledName()
-                        apply(settled)
-                        shown = settled
-                        restingBeats = 0
-                        continue
-                    }
-                    // NEVER STABLE ON THE WRONG PICTURE. Two beats of the
-                    // twin-name nudge used to be the end of it: whatever the
-                    // shell showed after that stood all day, and when a nudge
-                    // itself lost the extension's race the intermediate frame
-                    // it should have replaced became permanent. The rule
-                    // Jim has set is binary — moving, or the finished icon
-                    // — so the resting look is re-asserted under alternating
-                    // names for as long as we rest: quickly at first, then
-                    // once every ~20 s. Identical pixels, so nothing visible
-                    // changes when the shell was already right; a stale
-                    // frame cannot outlive the next beat when it was not.
-                    restingBeats++
-                    if (restingBeats > 3 && restingBeats % 16 != 0) continue
-                    val alias = twin(at)
-                    apply(alias)
-                    shown = alias
-                }
-            }
-        }
-        var lastTooltip by remember { mutableStateOf("") }
-        var lastMenuText by remember { mutableStateOf("") }
-        LaunchedEffect(status, kind) {
-            // The SAME words in the tooltip and the menu line — one status,
-            // derived once from the one state the icon is drawn from.
-            val menuText = trayStatusText(kind, status)
-            val tooltip = "eusync — $menuText"
-            if (tooltip == lastTooltip && menuText == lastMenuText) return@LaunchedEffect
-            lastTooltip = tooltip
-            lastMenuText = menuText
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    tray.setTooltip(tooltip)
-                    statusItem.text = menuText
-                }
-            }
-        }
-    } else {
-        // The plain tray (PlainTray.kt): guarded end to end, so an icon that
-        // cannot be drawn, or a desktop tray that goes away, never ends eusync.
+    // IN THE DESKTOP'S TRAY (DeskTray.kt: the family's own tray icon). A desktop with no
+    // tray at all gets Java's plain icon, and where even that cannot stand, the window:
+    // at login only after a good while, because the desktop's tray may come after eusync.
+    var plainTray by remember { mutableStateOf(false) }
+    val nearbyOn = com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState().value.let { com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on }
+    val toggleWindow = { if (pageTabs.away) { windowVisible = true; pageTabs.needed() } else windowVisible = !windowVisible }
+    val sendClipboard = { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard(); Unit }
+    val sendFiles = { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles(); Unit }
+    DeskTray(
+        picture = { trayIconName() },
+        // The SAME words in the tooltip and the menu's first line, from the one state the icon is drawn from.
+        statusLine = trayStatusText(kind, status),
+        nearby = nearbyOn,
+        patience = if ("--hidden" in args) 90_000L else 5_000L,
+        onQuickSync = doQuickSync,
+        onFullCheck = doFullCheck,
+        onToggleWindow = toggleWindow,
+        onQuit = { pageTabs.quit { exitApplication() } },
+        onSendClipboard = sendClipboard,
+        onSendFile = sendFiles,
+        onNoTray = { none -> plainTray = none; if (!none) noTrayAtAll = false },
+    )
+    if (plainTray) {
+        // Guarded end to end (PlainTray.kt): an icon that cannot be drawn never ends eusync.
         PlainTray(
             iconResource = trayIconName(),
             tooltip = "eusync — ${trayStatusText(kind, status)}",
             statusLine = trayStatusText(kind, status),
             windowVisible = windowVisible,
-            onQuickSync = { doQuickSync() },
-            onFullCheck = { doFullCheck() },
-            onToggleWindow = { if (pageTabs.away) { windowVisible = true; pageTabs.needed() } else windowVisible = !windowVisible },
+            onQuickSync = doQuickSync,
+            onFullCheck = doFullCheck,
+            onToggleWindow = toggleWindow,
             onQuit = { pageTabs.quit { exitApplication() } },
-            nearby = com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState().value.let { com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on },
-            onSendClipboard = { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard() },
-            onSendFile = { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles() },
+            nearby = nearbyOn,
+            onSendClipboard = sendClipboard,
+            onSendFile = sendFiles,
             onNoTray = { noTrayAtAll = true; windowVisible = true },
         )
     }
