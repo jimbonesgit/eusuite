@@ -1,12 +1,8 @@
 package net.thunderbird.feature.navigation.drawer.dropdown.ui
 
-import android.app.AlarmManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
@@ -30,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,9 +62,10 @@ import org.koin.core.context.GlobalContext
  * own page for it: notifications off, and battery saving allowed to stop eumail in the background. Both are only
  * read (no permission is needed to ask Android either question) and neither is asked for unprompted.
  *
- * Since 2026-12-20 (Jim: "eumail consistantly giving waiting for new mails notif- whatup with that"): while push is on,
- * the dialog names that standing notification, says why it is there, and its button opens Android's own page for that one
- * kind, where a switch hides it; hidden, the line says so and the same button brings it back. Mail is not affected.
+ * Since 2026-12-20 (Jim: "make double extra super sure that the constant … 'waiting for new emails' banner is gone"):
+ * push has no standing notification at all (EumailPush.kt). What it needs instead is Android's battery page set to
+ * "Unrestricted"; the line and the dialog say so while it is not, and say which way mail comes until then. That setting
+ * also covers the alarms push renews its connection with, so the separate "Alarms & reminders" row went.
  */
 private data class CheckFacts(
     val id: AccountId,
@@ -109,7 +105,6 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
             ?: flowOf(false)
     }
     val pushOn by pushFlow.collectAsState(initial = false)
-    val alarmsAllowed = rememberExactAlarmsAllowed()
     val context = LocalContext.current
     val android = rememberAndroidLets(context)
     var open by remember { mutableStateOf(false) }
@@ -118,8 +113,8 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
     val push = shown.canPush && pushOn
     val every = everyText(context, shown.minutes)
     val text = when {
-        push && alarmsAllowed && every != null -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push, every)
-        push && alarmsAllowed -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_only)
+        push && android.background && every != null -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push, every)
+        push && android.background -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_only)
         push && every != null -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_waiting, every)
         push -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_waiting_only)
         every != null && shown.canPush -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_timer_push_off, every)
@@ -143,12 +138,10 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
         EumailCheckDialog(
             canPush = shown.canPush,
             pushOn = push,
-            alarmsAllowed = alarmsAllowed,
             every = every,
             android = android,
             onOpenNotifications = { openNotificationSettings(context) },
             onOpenBattery = { openAppDetails(context) },
-            onOpenWaiting = { openWaitingNotice(context) },
             onPushChange = { on ->
                 scope.launch(Dispatchers.IO) {
                     if (on) {
@@ -159,7 +152,6 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
                     }
                 }
             },
-            onAllowAlarms = { openAlarmPermission(context) },
             onChangeInterval = {
                 open = false
                 openFetchingMailSettings(context, shown.uuid)
@@ -173,14 +165,11 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
 private fun EumailCheckDialog(
     canPush: Boolean,
     pushOn: Boolean,
-    alarmsAllowed: Boolean,
     every: String?,
     android: AndroidLets,
     onOpenNotifications: () -> Unit,
     onOpenBattery: () -> Unit,
-    onOpenWaiting: () -> Unit,
     onPushChange: (Boolean) -> Unit,
-    onAllowAlarms: () -> Unit,
     onChangeInterval: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -205,40 +194,15 @@ private fun EumailCheckDialog(
                         }
                         Switch(checked = pushOn, onCheckedChange = onPushChange)
                     }
-                    if (pushOn && !alarmsAllowed) {
+                    if (pushOn && !android.background) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextBodySmall(
-                                text = stringResource(R.string.navigation_drawer_dropdown_eumail_alarm_needed),
+                                text = stringResource(R.string.navigation_drawer_dropdown_eumail_battery_needed),
                                 modifier = Modifier.weight(1f),
                             )
                             ButtonText(
-                                text = stringResource(R.string.navigation_drawer_dropdown_eumail_alarm_allow),
-                                onClick = onAllowAlarms,
-                            )
-                        }
-                    }
-                    if (pushOn && android.notifications) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextBodySmall(
-                                text = stringResource(
-                                    if (android.waitingShown) {
-                                        R.string.navigation_drawer_dropdown_eumail_waiting_shown
-                                    } else {
-                                        R.string.navigation_drawer_dropdown_eumail_waiting_hidden
-                                    },
-                                ),
-                                color = BoltTheme.colors.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ButtonText(
-                                text = stringResource(
-                                    if (android.waitingShown) {
-                                        R.string.navigation_drawer_dropdown_eumail_waiting_hide
-                                    } else {
-                                        R.string.navigation_drawer_dropdown_eumail_waiting_show
-                                    },
-                                ),
-                                onClick = onOpenWaiting,
+                                text = stringResource(R.string.navigation_drawer_dropdown_eumail_battery_open),
+                                onClick = onOpenBattery,
                             )
                         }
                     }
@@ -274,19 +238,6 @@ private fun EumailCheckDialog(
                         )
                     }
                 }
-                if (!android.background) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextBodySmall(
-                            text = stringResource(R.string.navigation_drawer_dropdown_eumail_battery_needed),
-                            color = BoltTheme.colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ButtonText(
-                            text = stringResource(R.string.navigation_drawer_dropdown_eumail_battery_open),
-                            onClick = onOpenBattery,
-                        )
-                    }
-                }
             }
         },
         buttons = {
@@ -307,20 +258,13 @@ private fun everyText(context: Context, minutes: Int): String? {
     }
 }
 
-/**
- * What Android lets eumail do: show notifications; run in the background without battery saving stopping it; and
- * whether the standing "Waiting for new emails" notification is shown (the person may hide that one kind).
- */
-private data class AndroidLets(val notifications: Boolean, val background: Boolean, val waitingShown: Boolean)
+/** What Android lets eumail do: show notifications; stay in the background (battery use "Unrestricted"). */
+private data class AndroidLets(val notifications: Boolean, val background: Boolean)
 
 private fun androidLets(context: Context) = AndroidLets(
     notifications = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(true),
     background = runCatching {
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
-    }.getOrNull() ?: true,
-    waitingShown = runCatching {
-        NotificationManagerCompat.from(context).getNotificationChannelCompat(WAITING_CHANNEL)
-            ?.let { it.importance != NotificationManagerCompat.IMPORTANCE_NONE }
     }.getOrNull() ?: true,
 )
 
@@ -346,55 +290,9 @@ private fun openNotificationSettings(context: Context) {
     runCatching { context.startActivity(intent) }.onFailure { openAppDetails(context) }
 }
 
-// Thunderbird's channel for the notification Android asks of push (NotificationChannelManager.pushChannelId, which the
-// drawer module cannot see); apply.py checks the name still stands in the release it lays on.
-private const val WAITING_CHANNEL = "push"
-
-/** Android's own page for that one kind of notification: a switch that hides it, and nothing else. */
-private fun openWaitingNotice(context: Context) {
-    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        .putExtra(Settings.EXTRA_CHANNEL_ID, WAITING_CHANNEL)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }.onFailure { openNotificationSettings(context) }
-}
-
 /** Android's own page for this app ("App info"): Battery is on it. */
 private fun openAppDetails(context: Context) {
     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }
-}
-
-/** Push renews its connection with exact alarms; from Android 12 that is a permission the person grants. */
-@Composable
-private fun rememberExactAlarmsAllowed(): Boolean {
-    val context = LocalContext.current
-    var allowed by remember { mutableStateOf(canScheduleExactAlarms(context)) }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        DisposableEffect(context) {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(receiverContext: Context, intent: Intent?) {
-                    allowed = canScheduleExactAlarms(context)
-                }
-            }
-            val filter = IntentFilter(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
-            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            onDispose { context.unregisterReceiver(receiver) }
-        }
-    }
-    return allowed
-}
-
-private fun canScheduleExactAlarms(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-    val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return true
-    return alarmManager.canScheduleExactAlarms()
-}
-
-private fun openAlarmPermission(context: Context) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
 }

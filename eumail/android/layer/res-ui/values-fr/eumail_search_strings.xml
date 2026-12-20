@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: what stands under the search box as one types (layer/kotlin/EumailSearchPanel.kt; docs/EUMAIL.md §19). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_search_people">Personnes</string>
+    <string name="eumail_search_mails">E-mails</string>
+    <string name="eumail_search_looking">Recherche dans tous vos e-mails…</string>
+    <string name="eumail_search_none">Rien pour « %1$s » dans vos e-mails.</string>
+    <string name="eumail_search_none_here">Rien pour « %1$s » sur ce téléphone. Le serveur n’a pas pu être interrogé : vérifiez la connexion.</string>
+    <string name="eumail_search_more_letters">Encore une lettre, et tous vos e-mails seront parcourus.</string>
+    <string name="eumail_search_partly">Le serveur d’un compte n’a pas pu être interrogé : il manque peut-être des résultats.</string>
+    <string name="eumail_search_all_seen">Tous vos e-mails ont été parcourus.</string>
+    <string name="eumail_search_as_list">Afficher en liste</string>
+    <string name="eumail_search_to">À %1$s</string>
+    <string name="eumail_search_fetching">Récupération de l’e-mail…</string>
+    <string name="eumail_search_not_fetched">Cet e-mail n’a pas pu être récupéré. Vérifiez la connexion et touchez-le à nouveau.</string>
+    <string name="eumail_search_show_more">Afficher plus</string>
+    <plurals name="eumail_search_mails_with">
+        <item quantity="one">%1$d e-mail</item>
+        <item quantity="other">%1$d e-mails</item>
+    </plurals>
+</resources>

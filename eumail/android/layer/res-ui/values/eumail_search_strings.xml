@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: what stands under the search box as one types (layer/kotlin/EumailSearchPanel.kt; docs/EUMAIL.md §19). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_search_people">People</string>
+    <string name="eumail_search_mails">Mails</string>
+    <string name="eumail_search_looking">Looking through all your mail…</string>
+    <string name="eumail_search_none">Nothing in your mail for “%1$s”.</string>
+    <string name="eumail_search_none_here">Nothing on this phone for “%1$s”. The mail server could not be asked: check the connection.</string>
+    <string name="eumail_search_more_letters">One more letter, and all your mail is looked through.</string>
+    <string name="eumail_search_partly">One account’s mail server could not be asked, so this may not be everything.</string>
+    <string name="eumail_search_all_seen">All your mail was looked through.</string>
+    <string name="eumail_search_as_list">Show as a list</string>
+    <string name="eumail_search_to">To %1$s</string>
+    <string name="eumail_search_fetching">Getting this mail…</string>
+    <string name="eumail_search_not_fetched">This mail could not be fetched. Check the connection and tap it again.</string>
+    <string name="eumail_search_show_more">Show more</string>
+    <plurals name="eumail_search_mails_with">
+        <item quantity="one">%1$d mail</item>
+        <item quantity="other">%1$d mails</item>
+    </plurals>
+</resources>

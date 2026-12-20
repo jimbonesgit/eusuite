@@ -3,8 +3,8 @@
 <resources>
     <string name="navigation_drawer_dropdown_eumail_line_push">Neue Mails kommen sofort · außerdem Abruf %1$s</string>
     <string name="navigation_drawer_dropdown_eumail_line_push_only">Neue Mails kommen sofort</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">Push wartet auf eine Berechtigung · Abruf %1$s</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">Push wartet auf eine Berechtigung</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">Abruf %1$s · für sofortige Mails tippen</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">Für sofortige Mails tippen</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer">Abruf %1$s</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer_push_off">Abruf %1$s · Push aus</string>
     <string name="navigation_drawer_dropdown_eumail_line_manual">Abruf nur beim Herunterziehen</string>
@@ -19,9 +19,7 @@
     </plurals>
     <string name="navigation_drawer_dropdown_eumail_how_title">Wie neue Mails ankommen</string>
     <string name="navigation_drawer_dropdown_eumail_push_label">Sofort (Push)</string>
-    <string name="navigation_drawer_dropdown_eumail_push_note">eumail hält eine Verbindung zum Mailserver offen, das braucht etwas Akku. Android verlangt dafür eine Benachrichtigung: Die von eumail ist lautlos.</string>
-    <string name="navigation_drawer_dropdown_eumail_alarm_needed">Push braucht die Android-Berechtigung „Wecker und Erinnerungen“, um die Verbindung aufrechtzuhalten.</string>
-    <string name="navigation_drawer_dropdown_eumail_alarm_allow">Erlauben</string>
+    <string name="navigation_drawer_dropdown_eumail_push_note">eumail hält eine Verbindung zum Mailserver offen, das braucht etwas Akku. Dafür steht nichts in den Benachrichtigungen.</string>
     <string name="navigation_drawer_dropdown_eumail_push_impossible">Der Server dieses Kontos kann neue Mails nicht pushen; sie werden nach Zeitplan abgerufen.</string>
     <string name="navigation_drawer_dropdown_eumail_timer_manual">Kein zeitgesteuerter Abruf</string>
     <string name="navigation_drawer_dropdown_eumail_change">Ändern</string>
@@ -29,10 +27,6 @@
     <string name="navigation_drawer_dropdown_eumail_line_notifications_off">%1$s · Benachrichtigungen aus</string>
     <string name="navigation_drawer_dropdown_eumail_notifications_needed">Benachrichtigungen sind für eumail ausgeschaltet: neue E-Mails und Anmeldeprobleme werden nicht gemeldet.</string>
     <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Einschalten</string>
-    <string name="navigation_drawer_dropdown_eumail_battery_needed">Android kann eumail im Hintergrund anhalten, um Akku zu sparen; E-Mails kommen dann verspätet an. Unter „Akku“ für eumail „Nicht eingeschränkt“ wählen.</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_needed">Damit Mails auch bei geschlossenem eumail sofort kommen, muss die Akkunutzung auf „Nicht eingeschränkt“ stehen: die Seite öffnen, dann „Akku“. Bis dahin kommen neue Mails mit dem zeitgesteuerten Abruf.</string>
     <string name="navigation_drawer_dropdown_eumail_battery_open">Öffnen</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_shown">„Warte auf neue E-Mails“ bleibt in den Benachrichtigungen, solange dies an ist. Auf der Seite, die sich öffnet, lässt sie sich ausschalten. E-Mails kommen weiterhin sofort an.</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_hidden">„Warte auf neue E-Mails“ ist ausgeblendet. E-Mails kommen weiterhin sofort an.</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_hide">Ausblenden</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_show">Anzeigen</string>
 </resources>

@@ -237,7 +237,10 @@ class Imap(socketserver.StreamRequestHandler):
                         self.sync(); self.say(f"{tag} OK done")
                     elif cmd == "SEARCH":
                         want = re.search(r'HEADER MESSAGE-ID "?([^" ]+)"?', args, re.I)
-                        hits = [m[0] for m in self.sel.msgs if not want or want.group(1).encode() in m[2]]
+                        # words, as the phone asks for them: TEXT "w", or SUBJECT/FROM/TO/CC/BCC "w" ORed (the whole mail is looked in)
+                        said = [w.lower() for w in re.findall(r'(?:TEXT|BODY|SUBJECT|FROM|TO|CC|BCC) "((?:[^"\\]|\\.)*)"', args, re.I)]
+                        hits = [m[0] for m in self.sel.msgs if (not want or want.group(1).encode() in m[2])
+                                and (not said or any(w.encode() in m[2].lower() for w in said))]
                         self.say("* SEARCH " + " ".join(str(u if uid else self.view.index(u) + 1) for u in hits)); self.say(f"{tag} OK done")
                     elif cmd == "LOGOUT":
                         self.say("* BYE"); self.say(f"{tag} OK done"); return

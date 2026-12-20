@@ -1,5 +1,8 @@
 // eumail: who To, Cc and Bcc suggest on the phone (layer/kotlin/EumailPeopleCore.kt). Run by people_test.sh; everyone is invented.
 import com.fsck.k9.activity.compose.EumailPeopleCore
+import com.fsck.k9.activity.compose.EumailSearchCore
+import com.fsck.k9.activity.compose.EumailSearchCore.Mail
+import com.fsck.k9.activity.compose.EumailSearchCore.Who
 import kotlin.system.exitProcess
 
 fun main() {
@@ -29,5 +32,27 @@ fun main() {
     val big = EumailPeopleCore.Directory(emptySet()); repeat(20_000) { big.met("p$it@x.invalid", "Person Number$it", now - it * 1000L) }
     big.find("per", now = now); val t = System.nanoTime(); repeat(10) { big.find("number1", now = now) }; val ms = (System.nanoTime() - t) / 10_000_000
     check("20,000 people in under 100 ms a letter here ($ms ms)", ms < 100, true)
+    check("from the first letter", ask("w").first().first in setOf("wquill@work.invalid", "wanda.r@club.invalid"), true)
+    // learnt from the server earlier: suggested though no mail of hers is on the phone, and never counted twice
+    d.known("ines@far.invalid", mapOf("Ines Farrow" to now - 40 * day), 22, now - 40 * day); d.known("ztern@uni.invalid", mapOf("Zoë Tern" to now), 2, now)
+    check("learnt from the server", ask("ines"), listOf("ines@far.invalid" to "Ines Farrow"))
+    check("the same mails are not counted twice", d.mailsWith("ztern@uni.invalid"), 2)
+    // ---- search
+    fun mail(uid: String, from: String, name: String?, to: String, subject: String, text: String, days: Int, here: Boolean = true, folder: Long = 1) =
+        Mail("a", folder, uid, listOf(Who(from, name)), listOf(Who(to, null)), subject, text, now - days * day, true, here)
+    val box = listOf(
+        mail("1", "wquill@work.invalid", "Quill, Wanda", "robin@hale.invalid", "Saturday", "shall we walk", 3),
+        mail("2", "news@paper.invalid", "The Paper", "robin@hale.invalid", "Wanda Regular wins again", "wanda wanda wanda", 2),
+        mail("3", "robin@hale.invalid", "Robin Hale", "wanda.r@club.invalid", "Keys", "they are under the pot", 30),
+        mail("4", "wquill@work.invalid", "Quill, Wanda", "robin@hale.invalid", "Re: Saturday", "ten is fine", 1),
+        mail("5", "shop@x.invalid", "Shop", "robin@hale.invalid", "Invoice", "nothing to do with it", 1))
+    fun look(q: String, more: List<Mail> = emptyList(), people: Set<String> = emptySet()) = EumailSearchCore.search(q, box + more, people, now, 20)
+    check("the person's newest first, the newsletter after", look("wanda").map { it.mail.uid }, listOf("4", "3", "2"))
+    check("a conversation stands once", look("wanda").first().mails, 2)
+    check("a mail to someone by an address with no name in it", look("regular", people = setOf("wanda.r@club.invalid")).map { it.mail.uid }.toSet(), setOf("3", "2"))
+    check("words spread over the mail", look("quill saturday").map { it.mail.uid }.size, 1)
+    check("found by the server in a text the phone has not read", look("boiler", listOf(mail("9", "x@y.invalid", "Plumber", "robin@hale.invalid", "Tuesday", "", 5, here = false))).map { it.mail.uid }, listOf("9"))
+    check("the copy on the phone stands for the server's", look("keys", listOf(mail("77", "robin@hale.invalid", "Robin Hale", "wanda.r@club.invalid", "Keys", "", 30, here = false, folder = 9))).map { it.mail.uid }, listOf("3"))
+    check("marks begin words, accents or not", EumailSearchCore.marks("Zoë and the zoo, Azoe", "zo").map { "Zoë and the zoo, Azoe".substring(it) }, listOf("Zo", "zo"))
     if (bad > 0) { println("FAILED: $bad"); exitProcess(1) }; println("PASSED")
 }

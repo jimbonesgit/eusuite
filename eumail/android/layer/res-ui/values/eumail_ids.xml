@@ -2,4 +2,5 @@
 <!-- eumail: ids of the layer's own views (layer/kotlin/EumailReplyButtons.kt). Laid by eumail/android/apply.py. -->
 <resources>
     <item name="eumail_reply_all" type="id" />
+    <item name="eumail_search_panel" type="id" />
 </resources>

@@ -22,5 +22,5 @@ done
 [ -n "$STDLIB" ] || { echo "no Kotlin compiler in Gradle's cache ($CACHE); build eumail once first" >&2; exit 1; }
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 "$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT" \
-  "$LAYER/kotlin/EumailPeopleCore.kt" "$HERE/PeopleTest.kt"
+  "$LAYER/kotlin/EumailPeopleCore.kt" "$LAYER/kotlin/EumailSearchCore.kt" "$HERE/PeopleTest.kt"
 "$JAVA" -Xmx700m -cp "$OUT:$STDLIB" PeopleTestKt

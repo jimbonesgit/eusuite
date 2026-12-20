@@ -1,31 +1,56 @@
 package com.fsck.k9.activity.compose
 
+import android.content.Context
 import app.k9mail.legacy.di.DI
+import app.k9mail.legacy.mailstore.FolderMapper
 import app.k9mail.legacy.mailstore.MessageListRepository
 import app.k9mail.legacy.mailstore.MessageMapper
+import app.k9mail.legacy.mailstore.MessageStoreManager
 import com.fsck.k9.Preferences
+import com.fsck.k9.activity.compose.EumailSearchCore.Mail
+import com.fsck.k9.activity.compose.EumailSearchCore.Who
+import com.fsck.k9.backend.BackendManager
 import com.fsck.k9.mail.Address
+import com.fsck.k9.mail.FolderType
 import com.fsck.k9.view.RecipientSelectView.Recipient
+import java.io.File
+import java.util.concurrent.Executors
+import net.thunderbird.core.android.account.LegacyAccountDto
 import net.thunderbird.legacy.logging.Log
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * eumail (layer file; docs/EUMAIL.md §13): the people you have exchanged mail with are suggested in To, Cc and Bcc, not only
- * those saved in the phone's contacts (Thunderbird's own). Read from the mail already on this phone, its Spam and Trash
- * left out; nothing is asked of a server and no permission is needed. Kept in memory ten minutes, never written down.
- * Called by RecipientLoader off the main thread.
+ * eumail (layer file; docs/EUMAIL.md §13, §19): the people you have exchanged mail with are suggested in To, Cc and Bcc,
+ * not only those saved in the phone's contacts (Thunderbird's own), and the mails on this phone are ready to be searched.
+ *
+ * THE PHONE HOLDS LITTLE MAIL: the newest 25 of a folder, and Sent only once it was looked at. Suggestions made from that
+ * alone knew almost no one (Jim, 2026-12-20: "i went to send an email by first name and no suggestion shows"). So once
+ * in a fortnight, for each account, the headers of the newest mails in Sent and the Inbox are read from its own server
+ * (about a megabyte, no text of any mail) and WHO is in them is kept here: address, names, how many, how lately. The file
+ * lies with eumail's own mail on this phone, goes with the account, and is sent nowhere. No permission is needed.
  */
 object EumailPeople {
     private const val NEWEST = 8000
-    private const val KEPT_MS = 600_000L
-    private var directory: EumailPeopleCore.Directory? = null
+    private const val FRESH_MS = 60_000L
+    private const val SENT = 1500
+    private const val INBOX = 500
+    private const val LEARN_AGAIN_MS = 14 * 86_400_000L
+    private const val TRY_AGAIN_MS = 30 * 60_000L
+
+    internal class Book(val people: EumailPeopleCore.Directory, val mails: List<Mail>)
+
+    private val behind = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-people").apply { priority = Thread.MIN_PRIORITY + 1; isDaemon = true } }
+    private var book: Book? = null
     private var readAt = 0L
+    private val tried = HashMap<String, Long>()
 
     /** [recipients] (the contacts found for [query]) and the people of the mails, as one list, best first. */
     @JvmStatic
     fun add(query: String, recipients: MutableList<Recipient>, byAddress: MutableMap<String, Recipient>) {
         try {
             val contacts = recipients.associateBy { it.address.address.orEmpty().lowercase() }
-            val found = directory().find(query, contacts.mapValues { it.value.address.personal.orEmpty() }.filterValues { it.isNotEmpty() })
+            val found = book().people.find(query, contacts.mapValues { it.value.address.personal.orEmpty() }.filterValues { it.isNotEmpty() })
             if (found.isEmpty()) return
             val first = found.map { (address, name) -> contacts[address] ?: Recipient(Address(address, name)) }
             val rest = recipients.filter { r -> first.none { it === r } }
@@ -37,22 +62,111 @@ object EumailPeople {
         }
     }
 
+    /** Called as the mail screen and the composer open: read before the first letter is typed, and learnt from the server when it is time. */
+    @JvmStatic
+    fun warm(context: Context) {
+        val app = context.applicationContext
+        behind.execute {
+            runCatching { book(); if (learn(app)) read() }.onFailure { Log.w(it, "eumail: the people of the mails") }
+        }
+    }
+
+    /** What is known now. Older than a minute: used as it is, and read again behind it. */
+    internal fun book(): Book {
+        val have = synchronized(this) { book }
+        if (have == null) return read()
+        if (System.currentTimeMillis() - readAt > FRESH_MS) {
+            readAt = System.currentTimeMillis()
+            behind.execute { runCatching { read() } }
+        }
+        return have
+    }
+
     @Synchronized
-    private fun directory(): EumailPeopleCore.Directory {
-        directory?.takeIf { System.currentTimeMillis() - readAt < KEPT_MS }?.let { return it }
-        val accounts = Preferences.getPreferences().getAccounts()
+    private fun read(): Book {
+        val accounts = accounts()
         val mine = accounts.flatMap { a -> a.identities.mapNotNull { it.email?.lowercase() } }.toSet()
-        val made = EumailPeopleCore.Directory(mine)
+        val people = EumailPeopleCore.Directory(mine)
+        val mails = ArrayList<Mail>()
         val repository = DI.get(MessageListRepository::class.java)
+        val learnt = learnt(DI.get(Context::class.java))
         for (account in accounts) {
             val left = listOfNotNull(account.spamFolderId, account.trashFolderId)
             val where = if (left.isEmpty()) "1" else "messages.folder_id NOT IN (${left.joinToString(",")})"
-            repository.getMessages(account.uuid, where, emptyArray(), "messages.date DESC LIMIT $NEWEST", MessageMapper { m ->
-                for (a in m.fromAddresses + m.toAddresses + m.ccAddresses) made.met(a.address, a.personal, m.messageDate)
+            mails += repository.getMessages(account.uuid, where, emptyArray(), "messages.date DESC LIMIT $NEWEST", MessageMapper { m ->
+                for (a in m.fromAddresses + m.toAddresses + m.ccAddresses) people.met(a.address, a.personal, m.messageDate)
+                Mail(
+                    account.uuid, m.folderId, m.messageServerId, who(m.fromAddresses), who(m.toAddresses + m.ccAddresses),
+                    m.subject.orEmpty(), if (m.preview.isPreviewTextAvailable) m.preview.previewText.take(300) else "", m.messageDate, m.isRead, here = true,
+                )
             })
+            val list = learnt.optJSONObject(account.uuid)?.optJSONArray("who") ?: continue
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                val names = o.optJSONObject("n") ?: JSONObject()
+                people.known(o.optString("a"), names.keys().asSequence().associateWith { names.optLong(it) }, o.optInt("m"), o.optLong("l"))
+            }
         }
-        directory = made
-        readAt = System.currentTimeMillis()
-        return made
+        return Book(people, mails).also { book = it; readAt = System.currentTimeMillis() }
+    }
+
+    internal fun who(a: List<Address>) = a.filter { !it.address.isNullOrBlank() }.map { Who(it.address, it.personal) }
+    internal fun accounts(): List<LegacyAccountDto> = Preferences.getPreferences().getAccounts()
+
+    /** The folder the server calls everything (Gmail's All Mail), or the ones worth looking in: newest first is the server's. */
+    internal fun foldersToSearch(account: LegacyAccountDto): List<Pair<Long, String>> {
+        class F(val id: Long, val server: String, val type: FolderType)
+        val store = DI.get(MessageStoreManager::class.java).getMessageStore(account.id)
+        val folders = store.getFolders(true, FolderMapper { f -> f.serverId?.let { F(f.id, it, f.type) } }).filterNotNull()
+        // (Gmail's archive is its All Mail: every mail is in there once; its other folders would only bring copies)
+        folders.firstOrNull { it.type == FolderType.ARCHIVE && GMAIL.containsMatchIn(it.server) }?.let { return listOf(it.id to it.server) }
+        val order = listOf(FolderType.INBOX, FolderType.SENT, FolderType.ARCHIVE, FolderType.REGULAR)
+        return folders.filter { it.type in order && !GMAIL.containsMatchIn(it.server) || it.type == FolderType.SENT }
+            .sortedBy { order.indexOf(it.type) }.take(12).map { it.id to it.server }
+    }
+
+    private val GMAIL = Regex("^\\[(Gmail|Google Mail)]/", RegexOption.IGNORE_CASE)
+
+    // ---- learnt from the server -------------------------------------------
+
+    private fun file(context: Context) = File(context.filesDir, "eumail-people.json")
+    private fun learnt(context: Context): JSONObject = runCatching { JSONObject(file(context).readText()) }.getOrDefault(JSONObject())
+
+    /** True when something new was learnt. */
+    private fun learn(context: Context): Boolean {
+        val accounts = accounts()
+        val all = learnt(context)
+        var changed = false
+        for (gone in all.keys().asSequence().toList().filter { k -> accounts.none { it.uuid == k } }) { all.remove(gone); changed = true }
+        val now = System.currentTimeMillis()
+        for (account in accounts) {
+            if (now - (all.optJSONObject(account.uuid)?.optLong("at") ?: 0L) < LEARN_AGAIN_MS) continue
+            if (now - (tried[account.uuid] ?: 0L) < TRY_AGAIN_MS) continue
+            tried[account.uuid] = now
+            runCatching {
+                val store = DI.get(MessageStoreManager::class.java).getMessageStore(account.id)
+                val backend = DI.get(BackendManager::class.java).getBackend(account.uuid)
+                val met = EumailPeopleCore.Directory(emptySet())
+                var any = false
+                for ((folder, newest) in listOf(account.sentFolderId to SENT, account.inboxFolderId to INBOX)) {
+                    val server = folder?.let { store.getFolderServerId(it) } ?: continue
+                    for (h in backend.eumailHeaders(server, null, newest)) {
+                        any = true
+                        for (a in h.from + h.to + h.cc) met.met(a.address, a.personal, h.at)
+                    }
+                }
+                if (!any) return@runCatching
+                val list = JSONArray()
+                for (p in met.all()) list.put(JSONObject().put("a", p.address).put("m", p.mails).put("l", p.last).put("n", JSONObject(p.names.toMap())))
+                all.put(account.uuid, JSONObject().put("at", now).put("who", list))
+                changed = true
+            }.onFailure { Log.w(it, "eumail: the people of an account could not be read from its server") }
+        }
+        if (changed) {
+            val f = file(context); val part = File(f.path + ".part")
+            part.writeText(all.toString())
+            if (!part.renameTo(f)) part.delete()
+        }
+        return changed
     }
 }

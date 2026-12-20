@@ -21,6 +21,7 @@ internal object EumailDeleteSnackbar {
     fun attach(activity: AppCompatActivity) {
         activity.lifecycle.addObserver(Shown(activity))
         EumailScheduledMenu.attach(activity) // "Scheduled" (send later) in the same screen's menu
+        com.fsck.k9.activity.compose.EumailPeople.warm(activity) // who one writes to, before the first letter (docs/EUMAIL.md §19)
         EumailSignInNotice.attach(activity) // "Couldn't sign in to …" under the top bar (docs/EUMAIL.md §17)
     }
 

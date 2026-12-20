@@ -33,6 +33,19 @@ object EumailPeopleCore {
             named(p, name, at)
         }
 
+        /** What was learnt of an address earlier (from the server's headers): the same mails are partly met here too, so the larger count stands. */
+        fun known(address: String, names: Map<String, Long>, mails: Int, last: Long) {
+            val a = address.trim().lowercase()
+            if ('@' !in a || a in mine) return
+            val p = people.getOrPut(a) { Person(a) }
+            p.mails = max(p.mails, mails)
+            p.last = max(p.last, last)
+            for ((n, at) in names) named(p, n, at)
+        }
+
+        fun all(): Collection<Person> = people.values
+        fun mailsWith(address: String): Int = people[address.lowercase()]?.mails ?: 0
+
         private fun named(p: Person, name: String?, at: Long) {
             val n = name?.trim()?.trim('"', '\'')?.trim().orEmpty()
             if (n.isEmpty() || n.lowercase() == p.address) return

@@ -3,8 +3,8 @@
 <resources>
     <string name="navigation_drawer_dropdown_eumail_line_push">新着メールはすぐ届きます · %1$sにも確認</string>
     <string name="navigation_drawer_dropdown_eumail_line_push_only">新着メールはすぐ届きます</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">プッシュは許可待ち · %1$sに確認</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">プッシュは許可待ち</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">%1$sに確認 · すぐ受け取るにはタップ</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">すぐ受け取るにはタップ</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer">%1$sに確認</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer_push_off">%1$sに確認 · プッシュはオフ</string>
     <string name="navigation_drawer_dropdown_eumail_line_manual">下に引いたときだけ確認</string>
@@ -17,9 +17,7 @@
     </plurals>
     <string name="navigation_drawer_dropdown_eumail_how_title">新着メールの届き方</string>
     <string name="navigation_drawer_dropdown_eumail_push_label">すぐに（プッシュ）</string>
-    <string name="navigation_drawer_dropdown_eumail_push_note">eumail はメールサーバーとの接続を開いたままにするため、電池を少し使います。その間 Android は通知の表示を求めます。eumail の通知は無音です。</string>
-    <string name="navigation_drawer_dropdown_eumail_alarm_needed">接続を保つため、プッシュには Android の「アラームとリマインダー」の許可が必要です。</string>
-    <string name="navigation_drawer_dropdown_eumail_alarm_allow">許可する</string>
+    <string name="navigation_drawer_dropdown_eumail_push_note">eumail はメールサーバーとの接続を開いたままにするため、電池を少し使います。そのための通知は表示されません。</string>
     <string name="navigation_drawer_dropdown_eumail_push_impossible">このアカウントのサーバーは新着メールをプッシュできません。一定の間隔で確認します。</string>
     <string name="navigation_drawer_dropdown_eumail_timer_manual">定期的な確認なし</string>
     <string name="navigation_drawer_dropdown_eumail_change">変更</string>
@@ -27,10 +25,6 @@
     <string name="navigation_drawer_dropdown_eumail_line_notifications_off">%1$s · 通知オフ</string>
     <string name="navigation_drawer_dropdown_eumail_notifications_needed">eumail の通知がオフです。新着メールやサインインの問題は通知されません。</string>
     <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">オンにする</string>
-    <string name="navigation_drawer_dropdown_eumail_battery_needed">Android はバッテリー節約のためバックグラウンドの eumail を止めることがあり、メールの到着が遅れます。「バッテリー」で eumail を「制限なし」にしてください。</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_needed">eumail を閉じている間もすぐ受け取るには、Android のバッテリー使用量を「制限なし」にします。ページを開き、「バッテリー」を選んでください。それまでは定期的な確認で届きます。</string>
     <string name="navigation_drawer_dropdown_eumail_battery_open">開く</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_shown">オンの間は「新着メール待機中」の通知が表示されます。開いたページでオフにすると非表示にできます。メールはこれまでどおりすぐに届きます。</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_hidden">「新着メール待機中」の通知は非表示です。メールはこれまでどおりすぐに届きます。</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_hide">非表示にする</string>
-    <string name="navigation_drawer_dropdown_eumail_waiting_show">表示する</string>
 </resources>

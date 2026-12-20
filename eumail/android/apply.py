@@ -52,8 +52,9 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     the mail list's "Scheduled" menu; layer files): MessagingController 3 small edits (pause the Outbox while a
     mail is written, hold/schedule it, the send pass skips held/scheduled mails), MessageCompose 3 lines, the
     manifest's receiver; the layer's texts in en, de, fr, ja
-  - push (new mail at once) on for a new IMAP account's Inbox (1 line); push's notification channel at its
-    quietest (1 line); the drawer's line "how new mail arrives" + its choices (EumailCheckLine, layer file;
+  - push (new mail at once) on for a new IMAP account's Inbox (1 line); push with no standing notification
+    (2026-12-20; EumailPush, layer file: PushService loses its startForeground, PushServiceManager starts an
+    ordinary service, its channel goes; looked at again by PushController / BaseActivity / MailSyncWorker, 1 to 5 lines each); the drawer's line "how new mail arrives" + its choices (EumailCheckLine, layer file;
     1 line in DrawerContent)
   - a mail in another language is translated on the phone (docs/EUMAIL.md §14): layer files EumailTranslateLine
     (the line above the mail, the setting), EumailTranslateEngine (Mozilla's Bergamot in a web view no window
@@ -354,7 +355,38 @@ def main(src):
             source=os.path.join(layer, "kotlin", "EumailSendLater.kt"))
     for f in ("EumailComposeSendLater.kt", "EumailScheduledMenu.kt"):
         overlay(f"legacy/ui/legacy/src/main/java/com/fsck/k9/activity/{f}", source=os.path.join(layer, "kotlin", f))
-    for f in ("EumailPeople.kt", "EumailPeopleCore.kt"):
+    # Search and the people of the mails (§19, Jim 2026-12-20): who one writes to is learnt from the headers on the
+    # account's own server, suggested from the first letter; the search box shows people and mails as one types.
+    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailSearchPanel.kt", source=os.path.join(layer, "kotlin", "EumailSearchPanel.kt"))
+    overlay("backend/api/src/main/java/com/fsck/k9/backend/api/EumailHeader.kt", source=os.path.join(layer, "kotlin", "EumailHeader.kt"))
+    overlay("backend/imap/src/main/java/com/fsck/k9/backend/imap/EumailHeaders.kt", source=os.path.join(layer, "kotlin", "EumailHeaders.kt"))
+    for values in LAYER_VALUES:
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_search_strings.xml", source=os.path.join(layer, "res-ui", values, "eumail_search_strings.xml"))
+    edit("backend/api/src/main/java/com/fsck/k9/backend/api/Backend.kt", "a backend can read headers",
+         "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n",
+         "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n\n"
+         "    /** eumail: the newest mails' headers, or those the server finds for [query]; nothing is stored (EumailHeaders). */\n"
+         "    fun eumailHeaders(folderServerId: String, query: String?, newest: Int): List<EumailHeader> = emptyList()\n")
+    edit("backend/imap/src/main/java/com/fsck/k9/backend/imap/ImapBackend.kt", "IMAP does",
+         "    override fun refreshFolderList(): FolderPathDelimiter? {\n",
+         "    override fun eumailHeaders(folderServerId: String, query: String?, newest: Int) = EumailHeaders.read(imapStore, folderServerId, query, newest) // eumail (layer file)\n\n"
+         "    override fun refreshFolderList(): FolderPathDelimiter? {\n")
+    for f in ("MessageListFragment.kt", "LegacyMessageListFragment.kt"):
+        ml = f"legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/{f}"
+        edit(ml, "Enter keeps what search found",
+             "                override fun onQueryTextSubmit(query: String): Boolean {\n",
+             "                override fun onQueryTextSubmit(query: String): Boolean {\n"
+             "                    if (com.fsck.k9.activity.EumailSearchPanel.submitted(searchView, query)) return true // eumail (layer file)\n")
+        edit(ml, "search shows what it finds",
+             "        this.searchView = searchView\n",
+             "        this.searchView = searchView\n"
+             "        com.fsck.k9.activity.EumailSearchPanel.attach(searchView) { collapseSearchView(); onSearchRequested(it) } // eumail (layer file)\n")
+    rv = "legacy/ui/legacy/src/main/java/com/fsck/k9/view/RecipientSelectView.java"
+    edit(rv, "suggestions from the first letter", "MINIMUM_LENGTH_FOR_FILTERING = 2;", "MINIMUM_LENGTH_FOR_FILTERING = 1; // eumail: from the first letter")
+    edit(rv, "Android's own field waits for two letters too",
+         "        setAdapter(adapter);\n\n        setLongClickable(true);\n",
+         "        setAdapter(adapter);\n        setThreshold(MINIMUM_LENGTH_FOR_FILTERING); // eumail: from the first letter\n\n        setLongClickable(true);\n")
+    for f in ("EumailPeople.kt", "EumailPeopleCore.kt", "EumailSearchCore.kt"):
         overlay(f"legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/{f}", source=os.path.join(layer, "kotlin", f))
     edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/RecipientLoader.java", "the people of the mails are suggested too",
          "            fillContactDataFromQuery(query, recipients, recipientMap);\n",
@@ -391,14 +423,70 @@ def main(src):
          "                notificationsEnabled = true,\n"
          "                isPushEnabled = true, // eumail: new mail at once (push), as the Gmail app\n"
          "            )\n")
-    #      Android requires a notification while push keeps its connection: upstream's is already silent; its
-    #      channel goes from "low" to "minimum" (no status-bar icon, folded at the foot of the shade). Settings ›
-    #      Notifications still lets the person change it. Only a new install's channel; Android keeps an old one.
-    edit("legacy/core/src/main/java/com/fsck/k9/notification/NotificationChannelManager.kt", "push's notification at its quietest",
-         "        val channelDescription = resourceProvider.pushChannelDescription\n"
-         "        val importance = NotificationManager.IMPORTANCE_LOW\n",
-         "        val channelDescription = resourceProvider.pushChannelDescription\n"
-         "        val importance = NotificationManager.IMPORTANCE_MIN // eumail: quietest (push is on by default)\n")
+    #      NO standing notification, ever (Jim, 2026-12-20: "make double extra super sure that the constant …
+    #      'waiting for new emails' banner is gone"; docs/EUMAIL.md §17.5). Upstream's PushService is a foreground
+    #      service, which Android always shows a notification for. eumail's is an ordinary one (EumailPush.kt, layer
+    #      file): its whole startForeground goes, it is started with startService, and its channel is deleted.
+    push = "legacy/core/src/main/java/com/fsck/k9/controller/push"
+    overlay(f"{push}/EumailPush.kt", source=os.path.join(layer, "kotlin", "EumailPush.kt"))
+    edit(f"{push}/PushService.kt", "push without a notification: started",
+         "        if (isAutomaticRestart) {\n"
+         "            maybeStartForeground()\n"
+         "            initializePushController()\n"
+         "        } else {\n"
+         "            startForeground()\n"
+         "        }\n",
+         "        if (isAutomaticRestart) {\n"
+         "            initializePushController()\n"
+         "        }\n"
+         "        EumailPush.started(this) // eumail: an ordinary service, no standing notification (layer file)\n")
+    edit(f"{push}/PushService.kt", "push without a notification: stopped",
+         "        pushNotificationManager.setForegroundServiceStopped()\n",
+         "        EumailPush.stopped() // eumail\n"
+         "        pushNotificationManager.setForegroundServiceStopped()\n")
+    path = os.path.join(src, push, "PushService.kt")
+    text = open(path, encoding="utf-8").read()
+    a, b = text.find("    private fun maybeStartForeground() {\n"), text.find("    private fun notifyServiceStarted() {\n")
+    if not 0 < a < b or b - a > 1800:
+        sys.exit("edit 'push without a notification': PushService.kt's startForeground moved; mend this edit.")
+    text = text[:a] + text[b:]
+    for gone in ("android.app.ForegroundServiceStartNotAllowedException", "android.content.pm.ServiceInfo", "android.os.Build"):
+        if text.count(f"import {gone}\n") != 1: sys.exit(f"edit 'push without a notification': no import {gone} in PushService.kt")
+        text = text.replace(f"import {gone}\n", "")
+    if "startForeground" in text: sys.exit("edit 'push without a notification': a startForeground is left in PushService.kt")
+    open(path, "w", encoding="utf-8").write(text)
+    edit(f"{push}/PushServiceManager.kt", "push without a notification: an ordinary start",
+         "            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n"
+         "                context.startForegroundService(intent)\n"
+         "            } else {\n"
+         "                context.startService(intent)\n"
+         "            }\n"
+         "        } catch (e: Exception) {\n",
+         "            context.startService(intent) // eumail: never a foreground service (EumailPush.kt)\n"
+         "        } catch (e: Exception) {\n"
+         "            isServiceStarted.set(false) // eumail: Android may refuse in the background; asked again later\n")
+    edit(f"{push}/PushServiceManager.kt", "push without a notification: an import less", "import android.os.Build\n", "")
+    edit(f"{push}/PushController.kt", "push looked at again on every opening",
+         "            if (initializationStarted) {\n"
+         "                return\n",
+         "            if (initializationStarted) {\n"
+         "                launchUpdatePushers() // eumail: Android may have ended the service since (EumailPush.kt)\n"
+         "                return\n")
+    edit("legacy/ui/base/src/main/java/com/fsck/k9/ui/base/BaseActivity.kt", "push looked at again on every opening: the screens",
+         "    private fun initializePushController() {\n",
+         "    // eumail: Android's battery page may just have been answered, or the push service ended (EumailPush.kt)\n"
+         "    override fun onResume() {\n"
+         "        super.onResume()\n"
+         "        initializePushController()\n"
+         "    }\n\n"
+         "    private fun initializePushController() {\n")
+    edit("legacy/core/src/main/java/com/fsck/k9/job/MailSyncWorker.kt", "push looked at again after a timed check",
+         "        val success = messagingController.performPeriodicMailSync(account)\n",
+         "        val success = messagingController.performPeriodicMailSync(account)\n"
+         "        com.fsck.k9.controller.push.EumailPush.afterCheck(applicationContext) // eumail\n")
+    edit("legacy/core/src/main/java/com/fsck/k9/notification/NotificationChannelManager.kt", "push's notification channel goes",
+         "        notificationManager.createNotificationChannel(getChannelPush())\n",
+         "        com.fsck.k9.controller.push.EumailPush.forgetOldNotice(notificationManager) // eumail: no such notice\n")
     #      The line under the account in the folder drawer saying how new mail arrives (§10.12), and its two choices.
     drawer = "feature/navigation/drawer/dropdown/src/main"
     overlay(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/EumailCheckLine.kt",
@@ -419,10 +507,7 @@ def main(src):
     for rel, text in (("feature/launcher/src/main/kotlin/app/k9mail/feature/launcher/FeatureLauncherActivity.kt",
                        "class FeatureLauncherActivity"),
                       ("feature/account/settings/api/src/main/kotlin/net/thunderbird/feature/account/settings/api/AccountSettingsRoute.kt",
-                       'const val ACCOUNT_SETTINGS_BASE_PATH = "app://account/settings"'),
-                      # (the standing "Waiting for new emails" notification's own page is opened by its channel)
-                      ("legacy/core/src/main/java/com/fsck/k9/notification/NotificationChannelManager.kt",
-                       'val pushChannelId = "push"')):
+                       'const val ACCOUNT_SETTINGS_BASE_PATH = "app://account/settings"')):
         if text not in open(os.path.join(src, rel), encoding="utf-8").read():
             sys.exit(f"edit 'how new mail arrives': '{text}' is gone from {rel}. Upstream moved it; mend EumailCheckLine.kt.")
     if 'BASE_PATH = "$ACCOUNT_SETTINGS_BASE_PATH/fetching_mail"' not in open(os.path.join(src,
@@ -714,6 +799,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_translate_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_signin_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_tones_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_search_strings.xml"),
     ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
     ("feature/settings/import/src/main/res", "settings_import_eumail_strings.xml"),
     ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
@@ -724,6 +810,10 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailComposeSendLater.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailScheduledMenu.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailPeople.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailSearchCore.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailSearchPanel.kt",
+    "backend/api/src/main/java/com/fsck/k9/backend/api/EumailHeader.kt",
+    "backend/imap/src/main/java/com/fsck/k9/backend/imap/EumailHeaders.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailPeopleCore.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailDeleteSnackbar.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/EumailCheckLine.kt",

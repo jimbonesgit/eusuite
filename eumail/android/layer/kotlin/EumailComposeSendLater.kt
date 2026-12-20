@@ -26,6 +26,7 @@ internal object EumailComposeSendLater {
 
     @JvmStatic
     fun attach(activity: AppCompatActivity) {
+        com.fsck.k9.activity.compose.EumailPeople.warm(activity) // who To suggests, read before the first letter (docs/EUMAIL.md §19)
         activity.addMenuProvider(
             object : MenuProvider {
                 private var options: Menu? = null

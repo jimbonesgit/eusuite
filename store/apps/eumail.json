@@ -265,7 +265,10 @@
     "On the phone, Reply and Reply all stand side by side. Reply was hidden under Reply all.",
     "On the computer, Arrange tiles is called the same as in every eu app.",
     "On the computer, every window of the family has the same round corners, all four. Filling the screen, they are square.",
-    "On the phone, “How new mail arrives” can hide the standing notice “Waiting for new emails”, or show it again."
+    "On the phone, the standing notice “Waiting for new emails” is gone for good. With eumail’s battery use set to “Unrestricted”, mail still arrives at once; “How new mail arrives” says which and opens the page.",
+    "On the phone, writing a name suggests the people you have mailed, also from old mail on the server, after the first letter.",
+    "On the phone, search shows people first and then mails from the whole server as you type, never an empty page. A person tapped shows every mail with them.",
+    "On the phone, Back from a mail opened in search comes back to the search."
    ]
   },
   {
