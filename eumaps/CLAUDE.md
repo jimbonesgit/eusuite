@@ -130,6 +130,11 @@ where the spec left them open.
   province is fitted whole (docs/ZOOM.md › Finding by name);
   else the place-name server (`ROUTE.services.names`) on its own tap after `ensureConsent` —
   never auto-complete (its policy forbids it).
+- One colour per kind of place, everywhere and always (Jim, 2026-12-20;
+  `markers.js` `kindColor`, docs/DECISIONS.md 2026-12-20): a search, a filter or a
+  rank never changes it. Open or closed is the filling, rank is the size, the open
+  card is a ring. A name typed never moves the map; Enter may, with a way back
+  (`tests/findname.test.html`).
 - Across languages (`docs/KNOWLEDGE.md` › Across languages, Jim 2026-11-17):
   tags are the core, words are per-language data; the code knows scripts
   (folding, cutting unspaced text), never a language — anything particular to

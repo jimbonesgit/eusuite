@@ -308,6 +308,7 @@ Nothing above changes; this is what was added to the live path.
 | A kind search ("pharmacy") | `nwr["amenity"="pharmacy"](rect);nwr["healthcare"="pharmacy"](rect);` — the kind's own tags (`web/data/kinds.json`), nothing else. Several kinds: values of one key together, `nwr["amenity"~"^(atm|bank)$"]` |
 | A thing search ("sunscreen") | the kinds that likely have it (drugstore, pharmacy …). Food kinds among them (a supermarket) are already on the device from the food base |
 | A name search (a word nobody knows) | `nwr["name"~"Larco",i](box);` — ONE name match, for the longest unknown word, within the searched area (at most 36 tiles) |
+| A name looked for further out | only on the tap "Look within …": ONE request for the name alone, over 15 km each way, then (another tap) 40 km: `nwr["name"~"belm|onte",i](box);` (`findNamed`, `wideNameStatement`). A word nobody knows of six letters or more is asked by either half, so one wrong letter does not lose it; the device judges what comes back. Kept a week: the same tap asks once |
 | In any language | the SAME request: "pharmacy", "Apotheke", "farmacia", "薬局" all become `amenity=pharmacy` on the device — the language typed never reaches the server (`tests/languages.test.js`, all 26 languages). Only a name search sends words, as typed |
 | Never | "everything": no query asks for all tags of an area |
 | When | only on an explicit search: Enter, a kind chip, "Search this area", the location button, the status line's **Search**. **Typing sends nothing** — the status says "Not on this device yet — a search asks OpenStreetMap once." |
@@ -321,7 +322,8 @@ Nothing above changes; this is what was added to the live path.
 case-insensitive name regex (`["name"~"…",i]`) within the declared 25 s /
 64 MB for a 36-tile box in a dense city — it is the one statement here whose
 cost depends on the area's size rather than on an indexed tag value. If it
-proves heavy, `LIVE.maxTiles` for name searches is the knob.
+proves heavy, `LIVE.maxTiles` for name searches is the knob. The same goes for the wider
+name request (`NAME_REACH`, up to 80 km across): never sent to a real server from here.
 
 Tests: `tests/general.test.js` ("the ONE query asks only for what the
 search needs") and `tests/general.test.html` (the real app in Lima, every

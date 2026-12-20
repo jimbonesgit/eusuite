@@ -11,6 +11,7 @@
 
 import { distanceM } from './places.js';
 import { normalize } from './knowledge.js';
+import { lettersApart, spellSlack } from './search.js';
 
 /**
  * A name folded for matching, in any script: optional marks off (é = e, ł = l, ß = ss, Arabic
@@ -200,6 +201,25 @@ export function matchNames(query, entries, { filler, abbr = null, named = true, 
     out.push({ name: e.name, names: e.names || {}, what: e.what, local, lat: e.lat, lon: e.lon, zoom: e.zoom, score: s + (e.rank || 0), m: center ? distanceM(center.lat, center.lon, e.lat, e.lon) : null, source: 'device', keys: e.each.map((t) => t.join(' ')), ...(e.where ? { where: e.where } : {}), ...(e.bbox ? { bbox: e.bbox } : {}), ...(e.geo ? { geo: true } : {}), ...(e.list ? { list: e.list } : {}) });
   }
   out.sort((a, b) => b.score - a.score || b.local - a.local || (a.m ?? 0) - (b.m ?? 0));
+  return out.slice(0, limit);
+}
+
+/**
+ * Towns and regions whose WHOLE name is a letter or two off what was typed ("lepzig"): offered only where
+ * no list knows the name as it was spelt. Hits as matchNames gives them, with `typo` = the letters wrong.
+ */
+export function closeNames(query, entries, { abbr = null, center = null, limit = 3 } = {}) {
+  const q = fold(query), slack = spellSlack(q.length);
+  if (q.length < 5 || !slack) return [];
+  const ab = abbrOf(abbr), out = [];
+  for (const e of entries || []) {
+    if (!e.tokens) prepEntry(e, ab);
+    let d = Infinity;
+    for (const t of e.each) d = Math.min(d, lettersApart(q, t.join(' '), slack));
+    if (d === Infinity) continue;
+    out.push({ name: e.name, names: e.names || {}, what: e.what, local: true, lat: e.lat, lon: e.lon, zoom: e.zoom, score: 0.5 - 0.2 * d + (e.rank || 0), typo: d, m: center ? distanceM(center.lat, center.lon, e.lat, e.lon) : null, source: 'device', ...(e.where ? { where: e.where } : {}), ...(e.bbox ? { bbox: e.bbox } : {}), ...(e.geo ? { geo: true } : {}) });
+  }
+  out.sort((a, b) => a.typo - b.typo || b.score - a.score || (a.m ?? 0) - (b.m ?? 0));
   return out.slice(0, limit);
 }
 

@@ -85,12 +85,12 @@ Jim, 2026-11-22: "closed places are being named and prioritized for taps above o
 cause: names were placed in the list's order and the first 12 OF THE LIST were the ones named — and
 the list puts the surest match first, open or not; a tap took the nearest dot, open or not; and a
 closed dot could be drawn on top of an open one. The list keeps its rule (DECISIONS 2026-11-21).
-The MAP now has its own (`mapPriority`, `pickTap`, `CLOSED_DIM`, `CLOSED_LABEL` in markers.js):
+The MAP now has its own (`mapPriority`, `pickTap`, `FILL`, `CLOSED_LABEL` in markers.js):
 
 - **names**: placed open now first, then hours unknown, then closed — the list's order within
   each; the 12 (and the city tier's 3) named first are the head of THAT order;
-- **dots**: within a rank an open dot is drawn over a closed one; in a search a closed dot is at 55%
-  of its rank's opacity and its name is grey (before a search "how lit" already said it);
+- **dots**: within a rank an open dot is drawn over a closed one; a closed place is an empty ring in the colour
+  of its kind (hours unknown: half filled), with or without a search, and its name is grey;
 - **taps**: of the dots under the finger, the one with the least (distance + 0 px open / 5 px
   unknown / 10 px closed), then the earlier in the list. Where dots touch or overlap the open one
   is taken; a closed place is still taken when the finger is plainly on it.

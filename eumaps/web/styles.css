@@ -165,6 +165,14 @@ a { color: var(--gold); }
 /* The route drawn on the map: bottom left, out of the way of the tools; stays until its × is tapped. */
 .route-pill { position: absolute; left: 8px; bottom: 10px; z-index: 3; display: flex; align-items: center; max-width: calc(100% - 72px); height: 40px; border: 1px solid var(--outline); border-radius: 20px; background: var(--elevated); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); overflow: hidden; }
 .route-pill[hidden] { display: none; }
+/* Back to where the map was before the app took it to a place found by name: bottom left, above a drawn route's pill. */
+.map-back { position: absolute; left: 8px; bottom: 10px; z-index: 3; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px 0 10px; border: 1px solid var(--outline); border-radius: 20px; background: var(--elevated); color: var(--amber); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+.map-back[hidden], .map-wrap.is-collapsed .map-back { display: none; }
+.map-back:hover { background: var(--overlay); }
+.map-wrap:has(.route-pill:not([hidden])) .map-back { bottom: 58px; }
+.none-named { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; color: var(--text); user-select: text; }
+.empty .none-named { flex-direction: column; gap: 0; padding: 0 0 12px; }
+.empty .none-named .big { margin: 0; }
 .route-pill .rp-open { display: flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 6px 0 12px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .route-pill .rp-open .ic { flex: 0 0 auto; width: 18px; height: 18px; color: var(--muted); }
 .route-pill .rp-open .line-chip { flex: 0 0 auto; }
@@ -227,11 +235,15 @@ a { color: var(--gold); }
 .legend { position: fixed; left: 12px; right: 12px; bottom: calc(12px + var(--inset-bottom)); z-index: 40; max-width: 460px; max-height: 70vh; margin: 0 auto; display: flex; flex-direction: column; border: 1px solid var(--outline); border-radius: var(--r-lg); background: var(--elevated); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55); user-select: text; }
 .legend-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 0 16px; }
 .legend-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
-.legend-dots { display: flex; align-items: center; gap: 14px; padding: 6px 16px 2px; }
 .legend-key { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; font-size: 13px; color: var(--text); }
 .legend-key li { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .legend-key .key-dot { flex: 0 0 22px; display: grid; place-items: center; }
-.legend-key .dot { display: inline-block; border-radius: 50%; border: 1.5px solid var(--bg); box-sizing: content-box; }
+/* A kind of place's dot, as the map draws it (ui.js dot): one shape everywhere. */
+.dot { display: inline-block; flex: 0 0 auto; border-radius: 50%; box-sizing: border-box; }
+.row .meta .kind-dot { align-self: center; margin-right: -4px; }
+.card-name .kind-dot { margin-right: 8px; vertical-align: 2px; }
+.check .kind-dot { margin-right: -2px; }
+.legend-body h3 { margin: 8px 0 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .legend-body { overflow-y: auto; padding: 4px 16px 14px; color: var(--muted); font-size: 14px; }
 .legend-body p { margin: 8px 0 0; }
 .legend-body b { color: var(--text); font-weight: 500; }
@@ -500,7 +512,6 @@ bdi { unicode-bidi: isolate; }
 .ov-cats, .ov-cuisines { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .ov-cat { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--outline); border-radius: 15px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .ov-cat.is-on { background: rgba(212, 134, 10, 0.16); border-color: var(--amber); }
-.ov-cat .swatch { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--bg); flex: 0 0 auto; }
 .ov-cat .n, .ov-cuisine .n { color: var(--muted); font-size: 12px; }
 .ov-cuisine { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--outline); border-radius: 15px; background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .ov-cuisine:hover, .ov-cat:hover { background: var(--elevated); }
@@ -519,8 +530,6 @@ bdi { unicode-bidi: isolate; }
 .cat-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
 .btn.danger { color: var(--error); }
 .dot-cat { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--bg); }
-.legend-cats { flex-wrap: wrap; gap: 6px 8px; padding: 2px 0 4px; font-size: 13px; color: var(--muted); }
-.legend-cats .legend-cat { margin-right: 6px; }
 /* The strip's four: Route and Google Maps keep their words whole; More gives way first. */
 .card-actions .btn[data-act=route] { flex: 0 0 auto; padding: 0 12px 0 10px; }
 /* In the list's place the bar above it is the handle: no second grabber. */

@@ -287,7 +287,7 @@
           A.state.query = ''; w.__eumaps.searchHere('around'); await sleep(400); asks.length = 0;
           q0.value = 'georgian'; q0.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(900);
           ok(asks.length === 1 && asks[0][0] && Math.abs(asks[0][1] - 4500) < 60, `typing: it reaches further over what the device holds, and asks no server (${JSON.stringify(asks)})`);
-          ok(georgian() === 5 && A.session.wide && /within 4\.5 km$/.test(d.querySelector('#count').textContent), `one near and four further out, and the count says how far (“${d.querySelector('#count').textContent}”)`);
+          ok(georgian() === 5 && A.session.wide && /within (4\.5 km|2\.8 mi)$/.test(d.querySelector('#count').textContent), `one near and four further out, and the count says how far (“${d.querySelector('#count').textContent}”)`);
           asks.length = 0; w.__eumaps.searchHere('around'); await sleep(900);
           ok(asks.length === 2 && !asks[0][0] && !asks[1][0] && asks[0][1] < asks[1][1], `an explicit search: what is near, then once further (${JSON.stringify(asks)})`);
           A.map.jumpTo({ zoom: A.map.getZoom() + 0.2 }); await sleep(250);
@@ -401,7 +401,7 @@
       }
       d.querySelector('#legend-btn').click(); await sleep(20);
       const legend = d.querySelector('#legend');
-      ok(!legend.hidden && /10 results/.test(legend.querySelector('[data-line="size"]').textContent) && /60%/.test(legend.querySelector('[data-line="opacity"]').textContent), `the legend says what size and opacity mean: ${legend.querySelector('[data-line="size"]').textContent} / ${legend.querySelector('[data-line="opacity"]').textContent}`);
+      ok(!legend.hidden && /10 results/.test(legend.querySelector('[data-line="size"]').textContent) && /75%/.test(legend.querySelector('[data-line="size"]').textContent) && /full dot is open/.test(legend.querySelector('[data-line="filled or not"]').textContent), `the legend says what size and filling mean: ${legend.querySelector('[data-line="size"]').textContent}`);
       ok(w.__eumapsBack() === true && legend.hidden, 'Back closes it');
       d.querySelector('#ranked-btn').click(); await sleep(20);
       ok(!legend.hidden && /Recommended/.test(legend.querySelector('[data-line="order"]').textContent), 'the order’s words by the list open the same explanation');
@@ -453,7 +453,7 @@
       // A word eumaps does not know: the no-match message, with nothing printed for its absent lines.
       const emptyText = async (text) => { q.value = text; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450); return d.querySelector('#empty').hidden ? null : d.querySelector('#empty').innerText; };
       const none = await emptyText('nepaliramenxq');
-      ok(none && /No matches for “nepaliramenxq” here/i.test(none) && /isn’t a word eumaps knows yet/.test(none), `no-match message shown: ${none}`);
+      ok(none && /Nothing called “nepaliramenxq”/i.test(none) && /isn’t a word eumaps knows yet/.test(none), `no-match message shown: ${none}`);
       ok(none && !/\b(null|undefined|false)\b/.test(none), 'no-match message prints nothing for an absent line');
       const noneAll = await emptyText('nepaliramenxq, zzqqxv');
       ok(noneAll && /zzqqxv/.test(noneAll) && !/\b(null|undefined|false)\b/.test(noneAll), `nor with several terms: ${noneAll}`);
@@ -512,7 +512,19 @@
         }
         d.querySelector('#open-now').click(); await sleep(60);
         ok(d.querySelector('#list .overview h3')?.textContent === `Around here · ${nAll} places` && !d.querySelector('#list .overview [data-line="ov-only"]'), 'off again: every place');
-        ok(A.placeFeatures.every((f) => f.properties.cat && f.properties.lit > 0), 'every dot carries its kind and how lit it is');
+        ok(A.placeFeatures.every((f) => f.properties.cat && /^#/.test(f.properties.color) && /^#/.test(f.properties.core)), 'every dot carries its kind’s colour and how filled it is');
+        {
+          // A search keeps every colour (Jim, 2026-12-20): size and glow say the rank, never the colour.
+          const at = () => new Map(A.placeFeatures.map((f) => [f.properties.key, f.properties.color]));
+          const rest = at(), q1 = d.querySelector('#q');
+          const put = async (t) => { q1.value = t; q1.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(700); };
+          await put('late night'); const found = at(), ranks = new Set(A.placeFeatures.map((f) => f.properties.rank));
+          const both = [...found].filter(([k]) => rest.has(k));
+          ok(both.length > 10 && both.every(([k, c]) => rest.get(k) === c) && ranks.has('top') && ranks.has('dim'), `a search changes no dot’s colour (${both.length} places, ${[...ranks].join(' and ')})`);
+          const dots = [...d.querySelectorAll('#list .row[data-key] .kind-dot')].slice(0, 12);
+          ok(dots.length > 5 && dots.every((n) => A.placeFeatures.find((f) => f.properties.key === n.closest('.row').dataset.key)?.properties.cat === n.dataset.cat), 'and each row wears the colour its dot on the map has');
+          await put('');
+        }
         const s0 = A.session.searches, l0 = loads, c0 = A.map.getCenter();
         A.map.jumpTo({ center: [c0.lng + 0.012, c0.lat + 0.006] }); await sleep(400);
         ok(d.querySelector('#search-area').hidden, 'no “Search this area” without a search');

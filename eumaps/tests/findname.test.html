@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps a place by its name</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:860px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- Finding ONE place by its name (Jim, 2026-12-20: "searching for specific place slightly outside map
+       area or if a good fit should find it"), in the real app on its live path. The server is this page: it
+       reads the app's own queries and answers from a made-up town, so nothing is sent anywhere.
+       Run: tests/run_offline_app_test.sh tests/findname.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 6000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+    const LAT = 51.34, LON = 12.375;
+    let id = 1;
+    const at = (e, n, tags) => ({ type: 'node', id: id++, lat: LAT + n / 111320, lon: LON + e / (111320 * Math.cos(LAT * Math.PI / 180)), timestamp: '2026-05-01T00:00:00Z', tags });
+    const TOWN = [
+      ...Array.from({ length: 40 }, (_, i) => at((i % 8) * 90 - 320, Math.floor(i / 8) * 90 - 200, { amenity: i % 3 ? 'restaurant' : 'cafe', name: `${['Blue', 'Tin', 'Old', 'Copper'][i % 4]} ${['Table', 'Oven', 'Kitchen', 'Trattoria', 'Roastery'][i % 5]}`, ...(i % 5 === 3 ? { cuisine: 'italian' } : {}) })),
+      at(-900, 1350, { amenity: 'cafe', name: 'Blue Heron Tearoom', opening_hours: '24/7' }),
+      at(500, 3100, { amenity: 'restaurant', name: 'Trattoria Belmonte', cuisine: 'italian', opening_hours: '24/7' }),
+      at(10400, 2600, { amenity: 'restaurant', name: 'Saltmarsh Kitchen' }),
+      at(-20000, 6000, { tourism: 'museum', name: 'Museum Krähenfels' }),
+    ];
+
+    async function main() {
+      const f = document.getElementById('f');
+      f.src = `${BASE}index.html`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass, $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+      ov.db = { get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); }, getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])), setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()] };
+      ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
+      const sent = [];
+      ov.fetch = async (url, init) => {
+        const q = decodeURIComponent(init.body.slice(5)); sent.push(q);
+        await sleep(120);
+        const got = new Map();
+        for (const m of q.matchAll(/nwr((?:\["[^\]]*\])+)\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\);/g)) {
+          const conds = [...m[1].matchAll(/\["([^"]+)"(?:(=|~)"([^"]*)"(,i)?)?\]/g)], [s, wst, n, e] = m.slice(2, 6).map(Number);
+          for (const x of TOWN) if (x.lat >= s && x.lat <= n && x.lon >= wst && x.lon <= e && conds.every(([, k, op, v, ci]) => x.tags[k] != null && (!op || (op === '=' ? x.tags[k] === v : new RegExp(v, ci ? 'i' : '').test(x.tags[k]))))) got.set(x.id, x);
+        }
+        const b = { elements: [...got.values()] };
+        return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(b), json: async () => b };
+      };
+      ov.areaCodes = async () => ({ country: 'DE', subdivision: null, countryName: 'Germany', subdivisionName: null });
+      A.map.querySourceFeatures = () => [];
+      const where = () => { const c = A.map.getCenter(); return [Math.round((c.lng - LON) * 111320 * Math.cos(LAT * Math.PI / 180)), Math.round((c.lat - LAT) * 111320)]; };
+      const key = (t) => { const q = $('#q'); q.value = t; q.dispatchEvent(new w.Event('input', { bubbles: true })); };
+      const type = async (t) => { key(t); await sleep(600); };
+      const enter = () => $('#search-form').requestSubmit();
+      const settled = () => until(() => A.areaSettled && !A.liveInFlight && !A.askPending, 8000);
+      const home = async () => { if (!$('#sheet').hidden) E.backOnce(); await type(''); A.backs = []; $('#map-back').hidden = true; $('#act-chips').replaceChildren(); A.map.jumpTo({ center: [LON, LAT], zoom: 15.3 }); await sleep(300); E.searchHere('around'); await sleep(250); await settled(); await sleep(150); };
+      const rows = () => $$('#list > *').map((x) => x.textContent);
+      A.map.jumpTo({ center: [LON, LAT], zoom: 15.3 });
+      ok(await until(() => A.areaSettled && $$('#list .row').length > 10), 'the made-up town is listed');
+
+      // ── just outside what was looked at ──────────────────────────────────
+      A.map.jumpTo({ center: [LON + 0.004, LAT + 0.002] }); await sleep(500);
+      eq(A.session.mode, 'rigid', 'nothing searched: the list followed the map, exactly what it shows');
+      let n0 = sent.length;
+      await type('Trattoria Belmonte');
+      eq(A.session.mode, 'around', 'a name typed then is looked for all around, not only in the picture');
+      ok($('.goto-row .name')?.textContent === 'Trattoria Belmonte' && $('#list > *').textContent === 'By that name, nearby', `typed: the place 3 km away is the first row (${rows().slice(0, 2).join(' | ')})`);
+      ok($('.goto-row .kind-dot')?.dataset.cat === 'restaurant', 'with the colour of its kind');
+      eq([where(), sent.length - n0], [[278, 223], 0], 'the map has not moved, and nothing was sent');
+      enter();
+      ok(await until(() => !$('#sheet').hidden), 'Enter: its card is up');
+      eq([$('.card-name').textContent, where(), $('#map-back').hidden], ['Trattoria Belmonte', [500, 3100], false], 'the map is on it, and the way back stands on the map');
+      await settled(); await sleep(200);
+      ok(/open 24 hours/.test($('.card-state').textContent) && !/0 m|0 ft/.test($('.card-dist').textContent), `its hours are read once it is loaded, and no distance from itself (“${$('.card-line').textContent}”)`);
+      n0 = sent.length;
+      $('#map-back').click(); await sleep(500); await settled();
+      ok($('#sheet').hidden && $('#map-back').hidden && $('#q').value === 'Trattoria Belmonte' && rows()[1]?.startsWith('Trattoria Belmonte') && A.results.length > 3, 'Back: the words and the list as they were');
+      eq([where(), sent.length - n0], [[278, 223], 0], '…and the map, with nothing asked');
+
+      // ── misspelt ─────────────────────────────────────────────────────────
+      await home(); await type('Tratoria Belmonte');
+      eq(rows().slice(0, 1), ['Close to that name, nearby'], 'a letter left out: said to be close, not the same');
+      enter(); ok(await until(() => !$('#sheet').hidden), 'and Enter goes to it');
+      eq($('.card-name').textContent, 'Trattoria Belmonte', 'the one that was meant');
+
+      // ── in the area, out of the picture ──────────────────────────────────
+      await home(); await type('blue heron');
+      ok(rows()[0].startsWith('Blue Heron Tearoom') && /only part of that name/.test(rows()[1]), `the place called that leads the many that are only blue (${rows().slice(0, 2).join(' | ')})`);
+      const before = A.session.area; enter();
+      ok(await until(() => !$('#sheet').hidden), 'Enter opens it'); await until(() => Math.abs(where()[1] - 1350) < 3);
+      ok(Math.abs(where()[0] + 900) < 3 && A.session.area === before, 'the map moves to it; the list, and the area searched, stay');
+
+      // ── a hand on the map wins ───────────────────────────────────────────
+      await home(); await type('saltmarsh kitchen'); enter(); A.map.jumpTo({ center: [LON + 0.001, LAT], zoom: 15.3 }); await settled(); await sleep(400);
+      eq([$('#sheet').hidden, A.bring], [true, null], 'the map moved by hand meanwhile: the app does not take it elsewhere');
+
+      // ── nothing by that name around here ─────────────────────────────────
+      await home(); await type('Saltmarsh Kitchen'); enter(); await until(() => /Nothing called/.test($('.none-named')?.textContent || '')); await settled(); await sleep(300);
+      const none = $('.none-named');
+      ok(/^Nothing called “Saltmarsh Kitchen” within (4\.5 km|2\.8 mi)/.test(none.textContent) && /Look within (15 km|9\.3 mi)/.test(none.querySelector('button').textContent), `said plainly, with the next step out: ${none.textContent}`);
+      eq(where(), [0, 0], 'and the map stays');
+      n0 = sent.length; none.querySelector('button').click();
+      ok(await until(() => !$('#sheet').hidden), 'the tap finds it, 10.7 km away, and goes there');
+      eq([$('.card-name').textContent, sent[n0].match(/nwr/g).length, /"amenity"/.test(sent[n0])], ['Saltmarsh Kitchen', 1, false], 'one request, for that name and nothing else');
+      await settled(); $('#map-back').click(); await sleep(400);
+      eq([where(), $('#q').value], [[0, 0], 'Saltmarsh Kitchen'], 'and back');
+
+      // ── two steps out, misspelt, not food ────────────────────────────────
+      await home(); await type('Krahenfells'); enter(); await settled(); await sleep(400);
+      $('.none-named button').click(); await until(() => /within (40 km|24\.9 mi|25 mi)/.test($('.none-named button')?.textContent || ''));
+      ok(/within (15 km|9\.3 mi)/.test($('.none-named').textContent), `still nothing, and the next step: ${$('.none-named').textContent}`);
+      $('.none-named button').click();
+      ok(await until(() => !$('#sheet').hidden), 'the museum 21 km away, its accent and its last letters not as typed');
+      eq([$('.card-name').textContent, $('.card-name .kind-dot').dataset.cat], ['Museum Krähenfels', 'sights'], 'found, in the colour of sights');
+
+      // ── nothing anywhere ─────────────────────────────────────────────────
+      await home(); await type('Quokka Grillhouse'); enter(); await settled(); await sleep(400);
+      for (let i = 0; i < 2; i++) { $('.none-named button').click(); await until(() => !A.widerBusy); await sleep(150); }
+      ok(/within (40 km|2\d(\.\d)? mi)$/.test($('.none-named').textContent) && !$('.none-named button'), `the end is said too: ${$('.none-named').textContent}`);
+      ok($('#empty [data-act="teach"]'), 'what the word means can still be taught');
+
+      // ── a word with no kind is never learned ─────────────────────────────
+      await E.teachWord('quokka'); await sleep(50);
+      ok(!$('#kinds').hidden && /What is “quokka”/.test($('#kinds h2').textContent) && !A.taught.length && !/undefined/.test(d.body.innerText), 'no kind said: it asks which, and learns nothing');
+      $('#scrim').click();
+
+      // ── the list under a finger ──────────────────────────────────────────
+      await home(); await type('blue');
+      const wrap = $('#list-wrap'), first = $('#list .row[data-key]');
+      wrap.dispatchEvent(new w.Event('touchstart', { bubbles: true }));
+      A.results.reverse(); A.listSig = ''; E.runSearch(); A.listSig = ''; E.runSearch();
+      ok(first.isConnected, 'while the list is touched nothing in it is replaced');
+      w.dispatchEvent(new w.Event('touchend')); await sleep(300);
+      ok(!A.listHeld && !first.isConnected && $$('#list .row[data-key]').length > 3, 'let go, it is brought up to date');
+      wrap.scrollTop = 400; await sleep(50);
+      const top = () => { const y = wrap.getBoundingClientRect().top; const r = $$('#list .row[data-key]').find((x) => x.getBoundingClientRect().bottom > y); return [r.dataset.key, Math.round(r.getBoundingClientRect().top - y)]; };
+      const was = top(); A.places.set('x:1', { ...A.places.values().next().value, key: 'x:1', name: 'Blue', lat: LAT, lon: LON }); E.runSearch(); await sleep(50);
+      const now = top(); ok(now[0] === was[0] && Math.abs(now[1] - was[1]) <= 1 && wrap.scrollTop > 0, `scrolled into it, the row at the top stays where it is when another arrives above (${was} → ${now}, ${$$('#list .row').length} rows)`);
+
+      // ── a name and its town ──────────────────────────────────────────────
+      await until(() => A.worldPlaces); await home(); await type('belmonte lima');
+      ok(await until(() => $$('.goto-row').some((r) => r.dataset.goto === '“belmonte” in Lima')), `a town after the name: ${$$('.goto-row').map((r) => r.textContent).slice(0, 2).join(' | ')}`);
+      await type('Lepzig'); ok($$('.goto-row').some((r) => r.dataset.goto === 'Leipzig'), 'a town misspelt is offered as close');
+      finish();
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });
+  </script>
+</body>
+</html>

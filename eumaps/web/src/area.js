@@ -23,6 +23,9 @@ export const MOVED_ZOOM = 0.75;
 /** With a search on the list, "Search this area" is offered at once: any zoom or pan a person would notice. */
 export const OFFER_SHARE = 0.08, OFFER_ZOOM = 0.1;
 
+/** A name that is nowhere around here: how much further out is offered next, each on its own tap (m each way). */
+export const NAME_REACH = [15000, 40000];
+
 const M_PER_DEG = 111320;
 
 function centre(b) { return { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 }; }
@@ -32,7 +35,7 @@ const lonScale = (lat) => Math.max(0.2, Math.cos((lat * Math.PI) / 180));
 function metres(a, lat, lon) { return Math.hypot((lat - a.lat) * M_PER_DEG, (lon - a.lon) * M_PER_DEG * lonScale(a.lat)); }
 
 /** A round area: the box around it (what is loaded), and `round`, which decides what is in it. */
-function roundArea(c, m) {
+export function roundArea(c, m) {
   const halfLat = m / M_PER_DEG, halfLon = m / (M_PER_DEG * lonScale(c.lat));
   return { south: Math.max(-85, c.lat - halfLat), north: Math.min(85, c.lat + halfLat), west: c.lon - halfLon, east: c.lon + halfLon, round: { lat: c.lat, lon: c.lon, m } };
 }
