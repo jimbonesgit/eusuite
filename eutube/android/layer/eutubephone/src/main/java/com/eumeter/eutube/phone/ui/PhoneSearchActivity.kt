@@ -90,7 +90,7 @@ class PhoneSearchActivity : Activity() {
         clear = Look.icon(this, R.drawable.eutubephone_clear, R.string.eutubephone_clear, R.color.eutubephone_text_muted) { field.setText(""); keyboard(true) }
         clear.show(false)
         bar.addView(clear)
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 56)))
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 48)))
         root.addView(View(this).apply { setBackgroundColor(Look.color(context, R.color.eutubephone_outline)) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 1)))
 
         val body = FrameLayout(this)

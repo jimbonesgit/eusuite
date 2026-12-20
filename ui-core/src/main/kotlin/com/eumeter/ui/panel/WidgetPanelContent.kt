@@ -418,11 +418,13 @@ private fun ClockFace(color: Color, zone: String = "", /** A clock hidden until 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Digits run about 0.6em wide; the time takes most of the width it
         // has, and never more height than the panel.
-        val byWidth = maxWidth.value / (text.length * 0.62f)
+        // a place too small for "7:21 AM" shows the figures whole, never a piece of a letter
+        val shown = if (maxWidth.value / (text.length * 0.62f) < 14f) text.substringBefore(' ') else text
+        val byWidth = maxWidth.value / (shown.length * 0.62f)
         val byHeight = maxHeight.value / 1.5f
         val size = minOf(byWidth, byHeight).coerceIn(14f, 44f)
         Text(
-            text,
+            shown,
             color = color,
             fontSize = size.sp,
             fontWeight = FontWeight.SemiBold,

@@ -489,7 +489,7 @@ fun ProgramList(onPick: (DesktopApp) -> Unit, tall: Boolean = false) {
             Icon(Icons.Outlined.Search, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Search programs", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+                if (query.isEmpty()) Text("Find an app", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
                 androidx.compose.foundation.text.BasicTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),

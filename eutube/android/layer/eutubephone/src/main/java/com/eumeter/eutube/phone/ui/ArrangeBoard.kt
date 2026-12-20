@@ -63,7 +63,7 @@ class ArrangeBoard(context: Context, private val arrangement: Arrangement, priva
         isClickable = true                                    // nothing under the board is touched through it
         setBackgroundColor(Look.color(context, R.color.eutubephone_ground))
         val top = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(12), 0) }
-        top.addView(Look.text(context, 20f).apply { setText(R.string.eutubephone_arrange_title); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(Look.text(context, 20f).apply { setText(R.string.eutubephone_arrange_title); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(Look.button(context, context.getString(R.string.eutubephone_done)) { onDone() })
         addView(top, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
         val tools = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }

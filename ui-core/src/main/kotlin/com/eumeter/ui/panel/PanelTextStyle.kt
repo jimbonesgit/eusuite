@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -111,3 +112,12 @@ private fun String.toTextAlign(): TextAlign? = when (this) {
     "start" -> TextAlign.Start
     else -> null
 }
+
+/** A tile's last, least needed line: there when its whole height fits under what stands above it, and not at all when it
+ *  would be cut through the letters (Jim, 2026-12-20: "text often cut off at sizes"). */
+fun androidx.compose.ui.Modifier.wholeOrNothing(): androidx.compose.ui.Modifier = this.then(
+    androidx.compose.ui.Modifier.layout { m, c ->
+        val p = m.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+        if (c.hasBoundedHeight && p.height > c.maxHeight) layout(0, 0) {} else layout(p.width, p.height) { p.place(0, 0) }
+    },
+)

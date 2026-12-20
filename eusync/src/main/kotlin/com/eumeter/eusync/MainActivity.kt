@@ -2093,8 +2093,8 @@ private fun WelcomeScreen(
                 style = MaterialTheme.typography.bodyLarge)
             Hint(
                 "One-time step: confirm eumeter's storage folder. eusync then " +
-                    "handles all its backup and sync — to Drive or your own " +
-                    "server — and can carry shared rooms too.",
+                    "handles all its backup and sync, to Drive or your own " +
+                    "server, and can carry shared rooms too.",
             )
         }
         SectionCard(Modifier.clickable(onClick = onBringRecord)) {
@@ -2102,12 +2102,12 @@ private fun WelcomeScreen(
                 style = MaterialTheme.typography.bodyLarge)
             Hint(
                 "Bring it here: install eumeter, confirm its folder, then point " +
-                    "eusync at the Drive or server folder your record lives in — " +
+                    "eusync at the Drive or server folder your record lives in: " +
                     "it flows down onto this phone and keeps flowing both ways.",
             )
         }
         SectionCard(Modifier.clickable(onClick = onOpenEumeter)) {
-            Text("I'm brand new — eumeter isn't set up yet",
+            Text("I'm brand new, eumeter isn't set up yet",
                 style = MaterialTheme.typography.bodyLarge)
             Hint(
                 "Start in eumeter: open it, pick its storage folder, record " +
@@ -2119,7 +2119,7 @@ private fun WelcomeScreen(
         // No join-only side door (Jim): rooms are always in a house, and
         // the house is eumeter — shared rooms arrive once it's connected.
         Text(
-            "Joining a shared room? That comes right after — rooms live " +
+            "Joining a shared room? That comes right after: rooms live " +
                 "inside your eumeter.",
             style = MaterialTheme.typography.labelSmall,
             color = EuColors.OnSurfaceMuted,

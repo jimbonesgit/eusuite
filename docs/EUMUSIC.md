@@ -111,3 +111,14 @@ No document could answer these; the design above depends on them.
   to be possible on the phone would YouTube's API and embedded player be
   considered.
 - **Phone first.**
+
+## Round of 2026-12-20 (Jim: "I didn't say just player")
+
+- **The app's own buttons**: what a playing app offers through Android's media controls beyond play and skip (shuffle,
+  repeat, like) stands on its tile.
+- **Its own widget** on its tile, when the app has one (Android asks once before eumusic may host it).
+- **Playlists kept by their link** (`core/Kept.kt`): share a playlist or album from Spotify or eutube to eumusic, or paste
+  its link; it is a button that opens and plays it in its own app.
+- **What it cannot do, and why**: list a person's Spotify playlists by itself. Spotify gives that only to an app with a
+  developer key and an account signed in over the internet; eumusic has no internet. The links are the way round it.
+- Tests pass and its pages were seen on the emulator. **Not tried with Spotify.**

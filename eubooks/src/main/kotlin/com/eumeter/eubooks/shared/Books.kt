@@ -139,7 +139,7 @@ fun LibraryScreen(
             }
             EuIconAction(EuIcons.Add, "Add books", onClick = { add() })
             EuIconAction(EuIcons.Search, "Search your books", onClick = { onQuery(if (query == null) "" else null) })
-            EuGearMenu(onOpenSettings = onSettings, tint = colors.onSurfaceVariant) {
+            EuGearMenu(onOpenSettings = onSettings) {
                 Choice("Order", ShelfOrder.entries.map { it.label }, store.order.ordinal) { store.chooseOrder(ShelfOrder.entries[it]) }
                 Choice("Theme", EuThemeChoice.entries.map { it.label(host.device) }, EuTheme.choice.ordinal) { EuTheme.set(EuThemeChoice.entries[it]) }
                 if (kindle != null) Action("Bring your Kindle") { onKindle() }

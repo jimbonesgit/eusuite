@@ -92,7 +92,7 @@ object SessionsAcross {
         "${where ?: "someone else’s"} session${if (paused) " (paused)" else ""}${if (clock == null) "" else " · $clock"} · $VIEW_ONLY"
 
     /** The switch's words, in the banner's ⋮ and in the room's settings. */
-    const val TIME_SWITCH = "Show how long the session has run"
+    const val TIME_SWITCH = "Show session time"
 
     /**
      * The door's session line, several sessions at once, the person's own

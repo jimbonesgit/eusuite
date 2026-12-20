@@ -1,5 +1,6 @@
 package com.eumeter.eumessages
 
+import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuDeleteIcon
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuNavRow
@@ -1047,7 +1048,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             },
             { dismiss(); toWaPage(c.id) },
         )
-        DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
+        EuMenuItem({ EuLabel(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in Signal" / "Here only · WhatsApp stays unread there"
         val reachLine by produceState("", expanded, c.id, c.unread) {
             if (expanded) value = withContext(Dispatchers.IO) {
@@ -1064,7 +1065,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             },
             { io { if (c.unread > 0) Reading.markRead(context, store, c) else Reading.markUnread(context, store, c) }; if (c.unread == 0) onGone() },
         )
-        DropdownMenuItem({ Text(if (c.remindAt > 0) "To answer ${momentLabel(context, c.remindAt)}" else "Answer later…") }, { dismiss(); laterOpen = true })
+        EuMenuItem({ EuLabel(if (c.remindAt > 0) "To answer ${momentLabel(context, c.remindAt)}" else "Answer later…") }, { dismiss(); laterOpen = true })
         // MUTE, on the first level (it was ⋮ › More… › Notifications… › Quiet): messages still arrive and are counted in grey
         DropdownMenuItem(
             {
@@ -1076,35 +1077,35 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             { io { store.setNotify(c.id, if (c.quiet) 0 else 1) } },
         )
         if (!more) {
-            DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
+            EuMenuItem({ EuLabel(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
             // the plain things above; everything else behind one More
-            DropdownMenuItem({ Text("More…") }, { more = true })
+            EuMenuItem({ EuLabel("More…") }, { more = true })
         }
-        if (more && InboxService.canMarkReadThere(c.pkg, c.key)) DropdownMenuItem({ Text("Mark read in $app") }, {
+        if (more && InboxService.canMarkReadThere(c.pkg, c.key)) EuMenuItem({ EuLabel("Mark read in $app") }, {
             if (!InboxService.markReadThere(context, c.pkg, c.key)) chips.say("$app's own “mark as read” has gone with its notification: read here only.")
             io { store.markRead(c.id) }
         })
         if (more) {
-            DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: muted"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { dismiss(); notifying = true })
-            DropdownMenuItem({ Text("Colour…") }, { dismiss(); colouring = true })
-            DropdownMenuItem({ Text(if (tile != null) "Take off the grid" else "Put on the grid") }, { val t = tile; io { if (t != null) store.removeTile(t.id) else store.addTile("conv", c.id.toString()) } })
+            EuMenuItem({ EuLabel(when (c.notify) { 1 -> "Notifications: muted"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { dismiss(); notifying = true })
+            EuMenuItem({ EuLabel("Colour…") }, { dismiss(); colouring = true })
+            EuMenuItem({ EuLabel(if (tile != null) "Take off the grid" else "Put on the grid") }, { val t = tile; io { if (t != null) store.removeTile(t.id) else store.addTile("conv", c.id.toString()) } })
             // the family's ways onto a grid (eu-seam EuPin.ways): "Put on home" where eumeter is the home app (or absent);
             // "Add to eumeter" AND "Add to home" where eumeter is installed but another launcher is the home
-            for (way in com.eumeter.seam.EuPin.ways(context)) DropdownMenuItem({ Text(way.label) }, {
+            for (way in com.eumeter.seam.EuPin.ways(context)) EuMenuItem({ EuLabel(way.label) }, {
                 dismiss()
                 com.eumeter.seam.EuPin.ask(context, way, threadLink(c), c.title, R.mipmap.ic_launcher)
             })
         }
         if (more && person && c.addr.isNotEmpty() && !c.group) {
-            if ('@' !in c.addr) DropdownMenuItem({ Text("Call ${c.addr}") }, { dismiss(); if (!dial(context, c.addr)) chips.say("No app on this phone took the call to ${c.addr}.") })
-            DropdownMenuItem({ Text("Add to contacts") }, { dismiss(); if (!addToContacts(context, c.title, c.addr)) chips.say("The phone's contacts didn't open.") })
+            if ('@' !in c.addr) EuMenuItem({ EuLabel("Call ${c.addr}") }, { dismiss(); if (!dial(context, c.addr)) chips.say("No app on this phone took the call to ${c.addr}.") })
+            EuMenuItem({ EuLabel("Add to contacts") }, { dismiss(); if (!addToContacts(context, c.title, c.addr)) chips.say("The phone's contacts didn't open.") })
         }
-        if (more) DropdownMenuItem({ Text(if (c.space.isEmpty()) "Group under…" else "Grouped under ${c.space}") }, { dismiss(); grouping = true })
+        if (more) EuMenuItem({ EuLabel(if (c.space.isEmpty()) "Group under…" else "Grouped under ${c.space}") }, { dismiss(); grouping = true })
         // a mail row's own way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
-        if (more && c.kind == Rules.EMAILS) DropdownMenuItem({ Text(MailView.STOP_TITLE) }, { dismiss(); stopShowingMail(context, store, chips); onGone() })
+        if (more && c.kind == Rules.EMAILS) EuMenuItem({ EuLabel(MailView.STOP_TITLE) }, { dismiss(); stopShowingMail(context, store, chips); onGone() })
         // what WhatsApp and Signal hang on this person's contact: their chat in the other app, a voice call, a video call
-        if (more) for (a in contactActions) if (!(a.chat && a.pkg == c.pkg)) DropdownMenuItem({ Text(a.label) }, { dismiss(); runCatching { context.startActivity(a.intent) }.onFailure { chips.say("“${a.label}” didn't open.") } })
-        if (more && person) DropdownMenuItem({ Text("Details") }, {
+        if (more) for (a in contactActions) if (!(a.chat && a.pkg == c.pkg)) EuMenuItem({ EuLabel(a.label) }, { dismiss(); runCatching { context.startActivity(a.intent) }.onFailure { chips.say("“${a.label}” didn't open.") } })
+        if (more && person) EuMenuItem({ EuLabel("Details") }, {
             dismiss()
             scope.launch {
                 details = withContext(Dispatchers.IO) {
@@ -1113,8 +1114,8 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
                 }
             }
         })
-        if (more) DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
-        if (more) { HorizontalDivider(); DropdownMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { dismiss(); askDelete = true }) }
+        if (more) EuMenuItem({ EuLabel(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
+        if (more) { HorizontalDivider(); EuMenuItem({ EuLabel("Delete…", color = MaterialTheme.colorScheme.error) }, { dismiss(); askDelete = true }) }
     }
     if (grouping) GroupDialog(store, c) { grouping = false }
     if (laterOpen) LaterDialog(store, c) { laterOpen = false }

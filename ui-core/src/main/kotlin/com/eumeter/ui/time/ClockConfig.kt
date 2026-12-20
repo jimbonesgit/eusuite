@@ -186,10 +186,13 @@ object ClockConfig {
         else -> null
     }
 
-    /** Every moment [spec] rings from [from] to [to], at most [cap]. */
-    fun ringsOf(spec: AlarmSpec, from: Long, to: Long, cap: Int = 64): List<Long> {
+    /**
+     * Every moment [spec] rings from [from] to [to], at most [cap]. "Once at 18:30" with no day is the next 18:30 from
+     * [now], not from the window's start: in a month's window it stood on the 1st (eucalendar, 2026-12-20).
+     */
+    fun ringsOf(spec: AlarmSpec, from: Long, to: Long, cap: Int = 64, now: Long = System.currentTimeMillis()): List<Long> {
         val out = ArrayList<Long>()
-        var t = from
+        var t = if (spec is AlarmSpec.Once && spec.date == null) maxOf(from, now) else from
         while (out.size < cap) {
             val n = runCatching { spec.nextAt(t) }.getOrNull() ?: break
             if (n > to || n <= t) break
@@ -201,8 +204,8 @@ object ClockConfig {
     }
 
     /** Every ring of an ALARM config in the window (empty when it is off). */
-    fun alarmRings(config: String?, armed: Boolean, from: Long, to: Long): List<Long> =
-        if (!armed) emptyList() else parseAlarmSpecs(config).flatMap { ringsOf(it, from, to) }.distinct().sorted()
+    fun alarmRings(config: String?, armed: Boolean, from: Long, to: Long, now: Long = System.currentTimeMillis()): List<Long> =
+        if (!armed) emptyList() else parseAlarmSpecs(config).flatMap { ringsOf(it, from, to, now = now) }.distinct().sorted()
 
     /** eumeter's words for an alarm's times: the plain ones described, the rest counted. */
     fun summary(times: List<FamilyClock.Time>, other: Int): String {
@@ -251,7 +254,7 @@ object ClockConfig {
             FamilyClock.Item(
                 uid = uid, kind = kind, name = name, armed = armed,
                 next = if (armed) nextAlarmAt(parseAlarmSpecs(config), now)?.first else null,
-                rings = alarmRings(config, armed, from, to),
+                rings = alarmRings(config, armed, from, to, now),
                 times = times, other = other, summary = alarmWords(config),
                 message = alarmMessage(config).orEmpty(), snooze = alarmSnoozeMinutes(config),
                 ringing = ringing, alarms = alarmsOf(config), sound = soundOf(config),
@@ -278,7 +281,7 @@ object ClockConfig {
         FamilyClock.Kind.REMINDER -> {
             val items = parseReminders(config)
             val lines = items.mapIndexed { i, it -> FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), timeOf(it.spec)) }
-            val all = items.flatMap { it.schedules.filter { s -> s.armed } }.flatMap { ringsOf(it.spec, from, to) }.distinct().sorted()
+            val all = items.flatMap { it.schedules.filter { s -> s.armed } }.flatMap { ringsOf(it.spec, from, to, now = now) }.distinct().sorted()
             val manager = reminderMode(config) == "manager"
             FamilyClock.Item(
                 uid = uid, kind = kind, name = name,

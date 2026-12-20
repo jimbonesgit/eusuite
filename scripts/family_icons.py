@@ -84,7 +84,7 @@ MARKS = {
     "euoffice": "euoffice/branding/android/drawable/eu_mark.xml",
     "eubooks": "eubooks/src/main/res/drawable/ic_launcher_foreground.xml",   # B3a (Jim, 2026-11-27)
     "eucalendar": "eucalendar/src/main/res/drawable/ic_launcher_foreground.xml",   # K2 (Jim, 2026-12-09)
-    "eureferences": "docs/marks/eureferences/mark-R14.xml",                  # R14 (Jim, 2026-12-04); desktop only
+    "eureferences": "docs/marks/eureferences/mark-R14.xml",                  # R14 (Jim, 2026-12-04)
     "eumusic": "eumusic/src/main/res/drawable/ic_launcher_foreground.xml",   # U1 stands in until Jim picks (docs/marks/eumusic-candidates.png); phone only
     "euinstaller": "euinstaller/src/main/res/drawable/ic_launcher_foreground.xml",   # I2e (Jim, 2026-12-18: I2, "just a light curve from the vertical"; docs/marks/euinstaller-candidates-3.png); phone
     "eustudio": "docs/marks/eustudio/mark-S6.xml",                           # S6 (Jim, 2026-12-04); desktop only so far, no phone vector yet

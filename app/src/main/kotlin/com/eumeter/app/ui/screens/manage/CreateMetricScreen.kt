@@ -90,6 +90,15 @@ fun CreateMetricScreen(
     val lockedType = remember(initialType) {
         initialType?.let { runCatching { Metric.InputType.valueOf(it) }.getOrNull() }
     }
+    // "START:<type>": the ordinary form with that type already chosen and every other one still offered (a family
+    // app's "New metric in eumeter…" knows what it can be linked to, but the person decides)
+    val startType = remember(initialType) {
+        initialType?.takeIf { it.startsWith("START:") }?.let { runCatching { Metric.InputType.valueOf(it.removePrefix("START:")) }.getOrNull() }
+    }
+    var started by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(startType) {
+        if (startType != null && !started) { started = true; viewModel.update { if (inputType == startType) this else copy(inputType = startType).withTypeDefaults() } }
+    }
     LaunchedEffect(lockedType) {
         if (lockedType != null) {
             viewModel.update {

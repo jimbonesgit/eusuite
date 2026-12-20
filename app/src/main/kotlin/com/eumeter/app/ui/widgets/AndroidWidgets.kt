@@ -1716,7 +1716,7 @@ private fun NewWidgetTile(icon: androidx.compose.ui.graphics.vector.ImageVector,
             Icon(icon, contentDescription = title, tint = cs.primary, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(4.dp))
-        Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = MaterialTheme.typography.labelSmall, letterSpacing = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

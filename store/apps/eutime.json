@@ -21,6 +21,10 @@
     {
      "title": "The next 24 hours",
      "text": "A strip that shows when each alarm will ring."
+    },
+    {
+     "title": "Hidden clock",
+     "text": "A widget for a phone that hides its clock: tap to see the time, tap again and it is gone."
     }
    ]
   },
@@ -51,6 +55,10 @@
     {
      "title": "Keep the run",
      "text": "With eumeter, a run can be recorded into a metric you pick. Nothing is recorded unless you ask."
+    },
+    {
+     "title": "Linked to a metric",
+     "text": "With eumeter, a stopwatch or a timer can belong to a metric for good. Record then puts the run there, or every run goes there if you say so."
     }
    ]
   },
@@ -178,6 +186,13 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "A stopwatch or a timer can be linked to a metric for good.",
+    "“Hidden clock”, a widget that shows the time only when you tap it."
+   ]
+  },
   {
    "date": "2026-12-17",
    "items": [

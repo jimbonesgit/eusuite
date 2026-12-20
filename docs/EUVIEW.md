@@ -721,3 +721,8 @@ euview is not the editor, but the same work got euoffice to usable and applies h
 - **Saving never surprises:** light edits (rotate, crop, annotate a PDF) ask before writing over the original, never autosave
   silently, and keep a recovery copy.
 - **Layers over upstream where an upstream app is used** (docs/EUVIEW_BASE.md): small, named, re-laid edits that fail loudly.
+
+## Markdown tables (2026-12-20)
+
+A table in a Markdown file shows as columns that line up where the page is wide enough, and row by row ("heading: value")
+where it is not (`MarkdownFences.tables`, ui-core). Find and copy see the same text.

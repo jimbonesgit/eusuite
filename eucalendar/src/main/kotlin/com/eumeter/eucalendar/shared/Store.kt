@@ -79,13 +79,18 @@ class Store(val host: CalHost) {
         }
     }
 
+    private var wasHere = false
+
     /** Looks again at who else is here: eumeter, the phone's calendars. Called at start and when the window comes back. */
     fun refreshOthers() {
         scope.launch(Dispatchers.IO) {
             val here = runCatching { host.eumeter.present() }.getOrDefault(false)
             val dev = host.deviceCalendars
             val list = if (dev != null && settings.device && runCatching { dev.granted() }.getOrDefault(false)) runCatching { dev.list() }.getOrDefault(emptyList()) else emptyList()
-            if (here != eumeterHere || list != deviceList) { eumeterHere = here; deviceList = list; changes++ }
+            eumeterHere = here; deviceList = list
+            // what they hold may have changed while this window was away: the rows are read again, not only the list of who is here
+            if (here || list.isNotEmpty() || wasHere) changes++
+            wasHere = here
         }
     }
 

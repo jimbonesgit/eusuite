@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuDeleteIcon
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuLabel
@@ -110,7 +111,7 @@ internal fun InboxSelectionBar(
                 DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
                     for ((state, label) in listOf(0 to "As usual", 2 to "Always through", 1 to "Quiet")) {
                         val all = picked.isNotEmpty() && picked.all { it.notify == state }
-                        DropdownMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                        EuMenuItem({ EuLabel(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
                             { notifying = false; each(end = false) { store.setNotify(it.id, state) } })
                     }
                 }
@@ -124,14 +125,14 @@ internal fun InboxSelectionBar(
         Box {
             EuIconAction(Icons.Outlined.MoreVert, "More", { more = true }, tooltip = tip)
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                if (!roomy) DropdownMenuItem({ Text("Select all") }, { more = false; selection.selectAll(everything) },
+                if (!roomy) EuMenuItem({ EuLabel("Select all") }, { more = false; selection.selectAll(everything) },
                     enabled = !EuSelections.allPicked(selection.keys, everything))
-                if (anyUnread && anyRead) DropdownMenuItem({ Text("Mark unread") }, { more = false; markUnread() })
-                if (picked.isNotEmpty()) DropdownMenuItem({ Text(if (allPinned) "Unpin" else "Pin to top") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
-                if (picked.size == 1 && pickedMail.isEmpty()) DropdownMenuItem({ Text("More for ${picked[0].title}…") }, { more = false; one = true })
-                if (pickedMail.size == 1 && picked.isEmpty()) DropdownMenuItem({ Text("Open in eumail") }, { more = false; selection.clear(); Eumail.open(context, pickedMail[0]) })
+                if (anyUnread && anyRead) EuMenuItem({ EuLabel("Mark unread") }, { more = false; markUnread() })
+                if (picked.isNotEmpty()) EuMenuItem({ EuLabel(if (allPinned) "Unpin" else "Pin to top") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
+                if (picked.size == 1 && pickedMail.isEmpty()) EuMenuItem({ EuLabel("More for ${picked[0].title}…") }, { more = false; one = true })
+                if (pickedMail.size == 1 && picked.isEmpty()) EuMenuItem({ EuLabel("Open in eumail") }, { more = false; selection.clear(); Eumail.open(context, pickedMail[0]) })
                 // a mail row's way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
-                if (pickedMail.isNotEmpty() || picked.any { it.kind == Rules.EMAILS }) DropdownMenuItem({ Text(MailView.STOP_TITLE) }, { more = false; selection.clear(); stopShowingMail(context, store, chips) })
+                if (pickedMail.isNotEmpty() || picked.any { it.kind == Rules.EMAILS }) EuMenuItem({ EuLabel(MailView.STOP_TITLE) }, { more = false; selection.clear(); stopShowingMail(context, store, chips) })
             }
             picked.singleOrNull()?.let { c -> oneMenu(c, one) { one = false } }
         }

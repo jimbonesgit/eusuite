@@ -326,7 +326,7 @@ fun ClockTile(
                         EuLabel(title, style = MaterialTheme.typography.labelLarge, color = ink)
                         Time(if (high >= room(150, 82)) 34f else 26f, inner)
                         Bar()
-                        if (line != null && high >= room(126, 71)) EuLabel(line, style = MaterialTheme.typography.labelSmall, color = if (lineAccent) c.primary else c.onSurfaceVariant)
+                        if (line != null && high >= room(122, 71)) EuLabel(line, style = MaterialTheme.typography.labelSmall, color = if (lineAccent) c.primary else c.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         TileActs(acts, inner, rows = if (high >= room(178, 82)) 2 else 1, mouse = mouse)
                     }
@@ -851,7 +851,7 @@ fun MetricPickDialog(
                 Spacer(Modifier.height(10.dp))
                 if (every != null) EuSwitchRow("Every run from now on", checked = every, onChange = onEvery)
                 if (onNone != null) FoldRow(name = "Don't record", detail = current?.let { "Not into ${it.metricName}, nor anywhere" }.orEmpty(), onClick = onNone)
-                FoldRow(name = "New metric in eumeter…", detail = "Made there the usual way, with your name; it then shows here to pick",
+                FoldRow(name = "New metric in eumeter…", detail = "It then stands here to pick",
                     onClick = { scope.launch { if (clocks.openNewMetric()) { making = true; notOpened = false } else notOpened = true } },
                     trailing = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp)) })
                 if (notOpened) Text("eumeter didn't open. Make the metric in eumeter, then pick it here.", style = MaterialTheme.typography.bodySmall, color = c.error)

@@ -50,7 +50,7 @@ class PhoneArrangeActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(16), 0) }
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
-        top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_arrange_title); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) })
+        top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_arrange_title); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(32)) }
         val ends = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

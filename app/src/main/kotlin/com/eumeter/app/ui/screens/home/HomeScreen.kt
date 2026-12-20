@@ -6348,7 +6348,7 @@ private fun RoomSettingsDialog(
                     modifier          = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Use sessions in this room",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface)
@@ -6493,7 +6493,7 @@ private fun RoomSettingsDialog(
                         modifier          = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Store in personal data",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface)
@@ -6631,7 +6631,7 @@ private fun EusyncClosedNudge() {
     ) {
         Text(
             text = if (neverCarried) {
-                "eusync isn't carrying yet — your record stays on this phone."
+                "eusync isn't carrying yet: your record stays on this phone."
             } else {
                 "eusync hasn't carried in over a day — it may have been stopped."
             },

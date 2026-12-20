@@ -188,6 +188,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-20",
+   "items": [
+    "The first page's two buttons stand under each other, so neither is cut."
+   ]
+  },
+  {
    "date": "2026-12-18",
    "items": [
     "Every file shown can be dragged out, from Recent, search and the trash too."

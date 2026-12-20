@@ -1830,3 +1830,11 @@ empty board.
 Checks: `tests/zoom/` (text and slides), `tests/phone/comments.sh` (the phone's page with the real engine, text, sheet and
 slides, about three minutes), `tests/phone/run.sh`. `tests/zotero/run.sh` takes another built page with `EUZ_DIST`.
 **Not seen on a phone.**
+
+## 21. Comments on the phone (2026-12-20)
+
+Jim: "any comment tap brings up list of all comments, and tapping on a comment from list should jump to where it is in
+text. Comment area can use the drag like eumaps list". `layer_comments.py`: a tap on a mark opens that comment alone, with
+a way to all of them; a comment chosen in the list moves the page to its place and marks it; the sheet is pulled up and
+down by its handle. With it, a document's page fits a phone's width (room was kept for a comment column that a phone never
+shows). `euoffice/tests/phone/comments.sh` checks a text, a sheet and slides in the phone's own page. Not tried on a phone.

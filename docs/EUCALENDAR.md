@@ -191,3 +191,10 @@ year; every screen keeps clear of the status bar and the phone's buttons. Driven
    is there)?
 6. (Answered 2026-12-14: eucalendar's own notification is removed; the question of exact alarms went with it.)
 7. eucalendar reads eumeter's `clock-list` (see §4). Fine, or should that be a switch in eumeter?
+
+## 10. Getting about (2026-12-20)
+
+Jim: "tapping an appointment or reminder from calendar then back button, is horribly unintuitive". An event of any
+calendar, and eumeter's alarms and reminders, open in one tap on a page of their own; Back returns to the same day. From
+there "Edit in eumeter" and "Data in eumeter" go on, and Back comes back step by step. What eumeter lends is read again on
+the way back. A reminder for one day only stands on the day it will ring, not on the first day of the weeks shown.

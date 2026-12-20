@@ -303,7 +303,7 @@ private fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Un
                 if (address.startsWith("http://") || address.startsWith("https://")) FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") }
                 for ((label, value) in fields(w)) Field(label, value)
                 Field("Summary", Json.text(r.item.csl["abstract"]))
-                if (r.item.added.length >= 10) Quiet("Added ${r.item.added.take(10)}" + if (r.item.edited) ", changed here since" else "")
+                if (r.item.added.length >= 10) Quiet("Added ${r.item.added.take(10).replace('-', '/')}" + if (r.item.edited) ", changed here since" else "")
             }
             SideBar(scroll)
         }

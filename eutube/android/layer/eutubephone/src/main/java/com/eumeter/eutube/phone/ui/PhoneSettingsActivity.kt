@@ -66,7 +66,7 @@ class PhoneSettingsActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(16), 0) }
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
-        top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_settings); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) })
+        top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_settings); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
         val find: EditText = Look.field(this, getString(R.string.eutubephone_settings_find), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         find.setText(query)

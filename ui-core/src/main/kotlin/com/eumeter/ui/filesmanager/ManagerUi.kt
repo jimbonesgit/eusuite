@@ -1519,7 +1519,7 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
             // this app's own tones switch (eu-look EuTones; kept per app, eumeter may set it for all)
             com.eumeter.look.EuSettingAnchor("Theme", com.eumeter.look.EuTones.LABEL) {
                 com.eumeter.look.EuSection("Appearance")
-                com.eumeter.look.EuThemeRow()
+                com.eumeter.look.EuThemeRow(device = lib.deviceNoun)
                 com.eumeter.look.EuTonesRow()
             }
             gap()

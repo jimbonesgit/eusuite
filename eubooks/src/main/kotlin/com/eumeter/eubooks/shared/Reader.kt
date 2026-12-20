@@ -527,7 +527,9 @@ private fun ReaderBars(ob: OpenBook, pos: Pos?, marked: Boolean, onMark: () -> U
             var pct by remember(page) { mutableStateOf(page?.let { ob.percent(it) }?.toFloat() ?: 0f) }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Slider(pct, { pct = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { onPercent(pct.toInt()) })
+                    Slider(pct, { pct = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { onPercent(pct.toInt()) },
+                        // the part still to read is a line one can see on the bar, not the bar's own colour
+                        colors = androidx.compose.material3.SliderDefaults.colors(inactiveTrackColor = colors.onSurface.copy(alpha = 0.22f)))
                     Spacer(Modifier.width(12.dp))
                     Text("${pct.toInt()}%", color = colors.onSurfaceVariant)
                 }

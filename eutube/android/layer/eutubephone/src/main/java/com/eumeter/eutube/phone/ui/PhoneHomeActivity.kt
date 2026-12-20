@@ -248,7 +248,7 @@ class PhoneHomeActivity : Activity() {
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 16), 0, Look.dp(context, 4), 0) }
         // The name in plain type: there is no eutube mark yet.
-        bar.addView(Look.text(this, 20f).apply { text = applicationInfo.loadLabel(packageManager); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) },
+        bar.addView(Look.text(this, 20f).apply { text = applicationInfo.loadLabel(packageManager); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(Look.icon(this, R.drawable.eutubephone_tv, R.string.eutubephone_play_on_tv) { startActivity(Intent(this, PhoneRemoteActivity::class.java)) })
         bar.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { refresh() })
@@ -256,7 +256,7 @@ class PhoneHomeActivity : Activity() {
         val gear = FrameLayout(this)
         gear.addView(Look.icon(this, R.drawable.eutubephone_settings, R.string.eutubephone_settings) { quickMenu(gear) })
         bar.addView(gear)
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 56)))
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 48)))
 
         chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Look.dp(context, 12), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 8)) }
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) },

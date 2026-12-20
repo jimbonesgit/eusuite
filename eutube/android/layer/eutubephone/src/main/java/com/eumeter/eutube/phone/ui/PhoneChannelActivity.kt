@@ -70,7 +70,7 @@ class PhoneChannelActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), 0) }
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
-        top.addView(Look.text(this, 20f, lines = 1).apply { text = name ?: getString(R.string.eutubephone_channel); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextIsSelectable(true) },
+        top.addView(Look.text(this, 20f, lines = 1).apply { text = name ?: getString(R.string.eutubephone_channel); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setTextIsSelectable(true) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { model.refresh() })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))

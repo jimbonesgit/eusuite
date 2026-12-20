@@ -438,10 +438,15 @@ internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (L
     val onSurface = MaterialTheme.colorScheme.onSurface
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     // Fenced code is taken out first (MarkdownFences): the note renderer knows no fences, and shows their lines as text.
-    val page = remember(raw, render, accent, onSurface) {
+    // A table's columns line up where the page is wide enough for them: how many of the code face's letters (0.6 of 0.9 of the body's size) go on a line.
+    var wide by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val letter = with(density) { MaterialTheme.typography.bodyLarge.scaled(prefs.textScale).fontSize.toPx() } * 0.9f * 0.6f
+    val columns = if (wide == 0) 30 else ((minOf(wide.toFloat(), with(density) { prefs.readingWidth.toPx() }) - with(density) { 40.dp.toPx() }) / letter).toInt()
+    val page = remember(raw, render, accent, onSurface, columns) {
         render?.let { r ->
             runCatching {
-                MarkdownFences.render(raw, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em)) { r(it, accent, onSurface, codeBg) }
+                MarkdownFences.render(raw, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em), columns) { r(it, accent, onSurface, codeBg) }
             }.getOrNull()
         } ?: MarkdownFences.Rendered(AnnotatedString(raw), emptyList())
     }
@@ -483,7 +488,7 @@ internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (L
         }
         if (find.open) FindBar(find, matches.size)
         Column(
-            Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height }.verticalScroll(scroll),
+            Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height; wide = it.width }.verticalScroll(scroll),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (loaded.truncated) TruncatedNote(FileLimits.TEXT_BYTES)

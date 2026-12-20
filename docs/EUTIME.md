@@ -910,3 +910,13 @@ custom whatever one likes even in the future".
   It now rings the hour late, whichever. The day is the same.
 - eutime's plain times (`FamilyClock.Time`) do not carry every-N-days; such a time stays eumeter's shape, kept
   whole through eutime's edits, as before. Tests: ui-core `IntervalDaysFromTest` (16). Nothing was seen on a device.
+
+## Round of 2026-12-20
+
+- **A stopwatch or timer can be linked to a metric for good** (Jim: "permanently link to metric not just run by [r]un"):
+  its settings, or the line at the end of a run, "Linked to a metric"; every run after that is recorded there by itself.
+  "New metric" opens eumeter's own page with Duration chosen (not locked), and the new metric then stands here to pick.
+- **A clock hidden until tapped** (eumeter's home › + › New widget › Hidden clock, or a clock tile's settings): a tap
+  shows it, a tap hides it, and it is hidden again whenever home is left.
+- Words on small tiles are shown whole or not at all; nothing is cut through the middle of a letter.
+- Seen on the emulator with a made-up metric. Not tried on a real phone.
