@@ -235,7 +235,8 @@
     "Phone and computer: “Keep it with eusync” sends your vault straight away and says Sent only once it is. “Bring it with eusync” fetches it on the other.",
     "Filling in eubrowser is one yes: eubrowser offers it at a login box, and eusafe asks you once. After an unlock eusafe goes out of the way again.",
     "Coming from 1Password: eusafe tells you how to find your passkeys, which its export leaves out.",
-    "Back from an entry returns to the page you opened it from."
+    "Back from an entry returns to the page you opened it from.",
+    "An unlock you closed yourself no longer makes eusafe's window go away at the next unlock."
    ]
   },
   {

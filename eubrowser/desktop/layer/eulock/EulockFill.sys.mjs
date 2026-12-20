@@ -702,7 +702,7 @@ export async function openMenu(win, opts) {
   // Switched on here, but eusafe does not know this browser (it was never connected, or was taken off there), or its
   // own switch is off: one line connects, at the box too. It used to say nothing there at all.
   if (!status.enabled || !status.paired) {
-    if (opts.screen && (later || (!status.enabled && Services.prefs.getStringPref(PREF_TOKEN, "")))) return;   // switched off in eusafe by the person: not asked at every box
+    if (opts.screen && (later || !Services.prefs.getBoolPref(PREF_OFFER, true) || (!status.enabled && Services.prefs.getStringPref(PREF_TOKEN, "")))) return;   // switched off in eusafe by the person: not asked at every box
     if (opts.screen) return offerAtBox(win, Object.assign({}, opts, { actor }));
     const go = el(doc, "button", "eulock-row", "Connect eusafe");
     go.setAttribute("data-act", "connect");

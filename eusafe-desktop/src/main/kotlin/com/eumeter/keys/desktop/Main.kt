@@ -536,7 +536,7 @@ fun main(args: Array<String>) {
                 if (op == com.eumeter.common.SealedCarry.ASK) {
                     return@FamilySocket if (model.protect?.handCarryKeys() == true) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("locked")
                 }
-                if (op == "show") { visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
+                if (op == "show") { awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
         }
         val bridge = remember {
@@ -566,6 +566,7 @@ fun main(args: Array<String>) {
             // While eubrowser may fill from eusafe, closing the window locks and
             // hides it (eusafe keeps answering "unlock first"); otherwise it quits.
             onCloseRequest = {
+                awayAfter = false   // (closed instead of unlocked: opened again later, it is the person's window and stays)
                 if (bridge.settings.enabled) { model.lock(); visible = false }
                 else { platform.clearCopied(); model.closeNow(); bridge.stop(); exitApplication() }
             },
