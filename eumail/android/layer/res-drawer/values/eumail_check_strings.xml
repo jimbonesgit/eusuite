@@ -20,7 +20,7 @@
     </plurals>
     <string name="navigation_drawer_dropdown_eumail_how_title">How new mail arrives</string>
     <string name="navigation_drawer_dropdown_eumail_push_label">At once (push)</string>
-    <string name="navigation_drawer_dropdown_eumail_push_note">eumail keeps a connection to the mail server open, which uses a little battery. Android asks for a notification while it does: eumail\'s is silent, and Android lets you hide it.</string>
+    <string name="navigation_drawer_dropdown_eumail_push_note">eumail keeps a connection to the mail server open, which uses a little battery. Android asks for a notification while it does: eumail\'s is silent.</string>
     <string name="navigation_drawer_dropdown_eumail_alarm_needed">Push needs Android\'s permission “Alarms &amp; reminders” to keep the connection alive.</string>
     <string name="navigation_drawer_dropdown_eumail_alarm_allow">Allow</string>
     <string name="navigation_drawer_dropdown_eumail_push_impossible">This account\'s server cannot push new mail; it is checked on the timer.</string>
@@ -32,4 +32,8 @@
     <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Turn on</string>
     <string name="navigation_drawer_dropdown_eumail_battery_needed">Android may stop eumail in the background to save battery; mail then arrives late. Under Battery, choose “Unrestricted” for eumail.</string>
     <string name="navigation_drawer_dropdown_eumail_battery_open">Open</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_shown">“Waiting for new emails” stays among your notifications while this is on. You can hide it: turn it off on the page that opens. Mail still arrives at once.</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_hidden">“Waiting for new emails” is hidden. Mail still arrives at once.</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_hide">Hide it</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_show">Show it</string>
 </resources>

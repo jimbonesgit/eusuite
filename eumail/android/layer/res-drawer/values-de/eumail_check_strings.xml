@@ -19,7 +19,7 @@
     </plurals>
     <string name="navigation_drawer_dropdown_eumail_how_title">Wie neue Mails ankommen</string>
     <string name="navigation_drawer_dropdown_eumail_push_label">Sofort (Push)</string>
-    <string name="navigation_drawer_dropdown_eumail_push_note">eumail hält eine Verbindung zum Mailserver offen, das braucht etwas Akku. Android verlangt dafür eine Benachrichtigung: Die von eumail ist lautlos, und Android lässt sie ausblenden.</string>
+    <string name="navigation_drawer_dropdown_eumail_push_note">eumail hält eine Verbindung zum Mailserver offen, das braucht etwas Akku. Android verlangt dafür eine Benachrichtigung: Die von eumail ist lautlos.</string>
     <string name="navigation_drawer_dropdown_eumail_alarm_needed">Push braucht die Android-Berechtigung „Wecker und Erinnerungen“, um die Verbindung aufrechtzuhalten.</string>
     <string name="navigation_drawer_dropdown_eumail_alarm_allow">Erlauben</string>
     <string name="navigation_drawer_dropdown_eumail_push_impossible">Der Server dieses Kontos kann neue Mails nicht pushen; sie werden nach Zeitplan abgerufen.</string>
@@ -31,4 +31,8 @@
     <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Einschalten</string>
     <string name="navigation_drawer_dropdown_eumail_battery_needed">Android kann eumail im Hintergrund anhalten, um Akku zu sparen; E-Mails kommen dann verspätet an. Unter „Akku“ für eumail „Nicht eingeschränkt“ wählen.</string>
     <string name="navigation_drawer_dropdown_eumail_battery_open">Öffnen</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_shown">„Warte auf neue E-Mails“ bleibt in den Benachrichtigungen, solange dies an ist. Auf der Seite, die sich öffnet, lässt sie sich ausschalten. E-Mails kommen weiterhin sofort an.</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_hidden">„Warte auf neue E-Mails“ ist ausgeblendet. E-Mails kommen weiterhin sofort an.</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_hide">Ausblenden</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_show">Anzeigen</string>
 </resources>

@@ -437,6 +437,11 @@ eu-seam's providers answer it.
 
 ## State
 
+2026-12-20 (phone, evening): **the standing notice "Waiting for new emails" can be hidden from eumail itself**: the
+drawer's "How new mail arrives" has a row with Hide it / Show it, which opens Android's own page for that one notice
+(channel `push`; `apply.py` fails loudly if upstream renames it). Mail still arrives at once. `out/eumail.apk` built with
+it. Not seen on a phone.
+
 2026-12-20 (phone, later): **Reply stood UNDER Reply all** since it was built on 2026-12-08 (never seen on a phone till
 now): ConstraintLayout's copy of a view's params carries that view's own place along. `EumailReplyButtons` gives the second
 button params of its own; seen side by side on an emulator, Reply answering the sender alone. `out/eumail.apk` built with it.

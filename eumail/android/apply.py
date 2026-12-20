@@ -419,7 +419,10 @@ def main(src):
     for rel, text in (("feature/launcher/src/main/kotlin/app/k9mail/feature/launcher/FeatureLauncherActivity.kt",
                        "class FeatureLauncherActivity"),
                       ("feature/account/settings/api/src/main/kotlin/net/thunderbird/feature/account/settings/api/AccountSettingsRoute.kt",
-                       'const val ACCOUNT_SETTINGS_BASE_PATH = "app://account/settings"')):
+                       'const val ACCOUNT_SETTINGS_BASE_PATH = "app://account/settings"'),
+                      # (the standing "Waiting for new emails" notification's own page is opened by its channel)
+                      ("legacy/core/src/main/java/com/fsck/k9/notification/NotificationChannelManager.kt",
+                       'val pushChannelId = "push"')):
         if text not in open(os.path.join(src, rel), encoding="utf-8").read():
             sys.exit(f"edit 'how new mail arrives': '{text}' is gone from {rel}. Upstream moved it; mend EumailCheckLine.kt.")
     if 'BASE_PATH = "$ACCOUNT_SETTINGS_BASE_PATH/fetching_mail"' not in open(os.path.join(src,

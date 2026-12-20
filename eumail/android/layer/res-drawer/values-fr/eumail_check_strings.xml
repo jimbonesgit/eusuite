@@ -21,7 +21,7 @@
     </plurals>
     <string name="navigation_drawer_dropdown_eumail_how_title">Comment arrivent les nouveaux messages</string>
     <string name="navigation_drawer_dropdown_eumail_push_label">Aussitôt (push)</string>
-    <string name="navigation_drawer_dropdown_eumail_push_note">eumail garde une connexion ouverte avec le serveur de messagerie, ce qui consomme un peu de batterie. Android demande pour cela une notification : celle d’eumail est silencieuse, et Android permet de la masquer.</string>
+    <string name="navigation_drawer_dropdown_eumail_push_note">eumail garde une connexion ouverte avec le serveur de messagerie, ce qui consomme un peu de batterie. Android demande pour cela une notification : celle d’eumail est silencieuse.</string>
     <string name="navigation_drawer_dropdown_eumail_alarm_needed">Le push a besoin de l’autorisation Android « Alarmes et rappels » pour garder la connexion.</string>
     <string name="navigation_drawer_dropdown_eumail_alarm_allow">Autoriser</string>
     <string name="navigation_drawer_dropdown_eumail_push_impossible">Le serveur de ce compte ne peut pas pousser les nouveaux messages ; ils sont vérifiés à intervalles.</string>
@@ -33,4 +33,8 @@
     <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Activer</string>
     <string name="navigation_drawer_dropdown_eumail_battery_needed">Android peut arrêter eumail en arrière-plan pour économiser la batterie ; le courrier arrive alors en retard. Sous « Batterie », choisir « Sans restriction » pour eumail.</string>
     <string name="navigation_drawer_dropdown_eumail_battery_open">Ouvrir</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_shown">« En attente de nouveaux courriels » reste dans les notifications tant que ceci est activé. On peut la masquer : la désactiver sur la page qui s’ouvre. Le courrier arrive toujours aussitôt.</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_hidden">« En attente de nouveaux courriels » est masquée. Le courrier arrive toujours aussitôt.</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_hide">Masquer</string>
+    <string name="navigation_drawer_dropdown_eumail_waiting_show">Afficher</string>
 </resources>

@@ -66,6 +66,10 @@ import org.koin.core.context.GlobalContext
  * two Android settings that most often keep mail from being announced, each with the button that opens Android's
  * own page for it: notifications off, and battery saving allowed to stop eumail in the background. Both are only
  * read (no permission is needed to ask Android either question) and neither is asked for unprompted.
+ *
+ * Since 2026-12-20 (Jim: "eumail consistantly giving waiting for new mails notif- whatup with that"): while push is on,
+ * the dialog names that standing notification, says why it is there, and its button opens Android's own page for that one
+ * kind, where a switch hides it; hidden, the line says so and the same button brings it back. Mail is not affected.
  */
 private data class CheckFacts(
     val id: AccountId,
@@ -144,6 +148,7 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
             android = android,
             onOpenNotifications = { openNotificationSettings(context) },
             onOpenBattery = { openAppDetails(context) },
+            onOpenWaiting = { openWaitingNotice(context) },
             onPushChange = { on ->
                 scope.launch(Dispatchers.IO) {
                     if (on) {
@@ -173,6 +178,7 @@ private fun EumailCheckDialog(
     android: AndroidLets,
     onOpenNotifications: () -> Unit,
     onOpenBattery: () -> Unit,
+    onOpenWaiting: () -> Unit,
     onPushChange: (Boolean) -> Unit,
     onAllowAlarms: () -> Unit,
     onChangeInterval: () -> Unit,
@@ -208,6 +214,31 @@ private fun EumailCheckDialog(
                             ButtonText(
                                 text = stringResource(R.string.navigation_drawer_dropdown_eumail_alarm_allow),
                                 onClick = onAllowAlarms,
+                            )
+                        }
+                    }
+                    if (pushOn && android.notifications) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextBodySmall(
+                                text = stringResource(
+                                    if (android.waitingShown) {
+                                        R.string.navigation_drawer_dropdown_eumail_waiting_shown
+                                    } else {
+                                        R.string.navigation_drawer_dropdown_eumail_waiting_hidden
+                                    },
+                                ),
+                                color = BoltTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ButtonText(
+                                text = stringResource(
+                                    if (android.waitingShown) {
+                                        R.string.navigation_drawer_dropdown_eumail_waiting_hide
+                                    } else {
+                                        R.string.navigation_drawer_dropdown_eumail_waiting_show
+                                    },
+                                ),
+                                onClick = onOpenWaiting,
                             )
                         }
                     }
@@ -276,13 +307,20 @@ private fun everyText(context: Context, minutes: Int): String? {
     }
 }
 
-/** What Android lets eumail do: show notifications; run in the background without battery saving stopping it. */
-private data class AndroidLets(val notifications: Boolean, val background: Boolean)
+/**
+ * What Android lets eumail do: show notifications; run in the background without battery saving stopping it; and
+ * whether the standing "Waiting for new emails" notification is shown (the person may hide that one kind).
+ */
+private data class AndroidLets(val notifications: Boolean, val background: Boolean, val waitingShown: Boolean)
 
 private fun androidLets(context: Context) = AndroidLets(
     notifications = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(true),
     background = runCatching {
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
+    }.getOrNull() ?: true,
+    waitingShown = runCatching {
+        NotificationManagerCompat.from(context).getNotificationChannelCompat(WAITING_CHANNEL)
+            ?.let { it.importance != NotificationManagerCompat.IMPORTANCE_NONE }
     }.getOrNull() ?: true,
 )
 
@@ -306,6 +344,19 @@ private fun openNotificationSettings(context: Context) {
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }.onFailure { openAppDetails(context) }
+}
+
+// Thunderbird's channel for the notification Android asks of push (NotificationChannelManager.pushChannelId, which the
+// drawer module cannot see); apply.py checks the name still stands in the release it lays on.
+private const val WAITING_CHANNEL = "push"
+
+/** Android's own page for that one kind of notification: a switch that hides it, and nothing else. */
+private fun openWaitingNotice(context: Context) {
+    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .putExtra(Settings.EXTRA_CHANNEL_ID, WAITING_CHANNEL)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }.onFailure { openNotificationSettings(context) }
 }
 
 /** Android's own page for this app ("App info"): Battery is on it. */
