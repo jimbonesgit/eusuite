@@ -70,6 +70,9 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
+    // a PDF's letters and pictures (Apache PDFBox's Android port, Apache-2.0); its pages are drawn by Android's own PdfRenderer.
+    // Left out: Bouncy Castle, which it wants only for PDFs locked with a certificate (some 8 MB)
+    implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
 
     testImplementation(libs.junit)
     // Android's own org.json is a stub in JVM unit tests; this is the real one.

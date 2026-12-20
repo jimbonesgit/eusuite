@@ -2,6 +2,7 @@ package com.eumeter.eusync
 
 import android.content.Context
 import android.os.Bundle
+import com.eumeter.common.CarryLent
 import com.eumeter.common.EuApps
 import com.eumeter.eusync.core.CarryPort
 import com.eumeter.eusync.core.LocalTree
@@ -21,8 +22,11 @@ import com.eumeter.seam.EuSeam
  */
 class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : CarryPort {
     override fun list(): Map<String, String>? =
-        EuSeam.call(ctx, app, "carryList", timeoutMs = 5_000)?.getString("files")?.let { text ->
-            text.lineSequence().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        EuSeam.call(ctx, app, "carryList", timeoutMs = 5_000)?.let { b ->
+            b.getString("files")?.let { text ->
+                // what it lends in pieces (CarryLent), under the files that are really there
+                CarryLent.expand(CarryLent.unpack(b.getString("lent"))) + text.lineSequence().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+            }
         }
 
     override fun read(relpath: String): ByteArray? =
@@ -49,6 +53,10 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
         /** eusafe's whole carry folder, when eusafe is here and its door is open; null otherwise. */
         fun eusafe(ctx: Context): LocalTree? =
             if (EuSeam.offers(ctx, EuApps.EUSAFE, "carryList")) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+
+        /** eubooks' carry folder, when eubooks is here and lets eusync carry; null otherwise. */
+        fun books(ctx: Context): LocalTree? =
+            if (EuSeam.offers(ctx, EuApps.EUBOOKS, "carryList")) PortTree(SeamCarryPort(ctx, EuApps.EUBOOKS)) else null
 
         /** Every family app on this phone whose carry is switched on, as one tree; absent apps' files kept in eusync's own folder. */
         fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {

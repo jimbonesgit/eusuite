@@ -1,0 +1,182 @@
+package com.eumeter.eubooks
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import com.eumeter.eubooks.core.BookException
+import com.eumeter.eubooks.core.Glyph
+import com.eumeter.eubooks.core.PdfImage
+import com.eumeter.eubooks.core.PdfMark
+import com.eumeter.eubooks.core.PdfOpener
+import com.eumeter.eubooks.core.PdfPage
+import com.eumeter.eubooks.core.PdfSource
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.cos.COSBase
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * The phone's PDF library as the core asks for one: the letters and pictures through PDFBox's Android port, the pages drawn
+ * by Android's own renderer, which needs no fonts of its own. The computer's twin: eubooks-desktop PdfDesk.kt.
+ */
+class PdfPhone(ctx: Context) : PdfOpener {
+    private val ctx = ctx.applicationContext
+    override fun open(file: File): PdfSource { if (!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(ctx); return Source(file, ctx.cacheDir) }
+
+    private class At(val dir: Int, val g: Glyph)
+
+    private class Source(private val file: File, cache: File) : PdfSource {
+        // the parts of a long PDF stand in a file and not in the phone's memory
+        private val docBox = lazy {
+            try { PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly().setTempDir(cache)) }
+            catch (e: InvalidPasswordException) { throw BookException(LOCKED) }
+            catch (e: Exception) { throw BookException("This PDF is damaged and can't be opened.") }
+        }
+        private val doc by docBox
+        private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        /** Null when Android can't draw this PDF: its words may still be read. */
+        private val renderer = runCatching { PdfRenderer(fd) }.getOrNull()
+
+        override val pageCount: Int = renderer?.pageCount ?: doc.numberOfPages
+        override val title get() = doc.documentInformation?.title.orEmpty()
+        override val author get() = doc.documentInformation?.author.orEmpty()
+        override val language get() = doc.documentCatalog?.language.orEmpty()
+
+        override val outline: List<PdfMark> by lazy {
+            val out = ArrayList<PdfMark>()
+            fun walk(i: PDOutlineItem, depth: Int) {
+                if (out.size > 5000 || depth > 8) return
+                runCatching {
+                    val page = i.findDestinationPage(doc)
+                    val n = if (page == null) -1 else doc.pages.indexOf(page)
+                    val d = i.destination ?: (i.action as? PDActionGoTo)?.destination
+                    val top = when (d) { is PDPageXYZDestination -> d.top; is PDPageFitWidthDestination -> d.top; else -> -1 }
+                    if (n >= 0) out += PdfMark(i.title.orEmpty(), n, if (top > 0 && page.rotation == 0) page.cropBox.upperRightY - top else null, depth)
+                }
+                for (c in i.children()) walk(c, depth + 1)
+            }
+            runCatching { doc.documentCatalog.documentOutline?.children()?.forEach { walk(it, 0) } }
+            out
+        }
+
+        private val reader by lazy { Reader() }
+        override fun page(i: Int): PdfPage = reader.read(doc.getPage(i))
+
+        private fun drawn(i: Int, width: Int): Bitmap? = renderer?.openPage(i)?.use { p ->
+            val w = width.coerceAtLeast(1); val h = (w.toLong() * p.height / p.width.coerceAtLeast(1)).toInt().coerceIn(1, 8000)
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+        }
+
+        override fun picture(i: Int, width: Int): ByteArray? = drawn(i, width)?.let { b -> jpeg(b).also { _ -> b.recycle() } }
+
+        override fun part(i: Int, x: Float, y: Float, w: Float, h: Float, width: Int): ByteArray? {
+            if (reader.turned(doc.getPage(i))) return null
+            return renderer?.openPage(i)?.use { p ->
+                val s = (width / w).coerceIn(1f, 4f)
+                val b = Bitmap.createBitmap((min(w, p.width - x) * s).toInt().coerceAtLeast(1), (min(h, p.height - y) * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                b.eraseColor(Color.WHITE)
+                p.render(b, null, Matrix().apply { setScale(s, s); postTranslate(-x * s, -y * s) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                jpeg(b).also { _ -> b.recycle() }
+            }
+        }
+
+        override fun close() { runCatching { renderer?.close() }; runCatching { fd.close() }; if (docBox.isInitialized()) doc.close() }
+
+        private inner class Reader : PDFTextStripper() {
+            private val found = ArrayList<At>()
+            private val shown = ArrayList<Pair<FloatArray, PDImageXObject>>()
+            private val directions = HashMap<PDPage, Int>()
+            init { startPage = 0 }
+
+            fun turned(p: PDPage) = (directions[p] ?: p.rotation) != p.rotation
+
+            fun read(p: PDPage): PdfPage {
+                found.clear(); shown.clear()
+                if (p.hasContents()) processPage(p)
+                val dir = found.groupingBy { it.dir }.eachCount().maxByOrNull { it.value }?.key ?: ((p.rotation % 360 + 360) % 360)
+                directions[p] = dir
+                val box = p.cropBox
+                val flat = dir % 180 == 0
+                val w = if (flat) box.width else box.height; val h = if (flat) box.height else box.width
+                val images = shown.mapNotNull { (m, im) ->
+                    val xs = listOf(0f to 0f, 1f to 0f, 0f to 1f, 1f to 1f).map { (u, v) ->
+                        val x = m[0] * u + m[2] * v + m[4] - box.lowerLeftX; val y = m[1] * u + m[3] * v + m[5] - box.lowerLeftY
+                        when (dir) { 90 -> y to x; 180 -> box.width - x to y; 270 -> box.height - y to box.width - x; else -> x to box.height - y }
+                    }
+                    val x0 = max(0f, xs.minOf { it.first }); val x1 = min(w, xs.maxOf { it.first }); val y0 = max(0f, xs.minOf { it.second }); val y1 = min(h, xs.maxOf { it.second })
+                    if (x1 - x0 < 3 || y1 - y0 < 3) null else PdfImage(x0, y0, x1 - x0, y1 - y0, System.identityHashCode(im.cosObject).toString()) { bytesOf(im) }
+                }
+                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images)
+            }
+
+            override fun processTextPosition(t: TextPosition) {
+                val u = t.unicode ?: return
+                val f = t.font; val d = runCatching { f.fontDescriptor }.getOrNull()
+                val name = f?.name.orEmpty().substringAfter('+').lowercase()
+                val size = abs(t.yScale).let { if (it < 0.5f) t.fontSizeInPt else it }
+                found += At(t.dir.toInt(), Glyph(u, t.xDirAdj, t.yDirAdj, t.widthDirAdj, size,
+                    bold = BOLD.containsMatchIn(name) || d != null && (d.isForceBold || d.fontWeight >= 600),
+                    italic = ITALIC.containsMatchIn(name) || d != null && (d.isItalic || d.italicAngle != 0f),
+                    mono = MONO.containsMatchIn(name) || d != null && d.isFixedPitch && "gothic" !in name && "mincho" !in name, space = t.widthOfSpace))
+            }
+
+            override fun writePage() {}
+
+            override fun processOperator(operator: Operator, operands: MutableList<COSBase>) {
+                if (operator.name == "Do" && operands.isNotEmpty()) {
+                    val name = operands[0] as? COSName
+                    if (name != null && resources?.isImageXObject(name) == true) {
+                        (runCatching { resources.getXObject(name) }.getOrNull() as? PDImageXObject)?.let { im ->
+                            val m = graphicsState.currentTransformationMatrix
+                            if (shown.size < 2000) shown += floatArrayOf(m.scaleX, m.shearY, m.shearX, m.scaleY, m.translateX, m.translateY) to im
+                        }
+                        return
+                    }
+                }
+                super.processOperator(operator, operands)
+            }
+        }
+
+        private fun bytesOf(im: PDImageXObject): ByteArray? {
+            if (im.suffix == "jpg" && im.mask == null && im.softMask == null && im.colorSpace?.numberOfComponents.let { it == 1 || it == 3 } && im.width <= 3000)
+                runCatching { im.stream.createInputStream(listOf(COSName.DCT_DECODE.name)).use { it.readBytes() } }.getOrNull()?.takeIf { it.size > 100 && it[0] == 0xFF.toByte() }?.let { return it }
+            if (im.width.toLong() * im.height > 30_000_000) return null
+            val img = im.image ?: return null
+            val s = min(1f, 2000f / max(img.width, img.height))
+            val out = Bitmap.createBitmap((img.width * s).toInt().coerceAtLeast(1), (img.height * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(out).run { drawColor(Color.WHITE); drawBitmap(img, null, android.graphics.Rect(0, 0, out.width, out.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) }
+            img.recycle()
+            val bytes = if (im.bitsPerComponent <= 2 || im.suffix == "png" && out.width * out.height < 400_000) ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() else jpeg(out)
+            out.recycle()
+            return bytes
+        }
+
+        private fun jpeg(b: Bitmap): ByteArray = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+    }
+
+    private companion object {
+        const val LOCKED = "This PDF is locked with a password. eubooks opens it once it is saved without one."
+        val BOLD = Regex("bold|black|heavy|semibold|demi|cmbx|cmb10|-bd|sfbx")
+        val ITALIC = Regex("italic|oblique|slanted|cmti|cmsl|cmmi|-it$|sfti|[a-z]-?ital")
+        val MONO = Regex("courier|mono|consol|cmtt|menlo|typewriter|sftt")
+    }
+}

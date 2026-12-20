@@ -21,7 +21,7 @@ class BookException(message: String) : Exception(message)
  * Nothing in the book is run or fetched: scripts and styles are left out, an
  * outside link is kept as a link for the person to choose to open.
  */
-class Epub private constructor(private val zip: ZipFile) : Book, AutoCloseable {
+class Epub private constructor(private val zip: ZipFile) : Book {
 
     private val entries: Map<String, String> =
         zip.entries().asSequence().filter { !it.isDirectory }.associate { it.name.lowercase() to it.name }
@@ -52,6 +52,9 @@ class Epub private constructor(private val zip: ZipFile) : Book, AutoCloseable {
     override val authors: List<String>
     override val language: String
     override val cover: String?
+    override val fixed: Boolean
+    /** Made by eubooks out of another kind of file: by which version of its converters ([EpubWriter.MADE]); 0 for a book that came as an EPUB. */
+    val made: Int
     private val spine: List<String>
     private val manifest: Map<String, Item>
     private val navHref: String?
@@ -80,6 +83,8 @@ class Epub private constructor(private val zip: ZipFile) : Book, AutoCloseable {
         manifest = all.filter { local(it) == "item" }.associate {
             it.attr("id") to Item(resolve(opfDir, it.attr("href")), it.attr("media-type"), it.attr("properties"))
         }
+        fixed = meta.any { local(it) == "meta" && it.attr("property") == "rendition:layout" && it.text().trim() == "pre-paginated" }
+        made = meta.firstOrNull { local(it) == "meta" && it.attr("name") == "eubooks-made" }?.attr("content")?.toIntOrNull() ?: 0
         val spineEl = all.firstOrNull { local(it) == "spine" }
         val refs = all.filter { local(it) == "itemref" }
         // every spine item, linear or not: a "non-linear" one (notes, an answer key) is still part of the book
@@ -101,17 +106,18 @@ class Epub private constructor(private val zip: ZipFile) : Book, AutoCloseable {
         }
     }
 
+    private val sheets = HashMap<String, Css>()
+
     private fun readChapter(href: String): Chapter {
         val raw = bytes(href) ?: return Chapter(href, listOf(Para("(This chapter's file is missing from the book.)")), emptyMap())
-        return XhtmlReader.read(decode(raw), href)
+        return XhtmlReader.read(decode(raw), href) { sheets.getOrPut(it) { bytes(it)?.let { b -> Css.read(decode(b)) } ?: Css.NONE } }
     }
 
     override fun resource(path: String): ByteArray? = runCatching { bytes(path) }.getOrNull()
 
     override val toc: List<TocEntry> by lazy { (runCatching { readNav() }.getOrNull() ?: emptyList()).ifEmpty { runCatching { readNcx() }.getOrNull() ?: emptyList() } }
 
-    /** A link inside the book ("text/ch2.xhtml#x") → chapter and offset; null when it leads nowhere in the book. */
-    fun locate(target: String): Pair<Int, Int>? {
+    override fun locate(target: String): Pair<Int, Int>? {
         val path = target.substringBefore('#')
         val frag = target.substringAfter('#', "")
         val i = spine.indexOfFirst { it.equals(path, ignoreCase = true) }
@@ -119,11 +125,34 @@ class Epub private constructor(private val zip: ZipFile) : Book, AutoCloseable {
         return i to (if (frag.isEmpty()) 0 else chapters[i].ids[frag] ?: 0)
     }
 
+    override val pages: List<PageMark> by lazy { runCatching { readPages() }.getOrNull() ?: emptyList() }
+
+    /** The navigation page's list of that kind ("toc", "page-list"), and the folder its links start from. */
+    private fun nav(kind: String, orFirst: Boolean): Element? {
+        val doc = Jsoup.parse(decode(bytes(navHref ?: return null) ?: return null), "", Parser.xmlParser())
+        val navs = doc.allElements.filter { it.tagName().substringAfter(':') == "nav" }
+        return navs.firstOrNull { it.attr("epub:type").split(' ').contains(kind) } ?: if (orFirst) navs.firstOrNull() else null
+    }
+
+    private fun readPages(): List<PageMark> {
+        val dir = navHref.orEmpty().substringBeforeLast('/', "")
+        val links = nav("page-list", false)?.allElements.orEmpty().filter { it.tagName() == "a" }.map { it.text().trim() to resolve(dir, it.attr("href")) }
+            .ifEmpty {
+                // EPUB 2: the NCX's pageList
+                val href = ncxHref ?: return emptyList()
+                val doc = Jsoup.parse(decode(bytes(href) ?: return emptyList()), "", Parser.xmlParser())
+                doc.allElements.filter { it.tagName().endsWith("pageTarget") }.map { t ->
+                    t.allElements.firstOrNull { it.tagName().lowercase().endsWith("navlabel") }?.text()?.trim().orEmpty() to
+                        resolve(href.substringBeforeLast('/', ""), t.allElements.firstOrNull { it.tagName().lowercase().endsWith("content") }?.attr("src").orEmpty())
+                }
+            }
+        // a chapter's ids are only known once it is read: this reads the whole book, so it is asked for off the screen's thread
+        return links.filter { it.first.isNotEmpty() }.mapNotNull { (l, t) -> locate(t)?.let { (c, o) -> PageMark(l, c, o) } }.sortedWith(compareBy({ it.chapter }, { it.offset }))
+    }
+
     private fun readNav(): List<TocEntry> {
         val href = navHref ?: return emptyList()
-        val doc = Jsoup.parse(decode(bytes(href) ?: return emptyList()), "", Parser.xmlParser())
-        val nav = doc.allElements.firstOrNull { it.tagName().endsWith("nav") && it.attr("epub:type").split(' ').contains("toc") }
-            ?: doc.allElements.firstOrNull { it.tagName().endsWith("nav") } ?: return emptyList()
+        val nav = nav("toc", true) ?: return emptyList()
         val out = mutableListOf<TocEntry>()
         fun walk(ol: Element, depth: Int) {
             for (li in ol.children().filter { it.tagName().endsWith("li") }) {
@@ -213,10 +242,18 @@ internal object XhtmlReader {
 
     private class Open(val kind: ParaKind, val depth: Int, val center: Boolean, val marker: String)
 
-    fun read(xhtml: String, href: String): Chapter {
+    fun read(xhtml: String, href: String, sheet: (String) -> Css = { Css.NONE }): Chapter {
         val doc = Jsoup.parse(xhtml, "", Parser.xmlParser())
         val body = doc.allElements.firstOrNull { name(it) == "body" } ?: doc
         val dir = href.substringBeforeLast('/', "")
+        // what the book's own styles say of a class: only slant, weight, middle and raised; never the words themselves
+        val css = Css.join(doc.allElements.mapNotNull { e ->
+            when (name(e)) {
+                "link" -> if (e.attr("rel").contains("stylesheet", true) || e.attr("href").endsWith(".css", true)) sheet(Epub.resolve(dir, e.attr("href"))) else null
+                "style" -> Css.read(e.wholeText().ifEmpty { e.data() })
+                else -> null
+            }
+        })
         val blocks = ArrayList<Block>()
         val ids = HashMap<String, Int>()
         val text = StringBuilder()
@@ -306,7 +343,7 @@ internal object XhtmlReader {
                         }
                     }
                     val isBlock = n in BLOCKS
-                    val inner = ctx.child(n, node, dir)
+                    val inner = ctx.child(n, node, dir, css)
                     if (isBlock) {
                         flush()
                         if (n == "ol" || n == "ul") inner.counter = node.attr("start").toIntOrNull()?.minus(1) ?: 0
@@ -330,6 +367,11 @@ internal object XhtmlReader {
 
     private fun name(e: Element) = e.tagName().substringAfter(':').lowercase()
 
+    private fun Css.Look.put(c: Ctx) {
+        center?.let { c.center = it }; bold?.let { c.bold = it }; italic?.let { c.italic = it }
+        sup?.let { c.sup = it }; sub?.let { c.sub = it }; underline?.let { if (it) c.underline = true }
+    }
+
     private class Ctx {
         var kind = ParaKind.BODY; var depth = 0; var center = false; var pre = false
         var bold = false; var italic = false; var mono = false; var sup = false; var sub = false
@@ -339,7 +381,7 @@ internal object XhtmlReader {
         fun styled() = bold || italic || mono || sup || sub || underline || strike || href != null
         fun style(a: Int, b: Int) = Style(a, b, bold, italic, mono, sup, sub, underline, strike, href)
 
-        fun child(n: String, e: Element, dir: String): Ctx {
+        fun child(n: String, e: Element, dir: String, css: Css): Ctx {
             val c = Ctx()
             c.kind = kind; c.depth = depth; c.center = center; c.pre = pre
             c.bold = bold; c.italic = italic; c.mono = mono; c.sup = sup; c.sub = sub
@@ -348,6 +390,7 @@ internal object XhtmlReader {
             // a list item's marker goes to its first paragraph only
             c.marker = marker; marker = ""
             val style = e.attr("style").lowercase().replace(" ", "")
+            if (e.hasAttr("align")) c.center = e.attr("align").equals("center", true)
             when (n) {
                 "h1" -> c.kind = ParaKind.H1; "h2" -> c.kind = ParaKind.H2; "h3" -> c.kind = ParaKind.H3
                 "h4" -> c.kind = ParaKind.H4; "h5" -> c.kind = ParaKind.H5; "h6" -> c.kind = ParaKind.H6
@@ -367,10 +410,67 @@ internal object XhtmlReader {
                 "s", "strike", "del" -> c.strike = true
                 "a" -> e.attr("href").takeIf { it.isNotEmpty() }?.let { c.href = Epub.resolve(dir, it) }
             }
-            if ("text-align:center" in style) c.center = true
-            if ("font-weight:bold" in style || "font-weight:700" in style) c.bold = true
-            if ("font-style:italic" in style) c.italic = true
+            css.of(n, e.classNames())?.put(c)
+            if (style.isNotEmpty()) Css.Look.read(style).put(c)
             return c
         }
+    }
+}
+
+/**
+ * THE LITTLE OF A BOOK'S STYLE SHEETS THAT CARRIES MEANING: which classes are
+ * slanted, bold, in the middle, raised or lowered. Typefaces, sizes, colours
+ * and margins are the reader's own. Simple selectors only (".x", "p.x", "p").
+ */
+internal class Css(private val looks: Map<String, Look>) {
+    class Look(val bold: Boolean?, val italic: Boolean?, val center: Boolean?, val sup: Boolean?, val sub: Boolean?, val underline: Boolean?) {
+        fun and(o: Look?) = if (o == null) this else Look(o.bold ?: bold, o.italic ?: italic, o.center ?: center, o.sup ?: sup, o.sub ?: sub, o.underline ?: underline)
+        val empty get() = bold == null && italic == null && center == null && sup == null && sub == null && underline == null
+        companion object {
+            fun read(body: String): Look {
+                val d = body.lowercase().split(';').mapNotNull { val i = it.indexOf(':'); if (i < 0) null else it.substring(0, i).trim() to it.substring(i + 1).replace("!important", "").trim() }.toMap()
+                val w = d["font-weight"]; val v = d["vertical-align"]; val f = d["font"].orEmpty().split(' ')
+                return Look(
+                    bold = w?.let { it == "bold" || it == "bolder" || (it.toIntOrNull() ?: 0) >= 600 } ?: if ("bold" in f) true else null,
+                    italic = d["font-style"]?.let { it == "italic" || it.startsWith("oblique") } ?: if ("italic" in f) true else null,
+                    center = d["text-align"]?.let { it == "center" },
+                    sup = v?.let { it == "super" }, sub = v?.let { it == "sub" },
+                    underline = (d["text-decoration"] ?: d["text-decoration-line"])?.let { "underline" in it })
+            }
+        }
+    }
+
+    fun of(tag: String, classes: Set<String>): Look? {
+        if (looks.isEmpty()) return null
+        // headings and quotes have their own look here; a sheet's word on a bare tag is heeded for the inline ones only
+        var l: Look? = if (tag in INLINE) looks[tag] else null
+        for (c in classes) { looks[".$c"]?.let { l = l?.and(it) ?: it }; looks["$tag.$c"]?.let { l = l?.and(it) ?: it } }
+        return l
+    }
+
+    companion object {
+        val NONE = Css(emptyMap())
+        private val INLINE = setOf("span", "em", "i", "b", "strong", "cite", "dfn", "small")
+        fun join(all: List<Css>): Css = when (all.size) { 0 -> NONE; 1 -> all[0]
+            else -> Css(HashMap<String, Look>().also { m -> for (c in all) for ((k, v) in c.looks) m[k] = m[k]?.and(v) ?: v }) }
+
+        fun read(text: String): Css {
+            val s = text.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+            val out = HashMap<String, Look>()
+            var i = 0
+            while (i < s.length) {
+                val open = s.indexOf('{', i); if (open < 0) break
+                val head = s.substring(i, open).substringAfterLast(';').trim()
+                if (head.startsWith("@media") || head.startsWith("@supports")) { i = open + 1; continue }      // the rules inside are read as any others
+                val close = s.indexOf('}', open); if (close < 0) break
+                if (!head.startsWith("@")) {
+                    val l = Look.read(s.substring(open + 1, close))
+                    if (!l.empty) for (sel in head.trimStart('}', ' ', '\n', '\r', '\t').split(',')) sel.trim().takeIf { SIMPLE.matches(it) }?.let { k -> val key = k.substringBefore('.').lowercase() + if ('.' in k) "." + k.substringAfter('.') else ""; out[key] = out[key]?.and(l) ?: l }
+                }
+                i = close + 1
+            }
+            return Css(out)
+        }
+        private val SIMPLE = Regex("[A-Za-z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9]*\\.[A-Za-z0-9_-]+|\\.[A-Za-z0-9_-]+")
     }
 }

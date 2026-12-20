@@ -2,6 +2,7 @@ package com.eumeter.seam
 
 import android.content.Context
 import android.os.Bundle
+import com.eumeter.common.CarryLent
 import com.eumeter.common.EuApps
 import com.eumeter.common.SafeFile
 import java.io.File
@@ -60,7 +61,7 @@ object EuCarry {
             for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
                 if (f.name.startsWith(".") && f.name.endsWith(".part")) continue   // a write in flight
                 val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
-                if (f.isDirectory) walk(f, rel) else out[rel] = "${f.length()}:${f.lastModified()}"
+                if (f.isDirectory) walk(f, rel) else if (f.name != CarryLent.FILE) out[rel] = CarryLent.stat(rel, f.length()) ?: "${f.length()}:${f.lastModified()}"
             }
         }
         walk(root, "")
@@ -74,8 +75,12 @@ object EuCarry {
         val only = only(ctx)
         if (only != null && method != "carryList" && arg?.startsWith(only) != true) return null
         return when (method) {
-            "carryList" -> Bundle().apply { putString("files", list(root).entries.filter { only == null || it.key.startsWith(only) }.joinToString("\n") { "${it.key}\t${it.value}" }) }
+            "carryList" -> Bundle().apply { putString("files", list(root).entries.filter { only == null || it.key.startsWith(only) }.joinToString("\n") { "${it.key}\t${it.value}" })
+                // large files lent in pieces: a line each, and not one a piece (CarryLent)
+                if (only == null) CarryLent.pack(root).takeIf { it.isNotEmpty() }?.let { putString("lent", it) }
+            }
             "carryRead" -> resolve(root, arg)?.takeIf { it.isFile && it.length() <= MAX_BYTES }?.let { Bundle().apply { putByteArray("bytes", it.readBytes()) } }
+                ?: arg?.let { CarryLent.bytes(root, it) }?.let { Bundle().apply { putByteArray("bytes", it) } }
             "carryWrite" -> {
                 val f = resolve(root, arg) ?: return null
                 val bytes = extras?.getByteArray("bytes")?.takeIf { it.size <= MAX_BYTES } ?: return null

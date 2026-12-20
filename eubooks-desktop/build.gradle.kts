@@ -28,6 +28,8 @@ dependencies {
     implementation(project(":eu-common"))
     implementation(project(":eu-desk"))
     implementation(libs.org.json)
+    // a PDF's letters, pictures and pages (what they mean is worked out in :eubooks-core, PdfBook)
+    implementation(libs.pdfbox)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
@@ -64,8 +66,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # What it is and does, so the desktop's app search finds it by that; set afresh on every run.
             sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
             echo 'GenericName=E-book reader' >> "${'$'}f"
-            echo 'Comment=Read your own books; bring your Kindle highlights' >> "${'$'}f"
-            echo 'Keywords=ebook;epub;book;reader;kindle;highlights;library;' >> "${'$'}f"
+            echo 'Comment=Read your own books: EPUB, PDF, Kindle files and more; bring your Kindle highlights' >> "${'$'}f"
+            echo 'Keywords=ebook;epub;pdf;mobi;azw3;fb2;cbz;comic;book;reader;kindle;highlights;library;' >> "${'$'}f"
             for s in postinst prerm; do
                 sed -i 's|eubooks-eubooks\.desktop|eubooks.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

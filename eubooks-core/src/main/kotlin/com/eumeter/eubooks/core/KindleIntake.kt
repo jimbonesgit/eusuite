@@ -18,10 +18,9 @@ import java.util.zip.ZipInputStream
  * - every book of that page in one file, saved by the helper the person runs on it in their
  *   own browser ("All books at once", off until switched on) → [KindleAllBooks]
  * - one passage shared from a Kindle app's selection → [KindleQuote]
- * - an EPUB → a book for the library; a zip (a mail's attachments, a folder sent
+ * - a book file (EPUB, PDF, MOBI, AZW… [BookFiles]) → a book for the library; a zip (a mail's attachments, a folder sent
  *   as one file) → what is inside it
- * - Kindle's own book files (AZW, KFX, MOBI) and the PDF of an export are named and
- *   explained, never opened: the books are locked to Amazon's apps (no DRM is ever touched)
+ * - what eubooks can't read (KFX) is named and explained; no lock on a book is ever touched
  *
  * Nothing here fetches anything.
  */
@@ -49,10 +48,9 @@ object KindleIntake {
         val lower = name.lowercase()
         if (isZip(bytes)) return readZip(name, bytes)
         when (lower.substringAfterLast('.', "")) {
-            "azw", "azw3", "azw4", "kfx", "mobi", "prc", "kfx-zip", "apnx", "sdr" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes,
-                "$name is one of Kindle's own book files. Kindle books are locked to Amazon's apps, so eubooks needs your own copy of the book (EPUB)."))
-            "pdf" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes,
-                "$name is a PDF. If it is Kindle's export of your notes, the CSV that came with it holds the same notes: bring that one."))
+            "kfx", "kfx-zip", "azw8" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes, "$name is a Kindle KFX file, a form Amazon doesn't publish. The same book as AZW3, MOBI or EPUB opens."))
+            "apnx", "sdr" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes, "$name is something a Kindle keeps beside a book, not the book itself."))
+            "azw", "azw3", "azw4", "mobi", "prc", "pdf", "fb2", "rtf" -> return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
         }
         val text = decode(bytes)
         return listOf(readText(name, text, bytes))
@@ -102,6 +100,7 @@ object KindleIntake {
 
     private fun readZip(name: String, bytes: ByteArray): List<Piece> {
         val entries = ArrayList<Pair<String, ByteArray>>()
+        val large = ArrayList<String>()
         var isEpub = false
         runCatching {
             ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
@@ -110,18 +109,25 @@ object KindleIntake {
                     if (e.name.equals("mimetype", true) || e.name.equals("META-INF/container.xml", true)) isEpub = true
                     if (e.isDirectory || entries.size >= 400) continue
                     val n = e.name.lowercase()
-                    val wanted = n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".txt") || n.endsWith(".csv") || n.endsWith(".epub")
+                    val wanted = n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".txt") || n.endsWith(".csv") ||
+                        listOf(".epub", ".pdf", ".mobi", ".azw", ".azw3", ".azw4", ".prc", ".fb2", ".docx", ".odt", ".rtf", ".cbz").any { n.endsWith(it) }
                     if (!wanted) continue
                     val out = java.io.ByteArrayOutputStream()
                     val buf = ByteArray(1 shl 16)
                     var total = 0L
                     while (true) { val k = z.read(buf); if (k < 0) break; total += k; if (total > MAX_ENTRY) break; out.write(buf, 0, k) }
+                    if (total > MAX_ENTRY) { large += e.name.substringAfterLast('/'); continue }   // never a part of a book
                     entries += e.name to out.toByteArray()
                 }
             }
         }
         if (isEpub || name.endsWith(".epub", true)) return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
-        val inside = entries.flatMap { (n, b) -> read(n.substringAfterLast('/'), b) }.filter { it.format != Format.NOT_READ }
+        // a book of another kind that is a zip itself
+        if (Regex("""\.(docx|docm|odt|cbz|fbz|fb2\.zip)$""").containsMatchIn(name.lowercase())) return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
+        val tooLarge = large.map { Piece(it, Format.NOT_READ, emptyList(), ByteArray(0), "$it is too large to be read inside $name: take it out of the zip and add it by itself.") }
+        val inside = (tooLarge + entries.flatMap { (n, b) -> read(n.substringAfterLast('/'), b) }.filter { it.format != Format.NOT_READ })
+            // the e-reader's mail brings the same notes twice, as a CSV and as a PDF: the PDF is no book
+            .let { all -> if (all.any { it.isNotes }) all.filter { it.format != Format.BOOK || !it.name.endsWith(".pdf", true) } else all }
         return inside.ifEmpty { listOf(Piece(name, Format.NOT_READ, emptyList(), bytes, "Nothing from Kindle was found inside $name.")) }
     }
 

@@ -53,11 +53,21 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
         val d = java.awt.FileDialog(null as java.awt.Frame?, "Add books", java.awt.FileDialog.LOAD)
         d.isMultipleMode = true
-        d.setFilenameFilter { _, name -> name.endsWith(".epub", true) }
+        d.setFilenameFilter { _, name -> com.eumeter.eubooks.core.BookFiles.named(name) }
         d.isVisible = true
         val files = d.files.orEmpty().toList()
         if (files.isNotEmpty()) onChosen(files.map { f -> f.name to { f.inputStream() } })
     }
+
+    override val pdf get() = DeskPdf
+
+    /** Where eusync looks for it (eusync-desktop DeskSuite); its being there is the switch. */
+    override val carryDir get() = File(dataDir, "carry")
+    override fun eusyncHere() = listOf("/usr/share/applications/eusync.desktop", "/opt/eusync/bin/eusync", System.getProperty("user.home") + "/.local/share/applications/eusync.desktop").any { File(it).exists() }
+    override var carrying: Boolean
+        get() = carryDir.isDirectory
+        // off: nothing more is given or taken; what was lent is only a list, and the notes' copies go with it
+        set(on) { if (on) carryDir.mkdirs() else carryDir.deleteRecursively() }
 
     override fun copy(text: String) {
         runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null) }
@@ -171,7 +181,7 @@ fun main(args: Array<String>) {
                 tk.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(tk, "eubooks")
             }
         }
-        val quit = { pageTabs.quit { exitApplication() } }
+        val quit = { runCatching { store.settle() }; pageTabs.quit { exitApplication() } }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
         val page: @Composable () -> Unit = {
             CompositionLocalProvider(LocalHost provides host) {

@@ -263,7 +263,7 @@ class SuitePass(
  * SafeFile's temp, or FileTree's own `<name>.part`) or any dot-file — the
  * same files eu-seam's EuCarry leaves out on the phone.
  */
-class CarryFolderTree(root: java.io.File) : LocalTree {
+class CarryFolderTree(private val root: java.io.File) : LocalTree {
     private val inner = FileTree(root)
 
     private fun listed(relpath: String): Boolean {
@@ -271,16 +271,20 @@ class CarryFolderTree(root: java.io.File) : LocalTree {
         return !name.startsWith(".") && !name.endsWith(".part")
     }
 
-    override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::listed)
-    override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(HashSet(), ::listed)
-    override fun read(relpath: String): ByteArray? = inner.read(relpath)
+    /** Pieces of the app's own large files, read out of those files (eu-common CarryLent). A piece really here goes before one lent. */
+    private fun lent() = com.eumeter.common.CarryLent.list(root)
+
+    override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::listed).apply { addAll(lent().keys) }
+    override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(HashSet(), ::listed)?.apply { addAll(lent().keys) }
+    override fun read(relpath: String): ByteArray? = inner.read(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath)
     override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
     override fun delete(relpath: String) = inner.delete(relpath)
     override fun siblingNames(relpath: String): Set<String> = inner.siblingNames(relpath)
-    override fun stat(relpath: String): String? = inner.stat(relpath)
+    private fun here(relpath: String): String? = inner.stat(relpath)?.let { s -> com.eumeter.common.CarryLent.stat(relpath, s.substringBefore(':').toLongOrNull() ?: return s) ?: s }
+    override fun stat(relpath: String): String? = here(relpath) ?: if (com.eumeter.common.CarryLent.piece(relpath) != null) lent()[relpath] else null
     override fun statAll(): Map<String, String>? {
-        val out = HashMap<String, String>()
-        for (f in files()) out[f] = inner.stat(f) ?: return null
+        val out = HashMap<String, String>(lent())
+        for (f in inner.files()) if (listed(f)) out[f] = here(f) ?: return null
         return out
     }
 }

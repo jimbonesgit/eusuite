@@ -87,6 +87,14 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
 
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.choose(onChosen)
 
+    override val pdf get() = PdfPhone(activity)
+
+    override val carryDir: File get() = com.eumeter.seam.EuCarry.root(activity)
+    override fun eusyncHere() = com.eumeter.seam.EuSeam.installed(activity, com.eumeter.common.EuApps.EUSYNC)
+    override var carrying: Boolean
+        get() = com.eumeter.seam.EuCarry.enabled(activity)
+        set(on) { com.eumeter.seam.EuCarry.setEnabled(activity, on) }
+
     override fun copy(text: String) {
         val cm = activity.getSystemService(ClipboardManager::class.java) ?: return
         cm.setPrimaryClip(ClipData.newPlainText("eubooks", text))
@@ -157,8 +165,9 @@ class MainActivity : ComponentActivity() {
 
     fun choose(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
         chosen = onChosen
-        // some providers call an EPUB "application/octet-stream": both are offered
-        picker.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+        // every file: each provider names the same book its own way, and a Kindle file has no name of its own at most of
+        // them. What is no book is said to be none (Store.add)
+        picker.launch(arrayOf("*/*"))
     }
 
     private fun nameOf(u: Uri): String = runCatching {
@@ -166,6 +175,13 @@ class MainActivity : ComponentActivity() {
     }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "book.epub"
 
     private var kindle: KindleIn? = null
+    private var store: Store? = null
+
+    /** What was read or marked just now is ready for eusync before this window is put away. */
+    override fun onStop() {
+        super.onStop()
+        store?.takeIf { it.carrying }?.let { s -> Thread { runCatching { s.settle() } }.start() }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -188,7 +204,7 @@ class MainActivity : ComponentActivity() {
         val host = PhoneHost(this)
         val name = (if (Build.VERSION.SDK_INT >= 25) android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) else null)
             ?.ifBlank { null } ?: Build.MODEL ?: "Phone"
-        val store = Store(host, name)
+        val store = Store(host, name).also { this.store = it }
         val kindle = KindleIn(store, host).also { this.kindle = it }
         val startOnKindle = intent?.getBooleanExtra(EXTRA_KINDLE, false) == true
         setContent {

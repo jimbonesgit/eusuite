@@ -705,6 +705,7 @@ class SyncManager {
             val due = System.currentTimeMillis() - DeskPrefs.lastSuiteAt(room.key) >=
                 com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
             if (thorough || ((!quick || unattended) && due)) syncSuite(room)
+            syncBooks(room, asked = !unattended, whole = thorough)
         }
         // WHAT EUSAFE SHARES WITH THE PEOPLE OF THIS ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room
         // with its own storage also carries the sealed collections eusafe put in its carry folder for it. eusync
@@ -783,6 +784,34 @@ class SyncManager {
     }
 
     /**
+     * eubooks' places, highlights and books, both ways (eusync-core BooksPass), when it is due: a pass of its own, so a
+     * library never holds the record up. Called under [syncLock] from [syncRoom]; a Stop is passed on.
+     */
+    private fun syncBooks(room: DeskPrefs.Room, asked: Boolean, whole: Boolean) {
+        val pass = com.eumeter.eusync.core.BooksPass
+        val data = com.eumeter.desk.XdgPaths.data
+        val tree = DeskSuite.books(data) ?: return
+        val key = pass.stateKey(room.key)
+        val state = DeskPrefs.loadSyncState(key)
+        val startedAt = System.currentTimeMillis()
+        if (!pass.due(asked || whole, runCatching { pass.waiting(tree, state) }.getOrDefault(false), DeskPrefs.booksAt(room.key), startedAt)) return
+        val outcome = runCatching {
+            pass.run(tree, FileTree(DeskSuite.elsewhereDir(data).apply { mkdirs() }), endpointFor(room), state, if (whole) pass.BUDGET_FULL_MS else pass.BUDGET_MS,
+                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("eubooks", op) }, onCheckpoint = { DeskPrefs.saveSyncState(key, it) })
+        }.getOrElse { e ->
+            if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
+            com.eumeter.eusync.core.BooksPass.Outcome(com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e), false)
+        }
+        DeskPrefs.saveSyncState(key, state)
+        DeskPrefs.setBooksAt(room.key, System.currentTimeMillis())
+        outcome.pass.error?.let { Forensics.note("eubooks' pass stopped: ${it.stackTraceToString()}") }
+        pass.note(outcome)?.let { note ->
+            DeskPrefs.addSyncEvent(SUITE_HISTORY_ROW, ok = !outcome.failed, note = note, pulled = outcome.pass.result?.pulledPaths.orEmpty(),
+                pushed = outcome.pass.result?.pushedPaths.orEmpty(), tookMs = System.currentTimeMillis() - startedAt)
+        }
+    }
+
+    /**
      * The family apps' carry folders (DeskSuite: `~/.local/share/<app>/carry`)
      * to `<record>/eusuite/` and back, with the suite's OWN agreements. Called
      * under [syncLock] from [syncRoom]. Never throws for a failure of its own;
@@ -798,6 +827,7 @@ class SyncManager {
                 DeskSuite.tree(com.eumeter.desk.XdgPaths.data), endpointFor(room),
                 onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Family apps", op) },
                 onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+                leaveOut = com.eumeter.eusync.core.BooksPass::leftOutOfSuite,
             ).run(state)
         }.getOrElse { e ->
             if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e

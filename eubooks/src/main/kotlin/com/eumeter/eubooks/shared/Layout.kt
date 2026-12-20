@@ -40,11 +40,13 @@ data class PageSpec(
     val line: Float = 1.5f,
     val margins: Float = 1f,
     val justify: Boolean = true,
+    /** Whole pages as pictures (a comic, a scan, a PDF's own pages): edge to edge, as large as they fit. */
+    val full: Boolean = false,
 ) {
-    val marginX: Float get() = (if (width > 900 * density) 56f else 24f) * density * margins
-    val marginTop: Float get() = if (flow) 0f else 28f * density
+    val marginX: Float get() = if (full) 0f else (if (width > 900 * density) 56f else 24f) * density * margins
+    val marginTop: Float get() = if (flow || full) 0f else 28f * density
     /** Room at the foot for the place line. */
-    val marginBottom: Float get() = if (flow) 0f else 40f * density
+    val marginBottom: Float get() = if (flow) 0f else if (full) 34f * density else 40f * density
     val textWidth: Int get() = (width - 2 * marginX).toInt().coerceAtLeast(50)
     val bottom: Float get() = height - marginBottom
 }
@@ -73,7 +75,7 @@ class TextPiece(
     val endOffset: Int get() = blockStart + layout.getLineEnd(toLine - 1)
 }
 
-class PicturePiece(override val block: Int, override val y: Float, val x: Float, val w: Float, val h: Float, val image: ImageBitmap) : Piece
+class PicturePiece(override val block: Int, override val y: Float, val x: Float, val w: Float, val h: Float, val image: ImageBitmap, val src: String = "") : Piece
 class RulePiece(override val block: Int, override val y: Float) : Piece
 
 /** One page of a chapter. [start]..[end] is the chapter text it shows. */
@@ -142,12 +144,12 @@ object Paginator {
                     val maxW = spec.textWidth.toFloat()
                     val maxH = spec.bottom - spec.marginTop
                     // pictures never drawn larger than they are (at 1.5× for a dense screen), always inside the page
-                    val natural = minOf(1.5f * spec.density, maxW / img.width, maxH / img.height)
+                    val natural = if (spec.full) minOf(maxW / img.width, maxH / img.height) else minOf(1.5f * spec.density, maxW / img.width, maxH / img.height)
                     val w = img.width * natural; val h = img.height * natural
                     val before = if (cur.isEmpty()) 0f else gap
                     if (y + before + h > spec.bottom && cur.isNotEmpty()) newPage(blockStart)
-                    val top = y + (if (cur.isEmpty()) 0f else gap)
-                    cur += PicturePiece(i, top, spec.marginX + (maxW - w) / 2, w, h, img)
+                    val top = if (spec.full && cur.isEmpty()) (maxH - h) / 2 else y + (if (cur.isEmpty()) 0f else gap)
+                    cur += PicturePiece(i, top, spec.marginX + (maxW - w) / 2, w, h, img, block.src)
                     y = top + h
                 }
                 is Rule -> {

@@ -30,6 +30,18 @@ interface BooksHost {
     /** Lets the person choose book files to add; [onChosen] gets each one's name and a way to read it. */
     fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit)
 
+    /** This platform's PDF library; null where a screen never opens one. */
+    val pdf: com.eumeter.eubooks.core.PdfOpener? get() = null
+
+    /** What eubooks lets eusync carry between the person's devices stands here (core BookCarry). */
+    val carryDir: File
+
+    /** eusync is on this device, so carrying can be offered. */
+    fun eusyncHere(): Boolean
+
+    /** The person's word on it ("Keep your books on all your devices"). */
+    var carrying: Boolean
+
     /** Words to the clipboard. */
     fun copy(text: String)
 

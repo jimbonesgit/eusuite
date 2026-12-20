@@ -66,6 +66,7 @@ highlights      = "1.0.0"
 androidx-webkit = "1.12.1"
 # euview desktop writes annotations into a PDF with it (PdfMarks.kt); Apache-2.0, plain Java, no network
 pdfbox          = "3.0.8"
+pdfboxAndroid   = "2.0.27.0"
 odr-core        = "7.8.0"
 
 [libraries]
@@ -124,6 +125,7 @@ org-json                    = { group = "org.json",             name = "json",  
 # eusafe-core's Argon2id and nothing else of it (docs/EUSAFE.md §14.5)
 bouncycastle-prov           = { group = "org.bouncycastle",     name = "bcprov-jdk18on",        version.ref = "bouncycastle" }
 pdfbox                      = { group = "org.apache.pdfbox",    name = "pdfbox",                version.ref = "pdfbox" }
+pdfbox-android              = { group = "com.tom-roush",        name = "pdfbox-android",        version.ref = "pdfboxAndroid" }
 coroutines-swing            = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
 # Pure-Java AAC/M4A decoder, registered as a javax.sound.sampled provider —
 # the phone records AAC and the JDK reads only WAVE/AU/AIFF, so without this

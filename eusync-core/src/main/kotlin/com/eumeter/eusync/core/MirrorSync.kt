@@ -1435,6 +1435,8 @@ class MirrorSync(
             if (path.endsWith(".jsonl")) return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
             val name = path.substringAfterLast('/')
             if (name.contains(".eulock") || name.contains(".eushare")) return unionLines(mine, theirs)
+            // a piece of a book (eu-common CarryLent): never changes, and empty once the book was taken away everywhere
+            if (com.eumeter.common.CarryLent.piece(path) != null && (mine.isEmpty() || theirs.isEmpty())) return ByteArray(0)
             if (EUFILE_PIECE.containsMatchIn(name) && (mine.isEmpty() || theirs.isEmpty())) return ByteArray(0)
             return null
         }

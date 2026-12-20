@@ -84,3 +84,7 @@ fun Page.linkAt(p: Offset): String? {
     if (at.x < box.left - 12f || at.x > box.right + 12f) return null
     return piece.para.styles.firstOrNull { it.href != null && local >= it.start && local <= it.end }?.href
 }
+
+/** The picture under a point, by its path in the book. */
+fun Page.pictureAt(p: Offset): String? =
+    pieces.filterIsInstance<PicturePiece>().firstOrNull { p.x in it.x..it.x + it.w && p.y in it.y..it.y + it.h }?.src

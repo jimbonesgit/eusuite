@@ -1,8 +1,8 @@
 package com.eumeter.eubooks.core
 
 /**
- * A BOOK AS THE READER LAYS IT OUT — whatever its format (EPUB now; TXT,
- * MOBI/AZW3, FB2 to come): chapters in reading order, each a run of blocks.
+ * A BOOK AS THE READER LAYS IT OUT, whatever its format ([BookFiles]): chapters
+ * in reading order, each a run of blocks.
  *
  * Every chapter has one plain [Chapter.text]: its blocks' texts joined with
  * "\n" (a picture counts as one U+FFFC). That text is what highlights point
@@ -88,8 +88,11 @@ data object Rule : Block {
 
 data class TocEntry(val title: String, val chapter: Int, val offset: Int, val depth: Int)
 
+/** Where a printed page begins, by its label ("xii", "214"). */
+data class PageMark(val label: String, val chapter: Int, val offset: Int)
+
 /** What every book format gives the reader. */
-interface Book {
+interface Book : AutoCloseable {
     val title: String
     val authors: List<String>
     val language: String
@@ -99,6 +102,13 @@ interface Book {
     fun resource(path: String): ByteArray?
     /** The cover picture's path, if the book names one. */
     val cover: String?
+    /** Whole pages as pictures (a scan, a comic): shown edge to edge. */
+    val fixed: Boolean get() = false
+    /** The printed book's pages, in order; empty when the book doesn't say. */
+    val pages: List<PageMark> get() = emptyList()
+    /** A link inside the book ("text/ch2.xhtml#x") → chapter and offset; null when it leads nowhere in the book. */
+    fun locate(target: String): Pair<Int, Int>? = null
+    override fun close() {}
 
     /** The book's words for searching and for placing imported highlights. */
     fun bookText(): BookText = BookText(chapters.map { it.text })

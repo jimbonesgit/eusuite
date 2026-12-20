@@ -89,6 +89,13 @@ fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; r
     if (host.doorDir != null) LaunchedEffect(kindle) {
         while (true) { runCatching { kindle.look() }; kotlinx.coroutines.delay(4000) }
     }
+    // books put in the library's folder by any program, or brought by eusync, stand on the shelf by themselves
+    LaunchedEffect(store) {
+        while (true) { withContext(Dispatchers.IO) { runCatching { store.look() } }; kotlinx.coroutines.delay(4000) }
+    }
+    LaunchedEffect(store.carrying) {
+        while (store.carrying) { withContext(Dispatchers.IO) { runCatching { store.settle() } }; kotlinx.coroutines.delay(15_000) }
+    }
     // a book came into the library: whatever Kindle highlights were waiting for it go in
     LaunchedEffect(store.libraryVersion) { if (kindle.transfer.dir.isDirectory) runCatching { kindle.refresh() } }
     val o = open
@@ -123,7 +130,9 @@ fun LibraryScreen(
     }
     fun add() = host.chooseBooks { chosen ->
         scope.launch {
-            val words = withContext(Dispatchers.IO) { chosen.map { (name, input) -> runCatching { store.add(name, input) }.getOrElse { "$name: ${it.message}" } } }
+            // the same door as a drop: a web page or a text may be Kindle's notes, everything else is a book
+            val words = kindle?.receive(chosen)?.also { kindle.dismiss() }
+                ?: withContext(Dispatchers.IO) { chosen.map { (name, input) -> runCatching { store.add(name, input) }.getOrElse { "$name: ${it.message}" } } }
             said = gathered(words).joinToString("\n"); version++
         }
     }
@@ -157,6 +166,24 @@ fun LibraryScreen(
                 SelectionContainer { Text(s, Modifier.padding(12.dp), color = colors.onSurface) }
             }
         }
+        // asked once, where eusync is; the switch stays in Settings
+        if (!store.carryAnswered && !store.carrying && shelf?.books?.isNotEmpty() == true && remember { host.eusyncHere() }) {
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
+                Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+                    Text("Keep your books on all your devices?", color = colors.onSurface)
+                    Text("eusync carries them, with your highlights and places. eubooks itself stays off the internet.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.align(Alignment.End)) {
+                        TextButton(onClick = { store.chooseCarrying(false) }) { EuLabel("No") }
+                        FilledTonalButton(onClick = { store.chooseCarrying(true) }) { EuLabel("Yes") }
+                    }
+                }
+            }
+        }
+        val coming = store.between?.coming.orEmpty().size
+        if (store.preparing > 0 || coming > 0) Text(listOfNotNull(
+            store.preparing.takeIf { it > 0 }?.let { if (it == 1) "Making 1 book ready" else "Making $it books ready" },
+            coming.takeIf { it > 0 }?.let { if (it == 1) "1 book on its way here" else "$it books on their way here" }).joinToString(" · "),
+            Modifier.padding(horizontal = 18.dp, vertical = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         // what came through the Kindle door (a drop, a look in its folders): a tap shows the rest
         if (kindle != null && kindle.said.isNotEmpty()) {
             Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable(onClick = onKindle), shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
@@ -181,7 +208,7 @@ fun LibraryScreen(
             sh.books.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Text("Your books will be here.", color = colors.onBackground, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
-                Text("eubooks reads EPUB books you own" + if (host.pointer) ". Add them, or drop them on this window." else ".", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text("Books you own, of every kind: ${com.eumeter.eubooks.core.BookFiles.WORDS}." + if (host.pointer) " Add them, or drop them on this window." else "", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 FilledTonalButton(onClick = { add() }) { Text("Add books") }
                 TextButton(onClick = onKindle) { Text("Bring your Kindle") }
@@ -205,7 +232,7 @@ fun LibraryScreen(
                     }
                 }
                 items(books, key = { it.file.path }) { b ->
-                    BookTile(b, sh.read[b.id]?.percent, onOpen = { onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b })
+                    BookTile(b, sh.read[b.id]?.percent, onOpen = { if (b.trouble != null) said = "${b.title}: ${b.trouble}" else onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b })
                 }
                 if (words.isNotEmpty()) {
                     if (marks.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) { Text("In your highlights", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
@@ -232,6 +259,7 @@ fun LibraryScreen(
     removing?.let { b ->
         EuConfirm(title = "Remove “${b.title}”?", confirm = "Remove", destructive = true,
             text = (if (host.pointer) "Its file goes to the wastebasket. " else "eubooks' copy of the book is deleted from this phone. ") +
+                (if (store.carrying) "It goes from your other devices too. " else "") +
                 "Your highlights, notes and place are kept: add the same file again and they are back.",
             onConfirm = {
                 removing = null
@@ -245,8 +273,8 @@ fun LibraryScreen(
 private fun BookTile(b: Shelved, percent: Int?, onOpen: () -> Unit, onNotes: () -> Unit, onStart: () -> Unit, onRemove: () -> Unit) {
     val host = LocalHost.current
     val colors = MaterialTheme.colorScheme
-    val cover by produceState<ImageBitmap?>(null, b.file) {
-        value = withContext(Dispatchers.IO) { b.cover?.let { c -> runCatching { Epub.open(b.file).use { it.resource(c) } }.getOrNull()?.let { host.decodeImage(it) } } }
+    val cover by produceState<ImageBitmap?>(null, b.file, b.read) {
+        value = withContext(Dispatchers.IO) { b.cover?.let { c -> runCatching { Epub.open(b.read!!).use { it.resource(c) } }.getOrNull()?.let { host.decodeImage(it) } } }
     }
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.combinedClickable(onClick = onOpen, onLongClick = { menu = true }).pointerInput(Unit) {
@@ -262,6 +290,7 @@ private fun BookTile(b: Shelved, percent: Int?, onOpen: () -> Unit, onNotes: () 
             val c = cover
             if (c != null) Image(c, contentDescription = b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Text(b.title, Modifier.padding(10.dp), color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            if (b.trouble != null) Text("Can't be opened", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.errorContainer).padding(4.dp), color = colors.onErrorContainer, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
             DropdownMenu(menu, { menu = false }) {
                 EuMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; onOpen() })
                 EuMenuItem(text = { EuLabel("Highlights and notes") }, onClick = { menu = false; onNotes() })

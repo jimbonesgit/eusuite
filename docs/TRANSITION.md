@@ -43,7 +43,7 @@ Lines set apart like this one are typed in the computer's Terminal (press the Su
 | 4 | GNOME Files | eufiles | Built, little tried: one switch in eufiles' Settings (folders and "Show in folder") |
 | 5 | Google Calendar or Outlook | eucalendar | Yes |
 | 6 | Zotero | eureferences | First try, not yet on a real manuscript. Keep Zotero for shared papers |
-| 7 | Kindle | eubooks | **Not ready: wait.** Only EPUB books open, and books don't go from phone to computer yet. Both are being built |
+| 7 | Kindle | eubooks | Books: yes, every kind, on the computer. Needs the next version. On the phone PDFs and books from the computer are not yet tried on a real one |
 | 8 | Signal and WhatsApp | eumessages | Built, not yet tried with a real account: keep the original apps |
 | 9 | Gmail's app | eumail on the phone | Yes, with an app password. The sign-in code is not yet tried with Google |
 | 10 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | Built, not yet seen on a real TV: keep SmartTube until yours works |
@@ -333,11 +333,14 @@ works; on its page, the download button). Zotero › Refresh should find three c
 ## 7. Kindle → eubooks
 
 **Do**
-1. Put the EPUBs you own into eubooks: **+** (Add books, top right), or on the computer drop them on the window. (EPUB is the
-   usual file of an e-book bought outside Amazon.)
-2. Books read on a Kindle e-reader, on the computer: **Bring your Kindle** (top right) › switch on **A Kindle e-reader** ›
+1. Put the books you own into eubooks: **+** (Add books, top right), or on the computer drop them, or a whole folder of them, on
+   the window. Every kind goes: EPUB, PDF, MOBI, AZW, AZW3, FB2, Word, text, comics (CBZ). Books locked by a shop don't open,
+   and eubooks says so for each. Long PDFs are made ready one after another; the shelf says how many are left.
+2. With eusync set up: say **Yes** to "Keep your books on all your devices?" on the shelf, on the computer and on the phone.
+   A large library takes several runs of eusync; Settings › **Your devices** shows what is still on its way.
+3. Books read on a Kindle e-reader, on the computer: **Bring your Kindle** (top right) › switch on **A Kindle e-reader** ›
    **Show the steps**. Then connect it by USB with eubooks open: all its highlights come at once.
-3. Books read in the Kindle app, all at once:
+4. Books read in the Kindle app, all at once:
    1. eubooks › **Bring your Kindle** › switch on **Kindle in a web browser** › **Show the steps**. In the card "eubooks is
       ready" press **More** and switch on **All books at once from Kindle in a browser**.
    2. On the computer, press **Open the helper page** there and drag its link "eubooks: Kindle notes" to your
@@ -352,14 +355,17 @@ works; on its page, the download button). Zotero › Refresh should find three c
    share to **eubooks**. Use it when the helper cannot run (some phone browsers do not run bookmarks).
 
 **How it should work**
-- Books you own as EPUB get their highlights placed in the text. The others are kept as a book of highlights only, and
+- Books you own get their highlights placed in the text. The others are kept as a book of highlights only, and
   are placed the day a copy arrives.
-- A book opens where you left it, and the page follows your finger.
+- A book opens where you left it, and the page follows your finger. When you were further on another device, it says so and you choose.
+- A PDF reads like any other book, in your type and size. Tap the middle of the page › **Aa** › **The PDF's own pages** shows it as printed.
+- A book removed in eubooks goes from all your devices. Its highlights stay.
 
 **Test:** one book with many highlights. Count them against Kindle's, and look at three in the text. Run the helper
 again a week later: nothing doubles, and a highlight you removed in eubooks stays removed.
 
 **Cannot do yet**
+- Words in a scanned PDF can't be searched or highlighted: its pages are shown as pictures.
 - Kindle cuts highlights short in the app's export and on its notebook page once a book's limit is reached; the
   e-reader's file has no limit.
 - The helper has only been run against a stand-in of Amazon's page. If Amazon changes its page, it may stop

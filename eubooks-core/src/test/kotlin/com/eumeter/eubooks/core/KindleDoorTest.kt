@@ -76,8 +76,9 @@ class KindleDoorTest {
         // UTF-16 with its mark reads the same
         val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + KindleIntake.decode(sample("My Clippings.txt")).toByteArray(Charsets.UTF_16LE)
         assertEquals(2, KindleIntake.read("My Clippings.txt", utf16).single().books.size)
-        assertEquals(KindleIntake.Format.NOT_READ, KindleIntake.read("B00ABC.azw3", byteArrayOf(1, 2, 3)).single().format)
-        assertEquals(KindleIntake.Format.NOT_READ, KindleIntake.read("notes.pdf", "%PDF-1.4".toByteArray()).single().format)
+        assertEquals(KindleIntake.Format.BOOK, KindleIntake.read("B00ABC.azw3", byteArrayOf(1, 2, 3)).single().format)
+        assertEquals(KindleIntake.Format.BOOK, KindleIntake.read("notes.pdf", "%PDF-1.4".toByteArray()).single().format)
+        assertEquals(KindleIntake.Format.NOT_READ, KindleIntake.read("B00ABC.kfx", byteArrayOf(1, 2, 3)).single().format)
         assertEquals(KindleIntake.Format.NOT_READ, KindleIntake.read("shopping.txt", "milk\neggs".toByteArray()).single().format)
     }
 
@@ -85,6 +86,9 @@ class KindleDoorTest {
         val zip = zip("notebook-android.html" to sample("notebook-android.html"), "sub/My Clippings.txt" to sample("My Clippings.txt"), "x.jpg" to byteArrayOf(1))
         val pieces = KindleIntake.read("Kindle.zip", zip)
         assertEquals(setOf(KindleIntake.Format.NOTEBOOK, KindleIntake.Format.CLIPPINGS), pieces.map { it.format }.toSet())
+        // a mail's zip: the notes' own PDF is no book, a book beside them is
+        val mail = KindleIntake.read("mail.zip", zip("My Clippings.txt" to sample("My Clippings.txt"), "notes.pdf" to "%PDF-1.4".toByteArray(), "whale.mobi" to byteArrayOf(1)))
+        assertEquals(listOf("My Clippings.txt", "whale.mobi"), mail.map { it.name }.sorted())
         val epub = zip("mimetype" to "application/epub+zip".toByteArray(), "META-INF/container.xml" to "<container/>".toByteArray())
         assertEquals(KindleIntake.Format.BOOK, KindleIntake.read("Pride.epub", epub).single().format)
     }

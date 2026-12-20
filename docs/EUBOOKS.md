@@ -158,7 +158,39 @@ language — the natural **first** thing to build, since nothing else depends on
   never a guess at which is "further" (Jim, 2026-11-27).
   Through the carrier, never forced (family rule).
 
+**Built 2026-12-20** (Jim: "of course want my books across devices!"). One switch, "Keep your books on all your devices",
+asked once on the shelf where eusync is, and in Settings › Your devices; on each device. What stands in the carry folder
+(core `BookCarry`): each device's notes and places in parts of 400 KB; `books/<device>.jsonl`, a row for every book added or
+taken away; and the books, LENT to eusync in pieces straight out of the library's own files (eu-common `CarryLent`), so no
+book is kept twice. eusync takes them in a pass of its own (`BooksPass`, docs/EUSUITE.md §2.8): the lines first, the books
+after, three minutes at a time. A book that came is put together, checked against its hash and only then put in the library.
+
+- **Removed in eubooks = removed on all devices** (the question says so); highlights and places stay.
+- **A file deleted in a file manager, or lost, comes back.** Only eubooks' own Remove takes a book away elsewhere.
+- A file still being copied in is not sent: it must have stood unchanged for eight seconds.
+- Whatever has not come yet is named in Settings with how much of it is here, and "Not wanted" takes it off.
+- The phone's **documents provider** above is not built.
+
 ### 6. Formats, in order
+
+**Built 2026-12-20** (Jim: "eubooks needs to take pdfs and mobis and awzs i was very specific ALLL file types"): EPUB, PDF,
+MOBI / AZW / AZW3 / PRC, FB2 (zipped too), DOCX, ODT, RTF, TXT, Markdown, HTML, CBZ. A file is known by what is in it, not by
+its name (`BookFiles`). EPUB is read as it is; everything else is written once as an EPUB of our own in eubooks' data
+(`read/<hash>.epub`, made again whenever missing or when `EpubWriter.MADE` rises), so one reader, one search and one kind of
+highlight serve them all. The person's file is never changed.
+
+- **PDF** (`PdfBook`; letters through PDFBox on the computer, its Android port on the phone): running heads and page numbers
+  taken off, lines joined to paragraphs, hyphens closed, columns read in order, headings found by their type and by the PDF's own
+  outline, footnotes linked, pictures kept, the first page as the cover, every printed page remembered ("p. 12 · 34%").
+  "Aa" › **The PDF's own pages** shows it as printed, at the same place. A **scan** has no words: its pages are shown themselves,
+  edge to edge, as a comic's are; held, or with the glass at the top, a page is seen large. No text recognition.
+- **Highlights in a PDF** are looked for by their words (`Refind`): phone and computer read a PDF with two libraries, and a letter
+  more or less moves everything after it.
+- **Not opened, and said why:** KFX, Topaz, CBR/CB7, DjVu, LIT, CHM, old .doc, and any book with a lock. No lock is ever touched.
+- **Known limits:** tables in a PDF become lines of text; formulas are read as letters; a two-line footnote under two columns
+  may leave its last words in the text. On the phone, seen on an emulator (2026-12-20): PDFs and a Word file made ready, a PDF read as a book, "Aa" with the switch. Not seen there: a PDF's own pages and a scan opened, and no real phone.
+
+The plan as it was:
 
 1. **EPUB** (reflowable; the bulk of DRM-free books). Fixed-layout EPUB and **CBZ** as page images.
 2. **MOBI / AZW3** without DRM: port foliate-js `mobi.js` (MIT) → the same block model.

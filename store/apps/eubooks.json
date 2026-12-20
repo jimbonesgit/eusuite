@@ -2,9 +2,9 @@
  "app": "eubooks",
  "line": "A quiet reader for your own books that brings your Kindle highlights with it.",
  "about": [
-  "eubooks opens the EPUB books you own, on the phone and the computer. Pages curl under your finger, or slide, or simply change.",
+  "eubooks opens the books you own, whatever kind of file they are: EPUB, PDF, Kindle files (MOBI, AZW, AZW3), FB2, Word, text, web pages and comics. On the phone and the computer. Pages curl under your finger, or slide, or simply change.",
   "If you come from a Kindle, it takes in your highlights and notes and puts each one at its place in your own copy of the book. What it cannot place, it keeps and shows you.",
-  "It asks for no permission at all and has no internet."
+  "It asks for no permission at all and has no internet. If you have eusync, that can carry your books, highlights and places between your devices."
  ],
  "platforms": [
   "phone",
@@ -14,6 +14,14 @@
   {
    "title": "Reading",
    "items": [
+    {
+     "title": "A PDF reads like a book",
+     "text": "Set anew in your own type and size, with its cover, contents, notes and page numbers. Its own printed pages are one switch away."
+    },
+    {
+     "title": "Scans and comics",
+     "text": "Whole pages from edge to edge. Hold a page, or any picture in a book, to see it large."
+    },
     {
      "title": "Pages that turn",
      "text": "A curl that follows your finger, a slide, a plain change, or one long scroll."
@@ -33,6 +41,10 @@
     {
      "title": "Library",
      "text": "The book you are reading first, then the newest. Search titles and everything you highlighted."
+    },
+    {
+     "title": "The same shelf on every device",
+     "text": "With eusync and one switch: books, highlights, notes and the place you are at."
     }
    ]
   },
@@ -76,6 +88,14 @@
    "text": "Yellow, blue, pink and orange."
   },
   {
+   "title": "A PDF's own pages",
+   "text": "For each PDF: as a book, or as it was printed."
+  },
+  {
+   "title": "Books on all your devices",
+   "text": "On or off on each of them. What has not arrived yet is listed, and can be taken off."
+  },
+  {
    "title": "Where your books are",
    "text": "On the computer, plain files in Documents/eubooks. On the phone, eubooks keeps its own copy of each book you add."
   },
@@ -90,8 +110,12 @@
  ],
  "together": [
   {
+   "app": "eusync",
+   "text": "Carries your books, highlights and places between your devices, when you say so."
+  },
+  {
    "app": "euview",
-   "text": "Opens a book you only want to glance at, and more formats."
+   "text": "Opens a book or a document you only want to glance at."
   },
   {
    "app": "eufiles",
@@ -105,18 +129,30 @@
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
  },
  "notyet": [
-  "Books must be EPUB without a lock. Kindle books themselves cannot be opened here; you need your own copy.",
-  "Other formats are not there yet, nor any typeface beyond the two.",
+  "A book with a shop's lock cannot be opened here; you need your own copy without one. Kindle's newer KFX files are not read either.",
+  "A scanned PDF is pictures: its words cannot be searched or highlighted.",
+  "In a PDF, tables and formulas may come out as plain lines; its own pages are there for those.",
+  "No typeface beyond the two.",
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
   "The helper for all books at once has been tried only on a stand-in page."
  ],
  "source": "eubooks",
- "builton": "The page curl builds on oleksandrbalan/pagecurl (Apache 2.0).",
+ "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT) and Apache PDFBox with its Android port (Apache 2.0).",
  "shots": [
   {
    "file": "eubooks-library.webp",
    "where": "phone",
    "caption": "Your own books, the one you are reading first"
+  },
+  {
+   "file": "eubooks-pdf.webp",
+   "where": "computer",
+   "caption": "A PDF set as a book, with its page numbers"
+  },
+  {
+   "file": "eubooks-pdf-pages.webp",
+   "where": "computer",
+   "caption": "The same PDF's own pages, one switch away"
   },
   {
    "file": "eubooks-curl.webp",
@@ -153,6 +189,10 @@
   {
    "date": "2026-12-20",
    "items": [
+    "Every kind of book opens: PDF, MOBI, AZW, AZW3, FB2, Word, text, Markdown, web pages and comics, beside EPUB.",
+    "A PDF is set as a book, with its cover, contents, notes and page numbers. Its own pages are one switch away.",
+    "Your books, highlights and places on all your devices, carried by eusync when you switch it on.",
+    "Hold a picture or a scanned page to see it large.",
     "Settings of its own: letters, spacing, margins, page turn, order of the shelf.",
     "Search in a book and across the library.",
     "Bookmarks, a slider along the foot, and a way back after a jump.",

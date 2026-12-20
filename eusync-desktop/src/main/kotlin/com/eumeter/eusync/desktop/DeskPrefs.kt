@@ -577,6 +577,10 @@ object DeskPrefs {
     fun setLastSuiteAt(key: String, at: Long) =
         set("suiteat-${key.hashCode()}", at.toString())
 
+    /** When eubooks' pass (eusync-core BooksPass) last ran beside this record. */
+    fun booksAt(key: String): Long = get("booksat-${key.hashCode()}")?.toLongOrNull() ?: 0L
+    fun setBooksAt(key: String, at: Long) = set("booksat-${key.hashCode()}", at.toString())
+
     /** When eusafe's vault was last carried whole, both ways (eusync-core VaultPass); 0: never. */
     fun vaultAt(key: String): Long = get("vaultat-${key.hashCode()}")?.toLongOrNull() ?: 0L
     fun setVaultAt(key: String, at: Long) = set("vaultat-${key.hashCode()}", at.toString())

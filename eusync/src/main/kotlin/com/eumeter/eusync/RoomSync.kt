@@ -46,6 +46,8 @@ class RoomSync(
         /** The family's pass, on the live line and in the history. */
         const val SUITE_SUBJECT = "Family apps"
         const val SUITE_SUBJECT_ROW = "family apps"
+        /** The books, carried after the family's small files ([syncBooks]). */
+        const val BOOKS_SUBJECT = "eubooks"
         const val VAULT_SUBJECT = "eusafe\u2019s vault"
         const val VAULT_SUBJECT_ROW = "eusafe's vault"
         /** The vault is being carried now (for eusafe's own page, [VaultDoor]). */
@@ -437,6 +439,42 @@ class RoomSync(
         }
     }
 
+    /**
+     * eubooks' places, highlights and books, both ways (eusync-core BooksPass), when it is due. [asked]: the person pressed
+     * for a sync. [whole]: a full check, which gives a library more time. Null when there was nothing to do or a run was
+     * in flight. Never throws for a failure of its own; a Stop is passed on.
+     */
+    fun syncBooks(room: EusyncStore.Room, asked: Boolean, whole: Boolean): com.eumeter.eusync.core.BooksPass.Outcome? {
+        val pass = com.eumeter.eusync.core.BooksPass
+        if (room.kind != "main" || !room.mirrored || store.revoked(room.key) != null) return null
+        val tree = SeamCarryPort.books(context) ?: return null
+        val key = pass.stateKey(room.key)
+        val state = store.loadSyncState(key)
+        val waiting = runCatching { pass.waiting(tree, state) }.getOrDefault(false)
+        if (!pass.due(asked || whole, waiting, store.booksAt(room.key), System.currentTimeMillis())) return null
+        if (!LOCK.tryLock()) return null
+        try {
+            runningSince = System.currentTimeMillis()
+            currentOp = "$BOOKS_SUBJECT \u2014 looking"
+            lastOp = currentOp
+            val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })
+            val outcome = pass.run(tree, elsewhere, endpoint, state, if (whole) pass.BUDGET_FULL_MS else pass.BUDGET_MS,
+                onProgress = { op -> currentOp = "$BOOKS_SUBJECT \u2014 $op"; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) })
+            store.saveSyncState(key, state)
+            store.setBooksAt(room.key, System.currentTimeMillis())
+            outcome.pass.error?.let { android.util.Log.w("eusync", "eubooks' pass stopped", it) }
+            pass.note(outcome)?.let { note ->
+                store.addSyncEvent(SUITE_SUBJECT_ROW, ok = !outcome.failed, note = note, pulled = outcome.pass.result?.pulledPaths.orEmpty(),
+                    pushed = outcome.pass.result?.pushedPaths.orEmpty(), tookMs = System.currentTimeMillis() - runningSince)
+            }
+            return outcome
+        } finally {
+            runningSince = 0L
+            currentOp = ""
+            LOCK.unlock()
+        }
+    }
+
     fun syncSuite(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
         if (room.kind != "main" || !room.mirrored) return null
         // Stood down for this record = stood down for the family's folder too.
@@ -456,6 +494,7 @@ class RoomSync(
                 SeamCarryPort.suite(context, elsewhere), endpoint,
                 onProgress = { op -> currentOp = "$SUITE_SUBJECT \u2014 $op"; lastOp = currentOp },
                 onCheckpoint = { store.saveSyncState(key, it) },
+                leaveOut = com.eumeter.eusync.core.BooksPass::leftOutOfSuite,
             ).run(state)
             store.saveSyncState(key, state)
             store.setLastSuiteAt(room.key, System.currentTimeMillis())

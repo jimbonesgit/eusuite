@@ -617,6 +617,10 @@ class EusyncStore private constructor(private val context: Context) {
         edit { it.put("suiteat-${key.hashCode()}", at) }
     }
 
+    /** When eubooks' pass (eusync-core BooksPass) last ran beside this record. */
+    fun booksAt(key: String): Long = load().optLong("booksat-${key.hashCode()}", 0L)
+    fun setBooksAt(key: String, at: Long) { edit { it.put("booksat-${key.hashCode()}", at) } }
+
     // When eusafe's vault was last carried whole, both ways (eusync-core VaultPass), and why it last was not.
     fun vaultAt(key: String): Long = load().optLong("vaultat-${key.hashCode()}", 0L)
     fun vaultWhy(key: String): String? = load().optString("vaultwhy-${key.hashCode()}").takeIf { it.isNotBlank() }

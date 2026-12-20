@@ -87,6 +87,14 @@ Rules:
 7. **Never in a room.** `eusuite/` is the person's own. It is never under
    `rooms/`, and a shared room's invite never includes it.
 
+8. **Large files are lent, in pieces, in a pass of their own** (2026-12-20, eubooks' books). An app writes `.lent` into its carry
+   folder: "this file of mine stands for those pieces" (eu-common `CarryLent`, 500 KB each). eusync lists and reads the pieces out
+   of the app's own file; on the phone through `EuCarry` as everything else. What arrives is written as ordinary pieces; the app puts
+   them together, checks them, lends its own file and deletes them. A piece's standing is its size alone (its path names its
+   content), so nothing is sent back. Taken away everywhere = the pieces go on **empty**, and an empty one wins over a full one when
+   both changed. `BooksPass` looks at `eusuite/eubooks/` alone: at once when something waits here, otherwise every 14 minutes;
+   lines before pieces; three minutes a run (twenty in a full check), then the next run goes on. A device without eubooks takes none.
+
 ## 3. What changes in code when it is wired
 
 - **eusync (phone and desktop):**

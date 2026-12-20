@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
+import com.eumeter.eubooks.core.BookFiles
 import com.eumeter.eubooks.core.BookMatch
 import com.eumeter.eubooks.core.BookText
 import com.eumeter.eubooks.core.CopyFinder
@@ -58,18 +59,25 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
 
     /** Files given to eubooks (shared, opened, chosen, dropped). Returns what happened, a sentence each. */
     suspend fun receive(files: List<Pair<String, () -> InputStream>>, quiet: Boolean = false, notesOnly: Boolean = false): List<String> = work {
-        val pieces = files.flatMap { (name, open) ->
-            val bytes = runCatching { open().use { readCapped(it) } }.getOrElse { return@flatMap listOf(null to "$name couldn't be read: ${it.message}") }
-            transfer.receive(name, bytes).map { p -> Pair<KindleIntake.Piece?, String>(p, "") }
-        }
         val lines = ArrayList<String>()
         val notes = ArrayList<KindleBook>()
-        for ((p, err) in pieces) {
-            if (p == null) { lines += err; continue }
-            when {
-                p.format == KindleIntake.Format.BOOK && !notesOnly -> lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
+        val names = files.map { it.first.lowercase() }.toSet()
+        for ((name, open) in files) {
+            val low = name.lowercase()
+            val words = WORDS_FIRST.any { low.endsWith(it) }
+            if (!words && (BookFiles.named(name) || BookFiles.KNOWN_NOT.any { low.endsWith(".$it") })) {
+                // a book: straight into the library, never held in memory whole. Kindle's own PDF of notes beside its CSV is none
+                if (notesOnly || low.endsWith(".pdf") && BookFiles.plainName(low) + ".csv" in names) continue
+                lines += runCatching { store.add(name, open) }.getOrElse { "$name couldn't be added: ${it.message}" }
+                continue
+            }
+            val bytes = runCatching { open().use { readCapped(it) } }.getOrElse { lines += "$name couldn't be read: ${it.message}"; null } ?: continue
+            for (p in transfer.receive(name, bytes)) when {
+                p.format == KindleIntake.Format.BOOK -> if (!notesOnly) lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
                 p.isNotes -> notes += p.books
-                !quiet && p.format != KindleIntake.Format.BOOK -> lines += p.said
+                // words that aren't Kindle's are a book like any other, when the person gave them (a folder looked through by itself takes none)
+                !quiet && BookFiles.named(p.name) && p.bytes.isNotEmpty() -> lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
+                !quiet -> lines += p.said
             }
         }
         val placed = settleNow()
@@ -101,7 +109,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         val library = shelf.map { BookMatch.LibraryBook(it.id, it.title, it.authors) }
         val st = transfer.status(library)
         val settled = transfer.settle(st,
-            textOf = { id -> shelf.firstOrNull { it.id == id }?.let { b -> runCatching { Epub.open(b.file).use { e -> BookText(e.chapters.map { it.text }) } }.getOrNull() } },
+            textOf = { id -> shelf.firstOrNull { it.id == id }?.let { store.ready(it) }?.read?.let { read -> runCatching { Epub.open(read).use { e -> BookText(e.chapters.map { it.text }) } }.getOrNull() } },
             rowsOf = { store.rowsWithRemoved(it) },
             write = { store.write(it) })
         statuses = st
@@ -156,7 +164,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             places.flatMap { place ->
                 if (!place.dir.isDirectory) return@flatMap emptyList()
                 FileFolder(place.dir).files(place.depth, 2000).filter { f ->
-                    seen.getProperty(f.key) == null && f.size in 1..(32L shl 20) && wanted(f.name, place.notesOnly)
+                    seen.getProperty(f.key) == null && f.size in 1..(if (place.notesOnly) 32L shl 20 else Long.MAX_VALUE) && wanted(f.name, place.notesOnly)
                 }.map { it to place }
             }
         }
@@ -172,7 +180,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     private fun wanted(name: String, notesOnly: Boolean): Boolean {
         val n = name.lowercase()
         return n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".csv") || n.endsWith(".txt") || n.endsWith(".zip") ||
-            (!notesOnly && n.endsWith(".epub"))
+            (!notesOnly && BookFiles.named(n))
     }
 
     // ── finding the person's own copies ────────────────────────────────────
@@ -184,14 +192,18 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     suspend fun findCopies(folder: DoorFolder): List<String> = work {
         val waiting = statuses.filter { it.state == KindleTransfer.State.WAITING || it.state == KindleTransfer.State.TO_CONFIRM }.map { it.incoming }
         if (waiting.isEmpty()) return@work listOf("No book is waiting for a copy.")
-        val epubs = folder.files().filter { it.name.endsWith(".epub", true) }
+        val all = folder.files().filter { BookFiles.named(it.name) && WORDS_FIRST.none { w -> it.name.endsWith(w, true) } }
         // the name first (cheap); a folder of a few hundred books is opened whole
-        val likely = if (epubs.size <= 300) epubs else epubs.filter { f ->
-            val asBook = BookMatch.LibraryBook(f.key, f.name.substringBeforeLast('.').replace('_', ' '), emptyList())
+        val likely = all.filter { f ->
+            if (all.size <= 300 && f.name.endsWith(".epub", true)) return@filter true
+            val asBook = BookMatch.LibraryBook(f.key, BookFiles.plainName(f.name).replace('_', ' '), emptyList())
             waiting.any { BookMatch.titleSimilarity(it.book.title, asBook) >= 0.3 || BookMatch.titleSimilarity(it.book.title, asBook.copy(title = asBook.title.substringAfter(" - "))) >= 0.3 }
         }
         val tmp = File(host.dataDir, "kindle/.look").apply { mkdirs() }
         val found = likely.mapNotNull { f ->
+            // an EPUB says who it is; another kind is known by its file's name ("Author - Title.azw3")
+            if (!f.name.endsWith(".epub", true)) return@mapNotNull BookFiles.plainName(f.name).replace('_', ' ').let { n ->
+                BookMatch.LibraryBook(f.key, n.substringAfter(" - "), listOf(n.substringBefore(" - ", "")).filter { it.isNotEmpty() }) }
             runCatching {
                 val t = File(tmp, "book.epub")
                 f.open().use { i -> t.outputStream().use { i.copyTo(it) } }
@@ -206,7 +218,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         }
         val placed = settleNow()
         val out = if (lines.isEmpty()) listOf("No copies of the waiting books were found in ${folder.label}.")
-            else lines + placed + "Looked through ${KindleIntake.plural(epubs.size, "book")} in ${folder.label}."
+            else lines + placed + "Looked through ${KindleIntake.plural(all.size, "book")} in ${folder.label}."
         tell(out); out
     }
 
@@ -221,5 +233,9 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         return out.toByteArray()
     }
 
-    companion object { const val MAX = 200L shl 20 }
+    companion object {
+        const val MAX = 200L shl 20
+        /** Kinds that may be Kindle notes: looked into first. Every other book file goes straight into the library. */
+        private val WORDS_FIRST = listOf(".html", ".htm", ".xhtml", ".csv", ".txt", ".text", ".zip")
+    }
 }

@@ -66,6 +66,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eumeter.eubooks.core.Anchor
+import com.eumeter.eubooks.core.Book
+import com.eumeter.eubooks.core.Picture
+import com.eumeter.eubooks.core.PrintedPages
 import com.eumeter.eubooks.core.Annotation
 import com.eumeter.eubooks.core.Epub
 import com.eumeter.eubooks.core.Kind
@@ -74,11 +77,21 @@ import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /** One open book: its pages per chapter (for the current page size and text size), laid out as needed. */
-private class OpenBook(val book: Epub, val id: String) {
+internal class OpenBook(val book: Book, val id: String, /** The same book set as text, whose places are what is kept; [book] itself unless a PDF's own pages are shown. */ val base: Book = book) {
+    /** Pages that are pictures and nothing else: shown edge to edge, only the ones near the open one held. */
+    val pictures = book is PrintedPages || book.fixed && book.chapters.let { c -> c.isNotEmpty() && (0 until minOf(c.size, 5)).all { i -> c[i].blocks.let { b -> b.isNotEmpty() && b.all { it is Picture } } } }
+    private val printed get() = base !== book
+    /** A place in the book's text → the printed page it is on, and back. */
+    fun fromBase(c: Int, o: Int): Pair<Int, Int> = if (!printed) c.coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0)) to o
+        else ((base.pages.firstOrNull { it.chapter == c && it.offset == o } ?: base.pages.lastOrNull { it.chapter < c || it.chapter == c && it.offset <= o })?.label?.toIntOrNull()?.minus(1) ?: 0).coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0)) to 0
+    fun toBase(c: Int, o: Int): Pair<Int, Int> = if (!printed) c to o else base.pages.firstOrNull { it.label == "${c + 1}" }?.let { it.chapter to it.offset } ?: (0 to 0)
+    /** The printed page a place is on, as the book numbers it; null when it has none. */
+    fun pageLabel(c: Int, o: Int): String? = if (pictures) "${c + 1}" else book.pages.lastOrNull { it.chapter < c || it.chapter == c && it.offset <= o }?.label
     val pages = mutableStateMapOf<Int, ChapterPages>()
     var specKey: PageSpec? = null
     val lengths: IntArray by lazy { IntArray(book.chapters.size) { book.chapters[it].text.length } }
@@ -104,11 +117,21 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
     val host = LocalHost.current
     var opened by remember { mutableStateOf<OpenBook?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(shelved.file) {
-        failed = null
-        runCatching { withContext(Dispatchers.IO) { OpenBook(Epub.open(shelved.file), shelved.id) } }
-            .onSuccess { opened = it }.onFailure { failed = it.message ?: "This book couldn't be opened." }
+    var own by remember { mutableStateOf(store.printed(shelved.id)) }
+    var both by remember { mutableStateOf(false) }
+    LaunchedEffect(shelved.id, own) {
+        failed = null; opened = null
+        runCatching { withContext(Dispatchers.IO) {
+            val b = store.ready(shelved)
+            b.trouble?.let { throw com.eumeter.eubooks.core.BookException(it) }
+            val set = Epub.open(b.read!!); set.pages   // the printed pages' numbers, read here and not while drawing
+            val pdf = b.pdf; val by = host.pdf
+            both = !set.fixed && pdf != null && by != null
+            val pages = if (pdf != null && by != null && (set.fixed || own)) PrintedPages(by.open(pdf)) else null
+            OpenBook(pages ?: set, b.id, if (set.fixed || pages == null) pages ?: set else set)
+        } }.onSuccess { opened = it }.onFailure { failed = it.message ?: "This book couldn't be opened." }
     }
+    androidx.compose.runtime.DisposableEffect(opened) { val o = opened; onDispose { (o?.book as? PrintedPages)?.close() } }
     if (opened == null) host.Back(true, onClose)
     val ob = opened
     when {
@@ -118,13 +141,21 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
                 Spacer(Modifier.height(12.dp)); FilledTonalButton(onClick = onClose) { Text("Back to the library") }
             }
         }
-        ob == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        else -> Reading(ob, store, at, onNotes, onClose)
+        ob == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                if (shelved.read == null) { Spacer(Modifier.height(16.dp)); Text("Making this book ready. A long PDF takes a minute, once.", Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+        }
+        else -> androidx.compose.runtime.key(ob) { Reading(ob, store, at, onNotes, onClose,
+            ownPages = if (both) own else null, onOwnPages = { store.choosePrinted(shelved.id, it); own = it }, moves = shelved.kind == com.eumeter.eubooks.core.BookKind.PDF) }
     }
 }
 
 @Composable
-private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Boolean, close: () -> Unit) {
+private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Boolean, close: () -> Unit,
+    /** A PDF set as a book: whether its own pages are shown instead; null for any other book. */ ownPages: Boolean? = null, onOwnPages: (Boolean) -> Unit = {},
+    /** Highlights are looked for by their words (core Refind): this book's text was made on this device. */ moves: Boolean = false) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -140,22 +171,23 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     // where we are: this device's own place, never another's unasked
     val start = remember { store.myPlace(ob.id) }
     var pos by remember { mutableStateOf<Pos?>(null) }
-    var pendingOffset by remember { mutableStateOf<Pair<Int, Int>?>((at ?: start?.let { it.chapter to it.offset })?.let { (c, o) -> c.coerceIn(0, ob.book.chapters.size - 1) to o } ?: (0 to 0)) }
+    var pendingOffset by remember { mutableStateOf<Pair<Int, Int>?>((at ?: start?.let { it.chapter to it.offset })?.let { (c, o) -> ob.fromBase(c, o) } ?: (0 to 0)) }
     // The very place read at. Laying the book out again (the keyboard over Find, another text size, the phone turned) keeps THIS,
     // not the start of whichever page it fell on: that start lies a little earlier each time, so the book slipped back a page.
     var kept by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     // where the person was before a jump (a link, the contents, a search, the slider): one tap, or Back, returns there
-    var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { it.chapter.coerceIn(0, ob.book.chapters.size - 1) to it.offset }) }
+    var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { ob.fromBase(it.chapter, it.offset) }) }
     var turnsSince by remember { mutableStateOf(0) }
     // opened only to look at one place (a highlight found from the library): closed again without reading on, the place in the book stays what it was
     var looking by remember { mutableStateOf(at != null && start != null) }
-    val finder = remember { com.eumeter.eubooks.core.BookFind(ob.book.chapters.indices.map { i -> { ob.book.chapters[i].text } }) }
+    val finder = remember { com.eumeter.eubooks.core.BookFind(ob.base.chapters.indices.map { i -> { ob.base.chapters[i].text } }) }
     var words by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<com.eumeter.eubooks.core.BookFind.Hit?>(null) }
     var chrome by remember { mutableStateOf(false) }
     var other by remember { mutableStateOf(store.otherPlace(ob.id)) }
     var notes by remember { mutableStateOf(store.notes(ob.id)) }
-    LaunchedEffect(store.notesVersion) { notes = withContext(Dispatchers.IO) { store.notes(ob.id) } }
+    LaunchedEffect(store.notesVersion) { notes = withContext(Dispatchers.IO) { store.notes(ob.id).map { a -> if (moves && a.anchor != null) a.copy(anchor = com.eumeter.eubooks.core.Refind.at(a.anchor!!, ob.base.chapters)) else a } } }
+    var large by remember { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf<IntRange?>(null) }
     var selAnchor by remember { mutableStateOf<IntRange?>(null) }
     var selChapter by remember { mutableStateOf(-1) }
@@ -171,7 +203,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
         val scroll = store.turn == TurnStyle.SCROLL
         val spec = PageSpec(wPx, hPx, store.textSize, look.ink, look.muted, colors.primary, density.density, flow = scroll,
-            sans = store.sans, line = store.leading.em, margins = store.sides.times, justify = store.justify)
+            sans = store.sans, line = store.leading.em, margins = store.sides.times, justify = store.justify, full = ob.pictures)
 
         // a new page size, text size or way of reading lays the book out again, keeping the place
         LaunchedEffect(spec) {
@@ -187,10 +219,15 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             ob.pages[ch]?.let { return it }
             val laid = withContext(Dispatchers.Default) {
                 Paginator.layout(ob.book.chapters[ch], ch, spec, measurer) { src ->
-                    synchronized(ob.images) { ob.images.getOrPut(src) { ob.book.resource(src)?.let { host.decodeImage(it) } } }
+                    if (ob.pictures) ob.book.resource(src)?.let { host.decodeImage(it) }
+                    else synchronized(ob.images) { ob.images.getOrPut(src) { ob.book.resource(src)?.let { host.decodeImage(it) } } }
                 }
             }
-            if (ob.specKey == spec) ob.pages[ch] = laid
+            if (ob.specKey == spec) {
+                ob.pages[ch] = laid
+                // a page is some ten megabytes of picture: only those around the open one are held
+                if (ob.pictures) { val at0 = pos?.chapter ?: ch; ob.pages.keys.filter { kotlin.math.abs(it - ch) > 2 && kotlin.math.abs(it - at0) > 2 }.forEach { ob.pages.remove(it) } }
+            }
             return laid
         }
 
@@ -207,7 +244,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             val p = pos ?: return@LaunchedEffect
             val page = ob.pages[p.chapter]?.pages?.getOrNull(p.page) ?: return@LaunchedEffect
             val k = kept?.takeIf { it.first == p.chapter && ob.pages[p.chapter]?.pageOf(it.second) == p.page } ?: (p.chapter to page.start).also { kept = it }
-            withContext(Dispatchers.IO) { store.savePlace(ob.id, k.first, k.second, ob.percent(page)) }
+            withContext(Dispatchers.IO) { ob.toBase(k.first, k.second).let { (c, o) -> store.savePlace(ob.id, c, o, ob.percent(page)) } }
         }
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -239,28 +276,28 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             if (keep) { if (cameFrom == null) cameFrom = here(); turnsSince = 0; looking = false } else cameFrom = null
             turn.finishNow(); pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
 
-        fun marksIn(ch: Int): List<Marked> = notes.filter { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == ch }
+        fun marksIn(ch: Int): List<Marked> = if (ob.base !== ob.book) emptyList() else notes.filter { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == ch }
             .map { Marked(it.anchor!!.start, it.anchor!!.end, Color(Mark.of(it.colour).argb).copy(alpha = if (dark) 0.36f else 0.42f)) } +
             listOfNotNull(found?.takeIf { it.chapter == ch }?.let { Marked(it.start, it.end, colors.primary.copy(alpha = 0.45f)) })
 
         // a bookmark is a row as a highlight is (core/Annotation): a place with no words, the page's first words kept to know it by
         fun bookmarkHere(): Annotation? = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page) }?.let { pg ->
-            notes.lastOrNull { it.kind == Kind.BOOKMARK && it.anchor?.chapter == pg.chapter && it.anchor!!.start >= pg.start && (it.anchor!!.start < pg.end || it.anchor!!.start == pg.start) }
+            notes.lastOrNull { it.kind == Kind.BOOKMARK && it.anchor?.let { a -> ob.fromBase(a.chapter, a.start) }?.let { (c, o) -> c == pg.chapter && o >= pg.start && (o < pg.end || o == pg.start) } == true }
         }
         fun toggleBookmark() {
             val had = bookmarkHere()
             if (had != null) { store.write(had.copy(deleted = true)); notes = notes.filter { it.uid != had.uid }; return }
-            val (c, o) = here() ?: return
-            val text = ob.book.chapters[c].text
+            val (c, o) = here()?.let { (c, o) -> ob.toBase(c, o) } ?: return
+            val text = ob.base.chapters[c].text
             val a = Annotation(uid = UUID.randomUUID().toString(), book = ob.id, kind = Kind.BOOKMARK, anchor = Anchor("", chapter = c, start = o, end = o),
-                placement = Placement.PLACED, quote = text.substring(o.coerceIn(0, text.length), (o + 90).coerceAtMost(text.length)).replace('\n', ' ').trim(), source = "eubooks")
+                placement = Placement.PLACED, quote = text.substring(o.coerceIn(0, text.length), (o + 90).coerceAtMost(text.length)).replace('\n', ' ').replace("\uFFFC", "").trim().ifEmpty { ob.pageLabel(here()!!.first, here()!!.second)?.let { "Page $it" }.orEmpty() }, source = "eubooks")
             store.write(a); notes = notes + a
         }
         host.Back(cameFrom != null) { cameFrom?.let { (c, o) -> jump(c, o, keep = false) } }
 
         val footStyle = TextStyle(color = look.muted, fontSize = 11.sp)
         fun foot(page: Page?): androidx.compose.ui.text.TextLayoutResult? = page?.let {
-            footMeasurer.measure(AnnotatedString("${ob.percent(it)}%"), footStyle)
+            footMeasurer.measure(AnnotatedString(listOfNotNull(ob.pageLabel(it.chapter, it.start)?.let { n -> "p. $n" }, "${ob.percent(it)}%").joinToString(" · ")), footStyle)
         }
 
         fun highlightAt(page: Page, p: Offset): Annotation? {
@@ -286,6 +323,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
         fun pressStart(page: Page?, p: Offset) {
             page ?: return
+            page.pictureAt(p)?.let { large = it; return }     // a picture held: seen large
             val o = page.offsetAt(p) ?: return
             val w = page.wordAt(o) ?: (o..o)
             selAnchor = w; selection = w; selChapter = page.chapter; active = null
@@ -313,7 +351,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
 
         Box(host.pageEdges(Modifier.fillMaxSize()).focusRequester(focus).focusable().onPreviewKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown || sheet != null || noteFor != null) return@onPreviewKeyEvent false
+            if (e.type != KeyEventType.KeyDown || large != null || sheet != null || noteFor != null) return@onPreviewKeyEvent false
             if (e.key == Key.F && (e.isCtrlPressed || e.isMetaPressed)) { sheet = "find"; return@onPreviewKeyEvent true }
             if (scroll) return@onPreviewKeyEvent false
             when (e.key) {
@@ -323,7 +361,12 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
         }) {
             if (pos == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            else if (scroll) {
+            else if (scroll && ob.pictures) {
+                PictureScroll(ob, pos!!.chapter, onTap = { chrome = !chrome }, onLarge = { large = it }, onPlace = { c ->
+                    // the place is a page here: kept without laying anything out
+                    if (pos?.chapter != c) { kept = c to 0; pos = Pos(c, 0); scope.launch { ensure(c) } }
+                })
+            } else if (scroll) {
                 ScrollReading(ob, pos!!, ::marksIn, look, selection, selChapter, colors.primary.copy(alpha = 0.3f),
                     ensure = { ensure(it) },
                     onTap = { page, p, w -> tapOn(page, p, w, false) },
@@ -370,7 +413,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${o.deviceName.ifBlank { "Another device" }}: ${o.percent}%", color = colors.onSurface)
                         Spacer(Modifier.width(12.dp))
-                        TextButton(onClick = { other = null; jump(o.chapter.coerceIn(0, ob.book.chapters.size - 1), o.offset) }) { Text("Go there") }
+                        TextButton(onClick = { other = null; ob.fromBase(o.chapter, o.offset).let { (c, p) -> jump(c, p) } }) { Text("Go there") }
                         TextButton(onClick = { other = null }) { Text("Stay") }
                     }
                 }
@@ -382,7 +425,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
             }
 
-            if (chrome) ReaderBars(ob, pos, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose, onSheet = { sheet = it; chrome = false },
+            if (chrome) ReaderBars(ob, pos, onLarge = if (ob.pictures) ({ pos?.let { large = (ob.book.chapters[it.chapter].blocks.firstOrNull() as? Picture)?.src } }) else null, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose, onSheet = { sheet = it; chrome = false },
                 onPercent = { pct ->
                     var acc = 0L; val target = ob.total.toLong() * pct / 100
                     var ch = 0
@@ -399,6 +442,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
         }
 
+        large?.let { src -> LargePicture(ob.book, src) { large = null } }
         noteFor?.let { a ->
             var text by remember(a.uid) { mutableStateOf(a.note) }
             AlertDialog(onDismissRequest = { noteFor = null },
@@ -424,13 +468,13 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 if (list.isEmpty()) item { Text("Press and drag over words to highlight them. A bookmark is in the bar a tap in the middle of the page shows.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
                 items(list, key = { it.uid }) { a ->
                     val mark = a.kind == Kind.BOOKMARK
-                    Row(Modifier.fillMaxWidth().clickable(enabled = a.anchor != null) { a.anchor?.let { jump(it.chapter, it.start) } }
+                    Row(Modifier.fillMaxWidth().clickable(enabled = a.anchor != null) { a.anchor?.let { ob.fromBase(it.chapter, it.start) }?.let { (c, o) -> jump(c, o) } }
                         .padding(horizontal = 16.dp, vertical = 10.dp)) {
                         if (mark) Icon(BookGlyphs.Bookmarked, "Bookmark", Modifier.padding(top = 3.dp).size(16.dp), tint = colors.onSurfaceVariant)
                         else Box(Modifier.padding(top = 6.dp).size(10.dp).background(Color(Mark.of(a.colour).argb), CircleShape))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            a.anchor?.takeIf { it.chapter in ob.lengths.indices }?.let { Text((if (mark) "Bookmark · " else "") + "${ob.percent(it.chapter, it.start)}%", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+                            a.anchor?.takeIf { it.chapter in ob.base.chapters.indices }?.let { ob.fromBase(it.chapter, it.start) }?.let { (c, o) -> Text((if (mark) "Bookmark · " else "") + listOfNotNull(ob.pageLabel(c, o)?.let { "p. $it" }, "${ob.percent(c, o)}%").joinToString(" · "), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
                             Text(a.anchor?.exact?.ifBlank { null } ?: a.quote, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             if (a.note.isNotBlank()) Text(a.note, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
                             when {
@@ -444,12 +488,13 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             "look" -> ListSheet("How it reads", onClose = { sheet = null }) {
                 item {
                     Column(Modifier.padding(16.dp)) {
+                        if (ownPages != null) com.eumeter.look.EuSwitchRow("The PDF's own pages", ownPages, { turn.finishNow(); onOwnPages(it) }, about = "As they were printed. Off: set as a book, in your type and size.")
                         ReadingRows(store, beforeTurn = { turn.finishNow() })
                         com.eumeter.look.EuThemeRow(device = host.device)
                     }
                 }
             }
-            "find" -> FindSheet(finder, words, { words = it }, place = { h -> chapterName(ob, h.chapter, h.start) }, onClose = { sheet = null }) { h -> jump(h.chapter, h.start); found = h }
+            "find" -> FindSheet(finder, words, { words = it }, place = { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> chapterName(ob, c, o) } }, onClose = { sheet = null }) { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o) }; found = h.takeIf { ob.base === ob.book } }
         }
     }
 }
@@ -476,7 +521,7 @@ private fun HighlightBar(a: Annotation, modifier: Modifier, onColour: (Mark) -> 
 /** The contents' own name for a place, with how far in it is. */
 private fun chapterName(ob: OpenBook, chapter: Int, offset: Int): String {
     val t = ob.book.toc.filter { it.chapter < chapter || (it.chapter == chapter && it.offset <= offset) }.maxWithOrNull(compareBy({ it.chapter }, { it.offset }))
-    return listOfNotNull(t?.title?.ifBlank { null }, "${ob.percent(chapter, offset)}%").joinToString(" · ")
+    return listOfNotNull(t?.title?.ifBlank { null }, ob.pageLabel(chapter, offset)?.let { "p. $it" }, "${ob.percent(chapter, offset)}%").joinToString(" · ")
 }
 
 /** Find in the book: every place, in reading order, with the line around it; a tap goes there and the way back is offered. */
@@ -516,12 +561,13 @@ private fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String, 
 
 /** Over the page after a tap in its middle: what is done at the top, where to go at the foot (a thumb's reach). */
 @Composable
-private fun ReaderBars(ob: OpenBook, pos: Pos?, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onPercent: (Int) -> Unit) {
+private fun ReaderBars(ob: OpenBook, pos: Pos?, onLarge: (() -> Unit)?, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onPercent: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Surface(color = colors.surface, tonalElevation = 2.dp) {
             com.eumeter.look.EuTopBar(ob.book.title, onBack = onClose, divider = false) {
-                EuIconAction(EuIcons.Search, "Find in this book", onClick = { onSheet("find") })
+                if (onLarge != null) EuIconAction(BookGlyphs.Larger, "Look closer", onClick = onLarge)
+                if (!ob.base.fixed) EuIconAction(EuIcons.Search, "Find in this book", onClick = { onSheet("find") })
                 EuIconAction(if (marked) BookGlyphs.Bookmarked else BookGlyphs.Bookmark, if (marked) "Remove the bookmark" else "Bookmark this page", onClick = onMark)
             }
         }

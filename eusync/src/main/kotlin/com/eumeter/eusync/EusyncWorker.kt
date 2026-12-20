@@ -499,6 +499,17 @@ class EusyncWorker(
                     }
                 }
             }
+            // EUBOOKS (RoomSync.syncBooks): where one is in a book should not wait for the family's hourly turn, and a
+            // library of books must never hold up the record: a pass of its own, with a limit on its time.
+            if (recordCarried && room.kind == "main" && scope == null && !stopped && !vaultOnly) {
+                try {
+                    RoomSync(applicationContext, endpoint, store, background = true).syncBooks(room, asked = !isPeriodic(), whole = thorough)
+                } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+                    stopped = true
+                } catch (e: Exception) {
+                    android.util.Log.w("eusync", "eubooks' pass failed", e)
+                }
+            }
             // What eusafe shares with the people of this room (RoomSync.syncPeople): after the room's own pass,
             // never on a hand-pressed quick sync; its failure never fails the run.
             if (recordCarried && room.kind != "main" && scope == null && !stopped && (thorough || !quick || isPeriodic())) {

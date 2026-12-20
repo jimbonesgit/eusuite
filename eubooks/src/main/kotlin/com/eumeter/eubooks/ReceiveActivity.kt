@@ -110,6 +110,12 @@ private class PhoneHostLite(private val activity: ComponentActivity) : BooksHost
     override val libraryDir = java.io.File(activity.filesDir, "books")
     override val dataDir: java.io.File = activity.filesDir
     override val doorDir: java.io.File? = null
+    override val pdf get() = PdfPhone(activity)
+    override val carryDir: java.io.File get() = com.eumeter.seam.EuCarry.root(activity)
+    override fun eusyncHere() = false
+    override var carrying: Boolean
+        get() = com.eumeter.seam.EuCarry.enabled(activity)
+        set(_) {}
     override fun decodeImage(bytes: ByteArray) = null
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {}
     override fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {}

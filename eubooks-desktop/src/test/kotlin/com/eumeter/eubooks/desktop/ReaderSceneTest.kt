@@ -52,7 +52,7 @@ class ReaderSceneTest {
         if (book != null) book.copyTo(File(lib, "book.epub")) else SampleBook.write(File(lib, "sample.epub"))
 
         val host = DeskHost(DeskBack())
-        val store = Store(host, "test")
+        val store = Store(host, "test").apply { chooseCarrying(false) }   // the question about eusync answered, as on a computer without it
         val w = 720; val h = 1000
         val scene = ImageComposeScene(w, h, Density(1.5f)) {
             CompositionLocalProvider(LocalHost provides host) {

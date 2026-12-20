@@ -5,7 +5,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
 import com.eumeter.eubooks.core.Annotation
+import com.eumeter.eubooks.core.BookCarry
+import com.eumeter.eubooks.core.BookException
+import com.eumeter.eubooks.core.BookFiles
+import com.eumeter.eubooks.core.BookKind
 import com.eumeter.eubooks.core.Epub
+import com.eumeter.eubooks.core.EpubWriter
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -40,8 +46,13 @@ enum class Sides(val key: String, val label: String, val times: Float) {
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: NORMAL }
 }
 
-/** A book in the library: its file and what its package says. */
-data class Shelved(val file: File, val id: String, val title: String, val authors: List<String>, val cover: String?)
+/**
+ * A book in the library: the person's file and what it says of itself. [read] is what the reader opens: the file itself for
+ * an EPUB, eubooks' own copy for every other kind (core BookFiles), null until that copy is made. [trouble]: why it can't be.
+ */
+data class Shelved(val file: File, val id: String, val title: String, val authors: List<String>, val cover: String?,
+    val read: File? = file, val trouble: String? = null, val kind: BookKind = BookKind.EPUB,
+    /** The PDF its own pages are in: the file itself, or the one found inside a Kindle file. */ val pdf: File? = null)
 
 /** Where a device was in a book. */
 data class Place(val book: String, val chapter: Int, val offset: Int, val percent: Int, val at: Long, val device: String, val deviceName: String)
@@ -52,6 +63,8 @@ data class Place(val book: String, val chapter: Int, val offset: Int, val percen
  *
  *   <data>/settings.properties     text size, the turn, the last highlight colour, this device's id
  *   <data>/index.properties        each book file's hash, by path + size + time (so it is hashed once)
+ *   <data>/books.jsonl             what each book says of itself (title, authors, cover), by hash, so a shelf opens none
+ *   <data>/read/<hash>.epub        a PDF, a Kindle book, a text… set as eubooks reads it; made again whenever missing
  *   <data>/notes/<device>.jsonl    highlights, notes, bookmarks: one row each, appended (core/Annotation)
  *   <data>/places/<device>.jsonl   where this device was in each book, appended
  *
@@ -125,20 +138,104 @@ class Store(private val host: BooksHost, deviceName: String) {
     private val indexFile = File(host.dataDir, "index.properties")
     private val index: Properties = SafeFile.readProperties(indexFile)
 
-    /** Every book in the library folder, newest first. Reads each book's package; call off the main thread. */
-    fun shelf(): List<Shelved> {
+    private val lock = Any()
+    private val readDir = File(host.dataDir, "read")
+    private val factsFile = File(host.dataDir, "books.jsonl")
+    private val facts = HashMap<String, JSONObject>().apply {
+        runCatching { factsFile.takeIf { it.isFile }?.readLines() }.getOrNull().orEmpty().forEach { l -> runCatching { JSONObject(l) }.getOrNull()?.let { put(it.optString("id"), it) } }
+    }
+
+    private fun bookFiles(): List<File> {
         host.libraryDir.mkdirs()
-        val files = host.libraryDir.listFiles { f -> f.isFile && f.name.endsWith(".epub", true) && !SafeFile.isTemp(f.name) }.orEmpty()
-        var changed = false
-        val out = files.sortedByDescending { it.lastModified() }.mapNotNull { f ->
-            val key = "${f.name}|${f.length()}|${f.lastModified()}"
-            val id = index.getProperty(key) ?: hashOf(f).also { index.setProperty(key, it); changed = true }
-            runCatching { Epub.open(f).use { b -> Shelved(f, id, b.title.ifBlank { f.nameWithoutExtension }, b.authors, b.cover) } }
-                .getOrElse { Shelved(f, id, f.nameWithoutExtension, emptyList(), null) }
-        }
-        if (changed) runCatching { SafeFile.writeProperties(indexFile, index, "eubooks: book file -> hash") }
+        return host.libraryDir.listFiles { f -> f.isFile && !f.name.startsWith(".") && BookFiles.named(f.name) }.orEmpty().toList()
+    }
+
+    private fun keyOf(f: File) = "${f.name}|${f.length()}|${f.lastModified()}"
+    private var indexChanged = false
+    private fun idOf(f: File): String = keyOf(f).let { key ->
+        synchronized(lock) { index.getProperty(key) } ?: hashOf(f).also { id -> synchronized(lock) { index.setProperty(key, id); indexChanged = true } }
+    }
+    private fun keepIndex() = synchronized(lock) { if (indexChanged) { indexChanged = false; runCatching { SafeFile.writeProperties(indexFile, index, "eubooks: book file -> hash") } } }
+
+    /** Every book in the library folder, newest first. Call off the main thread. Those eubooks has not read yet are made ready behind it ([prepareNext]). */
+    fun shelf(): List<Shelved> {
+        val out = bookFiles().sortedByDescending { it.lastModified() }.map { f -> shelved(f, idOf(f)) }
+        keepIndex()
+        out.filter { it.read == null && it.trouble == null }.forEach { wait(it.file, it.id) }
         return out
     }
+
+    private fun shelved(f: File, id: String): Shelved {
+        val o = synchronized(lock) { facts[id] }
+        val unread = Shelved(f, id, BookFiles.plainName(f.name), emptyList(), null, read = null)
+        if (o == null || o.optInt("made") != EpubWriter.MADE) return unread
+        val kind = BookKind.entries.firstOrNull { it.name == o.optString("kind") } ?: BookKind.EPUB
+        o.optString("trouble").ifEmpty { null }?.let { return unread.copy(trouble = it, kind = kind) }
+        val read = if (kind == BookKind.EPUB) f else File(readDir, "$id.epub").takeIf { it.isFile } ?: return unread
+        val authors = o.optJSONArray("authors")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+        return Shelved(f, id, o.optString("title").ifBlank { BookFiles.plainName(f.name) }, authors, o.optString("cover").ifEmpty { null }, read, null, kind,
+            pdf = if (kind == BookKind.PDF) f else BookFiles.innerPdf(File(readDir, "$id.epub")).takeIf { it.isFile })
+    }
+
+    /** Reads a book for the first time: what it is, its names, and for every kind but EPUB the copy the reader opens. */
+    private fun prepare(f: File, id: String): Shelved = synchronized(making.computeIfAbsent(id) { Any() }) {
+        shelved(f, id).takeIf { it.read != null || it.trouble != null }?.let { return it }
+        val o = JSONObject().put("id", id).put("made", EpubWriter.MADE)
+        try {
+            val kind = BookFiles.kind(f); o.put("kind", kind.name)
+            val read = if (kind == BookKind.EPUB) f else File(readDir, "$id.epub").also { to ->
+                readDir.mkdirs()
+                val tmp = File(readDir, "$id.making.epub")
+                BookFiles.convert(f, f.name, tmp, host.pdf)
+                BookFiles.innerPdf(tmp).takeIf { it.isFile }?.renameTo(BookFiles.innerPdf(to))
+                if (!tmp.renameTo(to)) { tmp.copyTo(to, overwrite = true); tmp.delete() }
+            }
+            Epub.open(read).use { b -> o.put("title", b.title).put("authors", JSONArray(b.authors)).put("cover", b.cover.orEmpty()) }
+        } catch (e: BookException) { o.put("trouble", e.message ?: "This book can't be opened.") }
+        catch (e: Exception) { o.put("trouble", "This book can't be opened (${e.message ?: e.javaClass.simpleName}).") }
+        catch (e: OutOfMemoryError) { o.put("trouble", "This book is too large for this device's memory.") }
+        synchronized(lock) { facts[id] = o; runCatching { SafeFile.writeText(factsFile, facts.values.joinToString("\n", postfix = "\n")) } }
+        shelved(f, id)
+    }
+    private val making = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    /** The book as the reader can open it, made ready now when it isn't yet. Takes a moment for a long PDF: never on the main thread. */
+    fun ready(b: Shelved): Shelved = if (b.read?.isFile == true || b.trouble != null) b else prepare(b.file, b.id)
+
+    /** What is still to be made ready, one at a time, quietly. */
+    private val waiting = LinkedHashMap<String, File>()
+    private var worker: Thread? = null
+    /** How many books are being made ready (for one plain line over the shelf). */
+    var preparing by mutableStateOf(0)
+        private set
+
+    private fun wait(f: File, id: String) = synchronized(waiting) {
+        waiting.putIfAbsent(id, f); preparing = waiting.size
+        if (worker?.isAlive != true) worker = Thread({ prepareNext() }, "eubooks-ready").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+    }
+
+    private fun prepareNext() {
+        var told = 0L
+        while (true) {
+            val (id, f) = synchronized(waiting) { waiting.entries.firstOrNull()?.let { it.key to it.value } ?: run { worker = null; null } } ?: return
+            if (f.isFile) runCatching { prepare(f, id) }
+            val left = synchronized(waiting) { waiting.remove(id); preparing = waiting.size; waiting.size }
+            val now = System.currentTimeMillis()
+            if (left == 0 || now - told > 1500) { told = now; libraryVersion++ }
+        }
+    }
+
+    /** Files put into the library's folder by any program, or brought by eusync: the shelf follows. Costs one look at the folder. */
+    fun look() {
+        val now = bookFiles().map { keyOf(it) }.toSet()
+        val was = seen; seen = now
+        if (was != null && was != now) libraryVersion++
+        val t = System.currentTimeMillis()
+        synchronized(standing) { standing.keys.retainAll(now); now.forEach { standing.putIfAbsent(it, t) } }
+    }
+    @Volatile private var seen: Set<String>? = null
+    /** Since when each file has stood there as it is: one still being copied in is not a book yet. */
+    private val standing = HashMap<String, Long>()
 
     /**
      * The shelf in the person's order. Last read: the book being read first, then everything by when it was
@@ -151,38 +248,86 @@ class Store(private val host: BooksHost, deviceName: String) {
         return listOfNotNull(first) + books.filter { it !== first }.sortedByDescending { maxOf(it.file.lastModified(), read[it.id]?.at ?: 0L) }
     }
 
-    /** Takes a book's file out of the library (the computer's wastebasket where there is one). Its highlights and place stay: the same file added again finds them. */
-    fun remove(b: Shelved): Boolean = host.discard(b.file).also { if (it) libraryVersion++ }
+    /**
+     * Takes a book's file out of the library (the computer's wastebasket where there is one). Its highlights and place stay:
+     * the same file added again finds them. While books are kept on all devices, it goes from each of them.
+     */
+    fun remove(b: Shelved): Boolean = host.discard(b.file).also { done ->
+        if (!done) return@also
+        readDir.listFiles { f -> f.name.startsWith(b.id) }.orEmpty().forEach { it.delete() }
+        if (host.carrying) runCatching { carry().gone(b.id) }
+        libraryVersion++
+    }
 
     /**
-     * Copies a chosen file into the library (the original stays where it was). The same book
-     * already there (same bytes) is not copied twice. Returns what happened, in words.
+     * Copies a chosen file into the library as it is (the original stays where it was), whatever kind of book it is.
+     * The same book already there (same bytes) is not copied twice. Returns what happened, in words.
      */
     fun add(name: String, open: () -> java.io.InputStream): String {
         host.libraryDir.mkdirs()
-        val safeName = name.substringAfterLast('/').replace(Regex("""[\\/:*?"<>|\u0000]"""), "_").ifBlank { "book.epub" }
-        if (!safeName.endsWith(".epub", true)) return "$safeName isn't an EPUB. eubooks reads EPUB books for now."
-        val tmp = File(host.libraryDir, ".${safeName}.part")
-        open().use { input -> tmp.outputStream().use { input.copyTo(it) } }
-        val id = hashOf(tmp)
-        val have = host.libraryDir.listFiles { f -> f.isFile && f.name.endsWith(".epub", true) }.orEmpty()
-            .firstOrNull { f -> index.getProperty("${f.name}|${f.length()}|${f.lastModified()}") == id || (f.length() == tmp.length() && hashOf(f) == id) }
-        if (have != null) { tmp.delete(); return "Already in your library (${have.name})." }
-        val check = runCatching { Epub.open(tmp).use { it.title } }
-        if (check.isFailure) { tmp.delete(); return "$safeName couldn't be opened: ${check.exceptionOrNull()?.message}" }
-        var target = File(host.libraryDir, safeName)
-        var n = 2
-        while (target.exists()) target = File(host.libraryDir, safeName.removeSuffix(".epub").removeSuffix(".EPUB") + " ($n).epub").also { n++ }
-        if (!tmp.renameTo(target)) { tmp.copyTo(target); tmp.delete() }
-        libraryVersion++
-        return "Added ${check.getOrNull()?.ifBlank { null } ?: target.nameWithoutExtension}."
+        val shown = name.substringAfterLast('/')
+        if (!BookFiles.named(shown) && BookFiles.KNOWN_NOT.none { shown.endsWith(".$it", true) }) return "$shown isn't a kind of book eubooks knows. It opens ${BookFiles.WORDS}."
+        val tmp = File(host.libraryDir, ".${UUID.randomUUID()}.part")
+        try {
+            val md = MessageDigest.getInstance("SHA-256")
+            open().use { input -> tmp.outputStream().use { out -> val buf = ByteArray(1 shl 16); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n); out.write(buf, 0, n) } } }
+            val id = hex(md)
+            bookFiles().firstOrNull { f -> f.length() == tmp.length() && idOf(f) == id }?.let { return "Already in your library (${it.name})." }
+            val kind = try { BookFiles.kind(tmp, shown) } catch (e: BookException) { return "$shown: ${e.message}" }
+            // a file without its kind in the name ("book" from a mail): given one, so it is known next time too
+            val target = BookCarry.free(host.libraryDir, if (BookFiles.named(shown)) shown else BookFiles.plainName(shown) + "." + kind.ext)
+            if (!tmp.renameTo(target)) tmp.copyTo(target)
+            // a PDF is long work and goes on behind the shelf; everything else is read now, so a book that can't be opened is said at once
+            val b = if (kind == BookKind.PDF) null else prepare(target, idOf(target))
+            keepIndex()
+            b?.trouble?.let { why -> target.delete(); synchronized(lock) { facts.remove(id) }; return "$shown: $why" }
+            libraryVersion++
+            return "Added ${b?.title ?: BookFiles.plainName(target.name)}."
+        } finally { tmp.delete() }
     }
+
+    // ── kept on all the person's devices, by eusync ─────────────────────────
+
+    private fun carry() = BookCarry(host.carryDir, host.dataDir, deviceId, host.libraryDir, { idOf(it) }, { host.discard(it) })
+
+    var carrying by mutableStateOf(host.carrying)
+        private set
+    /** How the books stand between the devices, after the last [settle]; null while nothing is carried. */
+    var between by mutableStateOf<BookCarry.Standing?>(null)
+        private set
+    /** The question is asked once; the switch stays in Settings. */
+    var carryAnswered by mutableStateOf(settings.getProperty("carryAnswered") == "true")
+        private set
+    fun chooseCarrying(on: Boolean) { carryAnswered = true; set("carryAnswered", "true"); host.carrying = on; carrying = on; if (!on) between = null }
+
+    /** Gives eusync what is new here and takes in what it brought. Off the main thread; cheap when nothing changed. */
+    fun settle() {
+        if (!host.carrying) return
+        synchronized(settling) {
+            look()
+            val t = System.currentTimeMillis()
+            val still = bookFiles().filter { f -> synchronized(standing) { (standing[keyOf(f)] ?: t) <= t - 8_000 } }
+            val s = carry().settle(still, t) { f -> shelved(f, idOf(f)).title }
+            keepIndex()
+            between = s
+            if (s.changed) { notesVersion++; libraryVersion++ }
+        }
+    }
+    private val settling = Any()
+    /** A book on its way here that the person doesn't want: taken off all devices' lists. */
+    fun dropComing(id: String) { runCatching { carry().gone(id) }; settle() }
 
     private fun hashOf(f: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { s -> val buf = ByteArray(1 shl 16); while (true) { val n = s.read(buf); if (n < 0) break; md.update(buf, 0, n) } }
-        return md.digest().take(16).joinToString("") { "%02x".format(it) }
+        return hex(md)
     }
+
+    private fun hex(md: MessageDigest) = md.digest().take(16).joinToString("") { "%02x".format(it) }
+
+    /** Whether a PDF is read as its own printed pages instead of set as a book. */
+    fun printed(book: String): Boolean = settings.getProperty("printed.$book") == "true"
+    fun choosePrinted(book: String, on: Boolean) = set("printed.$book", on.toString())
 
     // ── highlights, notes, bookmarks ────────────────────────────────────────
 
