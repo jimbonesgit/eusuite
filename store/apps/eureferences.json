@@ -115,6 +115,16 @@
  "builton": "",
  "shots": [
   {
+   "file": "eureferences-phone.webp",
+   "where": "phone",
+   "caption": "Your library on the phone"
+  },
+  {
+   "file": "eureferences-phone-work.webp",
+   "where": "phone",
+   "caption": "One work in the style you choose, ready to copy"
+  },
+  {
    "file": "eureferences-check.webp",
    "where": "computer",
    "caption": "What is cited but not listed, and listed but not cited"

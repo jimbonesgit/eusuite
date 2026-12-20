@@ -124,13 +124,13 @@ fun LibraryScreen(
     fun add() = host.chooseBooks { chosen ->
         scope.launch {
             val words = withContext(Dispatchers.IO) { chosen.map { (name, input) -> runCatching { store.add(name, input) }.getOrElse { "$name: ${it.message}" } } }
-            said = words.joinToString("\n"); version++
+            said = gathered(words).joinToString("\n"); version++
         }
     }
     host.Back(query != null) { onQuery(null) }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        EuTopBar("eubooks", onBack = null, divider = false) {
+        EuTopBar("eubooks", onBack = null) {
             if (kindle != null) {
                 val toSee = kindle.toSee
                 // in words until the Kindle has been brought, then only when something waits for the person; always in the gear
@@ -274,4 +274,10 @@ private fun BookTile(b: Shelved, percent: Int?, onOpen: () -> Unit, onNotes: () 
         if (b.authors.isNotEmpty()) Text(b.authors.joinToString(", "), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
         percent?.let { Text(if (it >= 100) "Read" else "$it%", color = colors.primary, style = MaterialTheme.typography.labelSmall) }
     }
+}
+
+/** Several books brought in at once are one line; whatever did not come in keeps its own. */
+internal fun gathered(words: List<String>): List<String> {
+    val (added, other) = words.partition { it.startsWith("Added ") }
+    return if (added.size < 3) words else listOf("${added.size} books added.") + other
 }

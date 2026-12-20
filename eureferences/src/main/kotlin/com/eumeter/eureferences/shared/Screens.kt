@@ -154,7 +154,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
 private fun tip(store: Store): com.eumeter.look.EuTooltip = if (store.side.phone) { label, content -> com.eumeter.look.EuTooltipBox(label, mouse = false, content = content) } else EuMouseTooltip
 
 @Composable
-internal fun Quiet(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Quiet(text: String, modifier: Modifier = Modifier, centred: Boolean = false) = Text(text, modifier, textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** A page read from top to bottom: one column of a width that reads well, scrolling, with the bar at the window's edge. */
 @Composable
@@ -240,7 +240,7 @@ private fun LibraryScreen(store: Store, selection: EuSelection<String>, query: S
 private fun Empty(store: Store, open: (Page) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Your references, in one place", style = MaterialTheme.typography.titleMedium)
-        Quiet(if (store.side.phone) "Bring in a file from eureferences on your computer or from another program, or paste a reference." else "Bring in your Zotero library, or a file from another program. Zotero itself is never changed.")
+        Quiet(if (store.side.phone) "Bring in a file from eureferences on your computer or from another program, or paste a reference." else "Bring in your Zotero library, or a file from another program. Zotero itself is never changed.", centred = true)
         FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
         TextButton({ open(Page.Edit(null)) }) { EuLabel("Add a work by hand") }
     }

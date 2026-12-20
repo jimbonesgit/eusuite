@@ -141,6 +141,9 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     val start = remember { store.myPlace(ob.id) }
     var pos by remember { mutableStateOf<Pos?>(null) }
     var pendingOffset by remember { mutableStateOf<Pair<Int, Int>?>((at ?: start?.let { it.chapter to it.offset })?.let { (c, o) -> c.coerceIn(0, ob.book.chapters.size - 1) to o } ?: (0 to 0)) }
+    // The very place read at. Laying the book out again (the keyboard over Find, another text size, the phone turned) keeps THIS,
+    // not the start of whichever page it fell on: that start lies a little earlier each time, so the book slipped back a page.
+    var kept by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     // where the person was before a jump (a link, the contents, a search, the slider): one tap, or Back, returns there
     var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { it.chapter.coerceIn(0, ob.book.chapters.size - 1) to it.offset }) }
     var turnsSince by remember { mutableStateOf(0) }
@@ -173,7 +176,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         // a new page size, text size or way of reading lays the book out again, keeping the place
         LaunchedEffect(spec) {
             if (ob.specKey == spec) return@LaunchedEffect
-            val keepAt = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
+            val keepAt = pos?.let { p -> kept?.takeIf { it.first == p.chapter } ?: ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
             ob.specKey = spec; ob.pages.clear()
             if (keepAt != null) pendingOffset = keepAt
             pos = null
@@ -195,7 +198,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         LaunchedEffect(pendingOffset, spec) {
             val (ch, off) = pendingOffset ?: return@LaunchedEffect
             val cp = ensure(ch) ?: return@LaunchedEffect
-            pos = Pos(ch, cp.pageOf(off)); pendingOffset = null
+            kept = ch to off; pos = Pos(ch, cp.pageOf(off)); pendingOffset = null
         }
         // neighbours ready before they're needed: the first frame of a turn already has both pages
         LaunchedEffect(pos?.chapter, spec) { pos?.let { p -> ensure(p.chapter + 1); ensure(p.chapter - 1) } }
@@ -203,7 +206,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         LaunchedEffect(pos) {
             val p = pos ?: return@LaunchedEffect
             val page = ob.pages[p.chapter]?.pages?.getOrNull(p.page) ?: return@LaunchedEffect
-            withContext(Dispatchers.IO) { store.savePlace(ob.id, p.chapter, page.start, ob.percent(page)) }
+            val k = kept?.takeIf { it.first == p.chapter && ob.pages[p.chapter]?.pageOf(it.second) == p.page } ?: (p.chapter to page.start).also { kept = it }
+            withContext(Dispatchers.IO) { store.savePlace(ob.id, k.first, k.second, ob.percent(page)) }
         }
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 

@@ -116,12 +116,22 @@
   {
    "file": "eubooks-library.webp",
    "where": "phone",
-   "caption": "Your own books, with their covers"
+   "caption": "Your own books, the one you are reading first"
   },
   {
    "file": "eubooks-curl.webp",
    "where": "phone",
    "caption": "A page curling under the finger"
+  },
+  {
+   "file": "eubooks-getting-about.webp",
+   "where": "phone",
+   "caption": "A slider along the foot, find and bookmark at the top"
+  },
+  {
+   "file": "eubooks-find.webp",
+   "where": "phone",
+   "caption": "Find in the book, each place with the line around it"
   },
   {
    "file": "eubooks-highlight.webp",
@@ -146,7 +156,8 @@
     "Settings of its own: letters, spacing, margins, page turn, order of the shelf.",
     "Search in a book and across the library.",
     "Bookmarks, a slider along the foot, and a way back after a jump.",
-    "A book can be removed from the library."
+    "A book can be removed from the library.",
+    "The book stays on its page when the text size changes or the keyboard opens. It used to slip back."
    ]
   },
   {
