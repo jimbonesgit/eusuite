@@ -95,6 +95,12 @@ out=$("$H" get eutnothing 2>&1); rc=$?; check "a name not in the list is said ($
 printf '#!/bin/sh\nexit 0\n' > "$T/dpkg-ok"; chmod +x "$T/dpkg-ok"
 out=$(EU_UPDATES_DPKG="$T/dpkg-ok" EU_UPDATES_OPT="$T/opt" EU_UPDATES_POLL=1 timeout 60 "$H" get eutbeta 2>&1); rc=$?
 check "a named one is fetched and installed ($(tail -1 <<<"$out"))" bash -c "[ $rc = 0 ] && cmp -s '$T/state/current/eutbeta.deb' '$T/rel/eutbeta_1.0_all.deb'"
+echo "== get while the daily check is downloading"
+rm -f "$T/state/current/eutbeta.deb" "$T/state/pending/eutbeta.deb"
+flock "$T/state/fetch/.lock" sleep 3 & held=$!; sleep 0.5
+out=$("$H" fetch 2>&1); check "another daily check steps aside" grep -q "already under way" <<<"$out"
+out=$(EU_UPDATES_DPKG="$T/dpkg-ok" EU_UPDATES_OPT="$T/opt" EU_UPDATES_POLL=1 timeout 60 "$H" get eutbeta 2>&1); rc=$?; wait $held
+check "an app asked for waits and then comes on" bash -c "[ $rc = 0 ] && grep -q Waiting <<<'$(head -1 <<<"$out")' && cmp -s '$T/state/current/eutbeta.deb' '$T/rel/eutbeta_1.0_all.deb'"
 "$H" get 'rm -rf' >/dev/null 2>&1; check "a name that is no app's is refused" [ "$?" = 2 ]
 
 echo "== get by name an app this computer built itself"

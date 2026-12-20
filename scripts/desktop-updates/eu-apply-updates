@@ -401,7 +401,14 @@ cmd_fetch() {
   esac
   local dir="$STATE/fetch" arch line pkg file size sum built url have when ok=0 n=0
   mkdir -p "$dir"
-  exec 7>"$dir/.lock"; flock -n 7 || { say "a fetch is already under way"; return 0; }
+  exec 7>"$dir/.lock"
+  if ! flock -n 7; then
+    [ -n "$WANT" ] || { say "a fetch is already under way"; return 0; }
+    # asked for by name: never turned away (Jim, 2026-12-20: switching the daily check on had started one a second before,
+    # and euinstaller never came on)
+    echo "The daily check is downloading right now. Waiting for it to finish; this can take some minutes…"
+    flock -w "${EU_FETCH_WAIT:-7200}" 7 || { say "NOT FETCHED: the other download is still under way; run this again later"; return 1; }
+  fi
   rm -f "$dir"/*.part "$dir/eu-index.json" "$dir/eu-index.json.sig"
   [ -f "$INDEX_KEY" ] || { say "NOT FETCHED: no list key at $INDEX_KEY"; return 1; }
   get "$INDEX_URL" "$dir/eu-index.json" && get "$INDEX_URL.sig" "$dir/eu-index.json.sig" \
