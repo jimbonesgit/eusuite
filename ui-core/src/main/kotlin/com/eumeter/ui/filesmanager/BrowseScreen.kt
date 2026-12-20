@@ -91,6 +91,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -619,6 +620,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
             // another app wants several: a tap on a file adds it to what is sent back (folders are still entered)
             lib.picking && lib.pickMultiple && !i.isDir && !readOnly -> if (lib.pickAccepts(i)) toggle(i) else pickOrSay(lib, i)
+            // THE LEFT SIDE TICKS (Jim, 2026-12-20: "tick multiple select withot a forced "select" button first - just make the
+            // area on the left tickable instead of click to open"): a row up to its picture's end, a tile's circle; phone and
+            // computer alike. From there Ctrl and Shift go on as anywhere: the branches above.
+            !lib.picking && acts.onTick(i, pressAt) -> toggle(i)
             // A COMPUTER'S CLICKS (ClickRules): one opens or two do, as chosen; a double click always opens, and only once.
             // That is a click on the name or the picture; ONE ANYWHERE ELSE ON THE ROW OR TILE ONLY SELECTS IT (Jim,
             // 2026-12-17: "there should be somewhere to click once that doesnt open as select, like anormal file browser").
@@ -1206,6 +1211,16 @@ private class RowActs {
         val at = (0..1).mapNotNull { n -> nameAt[keyOf(i) to n]?.takeIf { it.isAttached } }
         return at.isEmpty() || at.any { b.localBoundingBoxOf(it).contains(p) }
     }
+    /** Where each thing is ticked: a row's whole left side up to its picture's end ([Boolean] true), a tile's own small circle (false). */
+    val tickAt = HashMap<String, Pair<androidx.compose.ui.layout.LayoutCoordinates, Boolean>>()
+    /** Is [p] (in the contents' box) where [i] is ticked? */
+    fun onTick(i: Item, p: Offset): Boolean {
+        if (!pressed) return false
+        val b = box[0]?.takeIf { it.isAttached } ?: return false
+        val (c, side) = tickAt[keyOf(i)]?.takeIf { it.first.isAttached } ?: return false
+        val at = b.localBoundingBoxOf(c)
+        return if (side) p.x <= at.right else at.contains(p)
+    }
     var thingAt: HashMap<String, androidx.compose.ui.layout.LayoutCoordinates> = HashMap()
     var click: (Item) -> Unit = {}
     var toggle: (Item) -> Unit = {}
@@ -1229,6 +1244,17 @@ private fun twoFor(prefs: UiPrefs, i: Item) = if (i.isDir) prefs.twoForFolders e
 private fun Modifier.opens(acts: RowActs, i: Item, n: Int, over: androidx.compose.foundation.interaction.MutableInteractionSource): Modifier =
     if (!acts.computer) this else onGloballyPositioned { acts.nameAt[keyOf(i) to n] = it }.hoverable(over)
         .then(if (acts.opensAtOnce(i)) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand) else Modifier)
+
+/** What ticks [i] instead of opening it ([side]: with everything left of it). */
+@Composable
+private fun Modifier.ticks(acts: RowActs, i: Item, side: Boolean, over: androidx.compose.foundation.interaction.MutableInteractionSource): Modifier =
+    onGloballyPositioned { acts.tickAt[keyOf(i)] = it to side }.hoverable(over)
+
+/** The empty circle that says "tick here": while the pointer is on the thing, and on everything once something is ticked. */
+@Composable
+private fun TickCircle(hot: Boolean, modifier: Modifier = Modifier) =
+    Box(modifier.size(20.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+        .border(if (hot) 2.dp else 1.5.dp, if (hot) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(50)))
 
 /** The name's style while the pointer is on what opens it. */
 private fun androidx.compose.ui.text.TextStyle.opening(on: Boolean) = if (on) copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else this
@@ -1305,13 +1331,19 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
         // (with columns the row's own margins are inside the name's part: as tall as the row, so there is no edge to miss it by)
         .itemInput(lib, acts, i, readOnly).padding(start = 16.dp, end = 4.dp, top = if (cols != null) 0.dp else pad, bottom = if (cols != null) 0.dp else pad),
         verticalAlignment = Alignment.CenterVertically) {
-        @Composable fun picture(modifier: Modifier = Modifier) = Box(modifier) { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
-        if (cols == null) { picture(Modifier.opens(acts, i, 0, nameSource)); Spacer(Modifier.width(16.dp)) }
+        val tickSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val onTick by tickSource.collectIsHoveredAsState()
+        @Composable fun picture() = Box(if (lib.picking) Modifier else Modifier.ticks(acts, i, side = true, tickSource)) {
+            // the circle stands where the tick will, the picture faint behind it, so what kind of thing it is can still be seen
+            val circle = !sel && !lib.picking && (picking || (acts.computer && over))
+            Box(Modifier.graphicsLayer { alpha = if (circle) 0.35f else 1f }) { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
+            if (circle) TickCircle(onTick, Modifier.align(Alignment.Center))
+        }
+        if (cols == null) { picture(); Spacer(Modifier.width(16.dp)) }
         if (cols != null) {
             Row(Modifier.width(thumb + 12.dp + cols.of(ListColumns.Col.NAME).dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f, fill = false).opens(acts, i, 0, nameSource).heightIn(min = 40.dp + pad * 2).padding(vertical = pad), verticalAlignment = Alignment.CenterVertically) {
-                picture()
-                Spacer(Modifier.width(12.dp))
+                Box(Modifier.heightIn(min = 40.dp + pad * 2).padding(vertical = pad), contentAlignment = Alignment.Center) { picture() }
+                Row(Modifier.weight(1f, fill = false).opens(acts, i, 0, nameSource).heightIn(min = 40.dp + pad * 2).padding(start = 12.dp, top = pad, bottom = pad), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(i.name, style = MaterialTheme.typography.bodyMedium.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     listOfNotNull(where.takeIf { ListColumns.Col.WHERE !in cols.cols }, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
@@ -1681,7 +1713,7 @@ private fun BrowseClipStrip(c: Clip, block: String?, onCancel: () -> Unit, onPas
 
 /** ONE TILE of a folder's grid, as eumeter's: its own rounded ground, the picture, the name, where it is (a search below), its marks. */
 @Composable
-private fun BrowseTile(lib: FilesHost, acts: RowActs, i: Item, sel: Boolean, lit: Boolean, dropLit: Boolean, input: Modifier, starred: Boolean, where: String?) {
+private fun BrowseTile(lib: FilesHost, acts: RowActs, i: Item, sel: Boolean, lit: Boolean, dropLit: Boolean, input: Modifier, starred: Boolean, where: String?, picking: Boolean = false) {
     // on a computer its picture and its name open it, its margin selects it, and each says so under the pointer (as a row does)
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val nameSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -1711,7 +1743,13 @@ private fun BrowseTile(lib: FilesHost, acts: RowActs, i: Item, sel: Boolean, lit
         }
         // starred: the mark in the tile's corner, as the list's rows carry it
         if (starred) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).size(14.dp))
-        if (i.link != null) LinkMark(Modifier.align(Alignment.TopStart))
+        if (i.link != null) LinkMark(Modifier.align(if (acts.computer) Alignment.BottomStart else Alignment.TopStart))
+        // its circle, where the pointer is or while several are being ticked: a click there ticks, the rest of the tile is as it was
+        if (!lib.picking && !sel && (picking || (acts.computer && over))) {
+            val tickSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val onTick by tickSource.collectIsHoveredAsState()
+            Box(Modifier.align(Alignment.TopStart).size(26.dp).ticks(acts, i, side = false, tickSource)) { TickCircle(onTick) }
+        }
     }
 }
 
@@ -1977,7 +2015,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                     val start = ch.position
                     val key = measured(box).entries.firstOrNull { it.value.contains(start.x, start.y) }?.key
                     val on = key?.let { k -> shownNow().firstOrNull { keyOf(it) == k } }
-                    val beside = on != null && computer && !lib.picking && keyOf(on) !in selected && !acts.onName(on, start)
+                    val beside = on != null && computer && !lib.picking && keyOf(on) !in selected && !acts.onName(on, start) && !acts.onTick(on, start)
                     if (on != null && !beside) continue
                     // A PRESS IS ONE THING'S (Jim, 2026-12-17: dragging a column was "also holding left click like draggin a
                     // highlight box"): what is neither a row nor empty space (a column's edge or heading, the bar under the
@@ -2029,7 +2067,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
         }
         acts.newTab = onNewTab
         // (dragged by its name or picture, or with what is picked; from the rest of its row the drag is the box's, from a button nobody's)
-        acts.dragged = { i -> if (acts.taken) emptyList() else if (keyOf(i) in selected) chosen else if (computer && !lib.picking && !acts.onName(i, pressAt)) emptyList() else listOf(i) }
+        acts.dragged = { i -> if (acts.taken) emptyList() else if (keyOf(i) in selected) chosen else if (computer && !lib.picking && !acts.onName(i, pressAt) && !acts.onTick(i, pressAt)) emptyList() else listOf(i) }
         acts.opensAtOnce = { i -> computer && !lib.picking && !picking && !twoFor(prefs, i) }
         acts.hover = { k, on -> dropOver = if (on) k else if (dropOver == k) null else dropOver }
         acts.drop = dropped
@@ -2088,7 +2126,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                 }) { i ->
                 val idx = shown.indexOf(i)
                 BrowseTile(lib, acts, i, sel = keyOf(i) in selected, lit = kbd && idx == cursor, dropLit = dropOver == keyOf(i),
-                    input = if (arranging) Modifier else Modifier.itemInput(i), starred = i.loc in starredKeys, where = where(i))
+                    input = if (arranging) Modifier else Modifier.itemInput(i), starred = i.loc in starredKeys, where = where(i), picking = picking && !arranging)
             }
         } else BrowseList(lib, prefs, loc, acts, shown, sortNow, listState, listThumb, inv, entryOf = { entryOf(it) }, selected = selected,
             lit = if (kbd) cursor else -1, dropOver = dropOver, starredKeys = starredKeys, where = where, roles = roles, picking = picking,

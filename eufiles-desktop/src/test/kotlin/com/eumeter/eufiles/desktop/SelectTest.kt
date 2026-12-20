@@ -47,6 +47,36 @@ class SelectTest {
         key(Key.I, ctrl = true); until("c's details") { words().any { it.endsWith("/c.txt") } }
     }
 
+    /** Jim, 2026-12-20: "make the area on the left tickable instead of click to open". */
+    @Test fun `the left side of a row ticks it, one after another, with no Select first`() = stage {
+        fun left(n: String) = Offset(place(n).left - 24, place(n).center.y)
+        click(left("a.txt")); until("a") { shows("1 selected") }; shot("tick-list")
+        click(left("c.txt")); assertTrue(words().toString(), shows("2 selected"))
+        // the very edge of the row ticks as well; a folder is ticked, not entered; a second click takes the tick away
+        click(Offset(place("Folder").left - 44, place("Folder").center.y)); assertTrue(shows("3 selected")); assertFalse(shows("inside.txt"))
+        click(left("c.txt")); assertTrue(shows("2 selected"))
+        // Shift takes the run from the last one ticked, Ctrl on the name itself only ticks
+        click(left("a.txt")); click(left("a.txt")); click(left("c.txt"), shift = true); assertTrue(words().toString(), shows("4 selected"))
+        click(place("d.txt").center, ctrl = true); assertTrue(shows("5 selected"))
+        click(place("Folder").center, ctrl = true); assertTrue(shows("4 selected")); assertFalse(shows("inside.txt"))
+        assertEquals("nothing was opened", emptyList<String>(), opened)
+        key(Key.Escape); click("a.txt"); until("its name opens it") { opened == listOf("a.txt") }
+    }
+
+    @Test fun `a narrow list ticks on the left too, and a tile by its circle`() {
+        Stage.play("Docs", w = 520, set = { h -> File(h, "Docs").mkdirs(); listOf("a.txt", "b.txt").forEach { File(h, "Docs/$it").writeText("x") } }) {
+            click(Offset(place("a.txt").left - 30, place("a.txt").center.y + 8)); until("a") { shows("1 selected") }
+            click(Offset(8f, place("b.txt").center.y)); assertTrue(words().toString(), shows("2 selected")); assertEquals(emptyList<String>(), opened)
+        }
+        stage(mapOf("browse.view" to "grid")) {
+            // the tile's top left: found from its picture, which stands over the name
+            val n = place("a.txt"); move(n.center); settle(200); shot("tick-grid")
+            val circle = generateSequence(n.center.x) { it - 6 }.takeWhile { it > 0 }.firstNotNullOfOrNull { x ->
+                var hit: Offset? = null; for (dy in 20..110 step 10) { val p = Offset(x, n.top - dy); click(p); if (shows("1 selected") && opened.isEmpty()) { hit = p; break }; if (opened.isNotEmpty()) (opened as java.util.concurrent.CopyOnWriteArrayList<String>).clear() }; hit }
+            assertTrue("the circle or the margin ticks", circle != null)
+        }
+    }
+
     @Test fun `two clicks beside the name open it, once`() = stage {
         val p = rest("a.txt"); click(p); click(p, soon = true); until("a opens") { opened == listOf("a.txt") }; settle(500); assertEquals(1, opened.size)
     }

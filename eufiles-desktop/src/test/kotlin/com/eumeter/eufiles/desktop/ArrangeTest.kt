@@ -16,10 +16,10 @@ class ArrangeTest {
 
     @Test fun `from the list, Arrange goes to the grid, a tile is dragged, and its place is kept`() = stage {
         assertTrue("it is a list: " + words(), shows("Size"))
-        click("Arrange"); until("eumeter's Done") { shows("Done") }; shot("arranging"); assertFalse("the grid", shows("Size"))
+        click("Arrange tiles"); until("eumeter's Done") { shows("Done") }; shot("arranging"); assertFalse("the grid", shows("Size"))
         val from = place("a.txt").center; drag(from, from + Offset(0f, 300f)); settle(400)
         val there = place("a.txt"); assertTrue("it went down: " + there, there.top > from.y + 100); assertNotNull(kept())
-        click("Done"); assertFalse(shows("Done")); assertTrue("Arrange is there again", shows("Arrange"))
+        click("Done"); assertFalse(shows("Done")); assertTrue("Arrange is there again", shows("Arrange tiles"))
         assertEquals("it stays where it was put", there.top, place("a.txt").top, 12f)
         // an order one tap away, and back to the arrangement as it was left
         val arrangement = kept()
@@ -28,7 +28,7 @@ class ArrangeTest {
     }
 
     @Test fun `in the grid it is there too, and the menu still has it`() = stage(mapOf("browse.view" to "grid")) {
-        click("Arrange"); assertTrue(shows("Done")); click("Done")
+        click("Arrange tiles"); assertTrue(shows("Done")); click("Done")
         click(Offset(600f, 700f), button = androidx.compose.ui.input.pointer.PointerButton.Secondary); click("More…"); assertTrue(words().toString(), shows("Arrange tiles"))
     }
 }
