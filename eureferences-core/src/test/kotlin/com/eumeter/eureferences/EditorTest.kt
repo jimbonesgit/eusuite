@@ -14,8 +14,10 @@ import java.nio.file.Files
 
 /** eureferences as euoffice's page asks it (docs/EUREFERENCES.md "In euoffice"). Invented works in a throwaway folder; no Zotero. */
 class EditorTest {
+    private val left = ArrayList<java.io.File>()
+    @org.junit.After fun tidy() { left.forEach { it.deleteRecursively() } }
     private fun shelf(): File {
-        val dir = Files.createTempDirectory("euref-editor").toFile()
+        val dir = Files.createTempDirectory("euref-editor").toFile(); left += dir
         File(dir, "library.json").writeText(CslJson.write(BibTex.parse(Samples.BIB)))
         dir.deleteOnExit()
         return dir
