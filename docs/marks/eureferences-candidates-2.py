@@ -110,12 +110,13 @@ def r13():
 
 
 def r14():
-    """Scholarship: the mortarboard solid, its tassel in the dial's dots."""
+    """Scholarship: the mortarboard solid, its tassel in the dial's dots. The cap under the board is the deeper tone
+    (eufiles' back of the folder), touching it: until 2026-12-20 a black band stood between them (Jim: "black
+    outlines no others do ugly and inconsistent please remove")."""
     body = qfill([((38.0, 49.0), (38.0, 56.0), (38.0, 63.0)), ((38.0, 63.0), (54.0, 76.0), (70.0, 63.0)),
-                  ((70.0, 63.0), (70.0, 56.0), (70.0, 49.0)), ((70.0, 49.0), (54.0, 40.0), (38.0, 49.0))])
+                  ((70.0, 63.0), (70.0, 56.0), (70.0, 49.0)), ((70.0, 49.0), (54.0, 40.0), (38.0, 49.0))], '#C9502F')
     board = [(54.0, 29.0), (84.0, 42.5), (54.0, 56.0), (24.0, 42.5)]
-    out = [body, poly(board, G)] + line(board + board[:1], 8.0, G)
-    out += [poly(board)] + line(board + board[:1], 3.0)
+    out = [body, poly(board)] + line(board + board[:1], 3.0)
     out += [dot(82.5, 51.5, 1.9), dot(82.5, 58.5, 2.3), dot(82.5, 66.8, 3.4)]
     return out
 

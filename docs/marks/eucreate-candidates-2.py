@@ -12,7 +12,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load(name, f):
     s = importlib.util.spec_from_file_location(name, os.path.join(HERE, f)); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 R1 = load('eucreate_1', 'eucreate-candidates.py'); M = R1.M
-brush, dot, quad = R1.brush, M.dot, M.quad
+dot, quad = M.dot, M.quad
+
+
+def brush(at, deg, k=1.0):
+    """Round 1's brush without the black rings between its parts (Jim, 2026-12-20, of eureferences' mark: "black
+    outlines no others do ugly and inconsistent please remove. ensure not in eucreate either"): the ferrule is the
+    family's deeper tone, and the parts touch."""
+    S = lambda pts, *fill: M.poly(R1.slanted([(x * k, y * k) for x, y in pts], at, deg), *fill)
+    hair = [quad((0, 0), (-9.5, -9), (-5.5, -19), i / 14) for i in range(15)] + [quad((5.5, -19), (9.5, -9), (0, 0), i / 14) for i in range(15)]
+    return [S([(-5.5, -18), (5.5, -18), (4.8, -30), (-4.8, -30)], '#C9502F'), S(hair), S([(-4.8, -29), (4.8, -29), (2.2, -60), (-2.2, -60)])]
+
+
 TIP = (50.0, 68.0)
 
 
