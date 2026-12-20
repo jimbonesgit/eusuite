@@ -26,6 +26,10 @@
      "text": "Turn a word up or down in weight and the list follows."
     },
     {
+     "title": "A place by its name",
+     "text": "Type a name and press search. It is found just outside the map too, with a letter or two wrong, or with its street or kind beside it. The map goes there, and one tap takes you back. If nothing has that name it says so, and offers to look further out."
+    },
+    {
      "title": "Why it is here",
      "text": "Each place says what matched: its name, its cuisine, its kind, or a tag someone added."
     },
@@ -59,6 +63,10 @@
   {
    "title": "The map",
    "items": [
+    {
+     "title": "One colour for each kind",
+     "text": "Restaurants, cafés, bars, quick bites and food shops each keep their colour on the map, in the list, in the filters and in a search. A full dot is open, an empty ring is closed, and a larger dot is nearer the top of the list."
+    },
     {
      "title": "Layers",
      "text": "Different base maps, hills, overlays, and a globe when you zoom far out."
@@ -190,6 +198,16 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "Each kind of place keeps its own colour, with or without a search or filters.",
+    "A full dot is open and an empty ring is closed.",
+    "Search finds a place by its name just outside the map, or with a letter or two wrong, and goes there.",
+    "One tap takes you back to where the map was.",
+    "When nothing has that name it says so, and offers to look further out."
+   ]
+  },
   {
    "date": "2026-12-17",
    "items": [

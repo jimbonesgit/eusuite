@@ -227,7 +227,9 @@ resolves there. The online name search asks for each hit's names
 (`namedetails`) so its rows are listed the same way.
 
 A name search matches any `name:*`, `int_name`, `alt_name`, whatever the
-accents. **Local before nonlocal in order too**: of name matches that are
+accents, and a name that nearly fits: turned round, with its kind, street or
+town beside it, or a letter or two wrong (`nameFit`; only a word nobody knows
+may be misspelt, so "pizza restaurant" stays a search for pizza). **Local before nonlocal in order too**: of name matches that are
 otherwise equally strong (same tier, score and prominence), those whose
 *local* name matched list above those matched only through a name in another
 language (`localNamesFirst` in `search.js`; the gazetteer breaks its ties

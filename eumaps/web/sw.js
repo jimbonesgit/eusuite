@@ -1,6 +1,6 @@
 // Service worker: the app shell and knowledge files work offline; map tiles,
 // Overpass and the proxy always go to the network. Bump VERSION when files change.
-const VERSION = 'eumaps-v28';
+const VERSION = 'eumaps-v29';
 // City timetables a person downloaded (src/transit/shelf.js) live in their own cache: never swept here.
 const KEEP = new Set([VERSION, 'eumaps-timetables']);
 const SHELL = [
