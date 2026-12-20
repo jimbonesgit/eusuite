@@ -232,7 +232,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         theirs.remove(conv, id)
         val ours = id in closed
         if (ours || reason != Parse.CLOSED_BY_CALL) return
-        later(1500) { if (Parse.closedReads(reason, false, at, news[conv]) && (store.conv(conv)?.unread ?: 0) > 0) store.markRead(conv) }
+        later(1500) { if (Parse.closedReads(reason, false, at, news[conv]) && (store.conv(conv)?.unread ?: 0) > 0) { store.noteUse(conv, com.eumeter.eumessages.ByApp.ELSEWHERE); store.markRead(conv) } }
     }
 
     /** Call notifications waiting for their id: (sender, cookie) → (row, its key); and those shown: id → (row, key). */

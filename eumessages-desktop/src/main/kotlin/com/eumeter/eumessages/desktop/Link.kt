@@ -245,6 +245,8 @@ class Link(
     private fun write(o: JSONObject) { line?.write(o.toString()) }
 
     /** Whether Enter here sends this conversation's message from the phone, now. */
+    /** The phone can answer somebody in [pkg] right now. */
+    fun canSendTo(pkg: String): Boolean = up && replyable.any { it.startsWith(pkg + "\u0000") }
     fun canSend(c: Conv): Boolean = up && key(c.pkg, c.key) in replyable
     /** Whether a phone is chosen at all, here or by riding eusync's Nearby (for saying why a message cannot go through it). */
     val chosen get() = address.isNotBlank() || riding
@@ -289,6 +291,14 @@ class Link(
 
     private fun sendNotifyOut() {
         for ((k, n) in notifyOut) { write(JSONObject().put("t", "notify").put("pkg", k.first).put("key", k.second).put("n", n)); notifySent += k }
+    }
+
+    /** Which community the phone files each group under; what it said last is kept, so a group it no longer files comes out here too. */
+    private fun filedFromPhone(a: org.json.JSONArray) {
+        val filed = (0 until a.length()).map { a.getJSONObject(it) }.associate { (it.optString("pkg") to it.optString("key")) to it.optString("c") }.filterValues { it.isNotBlank() }
+        val before = store.pref("link.filed").split('\n').mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toSet()
+        store.fileFromPhone(filed, before)
+        store.setPrefQuiet("link.filed", filed.keys.joinToString("\n") { it.first + "\t" + it.second })
     }
 
     /** The phone's notification settings arrived with its state. */
@@ -372,6 +382,7 @@ class Link(
                 }
                 store.setUnread(carried.toSet(), counts)
                 o.optJSONArray("notify")?.let(::notifyFromPhone)
+                o.optJSONArray("filed")?.let(::filedFromPhone)
                 store.bump()
             }
             "sent" -> {

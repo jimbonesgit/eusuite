@@ -4,6 +4,13 @@ import com.eumeter.ui.grid.GRID_COLUMNS
 import com.eumeter.ui.grid.GridEdit
 
 /**
+ * A tile on the grid the person arranges: a conversation, or one of their groups. It stands on eumeter's home grid
+ * (TilePlacement): [col], [row] and its span in that grid's cells, on [page] (eumeter's pages); [col] < 0 = not placed yet
+ * (it takes the first free place).
+ */
+data class Tile(val id: Long, val kind: String, val ref: String, val col: Int = -1, val row: Int = 0, val colSpan: Int = TilePlacement.SPAN, val rowSpan: Int = TilePlacement.ROWS, val page: Int = 0)
+
+/**
  * WHERE THE GRID'S TILES STAND (Jim, 2026-11-20: "why the hell is
  * eumessages grid yet another bespoke different grid organization system??
  * … the whole point is its a familiar interface"). The grid is eumeter's

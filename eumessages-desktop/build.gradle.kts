@@ -23,6 +23,22 @@ kotlin {
     sourceSets["main"].kotlin.srcDir("../eumessages/src/main/kotlin/com/eumeter/eumessages/shared")
 }
 
+// THE GRID IS EUMETER'S OWN (docs/EUMESSAGES_CLIENTS.md §7b): the same files the phone's build.gradle.kts compiles,
+// from where they live, for the shared PeopleGrid
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (!name.contains("Test")) source(
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/GridEdit.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/PanelGridLayout.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/EditTileGrid.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/BumpPreview.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/PageIndicatorDots.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/TilePages.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt",
+        // the family's one zoom arithmetic (euview's pictures, video and PDF pages): the picture viewer here zooms by it
+    )
+}
+
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
 dependencies {

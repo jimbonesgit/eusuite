@@ -32,17 +32,12 @@ data class Conv(
     val remindNote: String,
     /** [Rules.MESSAGES] or [Rules.EMAILS]: what its notifications file themselves under. */
     val kind: Int = Rules.MESSAGES,
+    /** [space] is the group's community, as its notifications name it (shared/Communities.kt): the list heads it as one. False = a group the person made. */
+    val community: Boolean = false,
 ) { val quiet get() = notify == 1 }
 
 /** A message found by what it carries (a picture, a link, a file, a star), with where it came from. */
 data class Found(val msg: Msg, val conv: Long, val title: String, val pkg: String)
-
-/**
- * A tile on the grid the person arranges: a conversation, or one of their groups. It stands on eumeter's home grid
- * (TilePlacement): [col], [row] and its span in that grid's cells, on [page] (eumeter's pages); [col] < 0 = not placed yet
- * (it takes the first free place).
- */
-data class Tile(val id: Long, val kind: String, val ref: String, val col: Int = -1, val row: Int = 0, val colSpan: Int = TilePlacement.SPAN, val rowSpan: Int = TilePlacement.ROWS, val page: Int = 0)
 
 /** A message written and waiting: for its time, or for the few seconds in which it can still be taken back. [waiting] = its time came and it could not go by itself. */
 data class Pending(val id: Long, val conv: Long, val text: String, val due: Long, val waiting: Boolean)
@@ -112,7 +107,9 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 15) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 16) {
+
+    private val app = context.applicationContext
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -156,18 +153,6 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
      * no"): each text sent as the SMS app asks the network to say when it reached the other phone (Sms.handOver,
      * SmsDeliveredReceiver), shown as "Arrived" under it. Off until switched on, as in most phones' messaging apps.
      */
-    /** EACH APP AS ITSELF (Frame.kt): eumessages as a strip of the messaging apps, each shown as itself. Off unless asked. */
-    var appsFrame: Boolean
-        get() = prefs.getBoolean("appsFrame", false)
-        set(v) { prefs.edit().putBoolean("appsFrame", v).apply(); bump() }
-    /** Its tiles' order (FrameOrder) and the tile chosen ("" = Together). */
-    var frameOrder: String
-        get() = prefs.getString("frameOrder", "").orEmpty()
-        set(v) { prefs.edit().putString("frameOrder", v).apply() }
-    var frameShown: String
-        get() = prefs.getString("frameShown", "").orEmpty()
-        set(v) { prefs.edit().putString("frameShown", v).apply() }
-
     var smsReports: Boolean
         get() = prefs.getBoolean("smsReports", false)
         set(v) { prefs.edit().putBoolean("smsReports", v).apply(); bump() }
@@ -280,6 +265,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2))) }
     }
 
+    /** Every group under a community: app, key, community, told to the linked computer (its own programs never name one). */
+    fun filedConvs(): List<Triple<String, String, String>> = readableDatabase.rawQuery("SELECT pkg, key, space FROM conv WHERE $communityCol", null).use { c ->
+        buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) }
+    }
+
     fun convStates(): List<Triple<String, String, Int>> = readableDatabase.rawQuery("SELECT pkg, key, unread FROM conv", null).use { c ->
         buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2))) }
     }
@@ -334,7 +324,31 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v13(db)
         v14(db)
         v15(db)
-        db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0, reply INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL(ByApp.TABLE)
+    }
+
+    /**
+     * v16 (2026-12-20): what was done with a conversation on a day (ByApp: the order by real use), whether an app's
+     * notifications can be answered, and every group held filed under its community again, now that the line under
+     * the title counts. An app a message of the person's own is held from can be answered.
+     */
+    private fun v16(db: SQLiteDatabase) {
+        db.execSQL(ByApp.TABLE)
+        db.execSQL("ALTER TABLE source ADD COLUMN reply INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE source SET reply=1 WHERE pkg IN (SELECT c.pkg FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=1)")
+        data class G(val pkg: String, val kept: Communities.Kept, val filed: Boolean)
+        val held = db.rawQuery("SELECT id, pkg, title, context, grp, raw, space, space_auto FROM conv WHERE kind=${Rules.MESSAGES}", null).use { c ->
+            buildList { while (c.moveToNext()) {
+                val title = c.getString(2)
+                val line = c.getString(3).ifBlank { Communities.lineOf(title, c.getString(5), appLabel(app, c.getString(1))) }
+                add(G(c.getString(1), Communities.Kept(c.getLong(0), title, line, c.getInt(4) != 0), c.getString(6).isNotEmpty() || c.getInt(7) != 0))
+            } }
+        }
+        for ((pkg, of) in held.groupBy { it.pkg }) {
+            val filed = of.filter { it.filed }.map { it.kept.id }.toSet()
+            for ((id, community) in Communities.fileAll(of.map { it.kept }, appLabel(app, pkg))) if (id !in filed) db.execSQL("UPDATE conv SET space=?, space_auto=1 WHERE id=?", arrayOf(community, id))
+        }
     }
 
     /** v12: the file a message from a WhatsApp backup refers to (Msg.ref), read from WhatsApp's folder where it lies. */
@@ -438,6 +452,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (oldVersion < 13) v13(db)
         if (oldVersion < 14) v14(db)
         if (oldVersion < 15) v15(db)
+        if (oldVersion < 16) v16(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -546,12 +561,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                     put("pkg", pkg); put("key", p.key); put("title", p.title); put("grp", if (p.group) 1 else 0); put("kind", p.kind)
                 })
                 changed = true
-                if (p.group) fileUnderCommunity(db, id, pkg, p)
-            } else if (p.group && p.context.isNotBlank()) {
-                // a group first seen without its community written under it: filed once a notification says it
-                // (never one the person filed or took out themselves: fileUnderCommunity asks space_auto=0 and no space)
-                fileUnderCommunity(db, id, pkg, p)
             }
+            // a group first seen without its community written anywhere is filed once a notification says it
+            // (never one the person filed or took out themselves: fileUnderCommunity asks space_auto=0 and no space)
+            if (p.kind == Rules.MESSAGES && (changed || p.context.isNotBlank())) fileUnderCommunity(db, id, pkg, p)
             val stoodIn = HashSet<Rules.Sig>()
             if (change != null) {
                 for (g in change.gone) if (markGone(db, id, g.time, g.sender, g.text)) changed = true
@@ -657,17 +670,26 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     }
 
     /**
-     * A new group whose title reads "Community: Group" is filed under the
-     * community when the notification confirms it ([Rules.fileUnder]) — and
-     * the community's other groups, seen earlier and not yet filed, with it.
+     * A group is filed under its community, from its title or the line under it ([Communities.fileUnder]) — and the
+     * community's other groups, seen earlier and not yet filed, with it. The same line under a chat of two says it is
+     * the account and no community: what was filed by it comes out again.
      * Never touches a conversation the person filed (or unfiled) themselves.
      */
     private fun fileUnderCommunity(db: SQLiteDatabase, id: Long, pkg: String, p: Parsed) {
+        if (!p.group) {
+            if (p.context.isNotBlank()) db.execSQL(
+                "UPDATE conv SET space='', space_auto=0 WHERE pkg=? AND space_auto=1 AND space=? COLLATE NOCASE AND instr(title, space)!=1", arrayOf(pkg, p.context.trim()),
+            )
+            return
+        }
+        if (p.context.isBlank() && Communities.parse(p.title) == null) return
         val others = db.rawQuery("SELECT id, title FROM conv WHERE pkg=? AND grp=1 AND id!=?", arrayOf(pkg, id.toString())).use { c ->
             buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }
         }
-        val community = Rules.fileUnder(p.title, p.context, others.map { it.second }) ?: return
-        val siblings = others.filter { Rules.community(it.second)?.community == community }.map { it.first }
+        val alone = db.rawQuery("SELECT DISTINCT context FROM conv WHERE pkg=? AND grp=0 AND context!=''", arrayOf(pkg)).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        val speakers = p.messages.map { it.sender }.filter { it.isNotEmpty() && it != p.context }
+        val community = Communities.fileUnder(p.title, p.context, others.map { it.second }, alone, appLabel(app, pkg), speakers) ?: return
+        val siblings = others.filter { Communities.parse(it.second)?.community == community }.map { it.first }
         for (c in siblings + id) db.execSQL("UPDATE conv SET space=?, space_auto=1 WHERE id=? AND space_auto=0 AND space=''", arrayOf(community, c))
     }
 
@@ -1181,8 +1203,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         bump()
     }
 
-    /** The groups the person has made, the one most recently heard from first. */
-    fun spaces(): List<String> = readableDatabase.rawQuery("SELECT space FROM conv WHERE space!=''" + kindClause() + " GROUP BY space ORDER BY MAX(last_time) DESC", null).use { c ->
+    /** The groups and communities there are, the one most recently heard from first; [own] = only the groups the person made. */
+    fun spaces(own: Boolean = false): List<String> = readableDatabase.rawQuery("SELECT space FROM conv WHERE space!=''" + (if (own) " AND NOT $communityCol" else "") + kindClause() + " GROUP BY space ORDER BY MAX(last_time) DESC", null).use { c ->
         buildList { while (c.moveToNext()) add(c.getString(0)) }
     }
 
@@ -1227,6 +1249,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         "pictures" -> "m.media IS NOT NULL"
         "links" -> "(m.text LIKE '%http://%' OR m.text LIKE '%https://%' OR m.text LIKE '%www.%')"
         "files" -> "(m.media IS NULL AND (m.text LIKE '[attachment%' OR m.text IN ('[audio]','[video]','[media]','[picture]')))"
+        // Sent and Reactions stand among the kinds as soon as any message is held: empty, they say why
+        Kinds.SENT, Kinds.REACTIONS -> "1"
         else -> "m.star=1"
     }
 
@@ -1236,18 +1260,84 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
      * message (four whole-history scans, one of them reading every message's words) made each arrival cost more
      * the longer the history grew.
      */
-    fun contentCounts(): Map<String, Int> = listOf("pictures", "links", "files", "starred").associateWith { k ->
-        readableDatabase.rawQuery("SELECT EXISTS(SELECT 1 FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(k)}" + kindClause("c.kind") + ")", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    fun contentCounts(pkg: String? = null): Map<String, Int> = Kinds.all.map { it.first }.associateWith { k ->
+        readableDatabase.rawQuery("SELECT EXISTS(SELECT 1 FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(k)}" + of(pkg) + ")", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
     /** Messages carrying [kind], newest first, across every conversation (or within [conv]). */
-    fun found(kind: String, conv: Long? = null, max: Int = 400): List<Found> =
+    fun found(kind: String, conv: Long? = null, max: Int = 400, pkg: String? = null): List<Found> =
         readableDatabase.rawQuery(
             "SELECT m.id, m.sender, m.text, m.time, m.out, m.media, m.star, m.conv, c.title, c.pkg FROM msg m JOIN conv c ON c.id=m.conv " +
-                "WHERE ${carries(kind)}" + kindClause("c.kind") + (if (conv != null) " AND m.conv=$conv" else "") + " ORDER BY m.time DESC LIMIT $max", null,
+                "WHERE ${carries(kind)}" + of(pkg) + (if (conv != null) " AND m.conv=$conv" else "") + " ORDER BY m.time DESC LIMIT $max", null,
         ).use { c ->
             buildList { while (c.moveToNext()) add(Found(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0), c.getLong(7), c.getString(8), c.getString(9))) }
         }
+
+    /** Everything the person sent that is held, newest first (shared/Kinds.kt), in conversation [pkg] only when asked. */
+    fun sent(max: Int, pkg: String? = null): List<Kinds.Sent> = readableDatabase.rawQuery(Kinds.sentSql("state", of(pkg), max), null).use { c ->
+        buildList { while (c.moveToNext()) add(Kinds.sent(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getInt(6), c.getInt(7) != 0, appLabel(app, c.getString(2)))) }
+    }
+
+    /** Every reaction held, newest first: each app's line, and what WhatsApp's page drew that no line told of. */
+    fun reactions(max: Int, pkg: String? = null): List<Kinds.Reaction> {
+        val lines = readableDatabase.rawQuery(Kinds.reactionSql(of(pkg), max), null).use { c ->
+            buildList { while (c.moveToNext()) add(Kinds.fromLine(
+                c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getInt(6) != 0, c.getString(7), c.getString(8),
+                if (c.isNull(9)) null else c.getLong(9), c.getString(10), c.getInt(11) != 0, c.getString(12), c.getInt(13) != 0,
+            )) }
+        }
+        val told = lines.filter { it.about != null }.map { it.at to it.emoji }.toSet()
+        val page = readableDatabase.rawQuery(Kinds.pageSql(of(pkg), max), null).use { c ->
+            buildList { while (c.moveToNext()) addAll(Kinds.fromPage(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getInt(6) != 0, c.getString(7), c.getString(8), c.getInt(9) != 0, told)) }
+        }
+        return Kinds.together(lines, page, max)
+    }
+    private fun of(pkg: String?) = kindClause("c.kind") + if (pkg == null) "" else " AND c.pkg='${pkg.replace("'", "''")}'"
+
+    // ── by app (shared/ByApp.kt) ────────────────────────────────────────────
+
+    /** [conv] was opened (or, told by its app, read elsewhere): kept once a day, the most that was done. Quiet: no screen is told. */
+    fun noteUse(conv: Long, how: Int, at: Long = System.currentTimeMillis()) {
+        if (conv < 0) return
+        val db = writableDatabase; val day = ByApp.day(at)
+        db.execSQL(ByApp.NOTE_NEW, arrayOf<Any>(conv, day, how))
+        db.execSQL(ByApp.NOTE_MORE, arrayOf<Any>(how, conv, day, how))
+    }
+
+    /** Each app's last thirty days. */
+    fun uses(apps: List<Pair<String, Long>>, now: Long = System.currentTimeMillis()): List<ByApp.Use> {
+        val since = now - ByApp.DAYS * ByApp.DAY
+        return ByApp.uses(apps, readableDatabase.rawQuery(ByApp.USE_SQL, arrayOf(since.toString(), now.toString(), ByApp.day(since).toString())).use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getInt(1), c.getInt(2))) }
+        })
+    }
+
+    /** Each app's newest line: the apps messages come from that are switched on (mail apps while mail shows here). */
+    fun lastByApp(kind: Int? = null): List<ByApp.Last> {
+        val off = excluded()
+        return readableDatabase.rawQuery(ByApp.lastSql(kindClause() + if (kind == null) "" else " AND kind=$kind"), null).use { c ->
+            buildList { while (c.moveToNext()) if (c.getString(0) !in off) add(ByApp.Last(c.getString(0), c.getString(1), c.getInt(2) != 0, c.getString(3), c.getString(4), c.getLong(5), c.getInt(6) != 0)) }
+        }.sortedByDescending { it.time }
+    }
+
+    /** What the person set by hand in By app: pins and places. */
+    var byAppHand: ByApp.Hand
+        get() = ByApp.Hand.read(prefs.getString("byAppHand", "").orEmpty())
+        set(v) { prefs.edit().putString("byAppHand", v.write()).apply(); bump() }
+    /** Offers to link put away for good: an app's id on its row in By app, or a kind ("sent", "reactions"). */
+    var noLink: Set<String>
+        get() = prefs.getStringSet("noLink", emptySet()) ?: emptySet()
+        set(v) { prefs.edit().putStringSet("noLink", v).apply(); bump() }
+
+    @Volatile private var answersCache: Set<String>? = null
+    /** Apps whose notifications have been seen with an answer field. */
+    fun answers(): Set<String> = answersCache ?: readableDatabase.rawQuery("SELECT pkg FROM source WHERE reply=1", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }.also { answersCache = it }
+    fun noteAnswers(pkg: String) {
+        if (pkg in answers()) return
+        writableDatabase.execSQL("UPDATE source SET reply=1 WHERE pkg=?", arrayOf(pkg))
+        answersCache = null
+        bump()
+    }
 
     /** When each message from the other side arrived since [since], and through which app — the mirror's raw material. */
     fun arrivals(since: Long): List<Pair<Long, String>> = readableDatabase.rawQuery(
@@ -1321,6 +1411,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     fun markRead(pkg: String, key: String) {
         val id = readableDatabase.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=? AND unread>0", arrayOf(pkg, key)).use { if (it.moveToFirst()) it.getLong(0) else return }
+        noteUse(id, ByApp.ELSEWHERE)
         markRead(id)
     }
 
@@ -1332,6 +1423,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun leaveUnread(pkg: String, key: String, left: Int) {
         if (left <= 0) return markRead(pkg, key)
         val id = readableDatabase.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=? AND unread>?", arrayOf(pkg, key, left.toString())).use { if (it.moveToFirst()) it.getLong(0) else return }
+        noteUse(id, ByApp.ELSEWHERE)
         set(id, "unread", left)
     }
 
@@ -1347,7 +1439,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             while (c.moveToNext()) java.io.File(mediaDir, c.getString(0)).delete()
         }
         avatarFile(conv).delete(); senderFaces(conv).forEach { it.delete() }
-        db.delete("grid", "kind='conv' AND ref=?", arrayOf(conv.toString())); db.delete("outbox", "conv=?", arrayOf(conv.toString()))
+        db.delete("grid", "kind='conv' AND ref=?", arrayOf(conv.toString())); db.delete("outbox", "conv=?", arrayOf(conv.toString())); db.delete("used", "conv=?", arrayOf(conv.toString()))
         db.delete("msg", "conv=?", arrayOf(conv.toString())); db.delete("conv", "id=?", arrayOf(conv.toString()))
         touched(conv)
         bump()
@@ -1356,7 +1448,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     @Synchronized
     fun deleteAll() {
         val db = writableDatabase
-        db.delete("msg", null, null); db.delete("conv", null, null); db.delete("grid", null, null); db.delete("outbox", null, null); db.delete("skipped", null, null)
+        db.delete("msg", null, null); db.delete("conv", null, null); db.delete("grid", null, null); db.delete("outbox", null, null); db.delete("skipped", null, null); db.delete("used", null, null)
         prefs.edit().remove("linkEpoch").apply()
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }; senderDir.listFiles()?.forEach { it.delete() }; senderDir.mkdirs()
         touchedAll()
@@ -1364,7 +1456,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     }
 
     fun setIncluded(pkg: String, on: Boolean) {
-        writableDatabase.execSQL("INSERT OR REPLACE INTO source(pkg, included) VALUES(?, ?)", arrayOf(pkg, if (on) 1 else 0))
+        writableDatabase.execSQL("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", arrayOf(pkg))
+        writableDatabase.execSQL("UPDATE source SET included=? WHERE pkg=?", arrayOf<Any>(if (on) 1 else 0, pkg))
         excludedCache = null
         bump()
     }
@@ -1381,12 +1474,14 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         id = c.getLong(0), pkg = c.getString(1), key = c.getString(2), title = c.getString(3), group = c.getInt(4) != 0,
         lastTime = c.getLong(5), lastText = c.getString(6), lastSender = c.getString(7), lastOut = c.getInt(8) != 0,
         unread = c.getInt(9), pinned = c.getInt(10) != 0, archived = c.getInt(11) != 0, draft = c.getString(12), addr = c.getString(13), context = c.getString(14), space = c.getString(15),
-        color = c.getString(16), notify = c.getInt(17), remindAt = c.getLong(18), remindNote = c.getString(19), kind = c.getInt(20),
+        color = c.getString(16), notify = c.getInt(17), remindAt = c.getLong(18), remindNote = c.getString(19), kind = c.getInt(20), community = c.getInt(21) != 0,
     )
-    private val convCols = "id, pkg, key, title, grp, last_time, last_text, last_sender, last_out, unread, pinned, archived, draft, addr, context, space, color, notify, remind_at, remind_note, kind"
+    /** The conversation's group is a community: eumessages filed it from its notifications, or the person put it beside ones so filed. */
+    private val communityCol get() = "(space!='' AND (space_auto=1 OR EXISTS(SELECT 1 FROM conv x WHERE x.pkg=conv.pkg AND x.space=conv.space AND x.space_auto=1)))"
+    private val convCols get() = "id, pkg, key, title, grp, last_time, last_text, last_sender, last_out, unread, pinned, archived, draft, addr, context, space, color, notify, remind_at, remind_note, kind, $communityCol"
 
     /** Pinned first, then newest first. [query] matches names and message text. */
-    fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean, space: String? = null, later: Boolean = false, kind: Int? = null): List<Hit> {
+    fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean, space: String? = null, later: Boolean = false, kind: Int? = null, communities: Boolean = false): List<Hit> {
         val where = StringBuilder("archived=?"); val args = mutableListOf(if (archived) "1" else "0")
         where.append(kindClause())
         if (kind != null) where.append(" AND kind=$kind")
@@ -1394,6 +1489,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (unreadOnly) where.append(" AND unread>0")
         if (space != null) { where.append(" AND space=?"); args += space }
         if (later) where.append(" AND remind_at>0")
+        if (communities) where.append(" AND $communityCol")
         // every word, in any order, in the name or a message (shared/Search.kt, the desktop's rule too)
         val words = Search.words(query)
         Search.convClause(words).let { (sql, a) -> where.append(sql); args.addAll(a) }
@@ -1402,7 +1498,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             buildList {
                 while (c.moveToNext()) {
                     val cv = conv(c)
-                    val rest = Search.notInName(cv.title, words)
+                    val rest = Search.notInName(cv.title + "\n" + cv.space, words)
                     add(Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest)))
                 }
             }
@@ -1430,7 +1526,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         "SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + kindClause() + (if (kind != null) " AND kind=$kind" else ""), null,
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
-    /** Unread conversations per app (not archived, not muted): the strip's orbs (Frame.kt). */
+    /** Whether any group stands under a community. */
+    fun hasCommunities(): Boolean = readableDatabase.rawQuery("SELECT EXISTS(SELECT 1 FROM conv WHERE space_auto=1 AND space!=''" + kindClause() + ")", null).use { it.moveToFirst() && it.getInt(0) == 1 }
+
+    /** Unread conversations per app (not archived, not muted): By app's counts. */
     fun unreadBySource(): Map<String, Int> = readableDatabase.rawQuery(
         "SELECT pkg, COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + kindClause() + " GROUP BY pkg", null,
     ).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
@@ -1502,6 +1601,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         ).use { cur -> buildList { while (cur.moveToNext()) add(msg(cur)) } }.filter { it.reactTo in ids }.groupBy { it.reactTo!! }
         return Page(msgs, reactions, more)
     }
+
+    /** How many of the conversation's newest rows have to be read for [msg] to be among them (a thread opened at a message). */
+    fun countFrom(conv: Long, msg: Long): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM msg WHERE conv=? AND time>=(SELECT time FROM msg WHERE id=?)", arrayOf(conv.toString(), msg.toString()),
+    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     /** How many conversations of each category are held (whether or not the category is in the inbox). */
     fun kindCounts(): Pair<Int, Int> = readableDatabase.rawQuery("SELECT SUM(kind=0), SUM(kind=1) FROM conv", null).use { if (it.moveToFirst()) it.getInt(0) to it.getInt(1) else 0 to 0 }

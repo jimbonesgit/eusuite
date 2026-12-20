@@ -25,7 +25,7 @@ data class Look(
     val wallpaperAt: Long = 0,
     /** How far the wallpaper is dimmed towards the background, 0..1. */
     val wallpaperDim: Float = 0.72f,
-    /** 0 = the list (newest first), 1 = the grid the person arranged. */
+    /** The home's view ([HomeView]): 0 = the list (newest first), 1 = the grid the person arranged, 2 = by app. */
     val home: Int = 0,
     /** Seconds every message is held before it goes, with Undo; 0 = goes at once. */
     val holdSeconds: Int = 0,
@@ -45,10 +45,15 @@ data class Look(
             flow.value = Look(
                 mode = p.getInt("mode", 1), accent = p.getString("accent", null), textScale = p.getFloat("textScale", 1f),
                 compact = p.getBoolean("compact", false), bubbles = p.getInt("bubbles", 0), wallpaperAt = p.getLong("wallpaperAt", 0),
-                wallpaperDim = p.getFloat("wallpaperDim", 0.72f), home = p.getInt("home", 0), holdSeconds = p.getInt("holdSeconds", 0),
+                wallpaperDim = p.getFloat("wallpaperDim", 0.72f), home = HomeView.of(p.getInt("home", 0)), holdSeconds = p.getInt("holdSeconds", 0),
                 motion = p.getBoolean("motion", true),
             )
             loaded = true
+            // "Each app as itself" (2026-12-18..20) was a switch of its own, deep in Settings; it is the home's third
+            // view now, and whoever had it on starts there
+            val old = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+            if (old.getBoolean("appsFrame", false)) set(context) { it.copy(home = HomeView.BY_APP) }
+            if (old.contains("appsFrame")) old.edit().remove("appsFrame").remove("frameOrder").remove("frameShown").apply()
         }
 
         fun set(context: Context, change: (Look) -> Look) {

@@ -1,7 +1,12 @@
 package com.eumeter.eumessages.desktop
 
 import com.eumeter.eumessages.WaPage
+import com.eumeter.eumessages.ByApp
 import com.eumeter.eumessages.Calls
+import com.eumeter.eumessages.Communities
+import com.eumeter.eumessages.Kinds
+import com.eumeter.eumessages.Tile
+import com.eumeter.eumessages.TilePlacement
 import com.eumeter.eumessages.ThreadCarry
 
 import com.eumeter.common.Reactions
@@ -38,6 +43,8 @@ data class Conv(
      */
     val notify: Int,
     val remindAt: Long, val remindNote: String,
+    /** [space] is the group's community (the shared Communities rule); false = a group the person made. */
+    val community: Boolean = false,
 ) { val quiet get() = notify == 1; val through get() = notify == 2 }
 
 /** A conversation as the inbox lists it; [snippet] = the message a search matched, when it was not the name. */
@@ -150,6 +157,22 @@ class Store(val home: File) {
             x("ALTER TABLE msg ADD COLUMN wid TEXT"); x("ALTER TABLE msg ADD COLUMN wreact TEXT")
             x("ALTER TABLE msg ADD COLUMN got INTEGER NOT NULL DEFAULT 0"); x("ALTER TABLE msg ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
         }
+        // 11 (the phone's v9, v10 and v16): a tile has its cell and page on the grid; a group is filed under its community
+        // by eumessages (space_auto 1) or by the person (2, never refiled); what was done with a conversation on a day
+        val grid = q("PRAGMA table_info(grid)") { buildSet { while (it.next()) add(it.getString("name")) } }
+        if ("gcol" !in grid) {
+            x("ALTER TABLE grid ADD COLUMN gcol INTEGER NOT NULL DEFAULT -1"); x("ALTER TABLE grid ADD COLUMN grow INTEGER NOT NULL DEFAULT 0")
+            x("ALTER TABLE grid ADD COLUMN gcs INTEGER NOT NULL DEFAULT ${TilePlacement.SPAN}"); x("ALTER TABLE grid ADD COLUMN grs INTEGER NOT NULL DEFAULT ${TilePlacement.ROWS}")
+            x("ALTER TABLE grid ADD COLUMN gpage INTEGER NOT NULL DEFAULT 0")
+        }
+        x(ByApp.TABLE)
+        if ("space_auto" !in q("PRAGMA table_info(conv)") { buildSet { while (it.next()) add(it.getString("name")) } }) {
+            x("ALTER TABLE conv ADD COLUMN space_auto INTEGER NOT NULL DEFAULT 0")
+            // (a delete's leftovers from before have the old columns: nothing can be undone across a restart, resume() clears them)
+            if (long("SELECT 1 FROM sqlite_master WHERE name='gone_conv'") > 0) x("ALTER TABLE gone_conv ADD COLUMN space_auto INTEGER NOT NULL DEFAULT 0")
+            x("UPDATE conv SET space_auto=2 WHERE space!=''")
+            fileAllCommunities()
+        }
         // conversations deleted and still inside their Undo time (deleteConv); their messages wait under -id
         x("CREATE TABLE IF NOT EXISTS gone_conv AS SELECT * FROM conv WHERE 0")
         // the phone's messages carried sealed by eusync (ThreadCarry; this computer's alone, the phone has no such table):
@@ -160,7 +183,7 @@ class Store(val home: File) {
         // the number next (fresh review 2026-12-19, docs/EUSAFE_PROTECT.md P4)
         x("CREATE INDEX IF NOT EXISTS carried_msg ON carried(msg)")
         x("CREATE TRIGGER IF NOT EXISTS carried_unlink AFTER DELETE ON msg BEGIN UPDATE carried SET msg=0 WHERE msg=OLD.id; END")
-        x("PRAGMA user_version=10")
+        x("PRAGMA user_version=11")
     }
 
     /**
@@ -182,6 +205,42 @@ class Store(val home: File) {
         // made afresh, so it always has the conversation table's columns of this version
         x("DROP TABLE IF EXISTS gone_conv"); x("CREATE TABLE gone_conv AS SELECT * FROM conv WHERE 0")
         bump()
+    }
+
+    /** Every group held, filed under its community (the upgrade to 11). */
+    private fun fileAllCommunities() {
+        val held = q("SELECT id, pkg, title, context, grp FROM conv WHERE space_auto=0") { buildList { while (it.next()) add(it.getString(2) to Communities.Kept(it.getLong(1), it.getString(3), it.getString(4), it.getInt(5) != 0)) } }
+        for ((pkg, of) in held.groupBy({ it.first }, { it.second }).filterKeys { !DeskEumail.isMailSource(it) })
+            for ((id, community) in Communities.fileAll(of, Sources.label(pkg))) x("UPDATE conv SET space=?, space_auto=1 WHERE id=?", community, id)
+    }
+
+    /** A group filed under its community from its title or the line under it, its sisters with it; the phone's rule (Store.fileUnderCommunity there). */
+    private fun fileUnderCommunity(id: Long, pkg: String, p: Parsed) {
+        if (!p.group) {
+            if (p.context.isNotBlank()) x("UPDATE conv SET space='', space_auto=0 WHERE pkg=? AND space_auto=1 AND space=? COLLATE NOCASE AND instr(title, space)!=1", pkg, p.context.trim())
+            return
+        }
+        if (p.context.isBlank() && Communities.parse(p.title) == null) return
+        val others = q("SELECT id, title FROM conv WHERE pkg=? AND grp=1 AND id!=?", pkg, id) { buildList { while (it.next()) add(it.getLong(1) to it.getString(2)) } }
+        val alone = q("SELECT DISTINCT context FROM conv WHERE pkg=? AND grp=0 AND context!=''", pkg) { buildList { while (it.next()) add(it.getString(1)) } }
+        val community = Communities.fileUnder(p.title, p.context, others.map { it.second }, alone, Sources.label(pkg), p.messages.map { it.sender }.filter { it.isNotEmpty() && it != p.context }) ?: return
+        for (c in others.filter { Communities.parse(it.second)?.community == community }.map { it.first } + id) x("UPDATE conv SET space=?, space_auto=1 WHERE id=? AND space_auto=0 AND space=''", community, c)
+    }
+
+    /**
+     * The communities as the phone files them ([Link]; a computer's notifications never name one): [filed] = (app, key) →
+     * community, [before] = what it said last, so a group it no longer files comes out here too. Never one filed by hand here.
+     */
+    fun fileFromPhone(filed: Map<Pair<String, String>, String>, before: Set<Pair<String, String>>) {
+        var changed = false
+        tx {
+            for (k in filed.keys + before) {
+                val want = filed[k].orEmpty()
+                val row = q("SELECT id, space, space_auto FROM conv WHERE pkg=? AND key=?", k.first, k.second) { if (it.next()) Triple(it.getLong(1), it.getString(2), it.getInt(3)) else null } ?: continue
+                if (row.third != 2 && row.second != want) { x("UPDATE conv SET space=?, space_auto=? WHERE id=?", want, if (want.isEmpty()) 0 else 1, row.first); changed = true }
+            }
+        }
+        if (changed) bump()
     }
 
     /** Every conversation's reaction lines, read and placed (the upgrade to 7). */
@@ -316,6 +375,7 @@ class Store(val home: File) {
             if (p.addr.isNotBlank()) x("UPDATE conv SET addr=? WHERE id=? AND addr=''", p.addr, id)
             if (p.context.isNotBlank()) x("UPDATE conv SET context=? WHERE id=?", p.context, id)
             if (p.raw.isNotBlank()) x("UPDATE conv SET raw=? WHERE id=?", p.raw, id)
+            if ((changed || p.context.isNotBlank()) && !DeskEumail.isMailSource(pkg)) fileUnderCommunity(id, pkg, p)
             val lastTime = long("SELECT last_time FROM conv WHERE id=?", id, none = 0)
             newest?.let { n ->
                 // listed by a time that could be true (shared MailTime, the phone's rule): an impossible one counts as now
@@ -519,7 +579,7 @@ class Store(val home: File) {
         val held = heldConvs()
         tx { for ((id, k, unread) in now) if (k.first in pkgs && id != openConv && id !in held) { val n = counts[k] ?: 0; if (n != unread) { x("UPDATE conv SET unread=? WHERE id=?", n, id); changed = true; if (n == 0) read += id } } }
         // read on the phone (or wherever the phone learnt it was read): what this computer still shows for it goes too
-        for (id in read) onRead?.invoke(id)
+        for (id in read) { noteUse(id, ByApp.ELSEWHERE); onRead?.invoke(id) }
         if (changed) bump()
     }
 
@@ -669,6 +729,7 @@ class Store(val home: File) {
         tx {
             x("INSERT INTO gone_conv SELECT * FROM conv WHERE id=?", conv)
             x("DELETE FROM grid WHERE kind='conv' AND ref=?", conv.toString()); x("DELETE FROM outbox WHERE conv=?", conv)
+            x("DELETE FROM used WHERE conv=?", conv)
             x("UPDATE msg SET conv=-conv WHERE conv=?", conv); x("DELETE FROM conv WHERE id=?", conv)
         }
         avatarFile(conv).takeIf { it.exists() }?.renameTo(goneAvatar(conv))
@@ -716,7 +777,7 @@ class Store(val home: File) {
     }
 
     fun deleteAll() {
-        tx { x("DELETE FROM msg"); x("DELETE FROM conv"); x("DELETE FROM gone_conv"); x("DELETE FROM grid"); x("DELETE FROM outbox") }
+        tx { x("DELETE FROM msg"); x("DELETE FROM conv"); x("DELETE FROM gone_conv"); x("DELETE FROM grid"); x("DELETE FROM outbox"); x("DELETE FROM used") }
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }
         bump()
     }
@@ -731,26 +792,117 @@ class Store(val home: File) {
 
     fun excluded(): Set<String> = q("SELECT pkg FROM source WHERE included=0") { buildSet { while (it.next()) add(it.getString(1)) } }
 
-    private val convCols = "id, pkg, key, title, grp, last_time, last_text, last_sender, last_out, unread, pinned, archived, draft, addr, context, space, color, notify, remind_at, remind_note"
+    /** The conversation's group is a community (the phone's communityCol). */
+    private val communityCol = "(space!='' AND (space_auto=1 OR EXISTS(SELECT 1 FROM conv x WHERE x.pkg=conv.pkg AND x.space=conv.space AND x.space_auto=1)))"
+    private val convCols = "id, pkg, key, title, grp, last_time, last_text, last_sender, last_out, unread, pinned, archived, draft, addr, context, space, color, notify, remind_at, remind_note, $communityCol"
     private fun conv(c: ResultSet) = Conv(
         id = c.getLong(1), pkg = c.getString(2), key = c.getString(3), title = c.getString(4), group = c.getInt(5) != 0,
         lastTime = c.getLong(6), lastText = c.getString(7), lastSender = c.getString(8), lastOut = c.getInt(9) != 0,
         unread = c.getInt(10), pinned = c.getInt(11) != 0, archived = c.getInt(12) != 0, draft = c.getString(13), addr = c.getString(14),
-        context = c.getString(15), space = c.getString(16), color = c.getString(17), notify = c.getInt(18), remindAt = c.getLong(19), remindNote = c.getString(20),
+        context = c.getString(15), space = c.getString(16), color = c.getString(17), notify = c.getInt(18), remindAt = c.getLong(19), remindNote = c.getString(20), community = c.getInt(21) != 0,
     )
 
-    /** Pinned first, then newest first. [query] matches names and message text. */
-    fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean): List<Hit> {
+    // ── sent, reactions, what messages carry (shared Kinds; the phone's queries) ────
+
+    private fun of(pkg: String?) = mailClause().replace(" pkg ", " c.pkg ") + if (pkg == null) "" else " AND c.pkg='${pkg.replace("'", "''")}'"
+    private fun carries(kind: String) = when (kind) {
+        "pictures" -> "m.media IS NOT NULL"
+        "links" -> "(m.text LIKE '%http://%' OR m.text LIKE '%https://%' OR m.text LIKE '%www.%')"
+        "files" -> "(m.media IS NULL AND (m.text LIKE '[attachment%' OR m.text IN ('[audio]','[video]','[media]','[picture]')))"
+        Kinds.SENT, Kinds.REACTIONS -> "1"
+        else -> "m.star=1"
+    }
+    /** Which kinds any message carries: their chips stand. */
+    fun contentKinds(pkg: String? = null): Set<String> = Kinds.all.map { it.first }.filter { k -> long("SELECT EXISTS(SELECT 1 FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(k)}${of(pkg)})") == 1L }.toSet()
+
+    /** A message found by what it carries, and where it came from. */
+    class Found(val msg: Msg, val conv: Long, val title: String, val pkg: String)
+    fun found(kind: String, pkg: String? = null, max: Int = 400): List<Found> =
+        q("SELECT m.id, m.sender, m.text, m.time, m.out, m.media, m.star, m.conv, c.title, c.pkg FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(kind)}${of(pkg)} ORDER BY m.time DESC LIMIT $max") {
+            buildList { while (it.next()) add(Found(Msg(it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0), it.getLong(8), it.getString(9), it.getString(10))) }
+        }
+
+    fun sent(max: Int, pkg: String? = null): List<Kinds.Sent> = q(Kinds.sentSql("send_state", of(pkg), max)) {
+        buildList { while (it.next()) add(Kinds.sent(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getString(5), it.getLong(6), it.getInt(7), it.getInt(8) != 0, Sources.label(it.getString(3)))) }
+    }
+
+    fun reactions(max: Int, pkg: String? = null): List<Kinds.Reaction> {
+        val lines = q(Kinds.reactionSql(of(pkg), max)) {
+            buildList { while (it.next()) {
+                val target = it.getLong(10).takeIf { _ -> !it.wasNull() }
+                add(Kinds.fromLine(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getString(5), it.getLong(6), it.getInt(7) != 0, it.getString(8), it.getString(9),
+                    target, it.getString(11), it.getInt(12) != 0, it.getString(13), it.getInt(14) != 0))
+            } }
+        }
+        val told = lines.filter { it.about != null }.map { it.at to it.emoji }.toSet()
+        val page = q(Kinds.pageSql(of(pkg), max)) {
+            buildList { while (it.next()) addAll(Kinds.fromPage(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getString(5), it.getLong(6), it.getInt(7) != 0, it.getString(8), it.getString(9), it.getInt(10) != 0, told)) }
+        }
+        return Kinds.together(lines, page, max)
+    }
+
+    // ── by app (shared ByApp) ───────────────────────────────────────────────
+
+    /** [conv] was opened, or told read by its program: once a day, the most that was done. No screen is told. */
+    fun noteUse(conv: Long, how: Int, at: Long = System.currentTimeMillis()) {
+        if (conv < 0) return
+        val day = ByApp.day(at)
+        x(ByApp.NOTE_NEW, conv, day, how); x(ByApp.NOTE_MORE, how, conv, day, how)
+    }
+    fun uses(apps: List<Pair<String, Long>>, now: Long = System.currentTimeMillis()): List<ByApp.Use> {
+        val since = now - ByApp.DAYS * ByApp.DAY
+        return ByApp.uses(apps, q(ByApp.USE_SQL, since, now, ByApp.day(since)) { buildList { while (it.next()) add(Triple(it.getString(1), it.getInt(2), it.getInt(3))) } })
+    }
+    /** Each program's newest line; [only] narrows to one side (messages or mail). */
+    fun lastByApp(only: (String) -> Boolean = { true }): List<ByApp.Last> {
+        val off = excluded()
+        return q(ByApp.lastSql(mailClause())) {
+            buildList { while (it.next()) add(ByApp.Last(it.getString(1), it.getString(2), it.getInt(3) != 0, it.getString(4), it.getString(5), it.getLong(6), it.getInt(7) != 0)) }
+        }.filter { it.pkg !in off && only(it.pkg) }.sortedByDescending { it.time }
+    }
+    var byAppHand: ByApp.Hand get() = ByApp.Hand.read(pref("byApp.hand")); set(v) = setPref("byApp.hand", v.write())
+    /** Offers to link put away for good (an app, or a kind). */
+    var noLink: Set<String> get() = pref("noLink").split('\n').filter { it.isNotBlank() }.toSet(); set(v) = setPref("noLink", v.joinToString("\n"))
+
+    // ── groups, communities, the grid ───────────────────────────────────────
+
+    /** Filed (or taken out) by hand: eumessages never refiles it. */
+    fun setSpace(conv: Long, space: String) { x("UPDATE conv SET space=?, space_auto=2 WHERE id=?", space.trim(), conv); bump() }
+    fun spaces(own: Boolean = false): List<String> = q("SELECT space FROM conv WHERE space!=''" + (if (own) " AND NOT $communityCol" else "") + mailClause() + " GROUP BY space ORDER BY MAX(last_time) DESC") { buildList { while (it.next()) add(it.getString(1)) } }
+    fun hasCommunities(): Boolean = long("SELECT EXISTS(SELECT 1 FROM conv WHERE space_auto=1 AND space!=''" + mailClause() + ")") == 1L
+    fun laterCount(): Int = long("SELECT COUNT(*) FROM conv WHERE remind_at>0" + mailClause(), none = 0).toInt()
+    fun convsIn(space: String): List<Conv> = q("SELECT $convCols FROM conv WHERE space=?" + mailClause() + " ORDER BY last_time DESC", space) { buildList { while (it.next()) add(conv(it)) } }
+
+    fun tiles(): List<Tile> = q("SELECT id, kind, ref, gcol, grow, gcs, grs, gpage FROM grid ORDER BY pos, id") {
+        buildList { while (it.next()) add(Tile(it.getLong(1), it.getString(2), it.getString(3), it.getInt(4), it.getInt(5), it.getInt(6), it.getInt(7), it.getInt(8))) }
+    }
+    fun addTile(kind: String, ref: String, page: Int = 0) {
+        val at = TilePlacement.arrival(TilePlacement.place(tiles()).values, page = page)
+        x("INSERT OR IGNORE INTO grid(pos, kind, ref, gcol, grow, gcs, grs, gpage) VALUES((SELECT COALESCE(MAX(pos), -1) + 1 FROM grid), ?, ?, ?, ?, ?, ?, ?)", kind, ref, at.col, at.row, at.colSpan, at.rowSpan, at.page)
+        bump()
+    }
+    fun removeTile(id: Long) { x("DELETE FROM grid WHERE id=?", id); bump() }
+    fun setTileCells(cells: Map<Long, TilePlacement.Cell>) {
+        if (cells.isEmpty()) return
+        tx { for ((id, c) in cells) x("UPDATE grid SET gcol=?, grow=?, gcs=?, grs=?, gpage=? WHERE id=?", c.col, c.row, c.colSpan, c.rowSpan, c.page, id) }
+        bump()
+    }
+
+    /** Pinned first, then newest first. [query] matches names, communities and message text. */
+    fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean, space: String? = null, later: Boolean = false, communities: Boolean = false): List<Hit> {
         val where = StringBuilder("archived=?"); val args = mutableListOf<Any?>(if (archived) 1 else 0)
         where.append(mailClause())
         if (pkg != null) { where.append(" AND pkg=?"); args += pkg }
         if (unreadOnly) where.append(" AND unread>0")
+        if (space != null) { where.append(" AND space=?"); args += space }
+        if (later) where.append(" AND remind_at>0")
+        if (communities) where.append(" AND $communityCol")
         // every word, in any order, in the name or a message (the phone's rule: shared/Search.kt)
         val words = com.eumeter.eumessages.Search.words(query)
         com.eumeter.eumessages.Search.convClause(words).let { (sql, a) -> where.append(sql); args.addAll(a) }
         val convs = q("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, CASE WHEN last_time>${System.currentTimeMillis() + com.eumeter.eumessages.MailTime.AHEAD} THEN 0 ELSE last_time END DESC", *args.toTypedArray()) { buildList { while (it.next()) add(conv(it)) } }
         return convs.map { cv ->
-            val rest = com.eumeter.eumessages.Search.notInName(cv.title, words)
+            val rest = com.eumeter.eumessages.Search.notInName(cv.title + "\n" + cv.space, words)
             Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest))
         }
     }

@@ -186,6 +186,7 @@ class InboxService : NotificationListenerService() {
                     if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
                 }
                 val landed = store.ingest(sbn.packageName, withPictures, change)
+                if (reply != null) store.noteAnswers(sbn.packageName)       // "Reply here" in By app
                 if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 keepSenderFaces(store, landed.conv, senderFaces)
@@ -698,7 +699,11 @@ class InboxService : NotificationListenerService() {
                     Incoming(sender = if (out) "" else senders[i].name ?: title, text = text, time = m.timestamp, out = out, media = picture)
                 }
                 if (messages.isEmpty()) return null
-                return Parsed(key = shortcut ?: "t:$title", title = title, group = group, styled = true, messages = messages, addr = addr, context = subText, raw = describe(sbn), kind = kind)
+                // what stands under the title, from whichever of its fields holds it: for a group it may be its community
+                val under = if (!group) subText else Communities.line(title, subText, x.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty(),
+                    // (a title made of the group and who speaks, "Choir: Tom", never reads as one: its second part is not this group)
+                    plainTitle.takeIf { convTitle != null }.orEmpty(), appLabel, senders.mapNotNull { it.name })
+                return Parsed(key = shortcut ?: "t:$title", title = title, group = group, styled = true, messages = messages, addr = addr, context = under, raw = describe(sbn), kind = kind)
             }
 
             if (n.category != Notification.CATEGORY_MESSAGE && n.category != Notification.CATEGORY_EMAIL) return null

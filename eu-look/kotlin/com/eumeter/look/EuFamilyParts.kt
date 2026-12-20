@@ -391,6 +391,16 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
         )
     }
 
+    /** The same, for a screen with more than two views (eumessages: List, Grid, By app): every glyph, the chosen one lit. A tap on the row goes to the next. */
+    @Composable
+    fun <V> View(options: List<EuViewOption<V>>, selected: V, label: String = "View", onSelect: (V) -> Unit) {
+        EuMenuItem(
+            text = { EuLabel(label, style = style) },
+            onClick = { onSelect(options[(options.indexOfFirst { it.value == selected } + 1) % options.size].value) },
+            trailingIcon = { EuViewPick(options, selected, onSelect) },
+        )
+    }
+
     /**
      * THE ORDER A LIST STANDS IN, in the gear: "Sort by   Modified ↓". A tap
      * unfolds the keys; picking the chosen one again flips its direction,

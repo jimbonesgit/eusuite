@@ -410,3 +410,23 @@ fun EuViewRow(
         EuViewPick(listView, onChange)
     }
 }
+
+/** The same row for a screen with more than two views: every glyph, the chosen one lit. */
+@Composable
+fun <V> EuViewRow(
+    options: List<EuViewOption<V>>,
+    selected: V,
+    onSelect: (V) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "View",
+    about: String? = null,
+) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        EuViewPick(options, selected, onSelect)
+    }
+}

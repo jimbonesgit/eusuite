@@ -374,7 +374,11 @@ unofficial client: the page is WhatsApp's, linked as a computer is.
     so neither order makes a duplicate. An album the page draws as one
     message becomes one row per picture (`wid`, `wid#1`, …), as the
     notifications bring them.
-  - What each of Jim's points now does: **seeing sent** = the person's own
+  - What each of Jim's points now does, **and only under two conditions**:
+    WhatsApp's page is linked (a WhatsApp never linked gives none of this),
+    and the chat was opened here while WhatsApp had already read it. Built
+    against the stand-in page, never seen against the real one. **Seeing
+    sent** = the person's own
     words written in WhatsApp itself come in as theirs; **reactions** = the
     reactions the page draws under a message (made anywhere) stand as its
     chips (`msg.wreact`), names from the notifications' lines where they
@@ -397,9 +401,22 @@ unofficial client: the page is WhatsApp's, linked as a computer is.
   conversation and sender (`Store.senderFace`, at most 64 per conversation,
   refreshed at most twice a day, `shared/GroupFaces.kt`) and stands beside the
   first bubble of each run from them; their initial where none came.
-- **Communities**: a group first seen without its community written under it
-  is filed once a notification says it (was: only when the group was new),
-  and a conversation's bar names the community it is filed under.
+- **Communities** (corrected 2026-12-20: this said they were filed, while
+  nothing in eumessages showed the word, and only a title of the form
+  "Community: Group" was read). Android's notification has **no field for a
+  community**. `shared/Communities.kt` reads what an app may write: the title
+  ("School: Parents", when the announcements group, the line under the title
+  or a sister group confirms it), else the line under the title (sub text,
+  else summary text), else a second title reading "Community: this group". A
+  line that also stands under a chat of two is the signed-in account and
+  files nothing. Groups held from before are filed once, at the upgrade. What
+  a real WhatsApp community notification holds is **not known from here**: a
+  conversation's ⋮ › Details shows its fields, to be looked at once. An app
+  that writes a workspace or server there (Slack, Discord) is headed the same
+  way. Shown as a headed section with its groups under it, a Communities
+  chip, and found by name; the computer takes the phone's filing over the
+  link, since desktop notifications name no community. By hand ("Group
+  under…") always wins.
 - **Several photos sent together** were folded into one: WhatsApp writes the
   second, and photos sent together share it, the sender and the words, the
   old identity of a message, and their pictures shared one file name.
@@ -537,38 +554,51 @@ reactions, the status list left out). Test dependency:
 - Files: `wabackup/Crypt15.kt`, `WaRead.kt`, `BackupMerge.kt`, `WaMedia.kt`, `WaInline.kt`,
   `WaBackup.kt` (folder, key, reading, the worker), `WaBackupSettings.kt`.
 
-## Each app as itself (Jim, 2026-12-18; built the same day)
+## By app: the home's third view (2026-12-20; in place of "Each app as itself")
 
-Jim: "a simpler version i came up with, so a switch in eumessages … at the
-top is like just filter for app with notif orbs if any, and tapping goes and
-you just see that app its full thing itself then below … a messaging app
-manager rather than the version where its the full messaging app replacement
-itself". Settings › **Each app as itself** (off until switched on, phone and
-computer):
+Jim, 2026-12-18: "a messaging app manager rather than the version where its
+the full messaging app replacement itself". A strip over the inbox stood for
+it for two days; Jim, 2026-12-20: it "is garbage and doesn't prioritize apps
+actually used or how to use, its own list conflicts instead of being an
+alternative I requested". The strip, its Together tile and its Settings switch
+are gone; whoever had the switch on starts in By app.
 
-- A strip of the apps messages came from (switched on; a mail app only while
-  mail shows here by itself), each with the family's orb and its count of
-  unread conversations. Order: `shared/FrameOrder.kt` (one rule for both): a
-  tile keeps its place, a new app comes at the end; never A–Z, never moving
-  as messages come. The first tile, **Together**, is eumessages as before.
-- **Phone** (`Frame.kt`, `FrameHome` in MainActivity): Android lets no app
-  draw another app inside itself. So a tile shows below the strip what
-  eumessages is the client of: WhatsApp's own page once linked here, texts
-  while eumessages is the SMS app, a linked Signal. Any other tile opens that
-  app as itself (`FLAG_ACTIVITY_LAUNCH_ADJACENT`: beside eumessages where the
-  phone is showing two apps), and Back comes back to the strip. Back on a
-  tile shown here goes to Together.
-- **Computer** (`AppFrame.kt`, `AppFrameView.kt`): the chosen program's own
-  window is held under the strip by eushell (`adopt`/`host`, as any window in
-  a family strip, docs/SHARED_TABS.md §21); found by its launcher entry or
-  name (a web messenger: a browser window whose title names it), else started
-  (a web messenger: its own page in eubrowser, `--new-window`) and waited for.
-  Leaving the tile hides it, closing eumessages gives every window back as it
-  was; nothing is ever closed. Without eushell the program comes forward in
-  its own window, and the strip says so.
-- Tests: `FrameOrderTest`, `AppFrameTest`; `FrameShotTest` draws the
-  computer's strip (`EUMESSAGES_SHOT=<folder>`). Never tried on a phone, nor
-  with a real program's window held by eushell.
+- **One home, three views** (List, Grid, By app; `HomeView`, kept in
+  `Look.home`), in the family's view control beside the chips, and in
+  Settings › Appearance › Home. While By app is on, the list and the app
+  chips are not on the screen. Phone and computer draw the same parts
+  (`shared/HomeParts.kt`, `shared/PeopleGrid.kt`).
+- **Order by real use** over 30 days (`shared/ByApp.kt`): each conversation
+  counts once a day, by the most done with it: opened or answered 100, read
+  elsewhere 25, only received 1. Worked out when the view opens, and nothing
+  moves while it is looked at. Pinned on top; a place set by hand wins;
+  nothing in 30 days folds under Others. Answers are read from the person's
+  own messages held, so they count from before; "opened" and "read elsewhere"
+  are written down from this version on (table `used`: conversation, day, how;
+  nothing else).
+- **What can be done**, on the row: **Here** (linked, or eumessages is the
+  app's own client), **Reply here** (its notifications can be answered: known
+  once one with a reply field has arrived), **Read here**.
+- **A tap opens that app's own conversations here**, with one "Open WhatsApp"
+  (its name) in the bar. Where WhatsApp's page is linked the phone has two
+  tabs there: Its own page | Kept here. Android lets no app draw another
+  inside itself, so anything else opens as itself, beside eumessages where
+  the phone shows two apps. On the computer the program's own window is held
+  in the right-hand side by eushell (`AppFrame.kt`, `HomeDesk.kt`
+  ProgramPane; docs/SHARED_TABS.md §21), and given back as it was on leaving;
+  without eushell it comes forward in its own window, and that is said. One
+  Back returns to By app.
+- **Sent and Reactions** stand beside Pictures, Links, Files and Kept
+  (`shared/Kinds.kt`), across everything or inside one app. Sent = the
+  person's own messages that are held, with whom and through which app.
+  Reactions = every one held, with the message it is about, or the app's line
+  as it came where that message is not held. Each opens the conversation at
+  that message. What apps never tell of is not there, and the line on top
+  says so and offers linking once.
+- Tests: `ByAppTest` (the rules), `HomeTest` (the computer's SQLite, the
+  upgrade), `AppFrameTest`; `HomeShotTest` draws both sizes
+  (`EUMESSAGES_SHOT=<folder>`). **Not tried**: on a phone, with a real
+  program's window held by eushell, or against real notifications.
 
 ## The phone's history on the computer through eusync (built 2026-12-19)
 

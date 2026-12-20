@@ -1,6 +1,5 @@
 package com.eumeter.eumessages
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,13 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,11 +49,18 @@ import com.eumeter.ui.grid.GridEdit
 import com.eumeter.ui.grid.PagedTile
 import com.eumeter.ui.grid.PagedTileGrid
 import com.eumeter.ui.grid.rememberGridUndo
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+
+/** A conversation as a tile draws it. [tint] = its own colour, if it has one. */
+data class Person(val id: Long, val title: String, val unread: Int, val lastTime: Long, val lastText: String, val lastOut: Boolean, val tint: Color? = null)
 
 /** A tile with what it stands for looked up: its conversation, or the conversations of its group. */
-private class Placed(val tile: Tile, val conv: Conv?, val members: List<Conv>)
+data class Placed(val tile: Tile, val conv: Person?, val members: List<Person>)
+
+/** What the grid asks of the app it stands in: a face, a time's words, the accent, and the store's writes (each off the drawing thread). */
+class GridDoors(
+    val face: @Composable (Person, Int, Boolean) -> Unit, val stamp: (Long) -> String, val news: Brush, val onNews: Color,
+    val setCells: (Map<Long, TilePlacement.Cell>) -> Unit, val remove: (Long) -> Unit, val add: (kind: String, ref: String, page: Int) -> Unit,
+)
 
 /** What the screen around the grid shares with it: whether it is being arranged, and whether the picker is open
  *  (eumeter's home has Done and its ways in the header, not on the grid: [com.eumeter.ui.grid.EditDoneButton]). */
@@ -95,26 +101,22 @@ class GridHomeState {
  * count. Nothing here ranks or scores anyone.
  */
 @Composable
-fun GridHome(store: Store, state: GridHomeState, open: (Long) -> Unit, openSpace: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val placed = loaded(store, initial = null as List<Placed>?) {
-        store.tiles().mapNotNull { t ->
-            if (t.kind == "conv") store.conv(t.ref.toLongOrNull() ?: -1)?.takeIf { store.shows(it.kind) }?.let { Placed(t, it, emptyList()) }
-            else store.convsIn(t.ref).takeIf { it.isNotEmpty() }?.let { Placed(t, null, it) }
-        }
-    } ?: return
+fun PeopleGrid(
+    placed: List<Placed>, state: GridHomeState, doors: GridDoors,
+    /** For the picker: every tile there is, the groups, the conversations (most recent first). */
+    on: List<Tile>, spaces: List<String>, people: List<Person>,
+    open: (Long) -> Unit, openSpace: (String) -> Unit,
+) {
     // where every shown tile stands (a tile without a cell yet takes the first free place)
     val cells = remember(placed) { TilePlacement.place(placed.map { it.tile }) }
     val undo = rememberGridUndo()
-    BackHandler(state.arranging) { state.arranging = false }
     /** Tiles to new cells, and the undo that puts them back where they stood. */
     fun write(changes: Map<Long, TilePlacement.Cell>, undoLabel: String) {
         if (changes.isEmpty()) return
         val before = changes.keys.mapNotNull { id -> cells[id]?.let { id to it } }.toMap()
-        scope.launch(Dispatchers.IO) { store.setTileCells(changes) }
-        undo.offer(undoLabel) { scope.launch(Dispatchers.IO) { store.setTileCells(before) } }
+        doors.setCells(changes)
+        undo.offer(undoLabel) { doors.setCells(before) }
     }
-    fun remove(id: Long) { scope.launch(Dispatchers.IO) { store.removeTile(id) } }
 
     if (placed.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -127,7 +129,7 @@ fun GridHome(store: Store, state: GridHomeState, open: (Long) -> Unit, openSpace
             Spacer(Modifier.height(18.dp))
             FilledTonalButton(onClick = { state.adding = true }) { EuLabel("Choose who goes here") }
         }
-        if (state.adding) TilePicker(store, state.page) { state.adding = false }
+        if (state.adding) TilePicker(on, spaces, people, doors, state.page) { state.adding = false }
         return
     }
 
@@ -144,12 +146,12 @@ fun GridHome(store: Store, state: GridHomeState, open: (Long) -> Unit, openSpace
         onDone = { state.arranging = false },
         face = { p ->
             TileFace(
-                store, p, cells.getValue(p.tile.id), arranging = false,
+                doors, p, cells.getValue(p.tile.id), arranging = false,
                 onTap = { if (p.conv != null) open(p.conv.id) else openSpace(p.tile.ref) },
                 onHold = { state.arranging = true },
             )
         },
-        editLook = { p -> EditTileLook(label = p.conv?.title ?: p.tile.ref, face = { TileFace(store, p, cells.getValue(p.tile.id), arranging = true, onTap = {}, onHold = {}) }) },
+        editLook = { p -> EditTileLook(label = p.conv?.title ?: p.tile.ref, face = { TileFace(doors, p, cells.getValue(p.tile.id), arranging = true, onTap = {}, onHold = {}) }) },
         onMove = { id, c, r -> write(TilePlacement.dropped(cells, id, c, r), "Undo move") },
         onResize = { id, cs, rs, pushes -> write(TilePlacement.resized(cells, id, cs, rs, pushes), "Undo resize") },
         onSizeAll = { ids, cs, rs -> write(TilePlacement.resizedAll(cells, ids, cs, rs), if (ids.size == 1) "Undo resize" else "Undo resize (${ids.size})") },
@@ -158,9 +160,9 @@ fun GridHome(store: Store, state: GridHomeState, open: (Long) -> Unit, openSpace
             write(ch, "Undo move")
             ch[id]?.let { state.page = it.page }
         },
-        onRemove = { id -> if (byId.containsKey(id)) remove(id) },
+        onRemove = { id -> if (byId.containsKey(id)) doors.remove(id) },
     )
-    if (state.adding) TilePicker(store, state.page) { state.adding = false }
+    if (state.adding) TilePicker(on, spaces, people, doors, state.page) { state.adding = false }
 }
 
 /** How bright a face is: full within a week of the last message, fading to just over half at three months. */
@@ -182,12 +184,11 @@ private fun faceSize(c: TilePlacement.Cell): FaceSize = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TileFace(store: Store, p: Placed, cell: TilePlacement.Cell, arranging: Boolean, onTap: () -> Unit, onHold: () -> Unit) {
-    val context = LocalContext.current
+private fun TileFace(doors: GridDoors, p: Placed, cell: TilePlacement.Cell, arranging: Boolean, onTap: () -> Unit, onHold: () -> Unit) {
     val c = p.conv
     val unread = c?.unread ?: p.members.sumOf { it.unread }
     val colors = MaterialTheme.colorScheme
-    val tint = parseColor(c?.color)
+    val tint = c?.tint
     val shape = RoundedCornerShape(12.dp)
     val title = c?.title ?: p.tile.ref
     val size = faceSize(cell)
@@ -195,7 +196,7 @@ private fun TileFace(store: Store, p: Placed, cell: TilePlacement.Cell, arrangin
     Box(
         Modifier.fillMaxSize().clip(shape)
             .background((tint ?: colors.surfaceVariant).copy(alpha = if (tint != null) 0.20f else 0.80f))
-            .then(if (unread > 0) Modifier.border(1.dp, accentBrush(), shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
+            .then(if (unread > 0) Modifier.border(1.dp, doors.news, shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
             .then(if (arranging) Modifier else Modifier.combinedClickable(onClick = onTap, onLongClick = onHold)),
     ) {
         val bright = Modifier.alpha(warmth(c?.lastTime ?: (p.members.maxOfOrNull { it.lastTime } ?: 0)))
@@ -205,18 +206,18 @@ private fun TileFace(store: Store, p: Placed, cell: TilePlacement.Cell, arrangin
                 maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
             // a group: its first few faces together, and its name
             c == null -> Column(Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Row(bright, horizontalArrangement = Arrangement.spacedBy((-8).dp)) { for (m in p.members.take(if (size == FaceSize.FACE) 2 else 4)) Face(store, m, if (small) 26 else 34, badge = false) }
+                Row(bright, horizontalArrangement = Arrangement.spacedBy((-8).dp)) { for (m in p.members.take(if (size == FaceSize.FACE) 2 else 4)) doors.face(m, if (small) 26 else 34, false) }
                 Spacer(Modifier.height(6.dp))
                 Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
                 if (size != FaceSize.FACE) Text("${p.members.size} conversations", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
             size == FaceSize.FACE -> Column(Modifier.fillMaxSize().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Box(bright) { Face(store, c, if (small) 30 else 46, badge = true) }
+                Box(bright) { doors.face(c, if (small) 30 else 46, true) }
                 Spacer(Modifier.height(4.dp))
                 Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
             }
             size == FaceSize.WIDE -> Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(bright) { Face(store, c, if (small) 32 else 46, badge = true) }
+                Box(bright) { doors.face(c, if (small) 32 else 46, true) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
@@ -225,35 +226,31 @@ private fun TileFace(store: Store, p: Placed, cell: TilePlacement.Cell, arrangin
             }
             else -> Column(Modifier.fillMaxSize().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(bright) { Face(store, c, 44, badge = true) }
+                    Box(bright) { doors.face(c, 44, true) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
-                        Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(doors.stamp(c.lastTime), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text((if (c.lastOut) "You: " else "") + c.lastText, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis, color = if (unread > 0) colors.onSurface else colors.onSurfaceVariant)
             }
         }
-        if (unread > 0 && !arranging) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(accentBrush()).padding(horizontal = 6.dp, vertical = 1.dp)) {
-            Text(unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = onAccent())
+        if (unread > 0 && !arranging) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(doors.news).padding(horizontal = 6.dp, vertical = 1.dp)) {
+            Text(unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = doors.onNews)
         }
     }
 }
 
 /** Choosing what goes on the grid: the person's groups first, then conversations, the most recent first (never A–Z). A tap puts one on or takes it off. */
 @Composable
-private fun TilePicker(store: Store, page: Int, close: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val on = loaded(store, initial = emptyList()) { store.tiles() }
-    val spaces = loaded(store, initial = emptyList()) { store.spaces() }
-    val convs = loaded(store, initial = emptyList()) { store.conversations(null, "", archived = false, unreadOnly = false).map { it.conv } }
+private fun TilePicker(on: List<Tile>, spaces: List<String>, convs: List<Person>, doors: GridDoors, page: Int, close: () -> Unit) {
     @Composable
     fun Line(kind: String, ref: String, label: String, face: @Composable () -> Unit) {
         val tile = on.firstOrNull { it.kind == kind && it.ref == ref }
         Row(
-            Modifier.fillMaxWidth().clickable { scope.launch(Dispatchers.IO) { if (tile != null) store.removeTile(tile.id) else store.addTile(kind, ref, page) } }.padding(vertical = 7.dp),
+            Modifier.fillMaxWidth().clickable { if (tile != null) doors.remove(tile.id) else doors.add(kind, ref, page) }.padding(vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             face(); Spacer(Modifier.width(12.dp))
@@ -267,7 +264,7 @@ private fun TilePicker(store: Store, page: Int, close: () -> Unit) {
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(spaces, key = { "s$it" }) { sp -> Line("space", sp, sp) { Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) } }
-                items(convs, key = { it.id }) { c -> Line("conv", c.id.toString(), c.title) { Face(store, c, 38, badge = true) } }
+                items(convs, key = { it.id }) { c -> Line("conv", c.id.toString(), c.title) { doors.face(c, 38, true) } }
             }
         },
         confirmButton = { TextButton(close) { EuLabel("Done") } },
