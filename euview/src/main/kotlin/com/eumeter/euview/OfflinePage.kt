@@ -31,6 +31,8 @@ fun OfflinePage(content: String, mime: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
+                // said outright, or a page that fills its window is laid out 0 high (Engines.kt has the story)
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.apply {
                     javaScriptEnabled = false
                     blockNetworkLoads = true

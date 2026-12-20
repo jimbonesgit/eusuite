@@ -82,6 +82,10 @@ object Engines {
             .apply { extra.forEach { (prefix, h) -> addPathHandler(prefix, h) } }
             .build()
         return WebView(ctx).apply {
+            // said outright: a web view with no size of its own (Compose gives none) lays its PAGE out 0 high
+            // ("wrap content"), so a host that fills its window has no height and pdf.js draws no page: every PDF
+            // stood blank (found 2026-12-20 taking the store's pictures)
+            layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
             settings.apply {
                 javaScriptEnabled = true
                 allowFileAccess = false
