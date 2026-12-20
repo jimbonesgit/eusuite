@@ -425,6 +425,10 @@ eu-seam's providers answer it.
 
 ## State
 
+2026-12-20 (phone, later): **Reply stood UNDER Reply all** since it was built on 2026-12-08 (never seen on a phone till
+now): ConstraintLayout's copy of a view's params carries that view's own place along. `EumailReplyButtons` gives the second
+button params of its own; seen side by side on an emulator, Reply answering the sender alone. `out/eumail.apk` built with it.
+
 2026-12-20 (phone): **read mails and the line under a subject can be read in the dark**: upstream draws both in
 `colorOutline`, which on the family's grounds was dark brown on black; `MessageViewHolderColors.kt` now takes
 `colorOnSurfaceVariant` (apply.py, one named edit, two places). Seen on an emulator before; `out/eumail.apk` built with it.

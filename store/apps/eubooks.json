@@ -28,7 +28,7 @@
     },
     {
      "title": "Library",
-     "text": "Your books with their covers, in a folder you choose."
+     "text": "Your books with their covers, as plain files."
     }
    ]
   },
@@ -69,7 +69,7 @@
   },
   {
    "title": "Where your books are",
-   "text": "Your own folder, as plain files. Nothing is copied into a hidden place."
+   "text": "On the computer, plain files in Documents/eubooks. On the phone, eubooks keeps its own copy of each book you add."
   },
   {
    "title": "Dark or light",
@@ -108,7 +108,7 @@
   {
    "file": "eubooks-library.webp",
    "where": "phone",
-   "caption": "Your own books in your own folder"
+   "caption": "Your own books, with their covers"
   },
   {
    "file": "eubooks-curl.webp",
