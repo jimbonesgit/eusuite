@@ -57,7 +57,7 @@ internal class UndoChip(private val activity: Activity, private val back: (Strin
     private fun dp(value: Int) = Look.dp(activity, value)
 
     /** A change was made; [was] is the arrangement before it. */
-    fun offer(was: String) { steps += was; wait() }
+    fun offer(was: String) { steps += was; standOn() }
 
     /** Nothing to take back any more. */
     fun forget() { main.removeCallbacks(gone); steps.clear(); view.show(false) }
@@ -65,10 +65,10 @@ internal class UndoChip(private val activity: Activity, private val back: (Strin
     private fun take() {
         val was = steps.removeLastOrNull() ?: return
         back(was)
-        if (steps.isEmpty()) forget() else wait()
+        if (steps.isEmpty()) forget() else standOn()
     }
 
-    private fun wait() {
+    private fun standOn() {
         main.removeCallbacks(gone); main.postDelayed(gone, LIFE_MS)
         // Clear of the system's bar, as the page it stands over is.
         @Suppress("DEPRECATION")

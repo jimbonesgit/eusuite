@@ -19,6 +19,7 @@ for a in "${LAYERS[@]}"; do
   [ -f "/usr/share/eusuite/$a/version" ] || { echo "NOT DONE: $a's package is not on."; exit 1; }
   m="$HOME/.local/share/$a/.eusuite-package"
   [ -e "$m" ] || [ ! -x "$HOME/.local/bin/$a" ] || { mkdir -p "$(dirname "$m")"; echo source > "$m"; }
+  "/usr/share/eusuite/$a/start" --refresh || true      # now, not at the next login
 done
 # GNOME prefers a person's own copy of an extension over the computer's: the own one is put aside, or it would stay old
 own="$HOME/.local/share/gnome-shell/extensions/eushell@eumeter.com"
@@ -30,4 +31,4 @@ sudo /usr/local/sbin/eu-apply-updates fetch on
 echo
 echo "DONE. Every app of the family on this computer now follows the releases, checked once a day."
 echo "euinstaller is in your apps now: every app's page, what is new, and updates by hand when you want them."
-echo "eubrowser, eumail, eutube and eushell take theirs at your next login; the others when each is next closed."
+echo "Each takes its newest version when it is next opened; eushell at your next login."

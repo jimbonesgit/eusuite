@@ -379,5 +379,6 @@
     <string name="eutubephone_found_no_answer">the TV did not answer. Is it still on, and on this Wi-Fi?</string>
     <string name="eutubephone_found_not_youtube">that device has no YouTube app to link to.</string>
     <string name="eutubephone_found_not_started">the TV would not start its YouTube app.</string>
-    <string name="eutubephone_found_not_linked">the TV answered but YouTube did not link it in time. Try again, or link with the TV\'s code.</string>
+    <string name="eutubephone_found_not_linked">the TV answered, but YouTube did not say within 40 seconds which screen it is. Open eutube or YouTube on the TV and try again, or link with the TV\'s code.</string>
+    <string name="eutubephone_found_no_youtube">the TV answered, but this phone could not reach YouTube to link it.</string>
 </resources>

@@ -78,6 +78,7 @@ for item in "$NEW"/*; do
   fi
 done
 rmdir "$NEW"; rmdir "$APP/next" 2>/dev/null || true
+mkdir -p "$HOME/.local/share/eubrowser"; echo "source $(date -u +%Y.%m.%d.%H%M)" > "$HOME/.local/share/eubrowser/.eusuite-package"   # (a package laying this writes its own version after)
 if "$HOME/.local/bin/eubrowser" --apply-pending; then
   echo "installed: eubrowser ($("$APP/firefox/firefox" --version 2>/dev/null || echo engine))"
 else

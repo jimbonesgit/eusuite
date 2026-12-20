@@ -31,6 +31,12 @@ On the TV screen, Escape twice goes back to the window, with the video that was 
 ## The faults and their causes
 
 - **Full screen:** the launcher always started the engine with `--kiosk`. Now only for the TV screen.
+- **Full screen again, after it was "fixed"** (Jim, 2026-12-20: "still … forcing full screen NOT in a window as you claimed you
+  fixed"): the window was on the computer, in `/usr/share/eusuite/eutube`, but the menu started the copy in the home folder from the
+  day before, and the package replaced that one only at the next login, without a word. Now the newer of the two is always the one
+  that starts: laid when the package is installed, and again before any start (`make-layer-debs.sh`, the launchers' `EU_FRESH`;
+  `scripts/desktop-updates/test-layer-start.sh`).
+- **The United States:** the films' country came from the language (en_US). Now the clock's place, or the person is asked.
 - **No logo:** `gtk-update-icon-cache` without `-f` believes a cache written in the same second as a new picture is up to date.
   `install-desktop.sh` puts eubrowser, eumail and eutube on within a second, so eutube's picture was on disk and missing from the
   cache, and the desktop believes the cache. Now `-f`, in all three installers. The window also shows the mark itself now.

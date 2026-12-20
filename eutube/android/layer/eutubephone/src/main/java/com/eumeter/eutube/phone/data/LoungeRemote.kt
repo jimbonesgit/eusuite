@@ -33,7 +33,7 @@ import java.util.concurrent.Executors
  * carries the screen's id and token, a random id for this phone and the name it shows on the TV.
  * No account is involved.
  */
-class LoungeRemote(private val store: TextStore, private val remoteName: String, private val local: LocalAsk? = null, private val words: (DialLink.Why) -> String = { it.name }) : RemoteTransport {
+class LoungeRemote(private val store: TextStore, private val remoteName: String, private val local: LocalAsk? = null, private val words: (DialLink.Failed) -> String = { it.why.name }) : RemoteTransport {
     private val main = Handler(Looper.getMainLooper())
     private val sender = Executors.newSingleThreadExecutor()
     @Volatile private var live: Session? = null
@@ -69,7 +69,7 @@ class LoungeRemote(private val store: TextStore, private val remoteName: String,
                 val device = DialLink(ask, { url, form -> post(url, LoungeWire.form(form)) }, { UUID.randomUUID().toString() }, { Thread.sleep(it) }, { cancelled }).screen(tv)
                 main.post { if (!cancelled) onResult(device) }
             } catch (e: DialLink.Failed) {
-                val message = words(e.why)
+                val message = words(e)
                 main.post { if (!cancelled) onError(message) }
             } catch (e: Exception) {
                 val message = SmartTubeData.say(e)
@@ -121,7 +121,7 @@ class LoungeRemote(private val store: TextStore, private val remoteName: String,
                     ?: throw IOException("the TV is not known to the service any more")
                 this.token = token
                 // The opening request: the answer names the session.
-                val opened = LoungeWire.Chunks().feed(post(bind(LoungeWire.bindQuery(remoteId, remoteName, token, nextRid())), "count=0"))
+                val opened = LoungeWire.Chunks().feed(post(bind(LoungeWire.openQuery(nextRid())), LoungeWire.form(LoungeWire.openFields(remoteId, remoteName, token))))
                 opened.forEach(::hear)
                 if (sid == null || gsession == null) throw IOException("no session")
                 tell(RemoteEvent.Connected)

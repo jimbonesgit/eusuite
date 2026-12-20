@@ -343,7 +343,7 @@ def main(src):
         # LC_PAPER (glibc gives its width in mm, as i18nutil's PaperInfo reads it): Letter where it is
         # 216 mm wide, else A4. The blanks are A4; their Letter twins lie beside them.
         ("paper by locale: the header", "#include <algorithm>\n#include <cctype>\n",
-         "#include <algorithm>\n#include <cctype>\n#include <langinfo.h> // euoffice: the paper of new documents\n#include <locale.h>\n#include <QCoreApplication>\n"),
+         "#include <algorithm>\n#include <cctype>\n#include <langinfo.h> // euoffice: the paper of new documents\n#include <locale.h>\n#include <unistd.h>\n#include <QCoreApplication>\n"),
         ("paper by locale: the test",
          "/// Resolve the template to copy.",
          "/// euoffice: whether the person's locale prints on US Letter (LC_PAPER), as the engine decides\n"
@@ -355,7 +355,14 @@ def main(src):
          "    union { char* string; int word; } width;\n"
          "    width.string = nl_langinfo_l(_NL_PAPER_WIDTH, loc);\n"
          "    freelocale(loc);\n"
-         "    return width.word == 216;\n"
+         "    if (width.word != 216)\n        return false;\n"
+         "    // the language says Letter; the computer's clock says where it is (en_US is spoken everywhere): Letter only where it is used\n"
+         "    char at[512]; const ssize_t n = readlink(\"/etc/localtime\", at, sizeof at - 1);\n"
+         "    if (n <= 0)\n        return true;\n"
+         "    const std::string zone(at, n);\n"
+         "    for (const char* p : { \"/America/\", \"/US/\", \"/Canada/\", \"/Mexico/\", \"/Chile/\", \"/Pacific/Honolulu\", \"/Pacific/Guam\", \"/Asia/Manila\" })\n"
+         "        if (zone.find(p) != std::string::npos)\n            return true;\n"
+         "    return false;\n"
          "}\n\n"
          "/// Resolve the template to copy."),
         ("paper by locale: the Letter twin",

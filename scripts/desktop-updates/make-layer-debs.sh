@@ -8,8 +8,8 @@
 # Each of the three is a Mozilla program, fetched from Mozilla, with our layer; it lives in the person's own folder
 # (<app>/desktop/install.sh, no sudo). The package therefore holds only our layer and that installer. Opened from the
 # menu the first time, it sets the app up for that person (a minute, the engine's download) and starts it; after a
-# newer package has come, the next login (or the next such start) lays the newer layer the same way. An app installed from
-# the source is left alone. Built from what is committed on main; the same commit gives the same file, byte for byte.
+# newer package has come, the package itself, the next start or the next login lays the newer layer the same way. What was
+# installed from the source gives way to a package made later than it, and only to that. Built from what is committed on main; the same commit gives the same file, byte for byte.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
 out=$(realpath "${1:?make-layer-debs.sh <folder>}")
@@ -39,13 +39,16 @@ for app in eubrowser eumail eutube; do
 #   start [words for the app…]     start --refresh: at login, only lays a newer layer, starts nothing
 set -uo pipefail
 app=@APP@
-all=/usr/share/eusuite; here="$(cd "$(dirname "$0")" && pwd)"; [ -d "$all/$app" ] || all="$(dirname "$here")"
+all="${EU_SUITE_DIR:-/usr/share/eusuite}"; here="$(cd "$(dirname "$0")" && pwd)"; [ -d "$all/$app" ] || all="$(dirname "$here")"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-# the version this package last laid for this person; none, with the app there: it came from the source, hands off
+# what stands in this person's folder: the version a package laid, or "source <when>" (install-desktop.sh). The newer wins,
+# whichever way it came. (Jim, 2026-12-20: the windowed eutube was on the computer for hours while the menu still started
+# the old whole-screen one, because a copy from the source was left alone until the next login and nothing said so.)
 mark() { echo "$HOME/.local/share/$1/.eusuite-package"; }
 laid()    { cat "$(mark "$1")" 2>/dev/null; }
 present() { [ -x "$HOME/.local/bin/$1" ]; }
-due()     { if present "$1"; then [ -n "$(laid "$1")" ] && [ "$(laid "$1")" != "$(cat "$all/$1/version")" ]; else return 0; fi; }
+stands()  { local l; l=$(laid "$1"); l=${l#source }; case "$l" in [0-9]*) echo "$l" ;; *) date -u -r "$HOME/.local/bin/$1" +%Y.%m.%d.%H%M ;; esac; }
+due()     { present "$1" || return 0; [[ "$(cat "$all/$1/version")" > "$(stands "$1")" ]]; }
 lay() { # lay <app>: its own installer, from a copy (it draws its icons beside itself)
   local t rc; t=$(mktemp -d) || return 1
   cp -r "$all/$1/tree/." "$t/" && chmod -R u+w "$t" && ( "$t/$1/desktop/install.sh" ); rc=$?
@@ -57,7 +60,8 @@ parts() { if [ "$app" = eutube ]; then echo eubrowser eutube; else echo "$app"; 
 log="${XDG_CACHE_HOME:-$HOME/.cache}/$app-setup.log"; mkdir -p "$(dirname "$log")"
 
 if [ "${1:-}" = --refresh ]; then
-  present "$app" && due "$app" && lay "$app" >"$log" 2>&1
+  exec 9>"$log.lock"; flock 9
+  for a in $(parts); do present "$a" && due "$a" && lay "$a" >"$log" 2>&1; done
   exit 0
 fi
 exec 9>"$log.lock"; flock 9      # (two starts at once: the second waits for the first's set-up)
@@ -90,6 +94,18 @@ SH
   rm -rf "$tree"/eubrowser/art/__pycache__ "$tree"/eumaps/art/__pycache__ "$tree"/scripts/__pycache__
   for s in 48 128 256; do install -Dm644 "$work/icons-$app/$app-$s.png" "$d/usr/share/icons/hicolor/${s}x${s}/apps/$app.png"; done
   echo "/etc/xdg/autostart/eusuite-$app.desktop" > "$d/DEBIAN/conffiles"
+  # a newer package takes effect at once for whoever is at the computer, not at their next login
+  cat > "$d/DEBIAN/postinst" <<SH
+#!/bin/sh
+[ "\$1" = configure ] || exit 0
+command -v loginctl >/dev/null && loginctl list-users --no-legend 2>/dev/null | while read -r uid name _; do
+  [ "\$uid" -ge 1000 ] 2>/dev/null || continue
+  home=\$(getent passwd "\$name" | cut -d: -f6); [ -x "\$home/.local/bin/$app" ] || continue
+  runuser -u "\$name" -- env HOME="\$home" XDG_RUNTIME_DIR="/run/user/\$uid" timeout 300 /usr/share/eusuite/$app/start --refresh </dev/null >/dev/null 2>&1 || true
+done
+exit 0
+SH
+  chmod 0755 "$d/DEBIAN/postinst"
   cat > "$d/DEBIAN/control" <<CTL
 Package: $app
 Version: $ver

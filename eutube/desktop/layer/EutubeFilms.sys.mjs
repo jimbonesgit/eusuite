@@ -46,20 +46,34 @@ const trouble = status => status === 401 || status === 403 ? "The catalogue did 
 
 // ── what the person set: in eutube's own profile on this computer ──
 const get = k => Services.prefs.getStringPref(P + k, ""), put = (k, v) => { Services.prefs.setStringPref(P + k, v); kept.clear(); };
-const here = () => { try { return new Intl.Locale(Services.locale.regionalPrefsLocales[0]); } catch (e) { return new Intl.Locale("en-US"); } };
+const here = () => { try { return new Intl.Locale(Services.locale.regionalPrefsLocales[0]); } catch (e) { return new Intl.Locale("en"); } };
+/** The country this computer is in, by its clock's place ("Europe/Berlin" → de). Never by its language: English (United States) is
+    what most computers speak, wherever they are (Jim, 2026-12-20: "never force users into the us"). "" when it can't be told: then it is asked. */
+const OLD = { "Asia/Calcutta": "in", "Asia/Saigon": "vn", "Asia/Katmandu": "np", "Asia/Rangoon": "mm", "Europe/Kiev": "ua", "Atlantic/Faeroe": "fo", "America/Buenos_Aires": "ar", "America/Indianapolis": "us", "America/Louisville": "us", "America/Godthab": "gl", "Africa/Asmera": "er" };
+export function countryOfZone(zone, table) {
+  if (OLD[zone]) return OLD[zone];
+  const row = table.split("\n").find(l => l[0] !== "#" && l.split("\t")[2] === zone);
+  return row ? row.slice(0, 2).toLowerCase() : "";
+}
+let sensed;
+function senses() {
+  if (sensed !== undefined) return sensed;
+  let table = ""; for (const f of ["/usr/share/zoneinfo/zone.tab", "/usr/share/lib/zoneinfo/tab/zone_sun.tab"]) try { table ||= Cu.readUTF8URI(Services.io.newURI("file://" + f)); } catch (e) { }
+  return sensed = countryOfZone(new Intl.DateTimeFormat().resolvedOptions().timeZone, table);
+}
 export const set = {
   get key() { return get("key"); }, set key(v) { put("key", v); },
-  get country() { const c = get("country") || here().region?.toLowerCase(); return /^[a-z]{2}$/.test(c) ? c : "us"; }, set country(v) { put("country", v); },
+  get country() { const c = get("country") || senses(); return /^[a-z]{2}$/.test(c) ? c : ""; }, set country(v) { put("country", v); },
   get ticked() { try { const t = JSON.parse(get("services")); return Array.isArray(t) ? t : []; } catch (e) { return []; } },
   tick(service, on) { put("services", JSON.stringify([...this.ticked.filter(s => s.id !== service.id), ...(on ? [service] : [])])); },
-  get ready() { return !!this.key && this.ticked.length > 0; },
+  get ready() { return !!this.key && !!this.country && this.ticked.length > 0; },
 };
 export const countryName = c => new Intl.DisplayNames(undefined, { type: "region" }).of(c.toUpperCase());
 /** The chosen one and this computer's own first; then the rest by name, as a list of countries is read. */
 export function countries() {
   const all = new Set(), A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", names = new Intl.DisplayNames(undefined, { type: "region", fallback: "none" });
   for (const a of A) for (const b of A) if (names.of(a + b) && new Intl.Locale("und-" + a + b).region === a + b && !/^(EU|EZ|UN|XA|XB|ZZ|QO)$/.test(a + b)) all.add((a + b).toLowerCase());
-  return [...new Set([set.country, here().region?.toLowerCase() ?? set.country, ...[...all].sort((a, b) => countryName(a).localeCompare(countryName(b)))])];
+  return [...new Set([set.country, senses(), ...[...all].sort((a, b) => countryName(a).localeCompare(countryName(b)))])].filter(Boolean);
 }
 
 // ── the asking ──

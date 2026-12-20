@@ -44,9 +44,15 @@ object LoungeWire {
         return Json.text(mine?.get("loungeToken"))?.takeIf { it.isNotEmpty() }
     }
 
+    /** The address part of the request that opens a session; what it says is in its body, [openFields], as remotes that are known to work send it. */
+    fun openQuery(rid: Int): Map<String, String> = linkedMapOf("RID" to rid.toString(), "VER" to "8", "CVER" to "1", "auth_failure_option" to "send_error")
+
+    fun openFields(remoteId: String, remoteName: String, token: String): Map<String, String> = linkedMapOf(
+        "app" to "web", "mdx-version" to "3", "name" to remoteName, "id" to remoteId, "device" to "REMOTE_CONTROL",
+        "capabilities" to "que,dsdtr,atp,vsp", "ui" to "false", "theme" to "cl", "loungeIdToken" to token, "count" to "0")
+
     /**
-     * The query of every request to [BIND_URL]. Without a session: the request that opens one
-     * (POST, body "count=0"). With one and [listen]: the long request the screen's events arrive
+     * The query of every request to [BIND_URL] on a session that is open. With [listen]: the long request the screen's events arrive
      * on. With one and not [listen]: a command (POST, body = [fields]).
      */
     fun bindQuery(remoteId: String, remoteName: String, token: String, rid: Int, sid: String? = null, gsession: String? = null, listen: Boolean = false, lastIndex: Int = -1): Map<String, String> {

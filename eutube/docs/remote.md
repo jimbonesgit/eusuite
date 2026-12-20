@@ -892,3 +892,24 @@ No permission was added. The computer's remote in eubrowser (§5) has not had th
 
 **Not proven:** which of these it was on his network, and the code path against YouTube's real service. `DialTest.kt` covers the rules
 with a made-up network; the sockets and the screen are compiled only.
+
+## 22. Found, and not linked (2026-12-20)
+
+Jim, on their own TV: "it detected but could not reach, the tv answered but youtube did not link it in time".
+
+**What happened, by the code.** The TV's DIAL service took the launch with our pairing code. The app on the TV then has to start and
+register that code with YouTube before YouTube will tell us which screen it is. We asked for 11 seconds and gave up; a TV whose
+YouTube is not running needs longer.
+
+| Before | Now (`core/Dial.kt` DialLink, `core/LoungeWire.kt`, `data/LoungeRemote.kt`) |
+|---|---|
+| Asked YouTube for about 11 s | About 40 s, saying that it waits |
+| The code handed over once | A second time after a while: an app that was just starting may have missed the first |
+| Only the code's way | A TV that names its screen in its DIAL answer (`additionalData/screenId`) is linked by that, without the code |
+| "did not link in time", whatever was wrong | What YouTube answered last, and a separate sentence for a TV without YouTube |
+| The session's fields in the address | In the body, as the remotes that are known to work send them |
+
+eutube on a TV (`apply.py`, SmartTube's DialServer) now names its screen in that answer, and registers a code up to four times.
+
+**Not proven:** nothing was asked of YouTube and no TV was at hand. `DialTest`, `LoungeWireTest` cover the rules with made-up answers.
+**The sure way stays the TV's own code,** once.

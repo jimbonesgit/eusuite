@@ -229,40 +229,60 @@ class DialLink(
     private val pause: (ms: Long) -> Unit,
     private val cancelled: () -> Boolean = { false },
 ) {
-    class Failed(val why: Why) : Exception(why.name)
-    enum class Why { NO_ANSWER, NOT_YOUTUBE, NOT_STARTED, NOT_LINKED }
+    /** [said]: the last thing YouTube answered, so a link that fails can be told apart from another. */
+    class Failed(val why: Why, val said: String = "") : Exception(why.name)
+    enum class Why { NO_ANSWER, NOT_YOUTUBE, NOT_STARTED, NOT_LINKED, NO_YOUTUBE }
 
     fun screen(found: FoundTv): RemoteDevice {
         val appUrl = Dial.local(found.appUrl) ?: throw Failed(Why.NO_ANSWER)
-        named(appUrl)?.let { return RemoteDevice(it, found.name) }
         val code = newCode()
+        named(appUrl) { running ->
+            // Its screen is known but the app is not on screen: asked to come forward, whatever it answers.
+            if (!running) try { tv.post(appUrl, Dial.launchBody(code)) } catch (e: Exception) { }
+        }?.let { return RemoteDevice(it, found.name) }
         val launched = try { tv.post(appUrl, Dial.launchBody(code)) } catch (e: Exception) { throw Failed(Why.NO_ANSWER) }
         if (launched.code !in 200..299) throw Failed(Why.NOT_STARTED)
+        var said = ""
+        var answered = false
         for (attempt in 0 until TRIES) {
             if (cancelled()) throw Failed(Why.NOT_LINKED)
             pause(if (attempt == 0) FIRST_PAUSE_MS else PAUSE_MS)
             if (cancelled()) throw Failed(Why.NOT_LINKED)
-            val screen = try { LoungeWire.parseScreen(lounge(LoungeWire.PAIR_URL, LoungeWire.pairForm(code))) } catch (e: Exception) { null }
+            // Half way the same code is handed over once more: the TV tells YouTube of it once, and says nothing when that went wrong.
+            if (attempt == AGAIN_AT) try { tv.post(appUrl, Dial.launchBody(code)) } catch (e: Exception) { /* it is still asked below */ }
+            val screen = try {
+                val body = lounge(LoungeWire.PAIR_URL, LoungeWire.pairForm(code))
+                answered = true
+                LoungeWire.parseScreen(body).also { if (it == null) said = "no screen in the answer" }
+            } catch (e: Exception) {
+                said = e.message ?: e.javaClass.simpleName
+                if (said.startsWith("HTTP ")) answered = true
+                null
+            }
             if (screen != null) return RemoteDevice(screen.device.id, found.name)
             try { named(appUrl)?.let { return RemoteDevice(it, found.name) } } catch (e: Failed) { /* the lounge is asked again */ }
         }
-        throw Failed(Why.NOT_LINKED)
+        throw Failed(if (answered) Why.NOT_LINKED else Why.NO_YOUTUBE, said)
     }
 
     /** The screen the TV's app names, once the lounge agrees it exists; null when it names none. */
-    private fun named(appUrl: String): String? {
+    private fun named(appUrl: String, taken: (running: Boolean) -> Unit = { }): String? {
         val reply = try { tv.get(appUrl) } catch (e: Exception) { throw Failed(Why.NO_ANSWER) }
         if (reply.code == 404) throw Failed(Why.NOT_YOUTUBE)
         if (reply.code !in 200..299) throw Failed(Why.NO_ANSWER)
         val app = Dial.app(reply.body) ?: throw Failed(Why.NOT_YOUTUBE)
         val id = app.screenId ?: return null
         val token = try { LoungeWire.parseToken(lounge(LoungeWire.TOKEN_URL, LoungeWire.tokenForm(id)), id) } catch (e: Exception) { null }
-        return if (token != null) id else null
+        if (token == null) return null
+        taken(app.running)
+        return id
     }
 
     companion object {
-        const val TRIES = 8
+        /** About 40 seconds: a TV that has to start YouTube first often needs more than ten (2026-12-20: 11 s were too few). */
+        const val TRIES = 21
+        const val AGAIN_AT = 7
         const val FIRST_PAUSE_MS = 800L
-        const val PAUSE_MS = 1_500L
+        const val PAUSE_MS = 2_000L
     }
 }

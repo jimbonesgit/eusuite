@@ -34,8 +34,8 @@ older ones ask at each update, on the page. Android 8 at least. Not seen on a TV
 **The apps that are not one package** (2026-12-19): eubrowser, eumail and eutube on the computer are Mozilla's program
 fetched from Mozilla with our layer, in the person's own folder. `scripts/desktop-updates/make-layer-debs.sh` packs the
 layer and its installer (`/usr/share/eusuite/<app>/start`): the first start from the menu sets the app up with a
-progress window, a newer package is laid at the next login or start, and an app installed from the source is never
-touched. eushell (GNOME's part) is a package too. The same commit gives the same files.
+progress window, a newer package is laid as soon as it is installed (and again before a start), and the newer of the package and a copy
+installed from the source is the one that stands (2026-12-20; `scripts/desktop-updates/test-layer-start.sh`). eushell (GNOME's part) is a package too. The same commit gives the same files.
 
 ## The store
 

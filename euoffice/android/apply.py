@@ -283,7 +283,7 @@ def main(src):
          'templateFileStream = getAssets().open("templates/untitled" // euoffice: Letter where the region uses it\n'
          '                            + (("docx".equals(extension) || "xlsx".equals(extension)) && java.util.Arrays.asList('
          '"US", "PR", "CA", "VE", "CL", "MX", "CO", "PH", "BZ", "CR", "GT", "NI", "PA", "SV")'
-         '.contains(java.util.Locale.getDefault().getCountry()) ? "-letter." : ".") + extension);'),
+         '.contains(java.util.Locale.getDefault().getCountry()) && java.util.TimeZone.getDefault().getID().matches("(America|US|Canada|Mexico|Chile)/.*|Pacific/Honolulu|Pacific/Guam|Asia/Manila") ? "-letter." : ".") + extension);'),
         # 3d · dark by default (Jim 2026-11-23: "defaults for everything always is in the dark mode
         #      style"; light stays a choice): Settings › Theme starts on Dark instead of following the
         #      system; Light and System default stay in that list and are remembered.

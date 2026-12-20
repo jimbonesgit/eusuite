@@ -33,7 +33,7 @@ try:
     shutil.copy(EUB + "/autoconfig.js", eb + "/firefox/defaults/pref/")
     open(eb + "/firefox/eubrowser.cfg", "w").write(open(EUB + "/eubrowser.cfg").read() + '\n(function () { try { var r = getenv("EUTUBE_TV_SELFTEST"); if (r) ChromeUtils.importESModule("resource://eubrowser-eutube/WindowSelfTest.sys.mjs").start(r); } catch (e) { Components.utils.reportError(e); } })();\n')
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "USER", "LOGNAME", "EU_JOB")}
-    env.update(HOME=home, XDG_RUNTIME_DIR=work + "/run", EUBROWSER_HOME=eb, EUTUBE_HOME=work + "/eutube", MOZ_HEADLESS="1", MOZ_HEADLESS_WIDTH="1600", MOZ_HEADLESS_HEIGHT="1000", EUTUBE_TV_SITE=me, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_SHOTS=me, EUTUBE_TV_FILMS=me + "/films", EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_SELFTEST=result)
+    env.update(HOME=home, XDG_RUNTIME_DIR=work + "/run", EUBROWSER_HOME=eb, EUTUBE_HOME=work + "/eutube", EU_FRESH="1", MOZ_HEADLESS="1", MOZ_HEADLESS_WIDTH="1600", MOZ_HEADLESS_HEIGHT="1000", EUTUBE_TV_SITE=me, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_SHOTS=me, EUTUBE_TV_FILMS=me + "/films", EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_SELFTEST=result)
 
     if os.environ.get("EUTUBE_SHOTS"): env["EUTUBE_SHOTS"] = os.environ["EUTUBE_SHOTS"]
     # the installer, as install-desktop.sh runs it: another app's picture and the cache written just before, within the same second
@@ -60,6 +60,7 @@ try:
     Y = "https://www.youtube.com"
     check(r["ordinary"] == [Y + "/feed/history", Y + "/watch?v=abcdefghijk&t=9s", Y + "/@maker", Y + "/playlist?list=WL", "https://music.youtube.com/x", None, None, None], "YouTube's addresses are known, others are words", r["ordinary"])
     check(r["places"] == [{"browse": "https://example.org/a"}, {}, {"go": "https://accounts.google.com/x"}, {"browse": "https://example.org/"}, {"go": Y + "/watch?v=abcdefghijk"}, {}, {"browse": "https://notyoutube.com/"}], "links out go to the person's browser, YouTube's stay", r["places"])
+    check(r["zones"] == ["de", "us", "", ""], "the country is the clock's place, and none where that says none", r["zones"])
     check(r["resume"] == [40, 0, 0, "1:02:05", "1:01"], "where to go on", r["resume"])
     check(r["first"][:5] == [False, False, "block", "none", "eutube"] and r["first"][5].endswith("/eutube.png"), "it opens as a window, on the start page, though it was left on the whole screen", r["first"]); check(r["icon"] == 256, "the mark is drawn in it", r["icon"])
     check(r["sized"] == [1280, 820], "of an ordinary size", r["sized"]); check(r["results"] == "tube", "a search"); check(r["field"], "one search field, not two")

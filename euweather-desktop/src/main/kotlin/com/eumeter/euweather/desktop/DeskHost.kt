@@ -119,11 +119,16 @@ class DeskHost(private val back: DeskBack, private val store: Store? = null) : W
     }
 
     companion object {
-        /** Does this locale write its times on a 24-hour clock? (The phone asks Android; here the locale's own short time.) */
-        fun is24HourHere(locale: Locale = Locale.getDefault()): Boolean = runCatching {
+        /** Does this computer show its times on a 24-hour clock? What its own clock is set to (GNOME), else the locale's short time. Not the language first: English (United States) is spoken by computers everywhere. */
+        fun is24HourHere(locale: Locale = Locale.getDefault(), clock: () -> String? = ::clockFormat): Boolean = clock()?.let { "24h" in it } ?: runCatching {
             val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(null, FormatStyle.SHORT, IsoChronology.INSTANCE, locale)
             'H' in pattern || 'k' in pattern
         }.getOrDefault(true)
+
+        private fun clockFormat(): String? = runCatching {
+            val p = ProcessBuilder("gsettings", "get", "org.gnome.desktop.interface", "clock-format").redirectErrorStream(false).start()
+            if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); null } else p.inputStream.bufferedReader().readText().trim().takeIf { it.contains("12h") || it.contains("24h") }
+        }.getOrNull()
     }
 }
 

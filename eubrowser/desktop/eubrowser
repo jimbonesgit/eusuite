@@ -10,6 +10,13 @@
 # an update took is put back, and said), and Firefox's own restarts keep
 # eubrowser's name through the environment (MOZ_APP_REMOTINGNAME).
 set -e
+
+# A newer package of this app on the computer (euinstaller, make-layer-debs.sh) is laid before the app starts, whichever way it
+# was started: this copy stands in front of the package's own menu entry, so without this it would start what is old.
+if [ -z "${EU_FRESH:-}" ] && [ "${1:-}" != --apply-pending ] && [ -x /usr/share/eusuite/eubrowser/start ]; then
+  EU_FRESH=1 /usr/share/eusuite/eubrowser/start --refresh 2>/dev/null || true; EU_FRESH=1 exec "$0" "$@"
+fi
+unset EU_FRESH
 APP="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
 FX="$APP/firefox"
 LAYER="$APP/layer"

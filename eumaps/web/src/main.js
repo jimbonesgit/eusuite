@@ -192,10 +192,14 @@ function setStatus(text, isError = false, actions = []) {
 }
 function mapOutOfSight() { const w = $('#map-wrap'); return !w || w.classList.contains('is-collapsed') || w.getBoundingClientRect().height < 64; }
 
+/** Whether the device is where roads are signed in miles, by its clock's place. Never by its language: English (United States) is spoken by devices everywhere. */
+export function milesHere(zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '') {
+  return /^(US\/|America\/(New_York|Detroit|Chicago|Menominee|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Indiana\/|Indianapolis|Fort_Wayne|Kentucky\/|Louisville|North_Dakota\/|Puerto_Rico|St_Thomas)|Pacific\/(Honolulu|Guam|Pago_Pago|Saipan)|Europe\/(London|Belfast|Jersey|Guernsey|Isle_of_Man)|Africa\/Monrovia|Asia\/(Yangon|Rangoon))/.test(zone);
+}
+
 function units() {
   if (app.prefs.units !== 'auto') return app.prefs.units;
-  const region = (navigator.language || 'en').split('-')[1];
-  return ['US', 'GB', 'LR', 'MM'].includes(region) ? 'imperial' : 'metric';
+  return milesHere() ? 'imperial' : 'metric';
 }
 
 // ── boot ──────────────────────────────────────────────────────────────────

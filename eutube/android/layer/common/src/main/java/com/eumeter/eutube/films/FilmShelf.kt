@@ -23,9 +23,9 @@ class FilmShelf(context: Context) {
         get() = prefs.getString("key", null).orEmpty()
         set(value) { prefs.edit().putString("key", Films.key(value)).apply(); forget() }
 
-    /** Two letters. The person's choice, or where this device says it is. */
+    /** Two letters: the person's choice, or where this device is ([Here]). Empty when neither is known; then it is asked, never guessed. */
     var country: String
-        get() = prefs.getString("country", null) ?: Locale.getDefault().country.takeIf(Films::isCountry)?.lowercase() ?: "us"
+        get() = prefs.getString("country", null) ?: Here.country(app)
         set(value) { if (Films.isCountry(value)) { prefs.edit().putString("country", value.lowercase()).apply(); forget() } }
 
     /** The services the person has, by id. Kept with their names, so they can be said before the list is fetched again. */
@@ -38,7 +38,7 @@ class FilmShelf(context: Context) {
         forget()
     }
 
-    val ready: Boolean get() = key.isNotEmpty() && ticked.isNotEmpty()
+    val ready: Boolean get() = key.isNotEmpty() && country.isNotEmpty() && ticked.isNotEmpty()
 
     /** Answers on the main thread; nothing at all once [Asked.stop] was called. */
     fun search(title: String, onAnswer: (FilmAnswer) -> Unit): Asked {

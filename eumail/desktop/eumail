@@ -17,6 +17,13 @@
 #   eumail [Thunderbird's arguments…]   e.g. eumail mailto:someone@example.org
 #   eumail --link=eu://eumail/thread/<id> | reply/<id> | compose?to=<address>
 set -e
+
+# A newer package of this app on the computer (euinstaller, make-layer-debs.sh) is laid before the app starts, whichever way it
+# was started: this copy stands in front of the package's own menu entry, so without this it would start what is old.
+if [ -z "${EU_FRESH:-}" ] && [ "${1:-}" != --apply-pending ] && [ -x /usr/share/eusuite/eumail/start ]; then
+  EU_FRESH=1 /usr/share/eusuite/eumail/start --refresh 2>/dev/null || true; EU_FRESH=1 exec "$0" "$@"
+fi
+unset EU_FRESH
 APP="${EUMAIL_HOME:-$HOME/.local/share/eumail}"
 TB="$APP/thunderbird"
 LAYER="$APP/layer"

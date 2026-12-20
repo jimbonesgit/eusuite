@@ -110,7 +110,8 @@ class DeskStoreTest {
     }
 
     @Test fun theClockFollowsTheLocale() {
-        assertTrue(DeskHost.is24HourHere(Locale.GERMANY))
-        assertFalse(DeskHost.is24HourHere(Locale.US))
+        assertTrue(DeskHost.is24HourHere(Locale.GERMANY) { null })
+        assertFalse(DeskHost.is24HourHere(Locale.US) { null })
+        assertTrue("the computer's own clock goes before its language", DeskHost.is24HourHere(Locale.US) { "'24h'" })
     }
 }

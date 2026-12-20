@@ -12,7 +12,7 @@ key). The reading was checked on the catalogue's own published example answers.
 - One search. Over YouTube's results stands a row, "Films and series": picture, title, "Netflix · Film · 2022". A title on
   several of their services asks which. Until it is set up, search is as it was.
 - Set up once on each device: phone, Settings › Films and series; TV, the search's own settings or Settings › Search ›
-  Films and series. A free key, the services they have, the country (the device's own unless changed).
+  Films and series. A free key, the services they have, the country (where the device is, by its SIM, network or clock, never by its language; asked when that says nothing).
 - The list of services is the catalogue's own for that country, so it is every service it knows (35 in the US), not two.
 
 - On the computer (Jim, 2026-12-17: "eutube computer should absolutely have the feature too, not just show youtube"): a strip

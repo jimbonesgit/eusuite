@@ -130,12 +130,11 @@ object FilmWords {
         FilmOpen.Done.NO_APP -> context.getString(R.string.eutube_films_no_app, place.service.name)
     }
 
-    fun country(code: String): String = Locale("", code).getDisplayCountry(Locale.getDefault()).ifBlank { code.uppercase() }
+    fun country(code: String): String = if (code.isEmpty()) "?" else Locale("", code).getDisplayCountry(Locale.getDefault()).ifBlank { code.uppercase() }
 
-    /** The one chosen and the one this device is set to first; then the rest, by name, as a list of countries is read. */
+    /** The one chosen first (until then the one this device is in); then the rest, by name, as a list of countries is read. */
     fun countries(chosen: String): List<String> {
-        val here = Locale.getDefault().country.lowercase()
         val rest = Locale.getISOCountries().map { it.lowercase() }.sortedWith(compareBy(java.text.Collator.getInstance()) { country(it) })
-        return (listOf(chosen, here).filter { it.isNotEmpty() } + rest).distinct()
+        return (listOf(chosen).filter { it.isNotEmpty() } + rest).distinct()
     }
 }

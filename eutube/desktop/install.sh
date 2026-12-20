@@ -18,4 +18,5 @@ command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/
 # pictures within one. eutube's was the last of them, was never in the cache, and the menu and the dock showed no picture at all.
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 [ -x "${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}/firefox/firefox" ] || { echo "eutube needs eubrowser's engine: ./install-desktop.sh eubrowser eutube" >&2; exit 1; }
+mkdir -p "$HOME/.local/share/eutube"; echo "source $(date -u +%Y.%m.%d.%H%M)" > "$HOME/.local/share/eutube/.eusuite-package"   # (a package laying this writes its own version after)
 echo "installed: eutube"

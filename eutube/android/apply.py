@@ -544,6 +544,59 @@ def main(src):
          "            attachAdapter(getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n",
          "            int eutubeFirst = mediaGroupId == com.eumeter.eutube.films.TvFilms.ROW ? findResultsIndex() : -1; // eutube: films over YouTube's rows\n"
          "            attachAdapter(eutubeFirst >= 0 ? eutubeFirst : getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n")
+    # ── THE COUNTRY IS WHERE THE DEVICE IS, NOT WHAT IT SPEAKS ─────────────────────────────────
+    # Jim, 2026-12-20: "nothing should ever default to united states". SmartTube tells YouTube the
+    # country of the device's LANGUAGE; a phone in Berlin that speaks English (United States) was given
+    # what is popular there. Now the country it is in (layer/common/…/films/Here.kt says the same for
+    # films), unless the person chose one in SmartTube's own Settings › Language & country.
+    edit("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/locale/LocaleManager.java", "the country is where the device is",
+         "        mCountry = locale.getCountry();\n",
+         "        String eutubeHere = eutubeCountry(); // eutube: where the device is, not what it speaks\n"
+         "        mCountry = eutubeHere != null ? eutubeHere : locale.getCountry();\n")
+    edit("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/locale/LocaleManager.java", "where the device is",
+         "    private void initUtcOffset() {\n",
+         "    /** eutube: the mobile network's country, the SIM's, or the clock's place; null when the person chose one, or none is known. */\n"
+         "    private static String eutubeCountry() {\n"
+         "        try {\n"
+         "            if (!GlobalPreferences.isInitialized()) return null;\n"
+         "            android.content.Context context = GlobalPreferences.sInstance.getContext();\n"
+         "            String chosen = new LocaleUpdater(context).getPreferredCountry();\n"
+         "            if (chosen != null && !chosen.isEmpty()) return null;\n"
+         "            android.telephony.TelephonyManager phone = (android.telephony.TelephonyManager) context.getSystemService(android.content.Context.TELEPHONY_SERVICE);\n"
+         "            String said = phone == null ? null : phone.getNetworkCountryIso();\n"
+         "            if (said == null || said.length() != 2) said = phone == null ? null : phone.getSimCountryIso();\n"
+         "            if ((said == null || said.length() != 2) && VERSION.SDK_INT >= 24) said = android.icu.util.TimeZone.getRegion(TimeZone.getDefault().getID());\n"
+         "            return said != null && said.length() == 2 ? said.toUpperCase(Locale.ROOT) : null;\n"
+         "        } catch (Exception e) { return null; }\n"
+         "    }\n\n"
+         "    private void initUtcOffset() {\n")
+    # A TV running eutube names its screen in the state of its app, as a TV with YouTube's own app does, so a phone links
+    # without waiting for YouTube to pass a code round (Jim, 2026-12-20: "the tv answered but youtube did not link it in
+    # time"). And a code that could not be registered is tried again: theirs tried once and said nothing.
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/DialServer.java", "linking a phone: the TV names its screen",
+         '                "  <state>" + (mAppRunning ? "running" : "stopped") + "</state>\\n" +\n',
+         '                "  <state>" + (mAppRunning ? "running" : "stopped") + "</state>\\n" +\n'
+         '                eutubeScreen() +\n')
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/DialServer.java", "linking a phone: which screen",
+         "    private String appStatus() {\n",
+         "    /** eutube: this TV's screen at YouTube, once it has one. */\n"
+         "    private static String eutubeScreen() {\n"
+         "        try {\n"
+         "            String id = com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().getScreenId();\n"
+         "            return id == null || id.isEmpty() ? \"\" : \"  <additionalData><screenId>\" + escapeXml(id) + \"</screenId></additionalData>\\n\";\n"
+         "        } catch (Exception e) { return \"\"; }\n"
+         "    }\n\n"
+         "    private String appStatus() {\n")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/DialServer.java", "linking a phone: a code is registered again when it failed",
+         "            if (mRemoteControlService.registerPairingCode(pairingCode) && mOnLaunch != null) {\n",
+         "            boolean registered = false;\n"
+         "            for (int i = 0; i < 4 && !registered; i++) { // eutube: theirs tried once\n"
+         "                try {\n"
+         "                    if (i > 0) Thread.sleep(2_000);\n"
+         "                    registered = mRemoteControlService.registerPairingCode(pairingCode);\n"
+         "                } catch (Exception e) { Log.e(TAG, \"Pairing code: %s\", e.getMessage()); }\n"
+         "            }\n"
+         "            if (registered && mOnLaunch != null) {\n")
     print("eutube layer laid.")
 
 

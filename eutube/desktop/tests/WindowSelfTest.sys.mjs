@@ -21,6 +21,8 @@ async function run(win, r) {
   const B = "https://www.youtube.com", d = win.document, root = d.documentElement, $ = s => d.querySelector(s), view = () => root.getAttribute("eutube-view");
   r.ordinary = ["/feed/history", "youtu.be/abcdefghijk?t=9", "https://m.youtube.com/@maker", "https://www.youtube.com/playlist?list=WL", "https://music.youtube.com/x", "https://example.org/watch?v=abcdefghijk", "https://youtube.com.example.org/", "a lamp"].map(a => ordinary(B, a));
   r.places = ["https://www.youtube.com/redirect?event=x&q=https%3A%2F%2Fexample.org%2Fa", "https://www.youtube.com/redirect?q=javascript:alert(1)", "https://accounts.google.com/x", "https://example.org/", "https://youtu.be/abcdefghijk", "file:///etc/passwd", "https://notyoutube.com/"].map(a => placeOf(B, a));
+  const { countryOfZone } = ChromeUtils.importESModule("resource://eubrowser-eutube/EutubeFilms.sys.mjs"), zones = "#x\nDE\t+5230+01322\tEurope/Berlin\tmost\nUS\t+404251-0740023\tAmerica/New_York\tEastern\n";
+  r.zones = ["Europe/Berlin", "America/New_York", "UTC", "Etc/GMT+5"].map(z => countryOfZone(z, zones));
   r.resume = [resume({ at: 40, length: 100 }), resume({ at: 95, length: 100 }), resume({ at: 40, length: 0 }), clock(3725), clock(61)];
 
   await waitFor("the start page", () => view() === "start");

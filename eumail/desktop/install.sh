@@ -126,6 +126,7 @@ for item in "$NEW"/*; do
   fi
 done
 rmdir "$NEW"; rmdir "$APP/next" 2>/dev/null || true
+mkdir -p "$HOME/.local/share/eumail"; echo "source $(date -u +%Y.%m.%d.%H%M)" > "$HOME/.local/share/eumail/.eusuite-package"   # (a package laying this writes its own version after)
 if "$HOME/.local/bin/eumail" --apply-pending; then
   echo "installed: eumail ($("$APP/thunderbird/thunderbird" --version 2>/dev/null || echo engine))"
 else

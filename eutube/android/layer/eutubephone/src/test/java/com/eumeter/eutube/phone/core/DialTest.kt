@@ -109,13 +109,13 @@ class DialTest {
     // ── which screen a found TV is: the whole path against a fake TV and a fake lounge ──
 
     /** A TV as SmartTube's DialServer is: serves the state, takes a launch with a pairing code, which reaches the lounge after [slow] asks. */
-    private inner class Tv(val namesScreen: String? = null, val has: Boolean = true, val accepts: Boolean = true) : LocalAsk {
+    private inner class Tv(val namesScreen: String? = null, val running: Boolean = false, val has: Boolean = true, val accepts: Boolean = true) : LocalAsk {
         val asked = ArrayList<String>()
         var launchedWith: String? = null
         override fun get(url: String): LocalAsk.Reply {
             asked += "GET $url"
             if (!has) return LocalAsk.Reply(404, "")
-            return LocalAsk.Reply(200, state(if (launchedWith != null) "running" else "stopped", namesScreen?.let { "<additionalData><screenId>$it</screenId></additionalData>" }.orEmpty()))
+            return LocalAsk.Reply(200, state(if (running || launchedWith != null) "running" else "stopped", namesScreen?.let { "<additionalData><screenId>$it</screenId></additionalData>" }.orEmpty()))
         }
         override fun post(url: String, body: String): LocalAsk.Reply {
             asked += "POST $url"
@@ -161,11 +161,17 @@ class DialTest {
     }
 
     @Test fun `a TV that names its screen is not launched - the lounge is only asked for that screen`() {
-        val tv = Tv(namesScreen = "screen-1")
+        val tv = Tv(namesScreen = "screen-1", running = true)
         val lounge = Lounge({ null })
         assertEquals(RemoteDevice("screen-1", "Living room"), link(tv, lounge).screen(found))
         assertNull(tv.launchedWith)
         assertEquals(listOf("get_lounge_token_batch {screen_ids=screen-1}"), lounge.asked)
+    }
+
+    @Test fun `a TV that names its screen but does not show the app is asked to bring it forward`() {
+        val tv = Tv(namesScreen = "screen-1")
+        assertEquals("screen-1", link(tv, Lounge({ null })).screen(found).id)
+        assertEquals("code-made-here", tv.launchedWith)
     }
 
     @Test fun `a screen the lounge does not know is not taken at the TV's word - the TV is launched instead`() {
@@ -201,7 +207,25 @@ class DialTest {
         val lounge = Lounge({ "another code" })
         val failed = runCatching { link(tv, lounge).screen(found) }.exceptionOrNull() as DialLink.Failed
         assertEquals(DialLink.Why.NOT_LINKED, failed.why)
+        assertEquals("HTTP 404", failed.said)
         assertEquals(DialLink.TRIES, lounge.asked.size)
+        assertEquals("the code is handed over a second time, once", 2, tv.asked.count { it.startsWith("POST") })
+        assertTrue("a TV that starts YouTube cold has half a minute", pauses.sum() >= 30_000)
+    }
+
+    @Test fun `a phone that cannot reach YouTube says that, not that the TV failed`() {
+        val tv = Tv()
+        val failed = runCatching { DialLink(tv, { _, _ -> throw java.io.IOException("Unable to resolve host") }, { "c" }, { }).screen(found) }.exceptionOrNull() as DialLink.Failed
+        assertEquals(DialLink.Why.NO_YOUTUBE, failed.why)
+    }
+
+    @Test fun `a TV that names its screen only once YouTube has started is linked by that`() {
+        val tv = object : LocalAsk {
+            var asks = 0
+            override fun get(url: String) = LocalAsk.Reply(200, if (asks++ < 9) state("stopped") else state("running", "<additionalData><screenId>screen-1</screenId></additionalData>"))
+            override fun post(url: String, body: String) = LocalAsk.Reply(201, "")
+        }
+        assertEquals("screen-1", link(tv, Lounge({ "never" })).screen(found).id)
     }
 
     @Test fun `given up, it stops asking`() {

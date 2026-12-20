@@ -58,15 +58,15 @@ export function makeStrip(w, { open, browse, back }) {
     });
     key.addEventListener("keydown", e => { if (e.key === "Enter") keep.click(); });
     const note = words(""), ticks = el("div", { className: "row" });
-    const country = el("select", {}, ...countries().map(c => el("option", { value: c, textContent: countryName(c), selected: c === set.country })));
+    const country = el("select", {}, ...(set.country ? [] : [el("option", { value: "", textContent: "Choose your country", selected: true, disabled: true })]), ...countries().map(c => el("option", { value: c, textContent: countryName(c), selected: c === set.country })));
     country.addEventListener("change", () => { set.country = country.value; films = []; said = ""; choose(); });
     const show = all => { const have = new Set(set.ticked.map(s => s.id)); ticks.replaceChildren(...all.map(s => {
       const c = el("input", { type: "checkbox", checked: have.has(s.id) }); c.addEventListener("change", () => { set.tick(s, c.checked); films = []; said = ""; gear.textContent = set.ready ? "Done" : "Settings"; });
       return el("label", {}, c, s.name); })); };
     put(el("div", { className: "settings" }, el("div", { className: "row" }, key, keep, button("Get a free key", () => browse(KEY_PAGE)), el("label", {}, "Country", country)),
-      ...(set.key ? [words("Services you have"), ticks] : []), note, words(HOW)));
+      ...(!set.country ? [words("Say which country you are in: what is shown differs from one to the next.")] : set.key ? [words("Services you have"), ticks] : []), note, words(HOW)));
     show(set.ticked);
-    if (!set.key) return;
+    if (!set.key || !set.country) return;
     try { const all = await services(); if (mine === turn) show(all); } catch (e) { if (mine === turn) note.textContent = e.message; }
   }
   /** Looks for these words. [quiet]: asked by a search on YouTube's page, so it comes only when there is something to show. */

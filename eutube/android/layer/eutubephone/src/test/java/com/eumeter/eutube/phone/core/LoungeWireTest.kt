@@ -113,11 +113,13 @@ class LoungeWireTest {
     }
 
     @Test fun theOpeningRequestSaysItIsARemote() {
-        val q = LoungeWire.bindQuery("id-1", "Phone", "token", rid = 100)
-        assertEquals("REMOTE_CONTROL", q["device"])
+        val says = LoungeWire.openFields("id-1", "Phone", "token")
+        assertEquals("REMOTE_CONTROL", says["device"])
+        assertEquals("token", says["loungeIdToken"])
+        assertEquals("id-1", says["id"])
+        val q = LoungeWire.openQuery(100)
         assertEquals("100", q["RID"])
-        assertEquals("token", q["loungeIdToken"])
-        assertNull(q["SID"])
+        assertNull("the token is not in the address", q["loungeIdToken"])
     }
 
     @Test fun theListeningRequestCarriesTheSessionAndTheLastNumberHeard() {
