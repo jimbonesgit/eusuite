@@ -32,6 +32,12 @@ interface SoundOut {
     val trouble: String?
     fun start()
     fun stop()
+    /** Why what is played would not be heard though the way out is open (the phone's volume is at zero); null when nothing is known to be in the way. */
+    val hushed: String? get() = null
+    /** Something is about to sound: other apps' music is asked to stop. [onTaken]: another app, or a call, took the sound since. */
+    fun claim(onTaken: () -> Unit) {}
+    /** Nothing sounds any more: other apps may have the sound back. */
+    fun release() {}
 }
 
 /** The microphone: one take at a time, as mono samples at the engine's rate. */

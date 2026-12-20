@@ -132,4 +132,69 @@ object Grooves {
             patterns = linkedMapOf(beat.id to beat, bassline.id to bassline, chords.id to chords, tune.id to tune),
         )
     }
+
+    // ── one part at a time: a ready-made beat, bass line or chords for a piece already begun ──
+
+    enum class Part(val track: String) { BEAT("drums"), BASS("bass"), CHORDS("chords"), TUNE("tune") }
+
+    /** [f] in the piece's own key, when that is one that is understood. */
+    private fun inKey(p: Project, f: Feel): Feel = Scale.of(p.key)?.let { f.copy(root = it.root) } ?: f
+
+    /** A minor key has the third that makes it one; a ready-made bass or chords of the other kind would clash with it. */
+    private fun fits(p: Project, f: Feel): Boolean = Scale.of(p.key)?.let { (3 in it.steps && 4 !in it.steps) == f.minor } ?: true
+
+    /** The feel whose bass or chords the piece already plays, note for note: what goes with them. */
+    fun goesWith(p: Project): Feel? = FEELS.firstOrNull { f ->
+        val band = project(inKey(p, f), "")
+        listOf("bassline", "chords").any { id -> val notes = band.patterns.getValue(id).notes.toSet(); p.patterns.values.any { it.notes.isNotEmpty() && it.notes.toSet() == notes } }
+    }
+
+    /** The feels offered for [part] of [p], what goes with the piece first. None where a bar is not four beats: the recipes are. */
+    fun offered(p: Project, part: Part): List<Feel> {
+        if (part == Part.TUNE || Math.abs(p.barBeats - 4.0) > 1e-9) return emptyList()
+        val first = goesWith(p)
+        return FEELS.filter { part == Part.BEAT || fits(p, it) }.sortedBy { if (it == first) 0 else 1 }
+    }
+
+    /** What [add] made: the piece, the new track and its block. */
+    class Added(val project: Project, val track: String, val pattern: String)
+
+    /**
+     * One part added to [p] as a track of its own: [f]'s beat, bass line or
+     * chords in the piece's key, as long as the piece already is, or with no
+     * [f] the same sound and an empty block to fill. The first part of a piece
+     * with no notes at all brings its tempo, and its key when the piece has none.
+     */
+    fun add(p: Project, part: Part, f: Feel?): Added {
+        val feel = f ?: FEELS.first { it.id == "bright" }
+        val band = project(inKey(p, feel), "")
+        val from = band.track(part.track)!!
+        val inst = band.instruments.getValue(from.instrument)
+        val names = p.tracks.map { it.name }
+        val name = generateSequence(1) { it + 1 }.map { if (it == 1) from.name else "${from.name} $it" }.first { it !in names }
+        val tid = Ids.from(name, p.tracks.map { it.id })
+        val iid = Ids.from(if (part == Part.BEAT) "kit" else inst.id, p.instruments.keys)
+        val made: Instrument = when (inst) { is WaveInstrument -> inst.copy(id = iid); is DrumInstrument -> inst.copy(id = iid); is SamplerInstrument -> inst.copy(id = iid) }
+        val b = band.patterns.getValue(band.arrangement.first { it.track == part.track }.pattern)
+        val pid = Ids.from(b.name, p.patterns.keys)
+        val called = generateSequence(1) { it + 1 }.map { if (it == 1) b.name else "${b.name} $it" }.first { n -> p.patterns.values.none { it.name == n } }
+        val length = if (f == null) 4 * p.barBeats else b.length
+        val pat = Pattern(pid, called, length, if (f == null) emptyList() else b.notes)
+        val blank = p.patterns.values.all { it.notes.isEmpty() } && p.clips.isEmpty()
+        // a drum track with nothing on it yet (a piece started empty has one) is filled, not stood beside a second one
+        val waiting = if (part != Part.BEAT || f == null) null else p.tracks.firstOrNull { t ->
+            val kit = p.instruments[t.instrument] as? DrumInstrument ?: return@firstOrNull false
+            p.arrangement.none { it.track == t.id && p.patterns[it.pattern]?.notes?.isNotEmpty() == true } && kit.pieces.map { it.pitch }.containsAll(b.notes.map { it.pitch })
+        }
+        val long = if (f == null) null else maxOf(8 * 4.0, Math.ceil((if (blank) 0.0 else p.endBeats) / length - 1e-9) * length)
+        if (waiting != null) return Added(p.copy(
+            tempo = if (blank) feel.tempo else p.tempo, patterns = p.patterns + (pid to pat),
+            arrangement = p.arrangement.filter { it.track != waiting.id } + Placement(waiting.id, pid, 0.0, long),
+        ), waiting.id, pid)
+        return Added(p.copy(
+            tempo = if (blank && f != null) f.tempo else p.tempo, key = if (blank && f != null && part != Part.BEAT) p.key ?: f.key else p.key,
+            instruments = p.instruments + (iid to made), patterns = p.patterns + (pid to pat),
+            tracks = p.tracks + Track(tid, name, iid), arrangement = p.arrangement + Placement(tid, pid, 0.0, long),
+        ), tid, pid)
+    }
 }

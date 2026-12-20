@@ -1,8 +1,14 @@
 package com.eumeter.eustudio.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.DropdownMenu
+import com.eumeter.look.EuMenuItem
+import com.eumeter.eustudio.studio.HearIt
+import com.eumeter.eustudio.studio.Pick
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,7 +26,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -59,45 +63,48 @@ import com.eumeter.look.EuSwitch
 fun SoundPanel(s: Studio, modifier: Modifier = Modifier) {
     val p = s.project ?: return
     val t = s.track
-    if (t == null) { Text("Choose a track, or add one with + above.", modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
+    if (t == null) { Text("Add a track above, and here you shape how it sounds.", modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     var asking by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StudioField(s, t.name, "Track", 170.dp) { v -> if (v.isNotBlank()) s.setTrack(t.copy(name = v.trim())) }
-            Knob("Level", t.gain, 0.0, 2.0, num(t.gain), onChange = { s.setTrack(t.copy(gain = r2(it)), save = false) }, onDone = s::commit)
-            Knob("Pan", t.pan, -1.0, 1.0, panWord(t.pan), onChange = { s.setTrack(t.copy(pan = r2(it)), save = false) }, onDone = s::commit)
-            TextButton({ asking = true }) { EuLabel("Remove track", color = MaterialTheme.colorScheme.error) }
-        }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Played by", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            for (i in p.instruments.values) FilterChip(i.id == t.instrument, { s.setTrack(t.copy(instrument = i.id)) }, { EuLabel(i.name) })
-            if (s.instrument != null) TextButton({ deleting = true }) { EuLabel("Delete instrument…", color = MaterialTheme.colorScheme.error) }
+            Text("plays", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Pick(s.instrument?.name ?: if (t.instrument.isEmpty()) "Recordings" else t.instrument, p.instruments.values.map { it.id to it.name }, chosen = t.instrument, what = "Sound") { id -> s.setTrack(t.copy(instrument = id)) }
+            if (s.instrument != null) HearIt(s)
+            var more by remember { mutableStateOf(false) }
+            Box {
+                IconAct(Icons.Outlined.MoreVert, "More for ${t.name}") { more = true }
+                DropdownMenu(more, { more = false }) {
+                    EuMenuItem({ Text("Remove track…", color = MaterialTheme.colorScheme.error) }, { more = false; asking = true })
+                    if (s.instrument != null) EuMenuItem({ Text("Delete sound…", color = MaterialTheme.colorScheme.error) }, { more = false; deleting = true })
+                }
+            }
         }
         when (val i = s.instrument) {
             is WaveInstrument -> WaveEditor(s, i)
             is SamplerInstrument -> SamplerEditor(s, i)
             is DrumInstrument -> KitEditor(s, i)
             null -> if (t.instrument.isEmpty()) SelectionContainer {
-                Text("No instrument: this track plays the recordings placed on it. Choose one above for it to play notes as well.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else Text("This track's instrument (${t.instrument}) is not among the files.", color = MaterialTheme.colorScheme.error)
+                Text("This track plays the recordings placed on it. Choose a sound above for it to play notes as well.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Text("This track's sound (${t.instrument}) is not among the files.", color = MaterialTheme.colorScheme.error)
         }
     }
     if (asking) EuConfirm(
         title = "Remove ${t.name}?", confirm = "Remove", destructive = true,
-        text = "The track and what is placed on it go from the timeline. Its instrument and patterns stay in the project.",
+        text = "The track and what is placed on it go from the song. Its sound and blocks stay in the files, and Undo brings the track back.",
         onConfirm = { asking = false; s.removeTrack(t.id) }, onDismiss = { asking = false },
     )
     // the instrument itself, out of the project: asked first with all that goes with it, and Undo is offered after
     val inst = s.instrument
     if (deleting && inst != null) EuConfirm(
-        title = "Delete the instrument ${inst.name}?", confirm = "Delete", destructive = true,
+        title = "Delete the sound ${inst.name}?", confirm = "Delete", destructive = true,
         text = com.eumeter.eustudio.Removal.askInstrument(p, inst.id),
         onConfirm = { deleting = false; s.deleteInstrument(inst.id) }, onDismiss = { deleting = false },
     )
 }
 
-private fun panWord(pan: Double): String = when {
+internal fun panWord(pan: Double): String = when {
     Math.abs(pan) < 0.005 -> "Middle"
     pan < 0 -> "${Math.round(-pan * 100)} left"
     else -> "${Math.round(pan * 100)} right"
@@ -266,7 +273,8 @@ private fun KitEditor(s: Studio, kit: DrumInstrument) {
         kit.pieces.forEachIndexed { k, piece ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(150.dp).height(30.dp)) {
-                    IconAct(Icons.Outlined.PlayArrow, "Hear ${piece.name}", size = 28.dp) { s.noteOn(piece.pitch); s.noteOff(piece.pitch) }
+                    val key = "drum:${piece.pitch}"
+                    IconAct(if (s.hearing == key) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (s.hearing == key) "Stop" else "Hear ${piece.name}", size = 28.dp) { s.hear(key, piece.pitch) }
                     SelectionContainer { Text(piece.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
                 }
                 Knob("Pitch", piece.tune, 30.0, 2000.0, "${Math.round(piece.tune)} Hz", 3.0, { v -> set(k) { it.copy(tune = Math.round(v).toDouble()) } }, s::commit)

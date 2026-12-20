@@ -38,6 +38,21 @@ object Library {
     /** A folder of [home] for a project named [name]: the name as an id, numbered when it is taken. Not made. */
     fun folderFor(home: File, name: String): File = File(home, Ids.from(name, home.list().orEmpty().toList()))
 
+    // DELETED, WITH A WAY BACK: a deleted piece is put aside under a hidden name, where Undo finds it, and goes for good
+    // the next time the shelf is opened afresh ([clearAside])
+    private const val ASIDE = ".deleted-"
+
+    /** [folder] off the shelf; where it was put, or null when it could not be moved. */
+    fun putAside(folder: File): File? = File(folder.parentFile, "$ASIDE${System.nanoTime()}-${folder.name}").takeIf { folder.renameTo(it) }
+
+    /** What [putAside] put away, back on the shelf (under a numbered name when its own was taken meanwhile). */
+    fun bringBack(aside: File): File? {
+        val name = aside.name.removePrefix(ASIDE).substringAfter('-')
+        return File(aside.parentFile, Ids.from(name, aside.parentFile.list().orEmpty().toList())).takeIf { aside.renameTo(it) }
+    }
+
+    fun clearAside(home: File) { home.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith(ASIDE) }.forEach { it.deleteRecursively() } }
+
     /** The project's files, as the format names them, with their paths inside the folder. Nothing else in the folder is taken. */
     fun files(folder: File): List<Pair<String, File>> {
         val out = ArrayList<Pair<String, File>>()

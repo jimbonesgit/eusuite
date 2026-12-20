@@ -17,8 +17,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -51,8 +61,11 @@ import com.eumeter.eustudio.Note
 import com.eumeter.eustudio.NoteEdits
 import com.eumeter.eustudio.Pitch
 import com.eumeter.eustudio.RollTouch
+import com.eumeter.eustudio.studio.Pick
 import com.eumeter.eustudio.studio.Studio
+import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuMenuItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,19 +81,21 @@ import kotlinx.coroutines.launch
  *   two fingers apart/together  wider or narrower beats (also the − + buttons)
  *
  * Under the grid, the chosen notes have buttons for all of it, so nothing
- * depends on a fine movement: Shorter, Longer, Delete, Copy, Cut, Paste, and
- * how hard they are played.
+ * depends on a fine movement: moving and length side by side, how hard they
+ * are played and Delete under them, copying behind the three dots. Nothing
+ * has to be scrolled sideways but the notes themselves.
  */
 @Composable
-fun NotesPage(s: Studio) {
+internal fun NotesPage(s: Studio, flat: Boolean, toSong: () -> Unit) {
     val p = s.project ?: return
-    val pat = s.pattern
+    val pat = s.patternHere
     val track = s.track
-    if (pat == null || track == null || track.instrument.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(if (track != null && track.instrument.isEmpty()) "This track plays recordings. Choose a track with an instrument to write notes."
-                else "Choose a block on the Tracks page, or make a New block there, to write its notes here.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (track == null) { Empty(Modifier.fillMaxSize(), "Notes", "Here the notes of a block are written and moved. Add a track first.", "To the song", toSong); return }
+    if (pat == null || track.instrument.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            TrackPick(s, p, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            if (track.instrument.isEmpty()) Empty(Modifier.weight(1f), "${track.name} plays recordings", "It has no notes to write. Choose another track above.")
+            else Empty(Modifier.weight(1f), "No block yet", "Notes are written in blocks, and the song is blocks one after another.", "New block") { s.newPattern() }
         }
         return
     }
@@ -89,7 +104,7 @@ fun NotesPage(s: Studio) {
     val shown = remember(s.instrument, p.instruments) { s.shownPitches() }
     val names = remember(s.instrument) { (s.instrument as? DrumInstrument)?.pieces?.associate { it.pitch to it.name }.orEmpty() }
     val rowH = with(den) { (if (kit) 40.dp else 28.dp).toPx() }
-    val labelW = with(den) { (if (kit) 76.dp else 40.dp).toPx() }
+    val labelW = with(den) { (if (kit) 76.dp else 40.dp).toPx() * fontScale.coerceIn(1f, 1.5f) }
     var beatPx by remember { mutableFloatStateOf(with(den) { 72.dp.toPx() }) }
     val least = with(den) { 14.dp.toPx() }; val most = with(den) { 320.dp.toPx() }
     val hs = rememberScrollState(); val vs = rememberScrollState()
@@ -113,32 +128,20 @@ fun NotesPage(s: Studio) {
     val gridNow by rememberUpdatedState(s.grid)
 
     Column(Modifier.fillMaxSize()) {
-        // which block, how long it is, the grid's step, how wide a beat is drawn
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            var pick by remember { mutableStateOf(false) }
-            Box {
-                TextButton(onClick = { pick = true }) { EuLabel(pat.name) }
-                DropdownMenu(pick, { pick = false }) {
-                    // the blocks of this track, in the order they play; never by name
-                    p.arrangement.filter { it.track == track.id }.sortedBy { it.at }.map { it.pattern }.distinct().forEach { id ->
-                        DropdownMenuItem({ Text(p.patterns[id]?.name ?: id) }, { pick = false; s.patternId = id; s.placed = null })
-                    }
-                }
+        // which track, which of its blocks, and how the grid is drawn
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TrackPick(s, p, Modifier.weight(1f, fill = false))
+            // the blocks of this track, in the order they play; never by name
+            val blocks = p.arrangement.filter { it.track == track.id }.sortedBy { it.at }.map { it.pattern }.distinct()
+            Pick(pat.name, blocks.map { it to (p.patterns[it]?.name ?: it) }, Modifier.weight(1f, fill = false), chosen = pat.id, what = "Block",
+                more = { close -> EuMenuItem({ Text("New block") }, { close(); s.newPattern() }) }) { s.patternId = it; s.placed = null }
             }
-            val bars = pat.length / p.barBeats
-            TextButton(onClick = { s.setPattern(pat.copy(length = maxOf(p.barBeats, pat.length - p.barBeats))) }, enabled = pat.length > p.barBeats) { EuLabel("− bar") }
-            Text("${if (bars % 1.0 == 0.0) bars.toInt().toString() else r2(bars).toString()} ${if (bars == 1.0) "bar" else "bars"}", style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { s.setPattern(pat.copy(length = pat.length + p.barBeats)) }, enabled = pat.length < 64 * p.barBeats) { EuLabel("+ bar") }
-            var step by remember { mutableStateOf(false) }
-            Box {
-                TextButton(onClick = { step = true }) { EuLabel("Step ${stepName(s.grid)}") }
-                DropdownMenu(step, { step = false }) {
-                    listOf(1.0, 0.5, 0.25, 0.125).forEach { g -> DropdownMenuItem({ Text(stepName(g)) }, { step = false; s.grid = g }) }
-                }
+            if (flat && s.chosen.isEmpty()) {
+                if (s.clip != null) TextButton(onClick = { s.paste() }) { EuLabel("Paste") }
+                if (pat.notes.isNotEmpty()) TextButton(onClick = { s.chooseAll() }) { EuLabel("Choose all") }
             }
-            TextButton(onClick = { beatPx = RollTouch.zoom(beatPx, 1 / 1.4f, least, most) }) { EuLabel("Narrower") }
-            TextButton(onClick = { beatPx = RollTouch.zoom(beatPx, 1.4f, least, most) }) { EuLabel("Wider") }
-            if (scale != null || s.scale != null) TextButton(onClick = { s.inKey = !s.inKey }) { EuLabel(if (s.inKey) "Key shown" else "Key hidden") }
+            GridMenu(s, p, pat, { beatPx = RollTouch.zoom(beatPx, 1 / 1.4f, least, most) }, { beatPx = RollTouch.zoom(beatPx, 1.4f, least, most) })
         }
         HorizontalDivider()
 
@@ -147,6 +150,7 @@ fun NotesPage(s: Studio) {
         val ground = MaterialTheme.colorScheme.background
         val dim = MaterialTheme.colorScheme.surfaceVariant
         val lineC = MaterialTheme.colorScheme.outlineVariant
+        val stepC = MaterialTheme.colorScheme.outline
         val ink = MaterialTheme.colorScheme.onSurfaceVariant
         val amber = MaterialTheme.colorScheme.primary
         val bright = MaterialTheme.colorScheme.onSurface
@@ -233,7 +237,7 @@ fun NotesPage(s: Studio) {
                     val x = left + (b * beatPx).toFloat()
                     val bar = Math.abs(b / p.barBeats - Math.round(b / p.barBeats)) < 1e-6
                     val beat = Math.abs(b - Math.round(b)) < 1e-6
-                    drawLine(lineC.copy(alpha = if (bar) 1f else if (beat) 0.6f else 0.25f), Offset(x, 0f), Offset(x, size.height), strokeWidth = if (bar) 2f else 1f)
+                    drawLine(stepC.copy(alpha = if (bar) 0.9f else if (beat) 0.45f else 0.18f), Offset(x, 0f), Offset(x, size.height), strokeWidth = (if (bar) 1.5f else 0.75f) * density)
                 }
                 // the notes
                 val rowOf = HashMap<Int, Int>().also { m -> shown.forEachIndexed { r, pitch -> m[pitch] = r } }
@@ -271,46 +275,81 @@ fun NotesPage(s: Studio) {
         }
 
         // what can be done to the chosen notes, as buttons
+        if (flat && chosen.isEmpty()) return@Column // on its side the height is the grid's; these stand at the top
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (chosen.isEmpty()) {
-                TextButton(onClick = { s.chooseAll() }, enabled = pat.notes.isNotEmpty()) { EuLabel("Choose all") }
-                TextButton(onClick = { s.paste() }, enabled = s.clip != null) { EuLabel("Paste") }
-                Text(if (pat.notes.isEmpty()) "Tap the grid to write a note" else "Tap a note to choose it; hold and drag to move it",
-                    Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = ink)
-            } else {
-                fun resize(by: Double) { val r = RollTouch.resized(pat.notes, chosen, by, s.grid, pat.length); s.setPattern(pat.copy(notes = r.notes)); s.choose(r.chosen) }
-                fun move(beats: Double, rows: Int) { val r = NoteEdits.moved(pat.notes, chosen, beats, rows, shown, pat.length, s.grid); s.setPattern(pat.copy(notes = r.notes)); s.choose(r.chosen) }
-                Text(if (chosen.size == 1) "1 note" else "${chosen.size} notes", style = MaterialTheme.typography.bodySmall, color = ink)
-                TextButton(onClick = { resize(-s.grid) }) { EuLabel("Shorter") }
-                TextButton(onClick = { resize(s.grid) }) { EuLabel("Longer") }
-                TextButton(onClick = { move(-s.grid, 0) }) { EuLabel("Earlier") }
-                TextButton(onClick = { move(s.grid, 0) }) { EuLabel("Later") }
-                TextButton(onClick = { move(0.0, -1) }) { EuLabel("Up") }
-                TextButton(onClick = { move(0.0, 1) }) { EuLabel("Down") }
-                TextButton(onClick = { s.deleteChosen() }) { EuLabel("Delete") }
-                TextButton(onClick = { s.copyChosen() }) { EuLabel("Copy") }
-                TextButton(onClick = { s.cutChosen() }) { EuLabel("Cut") }
-                TextButton(onClick = { s.paste() }, enabled = s.clip != null) { EuLabel("Paste") }
-                TextButton(onClick = { s.clearChosen() }) { EuLabel("Let go") }
+        if (chosen.isEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (pat.notes.isEmpty()) "Tap the grid to write a note" else "Tap the grid to add a note, a note to change it",
+                Modifier.weight(1f).padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = ink)
+            if (s.clip != null) TextButton(onClick = { s.paste() }) { EuLabel("Paste") }
+            if (pat.notes.isNotEmpty()) TextButton(onClick = { s.chooseAll() }) { EuLabel("Choose all") }
+        } else Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            fun resize(by: Double) { val r = RollTouch.resized(pat.notes, chosen, by, s.grid, pat.length); s.setPattern(pat.copy(notes = r.notes)); s.choose(r.chosen) }
+            fun move(beats: Double, rows: Int) { val r = NoteEdits.moved(pat.notes, chosen, beats, rows, shown, pat.length, s.grid); s.setPattern(pat.copy(notes = r.notes)); s.choose(r.chosen) }
+            Row(Modifier.fillMaxWidth()) {
+                WordButton(Icons.AutoMirrored.Outlined.ArrowBack, "Earlier", { move(-s.grid, 0) }, Modifier.weight(1f))
+                WordButton(Icons.AutoMirrored.Outlined.ArrowForward, "Later", { move(s.grid, 0) }, Modifier.weight(1f))
+                WordButton(Icons.Outlined.ArrowUpward, if (kit) "Up" else "Higher", { move(0.0, -1) }, Modifier.weight(1f))
+                WordButton(Icons.Outlined.ArrowDownward, if (kit) "Down" else "Lower", { move(0.0, 1) }, Modifier.weight(1f))
+                WordButton(Icons.Outlined.Remove, "Shorter", { resize(-s.grid) }, Modifier.weight(1f))
+                WordButton(Icons.Outlined.Add, "Longer", { resize(s.grid) }, Modifier.weight(1f))
             }
-        }
-        if (chosen.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("How hard", style = MaterialTheme.typography.bodySmall, color = ink)
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (chosen.size == 1) "How loud" else "How loud, ${chosen.size} notes", style = MaterialTheme.typography.bodySmall, color = ink)
                 val v = chosen.map { it.velocity }.average().toFloat()
                 Slider(v, { nv -> val r = NoteEdits.velocity(s.pattern?.notes ?: pat.notes, s.chosen, r2(nv.toDouble())); s.setPattern(pat.copy(notes = r.notes), save = false); s.choose(r.chosen) },
                     Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.05f..1f, onValueChangeFinished = { s.commit() })
+                IconButton({ s.deleteChosen() }) { Icon(EuIcons.Delete, "Delete the chosen notes", tint = MaterialTheme.colorScheme.error) }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "More for the chosen notes") }
+                    DropdownMenu(menu, { menu = false }) {
+                        EuMenuItem({ Text("Copy") }, { menu = false; s.copyChosen() })
+                        EuMenuItem({ Text("Cut") }, { menu = false; s.cutChosen() })
+                        EuMenuItem({ Text("Paste") }, { menu = false; s.paste() }, enabled = s.clip != null)
+                        EuMenuItem({ Text("Choose all") }, { menu = false; s.chooseAll() })
+                        EuMenuItem({ Text("Let them go") }, { menu = false; s.clearChosen() })
+                    }
+                }
             }
         }
     }
 }
+
+/** How long the block is and how its grid is drawn: set now and then, so behind one icon. It stays open while a length or a width is tried. */
+@Composable
+private fun GridMenu(s: Studio, p: com.eumeter.eustudio.Project, pat: com.eumeter.eustudio.Pattern, narrower: () -> Unit, wider: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(Icons.Outlined.Tune, "Length and grid") }
+        DropdownMenu(open, { open = false }) {
+            @Composable fun both(name: String, less: String, more: String, onLess: () -> Unit, onMore: () -> Unit, canLess: Boolean = true, canMore: Boolean = true) =
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    IconButton(onLess, enabled = canLess) { Icon(Icons.Outlined.Remove, less) }
+                    IconButton(onMore, enabled = canMore) { Icon(Icons.Outlined.Add, more) }
+                }
+            val bars = pat.length / p.barBeats
+            both("${if (bars % 1.0 == 0.0) bars.toInt().toString() else r2(bars).toString()} ${if (bars == 1.0) "bar" else "bars"} long", "One bar shorter", "One bar longer",
+                { s.setPattern(pat.copy(length = maxOf(p.barBeats, pat.length - p.barBeats))) }, { s.setPattern(pat.copy(length = pat.length + p.barBeats)) }, pat.length > p.barBeats, pat.length < 64 * p.barBeats)
+            both("Zoom", "Narrower", "Wider", narrower, wider)
+            HorizontalDivider()
+            Text("Notes snap to", Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf(1.0, 0.5, 0.25, 0.125).forEach { g -> EuMenuItem({ Text(stepName(g), color = if (s.grid == g) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }, { open = false; s.grid = g }) }
+            if (s.scale != null) { HorizontalDivider(); EuMenuItem({ Text(if (s.inKey) "Hide the key's notes" else "Show the key's notes") }, { open = false; s.inKey = !s.inKey }) }
+        }
+    }
+}
+
+/** WHICH TRACK A PAGE WORKS ON, the same field on Record, Notes and Sound: opened, it lists them with what kind each is. */
+@Composable
+internal fun TrackPick(s: Studio, p: com.eumeter.eustudio.Project, modifier: Modifier = Modifier) =
+    Pick(s.track?.name ?: "Track", p.tracks.map { it.id to it.name }, modifier, chosen = s.trackId, what = "Track") { s.selectTrack(it) }
 
 /** About a fingertip's reach beside a note, in dp. */
 private const val FINGER = 10.0
 private val BLACK = setOf(1, 3, 6, 8, 10)
 
 private fun stepName(grid: Double): String = when (grid) {
-    1.0 -> "1 beat"; 0.5 -> "1/2 beat"; 0.25 -> "1/4 beat"; 0.125 -> "1/8 beat"
+    1.0 -> "1 beat"; 0.5 -> "Half a beat"; 0.25 -> "A quarter of a beat"; 0.125 -> "An eighth of a beat"
     else -> "${r2(grid)} beat"
 }

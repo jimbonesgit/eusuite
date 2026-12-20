@@ -1,41 +1,6 @@
 package com.eumeter.eustudio
 
 /**
- * WHAT WAS, AND WHAT WAS UNDONE: two stacks. A new act goes on the first and
- * empties the second (after a new act there is nothing left to do again).
- */
-class History<T>(private val limit: Int = 200) {
-    private val back = ArrayDeque<T>()
-    private val forward = ArrayDeque<T>()
-
-    val canUndo: Boolean get() = back.isNotEmpty()
-    val canRedo: Boolean get() = forward.isNotEmpty()
-
-    /** Something was changed: [was] is what it was before. */
-    fun did(was: T) {
-        back.addLast(was)
-        while (back.size > limit) back.removeFirst()
-        forward.clear()
-    }
-
-    /** One step back from [now]; null when there is none. */
-    fun undo(now: T): T? {
-        val to = back.removeLastOrNull() ?: return null
-        forward.addLast(now)
-        return to
-    }
-
-    /** The step last undone, again; null when there is none. */
-    fun redo(now: T): T? {
-        val to = forward.removeLastOrNull() ?: return null
-        back.addLast(now)
-        return to
-    }
-
-    fun clear() { back.clear(); forward.clear() }
-}
-
-/**
  * Notes lifted from a pattern to be put down again: their starts counted
  * from the first of them. [origin] is where that first one was, [span] how
  * much time they took (on the grid they were copied on), [from] the pattern.
@@ -214,8 +179,8 @@ object Removal {
         val notes = pat?.notes?.size ?: 0
         val uses = p.arrangement.count { it.pattern == id }
         return "Its ${if (notes == 1) "1 note goes" else "$notes notes go"}" +
-            (if (uses > 0) ", and the ${blocks(uses)} on the timeline that ${if (uses == 1) "plays" else "play"} it" else "") +
-            ". The file patterns/$id.json is removed. Undo brings it all back."
+            (if (uses > 0) ", and the ${blocks(uses)} on the song that ${if (uses == 1) "plays" else "play"} it" else "") +
+            ". Undo brings it all back."
     }
 
     /** What deleting the instrument takes with it, for the question. */
@@ -229,10 +194,9 @@ object Removal {
             1 -> b.append("The track ${tracks[0].name}, which it plays, goes with it")
             else -> b.append("The tracks ${tracks.joinToString(", ") { it.name }}, which it plays, go with it")
         }
-        if (tracks.isNotEmpty()) b.append(if (uses > 0) ", and the ${blocks(uses)} placed on ${if (tracks.size == 1) "it" else "them"}. " else ". ").append("The patterns stay.")
-        b.append(" The file instruments/$id.json is removed")
-        (p.instruments[id] as? SamplerInstrument)?.let { b.append("; its recording ${it.sample} stays in the folder") }
-        b.append(". Undo brings it all back.")
+        if (tracks.isNotEmpty()) b.append(if (uses > 0) ", and the ${blocks(uses)} placed on ${if (tracks.size == 1) "it" else "them"}. " else ". ").append("Its blocks stay.")
+        (p.instruments[id] as? SamplerInstrument)?.let { b.append(" Its recording ${it.sample} stays in the folder.") }
+        b.append(" Undo brings it all back.")
         return b.toString()
     }
 }

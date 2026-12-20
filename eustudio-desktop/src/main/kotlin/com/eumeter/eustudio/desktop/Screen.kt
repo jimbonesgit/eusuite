@@ -1,5 +1,35 @@
 package com.eumeter.eustudio.desktop
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.eumeter.eustudio.studio.ChoiceRow
+import com.eumeter.eustudio.studio.FeelChoice
+import com.eumeter.eustudio.studio.RenameDialog
+import com.eumeter.eustudio.studio.TakeChoices
+import com.eumeter.eustudio.studio.TappedTempo
+import com.eumeter.eustudio.studio.UndoChip
+import com.eumeter.eustudio.studio.lookGroup
+import com.eumeter.eustudio.studio.midiGroup
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuSection
+import com.eumeter.look.EuSetting
+import com.eumeter.look.EuSettingAnchor
+import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuTheme
+import com.eumeter.look.EuThemeChoice
+import com.eumeter.look.rememberEuSettingsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,7 +37,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +54,6 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.SkipPrevious
@@ -64,7 +92,6 @@ import com.eumeter.eustudio.ProjectFiles
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMouseTooltip
 import com.eumeter.look.EuOutlinedTextField
-import com.eumeter.look.EuSwitch
 import java.io.File
 
 @Composable
@@ -76,12 +103,39 @@ fun StudioScreen(s: Studio) {
     // real window they are caught a step earlier, at the window, by the same function.
     val keys = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { keys.requestFocus() } }
+    var settings by remember { mutableStateOf(false) }
     // a press anywhere takes the keys back from a text field (the field pressed, if any, takes them again at once)
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { studioKeys(s, it) }.focusRequester(keys).focusable().pointerInput(Unit) {
         awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) { focus.clearFocus(); runCatching { keys.requestFocus() } } } }
     }) {
-        if (s.project == null) Welcome(s) else Open(s)
+        Box(if (settings) Modifier.clearAndSetSemantics { } else Modifier) { if (s.project == null) Welcome(s) { settings = true } else Open(s) { settings = true } }
+        if (settings) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SettingsPage(s) { settings = false } }
     }
+}
+
+/** The gear, last in the bar: the theme at hand, and all settings behind it. */
+@Composable
+private fun Gear(onOpen: () -> Unit) = EuGearMenu(onOpenSettings = onOpen) {
+    Choice("Theme", EuThemeChoice.entries.map { it.label("computer") }, EuThemeChoice.entries.indexOf(EuTheme.choice)) { EuTheme.set(EuThemeChoice.entries[it]) }
+}
+
+@Composable
+private fun SettingsPage(s: Studio, onClose: () -> Unit) {
+    val state = rememberEuSettingsState()
+    // letters typed in the settings' search are letters, not piano keys
+    DisposableEffect(Unit) { s.typing = true; onDispose { s.typing = false } }
+    EuSettingsPages(listOf(
+        lookGroup("computer"),
+        EuSettingsGroup("keys", "Playing on the keyboard", "The letters that are a piano, and the shortcuts", Icons.Outlined.Keyboard, listOf(EuSetting("The keys", "piano letters shortcuts undo space"))) {
+            EuSettingAnchor("The keys") { SelectionContainer { EuSection("The keys",
+                "A S D F G H J K L are the white keys, W E T Y U O the black ones; Z and X go down and up an octave.\n\n" +
+                "Space plays and stops. Ctrl+Z is Undo, Ctrl+Shift+Z is Redo. On the notes: Ctrl+A chooses all, Ctrl+C, X and V copy, cut and paste, Delete removes, Escape lets go.") } }
+        },
+        midiGroup(s, "Keys or pads plugged into this computer play the chosen track."),
+        EuSettingsGroup("songs", "Your songs", "Where they are kept", Icons.Outlined.Folder, listOf(EuSetting("Where they are kept", "files folder backup copy"))) {
+            EuSettingAnchor("Where they are kept") { SelectionContainer { EuSection("Where they are kept", "Each song is a folder of plain files in ${s.home.path}. Copy the folder to keep a copy or to move the song.") } }
+        },
+    ), state, onBack = onClose)
 }
 
 /**
@@ -90,7 +144,7 @@ fun StudioScreen(s: Studio) {
  * with at once (Grooves: drums, bass, chords, an empty tune), or start empty as before.
  */
 @Composable
-private fun Welcome(s: Studio) {
+private fun Welcome(s: Studio, onSettings: () -> Unit) {
     var name by remember { mutableStateOf("") }
     val last = remember { s.lastFolder() }
     fun dirFor(n: String) = File(s.home, Ids.from(n, s.home.list()?.toList().orEmpty()))
@@ -101,104 +155,143 @@ private fun Welcome(s: Studio) {
             Text("Make music starting from nothing: no instrument and no music lessons needed.", color = colors.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (last != null) FilledTonalButton({ s.open(last) }) { EuLabel("Open ${last.name}") }
-                TextButton({ chooseFolder(s.home) { s.open(it) } }) { EuLabel("Open a project folder…") }
+                TextButton({ chooseFolder(s.home) { s.open(it) } }) { EuLabel("Open a song's folder…") }
             }
             HorizontalDivider()
-            Text("A new piece", style = MaterialTheme.typography.titleMedium)
+            Text("A new song", style = MaterialTheme.typography.titleMedium)
             EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (you can change it later)") }, modifier = Modifier.fillMaxWidth())
-            Text("How should it feel? Pick one and you get drums, a bass and chords playing together, and an empty tune for your own idea. Every note can be changed or thrown away.",
+            Text("How should it feel? Press a speaker to hear one, and its name to start with it. You get drums, a bass and chords playing together, and an empty tune for your own idea. Every note can be changed or thrown away.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             for (f in com.eumeter.eustudio.Grooves.FEELS) {
-                Surface(onClick = { val n = name.trim().ifEmpty { f.name }; s.createFrom(dirFor(n), n, f) }, shape = RoundedCornerShape(12.dp), color = colors.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(f.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(f.about, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    }
-                }
+                FeelChoice(s, f) { val n = name.trim().ifEmpty { f.name }; s.stopHearing(); s.createFrom(dirFor(n), n, f) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ val n = name.trim().ifEmpty { "First idea" }; s.create(dirFor(n), n) }) { EuLabel("Start empty instead") }
-            }
+            ChoiceRow(null, "Start empty", "A melody and a drum kit with no notes yet", { val n = name.trim().ifEmpty { "First idea" }; s.stopHearing(); s.create(dirFor(n), n) })
             SelectionContainer {
-                Text("Then: press Space to hear it. Play along on the computer's keys (A S D F G H J K are a piano) or a MIDI keyboard, hum or tap into the microphone, " +
-                    "and press the red Record button to keep what you play. On the timeline, drag blocks to move them; Repeat and Copy are beside the chosen block.",
+                Text("Then press Space to hear it. Play along on the computer's keys (A S D F G H J K are a piano) or a MIDI keyboard, hum or tap into the microphone, " +
+                    "and drag the song's blocks to move them.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-            SelectionContainer { Text("Each piece is a folder in ${s.home.path}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
+            SelectionContainer { Text("Each song is a folder in ${s.home.path}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
             if (s.line.isNotEmpty()) SelectionContainer { Text(s.line, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
         }
+        Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { Gear(onSettings) }
     }
 }
 
+/** The places under the song, in the order a song is made. */
+internal enum class Part(val label: String) { RECORD("Record"), NOTES("Notes"), SOUND("Sound"), MIX("Mix") }
+
+/**
+ * AN OPEN SONG. The bar at the top and the song itself are always there;
+ * under them, as tabs, what is done to the chosen track: filled by playing or
+ * the microphone, its notes, its sound, and the balance of all of them (the
+ * phone's places, in the phone's order; Jim, 2026-12-20).
+ */
 @Composable
-private fun Open(s: Studio) {
-    var tab by remember { mutableStateOf(0) }
+private fun Open(s: Studio, onSettings: () -> Unit) {
+    var tab by remember { mutableStateOf(Part.NOTES) }
     var helper by remember { mutableStateOf(false) }
+    // the grid's keys (choose all, copy, Delete on notes) hold only while the grid is what is shown
+    fun go(to: Part) { tab = to; s.notesShown = to == Part.NOTES; if (to != Part.NOTES) s.clearChosen() }
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f)) {
-            TopBar(s, helper) { helper = !helper }
-            HorizontalDivider()
-            Timeline(s, Modifier.weight(0.4f))
-            HorizontalDivider()
-            // the things done to the chosen track: its notes, its sound, what comes in from outside; and what it and the whole mix pass through
-            TabRow(tab, containerColor = MaterialTheme.colorScheme.background, divider = {}, modifier = Modifier.width(600.dp).height(36.dp)) {
-                listOf("Notes", "Sound", "Play and record", "Effects").forEachIndexed { k, name ->
-                    // the grid's keys (choose all, copy, Delete on notes) hold only while the grid is what is shown
-                    Tab(tab == k, { tab = k; s.notesShown = k == 0; if (k != 0) s.clearChosen() }, modifier = Modifier.height(36.dp), selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) { EuLabel(name) }
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize()) {
+                TopBar(s, { helper = true }, onSettings)
+                HorizontalDivider()
+                Timeline(s, Modifier.weight(0.4f), ::go)
+                HorizontalDivider()
+                TabRow(tab.ordinal, containerColor = MaterialTheme.colorScheme.background, divider = {}, modifier = Modifier.width(600.dp).height(36.dp)) {
+                    for (k in Part.entries) Tab(tab == k, { go(k) }, modifier = Modifier.height(36.dp), selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) { EuLabel(k.label) }
                 }
+                HorizontalDivider()
+                when (tab) {
+                    Part.NOTES -> Roll(s, Modifier.weight(0.6f))
+                    Part.SOUND -> SoundPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+                    Part.RECORD -> RecordPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+                    Part.MIX -> MixPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+                }
+                HorizontalDivider()
+                QuietLine(s)
             }
-            HorizontalDivider()
-            when (tab) {
-                0 -> Roll(s, Modifier.weight(0.6f))
-                1 -> SoundPanel(s, Modifier.weight(0.6f).fillMaxWidth())
-                2 -> RecordPanel(s, Modifier.weight(0.6f).fillMaxWidth())
-                else -> EffectsPanel(s, Modifier.weight(0.6f).fillMaxWidth())
-            }
-            HorizontalDivider()
-            QuietLine(s)
+            UndoChip(s, Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp))
         }
         if (helper) HelperPanel(s) { helper = false }
     }
 }
 
+/** A button of the bar: its icon with its word beside it, or the icon alone where the window is narrow. */
 @Composable
-private fun TopBar(s: Studio, helper: Boolean, onHelper: () -> Unit) {
+private fun Worded(icon: ImageVector, word: String, about: String, words: Boolean, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+    if (!words) IconAct(icon, about, enabled, if (enabled) tint else Color.Unspecified, onClick = onClick)
+    else EuMouseTooltip(about) {
+        TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(36.dp)) {
+            val c = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            Icon(icon, null, Modifier.size(18.dp), tint = c); Gap(5.dp); EuLabel(word, color = c)
+        }
+    }
+}
+
+/**
+ * ALWAYS HERE, WHATEVER TAB IS SHOWN: Start, Play (the one tonal button),
+ * Loop, Undo, Redo, Record; the song's speed and key; Export; the rest under
+ * the three dots; the gear last.
+ */
+@Composable
+private fun TopBar(s: Studio, onHelper: () -> Unit, onSettings: () -> Unit) {
     val p = s.project ?: return
-    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(p.name.ifEmpty { s.folder?.name ?: "" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
-        Gap(16.dp)
-        IconAct(Icons.Outlined.SkipPrevious, "Back to the start") { s.seek(0.0) }
-        IconAct(if (s.playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (s.playing) "Stop (Space)" else "Play (Space)", size = 36.dp,
-            tint = MaterialTheme.colorScheme.primary) { s.togglePlay() }
-        IconAct(Icons.Outlined.Repeat, if (s.looping) "Going round: on" else "Go round (the marked part, or the whole piece)",
-            tint = if (s.looping) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) { s.toggleLoop() }
-        // RECORD IS A BUTTON YOU PRESS AND WATCH (Jim, 2026-12-17): the piece plays from the chosen pattern and what is
-        // played on the keys or a MIDI keyboard goes into it, shown as it lands; pressed again, it stops
-        IconAct(Icons.Outlined.FiberManualRecord, if (s.keysRecording) "Recording: press to stop" else "Record what you play (keys or MIDI) into the chosen pattern",
-            tint = if (s.keysRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) { s.recordKeys() }
-        if (s.keysRecording) Text("Recording", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
-        Gap(12.dp)
-        StudioField(s, num(p.tempo), "Tempo", 84.dp) { v ->
-            v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }?.let { t -> s.edit { it.copy(tempo = t) } }
+    val colors = MaterialTheme.colorScheme
+    var naming by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp)) {
+        val words = maxWidth >= 1080.dp
+        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(p.name.ifEmpty { s.folder?.name ?: "" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (words) 190.dp else 110.dp))
+            Gap(12.dp)
+            IconAct(Icons.Outlined.SkipPrevious, "Back to the start") { s.seek(0.0) }
+            EuMouseTooltip(if (s.playing) "Stop (Space)" else "Play the song (Space)") {
+                FilledTonalButton({ s.togglePlay() }, modifier = Modifier.height(36.dp).widthIn(min = 92.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Icon(if (s.playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, null, Modifier.size(20.dp)); Gap(4.dp); EuLabel(if (s.playing) "Stop" else "Play")
+                }
+            }
+            Gap(2.dp)
+            IconAct(Icons.Outlined.Repeat, if (s.looping) "Loop: on" else "Loop the marked part, or the whole song (mark a part by dragging along the bar numbers)",
+                tint = if (s.looping) colors.primary else colors.onSurfaceVariant) { s.toggleLoop() }
+            Worded(Icons.AutoMirrored.Outlined.Undo, "Undo", "Undo (Ctrl+Z)", words, s.canUndo) { s.undo() }
+            Worded(Icons.AutoMirrored.Outlined.Redo, "Redo", "Redo (Ctrl+Shift+Z)", words, s.canRedo) { s.redo() }
+            // RECORD IS A BUTTON YOU PRESS AND WATCH (Jim, 2026-12-17): the piece plays from the chosen block and what is
+            // played on the keys or a MIDI keyboard goes into it, shown as it lands; pressed again, it stops
+            Worded(Icons.Outlined.FiberManualRecord, if (s.keysRecording) "Recording" else "Record keys", if (s.keysRecording) "Recording: press to stop" else "Record what you play on the keys or a MIDI keyboard into the chosen block",
+                words, tint = if (s.keysRecording) colors.error else colors.onSurface) { s.recordKeys() }
+            Gap(8.dp)
+            StudioField(s, num(p.tempo), "Speed", 76.dp) { v ->
+                v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }?.let { t -> s.edit { it.copy(tempo = t) } }
+            }
+            Gap(8.dp)
+            // the key, as the person writes it ("A minor"); one that names a scale is what a drawn line of notes keeps to
+            EuMouseTooltip("The key, in your own words. When it names a note and a scale (A minor, F# major, D dorian; also: ${com.eumeter.eustudio.Scale.KNOWN}), a line of notes drawn in the grid keeps to it.") {
+                StudioField(s, p.key ?: "", "Key", 104.dp) { v -> s.edit { it.copy(key = v.trim().ifEmpty { null }) } }
+            }
+            Gap(10.dp)
+            Box(Modifier.weight(1f)) { SelectionContainer {
+                Text(Describe.barBeat(p, Math.floor(s.beat * 4) / 4).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } }
+            Worded(Icons.Outlined.FileDownload, if (s.exporting) "Exporting…" else "Export…", "Save the whole song as a sound file (WAV)", words, !s.exporting) { s.exportAsk() }
+            var more by remember { mutableStateOf(false) }
+            Box {
+                IconAct(Icons.Outlined.MoreVert, "More") { more = true }
+                DropdownMenu(more, { more = false }) {
+                    EuMenuItem({ Text("Open or start another song…") }, { more = false; s.close() })
+                    EuMenuItem({ Text("Rename the song…") }, { more = false; naming = true })
+                    if (p.loop != null) EuMenuItem({ Text("Loop the whole song") }, { more = false; s.setLoop(null); s.line = "Looping the whole song" })
+                    EuMenuItem({ Text("Work with a helper…") }, { more = false; onHelper() })
+                }
+            }
+            Gear(onSettings)
         }
-        Gap(8.dp)
-        // the key, as the person writes it ("A minor"); one that names a scale is what a drawn line of notes keeps to
-        EuMouseTooltip("The key, in your own words. When it names a note and a scale (A minor, F# major, D dorian; also: ${com.eumeter.eustudio.Scale.KNOWN}), a line of notes drawn in the grid keeps to it.") {
-            StudioField(s, p.key ?: "", "Key", 112.dp) { v -> s.edit { it.copy(key = v.trim().ifEmpty { null }) } }
-        }
-        Gap(12.dp)
-        SelectionContainer {
-            Text(Describe.barBeat(p, Math.floor(s.beat * 4) / 4).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.width(130.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        IconAct(Icons.AutoMirrored.Outlined.Undo, "Undo (Ctrl+Z)", enabled = s.canUndo) { s.undo() }
-        IconAct(Icons.AutoMirrored.Outlined.Redo, "Redo (Ctrl+Shift+Z)", enabled = s.canRedo) { s.redo() }
-        IconAct(Icons.Outlined.FileDownload, if (s.exporting) "Exporting…" else "Export the whole piece as a sound file (WAV)…", enabled = !s.exporting) { s.exportAsk() }
-        IconAct(Icons.Outlined.FolderOpen, "Close this project and open or make another") { s.close() }
-        TextButton(onHelper) { EuLabel("Helper", color = if (helper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+    }
+    if (naming) {
+        DisposableEffect(Unit) { s.typing = true; onDispose { s.typing = false } }
+        RenameDialog(p.name, { naming = false }) { n -> s.edit { it.copy(name = n) } }
     }
 }
 
@@ -207,11 +300,11 @@ private fun TopBar(s: Studio, helper: Boolean, onHelper: () -> Unit) {
 private fun QuietLine(s: Studio) {
     Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         SelectionContainer(Modifier.weight(1f)) {
-            Text(s.audio.trouble?.takeIf { s.line.isEmpty() } ?: s.line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(if (s.offer != null) "" else s.audio.trouble?.takeIf { s.line.isEmpty() } ?: s.line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (s.problems.isNotEmpty() && s.line.contains("problem")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        // something was just taken out of the project: the way back is offered where it is said
-        if (s.offerUndo && s.canUndo) TextButton({ s.undo() }, modifier = Modifier.height(26.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { EuLabel("Undo") }
+        // a helper (or another program) wrote in the files: Undo leaves that alone, so its way back is here, where it is said
+        if (s.canPutBackOutside && s.line.startsWith("Changed on disk")) TextButton({ s.putBackOutside() }, modifier = Modifier.height(26.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { EuLabel("Put it back") }
     }
 }
 
@@ -230,13 +323,13 @@ private fun HelperPanel(s: Studio, onClose: () -> Unit) {
                 TextButton(onClose) { EuLabel("Close") }
             }
             SelectionContainer {
-                Text("This project is a folder of plain files. A helper such as Claude Code, opened in that folder, can read and change it, and this window follows every change as it is saved.",
+                Text("This song is a folder of plain files. A helper such as Claude Code, opened in that folder, can read and change it, and this window follows every change as it is saved.",
                     style = MaterialTheme.typography.bodyMedium)
             }
-            Copyable("The project's folder", dir.absolutePath)
+            Copyable("The song's folder", dir.absolutePath)
             Copyable("How the files are written", File(dir, ProjectFiles.FORMAT_DOC).absolutePath)
             SelectionContainer {
-                Text("Whatever a helper writes is ordinary notes, sounds and placements: open them here and change anything. Undo steps back over a helper's change too.",
+                Text("Whatever a helper writes is ordinary notes, sounds and placements: open them here and change anything. Undo takes back only what you did; a change made by a helper has \"Put it back\" beside it at the foot of the window.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (s.problems.isNotEmpty()) {
@@ -274,73 +367,55 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
             if (!s.mic.recording) s.stopRecording()
         }
     }
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("From the microphone", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!s.recording) {
-                FilledTonalButton({ s.record() }) { EuLabel(if (s.lastTake == null) "Record" else "Record again") }
-                // along with the piece: the take can then be laid on the timeline where it was sung
-                EuMouseTooltip("Plays the piece from where the playhead is and records until Stop. Use headphones: the microphone hears whatever the speakers play.") {
-                    FilledTonalButton({ s.recordAlong() }) { EuLabel("Record while the piece plays") }
+    var along by remember { mutableStateOf(false) }
+    Row(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+        Column(Modifier.widthIn(max = 520.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("With the microphone", style = MaterialTheme.typography.titleSmall)
+            val take = s.lastTake
+            if (take == null && !s.recording) SelectionContainer { Text("Hum a tune and it becomes notes. Tap on the table and it becomes a rhythm. Or sing, and keep your voice as it is.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!s.recording) FilledTonalButton({ if (along) s.recordAlong() else s.record() }) {
+                    Icon(Icons.Outlined.FiberManualRecord, null, Modifier.size(18.dp), tint = colors.error); Gap(6.dp); EuLabel(if (take == null) "Record" else "Record another")
+                } else {
+                    FilledTonalButton({ s.stopRecording() }) { Icon(Icons.Outlined.Stop, null, Modifier.size(18.dp), tint = colors.error); Gap(6.dp); EuLabel("Stop") }
+                    // how loud it is hearing
+                    Box(Modifier.width(160.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceContainerHigh)) {
+                        Box(Modifier.fillMaxHeight().width((160 * Math.sqrt(level.toDouble()).coerceIn(0.0, 1.0)).dp).background(if (level > 0.95f) colors.error else colors.primary))
+                    }
+                    Text("${num(seconds)} s", style = MaterialTheme.typography.bodyMedium)
                 }
-            } else {
-                FilledTonalButton({ s.stopRecording() }) { EuLabel("Stop") }
-                // how loud it is hearing
-                Box(Modifier.width(160.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceContainerHigh)) {
-                    Box(Modifier.fillMaxHeight().width((160 * Math.sqrt(level.toDouble()).coerceIn(0.0, 1.0)).dp).background(if (level > 0.95f) colors.error else colors.primary))
-                }
-                Text("${num(seconds)} s", style = MaterialTheme.typography.bodyMedium)
             }
+            // along with the piece: the take can then be laid on the timeline where it was sung
+            if (!s.recording) EuSwitchRow("Play the song while I record", along, { along = it }, about = if (along) "From where the song stands. Use headphones: the microphone hears whatever the speakers play" else null)
+            if (take != null && !s.recording) { HorizontalDivider(); TakeChoices(s, take) }
+            TappedTempo(s)
         }
-        val take = s.lastTake
-        if (take != null && !s.recording) {
-            // hear it first: nothing is made of it, nothing is written
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer { Text("A take of ${num(take.size.toDouble() / s.engine.sampleRate)} seconds.", style = MaterialTheme.typography.bodyMedium) }
-                FilledTonalButton({ if (s.listening) s.stopListening() else s.listenToTake() }) { EuLabel(if (s.listening) "Stop listening" else "Listen") }
-            }
-            SelectionContainer { Text("Make of it, for ${s.track?.name ?: "the chosen track"}:", style = MaterialTheme.typography.bodyMedium) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton({ s.takeToNotes(take) }, enabled = s.track != null) { EuLabel("Notes, from a hum") }
-                FilledTonalButton({ s.takeToRhythm(take) }, enabled = s.track != null) { EuLabel("A rhythm, from taps") }
-                FilledTonalButton({ s.keepTake(take); s.dropTake() }) { EuLabel("An instrument") }
-                EuMouseTooltip(if (s.takeAt != null) "The take as it is, on the timeline where it was recorded" else "The take as it is, on the timeline at the playhead") {
-                    FilledTonalButton({ s.takeToTimeline(take); s.dropTake() }) { EuLabel("A recording on the timeline") }
-                }
-                TextButton({ s.dropTake() }) { EuLabel("Let it go") }
-            }
-        }
-        s.tappedTempo?.let { t ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("That was tapped at about ${Math.round(t)} beats a minute.", style = MaterialTheme.typography.bodyMedium)
-                TextButton({ s.edit { it.copy(tempo = t) }; s.tappedTempo = null }) { EuLabel("Set the tempo to ${Math.round(t)}") }
-            }
-        }
-        HorizontalDivider()
-        Text("Playing", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-        SelectionContainer {
-            Text("The computer's keys play the chosen track: A S D F G H J K are the white keys from ${Pitch.name(s.octave * 12 + 12)}, W E T Y U the black ones; Z and X go down and up an octave.",
-                style = MaterialTheme.typography.bodyMedium)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val names = s.midiNames
+        Column(Modifier.widthIn(max = 520.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("On the keys", style = MaterialTheme.typography.titleSmall)
             SelectionContainer {
-                Text(when { names == null -> "Looking for MIDI devices…"; names.isEmpty() -> "No MIDI device is connected."; else -> "MIDI: " + names.joinToString(", ") },
-                    style = MaterialTheme.typography.bodyMedium)
+                Text("The computer's keys play the chosen track: A S D F G H J K are the white keys from ${Pitch.name(s.octave * 12 + 12)}, W E T Y U the black ones; Z and X go down and up an octave.",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-            TextButton({ s.lookForMidi() }) { EuLabel("Look again") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton({ s.recordKeys() }, enabled = s.pattern != null || s.keysRecording,
-                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = if (s.keysRecording) colors.error else colors.secondaryContainer)) {
-                EuLabel(if (s.keysRecording) "Stop recording" else "Record", color = if (s.keysRecording) colors.onError else colors.onSecondaryContainer)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val names = s.midiNames
+                SelectionContainer(Modifier.weight(1f, fill = false)) {
+                    Text(when { names == null -> "Looking for MIDI devices…"; names.isEmpty() -> "No MIDI keyboard is connected."; else -> "MIDI: " + names.joinToString(", ") },
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                TextButton({ s.lookForMidi() }) { EuLabel("Look again") }
             }
-            Gap(10.dp)
-            Text(when {
-                s.keysRecording -> "Recording into ${s.pattern?.name}: play the keys or the MIDI keyboard. The notes appear in the grid above as they land."
-                s.pattern == null -> "Choose a pattern to record into."
-                else -> "Plays the piece from ${s.pattern?.name} and records what you play into it."
-            }, style = MaterialTheme.typography.bodyMedium, color = if (s.keysRecording) colors.error else colors.onSurface)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton({ s.recordKeys() }, enabled = s.pattern != null || s.keysRecording,
+                    colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = if (s.keysRecording) colors.error else colors.secondaryContainer)) {
+                    EuLabel(if (s.keysRecording) "Stop recording" else "Record the keys", color = if (s.keysRecording) colors.onError else colors.onSecondaryContainer)
+                }
+                Gap(10.dp)
+                Text(when {
+                    s.keysRecording -> "Recording into ${s.pattern?.name}. Play."
+                    s.pattern == null -> "Choose a block to record into."
+                    else -> "Plays the song from ${s.pattern?.name} and records what you play into it."
+                }, style = MaterialTheme.typography.bodyMedium, color = if (s.keysRecording) colors.error else colors.onSurface)
+            }
         }
     }
 }
@@ -370,11 +445,11 @@ private fun systemDialog(commands: List<List<String>>, swing: () -> File?, onCho
 /** The system's own folder dialog: zenity, kdialog, or Swing's where neither exists. */
 fun chooseFolder(start: File, onChosen: (File) -> Unit) = systemDialog(
     listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=Open a project folder", "--filename=${start.absolutePath}/"),
-        listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Open a project folder"),
+        listOf("zenity", "--file-selection", "--directory", "--title=Open a song's folder", "--filename=${start.absolutePath}/"),
+        listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Open a song's folder"),
     ),
     swing = {
-        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a project folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
+        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a song's folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
         if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
     },
     onChosen = onChosen,

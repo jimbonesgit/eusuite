@@ -7,36 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Undo and redo, edits to several notes at once, taking a piece out of the project, and listening back to a take. */
+/** Edits to several notes at once, taking a piece out of the project, and listening back to a take. */
 class EditsTest {
     private val a = Note(0.0, 1.0, 60)
     private val b = Note(1.0, 0.5, 64, 0.5)
     private val c = Note(2.0, 1.0, 67)
     private val all = listOf(a, b, c)
     private val pitches = (108 downTo 24).toList()
-
-    @Test fun `undo steps back, redo steps forward again, and a new act ends what could be redone`() {
-        val h = History<String>()
-        assertFalse(h.canUndo); assertFalse(h.canRedo)
-        assertNull(h.undo("one")); assertNull(h.redo("one"))
-        h.did("one"); h.did("two")
-        assertEquals("two", h.undo("three"))
-        assertEquals("one", h.undo("two"))
-        assertFalse(h.canUndo)
-        assertEquals("two", h.redo("one"))
-        assertEquals("three", h.redo("two"))
-        assertFalse(h.canRedo)
-        assertEquals("two", h.undo("three"))
-        h.did("two")
-        assertFalse("a new act leaves nothing to redo", h.canRedo)
-        assertTrue(h.canUndo)
-    }
-
-    @Test fun `the history keeps no more than its limit`() {
-        val h = History<Int>(3)
-        for (k in 1..10) h.did(k)
-        assertEquals(listOf(10, 9, 8, null), List(4) { h.undo(0) })
-    }
 
     @Test fun `a rubber band holds the notes that sound inside it`() {
         assertEquals(setOf(a, b), NoteEdits.inBox(all, 0.5, 1.25, setOf(60, 64, 67)))
@@ -123,7 +100,7 @@ class EditsTest {
         assertEquals(p.arrangement.size - uses, q.arrangement.size)
         assertEquals(p.instruments, q.instruments); assertEquals(p.tracks, q.tracks)
         val ask = Removal.askPattern(p, id)
-        assertTrue(ask, ask.contains("patterns/$id.json") && ask.contains("Undo") && ask.contains(if (uses == 1) "1 block" else "$uses blocks"))
+        assertTrue(ask, ask.contains("Undo") && ask.contains(if (uses == 1) "1 block" else "$uses blocks"))
 
         val dir = TestKit.tempDir()
         ProjectFiles.write(dir, p)
@@ -146,7 +123,7 @@ class EditsTest {
         assertTrue(q.arrangement.none { it.track == t.id })
         assertEquals(p.patterns, q.patterns)
         val ask = Removal.askInstrument(p, t.instrument)
-        assertTrue(ask, ask.contains("The track ${t.name}") && ask.contains("The patterns stay") && ask.contains("instruments/${t.instrument}.json"))
+        assertTrue(ask, ask.contains("The track ${t.name}") && ask.contains("Its blocks stay"))
 
         val dir = TestKit.tempDir()
         ProjectFiles.write(dir, p)
