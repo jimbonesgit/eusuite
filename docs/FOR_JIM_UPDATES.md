@@ -29,6 +29,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eureferences on the phone (20 December) | Built and seen |
 | euweather: Explore starts open (20 December) | Built: what you want to know, and where; the climate table of a Wikipedia article first. Not seen with real weather |
 | euhome: settings and a top bar like the others (20 December) | Built, phone and computer; the phone's seen |
+| eubooks slipping back a page (20 December, found, not asked) | Fixed: opening the keyboard or changing the text size moved the book back a page each time |
 | eucreate, a drawing app (20 December) | A sketch to read ([EUCREATE.md](EUCREATE.md)) and eight marks to choose from ([the sheet](marks/eucreate-candidates.png)). Nothing built |
 | Found while taking the pictures, not asked (20 December) | euview's PDFs and EPUBs blank on the phone; euhome's page over a blocked app hidden by the home screen; eumail's read mails almost black on black on the phone; eubrowser's "Recently visited" always empty. All fixed |
 | euweather: places to the right, no new place or map on the left (5 times) | Built, phone and desktop |
