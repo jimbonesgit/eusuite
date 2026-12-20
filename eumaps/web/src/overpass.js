@@ -224,6 +224,25 @@ export function nameStatement(word, bb) {
 }
 
 /**
+ * A name looked for FURTHER OUT, on a person's tap: the words of it, each of which the name must hold,
+ * written so that a missing accent or a wrong letter does not lose it. `loose` words (those nobody
+ * knows) of six letters and more are asked for by either half: one slip leaves the other half whole.
+ * What comes back is judged on this device (search.js nameFit). words: [{ w, loose }]
+ */
+const ACCENTS = { a: 'àáâäãå', c: 'ç', e: 'èéêë', i: 'ìíîï', n: 'ñ', o: 'òóôöõø', u: 'ùúûü', y: 'ýÿ' };
+const spelt = (s) => [...s].map((ch) => (ACCENTS[ch] ? `(${[ch, ...ACCENTS[ch]].join('|')})` : ch)).join('');
+export function wideNameStatement(words, bb) {
+  const conds = [];
+  for (const { w, loose } of words.slice(0, 4)) {
+    const bare = reSafe(String(w).normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}'-]/gu, ''));
+    if (bare.length < 2) continue;
+    const half = Math.ceil(bare.length / 2);
+    conds.push(`["name"~"${loose && bare.length >= 6 ? `${spelt(bare.slice(0, half))}|${spelt(bare.slice(half))}` : spelt(bare)}",i]`);
+  }
+  return conds.length ? `nwr${conds.join('')}(${bb});` : '';
+}
+
+/**
  * THE one query of a search: only what this search needs. Food places for the ground not yet
  * on the device (`foodRects`, exactly buildFoodQuery's statements); the kinds a kind or thing
  * search asked for (`specs` over `kindRects`); a name match for a name search (`name` within
@@ -537,6 +556,43 @@ export class OverpassClient {
     }
     out.elements = [...byId.values()];
     return out;
+  }
+
+  /**
+   * Every place with a name this device holds in `bounds`, for finding one just outside what was searched:
+   * the baked layer's bundles (food and the other kinds) and the tiles of earlier searches. Reads only:
+   * nothing is sent, nothing is filed. → elements
+   */
+  async heldAround(bounds) {
+    const out = new Map();
+    const take = (els) => { for (const e of els || []) if (e.tags && (e.tags.name || e.tags['name:en'])) out.set(`${e.type[0]}${e.id}`, e); };
+    const tiles = tilesForBounds(bounds);
+    const idx = this.layer ? await this.layer.load() : null;
+    const baked = idx ? tiles.filter((t) => this.layer.covers(t) === 'yes') : [];
+    const keys = [...new Set(baked.map((t) => FoodLayer.bundleOf(t).key))];
+    for (const r of await Promise.allSettled([...keys.map((k) => this.layer.bundle(k)), ...keys.filter((k) => idx?.generalSet?.has(k)).map((k) => this.layer.generalBundle(k))])) if (r.status === 'fulfilled') take(r.value);
+    const live = tiles.filter((t) => !idx || this.layer.covers(t) === 'no').slice(0, this.cfg.maxTilesRead);
+    if (live.length) for (const c of (await this.db.getMany('tiles', live.map((t) => t.key))).values()) take(c.elements);
+    return [...out.values()];
+  }
+
+  /**
+   * A NAME looked for further out (the person's tap on “Look within …”): ONE request for places whose
+   * name holds the words, over `bounds`, and nothing else; kept for a week, so the same tap asks once.
+   * words: [{ w, loose }]. → { elements, asked }. A failure rejects with a LiveError.
+   */
+  async findNamed(bounds, words, { signal } = {}) {
+    const key = nameKey(`~${words.map((x) => x.w).join(' ')}`);
+    const c = await this.db.get('tiles', key);
+    const e = 1e-6;
+    if (c?.bounds && this.now() - c.fetchedAt < this.cfg.tileTtlMs && c.bounds.south <= bounds.south + e && c.bounds.north >= bounds.north - e && c.bounds.west <= bounds.west + e && c.bounds.east >= bounds.east - e) return { elements: c.elements, asked: false };
+    const st = wideNameStatement(words, bboxStr(bounds));
+    if (!st) return { elements: [], asked: false };
+    const { serverTimeoutS, maxSizeBytes, ident } = this.cfg;
+    const json = await this.run(`[out:json][timeout:${serverTimeoutS}][maxsize:${maxSizeBytes}];(${st});out center tags meta;${ident ? `/* ${ident.replace(/\*\//g, '')} */` : ''}`, { signal });
+    const elements = (json.elements || []).map((x) => (isFoodTags(x.tags) || this.knowledge?.kindOf(x.tags) ? x : { ...x, named: true }));
+    await this.db.setMany('tiles', [[key, { fetchedAt: this.now(), bounds: { south: bounds.south, west: bounds.west, north: bounds.north, east: bounds.east }, elements }]]);
+    return { elements, asked: true };
   }
 
   /**

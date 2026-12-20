@@ -162,6 +162,89 @@ export function nameTyped(hay, q, { partial = true } = {}) {
   return false;
 }
 
+/** How many letters may be wrong in a word of this length and still be that word misspelt. */
+export function spellSlack(n) { return n < 4 ? 0 : n < 8 ? 1 : 2; }
+/**
+ * How many letters apart two words are (one left out, added, changed, or two swapped), or Infinity past
+ * `max`. Short words must at least begin alike: "noma" is not "roma".
+ */
+export function lettersApart(a, b, max = 2) {
+  if (a === b) return 0;
+  if (!max || Math.abs(a.length - b.length) > max || (a[0] !== b[0] && Math.min(a.length, b.length) < 6)) return Infinity;
+  let before = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      let d = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, before[j - 2] + 1);
+      cur.push(d);
+      if (d < low) low = d;
+    }
+    if (low > max) return Infinity;
+    before = prev; prev = cur;
+  }
+  return prev[b.length] <= max ? prev[b.length] : Infinity;
+}
+
+/**
+ * HOW WELL A PLACE'S NAME FITS what was typed as a name (Jim, 2026-12-20: "searching for specific place
+ * slightly outside map area or if a good fit should find it"). null, or { level, typo, words }:
+ *   4  the whole name ("trattoria belmonte")
+ *   3  a name that holds it, or begins like it (nameTyped)
+ *   2  the same words another way round, or with words about the place beside them: its kind, its street,
+ *      its town ("belmonte restaurant", "blue heron mill lane") — `extra`
+ *   1  misspelt by a letter or two ("tratoria belmonte")
+ * Only a word the knowledge layer does not know (`known` says which it does) may be misspelt, and a fit of
+ * level 1 or 2 needs at least one such word: "pizza restaurant" stays a search for pizza.
+ */
+export function nameFit(hays, q, { known = () => true, extra = null } = {}) {
+  if (!q || q.length < 3) return null;
+  let best = null;
+  const take = (level, typo = 0, words = q) => { if (!best || level > best.level || (level === best.level && typo < best.typo)) best = { level, typo, words }; };
+  const tight = q.replace(/ /g, '');
+  for (const h of hays) {
+    if (!h) continue;
+    if (h === q || (tight.length >= 5 && h.replace(/ /g, '') === tight)) return { level: 4, typo: 0, words: q };
+    if (nameTyped(h, q)) take(3);
+  }
+  if (best) return best;
+  const ws = q.split(' ').filter(Boolean);
+  if (!ws.some((w) => !known(w))) return null;
+  for (const h of hays) {
+    if (!h) continue;
+    const hs = h.split(' '), used = new Set(), said = [];
+    let typo = 0, own = false, all = true;
+    ws.forEach((w, i) => {
+      if (!all) return;
+      const last = i === ws.length - 1;
+      let at = hs.findIndex((x, j) => !used.has(j) && x === w);
+      if (at < 0 && w.length >= 4) at = hs.findIndex((x, j) => !used.has(j) && x.startsWith(w));
+      if (at < 0 && extra?.has(w)) return;
+      if (at < 0 && !known(w)) {
+        let low = Infinity;
+        hs.forEach((x, j) => {
+          if (used.has(j)) return;
+          let d = lettersApart(w, x, spellSlack(w.length));
+          // The last word may still be being typed: its letters so far against the start of the name's word.
+          if (d === Infinity && last && w.length >= 5 && x.length > w.length) d = Math.min(...[-1, 0, 1].map((o) => lettersApart(w, x.slice(0, w.length + o), spellSlack(w.length))));
+          if (d < low) { low = d; at = j; }
+        });
+        // Four letters, one of them wrong, say too little when the rest of the name was not typed.
+        if (low && low !== Infinity && w.length < 5 && hs.length > ws.length) at = -1;
+        if (at >= 0 && low !== Infinity) typo += low;
+      }
+      if (at < 0) { all = false; return; }
+      used.add(at); said.push(w);
+      if (!known(w)) own = true;
+    });
+    if (all && own && typo <= 2) take(typo ? 1 : 2, typo, said.join(' '));
+    // Run together or cut elsewhere, and misspelt besides ("blu heron", "coperfield").
+    else if (tight.length >= 6) { const d = lettersApart(tight, h.replace(/ /g, ''), spellSlack(tight.length)); if (d !== Infinity) take(1, d); }
+  }
+  return best;
+}
+
 /** The place's names, folded: its own, its names in other languages, Google's. */
 export function foldedNames(place) {
   return [place.name, ...Object.values(place.names || {}), place.google?.displayName?.text].filter(Boolean).map(normalize);
@@ -698,11 +781,14 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       // `via`: was it the LOCAL name that matched (what stands on the sign), or only one of its names in
       // another language? Of two equally strong name matches the local one lists first (localNamesFirst).
       const own = place.name ? normalize(place.name) : '';
+      let nearly = null;
       if (hay.some((h) => atWordStart(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1, { via: own && atWordStart(own, q) ? 'local' : 'other' }); // as typed ("späti"), not as compared ("spati")
       // A name being typed (a word nobody knows is in it: ctx.named): its last word may be unfinished
       // ("vapia"), its spaces may differ ("mc donalds" for McDonald's). Known words alone never get
       // this — "pho" is still not in "Phoenix".
       else if (ctx.named && hay.some((h) => nameTyped(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1, { via: own && nameTyped(own, q) ? 'local' : 'other' });
+      // The same words another way round, or a letter or two off (nameFit): what was meant, said as such.
+      else if (ctx.named && ctx.nameFit && (nearly = ctx.nameFit(place))) push(SOURCES.OSM, nearly.typo ? `name is close to “${chip.raw || q}”` : `name contains “${nearly.words}”`, chip.weight, nearly.typo ? 0.9 : 1, { via: 'local' });
       else {
         const parts = q.split(' ').filter((w) => w.length > 2);
         const found = parts.filter((p) => hay.some((h) => atWordStart(h, p)));

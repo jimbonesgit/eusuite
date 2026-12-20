@@ -4,6 +4,42 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-12-20: one colour per kind of place, and a place found by its name
+
+Jim: "eumaps should keep it's colour scheme for place types consistent with searches and filters so it's
+easy to keep track" and "searching for specific place slightly outside map area or if a good fit should find
+it, it's a bit janky rn still".
+
+**Colour says the kind, and nothing else does** (`markers.js`: `categoryOf`, `kindColor`, `CATEGORY_COLOR`).
+Until now a search painted its ten first answers red-orange, which is the colour of bars, and the rest dark
+amber; so a café changed colour the moment a word was typed. Now each thing has its own channel:
+
+| Said | By |
+|---|---|
+| the kind of place | the hue, always the same: on the map, in a row, on the card, on chips, in Filters, in the summary, in the legend |
+| open, hours unknown, closed | full dot, half filled, empty ring (`FILL`) |
+| where it stands in the list | size and glow (`DOT`) |
+| its card is open; known only from Google | a ring around the dot: cream; violet (`RING`) |
+
+The five food colours are as they were. Beyond food there are three more, so that they can be told apart too:
+travel (blue), sights (pink), errands and shops (teal). A kind with no group is a warm grey.
+
+**A name typed is looked for as a name** (`search.js nameFit`: the whole name, a name that holds it, the words
+turned round or with the kind, street or town beside them, a letter or two wrong). What was wrong: after the map
+had been moved a little with nothing typed, the next search looked in exactly that picture and never further, so
+a place two streets out was not found even with Enter; a letter wrong found nothing; a match out of the picture
+did not move the map; and the words that happened to be known ("trattoria") filled the list with other places.
+
+- While typing, nothing is sent and the map never moves. What the device holds just beyond the search is listed
+  first, "By that name, nearby" (or "Close to that name, nearby"); a tap goes there.
+- Enter, and one best fit outside the picture: the map goes to it, its card opens, and **Back to where you were**
+  puts back the map, the words and the list. A hand on the map meanwhile wins: then it stays.
+- Nothing fits: the list says so ("Nothing called … within 2.8 mi") and offers the next step out, 15 km, then
+  40 km (`area.js NAME_REACH`), one request a tap (LIVE_DATA.md §9). Places with only part of the name stay
+  below, under "With only part of that name".
+- While a finger is on the list nothing in it is replaced; scrolled into it, the top row stays where it is.
+- A word is learned only with a kind chosen for it (`teachWord`).
+
 ## 2026-11-21 — following a route, live feeds, leftovers, compare, the public host
 
 Jim's list: light turn-by-turn; delays and cancellations; three leftovers; compare two places

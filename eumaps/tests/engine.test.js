@@ -5,13 +5,14 @@
 import { Knowledge, normalize } from '../web/src/knowledge.js';
 import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn, weekHours, sunTimes, easter, openThrough } from '../web/src/hours.js';
 import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri } from '../web/src/places.js';
-import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped, openRank } from '../web/src/search.js';
+import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped, nameFit, lettersApart, openRank } from '../web/src/search.js';
 import { encodeState, parseState } from '../web/src/state.js';
-import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
+import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend, renderRow, renderQuickKinds, renderChips } from '../web/src/ui.js';
 import { SearchSession, aroundArea, rigidArea, movedAway, inArea, MIN_REACH_M, MAX_REACH_M, WIDEN } from '../web/src/area.js';
-import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, crowding, scaledByZoom, DOT_SCALE, LIT, TIERS, tierOf, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, mapPriority, pickTap, TAP_PENALTY, geoFromLabel, fadedInCity } from '../web/src/markers.js';
+import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, crowding, scaledByZoom, DOT_SCALE, FILL, RING, DOT_GROUND, coreColor, CATEGORIES, OTHER_CATEGORIES, CATEGORY_COLOR, categoryOfKind, kindColor, setCategoryGroups, legendCategories, TIERS, tierOf, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, mapPriority, pickTap, TAP_PENALTY, geoFromLabel, fadedInCity } from '../web/src/markers.js';
 import { nameSimilarity } from '../web/src/google.js';
-import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
+import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY, wideNameStatement } from '../web/src/overpass.js';
+import { closeNames } from '../web/src/names.js';
 import { keepArea, keptAreas, removeKept, clearUnkept } from '../web/src/keep.js';
 import { CountryGrid, regionLookupUrl, codesFromReverse } from '../web/src/region.js';
 import { FoodLayer, HOSTED_LAYER } from '../web/src/foodlayer.js';
@@ -53,6 +54,22 @@ async function main() {
   ok(nameTyped(normalize('dean&david'), normalize('dean david')), 'a sign\'s ampersand');
   ok(!nameTyped(normalize('Phoenix'), normalize('pho')) && !nameTyped(normalize('Chocolaterie'), normalize('late')), 'never from the middle of a word, never a short word inside a long one');
   ok(!nameTyped(normalize('Café Madrid'), normalize('madrid cafe')), 'the words in their order');
+  // What was meant, though it is not what the sign says letter for letter (Jim, 2026-12-20).
+  {
+    const known = (w) => ['trattoria', 'restaurant', 'pizza', 'kitchen', 'cafe', 'late', 'night'].includes(w);
+    const fit = (name, q, extra = []) => { const f = nameFit([normalize(name)], normalize(q), { known, extra: new Set(extra) }); return f && [f.level, f.typo]; };
+    eq([fit('Trattoria Belmonte', 'trattoria belmonte'), fit('Trattoria Belmonte', 'trattoria belm'), fit('Café Belmonte', 'belmonte')], [[4, 0], [3, 0], [3, 0]], 'the whole name, then a name that holds what was typed');
+    eq([fit('Trattoria Belmonte', 'belmonte restaurant', ['restaurant']), fit('Café Madrid', 'madrid cafe'), fit('Blue Heron', 'blue heron mill lane', ['mill', 'lane'])], [[2, 0], [2, 0], [2, 0]], 'turned round, or with its kind or its street beside it');
+    eq([fit('Trattoria Belmonte', 'tratoria belmonte'), fit('Trattoria Belmonte', 'trattoria belmnote'), fit('Copperfield Observatory', 'coperfield observatry'), fit('Blue Heron', 'blueherron')], [[1, 1], [1, 1], [1, 2], [1, 1]], 'a letter left out, two swapped, one in each word, run together');
+    eq([fit('Pizza Express', 'pizza restaurant', ['restaurant']), fit('Late Bar', 'late night pizza'), fit('Roma', 'noma'), fit('Willow Kitchen', 'saltmarsh kitchen'), fit('Cafe Lait', 'cate')], [null, null, null, null, null], 'known words stay a search for what they mean; another first letter, or half a name, is not it');
+    eq([lettersApart('belmonte', 'belmnote'), lettersApart('abc', 'abc'), lettersApart('blue', 'blues', 1), lettersApart('belmonte', 'quokka')], [1, 0, 1, Infinity], 'letters apart: two swapped count once');
+    eq(closeNames('Lepzig', [{ name: 'Leipzig', what: 'City', lat: 51.3, lon: 12.4, zoom: 12, rank: 0.5 }, { name: 'Lima', what: 'City', lat: -12, lon: -77, zoom: 12, rank: 0.6 }]).map((h) => [h.name, h.typo]), [['Leipzig', 1]], 'a town a letter off');
+    const st = wideNameStatement([{ w: 'Étienne', loose: false }, { w: 'saltmarsh', loose: true }], '1,2,3,4');
+    ok(/^nwr\["name"~"[^"]+",i\]\["name"~"[^"|]*(\([^)]*\)[^"|]*)*\|[^"]+",i\]\(1,2,3,4\);$/.test(st), `further out: every word is asked for, an unknown one by either half — ${st}`);
+    const res = [...st.matchAll(/"name"~"([^"]+)"/g)].map((m) => new RegExp(m[1], 'i'));
+    ok(res[0].test('Chez Étienne') && res[0].test('etienne') && res[1].test('Saltmarsh') && res[1].test('Saltmarch') && res[1].test('Soltmarsh') && !res[1].test('Seaside'), 'with or without its accents, and with a slip in one half');
+    eq([wideNameStatement([{ w: '"](x);', loose: true }], 'b'), wideNameStatement([], 'b')], ['', ''], 'nothing that is not a letter gets into the query');
+  }
   section('hours');
   const h1 = parseOpeningHours('Mo-Fr 10:00-22:00; Sa 11:00-02:00; Su off');
   ok(h1 && h1.length === 3, 'parses three rules');
@@ -683,25 +700,48 @@ async function main() {
     eq([rankOf(0, eat, { hasQuery: false }), rankOf(0, shop, { hasQuery: false })], ['plain', 'shop'], 'no search: places to eat, and shops');
     eq([rankOf(0, shop, { hasQuery: true }), rankOf(TOP_N - 1, eat, { hasQuery: true }), rankOf(TOP_N, eat, { hasQuery: true })], ['top', 'top', 'dim'], `a search: the first ${TOP_N} lead, the rest sit back`);
     eq(rankOf(40, eat, { hasQuery: true, openKey: 'a' }), 'active', 'the open place, wherever it stands');
-    ok(DOT.top.radius > DOT.plain.radius && DOT.plain.radius > DOT.shop.radius && DOT.dim.opacity < 1 && [DOT.top, DOT.plain, DOT.shop, DOT.active].every((d) => d.opacity === 1), 'only the rest of a search is faded; the leaders are largest');
+    ok(DOT.top.radius > DOT.plain.radius && DOT.plain.radius > DOT.shop.radius && DOT.dim.radius < DOT.plain.radius && DOT.dim.opacity < 1 && [DOT.top, DOT.plain, DOT.shop, DOT.active].every((d) => d.opacity === 1), 'only the rest of a search is faded; the leaders are largest');
     const withQ = Object.fromEntries(legendLines({ hasQuery: true, sort: 'evidence', mode: 'around', fromMe: false }));
     ok(withQ.Size.includes(`${TOP_N} results`) && withQ.Size.includes(`${DOT.top.radius} px`) && withQ.Size.includes(`${DOT.dim.radius} px`), `the legend states the size rule with the code's numbers: ${withQ.Size}`);
-    ok(withQ.Opacity.includes(`first ${TOP_N}`) && withQ.Opacity.includes(`${DOT.dim.opacity * 100}%`), `and the opacity rule: ${withQ.Opacity}`);
+    ok(withQ.Size.includes(`${DOT.dim.opacity * 100}%`) && /full dot is open/.test(withQ['Filled or not']) && /ring is closed/.test(withQ['Filled or not']), 'and how faint the rest are, and what a ring is');
     ok(withQ.Names.includes(String(LABEL_TOP_N)) && withQ.Names.includes(`zoom ${LABEL_ALL_ZOOM}`), 'and when names show');
     ok(/Recommended/.test(withQ.Order) && /open now first/.test(withQ.Order) && /all around/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
     const noQ = Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest', mode: 'rigid', fromMe: true }));
-    ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /open now/.test(noQ.Opacity) && /kind of place/.test(noQ.Colour) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
+    ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /open now/.test(noQ['Filled or not']) && noQ.Colour === withQ.Colour && /kind of place/.test(noQ.Colour) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
     ok(/Nearest/.test(Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' })).Order) && !('Area' in Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' }))), 'Nearest is named when chosen; no area line before any search');
     const box = document.createElement('div'); let closed = 0;
     renderLegend(box, legendLines({ hasQuery: true, sort: 'evidence', mode: 'around' }), { onClose: () => closed++ });
-    ok(box.querySelector('[data-line="size"]') && box.querySelector('[data-line="opacity"]') && box.querySelectorAll('.legend-body p').length === 8, 'the legend draws a sentence each');
+    ok(box.querySelector('[data-line="size"]') && box.querySelector('[data-line="colour"]') && box.querySelectorAll('.legend-body p').length === 9, 'the legend draws a sentence each');
     box.querySelector('.icon-btn').click(); eq(closed, 1, 'and closes');
     // The key: every kind of dot, drawn as the map draws it, with its meaning in words.
-    eq(legendKey({ hasQuery: false }).map((k) => k.label), ['Open now', 'Closed now', 'Hours unknown', 'Food shop', 'Its card is open', 'Known only from Google'], 'before a search the key names open, closed, unknown, shops, the open card, Google');
-    eq(legendKey({ hasQuery: false }).slice(0, 3).map((k) => k.opacity), [LIT.open, LIT.closed, LIT.unknown], '… each drawn at the opacity the map uses');
-    eq(legendKey({ hasQuery: true }).map((k) => k.id), ['top', 'dim', 'active', 'google'], 'with a search: the leaders, the rest, the open card, Google');
+    eq(legendKey({ hasQuery: false, google: true }).map((k) => k.label), ['Open now', 'Closed now', 'Hours unknown', 'Its card is open', 'Known only from Google'], 'before a search the key names open, closed, unknown, the open card, Google');
+    eq(legendKey({ hasQuery: false }).slice(0, 3).map((k) => k.fill), [FILL.open, FILL.closed, FILL.unknown], '… each filled as the map fills it');
+    eq(legendKey({ hasQuery: true }).map((k) => k.id), ['open', 'closed', 'unknown', 'top', 'dim', 'active'], 'with a search: the same, then the leaders and the rest; Google only where it is in use');
+    ok(legendKey({ hasQuery: true, general: true, google: true }).every((k) => !Object.values(CATEGORY_COLOR).includes(k.color)), 'the key is drawn in no kind’s colour: what it says holds for every kind');
     const kb = document.createElement('div'); renderLegend(kb, legendLines({ hasQuery: false, sort: 'nearest' }), { onClose() {}, key: legendKey({ hasQuery: false }) });
-    ok(kb.querySelectorAll('.legend-key li').length === 6 && /Closed now/.test(kb.querySelector('.legend-key').textContent) && kb.querySelector('.legend-key [data-key="closed"] .dot').style.opacity === String(LIT.closed), 'the legend draws the key first, a dot and its words per line');
+    ok(kb.querySelectorAll('.legend-key li').length === 4 && /Closed now/.test(kb.querySelector('.legend-key').textContent) && /inset/.test(kb.querySelector('.legend-key [data-key="closed"] .dot').style.boxShadow) && !/inset/.test(kb.querySelector('.legend-key [data-key="open"] .dot').style.boxShadow) && kb.querySelector('.legend-key [data-key="active"] .dot').style.outlineStyle === 'solid', 'the legend draws each as the map does: a ring for closed, a ring around for the open card');
+  }
+
+  section('one colour per kind of place, everywhere (Jim, 2026-12-20)');
+  {
+    const colours = Object.values(CATEGORY_COLOR);
+    ok(new Set(colours).size === colours.length && !colours.includes(RING.google.color) && !colours.includes(RING.active.color), 'every category has a colour of its own, and no ring shares one');
+    ok(Object.values(DOT).every((d) => !('color' in d)), 'no rank has a colour: a search cannot recolour a place');
+    eq([coreColor('#D4860A', 1), coreColor('#D4860A', 0)], ['#D4860A', DOT_GROUND], 'open: filled with its kind’s colour; closed: the ground shows through');
+    setCategoryGroups(K.groups);
+    const other = K.groups.flatMap((g) => g.kinds);
+    ok(other.length > 50 && other.every((k) => OTHER_CATEGORIES.some((c) => c.id === categoryOfKind(k))), `every kind beyond food has a category (${other.length})`);
+    eq(['restaurant', 'cafe', 'pub', 'fast_food', 'bakery', 'pharmacy', 'museum', 'tram_stop'].map(categoryOfKind), ['restaurant', 'cafe', 'bar', 'quick', 'shop', 'errand', 'sights', 'travel'], 'and the one a person would expect');
+    eq(legendCategories(new Set(['cafe', 'travel'])).map((c) => c.id), [...CATEGORIES.map((c) => c.id), 'travel'], 'the legend names every food kind, and beyond food only what is on show');
+    // The same colour on a chip, beside a row, and in the legend.
+    const rgb = (n) => getComputedStyle(n).getPropertyValue('--c') || n.style.boxShadow.match(/rgb\([^)]+\)/)?.[0] || n.style.backgroundColor;
+    const want = (() => { const n = document.createElement('i'); n.style.backgroundColor = kindColor('pub'); return n.style.backgroundColor; })();
+    const q = document.createElement('div'); renderQuickKinds(q, { food: [{ kind: 'pub', label: 'Pub' }], onPick() {}, onMore() {} });
+    const ch = document.createElement('div'); renderChips(ch, [{ key: 'kind:pub', type: 'kind', ref: 'pub', label: 'Pub', weight: 1, origin: 'typed' }, { key: 'cuisine:thai', type: 'cuisine', ref: 'thai', label: 'Thai', weight: 1, origin: 'typed' }], {}, () => {});
+    const row = renderRow({ place: { key: 'x', kind: 'pub', name: 'The Tap', cuisines: [], names: {}, tags: {} }, hours: { state: 'closed' }, evidence: [] }, { units: 'metric', onOpen() {} });
+    const lg = document.createElement('div'); renderLegend(lg, [], { onClose() {}, cats: legendCategories() });
+    eq([q.querySelector('.chip .dot'), ch.querySelector('.chip .dot'), row.querySelector('.dot'), lg.querySelector('[data-cat="bar"] .dot')].map(rgb), [want, want, want, want], 'a pub: one colour on its chip before a search, on the search’s chip, beside its row and in the legend');
+    ok(ch.querySelectorAll('.chip .dot').length === 1 && /inset/.test(row.querySelector('.dot').style.boxShadow), 'a cuisine is not a kind of place: no dot; closed, the row’s dot is a ring as on the map');
   }
 
   section('dots in a crowd');
@@ -745,7 +785,7 @@ async function main() {
     eq([pickTap([{ d: 6, open: 0, order: 4 }, { d: 3, open: 0, order: 9 }]), pickTap([{ d: 4, open: 1, order: 7 }, { d: 4, open: 1, order: 2 }]), pickTap([])], [1, 1, -1], 'alike: the nearest, then the earlier in the list; nothing under the finger, nothing');
     ok(TAP_PENALTY[0] === 0 && TAP_PENALTY[1] < TAP_PENALTY[2] && TAP_PENALTY[2] <= 2 * DOT.plain.radius, 'a closed dot gives way by no more than two dots’ radius: it can always be tapped by itself');
     const lg = Object.fromEntries(legendLines({ hasQuery: true, sort: 'evidence' }));
-    ok(/Open places are named first/.test(lg.Names) && /open one/.test(lg.Taps) && /closed now is fainter/.test(lg.Opacity), 'the legend says all three');
+    ok(/Open places are named first/.test(lg.Names) && /open one/.test(lg.Taps) && /empty ring is closed/.test(lg['Filled or not']), 'the legend says all three');
   }
 
   finish();

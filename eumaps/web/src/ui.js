@@ -5,7 +5,8 @@
 
 import { KINDS, DIETS, displayNames, fmtDistance, mapsHandoff, geoUri, streetAddress, osmUrl } from './places.js';
 import { fmtMinutes, weekHours } from './hours.js';
-import { weightDots, weightToDots, dotsToWeight } from './search.js';
+import { weightDots, weightToDots, dotsToWeight, openRank } from './search.js';
+import { kindColor, categoryOfKind, coreColor, FILL, OPEN_STATES, RING_PX } from './markers.js';
 import { BASE_MAPS, OVERLAYS, LAYER_STRINGS } from './layers.js';
 import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer, TRANSITOUS_CONTACT } from './route.js';
 import { renderTransitPlan, lineColor, lineLabel, lineText, alertList, feedWords } from './transit/view.js';
@@ -100,6 +101,19 @@ function signSpans(p) {
 }
 
 /**
+ * THE DOT OF A KIND OF PLACE, as the map draws it (markers.js: one colour per kind, everywhere): beside a
+ * row, on a chip, in the filters, on the card, in the legend. `state` = open | unknown | closed fills it
+ * as on the map; without one it is simply the kind's colour.
+ */
+export function dot({ color, fill = 1, radius = 5, opacity = 1, glow = false, ring = null, cls = '' }) {
+  const shadow = [fill < 1 ? `inset 0 0 0 ${RING_PX}px ${color}` : '', glow ? `0 0 7px 3px ${color}77` : ''].filter(Boolean).join(',');
+  return el('span', { class: `dot ${cls}`.trim(), 'aria-hidden': 'true', style: `width:${radius * 2}px;height:${radius * 2}px;background:${coreColor(color, fill)};opacity:${opacity}${shadow ? `;box-shadow:${shadow}` : ''}${ring ? `;outline:${ring.width}px solid ${ring.color};outline-offset:${ring.gap}px` : ''}` });
+}
+export function kindDot(kind, state = 'open') { const d = dot({ color: kindColor(kind), fill: FILL[state] ?? FILL.unknown, cls: 'kind-dot' }); d.dataset.cat = categoryOfKind(kind); return d; }
+/** A result's own dot: its kind's colour, filled by whether it is open now. */
+function resultDot(r) { return kindDot(r.place.kind, OPEN_STATES[openRank(r)]); }
+
+/**
  * Words that mean different things in two languages: which reading the search took, and the
  * other one tap away. readings: [{ phrase, lang, others: [{ lang, labels }] }]; onPick(phrase, lang).
  */
@@ -138,7 +152,7 @@ export function renderQuickKinds(container, { food = [], onPick, onMore, onSaved
   // The door to the saved places, on the main screen (2026-11-22): always there; with none saved yet its sheet says how to save one.
   const door = (cls, act, label, onClick, lead = null, title = '') => el('button', { type: 'button', class: `door ${cls}`, dataset: { act }, 'aria-haspopup': 'dialog', ...(title ? { title } : {}), onClick }, lead, el('span', { class: 'label' }, label), icon('next'));
   if (onSaved) container.append(door('saved-door', 'saved-door', 'Saved', onSaved, icon('star'), 'Your saved places: opens the list'), el('span', { class: 'tool-rule', 'aria-hidden': 'true' }));
-  for (const f of food) container.append(el('button', { type: 'button', class: 'chip quick', dataset: { kind: f.kind }, onClick: () => onPick(f) }, el('span', { class: 'label' }, f.label)));
+  for (const f of food) container.append(el('button', { type: 'button', class: 'chip quick', dataset: { kind: f.kind }, onClick: () => onPick(f) }, kindDot(f.kind), el('span', { class: 'label' }, f.label)));
   container.append(el('span', { class: 'tool-rule', 'aria-hidden': 'true' }), door('more-kinds', 'more-kinds', 'More kinds', onMore));
 }
 
@@ -161,7 +175,7 @@ export function renderKindsSheet(container, { groups, onPick, onClose, title = '
       ...(actions.length ? [el('div', { class: 'card-more-actions' }, ...actions.map((a) => el('button', { type: 'button', class: 'btn text small', dataset: { act: a.act }, onClick: () => a.onClick() }, a.label)))] : []),
       ...(groups || []).flatMap((g) => [
         el('h3', {}, g.label),
-        el('div', { class: 'kind-grid' }, ...g.kinds.map((k) => el('button', { type: 'button', class: 'chip quick', dataset: { kind: k.id }, onClick: () => onPick(k) }, el('span', { class: 'label' }, k.label)))),
+        el('div', { class: 'kind-grid' }, ...g.kinds.map((k) => el('button', { type: 'button', class: 'chip quick', dataset: { kind: k.id }, onClick: () => onPick(k) }, kindDot(k.id), el('span', { class: 'label' }, k.label)))),
       ]),
     ),
   );
@@ -212,7 +226,7 @@ export function renderGotoRow(hit, { units, onGo }) {
   const li = el('li', { class: 'row goto-row', tabindex: '0', role: 'button', dataset: { goto: hit.name } },
     el('div', { class: 'name' }, ...nameNodes({ name: hit.name, names: hit.names || {} })),
     el('div', { class: 'dist' }, hit.m != null ? fmtDistance(hit.m, units) : ''),
-    el('div', { class: 'meta' }, el('span', {}, [hit.what, hit.where && hit.where !== hit.name ? hit.where : null].filter(Boolean).join(' · ')), el('span', { class: 'goto-go' }, 'Go there')));
+    el('div', { class: 'meta' }, hit.kind && hit.kind !== 'spot' ? kindDot(hit.kind) : null, el('span', {}, [hit.what, hit.where && hit.where !== hit.name ? hit.where : null].filter(Boolean).join(' · ')), el('span', { class: 'goto-go' }, hit.look ? 'Look there' : 'Go there')));
   const go = () => onGo(hit);
   li.addEventListener('click', () => { if (!window.getSelection()?.toString()) go(); });
   li.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
@@ -235,7 +249,7 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
   // One chip per label: "Breakfast" the vibe and "Breakfast" the cuisine read as one idea,
   // so they show as one chip and its dots set both.
   const chipNode = (group) => {
-    const c = group[0];
+    const c = group[0], kindChip = group.find((x) => x.type === 'kind'); // a kind of place wears its colour, as on the map
     const eff = (x) => (overrides[x.key] !== undefined ? overrides[x.key] : x.weight);
     const w = Math.max(...group.map(eff));
     const removed = w <= 0;
@@ -246,7 +260,7 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
       type: 'button', class: `chip${cls}`, 'aria-pressed': String(!removed), dataset: { chip: c.key },
       title: `${chipTitle(c)} ${n === 0 ? 'Nothing here matches it.' : `${n} place${n === 1 ? '' : 's'} here.`} Tap to switch it ${removed ? 'on' : 'off'}.`,
       onClick: () => onChange(keys, chipTap(w)),
-    }, el('span', { class: 'label' }, c.label), el('span', { class: 'n' }, String(n)));
+    }, kindChip ? kindDot(kindChip.ref) : null, el('span', { class: 'label' }, c.label), el('span', { class: 'n' }, String(n)));
     // How much it counts: the phone's own menu (a <select>), so nothing is clipped by the row and nothing needs a long press.
     const dots = Math.max(1, weightToDots(w));
     const weight = el('select', { class: `chip-weight${cls}`, dataset: { weight: c.key }, 'aria-label': `How much “${c.label}” counts`, title: 'How much it counts — tap to change', disabled: removed ? true : null,
@@ -320,8 +334,9 @@ export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCo
   li.append(
     el('div', { class: 'name' }, ...nameNodes(p, p.label)),
     // How long it takes · how far. "about" marks an estimate; a bare number was measured (route.js).
-    el('div', { class: 'dist' }, [fmtTravel(result.travel), fmtDistance(result.distance, units)].filter(Boolean).join(' · ')),
+    el('div', { class: 'dist' }, result.atMiddle ? '' : [fmtTravel(result.travel), fmtDistance(result.distance, units)].filter(Boolean).join(' · ')),
     el('div', { class: 'meta' },
+      resultDot(result),
       el('span', {}, kindWords(p)),
       ...signSpans(p),
       hoursLabel(result),
@@ -415,7 +430,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
   const crow = result.distance != null ? el('span', { title: 'Straight-line distance; the way there is longer' }, `≈ ${fmtDistance(result.distance, units)}`) : null;
   const dist = routeShown
     ? [`${toMinutes(routeShown.seconds)} min`, routeShown.metres != null ? fmtDistance(routeShown.metres, units) : null].filter(Boolean).join(' · ')
-    : [fmtTravel(result.travel), crow].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]));
+    : result.atMiddle ? [] : [fmtTravel(result.travel), crow].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]));
   const facts = factRows(p, g);
   const contact = contactRows(p, g, addr);
   const cuisines = [...new Set(p.cuisines || [])];
@@ -430,7 +445,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'card-head' },
       el('div', { class: 'card-text' },
-        el('h2', { class: 'card-name' }, ...nameNodes(p, p.label || 'unnamed')),
+        el('h2', { class: 'card-name' }, spot || (p.kind === 'named_place' && p.source === 'goto') ? null : resultDot(result), ...nameNodes(p, p.label || 'unnamed')),
         el('div', { class: 'card-line' },
           el('span', { class: 'card-kind' }, kind),
           el('span', { class: 'card-dist' }, ...(Array.isArray(dist) ? dist : [dist])),
@@ -617,7 +632,7 @@ export function renderOverview(ov, { units, isOn, onCat, onCuisine }) {
     // With Open now on, everything below counts only the open places (ov.only), and says so.
     el('h3', {}, `Around here · ${ov.total} ${ov.only ? ov.only.what : `place${ov.total === 1 ? '' : 's'}`}`),
     ov.only ? el('div', { class: 'ov-line', dataset: { line: 'ov-only' } }, `Counting only the places ${ov.only.what}: `, el('b', {}, String(ov.total)), ` of the ${ov.only.of} here.`) : null,
-    el('div', { class: 'ov-cats', role: 'group', 'aria-label': 'Kinds of place here' }, ...ov.cats.map((c) => el('button', { type: 'button', class: `ov-cat${isOn(c) ? ' is-on' : ''}`, 'aria-pressed': String(isOn(c)), dataset: { cat: c.id }, title: isOn(c) ? 'Show every kind again' : `Only ${c.label.toLowerCase()}`, onClick: () => onCat(c) }, el('span', { class: 'swatch', style: `background:${c.color}` }), c.label, el('span', { class: 'n' }, String(c.n))))),
+    el('div', { class: 'ov-cats', role: 'group', 'aria-label': 'Kinds of place here' }, ...ov.cats.map((c) => el('button', { type: 'button', class: `ov-cat${isOn(c) ? ' is-on' : ''}`, 'aria-pressed': String(isOn(c)), dataset: { cat: c.id }, title: isOn(c) ? 'Show every kind again' : `Only ${c.label.toLowerCase()}`, onClick: () => onCat(c) }, dot({ color: c.color, cls: 'swatch' }), c.label, el('span', { class: 'n' }, String(c.n))))),
     ov.known && !ov.only ? el('div', { class: 'ov-line' }, el('b', {}, String(ov.open)), ` of the ${ov.known} with known hours are open now.`) : null,
     ov.thick ? el('div', { class: 'ov-line' }, 'Most places lie ', el('b', {}, around(ov.thick)), ` from ${ov.from}${ov.thick.cat ? ` — mostly ${catName(ov.thick.cat)}` : ''}.`) : null,
     top.length ? el('h3', { style: 'margin-top:10px' }, 'Cuisines here') : null,
@@ -841,17 +856,18 @@ function clock(ms, tz) {
 
 /**
  * The legend: first the KEY — each kind of dot drawn as the map draws it, with its meaning in
- * words (markers.js legendKey) and, before a search, the colour of each kind of place — then a
+ * words (markers.js legendKey) after the colour of each kind of place, then a
  * sentence each on size, opacity, colour, names, order (markers.js legendLines).
  */
 export function renderLegend(container, lines, { onClose, cats = null, key = [] }) {
-  const dot = (k) => el('span', { class: `dot dot-${k.id}`, 'aria-hidden': 'true', style: `width:${k.radius * 2}px;height:${k.radius * 2}px;background:${k.color};opacity:${k.opacity}${k.glow ? `;box-shadow:0 0 0 5px ${k.color}4D` : ''}` });
   container.replaceChildren(
     el('div', { class: 'legend-head' }, el('h2', {}, 'What the map shows'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
     el('div', { class: 'legend-body' },
-      key.length ? el('ul', { class: 'legend-key', 'aria-label': 'Key' }, ...key.map((k) => el('li', { dataset: { key: k.id } }, el('span', { class: 'key-dot' }, dot(k)), el('span', {}, k.label)))) : null,
-      // Before a search the dots are coloured by kind of place: one swatch per kind, named.
-      cats ? el('div', { class: 'legend-dots legend-cats' }, el('span', { class: 'legend-cat' }, 'Colour, by kind:'), ...cats.flatMap((c) => [el('span', { class: 'dot dot-cat', style: `background:${c.color}`, 'aria-hidden': 'true' }), el('span', { class: 'legend-cat' }, c.label)])) : null,
+      // A dot's colour is its kind of place, always: one per kind, named, first.
+      cats ? el('h3', {}, 'Colour: the kind of place') : null,
+      cats ? el('ul', { class: 'legend-key legend-cats', 'aria-label': 'Kinds of place' }, ...cats.map((c) => el('li', { dataset: { cat: c.id } }, el('span', { class: 'key-dot' }, dot({ color: c.color, cls: 'dot-cat' })), el('span', { class: 'legend-cat' }, c.label)))) : null,
+      key.length ? el('h3', {}, 'Filled, size and ring') : null,
+      key.length ? el('ul', { class: 'legend-key', 'aria-label': 'Key' }, ...key.map((k) => el('li', { dataset: { key: k.id } }, el('span', { class: 'key-dot' }, dot({ ...k, cls: `dot-${k.id}` })), el('span', {}, k.label)))) : null,
       ...lines.map(([title, text]) => el('p', { dataset: { line: title.toLowerCase() } }, el('b', {}, `${title}. `), text))),
   );
 }

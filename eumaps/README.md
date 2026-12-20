@@ -163,14 +163,16 @@ close. A tapped place comes up as a low card at the bottom (name; kind ·
 distance · open or closed; Google Maps · Share · More) that the next tap
 simply takes over; More or a pull up opens its details. Filter and sort sit in
 the list's own header. On the map: north (while it is turned), my location,
-and what the dots mean — a key of every kind of dot, then size, opacity,
-colour and order (`web/src/markers.js` — the legend and the drawing read the
+and what the dots mean — the colour of each kind of place (the same in the list, the filters and a
+search), then filling, size, rings and order (`web/src/markers.js` — the legend and the drawing read the
 same numbers). The list is **Recommended** (what you searched, then open now,
 then nearest — said in a few words under its header) or **Nearest**
 (docs/DECISIONS.md 2026-11-21). The list covers a round area around
 the middle of the view: the whole picture and 15% beyond its corners, at least 2.5 km.
 With fewer than three good answers (none, beyond food) it reaches 1.8 times further,
-once, up to 15 km.
+once, up to 15 km. A place typed by its name is found beyond that too, and with a
+letter or two wrong: Enter takes the map to it, with a way back; when there is none,
+the list says so and offers to look further out.
 
 ### Tests
 
@@ -191,6 +193,8 @@ once, up to 15 km.
                                                              #   server (opt-in) behind its ask, teaching a word, a marked spot (48 checks)
     tests/run_offline_app_test.sh tests/languages.test.html  # across languages in the real app: an English phone in Tokyo —
                                                              #   薬局 / Apotheke / farmacia / аптека, the sign word, readings (27 checks)
+    tests/run_offline_app_test.sh tests/findname.test.html   # a place by its name in the real app: just outside, misspelt, far, nowhere,
+                                                             #   the way back, the list under a finger (34 checks)
     EUMAPS_OFFLINE_FOOD=1 tests/run_offline_app_test.sh tests/generalbaked.test.html   # the same on the baked layer (needs bake/out):
                                                              #   Leipzig, Dresden, Toronto, nobody asked (20 checks)
     tests/run_app_test.sh                 # the same page with the network on (MapLibre from unpkg, live map tiles) — not from the dev machine
@@ -325,8 +329,8 @@ What each thing does with less:
   you configure it — your own proxy. Nothing else by itself.
 - **A search beyond food** sends an Overpass server the same thing a food
   search does — the searched rectangle — plus *which kinds of place* were
-  asked for, as OpenStreetMap tags, or the one word of a name search. Never
-  the words as typed, and only on an explicit search (Enter, a kind, "Search
+  asked for, as OpenStreetMap tags, or the words of a name search. Never
+  the rest of what was typed, and only on an explicit search (Enter, a kind, "Search
   this area"): typing sends nothing. Inside a baked region nothing is sent
   at all.
 - **Finding a place by name** tells nobody anything inside a baked region
