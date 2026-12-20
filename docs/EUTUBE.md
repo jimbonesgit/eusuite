@@ -642,3 +642,10 @@ What it is, and what is not proven: `eutube/docs/remote.md` §20.
 
 Netflix, Disney+ and every other service the catalogue knows, in eutube's own search on the phone, the TV and the computer; a
 title opens in the service's app (on the computer, its own page). Built, never run on a device: `eutube/docs/films.md`.
+
+## A window on the computer; finding the TV (2026-12-20)
+
+- The computer: "shouldnt force jump to full screen like it does, the logo doesnt show". eutube is an ordinary window now, with
+  its mark, a start page and YouTube's ordinary page; the TV screen is a mode. Causes, and what is not proven: `eutube/docs/desktop.md`.
+- The phone: a SmartTube TV that YouTube's app listed was not found. The look is wider and the TV's code is on the plain screen;
+  SmartTube answers no look while its own switch is off: `eutube/docs/remote.md` §21.

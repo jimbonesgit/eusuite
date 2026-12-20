@@ -9,12 +9,16 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.eumeter.eutube.phone.core.Dial
+import com.eumeter.eutube.phone.core.DialAir
+import com.eumeter.eutube.phone.core.DialLook
 import com.eumeter.eutube.phone.core.FoundTv
 import com.eumeter.eutube.phone.core.LocalAsk
 import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.Executors
@@ -40,6 +44,18 @@ internal object LocalNetwork {
             }?.let { Via.On(it) }
         } catch (e: Exception) { Via.Unknown }   // the system would not say: the look is tried anyway
     }
+
+    /** The phone's own address there and how many bits name the network; null when it is not said. */
+    fun address(context: Context, via: Via): Pair<Inet4Address, Int>? = try {
+        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        (via as? Via.On)?.let { manager?.getLinkProperties(it.network) }?.linkAddresses?.firstNotNullOfOrNull { a -> (a.address as? Inet4Address)?.let { it to a.prefixLength } }
+    } catch (e: Exception) { null }
+
+    /** A VPN carries this phone's traffic: Android may then refuse a socket of ours on the Wi-Fi itself. */
+    fun behindVpn(context: Context): Boolean = Build.VERSION.SDK_INT >= 23 && try {
+        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    } catch (e: Exception) { false }
 }
 
 /**
@@ -56,7 +72,15 @@ class LocalHttp(context: Context) : LocalAsk {
     private fun ask(address: String, body: String?): LocalAsk.Reply {
         val checked = Dial.local(address) ?: throw java.io.IOException("not a local address")
         val via = LocalNetwork.of(app) ?: throw java.io.IOException("no local network")
-        val connection = (if (via is LocalNetwork.Via.On && Build.VERSION.SDK_INT >= 21) via.network.openConnection(URL(checked)) else URL(checked).openConnection()) as HttpURLConnection
+        if (via !is LocalNetwork.Via.On || Build.VERSION.SDK_INT < 21) return ask(URL(checked).openConnection() as HttpURLConnection, body)
+        return try { ask(via.network.openConnection(URL(checked)) as HttpURLConnection, body) } catch (e: java.io.IOException) {
+            // With a VPN on, Android does not let an app past it onto the Wi-Fi; the system's own way there is left to try.
+            if (!LocalNetwork.behindVpn(app)) throw e
+            ask(URL(checked).openConnection() as HttpURLConnection, body)
+        }
+    }
+
+    private fun ask(connection: HttpURLConnection, body: String?): LocalAsk.Reply {
         try {
             connection.connectTimeout = 3_000
             connection.readTimeout = 4_000
@@ -88,12 +112,14 @@ class LocalHttp(context: Context) : LocalAsk {
 
 /**
  * Looking for TVs on this network (DIAL's search, core/Dial.kt): the way YouTube's own app finds
- * a TV with no setup. ONE look is a few packets and about four seconds, and it is made only when
- * the "Play on TV" screen asks: when it opens, and when the person taps "Look again". Nothing
+ * a TV with no setup. One look (core DialLook) is a few packets and about five seconds, and it is
+ * made only when the "Play on TV" screen asks: when it opens, when the person taps "Look again",
+ * and quietly now and then for a minute while that screen stays open and has found none. Nothing
  * listens before, between or after; nothing is announced about this phone but the question.
  *
- * What it sends: the search (two small packets to the local network's multicast group), then, to
- * each device that answers, a request for its description and for the state of its YouTube app.
+ * What it sends: the search (five small packets to the local network's multicast group; when no
+ * TV answers those, one to each address of a home-sized network), then, to each device that
+ * answers, a request for its description and for the state of its YouTube app.
  * Only devices that have a YouTube app are reported. Nothing goes to the internet from here, and
  * nothing is written to any log.
  *
@@ -103,21 +129,25 @@ class LocalHttp(context: Context) : LocalAsk {
  * CHANGE_WIFI_MULTICAST_STATE, which SmartTube's own manifest already asks for its DIAL server
  * (apply.py checks it is still there); without it the look is simply tried without the lock.
  *
- * NEVER RUN on a phone or against a TV.
+ * RUN once by the owner, 2026-12-20: it found none where YouTube's own app offered his SmartTube
+ * TV (eutube/docs/remote.md §21: what that app knows that a look cannot, and what was widened here).
  */
-class DialFind(context: Context, private val onFound: (List<FoundTv>) -> Unit, private val onDone: (onLocalNetwork: Boolean) -> Unit) {
+class DialFind(context: Context, private val onFound: (List<FoundTv>) -> Unit, private val onDone: (onLocalNetwork: Boolean, behindVpn: Boolean) -> Unit) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val http = LocalHttp(app)
     @Volatile private var run = 0
 
-    /** False when it is off in code ([ENABLED]) and nothing was sent. A look already going on is left to finish. */
-    fun look(): Boolean {
+    /**
+     * False when it is off in code ([ENABLED]) and nothing was sent. A look already going on is left to finish.
+     * [everyone]: when no TV answers, the addresses of a home network are asked one by one too.
+     */
+    fun look(everyone: Boolean = true): Boolean {
         if (!ENABLED) return false
         if (looking) return true
         looking = true
         val mine = ++run
-        Thread({ search(mine) }, "eutube-dial").apply { isDaemon = true }.start()
+        Thread({ search(mine, everyone) }, "eutube-dial").apply { isDaemon = true }.start()
         return true
     }
 
@@ -127,40 +157,50 @@ class DialFind(context: Context, private val onFound: (List<FoundTv>) -> Unit, p
     /** The screen went away: what the look still finds is dropped, and it ends at its next step. */
     fun stop() { run++; looking = false }
 
-    private fun search(mine: Int) {
+    /** The socket the question goes out by and the answers come back to: bound to the Wi-Fi, or, where a VPN forbids that, told to send by it. */
+    private class Air(via: LocalNetwork.Via, own: Inet4Address?, vpn: Boolean) : DialAir, java.io.Closeable {
+        private val socket = MulticastSocket(0)
+        private val buffer = ByteArray(2048)
+        init {
+            try {
+                if (via is LocalNetwork.Via.On && Build.VERSION.SDK_INT >= 22) try { via.network.bindSocket(socket) } catch (e: Exception) { if (!vpn || own == null) throw e }
+                if (own != null) try { socket.networkInterface = NetworkInterface.getByInetAddress(own) } catch (e: Exception) { if (vpn) throw e }
+            } catch (e: Exception) { socket.close(); throw e }
+        }
+        override fun send(text: String, to: String) {
+            val data = text.toByteArray(Charsets.UTF_8)
+            try { socket.send(DatagramPacket(data, data.size, InetAddress.getByName(to), Dial.PORT)) } catch (e: java.io.IOException) { /* lost, like any packet */ }
+        }
+        override fun hear(ms: Int): Pair<String, String>? {
+            socket.soTimeout = ms
+            val packet = DatagramPacket(buffer, buffer.size)
+            try { socket.receive(packet) } catch (e: SocketTimeoutException) { return null } catch (e: java.net.PortUnreachableException) { return null }
+            return String(packet.data, 0, packet.length, Charsets.UTF_8) to packet.address.hostAddress.orEmpty()
+        }
+        override fun close() = socket.close()
+    }
+
+    private fun search(mine: Int, everyone: Boolean) {
+        val vpn = LocalNetwork.behindVpn(app)
         val via = LocalNetwork.of(app)
-        if (via == null) { finish(mine, false); return }
+        if (via == null) { finish(mine, false, vpn); return }
         val found = LinkedHashMap<String, FoundTv>()
-        val asked = HashSet<String>()
-        val pool = Executors.newFixedThreadPool(2)
+        val pool = Executors.newFixedThreadPool(4)
         val lock = try {
             (app.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.createMulticastLock("eutube-dial")?.apply { setReferenceCounted(false); acquire() }
         } catch (e: Exception) { null }
         try {
-            DatagramSocket().use { socket ->
-                // Bound to the local network, or not sent at all: the search must not leave by another way.
-                if (via is LocalNetwork.Via.On && Build.VERSION.SDK_INT >= 22) via.network.bindSocket(socket)
-                socket.soTimeout = 400
-                val question = Dial.search().toByteArray(Charsets.UTF_8)
-                val group = InetAddress.getByName(Dial.GROUP)
-                val start = System.nanoTime()
-                fun elapsed() = (System.nanoTime() - start) / 1_000_000
-                var sent = 0
-                val buffer = ByteArray(2048)
-                while (run == mine && elapsed() < LOOK_MS) {
-                    // The question is asked twice, a second apart: a packet of this kind is easily lost.
-                    if (sent < 2 && elapsed() >= sent * 1_000L) { socket.send(DatagramPacket(question, question.size, group, Dial.PORT)); sent++ }
-                    val packet = DatagramPacket(buffer, buffer.size)
-                    try { socket.receive(packet) } catch (e: SocketTimeoutException) { continue }
-                    val answer = Dial.answer(String(packet.data, 0, packet.length, Charsets.UTF_8)) ?: continue
-                    // A device is asked once per look, however often it answers.
-                    if (!asked.add(Dial.authority(answer.location)) || asked.size > MAX_DEVICES) continue
+            val own = LocalNetwork.address(app, via)
+            Air(via, own?.first, vpn).use { air ->
+                DialLook(air, { System.nanoTime() / 1_000_000 },
+                    sweep = if (everyone && own != null) Dial.neighbours(own.first.hostAddress.orEmpty(), own.second) else emptyList(),
+                    going = { run == mine }, anyTv = { synchronized(found) { found.isNotEmpty() } }) { answer, from ->
                     pool.execute {
-                        val tv = describe(answer) ?: return@execute
+                        val tv = Dial.describe(http, answer, from) ?: return@execute
                         val list = synchronized(found) { found[tv.usn] = tv; found.values.toList() }
                         main.post { if (run == mine) onFound(list) }
                     }
-                }
+                }.run()
             }
         } catch (e: Exception) {
             // No socket, no route, no leave: nothing was found, and the screen says so.
@@ -168,19 +208,11 @@ class DialFind(context: Context, private val onFound: (List<FoundTv>) -> Unit, p
             pool.shutdown()
             try { pool.awaitTermination(8, TimeUnit.SECONDS) } catch (e: InterruptedException) { }
             try { lock?.release() } catch (e: Exception) { }
-            finish(mine, true)
+            finish(mine, true, vpn)
         }
     }
 
-    /** A device that answered: its name, and whether it has a YouTube app at all (most things that answer are not TVs). */
-    private fun describe(answer: Dial.Answer): FoundTv? = try {
-        val description = http.get(answer.location)
-        val (name, appUrl) = (if (description.code in 200..299) Dial.device(description.body, description.applicationUrl) else null) ?: throw IllegalStateException()
-        val state = http.get(appUrl)
-        if (state.code in 200..299 && Dial.app(state.body) != null) FoundTv(answer.usn, name.ifEmpty { Dial.authority(appUrl).substringBefore(':') }, appUrl) else null
-    } catch (e: Exception) { null }
-
-    private fun finish(mine: Int, onLocalNetwork: Boolean) = main.post { if (run == mine) { looking = false; onDone(onLocalNetwork) } }
+    private fun finish(mine: Int, onLocalNetwork: Boolean, vpn: Boolean) = main.post { if (run == mine) { looking = false; onDone(onLocalNetwork, vpn) } }
 
     companion object {
         /**
@@ -189,7 +221,5 @@ class DialFind(context: Context, private val onFound: (List<FoundTv>) -> Unit, p
          * leave for the local network, this is where it is turned off until that is decided.
          */
         const val ENABLED = true
-        private const val LOOK_MS = 4_000L
-        private const val MAX_DEVICES = 32
     }
 }

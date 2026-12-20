@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=eutube
-GenericName=Television
-Comment=Videos on a whole screen, with your phone as the remote
+GenericName=Videos
+Comment=YouTube in a window of its own, and on a TV screen with your phone as the remote
 Exec=@BIN@ %u
 Icon=eutube
 Terminal=false
@@ -10,8 +10,8 @@ StartupNotify=true
 StartupWMClass=eutube
 Categories=AudioVideo;Video;
 Keywords=youtube;tv;television;video;remote;
-Actions=window;
+Actions=tv;
 
-[Desktop Action window]
-Name=In a window
-Exec=@BIN@ --window
+[Desktop Action tv]
+Name=As a TV screen
+Exec=@BIN@ --tv

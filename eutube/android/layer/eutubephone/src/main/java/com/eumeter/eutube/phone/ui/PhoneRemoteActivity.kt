@@ -34,12 +34,12 @@ import com.eumeter.eutube.phone.ui.Look.show
  * The phone as the TV's remote. The plain case first (Jim, 2026-12-08: "less intense info
  * overload and make it easy to set up easiest one almost auto"): the TVs, each by its name, one
  * tap to connect: the ones linked before first, then the ones that answered on this network just
- * now (core/Dial.kt, data/DialFind). While a TV is linked, what it plays and its controls. All the
- * rest is behind one "More": linking by a code the TV shows, eutube's own link on the local
- * network, renaming and forgetting, what the link is and is not, the debug log.
+ * now (core/Dial.kt, data/DialFind). While a TV is linked, what it plays and its controls.
+ * Beside them, linking by a code the TV shows, open by itself when there is no TV to choose. All the
+ * rest is behind one "More": eutube's own link on the local network, renaming and forgetting, what the link is and is not, the debug log.
  *
  * Every rule is core/RemoteModel (one for the app, data/RemoteHub); this only draws its state.
- * The network is looked at once when the screen opens and again only when the person asks.
+ * The network is looked at when the screen opens, when the person asks, and quietly for a minute while none is found.
  */
 class PhoneRemoteActivity : Activity() {
     private lateinit var model: RemoteModel
@@ -72,10 +72,16 @@ class PhoneRemoteActivity : Activity() {
     private lateinit var logSwitch: TextView
     private lateinit var logText: TextView
     private val find by lazy { com.eumeter.eutube.phone.data.CarrierFind(this) { drawFound(it) } }
-    private val dial by lazy { com.eumeter.eutube.phone.data.DialFind(this, { model.found(it) }, { model.looked(it) }) }
+    private val dial by lazy { com.eumeter.eutube.phone.data.DialFind(this, { model.found(it) }, { onWifi, vpn -> model.looked(onWifi, vpn); lookLater() }) }
     private lateinit var tvRows: LinearLayout
     private lateinit var hint: TextView
     private lateinit var lookAgain: TextView
+    private lateinit var codeSwitch: TextView
+    private lateinit var codePart: LinearLayout
+    /** The code part as the person left it; until they touch it, it is open when there is no TV to choose. */
+    private var codeOpen: Boolean? = null
+    private var quietLooks = 0
+    private val quiet = Runnable { if (model.ui.found.isEmpty() && model.ui.link != Link.ON) dial.look(everyone = false) }
     private lateinit var moreSwitch: TextView
     private lateinit var more: LinearLayout
     private var moreOpen = false
@@ -190,17 +196,12 @@ class PhoneRemoteActivity : Activity() {
         lookAgain = Look.button(this, getString(R.string.eutubephone_look_again)) { look() }
         page.addView(lookAgain, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
 
-        // Everything else, until asked for.
-        moreSwitch = Look.button(this, getString(R.string.eutubephone_more)) { moreOpen = !moreOpen; draw(model.ui) }
-        page.addView(moreSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
-        val plain = page
-        more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        plain.addView(more, below(0))
-        page = more                                   // what follows is built into More
-
-        // Linking any TV by the code it shows.
-        page.addView(heading(R.string.eutubephone_link_a_tv), below(20))
-        page.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_how); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(6))
+        // Linking any TV by the code it shows: the way that needs nothing of the Wi-Fi, so never hidden away.
+        codeSwitch = Look.button(this, getString(R.string.eutubephone_link_a_tv)) { codeOpen = !codeShown(model.ui); draw(model.ui); if (codeOpen == true) typeCode() }
+        page.addView(codeSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        codePart = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(codePart, below(0))
+        codePart.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_how); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(12))
         val link = row()
         code = Look.field(this, getString(R.string.eutubephone_code_hint), InputType.TYPE_CLASS_NUMBER).apply {
             addTextChangedListener(object : TextWatcher {
@@ -219,9 +220,17 @@ class PhoneRemoteActivity : Activity() {
         }
         link.addView(code, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         link.addView(Look.button(this, getString(R.string.eutubephone_link)) { if (model.pair(code.text.toString())) code.setText("") })
-        page.addView(link, below(8))
+        codePart.addView(link, below(8))
         codeProblem = Look.text(this, 14f, R.color.eutubephone_error).apply { setText(R.string.eutubephone_code_problem) }
-        page.addView(codeProblem, below(4))
+        codePart.addView(codeProblem, below(4))
+
+        // Everything else, until asked for.
+        moreSwitch = Look.button(this, getString(R.string.eutubephone_more)) { moreOpen = !moreOpen; draw(model.ui) }
+        page.addView(moreSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
+        val plain = page
+        more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        plain.addView(more, below(0))
+        page = more                                   // what follows is built into More
 
         // Linking a eutube on this network, over our own carrier.
         page.addView(heading(R.string.eutubephone_link_eutube), below(28))
@@ -286,7 +295,8 @@ class PhoneRemoteActivity : Activity() {
         again.show(ui.link == Link.FAILED && (ui.device != null || ui.linkingFound != null))
         drawTvs(ui)
         // More opens by itself only when something in it has to be seen: a complaint about what was typed there.
-        if (ui.codeProblem || ui.addressProblem) moreOpen = true
+        if (ui.addressProblem) moreOpen = true
+        codePart.show(codeShown(ui))
         more.show(moreOpen)
         moreSwitch.setText(if (moreOpen) R.string.eutubephone_less else R.string.eutubephone_more)
         compare.show(ui.compare != null)
@@ -346,7 +356,7 @@ class PhoneRemoteActivity : Activity() {
             ui.looking -> getString(R.string.eutubephone_looking)
             !looked -> ""
             !ui.onLocalNetwork -> getString(R.string.eutubephone_no_wifi)
-            ui.found.isEmpty() && rows.isEmpty() -> getString(R.string.eutubephone_none_found)
+            ui.found.isEmpty() && rows.isEmpty() -> (if (ui.behindVpn) getString(R.string.eutubephone_vpn_on) + "\n\n" else "") + getString(R.string.eutubephone_none_found)
             ui.found.isEmpty() -> getString(R.string.eutubephone_none_found_short)
             else -> ""
         }
@@ -359,7 +369,22 @@ class PhoneRemoteActivity : Activity() {
 
     /** One look at this network for TVs: when the screen opens, and when the person asks again. */
     private fun look() {
+        clock.removeCallbacks(quiet)
+        quietLooks = 0
         if (dial.look()) model.looking()
+    }
+
+    /** None yet: a TV just being turned on, or SmartTube just being opened on it, is looked for again for about a minute, without a word. */
+    private fun lookLater() {
+        clock.removeCallbacks(quiet)
+        if (model.ui.found.isEmpty() && model.ui.onLocalNetwork && quietLooks < QUIET_LOOKS) { quietLooks++; clock.postDelayed(quiet, QUIET_MS) }
+    }
+
+    private fun codeShown(ui: RemoteUi): Boolean = ui.codeProblem || (codeOpen ?: (ui.tvs.isEmpty() && ui.looked && ui.link == Link.OFF))
+
+    private fun typeCode() {
+        code.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(code, 0)
     }
 
     private fun deviceRow(device: RemoteDevice, ui: RemoteUi): View {
@@ -403,6 +428,7 @@ class PhoneRemoteActivity : Activity() {
 
     override fun onStop() {
         clock.removeCallbacks(tick)
+        clock.removeCallbacks(quiet)
         RemoteHub.unlisten(listener)
         find.stop()
         dial.stop()
@@ -464,6 +490,8 @@ class PhoneRemoteActivity : Activity() {
         private const val VOLUME_STEP = 5
         private const val ASK_NOTIFICATIONS = 7
         private const val KEY_MORE = "more"
+        private const val QUIET_LOOKS = 6
+        private const val QUIET_MS = 6_000L
 
         /**
          * "Play on TV" from a card or the player. The remote is told, and its screen is shown:

@@ -88,6 +88,46 @@ object Dial {
         return clean(name) to (apps.trimEnd('/') + "/" + APP)
     }
 
+    /** [url] with its host replaced by [host], the port and the path kept; null when the result is not a checked local address. */
+    fun at(url: String, host: String): String? {
+        val authority = authority(url)
+        return local("http://" + host + (if (':' in authority) ":" + authority.substringAfter(':') else "") + url.substringAfter("://").removePrefix(authority))
+    }
+
+    /**
+     * Asks the device that answered from the address [from] what it is. A TV on two networks at
+     * once (a cable and Wi-Fi, or a leftover address) writes ONE of its addresses into its answer,
+     * not always one this phone can reach; the address the answer came from is one it can. So each
+     * thing is asked at the address given and, when nothing answers there, at [from]. null when it
+     * has no YouTube app, or nothing answers at either.
+     */
+    fun describe(ask: LocalAsk, answer: Answer, from: String?): FoundTv? {
+        fun first(url: String, at: String?): Pair<LocalAsk.Reply, String>? {
+            for (one in listOfNotNull(url, at?.let { at(url, it) }).distinct())
+                try { return ask.get(one) to one } catch (e: Exception) { /* the next address */ }
+            return null
+        }
+        val (description, reached) = first(answer.location, from) ?: return null
+        val (name, app) = (if (description.code in 200..299) device(description.body, description.applicationUrl) else null) ?: return null
+        val (state, appUrl) = first(app, authority(reached).substringBefore(':')) ?: return null
+        if (state.code !in 200..299 || app(state.body) == null) return null
+        return FoundTv(answer.usn, name.ifEmpty { authority(appUrl).substringBefore(':') }, appUrl)
+    }
+
+    /**
+     * The other addresses of a small home network (256 addresses or fewer), to be asked one by one
+     * when nothing answers the question put to all: many Wi-Fi routers do not pass such a question
+     * from one device to another. Nothing for a larger network: that is an office or a school, and
+     * asking round there is not ours to do.
+     */
+    fun neighbours(ip: String, prefix: Int): List<String> {
+        if (prefix !in 24..30 || local("http://$ip") == null) return emptyList()
+        val n = ip.split('.').map { it.toInt() }
+        val size = 1 shl (32 - prefix)
+        val base = n[3] and (size - 1).inv()
+        return (base + 1 until base + size - 1).filter { it != n[3] }.map { "${n[0]}.${n[1]}.${n[2]}.$it" }
+    }
+
     fun clean(name: String): String = name.filter { !it.isISOControl() }.trim().take(MAX_NAME)
 
     class App(val running: Boolean, /** The lounge's id for the TV's screen, when the app says it. */ val screenId: String?)
@@ -111,6 +151,55 @@ object Dial {
      * belongs to, exactly as for a code typed from the TV.
      */
     fun launchBody(pairingCode: String): String = "pairingCode=" + java.net.URLEncoder.encode(pairingCode, "UTF-8") + "&theme=cl"
+}
+
+/** Sending the question and hearing answers: a real socket in data/DialFind, a fake one in the tests. */
+interface DialAir {
+    /** To one address ([Dial.GROUP]: to all). A packet that cannot be sent is a packet lost. */
+    fun send(text: String, to: String)
+    /** The next packet within [ms] milliseconds, with the address it came from; null when none came. */
+    fun hear(ms: Int): Pair<String, String>?
+}
+
+/**
+ * One look for TVs: the question put to all five times over three seconds (a packet of this kind
+ * is easily lost, and a TV whose Wi-Fi sleeps misses the first); when [sweep] is not empty and
+ * half the look has brought no TV, the same question to each of those addresses once, a few at a
+ * time. Runs on the caller's thread; [answered] hears each device once, with where it answered from.
+ */
+class DialLook(private val air: DialAir, private val now: () -> Long, private val sweep: List<String>, private val going: () -> Boolean, private val anyTv: () -> Boolean, private val answered: (Dial.Answer, String) -> Unit) {
+    fun run() {
+        val question = Dial.search()
+        val start = now()
+        val asked = HashSet<String>()
+        var sent = 0
+        var swept = 0
+        var end = LOOK_MS
+        while (going()) {
+            val at = now() - start
+            if (at >= end) break
+            if (sent < SENDS.size && at >= SENDS[sent]) { air.send(question, Dial.GROUP); sent++ }
+            val sweeping = at >= SWEEP_AFTER_MS && swept < sweep.size && (swept > 0 || !anyTv())
+            if (sweeping) {
+                for (to in sweep.subList(swept, minOf(swept + SWEEP_STEP, sweep.size))) air.send(question, to)
+                swept = minOf(swept + SWEEP_STEP, sweep.size)
+                end = at + AFTER_SWEEP_MS
+            }
+            val (text, from) = air.hear(if (sweeping) 30 else 250) ?: continue
+            val answer = Dial.answer(text) ?: continue
+            // A device is asked once per look, however often it answers.
+            if (asked.size < MAX_DEVICES && asked.add(from + " " + Dial.authority(answer.location))) answered(answer, from)
+        }
+    }
+
+    companion object {
+        val SENDS = longArrayOf(0, 300, 1_000, 2_000, 3_000)
+        const val LOOK_MS = 5_000L
+        const val SWEEP_AFTER_MS = 2_500L
+        const val SWEEP_STEP = 16
+        const val AFTER_SWEEP_MS = 2_500L
+        const val MAX_DEVICES = 32
+    }
 }
 
 /** Asking a device on the local network, by plain http. The real one is data/LocalHttp; the tests answer from a fake TV. */

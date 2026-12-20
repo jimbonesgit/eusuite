@@ -6,18 +6,18 @@ import { KEY_PAGE, cleanKey, countries, countryName, line, search, services, set
 const HTML = "http://www.w3.org/1999/xhtml";
 export const STYLE = `
 #eutube-films { position: fixed; inset: auto 0 0 0; z-index: 2147483646; display: flex; flex-direction: column; gap: 12px; padding: 16px 28px 22px; max-height: 62vh; box-sizing: border-box;
-  font: 15px system-ui; color: #EFE6D8; background: #0D0A08; border-top: 1px solid #3A332A; } #eutube-films[hidden] { display: none; }
+  font: 15px system-ui; color: #E4DACD; background: #0D0A08; border-top: 1px solid #332C26; } #eutube-films[hidden] { display: none; }
 #eutube-films header { display: flex; align-items: center; gap: 12px; } #eutube-films h2 { font-size: 17px; font-weight: 600; margin: 0; } #eutube-films .room { flex: 1; }
-#eutube-films p { margin: 0; color: #B5A994; max-width: 80ch; line-height: 1.5; user-select: text; white-space: pre-line; }
-#eutube-films button, #eutube-films input:not([type=checkbox]), #eutube-films select { font: inherit; color: inherit; background: #1C1815; border: 1px solid #3A332A; border-radius: 16px; padding: 7px 14px; appearance: none; }
+#eutube-films p { margin: 0; color: #9A8878; max-width: 80ch; line-height: 1.5; user-select: text; white-space: pre-line; }
+#eutube-films button, #eutube-films input:not([type=checkbox]), #eutube-films select { font: inherit; color: inherit; background: #1C1815; border: 1px solid #332C26; border-radius: 16px; padding: 7px 14px; appearance: none; }
 #eutube-films select { appearance: auto; } #eutube-films input:not([type=checkbox]) { width: 22em; } #eutube-films button:hover { background: #2E2820; }
-#eutube-films :focus-visible { outline: 2px solid #F2A93B; outline-offset: 1px; }
+#eutube-films :focus-visible { outline: 2px solid #D4860A; outline-offset: 1px; }
 #eutube-films .cards { display: flex; gap: 14px; overflow-x: auto; padding: 3px; } #eutube-films .card { flex: none; width: 240px; display: flex; flex-direction: column; gap: 5px; }
 #eutube-films .card > button { padding: 0; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; text-align: start; white-space: normal; }
 #eutube-films .picture { width: 240px; height: 135px; object-fit: cover; background: #1C1815; display: block; } #eutube-films .name { padding: 8px 10px 0; font-weight: 600; }
-#eutube-films .line { padding: 2px 10px 9px; color: #B5A994; font-size: 13px; } #eutube-films .where { display: flex; flex-wrap: wrap; gap: 5px; } #eutube-films .where[hidden] { display: none; }
+#eutube-films .line { padding: 2px 10px 9px; color: #9A8878; font-size: 13px; } #eutube-films .where { display: flex; flex-wrap: wrap; gap: 5px; } #eutube-films .where[hidden] { display: none; }
 #eutube-films .settings { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 3px; } #eutube-films .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
-#eutube-films label { display: flex; align-items: center; gap: 7px; } #eutube-films input[type=checkbox] { accent-color: #F2A93B; width: 17px; height: 17px; }`;
+#eutube-films label { display: flex; align-items: center; gap: 7px; } #eutube-films input[type=checkbox] { accent-color: #D4860A; width: 17px; height: 17px; }`;
 const HOW = `What you search for is also looked up on the services you have, like Netflix and Disney+. A title opens on the service's own page on this screen, where you watch it with your own subscription.
 
 The catalogue is kept by Movie of the Night (movieofthenight.com), which updates it every day. It needs a key of your own, free for 1,000 searches a month. Each search sends them the words you searched, your country and your key, and nothing about you or your YouTube account.`;

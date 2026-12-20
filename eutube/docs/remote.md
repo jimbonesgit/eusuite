@@ -689,7 +689,7 @@ wrote the phone's half as its mirror.
 
 | Step | Who | What |
 |---|---|---|
-| 1. The search | phone → the network's multicast group `239.255.255.250:1900` | `M-SEARCH` for `urn:dial-multiscreen-org:service:dial:1`, sent twice a second apart |
+| 1. The search | phone → the network's multicast group `239.255.255.250:1900` | `M-SEARCH` for `urn:dial-multiscreen-org:service:dial:1`, five times over three seconds; widened when nothing answers (§21) |
 | 2. The answer | each DIAL device → the phone | `LOCATION: http://<its address>/dd.xml` and its id (`USN`) |
 | 3. The description | phone → that address | the TV's name (`friendlyName`) and, in the header `Application-URL`, where its apps are |
 | 4. The YouTube app | phone → `<Application-URL>/YouTube` | 404: not a TV with YouTube, left out. Otherwise its state, and on a TV running YouTube's own app, its lounge screen id (`additionalData/screenId`) |
@@ -705,8 +705,9 @@ thread; `LocalHttp`; `LocalNetwork`), `LoungeRemote.pairFound`, the rules in
 
 **When it looks.** Once when the "Play on TV" screen comes up (which is
 also where "Play on TV" from a card or the player lands) and again when the
-person taps **Look again**. One look is two small packets and about four
-seconds. Nothing looks, listens or announces at any other time, and the
+person taps **Look again**; while the screen stays open and has found none,
+quietly again every 6 seconds, six times at most. One look is five small packets
+and about five seconds (more when it asks round, §21). Nothing looks, listens or announces at any other time, and the
 look ends when the screen goes. This is the rule "a request the person did
 not cause" in `eutube/CLAUDE.md`, kept.
 
@@ -793,9 +794,11 @@ opt-in restriction turned on.
 - Under them only what is true now: "Looking for TVs on this Wi-Fi…";
   or, when a look found none and none is linked, that none answered and
   what to do (same Wi-Fi; on the TV, Settings › Remote control and "Show in
-  YouTube cast list (DIAL)"; or a TV code, under More); or that the phone
+  YouTube cast list (DIAL)"; or the TV's code); or that the phone
   is not on Wi-Fi. **Look again.**
-- **More**: Link with a TV code · eutube's own link on this network (the
+- **Link with the TV's code**, on the plain screen since 2026-12-20, open by
+  itself when no TV was found.
+- **More**: eutube's own link on this network (the
   eutubes that announce themselves, the address field) · Your TVs (Rename,
   Forget) · what the link is and is not · the carrier's debug log. It opens
   by itself only to show a complaint about something typed there.
@@ -844,12 +847,14 @@ asked), `FoundTvTest` 13 (the rules above). `data/DialFind.kt`,
 
 ## 20. The computer as a screen (2026-12-17)
 
+Since 2026-12-20 this is one mode of eutube on the computer; it opens as a window (desktop.md).
+
 Jim: "make sure eutube tv can go on desktop as i requested and gets included with install desktop script, to use as
 external monitor controlled by phone eutube remote."
 
 `eutube/desktop/`: the launcher `eutube`, its menu entry and `install.sh` (called by `./install-desktop.sh`, app name
-`eutube`; needs eubrowser, whose engine it runs on a profile of its own, `~/.local/share/eutube/profile`). It opens
-**YouTube's own TV page**, full screen, on the screen that is not the computer's own. SmartTube is an Android app and
+`eutube`; needs eubrowser, whose engine it runs on a profile of its own, `~/.local/share/eutube/profile`). As a TV screen
+(`eutube --tv`) it opens **YouTube's own TV page**, full screen, on the screen that is not the computer's own. SmartTube is an Android app and
 does not run here; what it does to the page is done by the layer instead:
 
 | File | What |
@@ -863,3 +868,27 @@ SponsorBlock. **Never run against the real YouTube**: whether it gives its TV pa
 links to it, is for the first real run to tell. Films and series from other
 services are here too: films.md, "On the computer".
 
+## 21. A TV that YouTube's app found and eutube did not (2026-12-20)
+
+Jim: "eutube play on th didn't detect smart tube TV app that YouTube native app did find".
+
+**What YouTube's app knows that a look cannot.** SmartTube answers a look on the network only while its "Show in YouTube cast
+list (DIAL)" is on, and it is **off** until the person turns it on (SmartTube's `DialServer`, at our pin). YouTube's app also lists TVs it
+was linked to before, by a code, through YouTube's own service: such a TV is listed without answering anything. eutube has no way
+to ask for that list. So a SmartTube TV with that switch off can be in YouTube's list and cannot be found by eutube, whatever is
+sent. **This is the likeliest cause, not a proven one.** The sure way is the TV's code, once: then it is remembered.
+
+**What was too narrow in our look, and is widened** (`core/Dial.kt` `DialLook`, `Dial.describe`, `data/DialFind.kt`):
+
+| Before | Now |
+|---|---|
+| The question sent twice, a second apart | Five times over three seconds: a TV whose Wi-Fi sleeps misses the first |
+| Only the question put to all, which many routers do not pass between devices | When half the look brought no TV, each address of the same **home-sized** network (256 addresses or fewer) is asked the same question once. Larger networks never |
+| The TV asked only at the address it writes in its answer | Also at the address the answer came from (a TV on cable and Wi-Fi may name the wrong one). `Dial.local` still checks both |
+| With a VPN on, Android refused the socket and the look found nothing, silently | The system's own way to the Wi-Fi is tried, and the screen says a VPN may hide the TV |
+| One look, then "Look again" | Quiet looks while the screen is open (§17) |
+
+No permission was added. The computer's remote in eubrowser (§5) has not had the same widening.
+
+**Not proven:** which of these it was on his network, and the code path against YouTube's real service. `DialTest.kt` covers the rules
+with a made-up network; the sockets and the screen are compiled only.

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# eutube on the computer: a television page on the whole of one screen, driven by the phone's eutube
-# (eutube/docs/remote.md §20). It runs in the engine eubrowser installs, on a profile of its own, and touches neither
-# eubrowser's windows nor its profile.
+# eutube on the computer (eutube/docs/desktop.md): a window like any other, on YouTube's ordinary page; or, asked for, a
+# television page on the whole of one screen with the phone as its remote (eutube/docs/remote.md §20). It runs in the engine
+# eubrowser installs, on a profile of its own, and touches neither eubrowser's windows nor its profile.
 #
-#   eutube                     on the screen used last; the first time, the one that is not the laptop's own
-#   eutube --window            in an ordinary window
-#   eutube --screen DP-2       on that screen
+#   eutube                     its window, as it was left
 #   eutube https://youtu.be/…  with that video (an open eutube takes it)
+#   eutube --tv                the TV screen, on the screen used last; the first time, the one that is not the laptop's own
+#   eutube --screen DP-2       the TV screen, on that screen
+#   eutube --tv --window       the television page in a window
 set -u
 APP="${EUTUBE_HOME:-$HOME/.local/share/eutube}"
 BROWSER="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
@@ -15,11 +16,12 @@ say() { if command -v notify-send >/dev/null && [ -z "${MOZ_HEADLESS:-}" ]; then
 [ -x "$FX/firefox" ] || { say "eubrowser's engine is not here. Run ./install-desktop.sh eutube."; exit 1; }
 mkdir -p "$APP/profile"
 
-screen=""; address=()
+mode=window; screen=""; address=""
 while [ $# -gt 0 ]; do case "$1" in
+  --tv) mode=tv; shift ;;
   --window) screen=window; shift ;;
-  --screen) screen="${2:-}"; shift 2 ;;
-  *) address+=("$1"); shift ;;
+  --screen) mode=tv; screen="${2:-}"; shift; [ $# -gt 0 ] && shift ;;
+  *) address="$1"; shift ;;
 esac; done
 
 # a new eubrowser waiting for a moment with nothing of it running: perhaps this is one
@@ -37,18 +39,52 @@ if ! grep -qs EUTUBE_TV "$FX/eubrowser.cfg"; then
 fi
 
 open_already() { local t; t=$(readlink "$APP/profile/lock" 2>/dev/null) || return 1; [ -d "/proc/${t##*+}" ]; }
-[ -n "$screen" ] && printf '%s' "$screen" > "$APP/screen"
+[ "$mode" = tv ] && [ -n "$screen" ] && printf '%s' "$screen" > "$APP/screen"
 
 export MOZ_APP_REMOTINGNAME=eutube EUTUBE_TV=1 EUTUBE_TV_HOME_DIR="$APP" EUTUBE_TV_NAME="eutube · $(hostname)"
-unset EUBROWSER_LAUNCHER
-if open_already; then
-  exec "$FX/firefox" --name eutube --class eutube --profile "$APP/profile" "${address[@]:-https://www.youtube.com/tv}" 9>&-
+unset EUBROWSER_LAUNCHER EUTUBE_TV_ASKED
+if open_already; then       # the open one comes to the front, with the address or as the TV screen
+  if [ "$mode" = tv ]; then address="about:blank#tv"; fi
+  exec "$FX/firefox" --name eutube --class eutube --profile "$APP/profile" "${address:-about:blank#here}" 9>&-
 fi
 
+# The window's size and place are the engine's to remember (xulstore.json). Two things it would remember wrongly: nothing
+# at all, the first time, when it would take the whole screen; and the whole screen itself, after the TV screen was shown.
+window_shape() {
+  python3 - "$APP/profile/xulstore.json" <<'P' 2>/dev/null
+import json, os, sys
+path, page = sys.argv[1], "chrome://browser/content/browser.xhtml"
+try: kept = json.load(open(path))
+except Exception: kept = {}
+w = kept.setdefault(page, {}).setdefault("main-window", {}); was = dict(w)
+own = os.path.join(os.path.dirname(path), "eutube-window.json")      # ours, set aside while the TV screen ran
+if os.path.exists(own):
+    try: w.clear(); w.update(json.load(open(own)))
+    except Exception: pass
+    os.remove(own)
+if not (w.get("width", "").isdigit() and w.get("height", "").isdigit()): w.update(width="1280", height="820")
+if w.get("sizemode") not in ("normal", "maximized"): w["sizemode"] = "normal"
+if w != was:
+    with open(path + ".new", "w") as f: json.dump(kept, f)
+    os.replace(path + ".new", path)
+P
+}
+aside() { # the window's own shape, before the TV screen writes over it
+  python3 - "$APP/profile/xulstore.json" <<'P' 2>/dev/null
+import json, os, sys
+w = json.load(open(sys.argv[1])).get("chrome://browser/content/browser.xhtml", {}).get("main-window"); own = os.path.join(os.path.dirname(sys.argv[1]), "eutube-window.json")
+if w and not os.path.exists(own): json.dump(w, open(own, "w"))
+P
+}
+
 while :; do
-  rm -f "$APP/again"
-  # {number} {name} of the screen to use, then all of them for the bar; the numbers are the engine's own (both ask GDK 3)
-  { read -r number; read -r EUTUBE_TV_SCREEN; read -r EUTUBE_TV_SCREENS; } < <(python3 - "$(cat "$APP/screen" 2>/dev/null)" 2>/dev/null <<'P'
+  rm -f "$APP/again"; shape=(); export EUTUBE_TV_MODE="$mode"
+  if [ "$mode" = window ]; then
+    window_shape; export EUTUBE_TV_ASKED="$address"; page=about:blank
+  else
+    aside; export EUTUBE_TV_ASKED="$address"; page="${EUTUBE_TV_HOME:-https://www.youtube.com/tv}"; [ -n "$address" ] && page=about:blank
+    # {number} {name} of the screen to use, then all of them for the bar; the numbers are the engine's own (both ask GDK 3)
+    { read -r number; read -r EUTUBE_TV_SCREEN; read -r EUTUBE_TV_SCREENS; } < <(python3 - "$(cat "$APP/screen" 2>/dev/null)" 2>/dev/null <<'P'
 import json, sys
 want = sys.argv[1]; found = []
 try:
@@ -66,9 +102,12 @@ print("window" if want == "window" or not pick else pick[1])
 print(json.dumps([[f[1], f[2]] for f in found]))
 P
 )
-  export EUTUBE_TV_SCREEN="${EUTUBE_TV_SCREEN:-window}" EUTUBE_TV_SCREENS="${EUTUBE_TV_SCREENS:-[]}"
-  shape=(); [ -n "${number:-}" ] && shape=(--kiosk --kiosk-monitor "$number")
-  "$FX/firefox" --name eutube --class eutube --profile "$APP/profile" "${shape[@]}" "${address[@]:-https://www.youtube.com/tv}" 9>&-
-  rc=$?; address=()
-  [ -e "$APP/again" ] || exit $rc     # the bar's "To …" closes it and asks for it again, elsewhere
+    export EUTUBE_TV_SCREEN="${EUTUBE_TV_SCREEN:-window}" EUTUBE_TV_SCREENS="${EUTUBE_TV_SCREENS:-[]}"
+    [ -n "${number:-}" ] && shape=(--kiosk --kiosk-monitor "$number")
+  fi
+  "$FX/firefox" --name eutube --class eutube --profile "$APP/profile" "${shape[@]}" "$page" 9>&-
+  rc=$?
+  [ -e "$APP/again" ] || exit $rc     # closed and asked for again, the other way or on another screen, with the video that was on
+  { read -r way; read -r address; } < "$APP/again"
+  case "$way" in window) mode=window ;; tv) mode=tv ;; *) mode=tv; printf '%s' "$way" > "$APP/screen" ;; esac
 done

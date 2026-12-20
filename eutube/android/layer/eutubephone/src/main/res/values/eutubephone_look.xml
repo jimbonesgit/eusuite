@@ -117,7 +117,7 @@
     <string name="eutubephone_connecting_to">Connecting to %1$s…</string>
     <string name="eutubephone_connected_to">Connected to %1$s</string>
     <string name="eutubephone_tv_closed">%1$s closed the session.</string>
-    <string name="eutubephone_code_not_found">No TV was found for that code. %1$s</string>
+    <string name="eutubephone_code_not_found">No TV was found for that code. Codes change: type the one the TV shows now. %1$s</string>
     <string name="eutubephone_link_failed">Could not reach %1$s. %2$s</string>
     <string name="eutubephone_nothing_playing">Nothing is playing on the TV</string>
     <string name="eutubephone_playing_unknown">Playing a video this phone did not send (%1$s)</string>
@@ -137,12 +137,12 @@
     <string name="eutubephone_name_hint">Name</string>
     <string name="eutubephone_forget">Forget</string>
     <string name="eutubephone_forget_ask">Forget “%1$s”? Linking it again needs a new code from the TV.</string>
-    <string name="eutubephone_link_a_tv">Link with a TV code</string>
-    <string name="eutubephone_link_how">For a TV that is not on this Wi-Fi, or does not show up. On the TV: Settings › Remote control › Add device (in YouTube\'s own app: Settings › Link with TV code). Type the code it shows.</string>
+    <string name="eutubephone_link_a_tv">Link with the TV\'s code</string>
+    <string name="eutubephone_link_how">On the TV, in SmartTube or eutube: Settings › Remote control › Add device. In YouTube\'s own app on a TV: Settings › Link with TV code. Type the code it shows. Once is enough: the TV stays in your list, on any Wi-Fi.</string>
     <string name="eutubephone_code_hint">Code from the TV</string>
     <string name="eutubephone_code_problem">The code is twelve digits</string>
     <string name="eutubephone_link">Link</string>
-    <string name="eutubephone_link_note">TVs are looked for on this Wi-Fi once when this screen opens and when you tap Look again, the way the YouTube app finds them; nothing looks at other times. A TV found there, or linked by a code, is then controlled through YouTube\'s servers: both devices need the internet, only YouTube videos can be sent, no account is used, and anyone on the same Wi-Fi can link to such a TV the same way. eutube\'s own link stays on your network, is encrypted, and can also send your own sources\' media.</string>
+    <string name="eutubephone_link_note">TVs are looked for on this Wi-Fi while this screen is open, the way the YouTube app finds them; nothing looks at other times. A TV found there, or linked by a code, is then controlled through YouTube\'s servers: both devices need the internet, only YouTube videos can be sent, no account is used, and anyone on the same Wi-Fi can link to such a TV the same way. eutube\'s own link stays on your network, is encrypted, and can also send your own sources\' media.</string>
 
     <!-- Arranging home -->
     <string name="eutubephone_arrange">Arrange</string>
@@ -373,10 +373,11 @@
     <string name="eutubephone_look_again">Look again</string>
     <string name="eutubephone_less">Less</string>
     <string name="eutubephone_no_wifi">This phone is not on Wi-Fi, so TVs nearby cannot be found. A TV linked before can still be reached.</string>
-    <string name="eutubephone_none_found">No TV answered on this Wi-Fi. Put the phone and the TV on the same Wi-Fi. The TV has to be on, with eutube opened on it once. SmartTube, or an eutube where it was turned off, needs Settings › Remote control › “Show in YouTube cast list (DIAL)”. Then Look again. A TV elsewhere links with a TV code, under More.</string>
-    <string name="eutubephone_none_found_short">No TV answered on this Wi-Fi just now.</string>
+    <string name="eutubephone_none_found">No TV answered on this Wi-Fi. SmartTube keeps quiet until it is told to answer: on the TV, Settings › Remote control › “Show in YouTube cast list (DIAL)”, then Look again. YouTube\'s own app may still list such a TV because it was linked to it by a code before. The same works here, below.</string>
+    <string name="eutubephone_vpn_on">A VPN is on. It can keep this phone from seeing the TV beside it: allow local network access in the VPN, or turn it off for a moment.</string>
+    <string name="eutubephone_none_found_short">No other TV answered on this Wi-Fi just now.</string>
     <string name="eutubephone_found_no_answer">the TV did not answer. Is it still on, and on this Wi-Fi?</string>
     <string name="eutubephone_found_not_youtube">that device has no YouTube app to link to.</string>
     <string name="eutubephone_found_not_started">the TV would not start its YouTube app.</string>
-    <string name="eutubephone_found_not_linked">the TV answered but YouTube did not link it in time. Try again; or link with a TV code, under More.</string>
+    <string name="eutubephone_found_not_linked">the TV answered but YouTube did not link it in time. Try again, or link with the TV\'s code.</string>
 </resources>

@@ -65,7 +65,7 @@ install -Dm644 ../art/out/eubrowser-128.png "$NEW/layer/newtab/mark.png"
 mkdir -p "$HOME/.local/share/applications"
 sed "s#@BIN@#$HOME/.local/bin/eubrowser#g" eubrowser.desktop > "$HOME/.local/share/applications/eubrowser.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
 # Keep what changed, hand it to the launcher, and let it put it in place now if nothing runs.
 mkdir -p "$APP/next"
