@@ -94,6 +94,14 @@ class DesktopPlatform(
     override val fillWhere = "eubrowser"
     override fun quickAvailable() = true
     override val hasKeyboard = true
+    override val lockMinutesFirst = 10
+    /** What the computer says of its own use ([ComputerUse]); set by the running program, null in the tests. */
+    var use: (() -> com.eumeter.keys.ui.DeviceUse?)? = null
+    override fun deviceUse() = use?.invoke()
+    override val staysWhenClosed: Boolean get() = bridge?.settings?.enabled == true
+    override var lockOnClose: Boolean
+        get() = bridge?.settings?.lockOnClose == true
+        set(on) { bridge?.update { it.copy(lockOnClose = on) } }
 
     override val fillName = "Filling in eubrowser"
     override val fillAbout = "eubrowser fills your usernames and passwords from eusafe, and offers to save new ones."
@@ -515,7 +523,7 @@ fun main(args: Array<String>) {
         var visible by remember { mutableStateOf(true) }
         var raised by remember { mutableStateOf(0) }
         var awayAfter by remember { mutableStateOf(forFill) }
-        val platform = remember { DesktopPlatform() }
+        val platform = remember { DesktopPlatform().also { it.use = ComputerUse(SteadyClock::now)::now } }
         val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
         // eusafe's family socket (eu-desk): hello / status / show, and Protect's
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
@@ -563,11 +571,11 @@ fun main(args: Array<String>) {
         // the idle lock counts with no window to count in, too
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); model.tick() } }
         Window(
-            // While eubrowser may fill from eusafe, closing the window locks and
-            // hides it (eusafe keeps answering "unlock first"); otherwise it quits.
+            // While eubrowser may fill from eusafe, closing the window puts it away and eusafe goes on in the
+            // background, locking by its own rules (or at once, where the person set that); otherwise it quits.
             onCloseRequest = {
                 awayAfter = false   // (closed instead of unlocked: opened again later, it is the person's window and stays)
-                if (bridge.settings.enabled) { model.lock(); visible = false }
+                if (bridge.settings.enabled) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
                 else { platform.clearCopied(); model.closeNow(); bridge.stop(); exitApplication() }
             },
             visible = visible,
@@ -580,6 +588,11 @@ fun main(args: Array<String>) {
         ) {
             // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eusafe"); onDispose { m.close() } }
+            // Coming to the front, however it came there, the locked page has the caret in its field.
+            androidx.compose.runtime.DisposableEffect(window) {
+                val l = object : java.awt.event.WindowAdapter() { override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { model.front(); model.tick() } }
+                window.addWindowFocusListener(l); onDispose { window.removeWindowFocusListener(l) }
+            }
             LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; window.toFront(); window.requestFocus() } }
             // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
@@ -597,7 +610,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     if (s.enabled) {
         if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")
         else Hint("Click a login box in eubrowser and pick the login. Signing in somewhere new offers to save it here. Logins come only while " +
-            "eusafe is unlocked; closing this window locks it and keeps it ready in the background.")
+            "eusafe is unlocked; closing this window keeps it ready in the background, and it locks by itself as set under This computer.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
         SwitchRow("Suggest a password in new-password boxes", s.suggest,

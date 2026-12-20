@@ -51,10 +51,11 @@ import androidx.compose.ui.unit.dp
  * [focus]: the caret is here as the page opens.
  */
 @Composable
-fun SecretField(value: String, onChange: (String) -> Unit, label: String, digits: Boolean = false, focus: Boolean = false, onGo: (() -> Unit)? = null) {
+fun SecretField(value: String, onChange: (String) -> Unit, label: String, digits: Boolean = false, focus: Boolean = false, again: Any = Unit, onGo: (() -> Unit)? = null) {
     var show by remember { mutableStateOf(false) }
     val requester = remember { FocusRequester() }
-    if (focus) LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
+    // (again: a new value asks for the caret once more, as the window coming to the front does on the locked page)
+    if (focus) LaunchedEffect(again) { runCatching { requester.requestFocus() } }
     com.eumeter.look.EuOutlinedTextField(
         value, onChange, label = { Label(label) }, singleLine = true,
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),

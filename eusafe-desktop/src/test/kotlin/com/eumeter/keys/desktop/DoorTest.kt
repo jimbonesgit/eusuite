@@ -182,6 +182,41 @@ class DoorTest {
         assertEquals(LockModel.Screen.Open, m.screen)
     }
 
+    // ── the whole computer's use (docs/EUSAFE.md §14.16) ─────────────────────────────────────────────
+
+    @Test fun theComputersOwnUseKeepsItOpenAndItSaysWhyItLocks() {
+        val h = home("use"); val now = AtomicLong(50_000_000)
+        val p = h.platform(); var use: com.eumeter.keys.ui.DeviceUse? = com.eumeter.keys.ui.DeviceUse(0); p.use = { use }
+        opened(h, now::get).closeNow()
+        val m = LockModel(p, scope(), now::get).also { it.start(); waitFor("locked") { it.screen == LockModel.Screen.Locked } }
+        assertNull("nothing is said of a lock nobody saw", m.lockedWhy)
+        fun open() { assertTrue(tryPass(m, PASS)); m.touched(); m.tick(); assertEquals(LockModel.Screen.Open, m.screen) }
+        fun gone(why: String) { m.tick(); assertEquals(LockModel.Screen.Locked, m.screen); assertTrue("${m.lockedWhy}", m.lockedWhy!!.contains(why)); waitFor("keys gone") { m.openState() == null } }
+        open()
+        assertEquals("a new computer starts at ten minutes", 10, m.record!!.lockMinutes)
+        // an hour of work in other programs: somebody is there
+        repeat(60) { now.addAndGet(60_000); use = com.eumeter.keys.ui.DeviceUse(2_000); m.tick(); assertEquals(LockModel.Screen.Open, m.screen) }
+        // nobody: said in the last half minute, then locked, with the reason
+        use = com.eumeter.keys.ui.DeviceUse(10 * 60_000L - 10_000); m.tick(); assertTrue(m.locksSoon)
+        use = com.eumeter.keys.ui.DeviceUse(10 * 60_000L + 1); gone("the computer was not used for 10 min"); assertFalse(m.locksSoon)
+        use = com.eumeter.keys.ui.DeviceUse(0); open()
+        use = com.eumeter.keys.ui.DeviceUse(0, screenLocked = true); gone("screen")
+        use = com.eumeter.keys.ui.DeviceUse(0, sleptAt = now.get()); now.addAndGet(5_000); open()   // it slept BEFORE this unlocking
+        now.addAndGet(5_000); use = com.eumeter.keys.ui.DeviceUse(0, sleptAt = now.get()); gone("sleep")
+        // the computer stops saying: eusafe's own use counts, from the last touch
+        use = com.eumeter.keys.ui.DeviceUse(null); now.addAndGet(5_000); open()
+        now.addAndGet(10 * 60_000L + 1); gone("eusafe was not used")
+        open(); m.lock(); assertNull("locked by the person: nothing to explain", m.lockedWhy)
+    }
+
+    @Test fun aTouchInTheLastHalfMinuteKeepsItOpen() {
+        val now = AtomicLong(50_000_000); val m = opened(home("soon"), now::get)
+        m.touched(); m.tick(); assertFalse(m.locksSoon)
+        now.addAndGet(10 * 60_000L - 20_000); m.tick(); assertTrue(m.locksSoon)
+        m.touched(); assertFalse(m.locksSoon)
+        now.addAndGet(60_000); m.tick(); assertEquals(LockModel.Screen.Open, m.screen)
+    }
+
     @Test fun aClockThatGoesBackLocksRatherThanKeepsTheVaultOpen() {
         val now = AtomicLong(50_000_000)
         val m = opened(home("back"), now::get)

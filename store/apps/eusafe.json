@@ -115,7 +115,7 @@
   },
   {
    "title": "When it locks itself",
-   "text": "After one minute, five, fifteen or an hour without use."
+   "text": "From one minute to an hour without use. On a computer any use of the computer counts, and it locks with the screen and when the computer sleeps. The page says why it locked."
   },
   {
    "title": "How long a copied password stays",
@@ -228,6 +228,8 @@
   {
    "date": "2026-12-20",
    "items": [
+    "On the computer it locks when nobody uses the computer, not every few minutes while you work in another program.",
+    "When it locks it says why, and before it locks it says so. The page to unlock is ready to type in.",
     "Setting up: your 24 recovery words come right after the passphrase or PIN, and then the thing you came for.",
     "Coming from 1Password, Bitwarden or a browser: “Bring in passwords” is on the first page.",
     "The first page asks for your recovery words until they are on paper.",

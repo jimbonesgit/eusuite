@@ -327,9 +327,15 @@ fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = 
     Landing("Lock by itself after") {
     Section("Lock by itself after")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (m in listOf(1, 5, 15, 60)) FilterChip(selected = r.lockMinutes == m, onClick = { model.setLockMinutes(m) }, label = { Label(lockWords(m)) })
+        for (m in LOCK_MINUTES) FilterChip(selected = r.lockMinutes == m, onClick = { model.setLockMinutes(m) }, label = { Label(lockWords(m)) })
     }
-    Hint("Time without a touch. Leaving eusafe for more than ${LockModel.HIDDEN_GRACE_MS / 1000} s locks it too. What you were typing is kept and comes back when you unlock.")
+    Hint(if (p.staysWhenClosed) "Time without anyone using the computer, in any program. It locks with the computer's screen and when the computer sleeps, too. " +
+            "Where the computer does not say when it is used, the time without using eusafe counts. The locked page says why it locked. What you were typing is kept and comes back when you unlock."
+        else "Time without a touch. Leaving eusafe for more than ${LockModel.HIDDEN_GRACE_MS / 1000} s locks it too. The locked page says why it locked. What you were typing is kept and comes back when you unlock.")
+    if (p.staysWhenClosed) {
+        var onClose by remember { mutableStateOf(p.lockOnClose) }
+        SwitchRow("Closing the window locks it", onClose) { p.lockOnClose = it; onClose = it }
+    }
 
     }
     Landing("Clear copies after") {
@@ -793,7 +799,12 @@ fun EulockApp(model: LockModel) {
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
             // by itself; something that did NOT happen stays until it is put away (2026-11-22: a failed save was gone in 8 s).
-            model.notice?.let { n ->
+            // what stays, said once: the locked page has its own line for it, at the field
+            if (model.locksSoon && model.notice == null) com.eumeter.look.EuChip(
+                text = "eusafe locks in a moment", onDismiss = { model.touched() }, action = "Stay open", onAction = { model.touched() },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            )
+            if (model.screen != LockModel.Screen.Locked) model.notice?.let { n ->
                 val stays = model.noticeStays
                 if (!stays) LaunchedEffect(n) { delay(8_000); if (model.notice == n && !model.noticeStays) model.notice = null }
                 com.eumeter.look.EuChip(

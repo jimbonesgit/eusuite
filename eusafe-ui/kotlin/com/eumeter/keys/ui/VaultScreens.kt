@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -93,9 +95,10 @@ import java.util.Date
 // ---- locked -------------------------------------------------------------------
 
 /**
- * Locked: whatever opens eusafe here, the easiest first — the fingerprint
- * (asked at once), the PIN or passphrase (Enter unlocks), and the 24 words
- * behind one line, once they are written down.
+ * Locked: one calm page with eusafe's mark, why it locked, and the one way in ready to use: the fingerprint asked at
+ * once, or the caret already in the field (and again whenever the window comes to the front); Enter unlocks. A wrong
+ * try is said right there. The 24 words stand behind one line, once they are written down. When it locks is one tap
+ * away, after the unlock.
  */
 @Composable
 fun LockedScreen(model: LockModel) {
@@ -104,32 +107,47 @@ fun LockedScreen(model: LockModel) {
     var useWords by remember(finger || typed) { mutableStateOf(!finger && !typed) }
     var words by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
+    val c = MaterialTheme.colorScheme
     // The phone asks for the fingerprint as soon as eusafe opens.
     LaunchedEffect(finger) { if (finger) model.unlockQuick(null) }
-    Page("") {
-        Wordmark()
-        Text("Locked", style = MaterialTheme.typography.titleMedium)
-        model.attention?.let { Warning(it) }
-        if (!useWords) {
-            if (finger) FilledTonalButton(onClick = { model.unlockQuick(null) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
-                IconLabel(Icons.Outlined.Fingerprint, "Unlock with fingerprint")
+    Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 400.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            EusafeMark(88.dp)
+            Text("eusafe is locked", style = MaterialTheme.typography.titleLarge)
+            model.lockedWhy?.let {
+                SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
-            if (typed) {
-                val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.unlockTyped(s) } }
-                // Where typing is the way in (no fingerprint), the caret is already in the field.
-                SecretField(secret, { secret = it }, model.typedLabel, digits = model.typedIsDigits, focus = !finger, onGo = go)
-                FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Unlock") }
+            model.attention?.let { Warning(it) }
+            if (!useWords) {
+                if (finger) FilledTonalButton(onClick = { model.unlockQuick(null) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+                    IconLabel(Icons.Outlined.Fingerprint, "Unlock with fingerprint")
+                }
+                if (typed) {
+                    val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.notice = null; model.unlockTyped(s) } }
+                    // Where typing is the way in (no fingerprint), the caret is already in the field, and back in it after a wrong try.
+                    SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, digits = model.typedIsDigits,
+                        focus = !finger, again = model.cameFront to model.busy, onGo = go)
+                    model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
+                    FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy, modifier = Modifier.fillMaxWidth()) { Label(if (model.busy) "Opening…" else "Unlock") }
+                } else model.notice?.let { Hint(it) }
+                if (model.record?.wordsKept != false) TextButton(onClick = { useWords = true; model.notice = null }) { Label("Use the 24 words instead") }
+                else Hint("Your recovery words aren't written down yet, so this is the only way in. eusafe asks for them on home.")
+            } else {
+                WordsField(words, { words = it }, "Your 24 words")
+                WordsFeedback(words)
+                model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
+                FilledTonalButton(onClick = { model.notice = null; model.unlockPhrase(words) }, enabled = words.isNotBlank() && !model.busy,
+                    modifier = Modifier.fillMaxWidth()) { Label(if (model.busy) "Opening…" else "Open") }
+                if (finger || typed) TextButton(onClick = { useWords = false; words = ""; model.notice = null }) { Label(if (finger) "Use the fingerprint" else "Use your ${model.typedWord}") }
             }
-            if (model.record?.wordsKept != false) TextButton(onClick = { useWords = true }) { Label("Use the 24 words instead") }
-            else Hint("Your recovery words aren't written down yet, so this is the only way in. eusafe asks for them on home.")
-        } else {
-            WordsField(words, { words = it }, "Your 24 words")
-            WordsFeedback(words)
-            FilledTonalButton(onClick = { model.unlockPhrase(words) }, enabled = words.isNotBlank() && !model.busy,
-                modifier = Modifier.fillMaxWidth()) { Label("Open") }
-            if (finger || typed) TextButton(onClick = { useWords = false; words = "" }) { Label(if (finger) "Use the fingerprint" else "Use your ${model.typedWord}") }
+            if (model.lockedWhy != null) {
+                val asked = model.wanted == "locking"
+                TextButton(onClick = { model.wanted = if (asked) null else "locking" }) { Label(if (asked) "Opens when it locks, after you unlock" else "Change when it locks") }
+            }
         }
-        if (model.busy) Hint("Opening…")
     }
 }
 
@@ -224,6 +242,7 @@ fun OpenVault(model: LockModel) {
         if (route is Route.FirstWords) return@LaunchedEffect
         if (wanted != null && route is Route.Edit) model.wanted = null
         else if (wanted == "codes") { model.wanted = null; route = Route.Codes }
+        else if (wanted == "locking") { model.wanted = null; route = Route.Device() }   // asked for on the locked page
         // a family link to one entry (eu://eusafe/item/<uid or title>): its page; one that isn't here leaves the list showing
         // (waits while the entries are still being read in after the unlock)
         else if (wanted != null && wanted.startsWith("item:") && model.vault.live.isNotEmpty()) {
@@ -390,7 +409,8 @@ private const val LAST_USED = 4
 /** How many of a group a list shows before "Show all". */
 private const val GROUP_PREVIEW = 6
 
-private val LOCK_MINUTES = listOf(1, 5, 15, 60)
+/** How long without use before eusafe locks by itself: the one list, for the gear and the settings page. */
+internal val LOCK_MINUTES = listOf(1, 5, 10, 15, 30, 60)
 internal fun lockWords(m: Int) = if (m == 60) "1 hour" else "$m min"
 
 /**

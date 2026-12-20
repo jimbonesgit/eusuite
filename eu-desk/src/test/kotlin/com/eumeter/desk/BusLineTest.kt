@@ -25,6 +25,10 @@ class BusLineTest {
             assertTrue(line.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "org.freedesktop.DBus") == "org.freedesktop.DBus")
             assertNull("nobody has the name, and nothing is started", line.ask(EuShell.NAME, EuShell.PATH, EuShell.NAME, "Say", "{}"))
             assertEquals("org.freedesktop.DBus", line.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "org.freedesktop.DBus"))
+            // a yes or no, and a number, from a method that takes nothing or answers text
+            assertNull("a method that does not exist", line.number("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetIdletime"))
+            assertNull("nobody there", line.number("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor", "GetIdletime"))
+            assertNull("text is no number", line.number("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetId"))
             line.close()
         } finally { p.destroy() }
     }

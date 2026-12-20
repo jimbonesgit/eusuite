@@ -206,16 +206,38 @@ fun Warning(text: String) = SelectionContainer {
     )
 }
 
-/** The family mark's colours on the name — the real mark is chosen by Jim. Its line under it is the family's (EuApps). */
+/**
+ * eusafe's own mark, the one on its icon (the geometry of eusafe/src/main/res/drawable/ic_launcher_foreground.xml, cut
+ * to the drawing): until 2026-12-20 a plain orange square stood here, a logo nobody knew. No ground of its own.
+ */
+@Composable
+fun EusafeMark(size: androidx.compose.ui.unit.Dp) {
+    val ground = MaterialTheme.colorScheme.background
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val k = this.size.width / 54f
+        fun x(v: Float) = (v - 27f) * k
+        fun at(cx: Float, cy: Float) = androidx.compose.ui.geometry.Offset(x(cx), x(cy))
+        val warm = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFFD5F3A), Color(0xFFFBB82E)), startX = x(34.11f), endX = x(73.89f))
+        drawRoundRect(warm, at(34.11f, 50.49f), androidx.compose.ui.geometry.Size(39.78f * k, 30.42f * k), androidx.compose.ui.geometry.CornerRadius(7.02f * k))
+        for ((cx, cy) in listOf(38.79f to 45.34f, 40.83f to 37.74f, 46.39f to 32.17f, 54f to 30.13f, 61.6f to 32.17f, 67.17f to 37.74f, 69.21f to 45.34f))
+            drawCircle(warm, 3.04f * k, at(cx, cy))
+        drawCircle(ground, 3.98f * k, at(54f, 63.18f))
+        drawPath(androidx.compose.ui.graphics.Path().apply {
+            at(52.48f, 66f).let { moveTo(it.x, it.y) }; at(55.52f, 66f).let { lineTo(it.x, it.y) }
+            at(56.12f, 74.29f).let { lineTo(it.x, it.y) }; at(51.88f, 74.29f).let { lineTo(it.x, it.y) }; close()
+        }, ground)
+    }
+}
+
+/** The mark and the name. Its line under it is the family's (EuApps). */
 @Composable
 fun Wordmark() {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(18.dp).background(BrandBrush, RoundedCornerShape(5.dp)))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        EusafeMark(48.dp)
+        Column {
             Text("eusafe", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text(com.eumeter.common.EuApps.EUSAFE.motto, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(com.eumeter.common.EuApps.EUSAFE.motto, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 28.dp))
     }
 }
 

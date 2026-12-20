@@ -26,6 +26,9 @@ import org.json.JSONObject
  * What the phone and the desktop each provide. Everything else — every
  * screen and every rule — is shared, so the two apps behave the same.
  */
+/** [idleMs]: since anyone last touched the device (null: not known); [screenLocked]: its own lock screen is up; [sleptAt]: when it last woke, by eusafe's clock (0: not seen). */
+class DeviceUse(val idleMs: Long?, val screenLocked: Boolean = false, val sleptAt: Long = 0)
+
 interface LockPlatform {
     /** "phone" / "computer", for sentences. */
     val deviceWord: String
@@ -70,6 +73,19 @@ interface LockPlatform {
     fun typedStale(typed: JSONObject): Boolean = com.eumeter.keys.core.PassphraseWrap.stale(typed)
     /** False once the device has lost the key it sealed the PIN's wrap with: no PIN can open it any more. */
     fun pinUsable(pin: JSONObject): Boolean = true
+
+    /**
+     * WHAT THE DEVICE ITSELF SAYS ABOUT BEING USED (2026-12-20): a computer counts the time since anyone touched it at
+     * all, its screen locks, it sleeps. Null where it cannot be known: eusafe then counts its own use alone, as before.
+     */
+    fun deviceUse(): DeviceUse? = null
+    /** How long without use before a vault made on this device locks, until the person picks. */
+    val lockMinutesFirst: Int get() = 5
+    /** True where closing the window leaves eusafe running, so the person may want that to lock it ([lockOnClose]). */
+    val staysWhenClosed: Boolean get() = false
+    var lockOnClose: Boolean
+        get() = false
+        set(_) {}
 
     fun loadDevice(): DeviceRecord?
     /**
@@ -384,7 +400,7 @@ class LockModel(
     /** "passphrase" on the desktop, "PIN or passphrase" on the phone. */
     val typedWord: String get() = if (platform.quickNeedsSecret) "passphrase" else "PIN or passphrase"
     /** The field it is typed into. */
-    val typedLabel: String get() = if (platform.quickNeedsSecret) "This computer's passphrase" else "Your eusafe PIN or passphrase"
+    val typedLabel: String get() = if (platform.quickNeedsSecret) "This computer's passphrase" else "PIN or passphrase"
 
     private suspend fun wrapTyped(e: ByteArray, deviceId: String, secret: CharArray): JSONObject? {
         val digits = secret.all { it.isDigit() }
@@ -496,7 +512,7 @@ class LockModel(
             val s = VaultSession(keys, deviceId, platform.localFolder(), null).also { it.roomsDir = platform.roomsDir() }
             s.refresh()
             val canFinger = !platform.quickNeedsSecret && platform.quickAvailable()
-            var r = DeviceRecord(deviceId, keys.keyId, quickOffered = canFinger, wordsKept = false).withTyped(typed)
+            var r = DeviceRecord(deviceId, keys.keyId, quickOffered = canFinger, wordsKept = false, lockMinutes = platform.lockMinutesFirst).withTyped(typed)
             platform.saveDevice(r)
             record = r
             protect?.started(deviceId)
@@ -639,7 +655,7 @@ class LockModel(
         }
         // The words were just typed (or are in hand): an easier way in is offered, where there is one.
         val offer = platform.quickAvailable() || platform.offersPin
-        val r = DeviceRecord(deviceId, keys.keyId, folderRef, folderLabel, quickOffered = platform.quickAvailable())
+        val r = DeviceRecord(deviceId, keys.keyId, folderRef, folderLabel, quickOffered = platform.quickAvailable(), lockMinutes = platform.lockMinutesFirst)
         platform.saveDevice(r)
         record = r
         protect?.started(deviceId)
@@ -769,7 +785,7 @@ class LockModel(
         protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
         val s = VaultSession(keys, deviceId, local, null).also { it.roomsDir = platform.roomsDir() }
         s.refresh()
-        val r = DeviceRecord(deviceId, keys.keyId, quickOffered = platform.quickAvailable())
+        val r = DeviceRecord(deviceId, keys.keyId, quickOffered = platform.quickAvailable(), lockMinutes = platform.lockMinutesFirst)
         platform.saveDevice(r)
         record = r
         protect?.started(deviceId)
@@ -1426,7 +1442,17 @@ class LockModel(
         pairAsk = null; passkeyAsk = null; fillAsk = null
     }
 
-    fun lock() {
+    /** Why it locked, in the person's words; null when they locked it themselves or eusafe has only just started. */
+    var lockedWhy by mutableStateOf<String?>(null); private set
+    /** True in the last half minute before it locks by itself: said on the page, and any touch keeps it open. */
+    var locksSoon by mutableStateOf(false); private set
+    /** Counts up each time eusafe's window comes to the front: the locked page puts the caret in its field again. */
+    var cameFront by mutableStateOf(0); private set
+    fun front() { cameFront++ }
+
+    fun lock(why: String? = null) {
+        if (isOpen) lockedWhy = why
+        locksSoon = false; openSince = 0
         closeAsks()
         runCatching { platform.clearCopied() }
         dropFirstWords(); dropShown()
@@ -1540,7 +1566,7 @@ class LockModel(
 
     // ---- locking by itself ------------------------------------------------
 
-    fun touched() { lastActive = clock(); ownTouch = lastActive }
+    fun touched() { lastActive = clock(); ownTouch = lastActive; if (locksSoon) locksSoon = false }
 
     /** When eusafe's own window was last used (not a fill in the browser). */
     @Volatile private var ownTouch = clock()
@@ -1554,11 +1580,26 @@ class LockModel(
 
     fun tick() {
         protect?.tick()
+        if (!isOpen) { openSince = 0; locksSoon = false; return }
+        if (openSince == 0L) openSince = maxOf(1L, clock())
         val minutes = record?.lockMinutes ?: 5
         // (a clock that went BACK is no reason to stay open: with nothing to count by, it locks)
-        val idle = clock() - lastActive
-        if (isOpen && (idle > minutes * 60_000L || idle < 0)) lock()
+        val own = clock() - lastActive
+        if (own < 0) { lock("Locked: the time without use could not be counted."); return }
+        // The whole computer's use counts, as in 1Password: someone working in another program is there. Its own lock
+        // screen, and sleep, lock eusafe with it. (docs/EUSAFE.md §14.16)
+        val use = platform.deviceUse()
+        val d = platform.deviceWord
+        if (use != null && use.screenLocked) { lock("Locked together with the $d's screen."); return }
+        if (use != null && use.sleptAt > openSince) { lock("Locked because the $d went to sleep."); return }
+        val idle = minOf(own, use?.idleMs?.coerceAtLeast(0) ?: own)
+        val left = minutes * 60_000L - idle
+        if (left < 0) lock(if (use?.idleMs != null) "Locked: the $d was not used for ${lockWords(minutes)}." else "Locked: eusafe was not used for ${lockWords(minutes)}.")
+        else locksSoon = left <= SOON_MS
     }
+
+    /** When [tick] first saw this unlocking; 0 while locked. */
+    @Volatile private var openSince = 0L
 
     @Volatile private var hiddenJob: kotlinx.coroutines.Job? = null
 
@@ -1599,7 +1640,7 @@ class LockModel(
                 kotlinx.coroutines.delay(left + 1)
             }
             // …and only for the absence it was started for: a timer that outlived its absence locks nothing.
-            if (hiddenAt == at && isOpen) lock()
+            if (hiddenAt == at && isOpen) lock(AWAY)
         }
     }
 
@@ -1610,7 +1651,7 @@ class LockModel(
         val at = hiddenAt; hiddenAt = null
         val grace = graceMs; graceMs = hiddenGraceMs
         // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
-        if (at != null && isOpen && (clock() - at).let { it > grace || it < 0 }) lock()
+        if (at != null && isOpen && (clock() - at).let { it > grace || it < 0 }) lock(AWAY)
         touched()
     }
 
@@ -1747,6 +1788,9 @@ class LockModel(
         /** How long a fresh proof stands for an export. */
         const val FRESH_MS = 300_000L
         const val FILL_KEEPS_MS = 3_600_000L
+        /** How long before locking by itself it says so. */
+        const val SOON_MS = 30_000L
+        private const val AWAY = "Locked: eusafe was left for a while."
 
         /** "40 s", "5 min": a wait as it is said. */
         fun waitWords(ms: Long): String = if (ms >= 120_000) "${(ms + 59_999) / 60_000} min" else "${(ms + 999) / 1000} s"

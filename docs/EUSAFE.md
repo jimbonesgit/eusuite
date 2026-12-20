@@ -367,8 +367,8 @@ model):
   forward to unlock, and a save waits for it); a password only for an entry
   saved for the asking site, or one the person picked knowingly after a
   look-alike warning; lists never carry passwords. While filling is on,
-  closing the window locks and hides eusafe instead of quitting; opening it
-  again brings it forward. Settings as 1Password's: suggestions under login
+  closing the window hides eusafe instead of quitting (and locks it only where
+  the person set that; §14.16); opening it again brings it forward. Settings as 1Password's: suggestions under login
   boxes, offer to save new logins, connected browsers, Quit.
 - **eubrowser** (its layer, `eubrowser/desktop/layer/eulock/`): toolbar
   button, Ctrl+\, the list under a focused login box, "Save/Update … in
@@ -3336,3 +3336,36 @@ again. ↓ ↑ Enter Esc work in the list from the box.
 of the engine with a stand-in eusafe: the offer, the bar, the unlock, the start, the
 keys. Not seen on a real screen; whether GNOME gives the focus back to eubrowser
 when eusafe's window goes is for a real desktop to show.
+
+### 14.16 When it locks, why, and the way back in, 2026-12-20
+
+Jim: "eusafe edsktop also is using a weird square logo sometimes out of nowhre unlike anything else, autolocks itself
+without telling users and ugly ux to re-unlock. doesnt prompt. eusafe needs to learn from 1password more and be actually
+usable".
+
+**The square** was a placeholder: a plain orange box beside the name on the welcome, damaged and locked pages, phone and
+computer. It is eusafe's own mark now (`EusafeMark`, drawn from the icon's geometry). The icons are untouched.
+
+**When it locks on a computer**, as 1Password does: after a time in which nobody used THE COMPUTER, in any program (ten
+minutes on a computer set up from now on; one set up before keeps its setting), when the computer's own screen locks, and
+when it sleeps. Before, only clicks in eusafe's own window counted, so it locked every five minutes under someone at work.
+`ComputerUse.kt` asks the desktop over the session bus every 4 s, only while the vault is open: GNOME's idle time, and
+"is the screen locked" of GNOME or the common door. Where a desktop does not give the idle time, eusafe's own use counts as
+before, and its settings page says so. Sleep is seen by the clock: it goes on while eusafe's thread stood still for over a minute.
+Closing the window while the filling is on no longer locks; "Closing the window locks it" is a switch.
+
+**It says so.** In the last half minute "eusafe locks in a moment · Stay open" (on a computer mostly where only eusafe's
+own use is counted; on the phone as well). The locked page says why it locked, and "Change when it locks" goes to that setting after the unlock.
+A lock the person made themselves, and a fresh start, say nothing.
+
+**The way back in.** One centred page: the mark, the reason, the field with the caret in it, again each time the
+window comes to the front and after a wrong try; Enter unlocks; a wrong try is said at the field, not in a chip at the bottom.
+
+**What this allows that was not allowed before**, plainly: at a computer someone is using, the vault stays open for as long as it is
+in use, where it used to lock after five minutes without a click in eusafe. Someone who sits down at an unlocked computer
+within the time finds eusafe open (reading a password still asks the fresh proof where it did). A program running as the
+person could answer the idle question falsely; it could as well press a key, and is outside §2.
+
+**What ran.** `DoorTest` (an hour of use elsewhere, the last half minute, not used, the screen, sleep before and after an
+unlock, a desktop that stops answering), `BusLineTest`, the page pictures. This computer's GNOME answers both questions (asked
+once by hand). Not seen: the running program locking with a real screen, and a real sleep.

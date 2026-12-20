@@ -30,18 +30,26 @@ class BusLine(private val address: File? = sessionBus()) {
         return runCatching { job.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrElse { drop(); null }
     }
 
+    /** The same, for a method that takes nothing and answers one number (t, x, u, i) or yes/no (b: 1, 0). Null: not there, refused, another kind of answer, or too slow. */
+    fun number(dest: String, path: String, iface: String, method: String, timeoutMs: Long = 1_500): Long? {
+        val job = lane.submit<Long?> { runCatching { answer(dest, path, iface, method, null)?.number }.getOrElse { drop(); null } }
+        return runCatching { job.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrElse { drop(); null }
+    }
+
     /** The connection ends, and with it everything asked over it. */
     fun close() = drop()
 
     private fun drop() { runCatching { channel?.close() }; channel = null }
 
-    private fun call(dest: String, path: String, iface: String, method: String, text: String): String? {
+    private fun call(dest: String, path: String, iface: String, method: String, text: String): String? = answer(dest, path, iface, method, text)?.text
+
+    private fun answer(dest: String, path: String, iface: String, method: String, text: String?): Answer? {
         val c = channel?.takeIf { it.isOpen } ?: open() ?: return null
         val mine = ++serial
         send(c, message(mine, dest, path, iface, method, text))
         while (true) {
             val r = read(c)
-            if (r.replyTo == mine) return if (r.type == RETURN) r.text else null
+            if (r.replyTo == mine) return if (r.type == RETURN) r else null
         }
     }
 
@@ -68,7 +76,7 @@ class BusLine(private val address: File? = sessionBus()) {
         return out.toString(Charsets.UTF_8)
     }
 
-    class Answer(val type: Int, val replyTo: Int, val text: String?)
+    class Answer(val type: Int, val replyTo: Int, val text: String?, val number: Long? = null)
 
     private fun read(c: SocketChannel): Answer {
         val head = ByteBuffer.wrap(bytes(c, 16))
@@ -91,7 +99,13 @@ class BusLine(private val address: File? = sessionBus()) {
             }
         }
         val text = if (sig.startsWith("s") && bodyLen > 4) str(body, short = false) else null
-        return Answer(head.get(1).toInt(), replyTo, text)
+        val number = when {
+            (sig == "t" || sig == "x") && bodyLen >= 8 -> body.getLong(0)
+            (sig == "u" || sig == "b") && bodyLen >= 4 -> body.getInt(0).toLong() and 0xffffffffL
+            sig == "i" && bodyLen >= 4 -> body.getInt(0).toLong()
+            else -> null
+        }
+        return Answer(head.get(1).toInt(), replyTo, text, number)
     }
 
     private fun str(b: ByteBuffer, short: Boolean): String {
