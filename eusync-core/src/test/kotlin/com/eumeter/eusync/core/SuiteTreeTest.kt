@@ -105,15 +105,19 @@ class SuiteTreeTest {
         assertEquals(2, suite.files().size)
     }
 
-    @Test fun adoptHandsKeptFilesToTheAppAndItsOwnCopyWins() {
+    @Test fun adoptHandsKeptFilesToTheAppAndJoinsJournals() {
         val aside = MemTree()
         aside.write("euweather/places/B.jsonl", "from B".toByteArray())
-        aside.write("euweather/places/A.jsonl", "old".toByteArray())
-        val weather = MemTree().apply { write("places/A.jsonl", "mine".toByteArray()) }
+        aside.write("euweather/places/A.jsonl", "waited\n".toByteArray())
+        aside.write("euweather/note.txt", "old".toByteArray())
+        val weather = MemTree().apply { write("places/A.jsonl", "mine\n".toByteArray()); write("note.txt", "mine".toByteArray()) }
         val suite = SuiteTree(mapOf("euweather" to weather), aside)
-        assertEquals(1, suite.adopt())
+        assertEquals(2, suite.adopt())
         assertEquals("from B", weather.text("places/B.jsonl"))
-        assertEquals("mine", weather.text("places/A.jsonl"))
+        // a journal: what waited is joined to the app's own copy (2026-12-20: it was dropped, then overwritten in the folder)
+        assertEquals("mine\nwaited\n", weather.text("places/A.jsonl"))
+        // no rule to join them by: the app's own copy wins
+        assertEquals("mine", weather.text("note.txt"))
         assertTrue(aside.files().isEmpty())
     }
 

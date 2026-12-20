@@ -92,6 +92,8 @@ class EusyncWorker(
         // ONE SUBTREE of that room's mirror (`rooms/Gym`): a room that is a
         // folder inside the record, synced by its own buttons.
         val scope = inputData.getString(KEY_SCOPE)?.takeIf { it.isNotBlank() }
+        // EUSAFE'S VAULT AND NOTHING ELSE: eusafe asked ([vaultNow]), the person is looking at its page.
+        val vaultOnly = inputData.getBoolean(KEY_VAULT, false)
         // "Stop" stops THIS PASS — every room of it. The flag is reset here,
         // once, and never per room: reset inside each room's sync let the
         // next room start fresh a moment after the press, so Stop looked
@@ -355,7 +357,10 @@ class EusyncWorker(
                 )
             }
             var recordCarried = false
-            runCatching {
+            var quickDeclined = false
+            // eusafe asked for its vault alone: the record is left as it is.
+            if (vaultOnly) recordCarried = true
+            else runCatching {
                 // A FULL CHECK EXCHANGES JOURNALS FIRST. The walk over a big
                 // record (thousands of cabinet files) can take minutes, and
                 // the note someone just wrote must not wait behind it: the
@@ -431,6 +436,7 @@ class EusyncWorker(
                     val consent = rootIsConsent(e)
                     if (consent) notifyNeedsAttention(applicationContext, since = room.lastSyncAt)
                     val declinedQuick = e.message?.contains("couldn't exchange quickly") == true
+                    quickDeclined = declinedQuick
                     // TELL EUMETER. RoomSync reports failures that escape its
                     // own try, but only for the main record — so a shared
                     // room could be broken for months with the user's only
@@ -445,15 +451,42 @@ class EusyncWorker(
                 }
                 if (isNetworkTrouble(e)) networkFailed = true
             }
-            // THE FAMILY'S PASS (docs/EUSUITE.md): after the record's, in the
+            // EUSAFE'S VAULT, WITH EVERY RUN (RoomSync.syncVault; Jim, 2026-12-20: "the vault SHOULD be synced with
+            // quick sync"): quick or full, pressed, timed, eumeter's own ask or a catch-up, both ways. No hourly
+            // rule, and nothing this phone has to know first: eusafe's folder beside the record is listed each time.
+            // Also when the record's own quick exchange was declined (the vault has no part in that). A vault that
+            // could not go is SAID: on the card, in eumeter's line and the history, never under a plain success.
+            if ((recordCarried || quickDeclined) && room.kind == "main" && scope == null && !stopped) {
+                try {
+                    val v = RoomSync(applicationContext, endpoint, store, background = true).syncVault(room)
+                    val why = v?.let { com.eumeter.eusync.core.VaultPass.problem(it) }
+                    if (why != null) {
+                        store.rooms().firstOrNull { it.key == room.key }?.let {
+                            store.putRoom(it.copy(lastSyncNote = if (recordCarried && !vaultOnly) "failed in part: your record went, " + why.replaceFirst("eusafe", "but eusafe") else "failed: $why"))
+                        }
+                        reportToEumeter(applicationContext, false, why)
+                        val cause = v.error?.cause ?: v.error
+                        if (cause != null && rootIsConsent(cause)) { notifyNeedsAttention(applicationContext, since = room.lastSyncAt); permanentFailed = true }
+                        else if (cause != null && isNetworkTrouble(cause)) networkFailed = true
+                        else anyFailed = true
+                    }
+                } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+                    stopped = true
+                } catch (e: Exception) {
+                    android.util.Log.w("eusync", "eusafe's vault was not carried", e)
+                    anyFailed = true
+                }
+            }
+            // THE REST OF THE FAMILY (docs/EUSUITE.md): after the record's, in the
             // same run, on the same endpoint — only once the record carried
             // (a stood-down device never gets here), and only on the record's
             // whole runs, never a room's scoped one. A hand-asked Full check
             // always carries it; the timers and eumeter's ordinary asks at
             // most hourly (SuitePass.QUICK_EVERY_MS); a hand-pressed or
-            // eumeter-asked QUICK sync never — it stays seconds. Its own
+            // eumeter-asked quick sync leaves it (other apps' places and
+            // settings, sealed backups) — it stays seconds. Its own
             // failure never fails the run: the record already counted.
-            if (recordCarried && room.kind == "main" && scope == null && !stopped) {
+            if (recordCarried && room.kind == "main" && scope == null && !stopped && !vaultOnly) {
                 val due = System.currentTimeMillis() - store.lastSuiteAt(room.key) >=
                     com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
                 if (thorough || ((!quick || isPeriodic()) && due)) {
@@ -752,6 +785,29 @@ class EusyncWorker(
         /** Sync ONE room (its store key) and nothing else this run. */
         const val KEY_ROOM = "room"
         const val KEY_SCOPE = "scope"
+        const val KEY_VAULT = "vault"
+        private const val VAULT_WORK = "eusync-vault"
+
+        /**
+         * EUSAFE'S VAULT, NOW (VaultDoor): its person just chose "Keep it with eusync", or wants it brought to this phone
+         * and is waiting on that page. The record is left alone; one waiting at most.
+         */
+        fun vaultNow(context: Context, recordKey: String) {
+            if (hasWaiting(context, VAULT_WORK)) return
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                VAULT_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<EusyncWorker>()
+                    .addTag(ONESHOT_TAG).setConstraints(NET).gentleRetry()
+                    .setInputData(androidx.work.Data.Builder().putString(KEY_ROOM, recordKey).putBoolean(KEY_QUICK, true).putBoolean(KEY_VAULT, true).build())
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build(),
+            )
+        }
+
+        /** An ask of eusafe's waits or runs. */
+        fun vaultPending(context: Context): Boolean = runCatching {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWork(VAULT_WORK).get().any { !it.state.isFinished }
+        }.getOrDefault(false)
 
         /** Journals only, both ways — cheap enough to run often. */
         const val KEY_QUICK = "quick"

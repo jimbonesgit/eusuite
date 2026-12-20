@@ -151,6 +151,10 @@ class MirrorSync(
      *    exactly right).
      */
     private val carry: Boolean = false,
+    /** Folders or files inside the scope this pass neither lists nor touches (paths from the record's root): [VaultPass] leaves the large backups to the family's pass. */
+    private val leaveOut: (String) -> Boolean = { false },
+    /** What goes first: files of a lower number are carried before those of a higher one, so what matters most is across if the run is cut short. */
+    private val turn: (String) -> Int = { 0 },
 ) {
     private val scopeDir: String? = scope?.trim('/')?.takeIf { it.isNotBlank() }
 
@@ -162,7 +166,7 @@ class MirrorSync(
      * a pass of its own, scoped to it.
      */
     private fun inScope(path: String): Boolean =
-        !isInFlight(path) && (
+        !isInFlight(path) && !leaveOut(path) && (
             if (scopeDir == null) !isSuitePath(path)
             else path == scopeDir || path.startsWith("$scopeDir/")
         )
@@ -261,33 +265,9 @@ class MirrorSync(
      * a real conflict copy must be kept.
      */
     private fun selfResolve(path: String, mine: ByteArray, theirs: ByteArray): ByteArray? {
-        if (carry && path.endsWith(".jsonl")) {
-            return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
-        }
-        if (carry) {
-            val name = path.substringAfterLast('/')
-            // eusafe's sealed line files (docs/EUSAFE_FORMAT.md §21): one device's append-only lines, each whole
-            // and sealed, so two copies combine by taking every line of both. eusync opens none of them.
-            if (name.contains(".eulock") || name.contains(".eushare")) return unionLines(mine, theirs)
-            // A piece of a file kept in the vault never changes, but for being EMPTIED when the file is erased
-            // for good. An empty side is that erasure, and it holds.
-            if (EUFILE_PIECE.containsMatchIn(name) && (mine.isEmpty() || theirs.isEmpty())) return ByteArray(0)
-        }
+        if (carry) mergeCarried(path, mine, theirs)?.let { return it }
         if (!ConflictSet.isJournalPath(path)) return null
         return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
-    }
-
-    /** Every line of [mine], then every line of [theirs] not among them. A line that is only the beginning of
-     *  another (a write that was cut, then finished elsewhere) goes: the whole one says all it said. */
-    private fun unionLines(mine: ByteArray, theirs: ByteArray): ByteArray {
-        val seen = LinkedHashSet<String>()
-        for (text in listOf(String(mine, Charsets.UTF_8), String(theirs, Charsets.UTF_8)))
-            for (line in text.lineSequence()) { val l = line.trim(); if (l.isNotEmpty()) seen += l }
-        val sorted = seen.sorted()
-        val cut = HashSet<String>()
-        for (i in 0 until sorted.size - 1) if (sorted[i + 1].startsWith(sorted[i])) cut += sorted[i]
-        val kept = seen.filter { it !in cut }
-        return if (kept.isEmpty()) ByteArray(0) else (kept.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
     }
 
     /** Round trips the last walk needed — one per folder. */
@@ -988,7 +968,8 @@ class MirrorSync(
             // A scoped run never visits agreements outside its subtree —
             // to the loop an unlisted file reads as "gone both sides".
             .filter { inScope(it) }
-            .toSortedSet()) {
+            .distinct()
+            .sortedWith(compareBy({ turn(it) }, { it }))) {
             // Between files is the other safe place: every agreement so far
             // is already checkpointed, so stopping here loses nothing.
             SyncInterrupt.check()
@@ -1441,6 +1422,36 @@ class MirrorSync(
 
     companion object {
         private val EUFILE_PIECE = Regex("\\.eufile\\.[0-9]{4,}$")
+
+        /**
+         * Two copies of one CARRIED file as one, where the file's own rules make that certain; null where they do not.
+         *  - `.jsonl`: one device's append-only journal (CarryJournal): every line of both.
+         *  - eusafe's sealed line files (docs/EUSAFE_FORMAT.md §21): one device's append-only lines, each whole and
+         *    sealed: every line of both. eusync opens none of them.
+         *  - a piece of a file kept in the vault never changes, but for being EMPTIED when the file is erased for
+         *    good: an empty side is that erasure, and it holds.
+         */
+        internal fun mergeCarried(path: String, mine: ByteArray, theirs: ByteArray): ByteArray? {
+            if (path.endsWith(".jsonl")) return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
+            val name = path.substringAfterLast('/')
+            if (name.contains(".eulock") || name.contains(".eushare")) return unionLines(mine, theirs)
+            if (EUFILE_PIECE.containsMatchIn(name) && (mine.isEmpty() || theirs.isEmpty())) return ByteArray(0)
+            return null
+        }
+
+        /** Every line of [mine], then every line of [theirs] not among them. A line that is only the beginning of
+         *  another (a write that was cut, then finished elsewhere) goes: the whole one says all it said. */
+        private fun unionLines(mine: ByteArray, theirs: ByteArray): ByteArray {
+            val seen = LinkedHashSet<String>()
+            for (text in listOf(String(mine, Charsets.UTF_8), String(theirs, Charsets.UTF_8)))
+                for (line in text.lineSequence()) { val l = line.trim(); if (l.isNotEmpty()) seen += l }
+            val sorted = seen.sorted()
+            val cut = HashSet<String>()
+            for (i in 0 until sorted.size - 1) if (sorted[i + 1].startsWith(sorted[i])) cut += sorted[i]
+            val kept = seen.filter { it !in cut }
+            return if (kept.isEmpty()) ByteArray(0) else (kept.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
+        }
+
         /**
          * The floor between two checkpoint writes.
          *

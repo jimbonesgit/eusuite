@@ -46,6 +46,10 @@ class RoomSync(
         /** The family's pass, on the live line and in the history. */
         const val SUITE_SUBJECT = "Family apps"
         const val SUITE_SUBJECT_ROW = "family apps"
+        const val VAULT_SUBJECT = "eusafe\u2019s vault"
+        const val VAULT_SUBJECT_ROW = "eusafe's vault"
+        /** The vault is being carried now (for eusafe's own page, [VaultDoor]). */
+        @Volatile var vaultRunning = false
         /** eusync's keeping for apps not on this phone (SuiteTree.elsewhere), under filesDir. */
         const val SUITE_ELSEWHERE_DIR = "eusuite-elsewhere"
 
@@ -53,6 +57,8 @@ class RoomSync(
          *  check — the foolproof backstop behind the fast path. */
         const val FULL_WALK_EVERY_MS = 24 * 60 * 60_000L
         /** No full walk is re-attempted sooner than this after the last attempt (see EusyncStore.lastWalkAttemptAt). */
+        /** How long a run waits for another one before its vault part gives up (that other one carries the vault too). */
+        const val VAULT_WAIT_S = 120L
         const val WALK_RETRY_MS = 6 * 60 * 60_000L
     }
 
@@ -376,6 +382,55 @@ class RoomSync(
             }
             return outcome
         } finally {
+            runningSince = 0L
+            currentOp = ""
+            LOCK.unlock()
+        }
+    }
+
+    /**
+     * EUSAFE'S VAULT, BOTH WAYS, WITH EVERY RUN OF THE RECORD (eusync-core VaultPass; Jim, 2026-12-20: "the vault
+     * SHOULD be synced with quick sync"). Waits for a run in flight rather than being skipped by it: it was asked for.
+     * Null when it did not run: not the record, a stood-down device, or that wait ran out (the run in flight carries
+     * the vault itself). Never throws for a failure of its own; a Stop is passed on. History: a row when something
+     * moved or it stopped.
+     */
+    fun syncVault(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
+        if (room.kind != "main" || !room.mirrored) return null
+        if (store.revoked(room.key) != null) return null
+        if (!LOCK.tryLock(VAULT_WAIT_S, java.util.concurrent.TimeUnit.SECONDS)) return null
+        try {
+            runningSince = System.currentTimeMillis()
+            vaultRunning = true
+            currentOp = "$VAULT_SUBJECT \u2014 looking"
+            lastOp = currentOp
+            val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
+            val state = store.loadSyncState(key)
+            val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })
+            val outcome = try {
+                com.eumeter.eusync.core.VaultPass.run(
+                    SeamCarryPort.vault(context), elsewhere, endpoint, state,
+                    onProgress = { op -> currentOp = "$VAULT_SUBJECT \u2014 $op"; lastOp = currentOp },
+                    onCheckpoint = { store.saveSyncState(key, it) },
+                )
+            } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
+            }
+            store.saveSyncState(key, state)
+            // in words a person can act on (no network, signed out), as the record's own failures are
+            val said = outcome.error?.let { com.eumeter.eusync.core.SuitePass.Outcome(outcome.result, outcome.adopted, Exception(Net.describeFailure(context, it, background), it)) } ?: outcome
+            store.setVault(room.key, System.currentTimeMillis().takeIf { !outcome.failed }, said.error?.message)
+            outcome.error?.let { android.util.Log.w("eusync", "eusafe's vault was not carried", it) }
+            if (outcome.moved || outcome.failed) store.addSyncEvent(
+                VAULT_SUBJECT_ROW, ok = !outcome.failed, note = com.eumeter.eusync.core.VaultPass.note(said).orEmpty(),
+                pulled = outcome.result?.pulledPaths.orEmpty(), pushed = outcome.result?.pushedPaths.orEmpty(),
+                tookMs = System.currentTimeMillis() - runningSince,
+            )
+            return said
+        } finally {
+            vaultRunning = false
             runningSince = 0L
             currentOp = ""
             LOCK.unlock()

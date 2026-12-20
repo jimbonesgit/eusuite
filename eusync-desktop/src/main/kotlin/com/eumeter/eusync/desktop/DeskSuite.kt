@@ -33,6 +33,9 @@ object DeskSuite {
      */
     fun eusafe(data: File): LocalTree? = carryDir(data, EuApps.EUSAFE).takeIf { File(it, "with/.on").isFile }?.let { CarryFolderTree(it) }
 
+    /** eusafe's carry folder for its vault (eusync-core VaultPass), or null while eusafe has made none here. */
+    fun vault(data: File): LocalTree? = carryDir(data, EuApps.EUSAFE).takeIf { it.isDirectory }?.let { CarryFolderTree(it) }
+
     /** What arrived for a room's people pass while eusafe was not here: kept in eusync's own folder, apart from the record's. */
     fun peopleElsewhere(data: File): FileTree = FileTree(File(File(data, EuApps.EUSYNC.name), "people-elsewhere").apply { mkdirs() })
 

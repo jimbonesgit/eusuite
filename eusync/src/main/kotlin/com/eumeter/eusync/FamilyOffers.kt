@@ -17,13 +17,15 @@ import com.eumeter.seam.EuOffers
  *    has no internet; it asks only where its person switched that check on
  *    (off by default, in eusafe). eusync fetches that one address and nothing
  *    else, keeps nothing, and learns no password and no result.
+ *  - `vault` — to eusafe alone: carry its vault now, and how that stands
+ *    ([VaultDoor], eu-common VaultCarry). No byte of the vault in it.
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> {
         val carrying = runCatching {
             EusyncStore.get(ctx).rooms().any { it.kind == "main" && it.mirrored }
         }.getOrDefault(false)
-        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP
+        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP + com.eumeter.common.VaultCarry.OP
     }
 
     /** Nearby (the device link, docs/DEVICE_LINK.md): "nearby" while on, and "nearby.<ch>" per channel on here. */
@@ -82,6 +84,11 @@ class FamilyOffers : EuOffers {
      */
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
         if (method == com.eumeter.common.LinkFamily.STATUS || method == com.eumeter.common.LinkFamily.SEND) return nearby(ctx, method, arg, extras, caller)
+        if (method == com.eumeter.common.VaultCarry.OP) {
+            // eusafe alone: carry its vault now, or how that stands (eu-common VaultCarry)
+            if (caller != com.eumeter.common.EuApps.EUSAFE.androidPackage) return null
+            return Bundle().apply { putBoolean("ok", true); putString("state", VaultDoor.answer(ctx, arg).toJson()) }
+        }
         if (method == BreachCarry.OP) {
             // eusafe alone (the caller is who Android says it is), and only for five capital hex characters: absent to all else
             if (caller != com.eumeter.common.EuApps.EUSAFE.androidPackage || !BreachCarry.isPrefix(arg)) return null

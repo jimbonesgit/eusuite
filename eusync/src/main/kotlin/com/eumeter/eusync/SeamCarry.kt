@@ -35,6 +35,17 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
     override fun delete(relpath: String) { EuSeam.call(ctx, app, "carryDelete", relpath, timeoutMs = 5_000) }
 
     companion object {
+        /**
+         * eusafe's carry folder for its vault (eusync-core VaultPass); null when eusafe is not on this phone or does not
+         * let eusync carry: what arrives waits in eusync's own folder until it does. An eusafe that is here and simply
+         * did not answer is neither: the pass stops and says so, instead of treating the vault as not here.
+         */
+        fun vault(ctx: Context): LocalTree? {
+            if (!EuSeam.installed(ctx, EuApps.EUSAFE)) return null
+            val hello = EuSeam.hello(ctx, EuApps.EUSAFE, timeoutMs = 5_000) ?: throw java.io.IOException("eusafe did not answer")
+            return if ("carryList" in hello.offers) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+        }
+
         /** eusafe's whole carry folder, when eusafe is here and its door is open; null otherwise. */
         fun eusafe(ctx: Context): LocalTree? =
             if (EuSeam.offers(ctx, EuApps.EUSAFE, "carryList")) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null

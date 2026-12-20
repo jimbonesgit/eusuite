@@ -643,6 +643,7 @@ class SyncManager {
                 "other devices will be slow until it finishes"
         } else result.note()
         DeskPrefs.putRoom(room.copy(lastSyncNote = note, lastSyncAt = System.currentTimeMillis()))
+        var said = note
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
         // EVERY run, fast path included. Hiding the quiet ones made the
@@ -683,12 +684,23 @@ class SyncManager {
                 )
             }
         }
-        // THE FAMILY'S PASS (docs/EUSUITE.md): after the record's, in the
+        // EUSAFE'S VAULT, WITH EVERY RUN (eusync-core VaultPass; Jim, 2026-12-20: "the vault SHOULD be synced with
+        // quick sync"): quick or full, pressed, timed or a follow-up, both ways. No hourly rule and nothing this
+        // machine has to know first: eusafe's folder beside the record is listed each time. A vault that could not
+        // go is said: in the run's note, on the card, and by the tray (vaultProblem), never a plain success.
+        if (room.kind == "main" && scope == null) {
+            val v = carryVault(room)
+            vaultProblem = com.eumeter.eusync.core.VaultPass.problem(v)
+            said = com.eumeter.eusync.core.VaultPass.withRecord(note, com.eumeter.eusync.core.VaultPass.note(v))
+            if (said != note) DeskPrefs.rooms().firstOrNull { it.key == room.key }?.let { DeskPrefs.putRoom(it.copy(lastSyncNote = said)) }
+        }
+        // THE REST OF THE FAMILY (docs/EUSUITE.md): after the record's, in the
         // same run, on the same endpoint — the record has carried, and a
         // stood-down machine never got this far. Only on the record's whole
         // runs, never a room's scoped one. A full check always carries it;
-        // non-quick and unattended runs at most hourly; a hand-asked QUICK
-        // sync never (it stays seconds). Its own failure never fails the run.
+        // non-quick and unattended runs at most hourly; a hand-asked quick
+        // sync leaves it (other apps' places and settings, sealed backups:
+        // it stays seconds). Its own failure never fails the run.
         if (room.kind == "main" && scope == null) {
             val due = System.currentTimeMillis() - DeskPrefs.lastSuiteAt(room.key) >=
                 com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
@@ -699,10 +711,75 @@ class SyncManager {
         // opens none of it. Never on a hand-asked quick sync, and its own failure never fails the room's run.
         if (room.kind != "main" && room.localDir.isNotBlank() && scope == null && (thorough || !quick || unattended)) syncPeople(room)
         refresh()
-        return note
+        return said
         } finally {
             carryDepth.decrementAndGet()
         }
+    }
+
+    /** Why the vault did not go on the last run of the record; null when it did (or there is none). */
+    @Volatile private var vaultProblem: String? = null
+
+    /** One run's line as the tray's outcome: a run that left the vault behind is not a plain success. */
+    private fun outcomeOf(line: String): Outcome {
+        val why = vaultProblem ?: return Outcome(line)
+        error.value = why
+        return Outcome(line, failed = true, offline = OFFLINE_MARK in why)
+    }
+
+    /** The record alone ([syncRoom]), as an outcome for [carry]. */
+    fun syncRecord(room: DeskPrefs.Room, thorough: Boolean, quick: Boolean): Outcome = outcomeOf(syncRoom(room, thorough = thorough, quick = quick))
+
+    /**
+     * EUSAFE'S VAULT ALONE, NOW: eusafe asked, because the person just chose to keep it with eusync or wants it brought
+     * here (the family socket's `vault` op). Nothing else of the record is touched.
+     */
+    fun syncVaultNow(): Outcome = synchronized(syncLock) {
+        val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() } ?: return Outcome("your record isn't carried yet", failed = true)
+        val me = eumeterWriterId()
+        val revoked = runCatching { File(main.localDir, Revocations.FILE_NAME).takeIf { it.isFile }?.readText() }.getOrNull()
+        if (Revocations.entryFor(Revocations.parse(revoked), me) != null) return Outcome("stopped syncing \u2014 this device was removed", failed = true)
+        carryDepth.incrementAndGet()
+        com.eumeter.eusync.core.SyncInterrupt.reset()
+        try {
+            val v = carryVault(main)
+            vaultProblem = com.eumeter.eusync.core.VaultPass.problem(v)
+            outcomeOf(com.eumeter.eusync.core.VaultPass.note(v) ?: "eusafe\u2019s vault is up to date")
+        } finally { carryDepth.decrementAndGet(); refresh() }
+    }
+
+    /** eusafe's vault both ways ([com.eumeter.eusync.core.VaultPass]), with the family pass's own agreements. Never throws for a failure of its own; a Stop is passed on. Called under [syncLock]. */
+    private fun carryVault(room: DeskPrefs.Room): com.eumeter.eusync.core.SuitePass.Outcome {
+        val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
+        val state = DeskPrefs.loadSyncState(key)
+        val startedAt = System.currentTimeMillis()
+        val data = com.eumeter.desk.XdgPaths.data
+        DeskVault.running = true; DeskVault.asked = 0L; DeskVault.line = ""
+        try {
+        val outcome = runCatching {
+            com.eumeter.eusync.core.VaultPass.run(
+                DeskSuite.vault(data), FileTree(DeskSuite.elsewhereDir(data).apply { mkdirs() }), endpointFor(room), state,
+                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("eusafe\u2019s vault", op); DeskVault.line = op },
+                onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+            )
+        }.getOrElse { e ->
+            if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
+            com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
+        }
+        DeskPrefs.saveSyncState(key, state)
+        DeskVault.why = outcome.error?.let { it.message ?: it.javaClass.simpleName }
+        if (!outcome.failed) DeskPrefs.setVaultAt(room.key, System.currentTimeMillis())
+        outcome.error?.let { Forensics.note("eusafe's vault was not carried: ${it.stackTraceToString()}") }
+        if (outcome.moved || outcome.failed) {
+            val r = outcome.result
+            DeskPrefs.addSyncEvent(
+                VAULT_HISTORY_ROW, ok = !outcome.failed, note = com.eumeter.eusync.core.VaultPass.note(outcome).orEmpty(),
+                pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
+                tookMs = System.currentTimeMillis() - startedAt,
+            )
+        }
+        return outcome
+        } finally { DeskVault.running = false }
     }
 
     /**
@@ -850,15 +927,17 @@ class SyncManager {
             error.value = null
             return Outcome(OFFLINE_NOTE, failed = true, offline = true)
         }
-        error.value = firstError
+        error.value = firstError ?: vaultProblem?.takeIf { recordOk }
         val parts = mutableListOf<String>()
         if (hasRecord) parts += if (recordOk) "record carried" else "record FAILED"
         if (roomsTotal > 0) parts += "$roomsOk/$roomsTotal shared room" +
             (if (roomsTotal == 1) "" else "s")
         return Outcome(
             parts.joinToString(", ").ifBlank { "nothing to carry" } +
-                (firstError?.let { " — $it" } ?: ""),
-            failed,
+                (firstError?.let { " — $it" } ?: "") + (vaultProblem?.takeIf { recordOk }?.let { " — $it" } ?: ""),
+            // the record went and the vault did not: said, and never shown as a plain success
+            failed || (recordOk && vaultProblem != null),
+            offline = !failed && recordOk && vaultProblem?.contains(OFFLINE_MARK) == true,
         )
     }
 
@@ -1164,6 +1243,12 @@ private const val HEAVY_SYNC_BYTES = 25L * 1_048_576
 /** The family's pass in the sync history (docs/EUSUITE.md). */
 private const val SUITE_HISTORY_ROW = "family apps"
 
+/** eusafe's vault in the sync history (docs/EUSUITE.md; it goes with every run). */
+private const val VAULT_HISTORY_ROW = "eusafe's vault"
+
+/** eusafe asked for its vault to be carried now (the family socket's `vault` op): the nth request. */
+internal val vaultRequests = MutableStateFlow(0L)
+
 /** A FULL check asked for while a run is in flight must not be lost to
  *  conflation behind a later quick ask — remembered here until a run
  *  honours it. */
@@ -1432,7 +1517,7 @@ fun main(args: Array<String>) {
     // EusyncCall keeps the port for now (docs/INTEGRATION_BUILD.md stage 3).
     runCatching {
         com.eumeter.desk.FamilySocket(
-            "eusync", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + com.eumeter.desk.TabWire.OP,
+            "eusync", offers = com.eumeter.desk.DeskSwitches.OPS + com.eumeter.common.VaultCarry.OP + "open" + com.eumeter.desk.TabWire.OP,
             // the device link's offers come and go with its switches (docs/DEVICE_LINK.md)
             liveOffers = { com.eumeter.eusync.desktop.nearby.Nearby.desk.liveOffers() },
         ) { op, req ->
@@ -1440,6 +1525,8 @@ fun main(args: Array<String>) {
             com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
             // Nearby, the device link eusync owns: linkStatus / linkSend / linkFile / linkCode / linkClipboard
             com.eumeter.eusync.desktop.nearby.Nearby.desk.answer(op, req)?.let { return@FamilySocket it }
+            // eusafe's own ask: carry its vault now, or how that stands (DeskVault)
+            if (op == com.eumeter.common.VaultCarry.OP) return@FamilySocket DeskVault.answer(req)
             // `open {link}` (an eu://eusync/… link, eu-desk FamilyOpen): eusync is one page, so a
             // link only brings that window forward, never a second one
             if (op == com.eumeter.desk.TabWire.OP) {
@@ -1622,8 +1709,19 @@ private fun runApp(args: Array<String>) = application {
         if (main == null) { manager.status.value = "your record isn't carried yet"; return@LaunchedEffect }
         val quick = recordSyncRequest.second
         manager.carry(if (quick) "quick sync of your record\u2026" else "full check of your record\u2026") {
-            Outcome(manager.syncRoom(main, thorough = !quick, quick = quick))
+            manager.syncRecord(main, thorough = !quick, quick = quick)
         }
+    }
+    // EUSAFE'S VAULT, asked for by eusafe itself: seconds, and nothing else is carried.
+    val vaultRequest by vaultRequests.collectAsState()
+    LaunchedEffect(vaultRequest) {
+        if (vaultRequest <= 0L) return@LaunchedEffect
+        val said = manager.carry("carrying eusafe's vault\u2026") {
+            manager.syncVaultNow().also { o -> if (o.failed && DeskVault.why == null) DeskVault.why = o.note }
+        }
+        // (no connection: carry() ran nothing at all)
+        if (said == OFFLINE_NOTE) DeskVault.why = OFFLINE_MARK
+        DeskVault.asked = 0L
     }
     // ONE COLLECTOR, CONFLATED — never a restart. This used to be a
     // LaunchedEffect keyed on the request: every new ask cancelled the

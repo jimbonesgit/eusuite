@@ -1,0 +1,72 @@
+package com.eumeter.eusync.core
+
+import com.eumeter.common.EuApps
+
+/**
+ * EUSAFE'S VAULT GOES WITH EVERY SYNC (Jim, 2026-12-20: "the vault SHOULD be synced with quick sync").
+ *
+ * Until then the vault travelled only with the family's whole pass ([SuitePass]): a full check, or at most once an
+ * hour on a run nobody asked for. A hand-pressed Quick sync left it behind and said nothing, so a vault just kept
+ * with eusync never left the computer and the phone found none.
+ *
+ * This is the family's pass narrowed to eusafe's own folder, `eusuite/eulock/`: the sealed lines (`vault/`), the
+ * vault's header, shared collections and kept files. Everything that is the vault, and nothing else: the sealed
+ * BACKUPS of other apps beside it (`backups/`) can be large and wait for the whole pass, and what eusafe keeps for
+ * single shared rooms (`with/`) goes to those rooms ([PeoplePass]).
+ *
+ * Both ways, every time, with no hourly rule and nothing to switch on: the folder itself is listed, so a vault
+ * another device sent is found by a device that has never heard of one. Quiet, it costs the listings and no
+ * transfer: the record's root, `eusuite/`, `eusuite/eulock/` and the folders of the vault (docs/EUSUITE.md §2).
+ * It keeps the family pass's own agreements ([SuitePass.stateKey]), so neither does the other's work again.
+ *
+ * The lines go first and kept files last: cut short by a large attachment, the passwords are across.
+ *
+ * eusync opens none of it.
+ */
+object VaultPass {
+    private val APP = EuApps.EUSAFE.carryName
+    val DIR = "${MirrorSync.SUITE_DIR}/$APP"
+    const val BACKUPS = "backups"
+
+    /** What is eusafe's but not the vault. */
+    internal fun leftOut(path: String): Boolean = path.removePrefix("$DIR/").substringBefore('/').let { path.startsWith("$DIR/") && (it == BACKUPS || it == PeoplePass.WITH) }
+
+    private fun turn(path: String): Int = when (path.removePrefix("$DIR/").substringBefore('/')) { "vault" -> 0; "files" -> 2; else -> 1 }
+
+    /**
+     * One pass. [eusafe]: its carry folder on this device, or null where eusafe is not here or not letting eusync
+     * carry: what arrives then waits in [elsewhere] (the family pass's own folder for that) until it is.
+     * [state]: the family pass's agreements.
+     */
+    fun run(
+        eusafe: LocalTree?, elsewhere: LocalTree, endpoint: Endpoint, state: MutableMap<String, FileState>,
+        onProgress: (String) -> Unit = {}, onCheckpoint: (Map<String, FileState>) -> Unit = {},
+    ): SuitePass.Outcome {
+        val parts = if (eusafe == null) emptyMap() else mapOf(APP to PeoplePass.own(eusafe))
+        return SuitePass(SuiteTree(parts, elsewhere), endpoint, onProgress, onCheckpoint, scope = DIR, leaveOut = ::leftOut, turn = ::turn).run(state)
+    }
+
+    /**
+     * Is something of the vault here that eusync has not sent yet? From this device alone, no network: a file with no
+     * agreement, or whose size or time is not the agreed one. Null: eusafe did not answer, or has no vault in its
+     * carry folder. What eusync just brought is agreed as it is written, so it does not count.
+     */
+    fun waiting(eusafe: LocalTree, state: Map<String, FileState>): Boolean? {
+        val mine = PeoplePass.own(eusafe).statAll()?.filterKeys { !leftOut("$DIR/$it") } ?: return null
+        if (mine.isEmpty()) return null
+        return mine.any { (p, stat) -> state["$DIR/$p"]?.localStat != stat }
+    }
+
+    /** What a run's own line adds when the vault could not go: the run is then not a plain success. */
+    fun problem(outcome: SuitePass.Outcome): String? =
+        outcome.error?.let { "eusafe\u2019s vault was NOT carried: ${it.message?.take(200) ?: it.javaClass.simpleName}" }
+
+    /** One line for the history; null when there is nothing to say (nothing moved, nothing failed). */
+    fun note(outcome: SuitePass.Outcome): String? = problem(outcome) ?: outcome.takeIf { it.moved }?.let { o ->
+        val up = o.result?.pushed ?: 0; val down = (o.result?.pulled ?: 0) + o.adopted
+        "eusafe\u2019s vault: " + listOfNotNull("sent".takeIf { up > 0 }, "brought here".takeIf { down > 0 }).joinToString(", ").ifEmpty { "settled" }
+    }
+
+    /** How a run that has the record's note says the vault's part ([VaultPass.note]). */
+    fun withRecord(record: String, vault: String?): String = if (vault == null) record else "$record \u00b7 $vault"
+}

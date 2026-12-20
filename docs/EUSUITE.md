@@ -57,12 +57,26 @@ Rules:
    in the same run and on the same schedule and connection. If it fails, the
    record's pass still counts. It keeps its own agreements key, so a suite
    change never makes the record walk again.
+   **eusafe's vault goes with EVERY run, Quick sync included** (Jim,
+   2026-12-20: "the vault SHOULD be synced with quick sync"; before, a Quick
+   sync asked for by hand never took the family's part, and a new vault could
+   wait an hour with nothing said). `VaultPass` looks at `eusuite/eulock/`
+   alone (the header, `vault/`, `files/`, `shared/`; not `backups/`, not
+   `with/`), asks the remote folder itself each time, and moves only what
+   differs: with nothing new that is 5 listings and no file. Protect's
+   backups and the rest of `eusuite/` stay with the full check and the hourly
+   pass. A run whose vault could not be carried says so and is not shown as
+   plain success. eusafe can ask for it, and asks how it stands, through the
+   op `vault` (eu-common `VaultCarry`): the family's door on the phone
+   (eusafe alone is answered), the family socket on the computer.
 4. **Files that can't conflict.** Every carry file is one append-only
    journal per device (`CarryJournal`), the way the record's journals and
    eusafe's vault work. Nobody is ever asked to arbitrate a carry file.
 5. **Apps not on this device keep their files.** They wait in eusync's own
    private folder (`SuiteTree.elsewhere`) and are handed over when the app
-   is installed.
+   is installed. A file the app has meanwhile written itself is JOINED with
+   the waiting one, line by line (2026-12-20: the waiting one used to be
+   dropped, and its news with it).
 6. **Sealed when sensitive.** An app whose data is sensitive seals its files
    before handing them to eusync. eumessages does since 2026-12-19
    (EUSAFE_PROTECT.md §6): every line of its journal sealed by eu-common

@@ -617,6 +617,13 @@ class EusyncStore private constructor(private val context: Context) {
         edit { it.put("suiteat-${key.hashCode()}", at) }
     }
 
+    // When eusafe's vault was last carried whole, both ways (eusync-core VaultPass), and why it last was not.
+    fun vaultAt(key: String): Long = load().optLong("vaultat-${key.hashCode()}", 0L)
+    fun vaultWhy(key: String): String? = load().optString("vaultwhy-${key.hashCode()}").takeIf { it.isNotBlank() }
+    fun setVault(key: String, at: Long?, why: String?) {
+        edit { if (at != null) it.put("vaultat-${key.hashCode()}", at); it.put("vaultwhy-${key.hashCode()}", why ?: "") }
+    }
+
     // When a full walk was last ATTEMPTED, whether or not it finished. A
     // walk that dies partway (Doze, a dropped connection) leaves no
     // completion stamp, and every path that asks for one — the daily

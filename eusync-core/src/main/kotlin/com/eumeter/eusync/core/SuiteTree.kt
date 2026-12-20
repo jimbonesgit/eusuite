@@ -28,14 +28,25 @@ class SuiteTree(
         return app to rest
     }
 
-    /** Moves files kept for an app now present into its own folder. Returns how many moved. */
+    /**
+     * Moves files kept for an app now present into its own folder. Returns how many moved. Where the app has a copy
+     * of its own, the two are combined when the file's rules allow it ([MirrorSync.mergeCarried]): what waited here
+     * may be the newer one (the app did not answer for one run, and that run's news landed here). Dropping it, the
+     * next pass read the app's older copy as a change made here and sent it over the newer one in the folder.
+     */
     fun adopt(): Int {
         var moved = 0
         for (path in elsewhere.files()) {
             val (app, rest) = split(path) ?: continue
             val part = parts[app] ?: continue
-            if (rest in part.files()) { elsewhere.delete(path); continue }   // the app has its own copy: it wins
             val bytes = elsewhere.read(path) ?: continue
+            if (rest in part.files()) {
+                val own = part.read(rest) ?: continue   // unreadable now: the next run looks again
+                val both = if (own.contentEquals(bytes)) null else MirrorSync.mergeCarried(path, own, bytes)
+                if (both != null && !both.contentEquals(own)) { part.write(rest, both); moved++ }
+                elsewhere.delete(path)                   // no rule to combine them by: the app's own copy wins
+                continue
+            }
             part.write(rest, bytes)
             elsewhere.delete(path)
             moved++
@@ -170,6 +181,10 @@ class SuitePass(
     private val endpoint: Endpoint,
     private val onProgress: (String) -> Unit = {},
     private val onCheckpoint: (Map<String, FileState>) -> Unit = {},
+    /** The part of `eusuite/` this pass looks at: all of it, or [VaultPass]'s. */
+    private val scope: String = MirrorSync.SUITE_DIR,
+    private val leaveOut: (String) -> Boolean = { false },
+    private val turn: (String) -> Int = { 0 },
 ) {
     data class Outcome(
         /** Null when the pass failed before or during the mirror. */
@@ -212,8 +227,10 @@ class SuitePass(
                 UnderTree(MirrorSync.SUITE_DIR, suite), endpoint,
                 onProgress = onProgress,
                 onCheckpoint = onCheckpoint,
-                scope = MirrorSync.SUITE_DIR,
+                scope = scope,
                 carry = true,
+                leaveOut = leaveOut,
+                turn = turn,
             ).sync(state)
             Outcome(result, adopted)
         } catch (e: SyncInterruptedException) {
@@ -230,10 +247,11 @@ class SuitePass(
         fun stateKey(recordKey: String): String = "$recordKey#${MirrorSync.SUITE_DIR}"
 
         /**
-         * How often an UNATTENDED quick pass also carries the suite. Carry
+         * How often an UNATTENDED quick pass also carries the whole suite. Most carry
          * files are a device's places and settings, not something a person
-         * waits on by the second; full and ordinary passes always carry it,
-         * hand-pressed quick syncs never do (they stay seconds).
+         * waits on by the second; a full check always carries it,
+         * hand-pressed quick syncs never do (they stay seconds). eusafe's vault
+         * is the exception: it goes with EVERY run ([VaultPass]).
          */
         const val QUICK_EVERY_MS = 60 * 60_000L
     }
