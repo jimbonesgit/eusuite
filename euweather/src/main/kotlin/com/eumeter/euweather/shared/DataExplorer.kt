@@ -317,8 +317,12 @@ internal fun ExploreScreen(
     val opened = where.joinToString("|") { it.key }
     var places by remember(ask, opened) { mutableStateOf(if (asked && kept.places.isNotEmpty()) kept.places else where) }
     val shown = places.firstOrNull() ?: where.firstOrNull() ?: return
+    // several places side by side, or a tap goes to one; the subject whose questions are being looked through
+    var compare by androidx.compose.runtime.saveable.rememberSaveable(ask) { mutableStateOf(where.size > 1) }
+    var topic by androidx.compose.runtime.saveable.rememberSaveable(ask) { mutableStateOf<String?>(null) }
     fun start() { places = kept.places.ifEmpty { places }; asked = false; own = false }
     BackHandler(enabled = asked && live) { start() }
+    BackHandler(enabled = !asked && topic != null && live) { topic = null }
     if (!asked) {
         val last = kept.takeIf { it.places.isNotEmpty() }
         ExploreStart(
@@ -327,6 +331,7 @@ internal fun ExploreScreen(
             onLeft = { asked = true }, onAsk = { pr -> store.useExploration(pr.exploration(places, year)); asked = true },
             onOwn = { store.useExploration(Exploration(places, Period(first, year - 1), Query(highlight = setOf(year)))); own = true; asked = true },
             onClimate = { onClimate?.invoke(shown) }, onModels = { onModels?.invoke(shown) }, today = today, preloaded = preloaded, openFolds = openFolds,
+            compare = compare, onCompare = { compare = it }, topic = topic, onTopic = { topic = it },
         )
         return
     }
@@ -368,18 +373,9 @@ internal fun ExploreScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
         // ── WHICH PLACES: side by side; the first is where it opened. ──
         var adding by remember { mutableStateOf(false) }
-        ChipRow {
-            for ((i, p) in ex.places.withIndex()) FilterChip(
-                selected = true,
-                onClick = { if (ex.places.size > 1) use(ex.copy(places = ex.places - p)) },
-                label = { EuLabel(p.name, Modifier.widthIn(max = 170.dp)) },
-                // The close mark is its own icon, so a long name gives way with an ellipsis and the ✕ always shows.
-                trailingIcon = if (ex.places.size > 1) ({ androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, contentDescription = "Remove ${p.name}", Modifier.size(18.dp)) }) else null,
-                leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(if (ex.places.size > 1) sourceColor(i * (if (q.periodB != null) 2 else 1), colors) else scheme.primary)) },
-            )
-            if (ex.places.size < MAX_PLACES) FilterChip(selected = adding, onClick = { adding = !adding }, label = { EuLabel(if (ex.places.size == 1) "+ Compare a place" else "+ Place") })
-        }
-        if (adding) PlacePicker(store, ex.places, onPick = { p -> adding = false; if (ex.places.none { it.key == p.key }) use(ex.copy(places = ex.places + p)) }, onClose = { adding = false })
+        PlaceChips(store, ex.places, compare || ex.places.size > 1, { compare = it }, adding, { adding = it }, { use(ex.copy(places = it)) },
+            dot = { i -> if (i < 0) null else if (ex.places.size > 1) sourceColor(i * (if (q.periodB != null) 2 else 1), colors) else null })
+        if (adding) PlacePicker(store, ex.places, onPick = { p -> adding = false; if (ex.places.none { it.key == p.key }) use(ex.copy(places = if (compare) (ex.places + p).takeLast(MAX_PLACES) else listOf(p))) }, onClose = { adding = false })
 
         // ── The way back to every question, and this subject's others, one tap each. ──
         val on = PRESETS.firstOrNull { it.isOn(ex, ARCHIVE_FIRST.year, year - 1, south) }
@@ -393,8 +389,8 @@ internal fun ExploreScreen(
         // ── The question, in words. ──
         SelectionContainer {
             Text(
-                questionText(q, period, ex.places.map { it.name }, units, ::monthShort),
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.titleSmall,
+                on?.title ?: questionText(q, period, ex.places.map { it.name }, units, ::monthShort),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), style = if (on != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
             )
         }
         on?.let { Note(it.about) }
@@ -423,17 +419,24 @@ internal fun ExploreScreen(
                 Readout(panel, q, cursor, cursorY, units, ::monthShort, a)
                 if (cursor != null) TextButton(onClick = { cursor = null; cursorY = null }, modifier = Modifier.padding(start = 4.dp)) { EuLabel("Clear the cursor") }
             }
-            // What it rests on: per series, the days, the dates, the steps left out; the fitted lines.
             SelectionContainer {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                     for (t in a.trends) Text(trendText(t, q, panel, units), style = MaterialTheme.typography.bodyMedium)
                     for ((who, n) in a.none) Text("$who: no such day at all in $n ${if (n == 1) "season" else "seasons"} (not drawn).", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    for (b in a.basis) Text(
-                        "${b.place}: ${"%,d".format(b.days)} days" + (if (b.first != null) ", ${b.first} to ${b.last}" else "") +
-                            (if (b.leftOut > 0) " · ${b.leftOut} ${if (q.stat.isEvent) "seasons" else q.grain.title.lowercase() + "s"} left out (under 90% of their days known, or cut by the period's ends)" else ""),
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                    )
-                    if (panel != null) Text(drawingNote(q, panel, units), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+            // What it rests on, one tap down: the question in full, the days, the dates, the steps left out, how it is drawn.
+            Fold("What this rests on", a.basis.joinToString(" · ") { "${it.place}: ${"%,d".format(it.days)} days" }, key = "explore-basis", initiallyOpen = openFolds) {
+                SelectionContainer {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text(questionText(q, period, ex.places.map { it.name }, units, ::monthShort), style = MaterialTheme.typography.bodyMedium)
+                        for (b in a.basis) Text(
+                            "${b.place}: ${"%,d".format(b.days)} days" + (if (b.first != null) ", ${b.first} to ${b.last}" else "") +
+                                (if (b.leftOut > 0) " · ${b.leftOut} ${if (q.stat.isEvent) "seasons" else q.grain.title.lowercase() + "s"} left out (under 90% of their days known, or cut by the period's ends)" else ""),
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        )
+                        if (panel != null) Text(drawingNote(q, panel, units), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
                 }
             }
         }

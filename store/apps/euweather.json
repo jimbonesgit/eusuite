@@ -191,6 +191,11 @@
    "caption": "Your own condition, marked on the hours that fit"
   },
   {
+   "file": "euweather-explore-start.webp",
+   "where": "phone",
+   "caption": "Explore: every place you keep, the map, the year at a glance"
+  },
+  {
    "file": "euweather-explore.webp",
    "where": "phone",
    "caption": "Eighty years of two places against each other"
@@ -214,6 +219,11 @@
    "file": "euweather-explore-computer.webp",
    "where": "computer",
    "caption": "Explore on the computer"
+  },
+  {
+   "file": "euweather-explore-start-computer.webp",
+   "where": "computer",
+   "caption": "Explore wide: the world, the year round, what to look into"
   }
  ],
  "new": [
@@ -221,7 +231,8 @@
    "date": "2026-12-20",
    "items": [
     "On the computer, the clock is 24 or 12 hours as your computer’s own clock is.",
-    "Explore begins with what you want to know and where, instead of one question.",
+    "Explore opens as pictures: every place you keep a tap away, a map of the world to tap anywhere, the year round as a dial, and cards with each place's warmest month, wettest month, frost and warming.",
+    "Compare any of your places: their years side by side on one scale.",
     "Arrange tiles is in the gear, as in every eu app.",
     "A long place name is no longer cut short."
    ]

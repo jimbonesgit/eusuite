@@ -91,6 +91,21 @@ class ExploreScreensPreview {
             File(dir, "explore-$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
             scene.close()
         }
+        // WHERE EXPLORE BEGINS: every saved place, the world, the year's dial, the subjects; a subject; two places; the computer.
+        for (p in listOf(berlin, long, Place("Lisbon", "Portugal", 38.72, -9.14), Place("Nairobi", "Kenya", -1.29, 36.82))) store.add(p)
+        for ((name, size) in listOf("start" to (360 to 1900), "start-topic" to (360 to 800), "start-two" to (360 to 1200), "start-desk" to (1000 to 1100))) {
+            val scene = ImageComposeScene(width = 2 * size.first, height = 2 * size.second, density = Density(2f, if (name == "start-desk") 1f else 1.15f)) {
+                CompositionLocalProvider(LocalDark provides true, LocalHost provides host) { com.eumeter.look.EuFamily(true) {
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        ExploreStart(store, if (name == "start-two") listOf(berlin, long) else listOf(berlin), {}, null, "", {}, {}, {}, {}, {}, today, loaded, compare = name == "start-two", topic = if (name == "start-topic") "warmth" else null)
+                    }
+                } }
+            }
+            var t = 0L
+            repeat(60) { scene.render(t); t += 50_000_000L; Thread.sleep(25) }
+            File(dir, "explore-$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+            scene.close()
+        }
         // The bar across the top with a long name, at the same size.
         val bar = ImageComposeScene(width = 2 * 360, height = 2 * 200, density = Density(2f, 1.3f)) {
             CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {

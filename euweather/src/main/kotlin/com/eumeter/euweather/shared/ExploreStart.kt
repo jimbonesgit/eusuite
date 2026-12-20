@@ -1,21 +1,23 @@
 package com.eumeter.euweather
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,72 +29,192 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.BoxCol
+import com.eumeter.euweather.core.DayTable
+import com.eumeter.euweather.core.ELSEWHERE
 import com.eumeter.euweather.core.Exploration
+import com.eumeter.euweather.core.Glyph
+import com.eumeter.euweather.core.GlyphIcon
+import com.eumeter.euweather.core.Measure
 import com.eumeter.euweather.core.OpenMeteo
 import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.core.Preset
+import com.eumeter.euweather.core.SkyGlyph
 import com.eumeter.euweather.core.TOPICS
+import com.eumeter.euweather.core.World
 import com.eumeter.euweather.core.climateBox
 import com.eumeter.euweather.core.climateRows
+import com.eumeter.euweather.core.roundCoord
+import com.eumeter.euweather.core.say
+import com.eumeter.euweather.core.unitOf
 import com.eumeter.look.EuLabel
-import com.eumeter.look.EuNavRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 
 /**
- * WHERE EXPLORE BEGINS (Jim, 2026-12-20: "should start more open ended
- * like what do you want to explore and where not jumping to one question").
- * Until then it opened on whichever question was asked last, or on this year
- * against the usual. Now, top to bottom:
+ * WHERE EXPLORE BEGINS: pictures to press, not a list to read (Jim, 2026-12-20: "why does it only have one of my saved
+ * places … make it more open ended to start … make it pertty and use icons and allow exploration and visuals maps
+ * analogy"). Top to bottom:
  *
- *  - WHERE: the places, any of them added or taken out;
- *  - AS YOU LEFT IT: the last question, with its own places, one tap away;
- *  - THE CLIMATE, MONTH BY MONTH: the table every city's Wikipedia article
- *    has ([climateBox]), what most people want first;
- *  - WHAT: the questions by subject ([TOPICS]), each a fold closed until
- *    opened, a line of plain words each;
- *  - ASK YOUR OWN: the same screen with its choosers open.
+ *  - WHERE: every saved place as a chip ([PlaceChips]), and the world to tap ([WorldMap]);
+ *  - THAT PLACE'S YEAR as a dial ([YearDial]), its figures as a table one fold down;
+ *  - WHAT: a card for each subject ([TOPICS]), its picture drawn from the place's own days; a card opens the subject's
+ *    questions, each with the kind of picture that answers it;
+ *  - SOMEWHERE ELSE: places with a weather of their own, and "Surprise me";
+ *  - the last question, one's own question, this date, how the forecasts did.
  *
- * Nothing is asked of the archive here but the thirty years the Climate page
- * keeps anyway, for the first place, once.
+ * Asked of the archive here: the thirty years the Climate page keeps anyway, once for each place looked at.
  */
 @Composable
 internal fun ExploreStart(
     store: Store, where: List<Place>, onWhere: (List<Place>) -> Unit, left: Exploration?, leftSaid: String,
     onLeft: () -> Unit, onAsk: (Preset) -> Unit, onOwn: () -> Unit,
     onClimate: () -> Unit, onModels: () -> Unit, today: LocalDate, preloaded: Map<String, Loaded>? = null, openFolds: Boolean = false,
+    compare: Boolean = false, onCompare: (Boolean) -> Unit = {}, topic: String? = null, onTopic: (String?) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
+    val locale = remember { Locale.getDefault() }
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Text("What do you want to explore, and where?", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMedium, color = scheme.onBackground)
-        ChipRow {
-            for (p in where) FilterChip(
-                selected = true, onClick = { if (where.size > 1) onWhere(where - p) },
-                label = { EuLabel(p.name, Modifier.widthIn(max = 170.dp)) },
-                trailingIcon = if (where.size > 1) ({ Icon(Icons.Outlined.Close, contentDescription = "Remove ${p.name}", Modifier.size(18.dp)) }) else null,
+    val p = where.firstOrNull() ?: return
+    // the place's thirty years: kept ones at once, else fetched this once
+    var got by remember(p.key) { mutableStateOf(preloaded?.get(p.key)) }
+    var failed by remember(p.key) { mutableStateOf(false) }
+    if (preloaded == null) LaunchedEffect(p.key) {
+        try { got = loadDays(store, p, today, extras = false, older = false, fetch = true); failed = got == null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { failed = true }
+    }
+    val look by produceState<PlaceLook?>(null, got) { value = got?.table?.let { t -> withContext(Dispatchers.Default) { lookOf(t, today) } } }
+    fun spot(lat: Double, lon: Double) { val la = roundCoord(lat); val lo = roundCoord(lon); val s = Place(World.spoken(la, lo), "a spot on the map", la, lo); onWhere(if (compare && where.size < MAX_PLACES) where + s else listOf(s)) }
+    fun go(q: Place) = onWhere(if (!compare) listOf(q) else if (where.any { it.key == q.key }) where.filterNot { it.key == q.key }.ifEmpty { where } else (where + q).takeLast(MAX_PLACES))
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 720.dp
+        val across = if (maxWidth >= 560.dp) 3 else 2
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            PlaceChips(store, where, compare, onCompare, adding, { adding = it }, onWhere)
+            if (adding) PlacePicker(store, where, onPick = { q -> adding = false; if (where.none { it.key == q.key }) go(q) }, onClose = { adding = false })
+
+            val subject = topic?.let { id -> TOPICS.firstOrNull { it.id == id } }
+            if (subject != null) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(Glyph.BACK, "All of Explore", { onTopic(null) })
+                    Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                        Text(subject.title, style = MaterialTheme.typography.titleLarge, color = scheme.onBackground)
+                        Text(subject.about, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
+                }
+                TopicPicture(subject.id, look, Modifier.fillMaxWidth().widthIn(max = 420.dp).padding(horizontal = 8.dp))
+                Spacer(Modifier.height(14.dp))
+                CardGrid(subject.presets.size, across) { i, m ->
+                    val q = subject.presets[i]
+                    PictureCard(q.title, "", { onAsk(q) }, m) { pm -> Box(pm) { FormPicture(q.query.form, q.query.trend && q.query.across == com.eumeter.euweather.core.Across.TIME, topicColor(subject.id)) } }
+                }
+                Spacer(Modifier.height(24.dp))
+                return@Column
+            }
+
+            @Composable fun world(m: Modifier) = Box(m) { WorldMap(store.places, where, ::go, ::spot) }
+            @Composable fun year(m: Modifier) = Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(p.name + if (p.detail.isNotBlank() && !p.here) ", ${p.detail.substringAfterLast(", ")}" else "", style = MaterialTheme.typography.titleMedium, color = scheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val l = look
+                var month by rememberSaveable { mutableStateOf(today.monthValue) }
+                if (l != null) YearDial(l.box, store.units, month, { month = it },
+                    { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, locale) }, { Month.of(it).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(8.dp), sameScale = where.size > 1)
+                else Box(Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    if (failed) Note("The archive couldn't be reached.") else if (got == null) Note("Getting $CLIMATE_YEARS years of daily weather, once.") else Note("Reading the years…")
+                }
+            }
+            if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) { world(Modifier.weight(1.4f)); year(Modifier.weight(1f)) }
+            else { world(Modifier.fillMaxWidth().padding(vertical = 8.dp)); year(Modifier.fillMaxWidth()) }
+            // two places and more: each one's year beside the others', small
+            if (where.size > 1) Others(store, where.drop(1), today, preloaded)
+
+            Spacer(Modifier.height(8.dp))
+            CardGrid(TOPICS.size, across) { i, m -> val t = TOPICS[i]; PictureCard(t.title, look?.let { saidOf(t.id, it, store.units, locale) } ?: t.about, { onTopic(t.id) }, m) { TopicPicture(t.id, look, it) } }
+
+            Text("Somewhere else", Modifier.padding(start = 8.dp, top = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PictureCard("Surprise me", "Any place, any question", {
+                    val to = (ELSEWHERE.map { it.place } + store.places).filterNot { it.key == p.key }.random(); onWhere(listOf(to)); onAsk(TOPICS.flatMap { it.presets }.random())
+                }, Modifier.width(150.dp).fillMaxHeight()) { Box(it.height(44.dp), contentAlignment = Alignment.CenterStart) { GlyphIcon(Glyph.REFRESH, scheme.primary, Modifier.size(34.dp)) } }
+                for (e in ELSEWHERE) PictureCard(e.place.name, e.like, { go(e.place) }, Modifier.width(150.dp).fillMaxHeight()) {
+                    Box(it.height(44.dp), contentAlignment = Alignment.CenterStart) { SkyGlyph(e.sky, Color(0xFFFD5F3A), Color(0xFFFBB82E), Color(0xFF7FD1E8), Modifier.size(44.dp)) }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            val doors = listOfNotNull(
+                left?.let { Door("As you left it", leftSaid, Glyph.BACK, onLeft) },
+                Door("Ask your own", "Any quantity, any days", Glyph.CHART, onOwn),
+                Door("This date, this year", "What today usually brings", Glyph.NOW, onClimate),
+                Door("How the forecasts did", "Each model, 30 days back", Glyph.INFO, onModels),
             )
-            if (where.size < MAX_PLACES) FilterChip(selected = adding, onClick = { adding = !adding }, label = { EuLabel("+ Place") })
-        }
-        if (adding) PlacePicker(store, where, onPick = { p -> adding = false; if (where.none { it.key == p.key }) onWhere(where + p) }, onClose = { adding = false })
-        if (left != null) EuNavRow("As you left it", onClick = onLeft, modifier = Modifier.padding(horizontal = 8.dp), about = leftSaid)
+            CardGrid(doors.size, across) { i, m -> val d = doors[i]; PictureCard(d.title, d.said, d.go, m) { GlyphIcon(d.glyph, scheme.primary, Modifier.size(26.dp)) } }
 
-        where.firstOrNull()?.let { p -> Fold("The climate of ${p.name}, month by month", "Highs and lows, records, rain, days with rain", key = "explore-box", initiallyOpen = true) { ClimateBoxOf(store, p, today, preloaded) } }
+            Fold("${p.name}, month by month", "The whole table: records, means, rain, wet days", key = "explore-box", initiallyOpen = openFolds) { ClimateBoxOf(store, p, today, preloaded) }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
 
-        for (t in TOPICS) Fold(t.title, t.about, key = "explore-topic-${t.id}", initiallyOpen = openFolds) {
-            for (pr in t.presets) EuNavRow(pr.title, onClick = { onAsk(pr) }, modifier = Modifier.padding(horizontal = 8.dp), about = pr.about)
+private class Door(val title: String, val said: String, val glyph: Glyph, val go: () -> Unit)
+
+/** The colour a subject's little drawings are in. */
+private fun topicColor(id: String): Color = when (id) { "rain" -> Color(0xFF7FD1E8); "frost" -> Color(0xFF8FB8FF); "sky" -> Color(0xFFD6E05A); "wind" -> Color(0xFFCFC6BA); "change" -> Color(0xFFE5683B); else -> Color(0xFFFBB82E) }
+
+/** The last thirty whole years of [t], for the pictures. */
+internal fun lookOf(t: DayTable, today: LocalDate): PlaceLook {
+    val first = today.year - CLIMATE_YEARS; val last = today.year - 1
+    val mean = t.col(Measure.MEAN); val sum = DoubleArray(last - first + 1); val n = IntArray(last - first + 1)
+    for (i in 0 until t.size) { val k = t.dates[i].year - first; if (k in sum.indices && !mean[i].isNaN()) { sum[k] += mean[i].toDouble(); n[k]++ } }
+    return PlaceLook(climateBox(t, first, last), sum.indices.filter { n[it] >= 330 }.map { first + it to (sum[it] / n[it]).toFloat() })
+}
+
+/** What a subject's picture says here, in a few words; null where the days kept do not tell it. */
+internal fun saidOf(id: String, look: PlaceLook, units: com.eumeter.euweather.core.Units, locale: Locale): String? {
+    fun top(c: BoxCol): Pair<String, Float>? = look.box.of(c)?.let { v -> v.indices.filter { !v[it].isNaN() }.maxByOrNull { v[it] }?.let { Month.of(it + 1).getDisplayName(TextStyle.FULL_STANDALONE, locale) to v[it] } }
+    return when (id) {
+        "warmth" -> top(BoxCol.HIGH)?.let { (m, v) -> "Warmest in $m, ${units.say(BoxCol.HIGH.kind, v)}°" }
+        "rain" -> top(BoxCol.RAIN)?.let { (m, v) -> "Wettest in $m, ${units.say(BoxCol.RAIN.kind, v)} ${units.unitOf(BoxCol.RAIN.kind)}" }
+        "frost" -> look.box.of(BoxCol.RECORD_LOW)?.let { v ->
+            val m = v.indices.filter { v[it] < 0 }
+            when { m.isEmpty() -> "No frost in $CLIMATE_YEARS years"; m.size == 12 -> "Frost can come in any month"; else -> "Frost has come in ${m.size} of the 12 months" }
         }
-        EuNavRow("Ask your own", onClick = onOwn, modifier = Modifier.padding(horizontal = 8.dp), about = "Any quantity, over any days, by the hour to the decade, or against another")
-        where.firstOrNull()?.let { p ->
-            EuNavRow("This date and this year at ${p.name}", onClick = onClimate, modifier = Modifier.padding(horizontal = 8.dp), about = "What today usually brings, the year so far, every year's figures, records")
-            EuNavRow("How the models have done at ${p.name}", onClick = onModels, modifier = Modifier.padding(horizontal = 8.dp), about = "Each model's last 30 days of forecasts, measured")
+        "change" -> look.years.takeIf { it.size >= 20 }?.let { y ->
+            val d = y.takeLast(10).map { it.second }.average() - y.take(10).map { it.second }.average()
+            val shown = units.say(com.eumeter.euweather.core.Kind.TEMP_DIFF, kotlin.math.abs(d).toFloat())
+            "${y.last().first - 9}–${y.last().first}: $shown° ${if (d < 0) "cooler" else "warmer"} than ${y.first().first}–${y.first().first + 9}"
         }
-        Spacer(Modifier.height(24.dp))
+        else -> null
+    }
+}
+
+/** The other places being compared: each one's year as a small dial. */
+@Composable
+private fun Others(store: Store, places: List<Place>, today: LocalDate, preloaded: Map<String, Loaded>?) {
+    val locale = remember { Locale.getDefault() }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (q in places) androidx.compose.runtime.key(q.key) {
+            val look by produceState<PlaceLook?>(null, q.key) {
+                val l = preloaded?.get(q.key) ?: try { loadDays(store, q, today, extras = false, older = false, fetch = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                value = l?.table?.let { t -> withContext(Dispatchers.Default) { lookOf(t, today) } }
+            }
+            var month by rememberSaveable(q.key) { mutableStateOf(today.monthValue) }
+            Column(Modifier.width(250.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(q.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                look?.let { YearDial(it.box, store.units, month, { m -> month = m }, { m -> Month.of(m).getDisplayName(TextStyle.SHORT_STANDALONE, locale) }, { m -> Month.of(m).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.width(250.dp).padding(6.dp), sameScale = true) }
+                    ?: Note("Getting its years, once.")
+            }
+        }
     }
 }
 

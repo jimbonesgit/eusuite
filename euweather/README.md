@@ -849,6 +849,18 @@ year against the usual, two places against each other, or any question of one's 
 as "As you left it". It is ONE page now, however it is reached, and Back goes to where it was opened from.
 Tests pass; not seen with real weather.
 
+## Explore as pictures (2026-12-20, later)
+
+Jim: "why does it only have one of my saved places … make it pretty and use icons and allow exploration and visuals maps
+analogy". The start (`shared/ExploreStart.kt`, pictures in `shared/ExplorePictures.kt`): every saved place is a chip (tap =
+go there; Compare = pick several, up to the usual limit; "+ Any place"); a dotted world map (`core/World.kt`: a 2.5° land mask
+from a public-domain world outline, day and night from the sun's declination) where any spot can be tapped; the year as a dial
+(Jan at the top, each month's low → high in its warmth colour, rain as blue arcs, a tap picks the month; two places share one
+scale); cards with a small picture and the place's own figure (warmest month, wettest month, frost months, the last ten years
+against twenty before); contrasting places elsewhere (never a default country). A topic card opens its questions as pictures;
+a question's page keeps "What this rests on" folded. `WorldTest`, `ExploreScreensPreview` (start, topic, two places, desk).
+Previewed with made-up data only; not seen on a phone.
+
 ## Not built
 
 More map layers (satellite, model fields — the latter needs a bake of our
