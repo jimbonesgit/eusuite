@@ -3,13 +3,20 @@ package com.eumeter.eureferences
 import java.io.File
 
 /**
- * THE LIBRARY OF OUR OWN (Jim, 2026-12-15: go ahead): one file, `library.json`, in CSL-JSON, the format Zotero
- * and most reference managers read, so the person can take it elsewhere on any day without asking this program.
- * Every item is kept whole as it came (abstract, exact dates, fields nobody here reads). Beside it
- * `removed.json` names what the person deleted, so bringing Zotero in again does not bring that back.
+ * THE LIBRARY OF OUR OWN (Jim, 2026-12-15: go ahead): plain files in one folder.
  *
- * Not safe for two threads at once: a host calls it from one place. [save] writes a file whole or not at all
- * (hosts pass eu-common's SafeFile, this module has no dependencies).
+ * - `library.json`: the works, in CSL-JSON, the format Zotero and most reference managers read, so the person can take it
+ *   elsewhere on any day without asking this program. Every item is kept whole as it came (abstract, exact dates, fields
+ *   nobody here reads).
+ * - `arrangement.json`: folders, tags, notes, files, related works ([Arrangement]; 2026-12-20).
+ * - `bin.json`: what was deleted, whole, with its place in the library, until the bin is emptied.
+ * - `removed.json`: the names of what was deleted, so bringing Zotero in again does not bring that back.
+ * - `brought.json`: what Zotero last said of each folder and work. Only what changed THERE since is changed here, so a
+ *   later bringing in never undoes what the person arranged here.
+ *
+ * Every change is a [Change] that [undo] takes back, also after others came in between. Not safe for two threads at once: a
+ * host calls it from one place. [save] writes a file whole or not at all (hosts pass eu-common's SafeFile, this module
+ * has no dependencies).
  */
 class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     /** One work of the library: [csl] as it is kept, [work] what matching and writing read of it. */
@@ -23,12 +30,25 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         private fun mark(n: String) = Json.text(Json.obj(Json.obj(csl["custom"])?.get(OURS))?.get(n))
     }
 
+    /** A deleted work: all of it, when, and where it stood. */
+    class Binned(val item: Item, val at: String, val about: About)
+
+    /** What a place said last time of one work and of its folders. */
+    private data class Heard(val folders: List<String> = emptyList(), val tags: List<String> = emptyList(), val notes: Map<String, String> = emptyMap(), val files: Map<String, String> = emptyMap(), val related: List<String> = emptyList())
+    private data class HeardFolder(val id: String, val name: String, val parent: String)
+
+    /** Everything as it stood at one moment. */
+    class State internal constructor(internal val items: Map<String, Item>, val arrangement: Arrangement, internal val bin: Map<String, Binned>, internal val removed: Set<String>, heard: Any) { internal val heard: Any = heard }
+    /** What one act did; [undo] takes back just that. */
+    class Change internal constructor(internal val before: State, internal val after: State) { val nothing: Boolean get() = before === after }
+
     /** What [bringIn] did, for a person. */
-    class Brought(val added: Int, val updated: Int, val same: Int, val keptYours: Int, val alreadyHere: Int, val removedBefore: Int, val notWorks: Int) {
+    class Brought(val added: Int, val updated: Int, val same: Int, val keptYours: Int, val alreadyHere: Int, val removedBefore: Int, val notWorks: Int, val folders: Int = 0, val rearranged: Int = 0, val left: List<String> = emptyList(), val change: Change? = null) {
         fun words(): String {
             fun n(k: Int, one: String, many: String) = if (k == 0) null else "$k ${if (k == 1) one else many}"
             val parts = listOfNotNull(
-                n(added, "work added", "works added"), n(updated, "updated", "updated"), n(same, "already here, unchanged", "already here, unchanged"),
+                n(added, "work added", "works added"), n(folders, "folder added", "folders added"), n(updated, "updated", "updated"), n(same, "already here, unchanged", "already here, unchanged"),
+                n(rearranged, "work's folders, tags, notes or files brought up to date", "works' folders, tags, notes or files brought up to date"),
                 n(keptYours, "kept as you changed it", "kept as you changed them"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
                 n(removedBefore, "left out because you deleted it here", "left out because you deleted them here"), n(notWorks, "note or file that is not a work", "notes or files that are not works"),
             )
@@ -39,52 +59,129 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     /** The library could not be read. It is never written over in that state. */
     class Damaged(message: String) : Exception(message)
 
-    private val file = File(dir, "library.json")
-    private val removedFile = File(dir, "removed.json")
-    private val items = LinkedHashMap<String, Item>()
-    private val removed = LinkedHashSet<String>()
+    private val file = File(dir, "library.json"); private val removedFile = File(dir, "removed.json")
+    private val arrangementFile = File(dir, "arrangement.json"); private val binFile = File(dir, "bin.json"); private val heardFile = File(dir, "brought.json")
+    private var items: Map<String, Item> = emptyMap(); private var arranged = Arrangement(); private var bin: Map<String, Binned> = emptyMap(); private var removed: Set<String> = emptySet()
+    private class AllHeard(val works: Map<String, Heard> = emptyMap(), val folders: Map<String, HeardFolder> = emptyMap())
+    private var heard = AllHeard()
     private var held: ListLibrary? = null
 
     init {
         if (file.exists()) {
-            val list = try { CslJson.items(file.readText()) } catch (e: Json.Bad) { throw Damaged("${file.path} cannot be read (${e.message}). Nothing was changed in it.") }
-            for (o in list) { val m = Json.obj(o) ?: continue; put(m.entries.associate { it.key.toString() to it.value }) }
-            if (items.size != list.size) throw Damaged("${file.path} holds ${list.size} entries and only ${items.size} of them can be told apart. Nothing was changed in it.")
+            val list = read(file) { CslJson.items(it) }
+            val m = LinkedHashMap<String, Item>()
+            for (o in list) { val i = Json.obj(o)?.let { Item(LiveField.strings(it)) } ?: continue; if (i.id.isNotEmpty()) m[i.id] = i }
+            if (m.size != list.size) throw Damaged("${file.path} holds ${list.size} entries and only ${m.size} of them can be told apart. Nothing was changed in it.")
+            items = m
         }
-        if (removedFile.exists()) removed += try { Json.list(Json.parse(removedFile.readText())).map { Json.text(it) } } catch (e: Json.Bad) { emptyList() }
+        if (arrangementFile.exists()) arranged = Arrangement.of(read(arrangementFile) { Json.obj(Json.parse(it)) ?: throw Json.Bad("it is not an object") })
+        // a work in the library is not in the bin: what a stop halfway through a deletion or a restoring left is settled here
+        if (binFile.exists()) bin = read(binFile) { Json.list(Json.parse(it)) }.mapNotNull { Json.obj(it) }.mapNotNull { o -> Json.obj(o["work"])?.let { w -> Binned(Item(LiveField.strings(w)), Json.text(o["deleted"]), Arrangement.about(o["arranged"])) } }.filter { it.item.id !in items }.associateBy { it.item.id }
+        if (removedFile.exists()) removed = try { Json.list(Json.parse(removedFile.readText())).map { Json.text(it) }.toSet() } catch (e: Json.Bad) { emptySet() }
+        // what was heard last can be heard again: a broken one is simply not known
+        if (heardFile.exists()) runCatching {
+            val o = Json.obj(Json.parse(heardFile.readText()))!!
+            fun map(v: Any?) = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) } ?: emptyMap()
+            val folders = Json.obj(o["folders"])?.entries?.associate { (k, v) -> k.toString() to Json.obj(v)!!.let { HeardFolder(Json.text(it["id"]), Json.text(it["name"]), Json.text(it["in"])) } } ?: emptyMap()
+            val works = Json.obj(o["works"])?.entries?.associate { (k, v) -> k.toString() to Json.obj(v)!!.let { Heard(Arrangement.texts(it["folders"]), Arrangement.texts(it["tags"]), map(it["notes"]), map(it["files"]), Arrangement.texts(it["related"])) } } ?: emptyMap()
+            heard = AllHeard(works, folders)
+        }
     }
-
-    private fun put(csl: Map<String, Any?>): Item = Item(csl).also { require(it.id.isNotEmpty()) { "an item without an id" }; items[it.id] = it }
+    private fun <T> read(f: File, of: (String) -> T): T = try { of(f.readText()) } catch (e: Json.Bad) { throw Damaged("${f.path} cannot be read (${e.message}). Nothing was changed in it.") }
 
     /** Newest first. */
     fun all(): List<Item> = items.values.reversed()
     fun item(id: String): Item? = items[id]
     val size: Int get() = items.size
+    val arrangement: Arrangement get() = arranged
+    /** Deleted last, first. */
+    fun bin(): List<Binned> = bin.values.reversed()
 
-    /** The whole of it as a library to match against, made once and held until something changes. */
+    /** The whole of it as a library to match against, made once and held until something changes. A live citation of a work that was merged into another finds that other. */
     fun library(): ListLibrary = held ?: ListLibrary(items.values.map { it.work }, items.values.associate { it.work to it.csl }).also { held = it }
 
-    private fun write() {
-        held = null
+    // ── changing it ──────────────────────────────────────────────────────
+
+    private fun state() = State(items, arranged, bin, removed, heard)
+    private fun change(items: Map<String, Item> = this.items, arranged: Arrangement = this.arranged, bin: Map<String, Binned> = this.bin, removed: Set<String> = this.removed, heard: AllHeard = this.heard): Change {
+        val before = state()
+        val (oi, oa, ob, or) = listOf(items !== this.items, arranged != this.arranged, bin !== this.bin, removed != this.removed)
+        val oh = heard !== this.heard; this.heard = heard
+        if (!oi && !oa && !ob && !or) { if (oh) writeHeard(); return Change(before, before) }
+        val grows = bin.size > this.bin.size
+        this.items = items; this.arranged = arranged; this.bin = bin; this.removed = removed
+        if (oi) held = null
+        if (quiet) return Change(before, state())
         dir.mkdirs()
-        save(file, Json.write(items.values.map { it.csl }))
-        save(removedFile, Json.write(removed.toList()))
+        // a deletion is in the bin before it leaves the library, and a restoring back in the library before it leaves the bin
+        fun writeBin() { if (ob) save(binFile, Json.write(bin.values.map { mapOf("work" to it.item.csl, "deleted" to it.at, "arranged" to Arrangement.about(it.about)) })) }
+        if (grows) writeBin()
+        if (oi) save(file, Json.write(items.values.map { it.csl }))
+        if (oa) save(arrangementFile, Json.write(arranged.json()))
+        if (!grows) writeBin()
+        if (or || oi && !removedFile.exists()) save(removedFile, Json.write(removed.toList()))
+        if (oh) writeHeard()
+        return Change(before, state())
     }
 
+    /** Takes [c] back and nothing else: what was changed since stays as it is now. */
+    fun undo(c: Change): Change {
+        val b = c.before; val a = c.after
+        fun <V> back(before: Map<String, V>, after: Map<String, V>, now: Map<String, V>): Map<String, V> {
+            if (before === after) return now
+            if (now === after) return before
+            val out = LinkedHashMap<String, V>()
+            for ((k, v) in before) { val n = now[k]; val x = after[k]; if (n === x || n == x) out[k] = v else if (n != null) out[k] = n }
+            for ((k, v) in now) if (k !in before && !(k in after && (after[k] === v || after[k] == v))) out[k] = v
+            return out
+        }
+        val ba = b.arrangement; val aa = a.arrangement; val now = arranged
+        val folders = if (ba.folders == aa.folders) now.folders else if (now.folders == aa.folders) ba.folders
+            else back(ba.folders.associateBy { it.id }, aa.folders.associateBy { it.id }, now.folders.associateBy { it.id }).values.toList()
+        val there = folders.map { it.id }.toSet()
+        val about = back(ba.about, aa.about, now.about).let { m -> if (m.values.none { x -> x.folders.any { it !in there } }) m else m.mapValues { (_, x) -> x.copy(folders = x.folders.filter { it in there }) } }
+        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same)),
+            back(b.bin, a.bin, bin), removed - (a.removed - b.removed) + (b.removed - a.removed),
+            // what was brought in and taken back was never heard
+            if (a.heard !== b.heard && heard === a.heard) b.heard as AllHeard else heard)
+    }
+
+    /** Folders, tags, notes, files: whatever [with] makes of the arrangement. */
+    fun arrange(with: (Arrangement) -> Arrangement): Change = change(arranged = with(arranged))
+
+    /** The next free name for a folder, a note. */
+    fun newId(letter: String, taken: (String) -> Boolean): String = generateSequence { letter + (1..8).map { "23456789abcdefghijkmnpqrstuvwxyz"[Platform.randomBelow(32)] }.joinToString("") }.first { !taken(it) }
+    fun newFolder(name: String, parent: String = "", find: Find? = null): Pair<Folder, Change> {
+        val f = Folder(newId("f-") { arranged.folder(it) != null }, name.trim(), parent, find)
+        return f to change(arranged = arranged.copy(folders = arranged.folders + f))
+    }
+
+    // ── bringing in ──────────────────────────────────────────────────────
+
+    fun bringIn(from: List<Map<String, Any?>>, now: String, again: Boolean = false): Brought = bringIn(Gathered.of(from), now, again)
+
     /**
-     * Works from a file or from Zotero. One with the id of a work here is that work, and is brought up to date unless
-     * the person changed it here; one that is plainly the same work under another id is not added twice. [again]:
-     * what was deleted here comes back too.
+     * Works from a file or from Zotero, with their folders, tags, notes, files and related works where that place has them. A
+     * work with the id of one here is that work, and is brought up to date unless the person changed it here; one that is
+     * plainly the same work under another id is not added twice. [again]: what was deleted here comes back too. [into]: a
+     * folder of ours that everything brought in is put into as well.
      */
-    fun bringIn(from: List<Map<String, Any?>>, now: String, again: Boolean = false): Brought {
+    fun bringIn(from: Gathered, now: String, again: Boolean = false, into: String = ""): Brought {
         var added = 0; var updated = 0; var same = 0; var kept = 0; var here = 0; var gone = 0; var none = 0
+        val items = LinkedHashMap(this.items); var removed = this.removed; val bin = LinkedHashMap(this.bin); var changed = false
+        fun put(csl: Map<String, Any?>): Item = Item(csl).also { items[it.id] = it; changed = true }
         val byDoi = HashMap<String, Item>(); val byTitle = HashMap<String, ArrayList<Item>>()
         fun index(i: Item) { if (i.work.doi.isNotEmpty()) byDoi[normalDoi(i.work.doi)] = i; byTitle.getOrPut(Names.fold(i.work.title)) { ArrayList() } += i }
         items.values.forEach(::index)
-        for (raw in from) {
+        val ours = HashMap<String, String>(); val placed = ArrayList<Pair<String, Gathered.One>>()
+        for (one in from.works) {
+            val raw = one.csl
             val w = CslJson.sourced(listOf(raw)).first().first
-            if (w.title.isEmpty() && w.authors.isEmpty()) { none++; continue }
+            if (w.title.isEmpty() && w.authors.isEmpty() && "title" !in raw) { none++; continue }
             val id = Json.text(raw["id"]).takeIf { it.isNotEmpty() && !Regex("""\d+|work-\d+""").matches(it) } ?: ("eureferences/" + ZoteroAddress.made(w))
+            fun at(x: String) { if (one.key.isNotEmpty()) ours[one.key] = x; placed += x to one }
+            val merged = arranged.same[id]
+            if (merged != null && merged in items) { here++; at(merged); continue }
             val old = items[id]
             if (old != null) {
                 val next = raw + ("id" to id) + ("custom" to custom(raw, old.added, false))
@@ -93,16 +190,86 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                     Json.line(next) == Json.line(old.csl) -> same++
                     else -> { index(put(next)); updated++ }
                 }
-                continue
+                at(id); continue
             }
             if (id in removed && !again) { gone++; continue }
             val twin = (if (w.doi.isNotEmpty()) byDoi[normalDoi(w.doi)] else null)
                 ?: byTitle[Names.fold(w.title)]?.firstOrNull { w.title.isNotEmpty() && it.work.year == w.year && it.work.kind() == w.kind() && Works.same(it.work, w, 0.95) }
-            if (twin != null) { here++; continue }
-            index(put(raw + ("id" to id) + ("custom" to custom(raw, now, false)))); removed -= id; added++
+            if (twin != null) { here++; at(twin.id); continue }
+            index(put(raw + ("id" to id) + ("custom" to custom(raw, now, false)))); if (id in removed) removed = removed - id; bin.remove(id); added++; at(id)
         }
-        if (added + updated > 0) write()
-        return Brought(added, updated, same, kept, here, gone, none)
+        val p = placing(from, placed, ours, now, again, into)
+        val c = change(if (changed) items else this.items, p.arranged, if (bin.size == this.bin.size) this.bin else bin, removed, p.heard)
+        return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing })
+    }
+
+    private class Placing(val arranged: Arrangement, val made: Int, val moved: Int, val heard: AllHeard)
+    /** What [from] says of folders, tags, notes, files and related works, taken over as far as it is news since last time. */
+    private fun placing(from: Gathered, placed: List<Pair<String, Gathered.One>>, ours: Map<String, String>, now: String, again: Boolean, into: String): Placing {
+        var a = arranged; var made = 0; var moved = 0
+        val folders = ArrayList(a.folders); val hf = LinkedHashMap(heard.folders); val own = HashMap<String, String>(); val by = from.folders.associateBy { it.key }
+        fun path(h: Gathered.Holder): List<String> { val out = ArrayList<String>(); var x: Gathered.Holder? = h; while (x != null && out.size < 60) { out += x.name; x = by[x.parent] }; return out.reversed() }
+        fun folder(h: Gathered.Holder, depth: Int = 0): String? {
+            own[h.key]?.let { return it.ifEmpty { null } }
+            val parent = by[h.parent]?.takeIf { depth < 60 }?.let { p -> folder(p, depth + 1) }
+            val known = hf[h.key]; val at = known?.let { k -> folders.indexOfFirst { it.id == k.id } } ?: -1
+            val id: String? = when {
+                at >= 0 -> {
+                    val f = folders[at]
+                    // renamed or moved there since, and left alone here
+                    var n = f
+                    if (h.name != known!!.name && f.name == known.name) n = n.copy(name = h.name)
+                    if (h.parent != known.parent && f.parent == (hf[known.parent]?.id ?: "")) { val p = parent ?: ""; if (p !in Arrangement(folders).within(f.id)) n = n.copy(parent = p) }
+                    folders[at] = n; f.id
+                }
+                // deleted here: it does not come back by itself
+                known != null && !again -> null
+                else -> (Arrangement(folders).byPath(path(h))?.takeIf { h.find == null } ?: Folder(newId("f-") { i -> folders.any { it.id == i } }, h.name, parent ?: "", h.find).also { folders += it; made++ }).id
+            }
+            own[h.key] = id ?: ""; if (id != null || known != null) hf[h.key] = HeardFolder(id ?: known!!.id, h.name, h.parent)
+            return id
+        }
+        from.folders.forEach { folder(it) }
+        // a folder deleted there goes here too once nothing of the person's is in it (below, when it is known what is)
+        val goneThere = if (from.whole) hf.filter { (k, _) -> k !in by && k.startsWith("zotero/") } else emptyMap()
+        a = a.copy(folders = folders)
+        val about = LinkedHashMap(a.about); val hw = LinkedHashMap(heard.works)
+        for ((id, one) in placed) {
+            val was = about[id] ?: About()
+            // kept under the name that place gives the work: two of its works may be one here
+            val hk = Json.text(one.csl["id"]).ifEmpty { id }; val h = hw[hk] ?: Heard()
+            val f = one.folders.mapNotNull { own[it]?.ifEmpty { null } }.distinct(); val t = one.tags.map { it.name }; val r = one.related.mapNotNull { ours[it] }.filter { it != id }.distinct()
+            fun news(there: List<String>, before: List<String>, here: List<String>): List<String> = ((if (from.whole) here.filter { it !in before || it in there } else here) + there.filter { it !in before || again }).distinct()
+            val tags = was.tags.filter { x -> !from.whole || !x.zotero || x.name !in h.tags || x.name in t } + one.tags.filter { x -> !was.tagged(x.name) && (x.name !in h.tags || again) }
+            val notes = ArrayList(was.notes); val hn = LinkedHashMap(h.notes)
+            for (n in one.notes) {
+                val mark = mark(n.text); val i = notes.indexOfFirst { it.from == n.from && n.from.isNotEmpty() }
+                if (i >= 0) { if (mark != hn[n.from] && mark(notes[i].text) == hn[n.from]) notes[i] = notes[i].copy(text = n.text, html = n.html, changed = n.changed) }
+                else if ((n.from !in hn || again) && notes.none { it.text == n.text }) notes += n.copy(id = n.id.ifEmpty { newId("n-") { x -> notes.any { it.id == x } } }, changed = n.changed.ifEmpty { now })
+                if (n.from.isNotEmpty()) hn[n.from] = mark
+            }
+            if (from.whole) { val there = one.notes.map { it.from }.toSet(); notes.removeAll { it.from in hn && it.from !in there && mark(it.text) == hn[it.from] }; hn.keys.retainAll { it in there } }
+            val files = ArrayList(was.files); val hp = LinkedHashMap(h.files)
+            for (x in one.files) {
+                val k = x.from.ifEmpty { x.path }; val i = files.indexOfFirst { it.from.ifEmpty { it.path } == k }
+                if (i >= 0) { if (x.path != hp[k] && files[i].path == hp[k]) files[i] = files[i].copy(path = x.path) } else if ((k !in hp || again) && files.none { it.path == x.path }) files += x
+                hp[k] = x.path
+            }
+            if (from.whole) { val there = one.files.map { it.from.ifEmpty { it.path } }.toSet(); files.removeAll { val k = it.from.ifEmpty { it.path }; k in hp && k !in there && it.path == hp[k] }; hp.keys.retainAll { it in there } }
+            val next = About(news(f, h.folders, was.folders) + (if (into.isNotEmpty() && into !in was.folders && into !in f) listOf(into) else emptyList()), tags.distinctBy { it.name }, notes, files, news(r, h.related, was.related))
+            if (next != was) { if (id in arranged.about || one.folders.isNotEmpty()) moved++; if (next.isEmpty) about.remove(id) else about[id] = next }
+            if (f.isNotEmpty() || t.isNotEmpty() || hn.isNotEmpty() || hp.isNotEmpty() || r.isNotEmpty() || hk in hw)
+                hw[hk] = if (from.whole) Heard(f, t, hn, hp, r) else Heard((h.folders + f).distinct(), (h.tags + t).distinct(), hn, hp, (h.related + r).distinct())
+        }
+        for ((k, g) in goneThere) { hf.remove(k); if (a.folder(g.id) != null && a.inside(g.id).isEmpty() && about.values.none { g.id in it.folders }) a = a.copy(folders = a.folders.filter { it.id != g.id }) }
+        return Placing(a.copy(about = if (about == a.about) a.about else about, colours = if (from.colours.keys.all { it in a.colours }) a.colours else a.colours + from.colours.filterKeys { it !in a.colours }), made, moved,
+            if (hw == heard.works && hf == heard.folders) heard else AllHeard(hw, hf))
+    }
+    private fun mark(text: String): String = Platform.sha256(text).take(6).joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+    private fun writeHeard() {
+        dir.mkdirs()
+        save(heardFile, Json.write(linkedMapOf("folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) }, "works" to heard.works.mapValues { (_, h) -> LinkedHashMap<String, Any?>().also { o ->
+            if (h.folders.isNotEmpty()) o["folders"] = h.folders; if (h.tags.isNotEmpty()) o["tags"] = h.tags; if (h.notes.isNotEmpty()) o["notes"] = h.notes; if (h.files.isNotEmpty()) o["files"] = h.files; if (h.related.isNotEmpty()) o["related"] = h.related } })))
     }
 
     private fun custom(raw: Map<String, Any?>, added: String, edited: Boolean): Map<String, Any?> {
@@ -110,63 +277,119 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         return old + (OURS to (linkedMapOf<String, Any?>("added" to added).also { if (edited) it["edited"] = true }))
     }
 
+    // ── one work, or several ─────────────────────────────────────────────
+
     /** A work the person typed ([id] null), or changed. What the form does not show of it stays as it was. */
-    fun keep(id: String?, work: Work, now: String): Item {
-        val old = id?.let { items[it] }
-        val raw = if (old == null) CslJson.item(work) - "citation-key" else CslJson.changed(old.csl, work)
-        val at = old?.id ?: generateSequence(0) { it + 1 }.map { "eureferences/" + ZoteroAddress.made(work) + if (it == 0) "" else "-$it" }.first { it !in items }
-        val item = put(raw + ("id" to at) + ("custom" to custom(raw, old?.added ?: now, old != null)))
-        removed -= at
-        write()
+    fun keep(id: String?, work: Work, now: String): Item = keepCsl(id, id?.let { items[it] }?.let { CslJson.changed(it.csl, work) } ?: (CslJson.item(work) - "citation-key"), now)
+
+    /** The same for a whole CSL item, every field of it. [about] is how a new one is arranged from the start. */
+    fun keepCsl(id: String?, csl: Map<String, Any?>, now: String, about: About = About()): Item {
+        val old = id?.let { items[it] }; val work = CslJson.sourced(listOf(csl)).first().first
+        val at = old?.id ?: generateSequence(0) { it + 1 }.map { "eureferences/" + ZoteroAddress.made(work.copy(key = "")) + if (it == 0) "" else "-$it" }.first { it !in items && it !in bin }
+        val item = Item(csl + ("id" to at) + ("custom" to custom(csl, old?.added ?: now, old != null)))
+        change(LinkedHashMap(items).also { it[at] = item }, if (about.isEmpty) arranged else arranged.with(at, about), removed = removed - at)
         return item
     }
 
-    /** Takes works out; [putBack] with what this returns undoes it. */
-    fun remove(ids: Collection<String>): List<Map<String, Any?>> {
-        val before = items.values.map { it.csl }
-        for (id in ids) if (items.remove(id) != null) removed += id
-        write()
-        return before
+    /** Puts works in the bin, with their folders, tags and notes; [undo] with what this returns, or [restore], brings them back. */
+    fun remove(ids: Collection<String>, now: String = ""): Change {
+        val gone = ids.filter { it in items }; if (gone.isEmpty()) return Change(state(), state())
+        val bin = LinkedHashMap(bin); for (i in gone) { bin.remove(i); bin[i] = Binned(items.getValue(i), now, arranged.of(i)) }
+        val set = gone.toSet()
+        return change(LinkedHashMap(items).also { m -> set.forEach { m.remove(it) } }, arranged.copy(about = arranged.about - set), bin, removed + set)
+    }
+    fun putBack(c: Change) { undo(c) }
+
+    /** Out of the bin and back where they stood; a folder that is gone since is left out. */
+    fun restore(ids: Collection<String>): Change {
+        val back = ids.mapNotNull { bin[it] }; val there = arranged.folders.map { it.id }.toSet(); val set = back.map { it.item.id }.toSet()
+        var a = arranged.copy(same = arranged.same - set)
+        for (b in back) b.about.copy(folders = b.about.folders.filter { it in there }).let { if (!it.isEmpty) a = a.with(b.item.id, it) }
+        return change(LinkedHashMap(items).also { m -> for (b in back) m[b.item.id] = b.item }, a, bin - set, removed - set)
+    }
+    /** Out of the bin for good ([ids] null: all of it). They stay out when their library is brought in again. */
+    fun empty(ids: Collection<String>? = null): Change = change(bin = if (ids == null) emptyMap() else bin - ids.toSet())
+
+    /** [others] become one with [into]: what only they know goes to it, they go to the bin, and what comes in under their names finds it. */
+    fun merge(into: String, others: Collection<String>, now: String = ""): Change {
+        val keep = items[into] ?: return Change(state(), state()); val gone = others.filter { it != into && it in items }; if (gone.isEmpty()) return Change(state(), state())
+        fun placed(i: String) = items.getValue(i).let { Placed(it.csl, it.work, arranged.of(i)) }
+        val (csl, about) = Doubles.merged(placed(into), gone.map(::placed))
+        val set = gone.toSet(); val bin = LinkedHashMap(bin); for (i in gone) { bin.remove(i); bin[i] = Binned(items.getValue(i), now, arranged.of(i)) }
+        val item = Item(csl + ("custom" to custom(csl, gone.map { items.getValue(it).added }.plus(keep.added).filter { it.isNotEmpty() }.minOrNull() ?: "", true)))
+        val related = arranged.about.mapValues { (k, a) -> if (a.related.none { it in set }) a else a.copy(related = a.related.map { if (it in set) into else it }.distinct().filter { it != k }) }
+        return change(LinkedHashMap(items).also { m -> m[into] = item; set.forEach { m.remove(it) } }, arranged.copy(about = related - set, same = arranged.same.mapValues { if (it.value in set) into else it.value } + gone.associateWith { into }).with(into, about), bin, removed)
     }
 
-    /** The library as it was before a [remove]; what came in since stays. */
-    fun putBack(before: List<Map<String, Any?>>) {
-        val now = items.values.map { it.csl }
-        items.clear()
-        for (c in before) put(now.firstOrNull { it["id"] == c["id"] } ?: c)
-        for (c in now) if (Json.text(c["id"]) !in items) put(c)
-        removed -= items.keys
-        write()
+    /** Several groups merged as one change: each pair is the work that stays and those that go into it. */
+    fun mergeAll(groups: List<Pair<String, List<String>>>, now: String = ""): Change {
+        val before = state(); var after = before
+        // the files are written once, after the last
+        held = null; quiet = true
+        try { for ((into, others) in groups) after = merge(into, others, now).let { if (it.nothing) after else it.after } } finally { quiet = false }
+        if (after === before) return Change(before, before)
+        items = before.items; arranged = before.arrangement; bin = before.bin; removed = before.removed
+        return change(after.items, after.arrangement, after.bin, after.removed)
     }
+    private var quiet = false
 
-    /** The library, or [ids] of it, as a file another program reads; by [name]: .bib is BibTeX, anything else CSL-JSON, without our own marks. */
-    fun export(name: String, ids: Collection<String>? = null): String {
+    // ── taking it elsewhere ──────────────────────────────────────────────
+
+    /**
+     * The library, or [ids] of it, as a file another program reads; by [name]: .bib is BibTeX, anything else CSL-JSON,
+     * without our own marks. [arranged]: with folders, tags, notes and files too, for eureferences elsewhere ([Carried]).
+     */
+    fun export(name: String, ids: Collection<String>? = null, arranged: Boolean = false): String {
         val some = if (ids == null) items.values.toList() else ids.mapNotNull { items[it] }
         if (name.lowercase().let { it.endsWith(".bib") || it.endsWith(".bibtex") }) return BibTex.write(some.map { if (it.work.key == it.id) it.work.copy(key = "") else it.work })
-        return Json.write(some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } })
+        val plain = some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } }
+        return Json.write(if (arranged) Carried.write(plain, this.arranged) else plain)
+    }
+
+    /** The library, or [ids] of it, in the form [how] names. */
+    fun export(how: Out, ids: Collection<String>? = null): String {
+        val json = export("x.json", ids, arranged = how == Out.EVERYTHING); if (how == Out.EVERYTHING || how == Out.CSL) return json
+        val items = CslJson.items(json).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }
+        // only the folders that hold something of it, and those they stand in
+        val a = if (ids == null) arranged else { val set = ids.toSet(); val used = arranged.about.filterKeys { it in set }.values.flatMap { it.folders }.toSet(); val keep = HashSet<String>(); for (f in used) { var x = arranged.folder(f); while (x != null && keep.add(x.id)) x = arranged.folder(x.parent) }; arranged.copy(folders = arranged.folders.filter { it.id in keep }) }
+        return when (how) { Out.RDF -> ZoteroRdf.write(items, a); Out.RIS -> RisFull.write(items, a); Out.BIBTEX -> BibLatex.write(items, a, old = true); else -> BibLatex.write(items, a) }
     }
 
     companion object {
-        private const val OURS = "eureferences"
+        private const val OURS = Carried.OURS
 
         /**
          * What a file, or text the person pasted, holds, as items for [bringIn]: CSL-JSON whole as it is, BibTeX, RIS, and
          * else each line read as one entry of a reference list ("Okafor, J. A. (2019). Tidal memory…").
          * [name] may be empty. Throws [Json.Bad] for JSON that is broken; an empty list when nothing was found.
          */
-        fun itemsOf(name: String, text: String): List<Map<String, Any?>> {
+        fun itemsOf(name: String, text: String): List<Map<String, Any?>> = gathered(name, text).works.map { it.csl }
+
+        /** The same with the folders, tags, notes and files the file carries. [beside]: the folder the file stands in, which the paths in a Zotero export start from. */
+        fun gathered(name: String, text: String, beside: String = ""): Gathered {
             val start = text.removePrefix("\uFEFF").trimStart()
             val lower = name.lowercase()
-            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) return CslJson.items(text).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }
+            if (lower.endsWith(".rdf") || (start.startsWith("<") && "<rdf:RDF" in start.take(3000))) return ZoteroRdf.read(text, beside)
+            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) return Carried.read(CslJson.items(text).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) })
+            if (lower.endsWith(".bib") || lower.endsWith(".bibtex") || Regex("""(?m)^\s*@\w+\s*[{(]""").containsMatchIn(text)) return BibTex.gathered(text, beside)
             val works = when {
-                lower.endsWith(".bib") || lower.endsWith(".bibtex") || Regex("""(?m)^\s*@\w+\s*[{(]""").containsMatchIn(text) -> BibTex.parse(text)
-                lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text) -> Ris.parse(text)
+                lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text) -> return Ris.gathered(text)
                 else -> start.lines().map { it.trim() }.filter { it.length > 20 }.map { RefList.parse(it).work }.filter { it.title.isNotEmpty() && (it.authors.isNotEmpty() || it.year != null) }
             }
             // a work that came without a key gets its name from what it is, never from its place in the file
-            return works.map { w -> CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it } }
+            return Gathered.of(works.map { w -> CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it } })
         }
         // "[1] Okafor, …" is a numbered list, not JSON
         private fun String.endsWithJson() = trimEnd().endsWith("]") && '{' in this
     }
+}
+
+/** The kinds of file a library is written as. */
+enum class Out(val label: String, val ending: String, val about: String) {
+    EVERYTHING("eureferences, everything", "json", "With folders, tags, notes and links to files, for eureferences on another device. Other programs read the works in it."),
+    RDF("Zotero, with folders", "rdf", "Zotero RDF: Zotero brings it in with its folders, tags and notes."),
+    CSL("CSL JSON", "json", "The works alone, for Zotero, Pandoc and others."),
+    BIBLATEX("BibLaTeX", "bib", "For LaTeX with biber, with tags as keywords."),
+    BIBTEX("BibTeX", "bib", "For older LaTeX and older programs."),
+    RIS("RIS", "ris", "For EndNote, Mendeley and databases."),
 }

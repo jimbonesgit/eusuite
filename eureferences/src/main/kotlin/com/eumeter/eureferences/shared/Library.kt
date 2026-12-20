@@ -1,0 +1,543 @@
+package com.eumeter.eureferences.shared
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row as LayoutRow
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FilterNone
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.eumeter.eureferences.Find
+import com.eumeter.eureferences.Folder
+import com.eumeter.eureferences.Json
+import com.eumeter.eureferences.Placed
+import com.eumeter.eureferences.Work
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuIconAction
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuListBar
+import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuOutlinedTextField
+import com.eumeter.look.EuSelection
+import com.eumeter.look.EuSelectionBar
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortHead
+import com.eumeter.look.EuSortKey
+import com.eumeter.look.EuTopBar
+import com.eumeter.look.rememberEuSort
+import kotlin.math.roundToInt
+
+internal val SORTS = listOf(
+    EuSortKey(SortBy.ADDED, "Added", startsAscending = false), EuSortKey(SortBy.YEAR, "Year", startsAscending = false),
+    EuSortKey(SortBy.AUTHOR, "Who"), EuSortKey(SortBy.TITLE, "Title"), EuSortKey(SortBy.WHERE, "Published in"), EuSortKey(SortBy.TYPE, "Kind"),
+)
+
+/** What is asked of the person over the library; one at a time. */
+internal sealed interface Ask {
+    data class NewFolder(val parent: String, val works: Set<String> = emptySet()) : Ask
+    data class Rename(val folder: Folder) : Ask
+    data class MoveFolder(val folder: Folder) : Ask
+    data class DeleteFolder(val folder: Folder) : Ask
+    data class Search(val folder: Folder?, val find: Find) : Ask
+    data class Folders(val ids: Set<String>) : Ask
+    data class MoveTo(val ids: Set<String>, val from: String) : Ask
+    data class Tags(val ids: Set<String>) : Ask
+    data class Export(val ids: Set<String>?, val name: String?) : Ask
+    data class Delete(val ids: Set<String>) : Ask
+    data class RenameTag(val tag: String) : Ask
+    data class DeleteTag(val tag: String) : Ask
+}
+
+// ── dragging, with a mouse ───────────────────────────────────────────────
+
+/** Works, or a folder, held by the mouse over the side list. */
+internal class Dragging {
+    var works by mutableStateOf<Set<String>>(emptySet())
+    var folder by mutableStateOf<String?>(null)
+    var at by mutableStateOf(Offset.Zero)
+    var shift by mutableStateOf(false)
+    val on: Boolean get() = works.isNotEmpty() || folder != null
+    val targets = mutableStateMapOf<String, Rect>()
+    /** The folder under the pointer, and for a dragged folder whether it lands before (-1), in (0) or after it (1). */
+    val over: Pair<String, Int>? get() {
+        val (id, r) = targets.entries.firstOrNull { (_, r) -> r.contains(at) } ?: return null
+        val y = (at.y - r.top) / r.height
+        return id to if (folder == null) 0 else if (y < 0.28f) -1 else if (y > 0.72f) 1 else 0
+    }
+    fun drop(store: Store, done: () -> Unit) {
+        val o = over; val a = store.arrangement
+        if (o != null) {
+            val f = folder; val t = a.folder(o.first)
+            if (f != null && t != null) when (o.second) {
+                0 -> if (t.find == null) store.moveFolder(f, t.id)
+                -1 -> store.moveFolder(f, t.parent, t.id)
+                else -> a.inside(t.parent).let { l -> store.moveFolder(f, t.parent, l.getOrNull(l.indexOfFirst { it.id == t.id } + 1)?.id) }
+            } else if (t != null && t.find == null && works.isNotEmpty()) store.file(works, t.id, out = (store.place as? Place.In)?.folder?.takeIf { shift && it != t.id && a.folder(it)?.find == null })
+            done()
+        }
+        works = emptySet(); folder = null
+    }
+}
+
+// ── the library ──────────────────────────────────────────────────────────
+
+/**
+ * The library: folders and views at the side, the works in the middle, the one that is open beside them. Where there is
+ * no room for that (a phone), the first page is the folders, and [listOpen] the works of the one that was pressed.
+ */
+@Composable
+internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: String, onQuery: (String) -> Unit, openId: String?, open: (Page) -> Unit, close: () -> Unit, listOpen: Boolean, onList: (Boolean) -> Unit, onNarrow: (Boolean) -> Unit) {
+    var ask by remember { mutableStateOf<Ask?>(null) }
+    val drag = remember { Dragging() }
+    val place = store.place
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(store.rows) { selection.keepOnly(store.rows.map { it.id }) }
+    LaunchedEffect(place) { selection.clear() }
+    val openRow = openId?.let { id -> store.rows.firstOrNull { it.id == id } }
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
+        val narrow = maxWidth < 640.dp; val roomy = maxWidth >= 980.dp
+        LaunchedEffect(narrow) { onNarrow(narrow) }
+        // nothing to arrange yet: the empty page alone, with its ways in
+        val bare = store.ready && store.rows.isEmpty() && store.arrangement.folders.isEmpty() && store.bin.isEmpty()
+        val go: (Place) -> Unit = { p -> store.place = p; onList(true); if (openId != null) close() }
+        val page: @Composable (Modifier, Boolean) -> Unit = { m, alone -> if (openRow != null) WorkPane(store, openRow, m, if (alone) close else null, open = open, close = close, ask = { ask = it }) }
+        when {
+            narrow && openRow != null -> page(Modifier.fillMaxSize(), true)
+            narrow && !listOpen && !bare && query.isBlank() -> Column(Modifier.fillMaxSize()) {
+                HomeBar(store, open, { ask = it }); Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                SearchField(query, { onQuery(it) }, "Search everything", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
+                Places(store, null, go, { ask = it }, open, drag, Modifier.fillMaxSize())
+            }
+            narrow -> Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, true, if (bare) null else { { if (selection.active) selection.clear() else { onQuery(""); onList(false) } } }, Modifier.fillMaxSize())
+            else -> LayoutRow(Modifier.fillMaxSize()) {
+                if (!bare) { Places(store, place, go, { ask = it }, open, drag, Modifier.width(if (roomy) 236.dp else 200.dp).fillMaxHeight()); VerticalDivider() }
+                if (!roomy && openRow != null) page(Modifier.weight(1f).fillMaxHeight(), true)
+                else Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, false, null, Modifier.weight(1f).fillMaxHeight())
+                if (roomy && openRow != null) { VerticalDivider(); page(Modifier.width(this@BoxWithConstraints.maxWidth * 0.34f).fillMaxHeight(), false) }
+            }
+        }
+        if (drag.on) {
+            val t = drag.over?.let { store.arrangement.folder(it.first) }; val f = drag.folder?.let { store.arrangement.folder(it) }
+            val what = if (f != null) "“${f.name}”" else if (drag.works.size == 1) "1 work" else "${drag.works.size} works"
+            val words = when { t == null -> what; t.find != null && (f == null || drag.over!!.second == 0) -> "“${t.name}” fills itself"; f != null -> if (drag.over!!.second == 0) "$what into “${t.name}”" else what
+                drag.shift && store.place is Place.In -> "Move $what to “${t.name}”"; else -> "$what also in “${t.name}”" }
+            Surface(Modifier.offset { IntOffset((drag.at.x - origin.x).roundToInt() + 14, (drag.at.y - origin.y).roundToInt() + 10) }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp) {
+                EuLabel(words, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    ask?.let { a -> Asks(store, a, { ask = it }, onDeleted = { ids -> if (openId in ids) close(); selection.clear() }, selection = selection) }
+}
+
+@Composable
+private fun HomeBar(store: Store, open: (Page) -> Unit, ask: (Ask) -> Unit, title: String = "eureferences", onBack: (() -> Unit)? = null, more: @Composable RowScope.() -> Unit = {}) = EuTopBar(title, onBack = onBack) {
+    more()
+    EuIconAction(EuIcons.Add, "Add a work", { open(Page.Edit(null)) }, tooltip = tip(store))
+    EuIconAction(Icons.Outlined.LibraryBooks, if (store.side.phone) "Bring in a library or a reference" else "Bring in from Zotero or a file", { open(Page.BringIn) }, tooltip = tip(store))
+    EuIconAction(Icons.Outlined.Description, "A Word document", { open(Page.Document) }, tooltip = tip(store))
+    EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
+        StyleChoice(store)
+        Switch("Folders show what is inside them", store.below) { store.showBelow(it) }
+        Action("Export the library…", enabled = store.rows.isNotEmpty()) { ask(Ask.Export(null, null)) }
+    }
+}
+
+@Composable
+internal fun SearchField(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) =
+    EuOutlinedTextField(query, onQuery, modifier.fillMaxWidth().testTag("search"), singleLine = true, placeholder = { Text(hint, maxLines = 1) }, leadingIcon = { Icon(EuIcons.Search, null, Modifier.size(18.dp)) },
+        trailingIcon = if (query.isEmpty()) null else { { EuIconAction(EuIcons.Close, "Clear", { onQuery("") }) } })
+
+// ── folders and views ────────────────────────────────────────────────────
+
+/** A tag's colours to choose from: the family's own warm tones and quiet others that can be told apart on dark and light. */
+internal val TAG_COLOURS = listOf("#D4860A", "#CF6A35", "#B85068", "#8E6BB0", "#4F82B8", "#3E9A94", "#6E9A3E", "#9A8878")
+internal fun colour(hex: String?): Color? = hex?.removePrefix("#")?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask) -> Unit, open: (Page) -> Unit, drag: Dragging, modifier: Modifier) {
+    val a = store.arrangement; val state = rememberLazyListState()
+    val tree = remember(a.folders, store.shut) { a.tree { it.id !in store.shut } }
+    val parents = remember(a.folders) { a.folders.map { it.parent }.toSet() }
+    val tags = remember(store.uses, a.colours, store.tags) { (store.tags.toList() + a.colours.keys.filter { it in store.uses } + store.uses.entries.filter { it.key !in a.colours }.sortedByDescending { it.value }.take(if (store.side.phone) 12 else 24).map { it.key }).distinct() }
+    DisposableEffect(Unit) { onDispose { drag.targets.clear() } }
+    Box(modifier) {
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+            item("all") { View(store, Place.All, Icons.Outlined.AutoStories, store.rows.size, current, go) }
+            item("recent") { View(store, Place.Recent, Icons.Outlined.Schedule, null, current, go) }
+            item("loose") { View(store, Place.Loose, Icons.Outlined.FolderOff, remember(store.rows) { store.rows.count { it.about.folders.isEmpty() } }, current, go) }
+            item("doubles") { View(store, Place.Doubles, Icons.Outlined.FilterNone, store.doubles.size, current, go) }
+            item("bin") { View(store, Place.Bin, EuIcons.Delete, store.bin.size, current, go) }
+            item("folders") { Head("Folders") {
+                EuIconAction(Icons.Outlined.ManageSearch, "New saved search", { ask(Ask.Search(null, Find())) }, Modifier.size(32.dp), tooltip = tip(store))
+                EuIconAction(Icons.Outlined.CreateNewFolder, "New folder", { ask(Ask.NewFolder("")) }, Modifier.size(32.dp), tooltip = tip(store)) } }
+            if (tree.isEmpty()) item("none") { Quiet("None yet. A work can be in several folders at once.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            items(tree, key = { it.first.id }) { (f, d) -> FolderRow(store, f, d, f.id in parents, current == Place.In(f.id), go, ask, drag) }
+            if (tags.isNotEmpty()) item("tags") { Head("Tags") { if (store.tags.isNotEmpty()) TextButton({ store.tags = emptySet() }, Modifier.height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel("Clear") } } }
+            if (tags.isNotEmpty()) item("tagflow") {
+                FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (t in tags) TagChip(store, t, on = t in store.tags, count = store.uses[t], onClick = { store.tags = if (t in store.tags) store.tags - t else store.tags + t; if (current == null) go(Place.All) })
+                }
+            }
+            if (store.uses.isNotEmpty()) item("alltags") { TextButton({ open(Page.Tags) }, Modifier.padding(horizontal = 4.dp)) { EuLabel("All ${store.uses.size} tags") } }
+        }
+        SideBar(state)
+    }
+}
+
+@Composable
+private fun Head(words: String, more: @Composable RowScope.() -> Unit) = LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 2.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+    EuLabel(words, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge); more()
+}
+
+@Composable
+private fun rowHeight(store: Store) = if (store.side.phone) 48.dp else 32.dp
+
+@Composable
+private fun View(store: Store, p: Place, icon: ImageVector, count: Int?, current: Place?, go: (Place) -> Unit) {
+    val c = MaterialTheme.colorScheme; val on = p == current
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 6.dp).background(if (on) c.secondaryContainer else Color.Transparent, RoundedCornerShape(8.dp)).clickable { go(p) }.heightIn(min = rowHeight(store)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(10.dp))
+        EuLabel(store.name(p), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        if (count != null && count > 0) Quiet("$count")
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: Boolean, go: (Place) -> Unit, ask: (Ask) -> Unit, drag: Dragging) {
+    val c = MaterialTheme.colorScheme; var menu by remember { mutableStateOf(false) }; var corner by remember { mutableStateOf(Offset.Zero) }
+    val over = drag.over?.takeIf { drag.on && it.first == f.id }
+    DisposableEffect(f.id) { onDispose { drag.targets.remove(f.id) } }
+    Box {
+        LayoutRow(
+            Modifier.fillMaxWidth().onGloballyPositioned { drag.targets[f.id] = it.boundsInRoot(); corner = it.positionInRoot() }.padding(horizontal = 6.dp)
+                .background(if (over?.second == 0 && f.find == null) c.primary.copy(alpha = 0.28f) else if (on) c.secondaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
+                .secondary { menu = true }
+                .then(if (store.side.phone) Modifier else Modifier.pointerInput(f.id) { detectDragGestures(onDragStart = { drag.folder = f.id; drag.at = corner + it }, onDragEnd = { drag.drop(store) {} }, onDragCancel = { drag.folder = null }) { ch, _ -> ch.consume(); drag.at = corner + ch.position } })
+                .combinedClickable(onLongClick = { menu = true }) { go(Place.In(f.id)) }.heightIn(min = rowHeight(store)).padding(start = (4 + 14 * depth).dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(if (store.side.phone) 32.dp else 22.dp).then(if (holds) Modifier.clickable(onClickLabel = "Open or close") { store.fold(f.id) } else Modifier), contentAlignment = Alignment.Center) {
+                if (holds) Icon(if (f.id in store.shut) EuIcons.Next else EuIcons.Previous, if (f.id in store.shut) "Closed" else "Open", Modifier.size(16.dp), tint = c.onSurfaceVariant)
+            }
+            Icon(if (f.find != null) Icons.Outlined.ManageSearch else Icons.Outlined.Folder, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
+            EuLabel(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            store.counts[f.id]?.let { if (it > 0) Quiet("$it") }
+            if (store.side.phone || on) EuIconAction(EuIcons.More, "What can be done with this folder", { menu = true }, Modifier.size(if (store.side.phone) 40.dp else 26.dp)) else Spacer(Modifier.width(8.dp))
+        }
+        if (over != null && over.second != 0) HorizontalDivider(Modifier.align(if (over.second < 0) Alignment.TopStart else Alignment.BottomStart).padding(start = (10 + 14 * depth).dp), thickness = 2.dp, color = c.primary)
+        DropdownMenu(menu, { menu = false }) {
+            @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { menu = false; act() })
+            f.find?.let { q -> m("Change the search") { ask(Ask.Search(f, q)) } } ?: m("New folder inside") { ask(Ask.NewFolder(f.id)) }
+            m("Rename") { ask(Ask.Rename(f)) }
+            m("Move up") { store.nudge(f.id, down = false) }; m("Move down") { store.nudge(f.id, down = true) }
+            m("Move to…") { ask(Ask.MoveFolder(f)) }
+            m("Export…") { ask(Ask.Export(store.held(Place.In(f.id)).map { it.id }.toSet(), f.name)) }
+            HorizontalDivider()
+            EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask(Ask.DeleteFolder(f)) })
+        }
+    }
+}
+
+/** The right mouse button, pressed on it. */
+private fun Modifier.secondary(act: () -> Unit): Modifier = this.pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; act() } } } }
+
+@Composable
+internal fun TagChip(store: Store, name: String, on: Boolean, count: Int? = null, onRemove: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    val c = MaterialTheme.colorScheme; val own = colour(store.arrangement.colours[name])
+    LayoutRow(Modifier.background(if (on) c.primary.copy(alpha = 0.30f) else c.surfaceVariant, CircleShape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = if (store.side.phone) 36.dp else 26.dp).padding(start = 10.dp, end = if (onRemove != null) 2.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (own != null) { Box(Modifier.size(9.dp).background(own, CircleShape)); Spacer(Modifier.width(6.dp)) }
+        EuLabel(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+        if (count != null) { Spacer(Modifier.width(6.dp)); Quiet("$count") }
+        if (onRemove != null) EuIconAction(EuIcons.Close, "Take “$name” off", onRemove, Modifier.size(24.dp).padding(4.dp))
+    }
+}
+
+// ── the works ────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Middle(store: Store, selection: EuSelection<String>, query: String, onQuery: (String) -> Unit, openId: String?, open: (Page) -> Unit, ask: (Ask) -> Unit, drag: Dragging, narrow: Boolean, onBack: (() -> Unit)?, modifier: Modifier) {
+    val place = store.place
+    key(place.slot) {
+        val sort = rememberEuSort("works." + place.slot, SORTS, EuSort(SortBy.ADDED, false), store.memory) { it.name }
+        val shown = remember(store.rows, store.arrangement, store.doubles, store.below, store.tags, place, query, sort.value) { store.shown(query, sort.value.key, sort.value.ascending, place) }
+        val from = (place as? Place.In)?.folder?.let { store.arrangement.folder(it) }
+        Column(modifier) {
+            if (selection.active) {
+                val picked = shown.filter { it.id in selection }.map { it.work }; val ids = selection.keys
+                EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = tip(store)) {
+                    if (!narrow) EuIconAction(Icons.Outlined.FormatQuote, "Copy as one citation", { store.copyCitation(picked) }, tooltip = tip(store))
+                    EuIconAction(Icons.Outlined.ContentCopy, "Copy as a list", { store.copyList(picked) }, tooltip = tip(store))
+                    EuIconAction(Icons.Outlined.Folder, "Folders", { ask(Ask.Folders(ids)) }, tooltip = tip(store))
+                    EuIconAction(Icons.Outlined.Sell, "Tags", { ask(Ask.Tags(ids)) }, tooltip = tip(store))
+                    EuIconAction(EuIcons.Delete, "Delete", { ask(Ask.Delete(ids)) }, tint = MaterialTheme.colorScheme.error, tooltip = tip(store))
+                    Box { var more by remember { mutableStateOf(false) }
+                        EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
+                        DropdownMenu(more, { more = false }) {
+                            @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { more = false; act() })
+                            m("Select all ${shown.size}") { selection.selectAll(shown.map { it.id }) }
+                            m("Copy as one citation") { store.copyCitation(picked) }
+                            if (from != null && from.find == null) { m("Move to…") { ask(Ask.MoveTo(ids, from.id)) }; m("Take out of “${from.name}”") { store.unfile(ids, from.id); selection.clear() } }
+                            if (ids.size > 1) m("Merge into one") { val best = shown.filter { it.id in ids }.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }
+                            if (ids.size > 1) m("Mark as related") { for (i in ids.take(40)) store.relate(i, ids.take(40).toSet()); selection.clear() }
+                            m("Export…") { ask(Ask.Export(ids, null)) }
+                        } }
+                }
+            } else HomeBar(store, open, ask, if (narrow || place != Place.All) store.name(place).ifEmpty { "All works" } else "eureferences", onBack)
+            store.damaged?.let { SelectionContainer { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
+            Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            if (place == Place.Bin) { BinList(store); return@Column }
+            if (store.ready && store.rows.isEmpty() && store.damaged == null) { Empty(store, open); return@Column }
+            if (store.rows.isEmpty()) return@Column
+            if (place != Place.Doubles) {
+                SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
+                if (store.tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in store.tags) TagChip(store, t, true, onRemove = { store.tags = store.tags - t }) }
+                val all = store.held(place).size
+                EuListBar(if (narrow) sort.value else null, SORTS, { sort.set(it) }, Modifier.padding(start = if (narrow) 6.dp else 16.dp, end = 12.dp)) {
+                    if (query.isNotBlank() || store.tags.isNotEmpty()) TextButton({ ask(Ask.Search(null, Find(query.trim(), store.tags.toList(), folder = from?.takeIf { it.find == null }?.id.orEmpty()))) }) { EuLabel("Save this search") }
+                    Quiet(if (shown.size == all) (if (all == 1) "1 work" else "$all works") else "${shown.size} of $all")
+                    if (!narrow) { Spacer(Modifier.width(8.dp)); ColumnPick(store, place) }
+                }
+            }
+            when {
+                place == Place.Doubles -> DoublesList(store, open)
+                shown.isEmpty() -> Quiet(if (query.isNotBlank() || store.tags.isNotEmpty()) "Nothing here has all of that." else if (from?.find != null) "Nothing in your library fits this search yet." else if (from != null) (if (store.side.phone) "Nothing in this folder yet. Select works anywhere, then Folders." else "Nothing in this folder yet. Drag works onto it, or select them and press Folders.") else "Nothing here.", Modifier.padding(16.dp))
+                narrow -> Rows(store, shown, selection, openId, open, ask, drag, null, sort.value) { sort.set(it) }
+                else -> { @Suppress("UNUSED_EXPRESSION") store.columnsTurn; Rows(store, shown, selection, openId, open, ask, drag, remember(place, store.columnsTurn) { store.columns(place) }, sort.value) { sort.set(it) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnPick(store: Store, place: Place) = Box {
+    var on by remember { mutableStateOf(false) }; val now = remember(place, store.columnsTurn) { store.columns(place) }
+    EuIconAction(Icons.Outlined.ViewColumn, "Columns", { on = true }, Modifier.size(32.dp), tooltip = tip(store))
+    DropdownMenu(on, { on = false }) {
+        for (x in Col.entries) EuMenuItem(text = { EuLabel(x.label) }, enabled = x != Col.TITLE, trailingIcon = if (x in now) { { Icon(EuIcons.Done, "shown") } } else null,
+            onClick = { store.takeColumns(place, Col.entries.filter { c -> if (c == x) x !in now else c in now }) })
+        Quiet("Remembered for each folder.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+internal fun names(w: Work): String = w.authors.map { it.family }.let { if (it.size > 3) it.take(2).joinToString(", ") + " and ${it.size - 2} more" else it.joinToString(", ") }
+
+private fun RowScope.cell(c: Col): Modifier = when (c) { Col.AUTHOR -> Modifier.weight(1.15f); Col.YEAR -> Modifier.width(52.dp); Col.TITLE -> Modifier.weight(2.4f); Col.WHERE -> Modifier.weight(1.2f); Col.TYPE -> Modifier.width(116.dp); Col.ADDED -> Modifier.width(84.dp); Col.TAGS -> Modifier.weight(0.9f) }
+
+/** The works themselves: rows of columns under their headings with a mouse ([columns]), two lines each without. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>, openId: String?, open: (Page) -> Unit, ask: (Ask) -> Unit, drag: Dragging, columns: List<Col>?, sort: EuSort<SortBy>, onSort: (EuSort<SortBy>) -> Unit) {
+    val state = rememberLazyListState(); val c = MaterialTheme.colorScheme
+    var anchor by remember { mutableStateOf(0) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(sort) { if (first) first = false else state.scrollToItem(0) }
+    Column(Modifier.fillMaxSize()) {
+        if (columns != null) {
+            LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (x in columns) if (x == Col.TAGS) EuLabel("Tags", cell(x).padding(vertical = 6.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium) else EuSortHead(SORTS.first { it.key == x.sort }, sort, onSort, cell(x))
+            }
+            HorizontalDivider()
+        }
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state) {
+                itemsIndexed(shown, key = { _, r -> r.id }) { i, r ->
+                    var ctrl by remember { mutableStateOf(false) }; var shift by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var corner by remember { mutableStateOf(Offset.Zero) }
+                    val on = r.id in selection; val rows by rememberUpdatedState(shown)
+                    // what is meant by an act on this row: everything selected when it is one of them, else this one
+                    val meant = { if (r.id in selection) selection.keys else setOf(r.id) }
+                    Box {
+                        Column(
+                            Modifier.fillMaxWidth().background(if (on) c.secondaryContainer else if (r.id == openId) c.surfaceContainerHigh else c.background)
+                                .onGloballyPositioned { corner = it.positionInRoot() }
+                                .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (e.type == PointerEventType.Press) { ctrl = e.keyboardModifiers.isCtrlPressed; shift = e.keyboardModifiers.isShiftPressed; if (e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; menu = true } }
+                                    if (drag.on) drag.shift = e.keyboardModifiers.isShiftPressed } } }
+                                .then(if (store.side.phone) Modifier else Modifier.pointerInput(r.id) { detectDragGestures(onDragStart = { drag.works = meant(); drag.at = corner + it }, onDragEnd = { drag.drop(store) { selection.clear() } }, onDragCancel = { drag.works = emptySet() }) { ch, _ -> ch.consume(); drag.at = corner + ch.position } })
+                                .combinedClickable(onLongClick = { selection.toggle(r.id); anchor = i }) {
+                                    when {
+                                        shift && !store.side.phone -> selection.selectAll(selection.keys + rows.subList(minOf(anchor, i).coerceIn(0, rows.size), (maxOf(anchor, i) + 1).coerceAtMost(rows.size)).map { it.id })
+                                        selection.active || ctrl -> { selection.toggle(r.id); anchor = i }
+                                        else -> { anchor = i; open(Page.Work(r.id)) }
+                                    }
+                                }.padding(horizontal = 16.dp, vertical = if (columns != null) 6.dp else 8.dp),
+                        ) {
+                            val w = r.work
+                            if (columns == null) {
+                                Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.joinToString(" · ")) }
+                            } else LayoutRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                for (x in columns) Box(cell(x)) { when (x) {
+                                    Col.AUTHOR -> Cell(names(w)); Col.YEAR -> Cell(w.year?.toString() ?: ""); Col.WHERE -> Cell(w.container.ifEmpty { w.publisher }, quiet = true)
+                                    Col.TITLE -> LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Cell(w.title.ifEmpty { "(no title)" }) }
+                                    Col.TYPE -> Cell(com.eumeter.eureferences.Fields.kind(r.type).label, quiet = true); Col.ADDED -> Cell(r.item.added.take(10).replace('-', '/'), quiet = true); Col.TAGS -> Cell(r.about.tags.joinToString(", ") { it.name }, quiet = true)
+                                } }
+                            }
+                        }
+                        DropdownMenu(menu, { menu = false }) {
+                            @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { menu = false; act() })
+                            val ids = meant(); val works = shown.filter { it.id in ids }.map { it.work }; val here = (store.place as? Place.In)?.folder?.takeIf { store.arrangement.folder(it)?.find == null }
+                            m("Copy the citation") { store.copyCitation(works) }; m(if (ids.size == 1) "Copy the entry" else "Copy as a list") { store.copyList(works) }
+                            m("Folders…") { ask(Ask.Folders(ids)) }
+                            if (here != null) { m("Move to…") { ask(Ask.MoveTo(ids, here)) }; m("Take out of this folder") { store.unfile(ids, here) } }
+                            m("Tags…") { ask(Ask.Tags(ids)) }
+                            if (ids.size == 1) { m("Edit") { open(Page.Edit(r.id)) }; m("Select") { selection.toggle(r.id) } }
+                            m("Export…") { ask(Ask.Export(ids, null)) }
+                            HorizontalDivider(); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask(Ask.Delete(ids)) })
+                        }
+                    }
+                    HorizontalDivider(color = c.outlineVariant.copy(alpha = 0.4f))
+                }
+            }
+            SideBar(state)
+        }
+    }
+}
+
+@Composable
+private fun Cell(text: String, quiet: Boolean = false) = Text(text, style = MaterialTheme.typography.bodyMedium, color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+
+/** A work's coloured tags as dots before its title. */
+@Composable
+private fun Dots(store: Store, r: Row) { for (t in r.about.tags) colour(store.arrangement.colours[t.name])?.let { Box(Modifier.size(8.dp).background(it, CircleShape)); Spacer(Modifier.width(4.dp)) } }
+
+@Composable
+private fun Empty(store: Store, open: (Page) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Your references, in one place", style = MaterialTheme.typography.titleMedium)
+        Quiet(if (store.side.phone) "Bring in a file from eureferences on your computer or from Zotero, with its folders, or paste a reference." else "Bring in your Zotero library with its folders, tags and notes, or a file from another program. Zotero itself is never changed.", centred = true)
+        FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
+        TextButton({ open(Page.Edit(null)) }) { EuLabel("Add a work by hand") }
+    }
+}
+
+// ── the bin, and works that are here twice ───────────────────────────────
+
+@Composable
+private fun BinList(store: Store) {
+    var emptying by remember { mutableStateOf(false) }; val state = rememberLazyListState()
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Quiet(if (store.bin.isEmpty()) "The bin is empty. What you delete waits here until you empty it." else "Works you deleted, with their folders, tags and notes.", Modifier.weight(1f))
+        if (store.bin.isNotEmpty()) TextButton({ emptying = true }, enabled = store.busy == null) { EuLabel("Empty the bin…", color = MaterialTheme.colorScheme.error) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state) {
+            items(store.bin, key = { it.item.id }) { b ->
+                LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { SelectionContainer { Text(b.item.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        Quiet(listOf(names(b.item.work), b.item.work.year?.toString() ?: "", if (b.item.id in store.arrangement.same) "merged into another" else "", if (b.at.length >= 10) "deleted ${b.at.take(10).replace('-', '/')}" else "").filter { it.isNotEmpty() }.joinToString(" · ")) }
+                    TextButton({ store.restore(setOf(b.item.id)) }, enabled = store.busy == null) { EuLabel("Put back") }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            }
+        }
+        SideBar(state)
+    }
+    if (emptying) EuConfirm("Empty the bin?", "Delete for good", { emptying = false; store.emptyBin() }, { emptying = false }, text = "${store.bin.size} ${if (store.bin.size == 1) "work goes" else "works go"} for good, with their notes. Your Zotero and the files they point to are not touched.", destructive = true)
+}
+
+@Composable
+private fun DoublesList(store: Store, open: (Page) -> Unit) {
+    val groups = store.doubles; val state = rememberLazyListState(); var all by remember { mutableStateOf(false) }
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin.", Modifier.weight(1f))
+        if (groups.size > 1) TextButton({ all = true }, enabled = store.busy == null) { EuLabel("Merge all ${groups.size}…") }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state) {
+            items(groups, key = { it[0].id }) { g ->
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(vertical = 6.dp)) {
+                    for (r in g) LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text(r.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · ")) }
+                        TextButton({ store.merge(r.id, g.map { it.id }.toSet() - r.id) }, enabled = store.busy == null) { EuLabel("Keep this one") }
+                    }
+                }
+            }
+        }
+        SideBar(state)
+    }
+    if (all) EuConfirm("Merge all ${groups.size} groups?", "Merge", { all = false; store.mergeAll() }, { all = false }, text = "In each, the work with the most in it is kept and takes over what only the others know. The others go to the bin, and Undo takes all of it back.")
+}
+

@@ -104,14 +104,10 @@ sealed interface Page {
     data class Work(val id: String) : Page
     data class Edit(val id: String?) : Page
     data object BringIn : Page
+    data object Tags : Page
     data object Document : Page
     data object Settings : Page
 }
-
-private val SORTS = listOf(
-    EuSortKey(SortBy.ADDED, "Added", startsAscending = false), EuSortKey(SortBy.YEAR, "Year", startsAscending = false),
-    EuSortKey(SortBy.AUTHOR, "Author"), EuSortKey(SortBy.TITLE, "Title"),
-)
 
 /** EUREFERENCES, every screen, on a computer and a phone alike. Back is the device's (Escape, Android's Back), handed in as [backs]. */
 @Composable
@@ -121,14 +117,19 @@ fun ReferencesApp(store: Store, backs: Backs) {
     val selection = rememberEuSelection<String>()
     var query by remember { mutableStateOf("") }
     var leave by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var dirty by remember { mutableStateOf(false) }
+    // plain holders: what is typed is asked about only when the page is left
+    val dirty = remember { booleanArrayOf(false) }
+    // where there is room for one page only: the folders first, then the works of the one pressed
+    var listOpen by remember { mutableStateOf(false) }; var narrow by remember { mutableStateOf(false) }
     fun back() {
         val top = stack.lastOrNull() ?: return
         if (top == Page.Settings && settings.back()) return
-        val go = { dirty = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
-        if (top is Page.Edit && dirty) leave = go else go()
+        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
+        if (top is Page.Edit && dirty[0]) leave = go else go()
     }
-    backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty()) { if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else query = "" }
+    backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
+        if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet() else listOpen = false
+    }
     // a file dropped on the window: its page comes forward, but never over something half typed
     LaunchedEffect(store.docAsked) { if (store.docAsked > 0 && stack.lastOrNull() != Page.Document) { if (stack.lastOrNull() is Page.Edit) stack.add(stack.lastIndex, Page.Document) else stack.add(Page.Document) } }
     LaunchedEffect(store.importAsked) { if (store.importAsked > 0 && stack.lastOrNull() != Page.BringIn) { if (stack.lastOrNull() is Page.Edit) stack.add(stack.lastIndex, Page.BringIn) else stack.add(Page.BringIn) } }
@@ -139,9 +140,10 @@ fun ReferencesApp(store: Store, backs: Backs) {
                 // one work at a time beside the list: the next takes the place of the last
                 if (page is Page.Work && stack.lastOrNull() is Page.Work) stack.removeAt(stack.lastIndex)
                 stack.add(page)
-            }, close = { back() })
-            is Page.Edit -> EditScreen(store, p.id, { dirty = it }, back = ::back, saved = { id -> dirty = false; stack.removeAt(stack.lastIndex); if (stack.lastOrNull() is Page.Work) stack.removeAt(stack.lastIndex); stack.add(Page.Work(id)) })
+            }, close = { back() }, listOpen = listOpen, onList = { listOpen = it }, onNarrow = { narrow = it })
+            is Page.Edit -> EditScreen(store, p.id, { dirty[0] = it }, back = ::back, saved = { id -> dirty[0] = false; stack.removeAt(stack.lastIndex); if (stack.lastOrNull() is Page.Work) stack.removeAt(stack.lastIndex); stack.add(Page.Work(id)) })
             Page.BringIn -> BringInScreen(store, back = ::back)
+            Page.Tags -> TagsScreen(store, back = ::back, show = { listOpen = true; query = ""; stack.clear() })
             Page.Document -> DocumentScreen(store, back = ::back)
             Page.Settings -> SettingsScreen(store, settings, back = ::back)
         }
@@ -151,14 +153,14 @@ fun ReferencesApp(store: Store, backs: Backs) {
 }
 
 /** An icon's word on a rest of the mouse; on a phone, on a hold. */
-private fun tip(store: Store): com.eumeter.look.EuTooltip = if (store.side.phone) { label, content -> com.eumeter.look.EuTooltipBox(label, mouse = false, content = content) } else EuMouseTooltip
+internal fun tip(store: Store): com.eumeter.look.EuTooltip = if (store.side.phone) { label, content -> com.eumeter.look.EuTooltipBox(label, mouse = false, content = content) } else EuMouseTooltip
 
 @Composable
 internal fun Quiet(text: String, modifier: Modifier = Modifier, centred: Boolean = false) = Text(text, modifier, textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** A page read from top to bottom: one column of a width that reads well, scrolling, with the bar at the window's edge. */
 @Composable
-private fun Sheet(gap: Int, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+internal fun Sheet(gap: Int, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().verticalScroll(scroll)) { Column(Modifier.padding(16.dp).widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content) }
@@ -168,7 +170,7 @@ private fun Sheet(gap: Int, content: @Composable androidx.compose.foundation.lay
 
 /** What went wrong, or what is being done; nothing when there is neither. */
 @Composable
-private fun Now(store: Store, modifier: Modifier = Modifier) {
+internal fun Now(store: Store, modifier: Modifier = Modifier) {
     val busy = store.busy; val problem = store.problem
     if (busy == null && problem == null) return
     LayoutRow(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -177,163 +179,31 @@ private fun Now(store: Store, modifier: Modifier = Modifier) {
     }
 }
 
-// ── the library ──────────────────────────────────────────────────────────
+internal fun styled(s: Styled): AnnotatedString = buildAnnotatedString { for ((t, i) in s.runs()) if (i) withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(t) } else append(t) }
 
 @Composable
-private fun LibraryScreen(store: Store, selection: EuSelection<String>, query: String, onQuery: (String) -> Unit, openId: String?, open: (Page) -> Unit, close: () -> Unit) {
-    val sort = rememberEuSort("works", SORTS, EuSort(SortBy.ADDED, false), store.memory) { it.name }
-    val shown = remember(store.rows, query, sort.value) { store.shown(query, sort.value.key, sort.value.ascending) }
-    LaunchedEffect(store.rows) { selection.keepOnly(store.rows.map { it.id }) }
-    val openRow = openId?.let { id -> store.rows.firstOrNull { it.id == id } }
-    var deleting by remember { mutableStateOf<Set<String>?>(null) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 820.dp
-        val list: @Composable (Modifier) -> Unit = { m ->
-            Column(m) {
-                if (selection.active) {
-                    val picked = shown.filter { it.id in selection }.map { it.work }
-                    EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = tip(store)) {
-                        EuIconAction(Icons.Outlined.FormatQuote, "Copy as one citation", { store.copyCitation(picked) }, tooltip = tip(store))
-                        EuIconAction(Icons.Outlined.ContentCopy, "Copy as a list", { store.copyList(picked) }, tooltip = tip(store))
-                        EuIconAction(Icons.Outlined.FileDownload, "Export", { store.export(selection.keys) }, tooltip = tip(store))
-                        EuIconAction(EuIcons.Delete, "Delete", { deleting = selection.keys }, tint = MaterialTheme.colorScheme.error, tooltip = tip(store))
-                    }
-                } else EuTopBar("eureferences", onBack = null) {
-                    EuIconAction(EuIcons.Add, "Add a work", { open(Page.Edit(null)) }, tooltip = tip(store))
-                    EuIconAction(Icons.Outlined.LibraryBooks, if (store.side.phone) "Bring in a library or a reference" else "Bring in from Zotero or a file", { open(Page.BringIn) }, tooltip = tip(store))
-                    EuIconAction(Icons.Outlined.Description, "A Word document", { open(Page.Document) }, tooltip = tip(store))
-                    EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
-                        Choice("Style", Style.entries.map { it.label }, store.style.ordinal) { store.takeStyle(Style.entries[it]) }
-                        Action("Export the library", enabled = store.rows.isNotEmpty()) { store.export(null) }
-                    }
-                }
-                store.damaged?.let { SelectionContainer { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
-                Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                if (store.ready && store.rows.isEmpty() && store.damaged == null) Empty(store, open)
-                else if (store.rows.isNotEmpty()) {
-                    EuOutlinedTextField(query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp).testTag("search"), singleLine = true,
-                        placeholder = { Text("Name, year, title, journal", maxLines = 1) }, leadingIcon = { Icon(EuIcons.Search, null, Modifier.size(18.dp)) },
-                        trailingIcon = if (query.isEmpty()) null else { { EuIconAction(EuIcons.Close, "Clear", { onQuery("") }) } })
-                    EuListBar(sort.value, SORTS, { sort.set(it) }, Modifier.padding(start = 6.dp, end = 16.dp)) {
-                        Quiet(if (query.isBlank()) "${shown.size} works" else "${shown.size} of ${store.rows.size}")
-                    }
-                    if (shown.isEmpty()) Quiet("Nothing in your library has all of these words.", Modifier.padding(16.dp))
-                    else Works(shown, selection, openId, open)
-                }
-            }
-        }
-        val page: @Composable (Modifier, Boolean) -> Unit = { m, alone -> if (openRow != null) WorkPane(store, openRow, m, if (alone) close else null, edit = { open(Page.Edit(openRow.id)) }, close = close, delete = { deleting = setOf(openRow.id) }) }
-        when {
-            wide && openRow != null -> LayoutRow(Modifier.fillMaxSize()) { list(Modifier.weight(1f).fillMaxHeight()); VerticalDivider(); page(Modifier.weight(0.9f).fillMaxHeight(), false) }
-            openRow != null -> page(Modifier.fillMaxSize(), true)
-            else -> list(Modifier.fillMaxSize())
-        }
-    }
-    deleting?.let { ids ->
-        EuConfirm(if (ids.size == 1) "Delete this work?" else "Delete ${ids.size} works?", "Delete", destructive = true, onDismiss = { deleting = null },
-            text = "From eureferences only: your Zotero is never changed. Bringing your library in again leaves deleted works out unless you ask for them.",
-            onConfirm = { deleting = null; if (openId in ids) close(); selection.clear(); store.remove(ids) })
-    }
-}
-
-@Composable
-private fun Empty(store: Store, open: (Page) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Your references, in one place", style = MaterialTheme.typography.titleMedium)
-        Quiet(if (store.side.phone) "Bring in a file from eureferences on your computer or from another program, or paste a reference." else "Bring in your Zotero library, or a file from another program. Zotero itself is never changed.", centred = true)
-        FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
-        TextButton({ open(Page.Edit(null)) }) { EuLabel("Add a work by hand") }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Works(shown: List<Row>, selection: EuSelection<String>, openId: String?, open: (Page) -> Unit) {
-    val state = rememberLazyListState()
-    val c = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state) {
-            items(shown, key = { it.id }) { r ->
-                var ctrl by remember { mutableStateOf(false) }
-                val on = r.id in selection
-                Column(
-                    Modifier.fillMaxWidth().background(if (on) c.secondaryContainer else if (r.id == openId) c.surfaceContainerHigh else c.background)
-                        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press) ctrl = e.keyboardModifiers.isCtrlPressed } } }
-                        .combinedClickable(onLongClick = { selection.toggle(r.id) }) { if (selection.active || ctrl) selection.toggle(r.id) else open(Page.Work(r.id)) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    val w = r.work
-                    Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.joinToString(" · "))
-                }
-                HorizontalDivider(color = c.outlineVariant.copy(alpha = 0.4f))
-            }
-        }
-        SideBar(state)
-    }
-}
-
-private fun names(w: Work): String = w.authors.map { it.family }.let { if (it.size > 3) it.take(2).joinToString(", ") + " and ${it.size - 2} more" else it.joinToString(", ") }
-
-// ── one work ─────────────────────────────────────────────────────────────
-
-private fun styled(s: Styled): AnnotatedString = buildAnnotatedString { for ((t, i) in s.runs()) if (i) withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(t) } else append(t) }
-
-@Composable
-private fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Unit)?, edit: () -> Unit, close: () -> Unit, delete: () -> Unit) {
-    val w = r.work; val style = store.style
-    Column(modifier) {
-        EuTopBar(Formatter.authorsInText(w, Style.APA7, narrative = true) + (w.year?.let { " $it" } ?: ""), onBack) {
-            EuIconAction(EuIcons.Edit, "Edit", edit, tooltip = tip(store))
-            EuIconAction(EuIcons.Delete, "Delete", delete, tint = MaterialTheme.colorScheme.error, tooltip = tip(store))
-            if (onBack == null) EuIconAction(EuIcons.Close, "Close", close, tooltip = tip(store))
-        }
-        val scroll = remember(r.id) { androidx.compose.foundation.ScrollState(0) }
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
-                StylePick(store)
-                val inText = store.citationOf(listOf(w))
-                Copied(store, "In the text", { store.copy(inText, "Citation") }) { Text(inText, style = MaterialTheme.typography.bodyMedium) }
-                if (!style.numeric) { val n = Formatter.narrative(w, style); Copied(store, "In the sentence", { store.copy(n, "Citation") }) { Text(n, style = MaterialTheme.typography.bodyMedium) } }
-                val entry = store.listOf(listOf(w)).single()
-                Copied(store, "In the list", { store.copy(entry, "Entry") }) { Text(styled(entry), style = MaterialTheme.typography.bodyMedium) }
-                HorizontalDivider()
-                val address = if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url
-                if (address.startsWith("http://") || address.startsWith("https://")) FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") }
-                for ((label, value) in fields(w)) Field(label, value)
-                Field("Summary", Json.text(r.item.csl["abstract"]))
-                if (r.item.added.length >= 10) Quiet("Added ${r.item.added.take(10).replace('-', '/')}" + if (r.item.edited) ", changed here since" else "")
-            }
-            SideBar(scroll)
-        }
-    }
-}
-
-private fun fields(w: Work): List<Pair<String, String>> {
-    fun people(l: List<Person>) = l.joinToString("\n") { if (it.given.isBlank()) it.family else "${it.family}, ${it.given}" }
-    return listOf(
-        "Authors" to (people(w.authors) + if (w.etAl) "\nand others" else ""), "Editors" to people(w.editors),
-        "Year" to (w.year?.toString() ?: "") + w.yearSuffix, (if (w.kind() == "chapter") "Book" else "Journal") to w.container,
-        "Volume" to w.volume, "Issue" to w.issue, "Pages" to w.pages, "Edition" to w.edition, "Publisher" to w.publisher, "Place" to w.place, "DOI" to w.doi, "Address" to w.url,
-    )
-}
-
-@Composable
-private fun Field(label: String, value: String) {
-    if (value.isBlank()) return
-    Column { Quiet(label); SelectionContainer { Text(value, style = MaterialTheme.typography.bodyMedium) } }
-}
-
-@Composable
-private fun Copied(store: Store, label: String, copy: () -> Unit, text: @Composable () -> Unit) {
+internal fun Copied(store: Store, label: String, copy: () -> Unit, text: @Composable () -> Unit) {
     LayoutRow(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) { Quiet(label); SelectionContainer { text() } }
         EuIconAction(Icons.Outlined.ContentCopy, "Copy", copy, tooltip = tip(store))
     }
 }
 
-/** The style everything is shown and written in: one choice for the whole program. */
+@Composable
+internal fun com.eumeter.look.EuGearMenuScope.StyleChoice(store: Store) = Choice("Style", Style.entries.map { it.label }, store.style.ordinal) { store.takeStyle(Style.entries[it]) }
+
+/** A work as the style writes it, each with its copy. */
+@Composable
+internal fun Cited(store: Store, r: Row) {
+    val w = r.work; val style = store.style
+    StylePick(store)
+    val inText = store.citationOf(listOf(w))
+    Copied(store, "In the text", { store.copy(inText, "Citation") }) { Text(inText, style = MaterialTheme.typography.bodyMedium) }
+    if (!style.numeric) { val n = Formatter.narrative(w, style); Copied(store, "In the sentence", { store.copy(n, "Citation") }) { Text(n, style = MaterialTheme.typography.bodyMedium) } }
+    val entry = store.listOf(listOf(w)).single()
+    Copied(store, "In the list", { store.copy(entry, "Entry") }) { Text(styled(entry), style = MaterialTheme.typography.bodyMedium) }
+}
+
 @Composable
 private fun StylePick(store: Store, label: String = "Style") {
     var open by remember { mutableStateOf(false) }
@@ -348,79 +218,9 @@ private fun StylePick(store: Store, label: String = "Style") {
     }
 }
 
-// ── typed by hand, or changed ────────────────────────────────────────────
-
-/** A work as the form holds it. Names one a line, "Family, Given"; a line with no comma is a name kept whole. */
-internal data class Form(val type: String, val authors: String, val editors: String, val year: String, val title: String, val container: String, val volume: String,
-    val issue: String, val pages: String, val edition: String, val publisher: String, val place: String, val doi: String, val url: String) {
-    fun work(old: Work?): Work {
-        fun people(s: String, was: List<Person>) = s.lines().map { it.trim().trimEnd(',') }.filter { it.isNotEmpty() }.map { l ->
-            was.firstOrNull { line(it) == l } ?: l.indexOf(',').let { if (it > 0) Person(l.substring(0, it).trim(), l.substring(it + 1).trim()) else Person(l, literal = true) }
-        }
-        val y = Regex("""^\s*(\d{4})([a-z])?\s*$""").find(year)
-        val base = old ?: Work()
-        return base.copy(type = type, authors = people(authors, base.authors), editors = people(editors, base.editors), year = y?.groupValues?.get(1)?.toInt(), yearSuffix = y?.groupValues?.get(2) ?: "",
-            month = base.month.takeIf { base.year == y?.groupValues?.get(1)?.toInt() },
-            title = title.trim(), container = container.trim(), volume = volume.trim(), issue = issue.trim(), pages = pages.trim().replace(Regex("""(?<=\d)\s*[-–—]+\s*(?=\d)"""), "–"),
-            edition = edition.trim(), publisher = publisher.trim(), place = place.trim(), doi = com.eumeter.eureferences.bareDoi(doi), url = url.trim())
-    }
-    val wrong: String? get() = when {
-        title.isBlank() && authors.isBlank() -> "A title or an author is needed."
-        year.isNotBlank() && !Regex("""\s*\d{4}[a-z]?\s*""").matches(year) -> "The year is four figures, like 2019."
-        else -> null
-    }
-    companion object {
-        fun line(p: Person) = if (p.given.isBlank()) p.family else "${p.family}, ${p.given}"
-        fun of(w: Work) = Form(w.type.ifEmpty { w.kind() }, w.authors.joinToString("\n", transform = ::line), w.editors.joinToString("\n", transform = ::line), (w.year?.toString() ?: "") + w.yearSuffix,
-            w.title, w.container, w.volume, w.issue, w.pages, w.edition, w.publisher, w.place, w.doi, w.url)
-    }
-}
-
-private val TYPES = listOf("article" to "Article", "book" to "Book", "chapter" to "Chapter", "thesis" to "Thesis", "report" to "Report", "web" to "Web page")
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, back: () -> Unit, saved: (String) -> Unit) {
-    val old = remember(id) { id?.let { i -> store.rows.firstOrNull { it.id == i }?.work } }
-    val start = remember(id) { if (old == null) Form.of(Work(type = "article")) else Form.of(old) }
-    var f by remember(id) { mutableStateOf(start) }
-    fun set(n: Form) { f = n; onDirty(n != start) }
-    Column(Modifier.fillMaxSize()) {
-        EuTopBar(if (id == null) "Add a work" else "Edit", back) {
-            FilledTonalButton({ store.keep(id, f.work(old), saved) }, enabled = f.wrong == null && store.busy == null && f != start) { EuLabel("Keep") }
-            Spacer(Modifier.width(12.dp))
-        }
-        Sheet(10) {
-            Now(store)
-            if (f != start) f.wrong?.let { Quiet(it) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for ((k, n) in TYPES) TextButton({ set(f.copy(type = k)) }) { EuLabel(n, color = if (f.type == k) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            @Composable fun one(label: String, v: String, m: Modifier = Modifier.fillMaxWidth(), lines: Int = 1, put: (String) -> Unit) =
-                EuOutlinedTextField(v, put, m, label = { Text(label) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 12)
-            one("Title", f.title) { set(f.copy(title = it)) }
-            one("Authors, one a line: Family, Given", f.authors, lines = 2) { set(f.copy(authors = it)) }
-            Quiet("An organisation's name goes as it is, with no comma.")
-            one("Year", f.year, Modifier.width(140.dp)) { set(f.copy(year = it)) }
-            if (f.type == "article" || f.type == "chapter" || f.container.isNotEmpty()) one(if (f.type == "chapter") "Book it is in" else "Journal", f.container) { set(f.copy(container = it)) }
-            if (f.type == "chapter" || f.editors.isNotEmpty()) one("Editors, one a line: Family, Given", f.editors, lines = 2) { set(f.copy(editors = it)) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val m = Modifier.width(140.dp)
-                if (f.type == "article" || f.volume.isNotEmpty()) one("Volume", f.volume, m) { set(f.copy(volume = it)) }
-                if (f.type == "article" || f.issue.isNotEmpty()) one("Issue", f.issue, m) { set(f.copy(issue = it)) }
-                if (f.type == "article" || f.type == "chapter" || f.pages.isNotEmpty()) one("Pages", f.pages, m) { set(f.copy(pages = it)) }
-                if (f.type == "book" || f.type == "chapter" || f.edition.isNotEmpty()) one("Edition", f.edition, m) { set(f.copy(edition = it)) }
-            }
-            if (f.type != "article" || f.publisher.isNotEmpty()) one(if (f.type == "thesis") "University" else "Publisher", f.publisher) { set(f.copy(publisher = it)) }
-            if (f.type in setOf("book", "chapter", "thesis", "report") || f.place.isNotEmpty()) one("Place", f.place) { set(f.copy(place = it)) }
-            one("DOI", f.doi) { set(f.copy(doi = it)) }
-            one("Web address", f.url) { set(f.copy(url = it)) }
-        }
-    }
-}
-
 // ── bringing in ──────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BringInScreen(store: Store, back: () -> Unit) {
     var text by remember { mutableStateOf("") }
@@ -430,18 +230,24 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             Now(store)
             store.brought?.let { b ->
                 SelectionContainer { Text(b.words(), style = MaterialTheme.typography.bodyLarge) }
-                if (b.removedBefore > 0) TextButton({ store.bringBackDeleted() }) { EuLabel("Bring the deleted ones back too") }
-                FilledTonalButton(back) { EuLabel("See the library") }
+                for (l in b.left) SelectionContainer { Quiet(l) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(back) { EuLabel("See the library") }
+                    if (b.removedBefore > 0) TextButton({ store.bringBackDeleted() }) { EuLabel("Bring the deleted ones back too") }
+                    if (b.change != null) TextButton({ store.unbring() }, enabled = store.busy == null) { EuLabel("Take all of it back") }
+                }
                 HorizontalDivider()
             }
             val free = store.busy == null && store.damaged == null
+            val folders = store.arrangement.tree().filter { it.first.find == null }
+            if (folders.isNotEmpty()) Pick("Put what comes in into", listOf("" to "no folder of mine") + folders.map { (f, d) -> f.id to "   ".repeat(d) + f.name }, store.into.takeIf { i -> folders.any { it.first.id == i } } ?: "", about = "Folders it brings with it come too.") { store.into = it }
             if (!store.side.phone) {
-            EuSection("From Zotero", "Zotero has to be open on this computer. It is read, never changed, and you can do this again whenever you like: only what is new or different comes in.")
+            EuSection("From Zotero", "Zotero has to be open on this computer. Its folders, tags, notes, related works and links to files come with the works. It is read, never changed. Do this again whenever you like: only what is new or different there comes in, and how you arranged things here stays.")
             FilledTonalButton({ store.fromZotero() }, enabled = free) { EuLabel("Read my Zotero library") }
             HorizontalDivider()
             }
-            EuSection("From a file", "What Zotero, Mendeley, EndNote or a database exports: BibTeX (.bib), CSL JSON (.json) or RIS (.ris). " +
-                if (store.side.phone) "Your library from the computer: there, the gear, Export the library, then open that file here. Again later, only what is new or different comes in." else "You can also drop it on this window.")
+            EuSection("From a file", "What Zotero, Mendeley, EndNote or a database exports: BibTeX and BibLaTeX (.bib), CSL JSON (.json), RIS (.ris) or Zotero RDF (.rdf). Of these only Zotero RDF and eureferences’ own file carry folders. " +
+                if (store.side.phone) "Your library from the computer: there, the gear, Export the library, eureferences, then open that file here, folders and all. Again later, only what is new or different comes in." else "You can also drop it on this window.")
             FilledTonalButton({ store.side.pickFiles("Choose library files", true) { store.fromFiles(it) } }, enabled = free) { EuLabel("Choose a file") }
             HorizontalDivider()
             EuSection("From text", "Paste BibTeX, RIS, or a reference list as it stands in a paper, one work a line.")
@@ -499,7 +305,7 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
             HorizontalDivider()
             EuSection("What the citations and the list say about each other")
             if (d.report.issues.isEmpty()) Quiet(if (d.report.citations.isEmpty()) "No citations were found in the text." else "Every citation has its entry, and every entry is cited.")
-            else SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (i in d.report.issues) Text(i.message, style = MaterialTheme.typography.bodyMedium) } }
+            else SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (i in d.report.issues) Text(com.eumeter.eureferences.EditorRules.words(i.message), style = MaterialTheme.typography.bodyMedium) } }
         }
     }
 }
@@ -517,13 +323,12 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             EuSettingAnchor("Style") { StylePick(store) }
             Quiet("The same choice as in the gear, on a work's page and on a document's.")
         },
-        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex json zotero backup"))) {
+        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"))) {
             EuSettingAnchor("Where it is kept") {
-                Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. What you deleted is named in removed.json beside it.") } }
+                Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. Folders, tags, notes and links stand in arrangement.json beside it, what you deleted in bin.json, and what Zotero last said in brought.json.") } }
             }
             Spacer(Modifier.height(8.dp))
-            EuSettingAnchor("Export the library") { EuNavRow("Export the library", { store.export(null) }, about = "CSL JSON: everything kept, for eureferences elsewhere and for Zotero") }
-            EuNavRow("Export as BibTeX", { store.export(null, "bib") }, about = "For LaTeX and older programs")
+            EuSettingAnchor("Export the library") { Column { for (o in com.eumeter.eureferences.Out.entries) EuNavRow("Export: " + o.label, { store.export(null, o) }, about = o.about) } }
         },
         EuSettingsGroup("about", "About", "What it reaches, and what it never does.", Icons.Outlined.Info, listOf(EuSetting("No internet", "network offline privacy zotero"))) {
             EuSettingAnchor("No internet") {

@@ -4,7 +4,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
+import com.eumeter.eureferences.About
+import com.eumeter.eureferences.Arrangement
 import com.eumeter.eureferences.DocumentReport
+import com.eumeter.eureferences.Doubles
+import com.eumeter.eureferences.Find
+import com.eumeter.eureferences.Gathered
+import com.eumeter.eureferences.Linked
+import com.eumeter.eureferences.Note
+import com.eumeter.eureferences.Out
+import com.eumeter.eureferences.Placed
+import com.eumeter.eureferences.Tag
 import com.eumeter.eureferences.Formatter
 import com.eumeter.eureferences.Json
 import com.eumeter.eureferences.LiveField
@@ -41,17 +51,41 @@ interface Side {
     fun copy(plain: String, html: String?)
     /** A web address, or a file, in whatever program the person uses for it. */
     fun open(address: String)
+    /** A file to name on a work's page: its path (on a phone, the address Android lets this app read again) and its name. */
+    fun linkFile(title: String, done: (path: String, name: String) -> Unit) = pickFiles(title, false) { l -> l.firstOrNull()?.let { done(it.absolutePath, it.name) } }
+    /** Opens a linked file in the program the person uses for its kind; false when there is no such file here. */
+    fun openFile(path: String): Boolean { val f = File(path); if (!f.exists()) return false; open(f.toURI().toString()); return true }
+    /** An address dropped or opened may name a folder the files of an export stand in ([File.getParent]); a phone copies files in and has none. */
+    fun beside(file: File): String = file.absoluteFile.parent.orEmpty()
 }
 
-/** One row of the list: the work, and what search reads of it. */
-class Row(val item: Shelf.Item) {
+/** One row of the list: the work, its place in the library, and what search reads of it. */
+class Row(val item: Shelf.Item, val about: About) {
     val work: Work get() = item.work
     val id: String get() = item.id
-    internal val hay: String = " " + Names.fold((work.authors + work.editors).joinToString(" ") { it.family + " " + it.given } + " " + (work.year ?: "") + " " + work.title + " " + work.container + " " + work.doi)
-    internal val who: String = work.authors.joinToString(" ") { Names.familyCore(it.family) }.ifEmpty { "￿" + Names.fold(work.title) }
+    val placed = Placed(item.csl, item.work, about)
+    internal val who: String by lazy { work.authors.joinToString(" ") { Names.familyCore(it.family) }.ifEmpty { "\uFFFF" + Names.fold(work.title) } }
+    internal val titled: String by lazy { Names.fold(work.title) }
+    internal val where: String by lazy { Names.fold(work.container.ifEmpty { work.publisher }) }
+    val type: String get() = Json.text(item.csl["type"])
 }
 
-enum class SortBy { ADDED, YEAR, AUTHOR, TITLE }
+/** What the list shows. */
+sealed interface Place {
+    /** The name it is remembered by: each place keeps its own order and columns. */
+    val slot: String
+    data object All : Place { override val slot = "all" }
+    data object Recent : Place { override val slot = "recent" }
+    data object Loose : Place { override val slot = "loose" }
+    data object Doubles : Place { override val slot = "doubles" }
+    data object Bin : Place { override val slot = "bin" }
+    data class In(val folder: String) : Place { override val slot = "in.$folder" }
+}
+
+/** A column of the list on a computer. */
+enum class Col(val label: String, val sort: SortBy) { AUTHOR("Who", SortBy.AUTHOR), YEAR("Year", SortBy.YEAR), TITLE("Title", SortBy.TITLE), WHERE("Published in", SortBy.WHERE), TYPE("Kind", SortBy.TYPE), ADDED("Added", SortBy.ADDED), TAGS("Tags", SortBy.TITLE) }
+
+enum class SortBy { ADDED, YEAR, AUTHOR, TITLE, WHERE, TYPE }
 
 /** What a press on one of the document's buttons came to. */
 class DocResult(val done: List<String>, val left: List<String>, val file: File?, /** Where it went, in words. */ val where: String? = null) {
@@ -77,6 +111,17 @@ class Doc(val file: File, val word: WordFile, val report: DocumentReport, val br
 class Store(val dir: File, val side: Side, private val work: Executor, private val ui: Executor, private val zotero: ZoteroFetch = ZoteroLocal) {
     val chips = EuChips()
     var rows by mutableStateOf<List<Row>>(emptyList()); private set
+    /** The folders, tags and what is arranged about each work. */
+    var arrangement by mutableStateOf(Arrangement()); private set
+    var bin by mutableStateOf<List<Shelf.Binned>>(emptyList()); private set
+    /** Works that look like one work twice, worked out after every change. */
+    var doubles by mutableStateOf<List<List<Row>>>(emptyList()); private set
+    /** How many works each folder shows, and how many have each tag. */
+    var counts by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+    var uses by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+    var place by mutableStateOf<Place>(Place.All)
+    /** Only works with every one of these tags are shown. */
+    var tags by mutableStateOf<Set<String>>(emptySet())
     var ready by mutableStateOf(false); private set
     /** The library's file cannot be read: why. Nothing is written while this stands. */
     var damaged by mutableStateOf<String?>(null); private set
@@ -93,7 +138,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     // touched on [work] only
     private var shelf: Shelf? = null
-    private var lastBrought: List<Map<String, Any?>> = emptyList()
+    private var lastBrought: Gathered = Gathered(emptyList())
 
     private val prefs = File(dir, "settings.json")
     private var kept: Map<String, Any?> = runCatching { Json.obj(Json.parse(prefs.readText()))!!.entries.associate { it.key.toString() to it.value } }.getOrDefault(emptyMap())
@@ -106,18 +151,30 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         work.execute { runCatching { dir.mkdirs(); SafeFile.writeText(prefs, Json.write(all)) } }
     }
 
-    init {
-        work.execute {
-            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }; show() }
-            catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
-        }
-    }
-
+    private var last: Map<String, Row> = emptyMap()
     private fun show(then: () -> Unit = {}) {
         val s = shelf ?: return
-        val old = rows.associateBy { it.id }
-        val now = s.all().map { i -> old[i.id]?.takeIf { it.item === i } ?: Row(i) }
-        ui.execute { rows = now; ready = true; then() }
+        val a = s.arrangement
+        val now = s.all().map { i -> last[i.id]?.takeIf { it.item === i && it.about == a.of(i.id) } ?: Row(i, a.of(i.id)) }
+        val fresh = now.size != last.size || now.any { last[it.id] !== it }; last = now.associateBy { it.id }
+        val b = s.bin(); val by = HashMap<String, Int>(); val used = HashMap<String, Int>()
+        for (r in now) { for (t in r.about.tags) used[t.name] = (used[t.name] ?: 0) + 1; for (f in r.about.folders) by[f] = (by[f] ?: 0) + 1 }
+        for (f in a.folders) if (f.find != null) { val t = Placed.test(f, a, false); by[f.id] = now.count { t(it.placed) } }
+        ui.execute {
+            rows = now; arrangement = a; bin = b; counts = by; uses = used; ready = true
+            (place as? Place.In)?.let { p -> if (a.folder(p.folder) == null) place = Place.All }
+            if (tags.any { it !in used }) tags = tags.filter { it in used }.toSet()
+            then()
+        }
+        if (fresh) {
+            // after the list is up: what search reads is folded once, and the doubles are looked for
+            work.execute {
+                if (now.any { last[it.id] !== it } || now.size != last.size) return@execute
+                now.forEach { it.placed.words }
+                val row = now.associateBy { it.placed }; val d = Doubles.of(now.map { it.placed }).map { g -> g.map { row.getValue(it) }.sortedByDescending { it.item.csl.size } }
+                ui.execute { if (rows === now) doubles = d }
+            }
+        }
     }
 
     private fun run(what: String, body: (Shelf) -> Unit) {
@@ -140,26 +197,31 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     // ── bringing in ──────────────────────────────────────────────────────
 
-    private fun take(s: Shelf, items: List<Map<String, Any?>>, again: Boolean = false) {
-        lastBrought = items
-        val b = s.bringIn(items, now(), again)
+    /** A folder of ours everything brought in is put into as well; "" for none. */
+    var into by mutableStateOf("")
+    private fun take(s: Shelf, from: Gathered, again: Boolean = false) {
+        lastBrought = from
+        val b = s.bringIn(from, now(), again, into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
         show { brought = b }
     }
+    /** Takes the last bringing in back, whole. */
+    fun unbring() { val c = brought?.change ?: return; brought = null; run("Taking it back…") { s -> s.undo(c); show { chips.say("Taken back. The library is as it was.") } } }
 
-    fun fromZotero() { brought = null; run("Reading your Zotero library…") { s -> take(s, ZoteroLibrary.open(zotero).items()) } }
+    fun fromZotero() { brought = null; run("Reading your Zotero library…") { s -> take(s, ZoteroLibrary.gather(zotero) { n -> ui.execute { if (busy != null) busy = "Reading your Zotero library… $n" } }) } }
 
     fun fromFiles(files: List<File>) {
         if (files.isEmpty()) return
         brought = null
         run(if (files.size == 1) "Reading ${files[0].name}…" else "Reading ${files.size} files…") { s ->
-            take(s, files.flatMap { f ->
+            val all = files.map { f ->
                 if (f.length() > 200L * 1024 * 1024) throw java.io.IOException("${f.name} is too large to be a library")
-                Shelf.itemsOf(f.name, f.readText())
-            })
+                Shelf.gathered(f.name, f.readText(), side.beside(f))
+            }
+            take(s, all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }))
         }
     }
 
-    fun fromText(text: String) { if (text.isNotBlank()) { brought = null; run("Reading…") { s -> take(s, Shelf.itemsOf("", text)) } } }
+    fun fromText(text: String) { if (text.isNotBlank()) { brought = null; run("Reading…") { s -> take(s, Shelf.gathered("", text)) } } }
 
     /** Words shared from another app (a reference, BibTeX): brought in, on the page that says what came of it. */
     fun sharedText(text: String) { importAsked++; fromText(text) }
@@ -172,33 +234,112 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Typed ([id] null) or changed; [done] gets the id it is kept under. */
     fun keep(id: String?, w: Work, done: (String) -> Unit) = run("Keeping it…") { s -> val i = s.keep(id, w, now()); show { done(i.id) } }
 
-    fun remove(ids: Set<String>) = run("Deleting…") { s ->
-        val before = s.remove(ids)
-        show { chips.offer(if (ids.size == 1) "Deleted" else "${ids.size} works deleted") { run("Putting back…") { it.putBack(before); show() } } }
+    /** Every field of a work as typed; [done] gets the id it is kept under. A new one goes into the folder that is open. */
+    fun keepCsl(id: String?, csl: Map<String, Any?>, done: (String) -> Unit) {
+        val here = (place as? Place.In)?.folder?.takeIf { f -> id == null && arrangement.folder(f).let { it != null && it.find == null } }
+        run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); show { done(i.id) } }
     }
 
-    /** [ending] is the name offered; the ending the person gives decides (json or bib). */
-    fun export(ids: Set<String>?, ending: String = "json") {
-        val name = if (ids?.size == 1) rows.firstOrNull { it.id in ids }?.work?.let { (it.authors.firstOrNull()?.family?.let(Names::familyFull) ?: "work") + (it.year ?: "") } ?: "work" else "references"
-        side.saveFile("Export for another program (.json or .bib)", File(home(), "$name.$ending")) { picked ->
+    /** [act] on the library, shown, with a chip that says [said] and takes it back. */
+    private fun act(busy: String, said: String?, then: () -> Unit = {}, act: (Shelf) -> Shelf.Change) = run(busy) { s ->
+        val c = act(s)
+        show { then(); if (said != null && !c.nothing) chips.offer(said) { run("Putting back…") { it.undo(c); show() } } }
+    }
+    private fun n(ids: Collection<String>) = if (ids.size == 1) "1 work" else "${ids.size} works"
+
+    fun remove(ids: Set<String>) = act("Deleting…", if (ids.size == 1) "Moved to the bin" else "${ids.size} works moved to the bin") { it.remove(ids, now()) }
+    fun restore(ids: Set<String>) = act("Putting back…", "${n(ids)} back in the library") { it.restore(ids) }
+    /** For good. The one thing with no way back but the chip. */
+    fun emptyBin(ids: Set<String>? = null) = act("Emptying…", if (ids == null) "The bin is empty" else "${n(ids)} deleted for good") { it.empty(ids) }
+    fun merge(into: String, others: Set<String>, then: () -> Unit = {}) = act("Merging…", "${others.size + 1} merged into one", then) { it.merge(into, others, now()) }
+
+    /** Every group of doubles at once, each into the one with the most in it: one change, taken back whole. */
+    fun mergeAll() { val groups = doubles; act("Merging…", "${groups.size} groups merged") { s -> s.mergeAll(groups.map { g -> val best = g.maxBy { it.item.csl.size }; best.id to g.map { it.id }.filter { it != best.id } }, now()) } }
+    fun row(id: String): Row? = rows.firstOrNull { it.id == id }
+    /** Works with every word of [q], wherever they stand. */
+    fun found(q: String): List<Row> { val w = Placed.split(q); return if (w.isEmpty()) rows else rows.filter { it.placed.says(w) } }
+
+    /** What changes the arrangement alone is shown at once and written after. */
+    private fun arrange(said: String?, change: (Arrangement) -> Arrangement) = act("Keeping it…", said) { it.arrange(change) }
+    fun newFolder(name: String, parent: String, find: Find? = null, works: Set<String> = emptySet(), then: (String) -> Unit = {}) = run("Keeping it…") { s ->
+        val (f, _) = s.newFolder(name, parent, find); if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } }
+        show { then(f.id) }
+    }
+    fun rename(folder: String, name: String) = arrange(null) { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim()) else it }) }
+    fun refind(folder: String, name: String, find: Find) = arrange(null) { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim(), find = find) else it }) }
+    fun moveFolder(folder: String, parent: String, before: String? = null) = arrange("“${arrangement.folder(folder)?.name}” moved") { it.move(folder, parent, before) }
+    /** One step up or down among the folders beside it. */
+    fun nudge(folder: String, down: Boolean) = arrange(null) { a ->
+        val f = a.folder(folder) ?: return@arrange a; val l = a.inside(f.parent); val i = l.indexOfFirst { it.id == folder }
+        if (down) { if (i == l.lastIndex) a else a.move(folder, f.parent, l.getOrNull(i + 2)?.id) } else if (i <= 0) a else a.move(folder, f.parent, l[i - 1].id)
+    }
+    fun deleteFolder(folder: String) = arrange("“${arrangement.folder(folder)?.name}” deleted; its works stay") { it.without(folder) }
+    /** [ids] into [to] as well; with [out], out of that folder at the same time. */
+    fun file(ids: Set<String>, to: String, out: String? = null) = arrange("${n(ids)} ${if (out == null) "also in" else "moved to"} “${arrangement.folder(to)?.name}”") { a -> a.each(ids) { x -> x.copy(folders = (x.folders - listOfNotNull(out).toSet() + to).distinct()) } }
+    fun unfile(ids: Set<String>, from: String) = arrange("${n(ids)} out of “${arrangement.folder(from)?.name}”") { a -> a.each(ids) { it.copy(folders = it.folders - from) } }
+    fun tag(ids: Set<String>, name: String) { val t = name.trim(); if (t.isNotEmpty()) arrange(if (ids.size > 1) "${n(ids)} tagged “$t”" else null) { a -> a.each(ids) { if (it.tagged(t)) it else it.copy(tags = it.tags + Tag(t)) } } }
+    fun untag(ids: Set<String>, name: String) = arrange("“$name” taken off ${n(ids)}") { a -> a.each(ids) { x -> x.copy(tags = x.tags.filter { it.name != name }) } }
+    /** A tag named anew everywhere; an empty [new] takes it away everywhere. */
+    fun retag(old: String, new: String) { val t = new.trim(); if (t != old) { tags = tags - old; arrange(if (t.isEmpty()) "“$old” deleted from every work" else "“$old” is “$t” now") { it.retagged(old, t) } } }
+    fun colour(tag: String, colour: String?) = arrange(null) { a -> a.copy(colours = if (colour == null) a.colours - tag else a.colours + (tag to colour)) }
+    fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
+        val x = a.of(id); val n = Note(note ?: s.newId("n-") { i -> x.notes.any { it.id == i } }, text.trim(), now(), from = x.notes.firstOrNull { it.id == note }?.from.orEmpty())
+        a.with(id, x.copy(notes = if (text.isBlank()) x.notes.filter { it.id != note } else if (x.notes.any { it.id == note }) x.notes.map { if (it.id == note) n else it } else x.notes + n)) } }
+    fun link(id: String, path: String, name: String) = arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }
+    fun unlink(id: String, path: String) = arrange("No longer linked; the file itself stays where it is") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.filter { it.path != path })) }
+    fun relate(id: String, others: Set<String>) = arrange(null) { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
+    fun unrelate(id: String, other: String) = arrange("No longer related") { a -> a.each(listOf(other)) { it.copy(related = it.related - id) }.let { b -> b.with(id, b.of(id).let { it.copy(related = it.related - other) }) } }
+
+    /** The works [p] holds, newest first, before any search. */
+    fun held(p: Place): List<Row> = when (p) {
+        Place.All -> rows
+        Place.Recent -> rows.take(RECENT)
+        Place.Loose -> rows.filter { it.about.folders.isEmpty() }
+        Place.Doubles -> doubles.flatten()
+        Place.Bin -> emptyList()
+        is Place.In -> arrangement.folder(p.folder)?.let { f -> val t = Placed.test(f, arrangement, below); rows.filter { t(it.placed) } } ?: emptyList()
+    }
+    /** A folder also shows the works of the folders inside it. */
+    var below by mutableStateOf(Json.text(kept["below"]) == "true"); private set
+    fun showBelow(on: Boolean) { below = on; keepPref("below", on.toString()) }
+    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Doubles -> "Duplicates"; Place.Bin -> "Bin"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
+
+    // ── what is remembered of the screens ────────────────────────────────
+
+    /** Folders that are closed in the side list. */
+    var shut by mutableStateOf(Json.text(kept["shut"]).split(' ').filter { it.isNotEmpty() }.toSet()); private set
+    fun fold(id: String) { shut = if (id in shut) shut - id else shut + id; keepPref("shut", shut.joinToString(" ")) }
+    /** The columns of the list on a computer, by place; the last chosen anywhere is the start for a place not set yet. */
+    fun columns(p: Place): List<Col> = (Json.text(kept["columns." + p.slot]).ifEmpty { Json.text(kept["columns"]) }).split(' ').mapNotNull { c -> Col.entries.firstOrNull { it.name == c } }.ifEmpty { listOf(Col.AUTHOR, Col.YEAR, Col.TITLE, Col.WHERE) }
+    var columnsTurn by mutableStateOf(0); private set
+    fun takeColumns(p: Place, c: List<Col>) { val v = c.joinToString(" ") { it.name }; keepPref("columns." + p.slot, v); keepPref("columns", v); columnsTurn++ }
+
+    /** [ids] (null: everything) as a file for another program, or whole for eureferences elsewhere. */
+    fun export(ids: Set<String>?, kind: Out = Out.EVERYTHING, named: String? = null) {
+        val name = named?.replace(Regex("[/\\\\:]"), " ") ?: if (ids?.size == 1) rows.firstOrNull { it.id in ids }?.work?.let { (it.authors.firstOrNull()?.family?.let(Names::familyFull) ?: "work") + (it.year ?: "") } ?: "work" else "references"
+        side.saveFile("Export as ${kind.label} (.${kind.ending})", File(home(), "$name.${kind.ending}")) { picked ->
             if (picked == null) return@saveFile
-            val to = if (picked.extension.lowercase() in setOf("json", "bib", "bibtex")) picked else File(picked.path + ".json")
+            val to = if (picked.extension.lowercase() in setOf("json", "bib", "bibtex", "ris", "rdf")) picked else File(picked.path + "." + kind.ending)
+            // the ending the person gave decides when it names another kind of file
+            val how = if (to.extension.lowercase() == kind.ending) kind else when (to.extension.lowercase()) { "bib", "bibtex" -> Out.BIBLATEX; "ris" -> Out.RIS; "rdf" -> Out.RDF; else -> if (kind == Out.CSL) Out.CSL else Out.EVERYTHING }
             // the ending was added after the dialog asked about the name without it
             if (to != picked && to.exists()) { problem = "${to.name} is there already; choose another name. Nothing was written."; return@saveFile }
             if (to.canonicalFile.parentFile == dir.canonicalFile) { problem = "That folder is where eureferences keeps its own library. Choose another."; return@saveFile }
-            run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(to.name, ids)); ui.execute { side.written(to) { chips.say(it) } } }
+            run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(how, ids)); ui.execute { side.written(to) { chips.say(it) } } }
         }
     }
 
-    fun shown(query: String, sort: SortBy, ascending: Boolean): List<Row> {
-        val words = Names.fold(query).split(' ').filter { it.isNotEmpty() }
-        val some = if (words.isEmpty()) rows else rows.filter { r -> words.all { r.hay.contains(" $it") } }
+    fun shown(query: String, sort: SortBy, ascending: Boolean, from: Place = Place.All): List<Row> {
+        val words = Placed.split(query); val held = held(from)
+        val some = if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && r.placed.says(words) }
         val up = when (sort) {
             // [rows] are newest first, and works that came together keep the order they had
             SortBy.ADDED -> return if (ascending) some.reversed() else some
             SortBy.YEAR -> compareBy<Row> { it.work.year ?: Int.MIN_VALUE }
             SortBy.AUTHOR -> compareBy { it.who }
-            SortBy.TITLE -> compareBy { Names.fold(it.work.title) }
+            SortBy.TITLE -> compareBy { it.titled }
+            SortBy.WHERE -> compareBy { it.where }
+            SortBy.TYPE -> compareBy { it.type }
         }
         return some.sortedWith(if (ascending) up else up.reversed())
     }
@@ -260,7 +401,17 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         if (other.isNotEmpty()) { importAsked++; fromFiles(other) }
     }
 
+    // last: everything above has its first value by then
+    init {
+        work.execute {
+            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }; show() }
+            catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
+        }
+    }
+
     companion object {
+        /** How many of the newest works “Recently added” shows. */
+        const val RECENT = 100
         fun home() = File(System.getProperty("user.home").orEmpty().ifEmpty { "/" })
         private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         fun html(l: List<Styled>): String = l.joinToString("") { s -> "<p>" + s.runs().joinToString("") { (t, i) -> if (i) "<i>${esc(t)}</i>" else esc(t) } + "</p>" }

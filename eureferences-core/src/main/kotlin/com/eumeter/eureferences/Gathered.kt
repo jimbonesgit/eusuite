@@ -1,0 +1,70 @@
+package com.eumeter.eureferences
+
+/**
+ * What one place had to give: works, and how they were arranged there. Zotero's own library, a Zotero RDF file, an export
+ * of ours and every plainer file come down to this, and [Shelf.bringIn] takes it in. Keys are that place's own.
+ */
+class Gathered(
+    val works: List<One>, val folders: List<Holder> = emptyList(),
+    /** All there is at that place, not a part of it: what is gone there since last time may go here too. */
+    val whole: Boolean = false,
+    /** Notes, files and tags whose works were not among them, and whatever else was left out, in words for the person. */
+    val left: List<String> = emptyList(),
+    val colours: Map<String, String> = emptyMap(),
+) {
+    class Holder(val key: String, val name: String, val parent: String = "", val find: Find? = null)
+    class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList())
+
+    companion object {
+        fun of(items: List<Map<String, Any?>>): Gathered = Gathered(items.map { One(it) })
+    }
+}
+
+/** Zotero's notes are web pages in small; the same as plain text, with its lines and lists. */
+object NoteText {
+    fun plain(html: String): String {
+        if ('<' !in html && '&' !in html) return html.trim()
+        var s = html.replace(Regex("""<(style|script)\b[\s\S]*?</\1>""", RegexOption.IGNORE_CASE), "").replace(Regex("""\s+"""), " ")
+        s = s.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n").replace(Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE), "\n• ").replace(Regex("""</(p|div|h[1-6]|blockquote|ul|ol|tr|pre)>""", RegexOption.IGNORE_CASE), "\n").replace(Regex("""<hr\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+        s = s.replace(Regex("<[^>]*>"), "")
+        s = Regex("""&(#x?[0-9a-fA-F]+|\w+);""").replace(s) { m -> val n = m.groupValues[1]
+            when { n == "nbsp" -> " "; n == "amp" -> "&"; n == "lt" -> "<"; n == "gt" -> ">"; n == "quot" -> "\""; n == "apos" -> "'"
+                n.startsWith("#") -> (if (n[1] in "xX") n.substring(2).toIntOrNull(16) else n.substring(1).toIntOrNull())?.takeIf { it in 1..0xFFFF }?.toChar()?.toString() ?: m.value
+                n == "ndash" -> "–"; n == "mdash" -> "—"; n == "hellip" -> "…"; else -> m.value } }
+        return s.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+    fun html(text: String): String = text.split("\n").joinToString("") { "<p>" + XmlTree.escape(it) + "</p>" }
+}
+
+/**
+ * Our own export, which stays a CSL-JSON file any program reads: what is arranged about a work stands in its `custom`
+ * object (the place CSL-JSON keeps for such extras) under `eureferences`, the folders themselves in the first work's.
+ * The add-ons read their folders and tags from it too ([EditorRules]).
+ */
+object Carried {
+    internal const val OURS = "eureferences"
+
+    fun write(items: List<Map<String, Any?>>, a: Arrangement): List<Map<String, Any?>> = items.mapIndexed { i, csl ->
+        val id = Json.text(csl["id"]); val mine = LinkedHashMap<String, Any?>()
+        if (i == 0 && (a.folders.isNotEmpty() || a.colours.isNotEmpty())) mine["library"] = a.copy(about = emptyMap(), same = emptyMap()).json() - "works"
+        Arrangement.about(a.of(id)).let { mine.putAll(it) }
+        if (mine.isEmpty()) csl else csl + ("custom" to ((Json.obj(csl["custom"])?.let { LiveField.strings(it) } ?: emptyMap()) + (OURS to mine)))
+    }
+
+    private fun ours(csl: Map<String, Any?>): Map<*, *>? = Json.obj(Json.obj(csl["custom"])?.get(OURS))
+
+    /** The arrangement a file of ours carries; empty for a file of anyone else's. */
+    fun arrangement(items: List<Map<String, Any?>>): Arrangement {
+        val a = Arrangement.of(items.firstNotNullOfOrNull { ours(it)?.get("library") })
+        return a.copy(about = items.mapNotNull { c -> ours(c)?.let { Json.text(c["id"]) to Arrangement.about(it) } }.filter { !it.second.isEmpty }.toMap())
+    }
+
+    fun read(items: List<Map<String, Any?>>): Gathered {
+        val a = arrangement(items)
+        if (a.folders.isEmpty() && a.about.isEmpty()) return Gathered.of(items)
+        return Gathered(items.map { c ->
+            val id = Json.text(c["id"]); val x = a.of(id); val custom = Json.obj(c["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()
+            Gathered.One(if (custom.isEmpty()) c - "custom" else c + ("custom" to custom), id, x.folders, x.tags, x.notes.map { it.copy(from = it.from.ifEmpty { it.id }) }, x.files, x.related)
+        }, a.folders.map { Gathered.Holder(it.id, it.name, it.parent, it.find) }, colours = a.colours)
+    }
+}

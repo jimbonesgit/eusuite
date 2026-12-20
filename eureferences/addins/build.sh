@@ -33,7 +33,7 @@ fi
 # kotlin/Platform.kt), LibraryFiles.kt, Crossref.kt, Zotero.kt, Shelf.kt, WordFile.kt, Check.kt, Editor.kt,
 # EditorHelper.kt. A new core file the rules need goes here.
 CORE="$REPO/eureferences-core/src/main/kotlin/com/eumeter/eureferences"
-RULES=(Capitals Corrections EditorRules Format InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names RefList Resolver)
+RULES=(Arrangement Capitals Corrections CslDate EditorRules Exchange Fields Format Gathered InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names RefList Resolver XmlTree ZoteroRdf)
 SRC=()
 for f in "${RULES[@]}"; do SRC+=("$CORE/$f.kt"); done
 SRC+=("$HERE/kotlin/Platform.kt" "$HERE/kotlin/Api.kt")

@@ -38,7 +38,7 @@
 			nothing: 'Nothing to report.', found: 'What was found', fixes: 'Proposed corrections', noFixes: 'No corrections to propose.',
 			go: 'Go to', accept: 'Accept', copy: 'Copy', copied: 'Copied', done: 'Done', notFound: 'Not found in the document any more. Check again.',
 			several: 'This spans several paragraphs: copy it and put it in by hand.', inLibrary: 'In your library:', candidates: 'In your library, one of these:',
-			search: 'Search your library', noMatch: 'No work matches.', emptyLib: 'Choose a library file first (above).',
+			everywhere: 'In the whole library', folders: 'Folders', tags: 'Tags', search: 'Search your library', noMatch: 'No work matches.', emptyLib: 'Choose a library file first (above).',
 			page: 'Page or place (optional)', citeHere: 'Cite at the cursor', restyle: 'Write the live citations in this style', listHere: 'Put a live reference list at the cursor',
 			checkStyle: 'Check in this style',
 			restyled: 'Live citations written in {s}: {n}.', left: 'Left as they were:', noLive: 'This document has no live citations yet.',
@@ -63,7 +63,7 @@
 			nothing: 'Rien à signaler.', found: 'Constats', fixes: 'Corrections proposées', noFixes: 'Aucune correction à proposer.',
 			go: 'Aller à', accept: 'Accepter', copy: 'Copier', copied: 'Copié', done: 'Fait', notFound: 'Introuvable dans le document. Vérifiez de nouveau.',
 			several: 'Cela couvre plusieurs paragraphes : copiez-le et placez-le à la main.', inLibrary: 'Dans votre bibliothèque :', candidates: 'Dans votre bibliothèque, l’une de ces références :',
-			search: 'Chercher dans votre bibliothèque', noMatch: 'Aucune référence ne correspond.', emptyLib: 'Choisissez d’abord un fichier de bibliothèque (ci-dessus).',
+			everywhere: 'Dans toute la bibliothèque', folders: 'Dossiers', tags: 'Marqueurs', search: 'Chercher dans votre bibliothèque', noMatch: 'Aucune référence ne correspond.', emptyLib: 'Choisissez d’abord un fichier de bibliothèque (ci-dessus).',
 			page: 'Page ou passage (facultatif)', citeHere: 'Citer au curseur', restyle: 'Écrire les citations actives dans ce style', listHere: 'Insérer une bibliographie active au curseur',
 			checkStyle: 'Vérifier dans ce style',
 			restyled: 'Citations actives écrites en {s} : {n}.', left: 'Laissées telles quelles :', noLive: 'Ce document n’a pas encore de citations actives.',
@@ -83,7 +83,7 @@
 			nothing: '問題はありません。', found: '見つかったこと', fixes: '修正の提案', noFixes: '提案する修正はありません。',
 			go: '移動', accept: '適用', copy: 'コピー', copied: 'コピーしました', done: '完了', notFound: '文書の中に見つかりません。もう一度確認してください。',
 			several: '複数の段落にまたがっています。コピーして手で入れてください。', inLibrary: 'ライブラリにあります:', candidates: 'ライブラリの候補:',
-			search: 'ライブラリを検索', noMatch: '一致する文献はありません。', emptyLib: '先にライブラリのファイルを選んでください(上)。',
+			everywhere: 'ライブラリ全体', folders: 'フォルダー', tags: 'タグ', search: 'ライブラリを検索', noMatch: '一致する文献はありません。', emptyLib: '先にライブラリのファイルを選んでください(上)。',
 			page: 'ページなど(任意)', citeHere: 'カーソル位置に引用', restyle: 'ライブ引用をこのスタイルで書き直す', listHere: 'カーソル位置にライブ参考文献リストを入れる',
 			checkStyle: 'このスタイルで確認',
 			restyled: '{s} で書いたライブ引用: {n} 件。', left: 'そのままにしたもの:', noLive: 'この文書にはまだライブ引用がありません。',
@@ -103,7 +103,7 @@
 			nothing: 'Nichts zu melden.', found: 'Gefunden', fixes: 'Vorgeschlagene Korrekturen', noFixes: 'Keine Korrekturen vorzuschlagen.',
 			go: 'Hingehen', accept: 'Übernehmen', copy: 'Kopieren', copied: 'Kopiert', done: 'Erledigt', notFound: 'Nicht mehr im Dokument gefunden. Erneut prüfen.',
 			several: 'Dies reicht über mehrere Absätze: kopieren und von Hand einfügen.', inLibrary: 'In Ihrer Bibliothek:', candidates: 'In Ihrer Bibliothek, eines davon:',
-			search: 'Bibliothek durchsuchen', noMatch: 'Kein Werk passt.', emptyLib: 'Wählen Sie zuerst eine Bibliotheksdatei (oben).',
+			everywhere: 'In der ganzen Bibliothek', folders: 'Ordner', tags: 'Schlagwörter', search: 'Bibliothek durchsuchen', noMatch: 'Kein Werk passt.', emptyLib: 'Wählen Sie zuerst eine Bibliotheksdatei (oben).',
 			page: 'Seite oder Stelle (optional)', citeHere: 'An der Einfügemarke zitieren', restyle: 'Die aktiven Zitate in diesem Stil schreiben', listHere: 'Ein aktives Literaturverzeichnis an der Einfügemarke einfügen',
 			checkStyle: 'In diesem Stil prüfen',
 			restyled: 'Aktive Zitate in {s} geschrieben: {n}.', left: 'Unverändert gelassen:', noLive: 'Dieses Dokument hat noch keine aktiven Zitate.',
@@ -128,7 +128,7 @@
 	function kept(k, d) { var s = store(); try { var v = s && s.getItem(KEEP + k); return v === null || v === undefined ? d : JSON.parse(v); } catch (e) { return d; } }
 	function keep(k, v) { var s = store(); try { if (!s) return false; if (v === null) s.removeItem(KEEP + k); else s.setItem(KEEP + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 
-	var state = { tab: 'check', style: kept('style', ''), guessed: '', results: null, q: '', page: '', lib: null, libNote: '', doc: '' };
+	var state = { tab: 'check', style: kept('style', ''), guessed: '', results: null, q: '', where: '', page: '', lib: null, libNote: '', doc: '' };
 
 	function ask(req) { return JSON.parse(R.ask(JSON.stringify(req))); }
 
@@ -310,13 +310,27 @@
 
 	/* ── Cite ── */
 	var searchTimer = null;
+	/* the library's folders and tags, to search one of them only; nothing at all when it has none */
+	function places() {
+		var a = ask({ op: 'places' });
+		if (!a.ok || !(a.folders.length + a.tags.length)) { state.where = ''; return null; }
+		var s = el('select', 'eu-where'); s.setAttribute('aria-label', T.everywhere);
+		function add(to, value, text) { var o = el('option', '', text); o.value = value; to.appendChild(o); }
+		add(s, '', T.everywhere);
+		[[T.folders, a.folders.map(function (f) { return ['f:' + f.id, '\u2003'.repeat(f.depth) + f.name]; })], [T.tags, a.tags.map(function (t) { return ['t:' + t, t]; })]].forEach(function (g) {
+			if (!g[1].length) return;
+			var og = el('optgroup'); og.label = g[0]; g[1].forEach(function (x) { add(og, x[0], x[1]); }); s.appendChild(og);
+		});
+		s.value = state.where; if (s.value !== state.where) { state.where = ''; s.value = ''; }
+		return s;
+	}
 	function drawCite(body) {
 		var q = el('input'); q.type = 'search'; q.placeholder = T.search; q.setAttribute('aria-label', T.search); q.value = state.q; q.className = 'eu-q';
 		var page = el('input'); page.type = 'text'; page.placeholder = T.page; page.setAttribute('aria-label', T.page); page.value = state.page; page.className = 'eu-page';
-		body.appendChild(q); body.appendChild(page);
+		var where = places(); body.appendChild(q); if (where) body.appendChild(where); body.appendChild(page);
 		var list = el('div', 'eu-list'); body.appendChild(list);
 		function run() {
-			var a = ask({ op: 'search', q: state.q, style: chosenStyle(), max: 40 });
+			var a = ask({ op: 'search', q: state.q, folder: state.where.slice(0, 2) === 'f:' ? state.where.slice(2) : '', tag: state.where.slice(0, 2) === 't:' ? state.where.slice(2) : '', style: chosenStyle(), max: 40 });
 			list.innerHTML = '';
 			if (!a.ok) { say(list, a.error, 'bad'); return; }
 			if (!a.total) { say(list, T.emptyLib); return; }
@@ -331,6 +345,7 @@
 				list.appendChild(it);
 			});
 		}
+		if (where) where.addEventListener('change', function () { state.where = where.value; run(); });
 		q.addEventListener('input', function () { state.q = q.value; clearTimeout(searchTimer); searchTimer = setTimeout(run, 150); });
 		page.addEventListener('input', function () { state.page = page.value; });
 		run();

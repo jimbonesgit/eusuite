@@ -1,0 +1,233 @@
+package com.eumeter.eureferences.shared
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row as LayoutRow
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.eureferences.Fields
+import com.eumeter.eureferences.Formatter
+import com.eumeter.eureferences.Json
+import com.eumeter.eureferences.Note
+import com.eumeter.eureferences.Style
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuIconAction
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuOutlinedTextField
+import com.eumeter.look.EuTopBar
+
+// ── one work ─────────────────────────────────────────────────────────────
+
+@Composable
+private fun Part(words: String, more: @Composable RowScope.() -> Unit = {}) = LayoutRow(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+    EuLabel(words, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall); more()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Unit)?, open: (Page) -> Unit, close: () -> Unit, ask: (Ask) -> Unit) {
+    val w = r.work; val a = store.arrangement; val one = setOf(r.id); val c = MaterialTheme.colorScheme
+    var note by remember(r.id) { mutableStateOf<Note?>(null) }; var relating by remember(r.id) { mutableStateOf(false) }
+    Column(modifier) {
+        EuTopBar(Formatter.authorsInText(w, Style.APA7, narrative = true) + (w.year?.let { " $it" } ?: ""), onBack) {
+            EuIconAction(EuIcons.Edit, "Edit", { open(Page.Edit(r.id)) }, tooltip = tip(store))
+            EuIconAction(EuIcons.Delete, "Delete", { ask(Ask.Delete(one)) }, tint = c.error, tooltip = tip(store))
+            Box { var more by remember { mutableStateOf(false) }
+                EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
+                DropdownMenu(more, { more = false }) {
+                    EuMenuItem(text = { EuLabel("Export…") }, onClick = { more = false; ask(Ask.Export(one, null)) })
+                    EuMenuItem(text = { EuLabel("Folders…") }, onClick = { more = false; ask(Ask.Folders(one)) })
+                    EuMenuItem(text = { EuLabel("Tags…") }, onClick = { more = false; ask(Ask.Tags(one)) })
+                } }
+            if (onBack == null) EuIconAction(EuIcons.Close, "Close", close, tooltip = tip(store))
+        }
+        val scroll = remember(r.id) { ScrollState(0) }
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
+                Cited(store, r)
+                val address = if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url
+                if (address.startsWith("http://") || address.startsWith("https://")) FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") }
+                HorizontalDivider()
+
+                Part("Folders") { TextButton({ ask(Ask.Folders(one)) }) { EuLabel(if (r.about.folders.isEmpty()) "Put in a folder" else "Change") } }
+                if (r.about.folders.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (f in r.about.folders) a.folder(f)?.let { x ->
+                        LayoutRow(Modifier.background(c.surfaceVariant, CircleShape).clickable { store.place = Place.In(f); store.tags = emptySet() }.heightIn(min = if (store.side.phone) 36.dp else 26.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Folder, null, Modifier.size(15.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(6.dp)); EuLabel(a.path(f).joinToString(" / "), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+
+                Part("Tags") { TextButton({ ask(Ask.Tags(one)) }) { EuLabel("Add") } }
+                val (theirs, own) = r.about.tags.partition { it.zotero }
+                if (own.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in own) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) }
+                if (theirs.isNotEmpty()) { Quiet("From Zotero"); FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in theirs) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) } }
+
+                Part("Notes") { TextButton({ note = Note("", "") }) { EuLabel("Add") } }
+                for (n in r.about.notes) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, RoundedCornerShape(12.dp)).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+                    SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
+                    LayoutRow(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f))
+                        TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ note = n }) { EuLabel("Change") }
+                    }
+                }
+
+                Part("Files") { TextButton({ store.side.linkFile("Link a file to this work") { p, n -> store.link(r.id, p, n) } }) { EuLabel("Link a file") } }
+                for (f in r.about.files) LayoutRow(Modifier.fillMaxWidth().clickable { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    EuIconAction(EuIcons.Close, "No longer link it", { store.unlink(r.id, f.path) }, tooltip = tip(store))
+                }
+
+                Part("Related works") { TextButton({ relating = true }) { EuLabel("Add") } }
+                for (id in r.about.related) store.row(id)?.let { o -> LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(id)) }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.joinToString(" · ")) }
+                    EuIconAction(EuIcons.Close, "No longer related", { store.unrelate(r.id, id) }, tooltip = tip(store))
+                } }
+
+                HorizontalDivider()
+                Part(Fields.kind(r.type).label) { TextButton({ open(Page.Edit(r.id)) }) { EuLabel("Edit") } }
+                for (k in Fields.of(r.item.csl)) if (k != "title") { val v = Fields.show(k, r.item.csl[k]); if (v.isNotBlank()) Column { Quiet(Fields.label(r.type, k)); SelectionContainer { Text(v, style = MaterialTheme.typography.bodyMedium) } } }
+                if (r.item.added.length >= 10) Quiet("Added ${r.item.added.take(10).replace('-', '/')}" + if (r.item.edited) ", changed here since" else "")
+            }
+            SideBar(scroll)
+        }
+    }
+    note?.let { n -> NoteAsk(n, close = { note = null }) { store.note(r.id, n.id.ifEmpty { null }, it); note = null } }
+    if (relating) WorkPick(store, "Related to", setOf(r.id) + r.about.related, { relating = false }) { store.relate(r.id, setOf(it)); relating = false }
+}
+
+@Composable
+private fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
+    var t by remember(n) { mutableStateOf(n.text) }; var leave by remember { mutableStateOf(false) }
+    Small(if (n.id.isEmpty()) "A note" else "Change the note", "Keep", { keep(t) }, { if (t != n.text) leave = true else close() }, enabled = t != n.text) {
+        EuOutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), minLines = 7, maxLines = 18)
+        if (n.id.isNotEmpty() && t.isBlank()) Quiet("Kept empty, the note is deleted.")
+    }
+    if (leave) EuConfirm("Leave without keeping what you typed?", "Leave", { leave = false; close() }, { leave = false }, destructive = true, dismiss = "Stay")
+}
+
+/** Any one work of the library, found by typing. */
+@Composable
+internal fun WorkPick(store: Store, title: String, not: Set<String>, close: () -> Unit, pick: (String) -> Unit) = Small(title, null, {}, close, dismiss = "Cancel", scrolls = false) {
+    var q by remember { mutableStateOf("") }
+    val l = remember(q, store.rows) { store.found(q).filter { it.id !in not }.take(60) }
+    Line(q, { q = it }, "Any word of it", { l.firstOrNull()?.let { if (q.isNotBlank()) pick(it.id) } })
+    LazyColumn(Modifier.heightIn(max = 360.dp)) { items(l, key = { it.id }) { o -> Column(Modifier.fillMaxWidth().clickable { pick(o.id) }.padding(vertical = 6.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.joinToString(" · ")) } } }
+}
+
+// ── typed by hand, or changed ────────────────────────────────────────────
+
+/** What a form opens with for a kind: the handful most works of it have; the rest one press away, and any that is filled in always there. */
+private fun first(type: String): List<String> { val all = Fields.kind(type).fields; return all.take(7) + listOf("volume", "issue", "page", "DOI", "URL", "publisher").filter { it in all } }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, back: () -> Unit, saved: (String) -> Unit) {
+    val old = remember(id) { id?.let { store.row(it) }?.item?.csl ?: mapOf("type" to "article-journal") }
+    val was = remember(id) { Json.text(old["type"]) }
+    var type by remember(id) { mutableStateOf(was) }; var texts by remember(id) { mutableStateOf(Fields.of(old).associateWith { Fields.show(it, old[it]) }) }
+    val start = remember(id) { texts }; var all by remember(id) { mutableStateOf(false) }
+    val changed = type != was || texts.any { (k, v) -> v.trim() != start[k].orEmpty().trim() }; val wrong = Fields.wrong(texts)
+    onDirty(changed)
+    Column(Modifier.fillMaxSize()) {
+        EuTopBar(if (id == null) "Add a work" else "Edit", back) {
+            // only what was touched is read again: the rest stays to the letter
+            FilledTonalButton({ store.keepCsl(id, Fields.keep(old, type, texts.filter { (k, v) -> v.trim() != start[k].orEmpty().trim() }), saved) }, enabled = wrong == null && store.busy == null && changed) { EuLabel("Keep") }
+            Spacer(Modifier.width(12.dp))
+        }
+        Sheet(10) {
+            Now(store)
+            if (changed) wrong?.let { Quiet(it) }
+            Pick("Kind of work", Fields.kinds.map { it.type to it.label }, if (Fields.known(type)) type else "document") { type = it }
+            val own = Fields.kind(type).fields; val shown = (own + start.keys.filter { it !in own && start[it]!!.isNotBlank() }).filter { all || it in first(type) || start[it].orEmpty().isNotBlank() || texts[it].orEmpty().isNotBlank() }
+            var namesSaid = false
+            for (k in shown) {
+                val f = Fields.field(k); val v = texts[k].orEmpty()
+                EuOutlinedTextField(v, { texts = texts + (k to it) }, Modifier.fillMaxWidth(), label = { Text(Fields.label(type, k) + when (f.kind) { Fields.Is.NAMES -> ", one a line: Family, Given"; else -> "" }, maxLines = 1) },
+                    singleLine = f.kind == Fields.Is.TEXT || f.kind == Fields.Is.DATE, minLines = if (f.kind == Fields.Is.NAMES && k in first(type)) 2 else 1, maxLines = if (f.kind == Fields.Is.TEXT || f.kind == Fields.Is.DATE) 1 else 14,
+                    placeholder = if (f.kind == Fields.Is.DATE) { { Text("2019, 2019/03/04, spring 2019, 2019 to 2021", maxLines = 1) } } else null)
+                if (f.kind == Fields.Is.NAMES && !namesSaid) { namesSaid = true; Quiet("An organisation’s name goes as it is, with no comma.") }
+                if (f.kind == Fields.Is.DATE && v.isNotBlank() && Json.obj(Fields.read(k, v, null))?.containsKey("literal") == true) Quiet("Not read as a date; it will be written as you typed it.")
+            }
+            if (!all) TextButton({ all = true }) { EuLabel("More fields") }
+        }
+    }
+}
+
+// ── every tag ────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TagsScreen(store: Store, back: () -> Unit, show: () -> Unit) {
+    var q by remember { mutableStateOf("") }; var ask by remember { mutableStateOf<Ask?>(null) }; val state = rememberLazyListState(); val c = MaterialTheme.colorScheme
+    val zotero = remember(store.arrangement) { val own = HashSet<String>(); val all = HashSet<String>(); for (a in store.arrangement.about.values) for (t in a.tags) { all += t.name; if (!t.zotero) own += t.name }; all - own }
+    val words = com.eumeter.eureferences.Placed.split(q)
+    val tags = (store.arrangement.colours.keys.filter { it in store.uses } + store.uses.entries.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> com.eumeter.eureferences.Names.fold(x).let { f -> words.all { " $f".contains(" $it") } } }
+    Column(Modifier.fillMaxSize()) {
+        EuTopBar("Tags", back)
+        SearchField(q, { q = it }, "Find a tag", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
+        Quiet("A colour puts a dot before a work's title and the tag at the top of the list.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state) {
+                items(tags, key = { it }) { t ->
+                    var menu by remember { mutableStateOf(false) }; var colours by remember { mutableStateOf(false) }
+                    LayoutRow(Modifier.fillMaxWidth().clickable { store.tags = setOf(t); store.place = Place.All; show() }.heightIn(min = if (store.side.phone) 52.dp else 38.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(28.dp).clickable(onClickLabel = "Colour") { colours = true }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(12.dp).background(colour(store.arrangement.colours[t]) ?: c.outlineVariant, CircleShape))
+                            DropdownMenu(colours, { colours = false }) { FlowRow(Modifier.width(176.dp).padding(8.dp), maxItemsInEachRow = 4) { for (x in TAG_COLOURS) Box(Modifier.size(40.dp).clickable { colours = false; store.colour(t, x) }, contentAlignment = Alignment.Center) { Box(Modifier.size(20.dp).background(colour(x)!!, CircleShape)) } }
+                                if (t in store.arrangement.colours) EuMenuItem(text = { EuLabel("No colour") }, onClick = { colours = false; store.colour(t, null) }) }
+                        }
+                        Spacer(Modifier.width(8.dp)); EuLabel(t, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Quiet((if (t in zotero) "from Zotero · " else "") + "${store.uses[t]}")
+                        Box { EuIconAction(EuIcons.More, "What can be done with this tag", { menu = true })
+                            DropdownMenu(menu, { menu = false }) { EuMenuItem(text = { EuLabel("Colour") }, onClick = { menu = false; colours = true }); EuMenuItem(text = { EuLabel("Rename") }, onClick = { menu = false; ask = Ask.RenameTag(t) }); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask = Ask.DeleteTag(t) }) } }
+                    }
+                }
+            }
+            SideBar(state)
+        }
+    }
+    ask?.let { Asks(store, it, { x -> ask = x }, {}, remember { com.eumeter.look.EuSelection() }) }
+}

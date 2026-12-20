@@ -2,18 +2,7 @@ package com.eumeter.eureferences.desktop
 
 import com.eumeter.eureferences.shared.*
 
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.ui.ImageComposeScene
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.unit.Density
 import com.eumeter.eureferences.ZoteroFetch
-import com.eumeter.look.EuFamily
-import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +31,15 @@ class StoreShotsTest {
         @phdthesis{h, author = {Pereira, Ana}, title = {Who names a bend in the river?}, school = {University of Harbour}, year = {2023}}
         @article{i, author = {Holt, Mary}, title = {The ferry timetable as a diary}, journal = {Memory Quarterly}, year = {2017}, volume = {4}, number = {3}, pages = {77--92}}
     """.trimIndent()
+    private fun arrange(s: Store) {
+        fun id(y: Int) = s.rows.first { it.work.year == y }.id
+        s.newFolder("River walks", ""); val t = s.arrangement.folders[0].id; s.newFolder("1 What mud keeps", t); s.newFolder("2 Who draws the bank", t); s.newFolder("To read", "")
+        val (a, b, c) = s.arrangement.folders.drop(1).map { it.id }
+        s.file(setOf(id(2019), id(2014), id(2021)), a); s.file(setOf(id(2016), id(2020), id(2023)), b); s.file(setOf(id(2022), id(2021)), c)
+        s.tag(setOf(id(2019), id(2014)), "sediment"); s.tag(setOf(id(2021), id(2018), id(2017)), "memory"); s.tag(setOf(id(2016), id(2020)), "maps"); s.colour("memory", "#8E6BB0"); s.colour("sediment", "#D4860A")
+        s.note(id(2021), null, "Page 7: forgetting as housekeeping, not as loss."); s.relate(id(2021), setOf(id(2018)))
+        s.newFolder("Since 2020", "", com.eumeter.eureferences.Find(from = 2020)); s.chips.notes.toList().forEach { n -> s.chips.dismiss(n.id) }
+    }
     private fun paper(): File {
         val p = listOf("River walks", "A river keeps its own record (Okafor et al., 2019). People keep another one, and lose it (Brandt & Tanaka, 2021).",
             "Maps of the same bank disagree for good reasons (Moreau, 2015), and footpaths carry what maps leave out (Adeyemi & Holt, 2020).", "Twelve winters of counting show the herons do not mind (Sato & Brandt, 2022).", "References",
@@ -56,16 +54,15 @@ class StoreShotsTest {
     }
     @Test fun pictures() {
         val out = System.getenv("STORE_SHOTS")?.let { File(it).apply { mkdirs() } }; assumeTrue(out != null)
-        val s = Store(File(tmp.root, "data"), side, now, now, ZoteroFetch { null }); val backs = DeskBack()
-        val k = 1.5f
-        val scene = ImageComposeScene((1120 * k).toInt(), (720 * k).toInt(), Density(k)) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ReferencesApp(s, backs) } } }
-        var t = 0L
-        fun pump(n: Int = 40) = repeat(n) { scene.render(t * 1_000_000); Thread.sleep(4); t += 16 }
-        fun shot(name: String) { pump(); File(out, "$name.png").writeBytes(scene.render(t * 1_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes) }
-        fun click(x: Float, y: Float) { for (e in listOf(PointerEventType.Move, PointerEventType.Press, PointerEventType.Release)) scene.sendPointerEvent(e, Offset(x * k, y * k), type = PointerType.Mouse); pump() }
-        try {
-            s.fromText(works); s.brought = null; pump(); click(300f, 175f); shot("eureferences-library"); backs.back(); pump()
+        Screen(Store(File(tmp.root, "data"), side, now, now, ZoteroFetch { null }), 1120, 720, 1.5f, shots = out).use {
+            s.fromText(works); s.brought = null; arrange(s); shot("eureferences-library")
+            press("Why do archives forget?"); shot("eureferences-work"); backs.back(); pump()
             s.handed(listOf(paper())); shot("eureferences-check"); s.makeLive(); shot("eureferences-live")
-        } finally { scene.close() }
+        }
+        val phone = object : Side by side { override val phone = true }
+        Screen(Store(File(tmp.root, "phone"), phone, now, now, ZoteroFetch { null }), 400, 820, 2.5f, shots = out).use {
+            s.fromText(works); s.brought = null; arrange(s); shot("eureferences-phone")
+            press("1 What mud keeps"); shot("eureferences-phone-folder"); press("Why do archives forget?"); shot("eureferences-phone-work")
+        }
     }
 }

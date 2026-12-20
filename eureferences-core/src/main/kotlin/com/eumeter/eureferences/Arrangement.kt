@@ -1,0 +1,247 @@
+package com.eumeter.eureferences
+
+/**
+ * HOW THE PERSON HAS ARRANGED THEIR LIBRARY: folders inside folders, a work in as many of them as they like, tags,
+ * notes, files and related works. It stands beside `library.json` in `arrangement.json` and never inside the works, so
+ * that file stays the plain CSL-JSON any program reads. Everything here is a value: a change is a new one, which is what
+ * makes every change undoable ([Shelf.undo]). Plain Kotlin, also run by the add-ons.
+ */
+data class Folder(
+    val id: String,
+    val name: String,
+    /** The folder it stands in; "" at the top. Folders of one parent stand in the order of [Arrangement.folders]. */
+    val parent: String = "",
+    /** A saved search: this folder fills itself with what [find] finds, and nothing is put into it by hand. */
+    val find: Find? = null,
+)
+
+data class Tag(val name: String, /** It came from Zotero and nobody typed it here. */ val zotero: Boolean = false)
+
+/** A note on a work, as plain text. [html] is Zotero's own note as it came, while the text was not changed here. */
+data class Note(val id: String, val text: String, val changed: String = "", val html: String = "", /** Zotero's key of it, or what stands for one. */ val from: String = "")
+
+/** A file kept somewhere on this device, named by its path: never copied, never moved. */
+data class Linked(val path: String, val title: String = "", val from: String = "") {
+    val name: String get() = title.ifEmpty { path.trimEnd('/').substringAfterLast('/').substringAfterLast('\\') }
+}
+
+/** What is arranged about one work. */
+data class About(
+    val folders: List<String> = emptyList(),
+    val tags: List<Tag> = emptyList(),
+    val notes: List<Note> = emptyList(),
+    val files: List<Linked> = emptyList(),
+    val related: List<String> = emptyList(),
+) {
+    val isEmpty: Boolean get() = folders.isEmpty() && tags.isEmpty() && notes.isEmpty() && files.isEmpty() && related.isEmpty()
+    fun tagged(name: String): Boolean = tags.any { it.name == name }
+}
+
+/** What a saved search asks for. Every part that is filled in has to hold. */
+data class Find(
+    val words: String = "", val tags: List<String> = emptyList(), /** CSL types. */ val types: List<String> = emptyList(),
+    val from: Int? = null, val to: Int? = null, /** Only works in this folder, or in one inside it. */ val folder: String = "",
+    val withFile: Boolean? = null, val withNote: Boolean? = null,
+) {
+    val isEmpty: Boolean get() = this == Find()
+}
+
+data class Arrangement(
+    val folders: List<Folder> = emptyList(),
+    val about: Map<String, About> = emptyMap(),
+    /** A tag's colour, as "#D4860A"; the order is the person's. */
+    val colours: Map<String, String> = emptyMap(),
+    /** A work that was merged into another: its id, and the work it is now. */
+    val same: Map<String, String> = emptyMap(),
+) {
+    fun of(id: String): About = about[id] ?: NONE
+    fun folder(id: String): Folder? = folders.firstOrNull { it.id == id }
+    fun inside(parent: String): List<Folder> = folders.filter { it.parent == parent }
+
+    /** [id] and every folder inside it, at any depth. */
+    fun within(id: String): Set<String> {
+        val out = linkedSetOf(id)
+        while (true) { val n = out.size; for (f in folders) if (f.parent in out) out += f.id; if (out.size == n) return out }
+    }
+
+    /** "Thesis", "Chapter 1": from the top down to [id]. */
+    fun path(id: String): List<String> {
+        val out = ArrayList<String>(); var at = folder(id)
+        while (at != null && out.size < 60) { out += at.name; at = folder(at.parent) }
+        return out.reversed()
+    }
+    fun byPath(path: List<String>): Folder? {
+        var parent = ""; var at: Folder? = null
+        for (n in path) { at = folders.firstOrNull { it.parent == parent && it.name == n && it.find == null } ?: return null; parent = at.id }
+        return at
+    }
+
+    /** Every folder in reading order, each with how deep it stands. [open] says whether one shows what is in it. */
+    fun tree(open: (Folder) -> Boolean = { true }): List<Pair<Folder, Int>> {
+        val by = folders.groupBy { it.parent }; val out = ArrayList<Pair<Folder, Int>>()
+        fun put(p: String, d: Int) { for (f in by[p].orEmpty()) { out += f to d; if (d < 60 && open(f)) put(f.id, d + 1) } }
+        put("", 0); return out
+    }
+
+    fun with(id: String, a: About): Arrangement = copy(about = if (a.isEmpty) about - id else about + (id to a))
+    /** [change] for each of [ids] at once. */
+    fun each(ids: Collection<String>, change: (About) -> About): Arrangement {
+        val out = LinkedHashMap(about)
+        for (i in ids) { val a = change(out[i] ?: NONE); if (a.isEmpty) out.remove(i) else out[i] = a }
+        return copy(about = out)
+    }
+
+    /** [id] stands inside [parent], before [before] (or last). Nothing is moved into itself. */
+    fun move(id: String, parent: String, before: String? = null): Arrangement {
+        val f = folder(id) ?: return this
+        if (parent.isNotEmpty() && (parent in within(id) || folder(parent) == null)) return this
+        if (folder(parent)?.find != null || before == id) return this
+        val rest = folders.filter { it.id != id }; val moved = f.copy(parent = parent)
+        val at = before?.let { b -> rest.indexOfFirst { it.id == b } } ?: -1
+        return copy(folders = if (at < 0) rest + moved else rest.take(at) + moved + rest.drop(at))
+    }
+
+    /** Takes folders out with those inside them; the works stay. */
+    fun without(id: String): Arrangement {
+        val gone = within(id)
+        return copy(folders = folders.filter { it.id !in gone }.map { f -> if (f.find?.folder in gone) f.copy(find = f.find!!.copy(folder = "")) else f },
+            about = about.mapValues { (_, a) -> if (a.folders.any { it in gone }) a.copy(folders = a.folders - gone) else a }.filterValues { !it.isEmpty })
+    }
+
+    fun retagged(old: String, new: String): Arrangement = copy(
+        about = about.mapValues { (_, a) -> if (!a.tagged(old)) a else a.copy(tags = a.tags.mapNotNull { t -> if (t.name != old) t else if (new.isEmpty() || a.tagged(new)) null else Tag(new) }) }.filterValues { !it.isEmpty },
+        colours = colours[old]?.let { c -> if (new.isEmpty() || new in colours) colours - old else LinkedHashMap<String, String>().also { m -> for ((k, v) in colours) m[if (k == old) new else k] = if (k == old) c else v } } ?: colours,
+        folders = folders.map { f -> if (f.find == null || old !in f.find.tags) f else f.copy(find = f.find.copy(tags = (if (new.isEmpty()) f.find.tags - old else f.find.tags.map { if (it == old) new else it }).distinct())) })
+
+    // ── as it is written ─────────────────────────────────────────────────
+
+    fun json(): Map<String, Any?> {
+        val out = linkedMapOf<String, Any?>("format" to 1)
+        out["folders"] = folders.map { f -> linkedMapOf<String, Any?>("id" to f.id, "name" to f.name).also { if (f.parent.isNotEmpty()) it["in"] = f.parent; f.find?.let { q -> it["find"] = find(q) } } }
+        if (colours.isNotEmpty()) out["tag-colours"] = colours
+        if (same.isNotEmpty()) out["merged"] = same
+        out["works"] = about.mapValues { about(it.value) }
+        return out
+    }
+
+    companion object {
+        private val NONE = About()
+
+        fun about(a: About): Map<String, Any?> {
+            val o = LinkedHashMap<String, Any?>()
+            if (a.folders.isNotEmpty()) o["folders"] = a.folders
+            if (a.tags.isNotEmpty()) { val (z, own) = a.tags.partition { it.zotero }; if (own.isNotEmpty()) o["tags"] = own.map { it.name }; if (z.isNotEmpty()) o["zotero-tags"] = z.map { it.name } }
+            if (a.notes.isNotEmpty()) o["notes"] = a.notes.map { n -> linkedMapOf<String, Any?>("id" to n.id, "text" to n.text).also { if (n.changed.isNotEmpty()) it["changed"] = n.changed; if (n.html.isNotEmpty()) it["html"] = n.html; if (n.from.isNotEmpty()) it["from"] = n.from } }
+            if (a.files.isNotEmpty()) o["files"] = a.files.map { f -> linkedMapOf<String, Any?>("path" to f.path).also { if (f.title.isNotEmpty()) it["title"] = f.title; if (f.from.isNotEmpty()) it["from"] = f.from } }
+            if (a.related.isNotEmpty()) o["related"] = a.related
+            return o
+        }
+        fun about(v: Any?): About {
+            val o = Json.obj(v) ?: return NONE
+            return About(texts(o["folders"]), texts(o["tags"]).map { Tag(it) } + texts(o["zotero-tags"]).map { Tag(it, true) },
+                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Note(Json.text(it["id"]), Json.text(it["text"]), Json.text(it["changed"]), Json.text(it["html"]), Json.text(it["from"])) },
+                Json.list(o["files"]).mapNotNull { Json.obj(it) }.map { Linked(Json.text(it["path"]), Json.text(it["title"]), Json.text(it["from"])) }, texts(o["related"]))
+        }
+        internal fun texts(v: Any?): List<String> = Json.list(v).map { Json.text(it) }.filter { it.isNotEmpty() }
+        private fun map(v: Any?): Map<String, String> = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) } ?: emptyMap()
+
+        private fun find(q: Find): Map<String, Any?> {
+            val o = LinkedHashMap<String, Any?>()
+            if (q.words.isNotEmpty()) o["words"] = q.words; if (q.tags.isNotEmpty()) o["tags"] = q.tags; if (q.types.isNotEmpty()) o["types"] = q.types
+            q.from?.let { o["from"] = it }; q.to?.let { o["to"] = it }; if (q.folder.isNotEmpty()) o["folder"] = q.folder
+            q.withFile?.let { o["file"] = it }; q.withNote?.let { o["note"] = it }
+            return o
+        }
+        private fun find(v: Any?): Find? = Json.obj(v)?.let { o -> Find(Json.text(o["words"]), texts(o["tags"]), texts(o["types"]), Json.text(o["from"]).toIntOrNull(), Json.text(o["to"]).toIntOrNull(), Json.text(o["folder"]), o["file"] as? Boolean, o["note"] as? Boolean) }
+
+        fun of(v: Any?): Arrangement {
+            val o = Json.obj(v) ?: return Arrangement()
+            val folders = Json.list(o["folders"]).mapNotNull { Json.obj(it) }.map { Folder(Json.text(it["id"]), Json.text(it["name"]), Json.text(it["in"]), find(it["find"])) }.filter { it.id.isNotEmpty() }.distinctBy { it.id }
+            val ids = folders.map { it.id }.toSet()
+            // a folder whose parent is not there stands at the top rather than nowhere
+            return Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in ids) it else it.copy(parent = "") },
+                Json.obj(o["works"])?.entries?.associateTo(LinkedHashMap()) { it.key.toString() to about(it.value) } ?: emptyMap(), map(o["tag-colours"]), map(o["merged"]))
+        }
+    }
+}
+
+/** A work and its place in the library, as search and a list read them. */
+class Placed(val csl: Map<String, Any?>, val work: Work, val about: About) {
+    val id: String = Json.text(csl["id"])
+    /** Every word there is about it, folded: names, every field, tags and notes. */
+    val words: String by lazy(LazyThreadSafetyMode.PUBLICATION) { " " + Names.fold(text()) }
+    private fun text(): String {
+        val sb = StringBuilder()
+        fun put(v: Any?) { when (v) { is String -> sb.append(v).append(' '); is Map<*, *> -> for ((k, x) in v) if (k != "custom") put(x); is List<*> -> v.forEach(::put); is Number -> sb.append(Json.text(v)).append(' '); else -> {} } }
+        for ((k, v) in csl) if (k != "id" && k != "custom" && k != "type") put(v)
+        for (t in about.tags) sb.append(t.name).append(' ')
+        for (n in about.notes) sb.append(n.text).append(' ')
+        for (f in about.files) sb.append(f.name).append(' ')
+        return sb.toString()
+    }
+
+    /** Whether each of [folded] begins a word of it. */
+    fun says(folded: List<String>): Boolean = folded.all { words.contains(" $it") }
+
+    companion object {
+        fun split(query: String): List<String> = Names.fold(query).split(' ').filter { it.isNotEmpty() }
+
+        /** The test a saved search stands for; made once and asked of every work. */
+        fun test(q: Find, a: Arrangement): (Placed) -> Boolean {
+            val words = split(q.words); val inside = if (q.folder.isEmpty()) null else a.within(q.folder); val types = q.types.toSet()
+            return { p ->
+                (types.isEmpty() || Json.text(p.csl["type"]) in types) && (q.from == null || (p.work.year ?: Int.MIN_VALUE) >= q.from) && (q.to == null || (p.work.year ?: Int.MAX_VALUE) <= q.to) &&
+                    q.tags.all(p.about::tagged) && (inside == null || p.about.folders.any { it in inside }) &&
+                    (q.withFile == null || q.withFile == p.about.files.isNotEmpty()) && (q.withNote == null || q.withNote == p.about.notes.isNotEmpty()) && p.says(words)
+            }
+        }
+        /** Works in [folder] (and, when asked, in those inside it), or what the saved search finds. */
+        fun test(folder: Folder, a: Arrangement, inside: Boolean): (Placed) -> Boolean {
+            folder.find?.let { return test(it, a) }
+            val all = if (inside) a.within(folder.id) else setOf(folder.id)
+            return { p -> p.about.folders.any { it in all } }
+        }
+    }
+}
+
+/** Works that look like the same work twice (docs/EUREFERENCES.md "The library"). */
+object Doubles {
+    /** Groups of two or more, each in the order given. Same DOI or ISBN; or the same title, the same first author, years no more than one apart. */
+    fun of(works: List<Placed>): List<List<Placed>> {
+        val parent = IntArray(works.size) { it }
+        fun root(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
+        fun join(a: Int, b: Int) { val x = root(a); val y = root(b); if (x != y) parent[maxOf(x, y)] = minOf(x, y) }
+        val doi = HashMap<String, Int>(); val isbn = HashMap<String, Int>(); val title = HashMap<String, ArrayList<Int>>()
+        for ((i, p) in works.withIndex()) {
+            val w = p.work
+            if (w.doi.isNotEmpty()) doi.getOrPut(normalDoi(w.doi)) { i }.let { join(it, i) }
+            // chapters of one book share its ISBN and are not one work
+            val n = Json.text(p.csl["ISBN"]).filter { it.isDigit() || it == 'X' }
+            if (w.kind() == "book" && n.length >= 10) isbn.getOrPut(n.take(13) + "|" + w.volume) { i }.let { join(it, i) }
+            val t = Names.fold(w.title); if (t.length < 4) continue
+            val seen = title.getOrPut(t) { ArrayList() }
+            for (j in seen) { val o = works[j].work
+                if (o.doi.isNotEmpty() && w.doi.isNotEmpty() && normalDoi(o.doi) != normalDoi(w.doi)) continue
+                if (o.kind() != w.kind() || o.volume != w.volume && o.volume.isNotEmpty() && w.volume.isNotEmpty()) continue
+                if (o.year != null && w.year != null && kotlin.math.abs(o.year - w.year) > 1) continue
+                val a = o.authors.firstOrNull()?.family; val b = w.authors.firstOrNull()?.family
+                if (a != null && b != null && !Names.sameFamily(a, b)) continue
+                join(j, i); break }
+            seen += i
+        }
+        val groups = LinkedHashMap<Int, ArrayList<Placed>>()
+        for (i in works.indices) groups.getOrPut(root(i)) { ArrayList() } += works[i]
+        return groups.values.filter { it.size > 1 }
+    }
+
+    /** [into] with what only [others] know: a field it lacks, and everything arranged about them. */
+    fun merged(into: Placed, others: List<Placed>): Pair<Map<String, Any?>, About> {
+        val csl = LinkedHashMap(into.csl); var a = into.about; val gone = (others.map { it.id } + into.id).toSet()
+        for (o in others) {
+            for ((k, v) in o.csl) if (k != "custom" && k != "id" && k !in csl && v != null && v != "") csl[k] = v
+            a = About((a.folders + o.about.folders).distinct(), (a.tags + o.about.tags).distinctBy { it.name }, a.notes + o.about.notes.filter { n -> a.notes.none { it.text == n.text } },
+                (a.files + o.about.files).distinctBy { it.path }, (a.related + o.about.related).distinct())
+        }
+        return csl to a.copy(related = a.related.filter { it !in gone })
+    }
+}

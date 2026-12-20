@@ -203,24 +203,69 @@ beside that file, never to the screen. What it measures:
   dates; British quotation marks in Harvard; species names keep their small
   second word.
 
-### The library of our own (`Shelf`)
+### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own
 marks (added, edited) under `custom.eureferences`. `removed.json` beside it
-holds what was deleted, so bringing the same library in again does not bring
-those back unless asked. A file that cannot be read is never written over.
+is the bin: what was deleted, with its folders, tags and notes, so bringing the
+same library in again does not bring those back unless asked. Since 2026-12-20
+(Jim: "does eureferences not have folders????") `arrangement.json` beside them
+holds everything about the works that is not the work: folders in the person's
+own order, which works are in which, saved searches, tags and their colours,
+notes, linked files, related works. A library from before opens unchanged and
+gets that file at its first folder. A file that cannot be read is never written
+over, and every write is a safe one (new file, then put in place).
 
-### The window (`eureferences-desktop`, 2026-12-16)
+Every removal and every bulk change gives back one `Change` that `undo` takes
+back whole. Nothing is ever deleted by deleting a folder.
 
-Jim: "eureferences things you said built next good". Three places:
+**What comes over from Zotero** (`Gathered`, read only):
 
-- **The library**: search, a work's page (its fields, its entry in each style,
-  all copyable), edit, delete and bring back.
+| | Zotero, open on this computer | Zotero RDF (.rdf) | BibLaTeX (.bib) | CSL-JSON, RIS |
+|---|---|---|---|---|
+| Works, every field | yes | yes | yes, as its names allow | yes |
+| Folders in folders | yes | yes | no | no |
+| Tags (marked as Zotero's) | yes | yes | `keywords` | RIS `KW` |
+| Notes | yes | yes | `annotation` | RIS `N1` |
+| Links to files, by path | yes | yes | `file` | no |
+| Related works | yes | yes | no | no |
+
+A later bring-in adds what is new and takes what changed there, and leaves what
+was arranged here: a work moved out of a Zotero folder here is not put back, a
+renamed folder keeps its name, a tag taken off stays off, a note changed here is
+not written over. eureferences' own export stays CSL-JSON any program reads and
+carries folders, tags and notes under `custom.eureferences`; that is how the
+phone and the add-ons get them.
+
+**Measured** with 10,000 made-up works on this computer (`ArrangementTest`),
+in milliseconds: bring in 699, file all into folders 70, open 388, rows 12,
+fold for search (once) 603, one search 11, find duplicates 34, change one tag
+28, delete one 202, move a thousand 14, undo it 21. Not measured on a phone.
+
+### The window and the phone's screens (`eureferences/shared`, 2026-12-16, folders 2026-12-20)
+
+- **The side list** (the phone's first page): All works, Recently added, In no
+  folder, Duplicates, Bin; the person's folders, nested, in their own order;
+  saved searches that fill themselves; tags, coloured ones first. Works are
+  dragged onto folders and folders into each other on the computer; "Also in"
+  and "Move to" in a menu do the same on both. Several works are ticked at once.
+- **The list**: columns on the computer (who, year, title, published in, kind,
+  added), chosen and sorted by a press on the head and remembered for each
+  folder; two-line rows with a sort choice on the phone. The search reads every
+  field, notes and tags.
+- **A work**: its citation and entry to copy, folders, tags, notes, files
+  (opened with the program the computer or phone opens them with), related
+  works, every field of its kind to edit, the kind itself to change.
+- **Duplicates**: alike by DOI, ISBN, or title with name and year; keep one,
+  which takes what only the others knew. Two chapters of one book are two works.
 - **Bring in**: the person's Zotero (open on the same computer, read and never
-  changed, as often as wanted: only what is new or different comes in), a file
-  (.bib, .json, .ris; also dropped on the window), or pasted text.
+  changed), a file (.bib, .json, .ris, .rdf; also dropped on the window), or
+  pasted text; into a folder if wanted.
 - **A document** (.docx): its citations matched to the library, made live or
   put into another style, always written to a new file.
+- **Citing in the add-ons** can be narrowed to a folder or a tag (`places`, and
+  `folder`/`tag` on `search`, in `EditorRules`). euoffice's own panel can ask the
+  same two things and does not yet.
 
 Data: `~/.local/share/eureferences/` (the `Shelf` above, and `settings.json`).
 No internet; the one address it speaks to is Zotero on this computer. Checked:

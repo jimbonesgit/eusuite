@@ -15,20 +15,36 @@
    "title": "Your library",
    "items": [
     {
-     "title": "Bring it in",
-     "text": "From Zotero, which is only read, from a BibTeX, RIS or CSL file, or from a list you paste."
+     "title": "Folders",
+     "text": "Folders in folders, in your own order. A work can be in several, and deleting a folder never deletes its works."
     },
     {
-     "title": "Add by hand",
-     "text": "Articles, books, chapters, reports, web pages and more."
+     "title": "Saved searches",
+     "text": "A folder that fills itself: a name, a year, a tag, works without a file."
+    },
+    {
+     "title": "Tags and colours",
+     "text": "Filter by several at once. A colour puts a dot before the title."
+    },
+    {
+     "title": "Notes, files, related works",
+     "text": "On each work's page, with every field of its kind."
+    },
+    {
+     "title": "Duplicates and a bin",
+     "text": "Two copies become one that knows what both knew. What you delete can be put back, and every change undone."
+    },
+    {
+     "title": "Bring it in",
+     "text": "From Zotero with its folders, tags and notes, only reading it; from BibTeX, BibLaTeX, RIS, CSL or Zotero RDF files; or from a list you paste."
     },
     {
      "title": "Copy",
      "text": "A citation or a full reference in the style you want, ready to paste."
     },
     {
-     "title": "A plain file",
-     "text": "The library is one file other programs can read."
+     "title": "Plain files",
+     "text": "The library is a file other programs can read."
     }
    ]
   },
@@ -64,6 +80,10 @@
   }
  ],
  "custom": [
+  {
+   "title": "The list",
+   "text": "Which columns and in which order, remembered for each folder. On the phone, how it is sorted."
+  },
   {
    "title": "Style",
    "text": "APA, Harvard, Chicago, MLA, Vancouver or IEEE."
@@ -117,33 +137,41 @@
   {
    "file": "eureferences-phone.webp",
    "where": "phone",
-   "caption": "Your library on the phone"
+   "caption": "Your folders, tags and saved searches"
+  },
+  {
+   "file": "eureferences-phone-folder.webp",
+   "where": "phone",
+   "caption": "One folder"
   },
   {
    "file": "eureferences-phone-work.webp",
    "where": "phone",
-   "caption": "One work in the style you choose, ready to copy"
+   "caption": "One work: its citation ready to copy, its folders, tags and notes"
+  },
+  {
+   "file": "eureferences-library.webp",
+   "where": "computer",
+   "caption": "Your library in folders of your own"
+  },
+  {
+   "file": "eureferences-work.webp",
+   "where": "computer",
+   "caption": "A work beside the list"
   },
   {
    "file": "eureferences-check.webp",
    "where": "computer",
    "caption": "What is cited but not listed, and listed but not cited"
-  },
-  {
-   "file": "eureferences-library.webp",
-   "where": "computer",
-   "caption": "Your library, in the style you choose"
-  },
-  {
-   "file": "eureferences-bring-in.webp",
-   "where": "computer",
-   "caption": "Bringing works in from Zotero, a file or pasted text"
   }
  ],
  "new": [
   {
    "date": "2026-12-20",
    "items": [
+    "Folders in folders, saved searches, tags with colours, notes, linked files and related works.",
+    "From Zotero, folders, tags and notes now come too.",
+    "Duplicates merged, a bin with everything put back as it was, and Undo for every change.",
     "A phone app: your library, and a document's citations checked and corrected."
    ]
   },

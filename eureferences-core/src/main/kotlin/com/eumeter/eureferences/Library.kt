@@ -74,8 +74,36 @@ class ListLibrary(works: List<Work>, private val sources: Map<Work, Map<String, 
 
 /** BibTeX and BibLaTeX files, as reference managers export them. */
 object BibTex {
-    fun parse(text: String): List<Work> {
-        val out = ArrayList<Work>()
+    fun parse(text: String): List<Work> = entries(text).map { (type, key, f) -> work(type, key, f) }
+
+    /** The same with every field a .bib entry has, its keywords as tags, its files, its annotation as a note, and JabRef's groups as folders. */
+    fun gathered(text: String, beside: String = ""): Gathered {
+        val groups = LinkedHashSet<String>()
+        val works = entries(text).map { (type, key, f) ->
+            val w = work(type, key, f); val o = LinkedHashMap(CslJson.item(w)); if (key.isEmpty()) o.remove("id")
+            fun v(l: List<String>) = l.firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } }?.let(::plain) ?: ""
+            o["type"] = BibFields.TYPES[type] ?: if (w.type == "web") "webpage" else "document"
+            if (type == "misc" && f.containsKey("eprint") && o["type"] == "document") o["type"] = "article"
+            for ((ours, theirs) in BibFields.PLAIN) if (ours !in o) v(theirs).let { if (it.isNotEmpty()) o[ours] = it }
+            for ((ours, theirs) in BibFields.PEOPLE) if (ours !in o) f[theirs]?.let { names(it).first }?.takeIf { it.isNotEmpty() }?.let { l -> o[ours] = l.map { p -> if (p.literal) mapOf("literal" to p.family) else if (p.given.isBlank()) mapOf("family" to p.family) else mapOf("family" to p.family, "given" to p.given) } }
+            CslDate.of(v(listOf("date")))?.takeIf { "date-parts" in it }?.let { o["issued"] = it }
+            for ((ours, theirs) in BibFields.DATES) CslDate.of(v(listOf(theirs)))?.let { o[ours] = it }
+            // an article's number is its issue; a report's, a patent's its own; a book's is its place in the series
+            if (o["type"] !in setOf("article-journal", "article-magazine", "article-newspaper", "review", "periodical")) v(listOf("number")).let { n -> if (n.isNotEmpty()) { o.remove("issue"); o[if (o["type"] in setOf("book", "chapter", "paper-conference")) "collection-number" else "number"] = n } }
+            v(listOf("type")).ifEmpty { when (type) { "phdthesis" -> "PhD thesis"; "mastersthesis" -> "Master's thesis"; else -> "" } }.let { if (it.isNotEmpty()) o["genre"] = it }
+            v(listOf("maintitle")).let { if (it.isNotEmpty() && "container-title" !in o) o["container-title"] = it }
+            v(listOf("howpublished")).let { h -> if (h.isNotEmpty()) { if (Regex("^https?://\\S+$").matches(h)) { if ("URL" !in o) o["URL"] = h } else if ("container-title" !in o) o["container-title"] = h } }
+            v(listOf("eprint")).let { if (it.isNotEmpty() && "number" !in o) { o["number"] = it; v(listOf("eprinttype", "archiveprefix")).let { a -> if (a.isNotEmpty() && "publisher" !in o) o["publisher"] = a } } }
+            val tags = v(listOf("keywords", "keyword")).split(if (';' in (f["keywords"] ?: "")) ';' else ',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { Tag(it) }
+            val notes = v(listOf("annotation", "annote", "review")).let { if (it.isEmpty()) emptyList() else listOf(Note("", it, from = "bib/annotation")) }
+            val own = v(listOf("groups")).split(',').map { it.trim() }.filter { it.isNotEmpty() }; groups += own
+            Gathered.One(o, key, own.map { "path/$it" }, tags, notes, f["file"]?.let { BibFields.files(it.replace("{", "").replace("}", ""), beside) } ?: emptyList())
+        }
+        return Gathered(works, groups.map { Gathered.Holder("path/$it", it) })
+    }
+
+    private fun entries(text: String): List<Triple<String, String, Map<String, String>>> {
+        val out = ArrayList<Triple<String, String, Map<String, String>>>()
         val macros = HashMap<String, String>()
         var i = 0
         while (true) {
@@ -97,7 +125,7 @@ object BibTex {
                     val comma = body.indexOf(',')
                     val key = (if (comma < 0) body else body.substring(0, comma)).trim()
                     val f = if (comma < 0) emptyMap() else fields(body.substring(comma + 1), macros)
-                    out += work(type, key, f)
+                    out += Triple(type, key, f)
                 }
             }
         }
@@ -244,7 +272,7 @@ object BibTex {
 
     /** Plain text as a .bib value: the characters TeX would act on are escaped, braces that would unbalance the entry go. */
     // (a title already holding LaTeX, "\textit{Pan troglodytes}", gives up its commands, not only its backslash)
-    private fun tex(s: String): String = (if ('\\' in s) plain(s) else s).replace("{", "").replace("}", "").replace("\\", "")
+    internal fun tex(s: String): String = (if ('\\' in s) plain(s) else s).replace("{", "").replace("}", "").replace("\\", "")
         .replace("&", "\\&").replace("%", "\\%").replace("$", "\\$").replace("#", "\\#").replace("_", "\\_")
 
     private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -390,6 +418,9 @@ object CslJson {
 
 /** RIS: the tagged lines ("TY  - JOUR") that databases and reference managers export. */
 object Ris {
+    /** The same with every field, keywords as tags, notes and links to files. */
+    fun gathered(text: String): Gathered = RisFull.read(text)
+
     fun parse(text: String): List<Work> {
         val out = ArrayList<Work>()
         var f = LinkedHashMap<String, MutableList<String>>()

@@ -22,7 +22,8 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
     private var zoteroAt = 0L
     private var merged: Pair<Any, ListLibrary>? = null
 
-    private val rules = EditorRules(::library)
+    private var arranged = Arrangement()
+    private val rules = EditorRules({ arranged }, ::library)
 
     /**
      * What the page asked, answered ([EditorRules]). Never throws: anything unforeseen is said in [error]. A check
@@ -46,10 +47,10 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
     private fun library(req: Map<String, Any?>): Pair<ReferenceLibrary, List<String>> {
         val notes = ArrayList<String>()
         val file = File(dir, "library.json")
-        val stamp = if (file.exists()) file.lastModified() xor file.length() else 0L
+        val stamp = listOf(file, File(dir, "arrangement.json")).fold(0L) { n, f -> n * 31 + if (f.exists()) f.lastModified() xor f.length() else 0L }
         if (stamp != shelfStamp) {
             shelfStamp = stamp
-            try { shelf = Shelf(dir) { _, _ -> throw IllegalStateException("the editor never writes the library") }.library(); shelfProblem = null }
+            try { Shelf(dir) { _, _ -> throw IllegalStateException("the editor never writes the library") }.let { shelf = it.library(); arranged = it.arrangement }; shelfProblem = null }
             catch (e: Shelf.Damaged) { shelf = ListLibrary(emptyList()); shelfProblem = e.message }
         }
         shelfProblem?.let { notes += it }

@@ -110,6 +110,13 @@ try {
   check('the library in use is kept', askJs({ op: 'hello' }).works === lib.works);
   const ris = JSON.parse(R.useLibrary('lib.ris', 'TY  - JOUR\nAU  - Okafor, Jane A.\nTI  - Tidal memory in estuarine sediments\nPY  - 2019\nER  - \n'));
   check('RIS read', ris.ok && ris.works === 1, JSON.stringify(ris));
+  // eureferences' own file brings its folders and tags, and a search can stay in one of them
+  const arranged = [{ id: 'a', type: 'book', title: 'Mud', custom: { eureferences: { library: { folders: [{ id: 'f1', name: 'Thesis' }, { id: 'f2', name: 'Chapter 1', in: 'f1' }] }, folders: ['f2'], tags: ['sediment'] } } }, { id: 'b', type: 'book', title: 'Herons' }];
+  check('a file with folders read', JSON.parse(R.useLibrary('mine.json', JSON.stringify(arranged))).ok);
+  const places = askJs({ op: 'places' });
+  check('its folders and tags', JSON.stringify(places.folders.map(f => [f.name, f.depth])) === '[["Thesis",0],["Chapter 1",1]]' && places.tags[0] === 'sediment', JSON.stringify(places));
+  check('a search in a folder, with what is inside it', askJs({ op: 'search', q: '', folder: 'f1' }).works.map(w => w.id).join() === 'a');
+  check('a search by tag', askJs({ op: 'search', q: 'herons', tag: 'sediment' }).works.length === 0);
   R.forgetLibrary();
   check('forgotten', askJs({ op: 'hello' }).works === 0);
   check('a bad request is said', askJs({}).ok === false && JSON.parse(R.ask('not json')).ok === false);

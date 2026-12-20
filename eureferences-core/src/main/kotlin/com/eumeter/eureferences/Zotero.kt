@@ -86,6 +86,59 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
         fun unavailable(fetch: ZoteroFetch = ZoteroLocal): ZoteroUnavailable? =
             try { ask(fetch, probeAddress()); null } catch (e: ZoteroUnavailable) { e }
 
+        /** One page of [what] under the person's library. */
+        private fun page(what: String, start: Int) = BASE + "users/0/" + what + (if ('?' in what) "&" else "?") + "limit=$PAGE&start=$start&v=3"
+
+        /** Every answer of [what], page after page, until the count Zotero gave is reached or a page comes back short. */
+        private fun all(fetch: ZoteroFetch, what: String, each: (Map<*, *>) -> Unit) {
+            var start = 0
+            for (p in 0 until MAX_PAGES) {
+                val answer = ask(fetch, page(what, start))
+                val l = try { Json.list(Json.parse(answer.body)) } catch (e: Json.Bad) { throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero's answer could not be read (${e.message}).") }
+                for (o in l) Json.obj(o)?.let(each)
+                start += l.size
+                val total = answer.totalResults
+                if (l.isEmpty() || (if (total != null) start >= total else l.size < PAGE)) break
+            }
+        }
+
+        /**
+         * The whole library with its folders, tags, notes, related works and where the files are, read and never written
+         * ([Shelf.bringIn] takes over only what is news since the last time). Throws [ZoteroUnavailable].
+         */
+        fun gather(fetch: ZoteroFetch = ZoteroLocal, said: (String) -> Unit = {}): Gathered {
+            val folders = ArrayList<Gathered.Holder>()
+            all(fetch, "collections") { c ->
+                val d = Json.obj(c["data"]) ?: return@all; val key = Json.text(d["key"]).ifEmpty { Json.text(c["key"]) }
+                if (d["deleted"] != true) folders += Gathered.Holder("zotero/$key", Json.text(d["name"]), d["parentCollection"].let { if (it is String && it.isNotEmpty()) "zotero/$it" else "" })
+            }
+            class Raw(val csl: Map<String, Any?>, val data: Map<*, *>?)
+            val raw = ArrayList<Raw>(); val lone = IntArray(1)
+            all(fetch, "items/top?format=json&include=csljson,data&sort=dateAdded&direction=asc") { o ->
+                val type = Json.text(Json.obj(o["data"])?.get("itemType"))
+                if (type == "note" || type == "attachment") lone[0]++ else cslOf(o)?.let { raw += Raw(it, Json.obj(o["data"])) }
+                if (raw.size % 500 == 0 && raw.size > 0) said("${raw.size} works")
+            }
+            val notes = HashMap<String, ArrayList<Note>>(); val files = HashMap<String, ArrayList<Linked>>()
+            all(fetch, "items?itemType=note&sort=dateAdded&direction=asc") { o -> val d = Json.obj(o["data"]) ?: return@all; val p = Json.text(d["parentItem"])
+                val html = Json.text(d["note"]); val text = NoteText.plain(html)
+                if (p.isNotEmpty() && text.isNotEmpty()) notes.getOrPut(p) { ArrayList() } += Note("", text, Json.text(d["dateModified"]), html, "zotero/" + Json.text(d["key"])) }
+            all(fetch, "items?itemType=attachment&sort=dateAdded&direction=asc") { o -> val d = Json.obj(o["data"]) ?: return@all; val p = Json.text(d["parentItem"])
+                val path = Json.text(Json.obj(Json.obj(o["links"])?.get("enclosure"))?.get("href")).let(::path).ifEmpty { Json.text(d["path"]).takeIf { it.startsWith("/") } ?: "" }
+                if (p.isNotEmpty() && path.isNotEmpty()) files.getOrPut(p) { ArrayList() } += Linked(path, Json.text(d["title"]), "zotero/" + Json.text(d["key"])) }
+            val works = raw.map { r ->
+                val d = r.data; val key = Json.text(d?.get("key")).ifEmpty { ZoteroAddress.key(Json.text(r.csl["id"])) ?: "" }
+                val rel = Json.obj(d?.get("relations"))?.get("dc:relation").let { if (it is String) listOf(it) else Json.list(it).map { x -> Json.text(x) } }
+                Gathered.One(r.csl, key, Json.list(d?.get("collections")).map { "zotero/" + Json.text(it) }, Json.list(d?.get("tags")).mapNotNull { Json.obj(it) }.map { Tag(Json.text(it["tag"]), true) }.filter { it.name.isNotEmpty() }, notes[key].orEmpty(), files[key].orEmpty(), rel.mapNotNull { ZoteroAddress.key(it) })
+            }
+            return Gathered(works, folders, whole = true, left = if (lone[0] > 0) listOf("${lone[0]} ${if (lone[0] == 1) "note or file that belongs" else "notes or files that belong"} to no work") else emptyList())
+        }
+        /** file:///a%20b.pdf as the path it names; anything else is no file. */
+        private fun path(href: String): String {
+            if (!href.startsWith("file:")) return ""
+            return try { URI.create(href).path ?: "" } catch (e: IllegalArgumentException) { "" }
+        }
+
         private fun ask(fetch: ZoteroFetch, address: String): ZoteroAnswer {
             val answer = try { fetch.get(address) } catch (e: java.io.IOException) {
                 throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero could not be read: ${e.message ?: "the connection failed"}.")

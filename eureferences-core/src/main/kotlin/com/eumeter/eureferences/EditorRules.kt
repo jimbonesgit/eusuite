@@ -8,13 +8,18 @@ package com.eumeter.eureferences
  * Google Docs add-ons run the very same file compiled to JavaScript (`eureferences/addins/`). [library] gives the
  * library to use for a request and plain words about anything that could not be read.
  */
-class EditorRules(private val library: (Map<String, Any?>) -> Pair<ReferenceLibrary, List<String>>) {
+class EditorRules(
+    /** The person's folders and tags, when the library in use has any: citing can be narrowed to them. */
+    private val arrangement: () -> Arrangement = { Arrangement() },
+    private val library: (Map<String, Any?>) -> Pair<ReferenceLibrary, List<String>>,
+) {
 
     /** What the page asked, answered. Never throws: anything unforeseen is said in [error]. */
     fun answer(req: Map<String, Any?>): Map<String, Any?> = try {
         when (Json.text(req["op"])) {
             "hello" -> library(req).let { (lib, notes) -> ok("works" to lib.works().size, "notes" to notes) }
             "search" -> search(req)
+            "places" -> places(req)
             "check" -> check(req)
             "cite" -> cite(req)
             "restyle" -> restyle(req)
@@ -40,10 +45,29 @@ class EditorRules(private val library: (Map<String, Any?>) -> Pair<ReferenceLibr
         val style = styleOf(req) ?: Style.APA7
         val q = Json.text(req["q"]).trim()
         val max = (req["max"] as? Double)?.toInt()?.coerceIn(1, 200) ?: 40
-        val found = if (q.isEmpty()) lib.works().reversed() else lib.search(q).ifEmpty {
-            when (val r = Resolver(lib).resolve(q)) { is Resolution.One -> listOf(r.work); is Resolution.Several -> r.candidates; else -> emptyList() }
+        val here = narrowed(req, lib)
+        val found = if (q.isEmpty()) lib.works().reversed().filter(here) else lib.search(q).filter(here).ifEmpty {
+            if (Json.text(req["folder"]).isNotEmpty() || Json.text(req["tag"]).isNotEmpty()) emptyList() else when (val r = Resolver(lib).resolve(q)) { is Resolution.One -> listOf(r.work); is Resolution.Several -> r.candidates; else -> emptyList() }
         }
         return ok("works" to found.take(max).map { row(lib, it, style) }, "more" to (found.size > max), "total" to lib.works().size, "notes" to notes)
+    }
+
+    /** Whether a work stands in the folder asked for (or one inside it; a saved search answers as such) and has the tag. */
+    private fun narrowed(req: Map<String, Any?>, lib: ReferenceLibrary): (Work) -> Boolean {
+        val folder = Json.text(req["folder"]); val tag = Json.text(req["tag"])
+        if (folder.isEmpty() && tag.isEmpty()) return { true }
+        val a = arrangement(); val f = a.folder(folder)
+        val inFolder = if (f == null) null else Placed.test(f, a, inside = true)
+        return { w -> val x = a.of(idOf(lib, w)); (tag.isEmpty() || x.tagged(tag)) && (folder.isEmpty() || inFolder != null && inFolder(Placed(lib.source(w) ?: CslJson.item(w), w, x))) }
+    }
+
+    /** The folders in the person's order, each with how deep it stands, and the tags, coloured ones first and then the most used. */
+    private fun places(req: Map<String, Any?>): Map<String, Any?> {
+        val (lib, notes) = library(req); val a = arrangement()
+        val known = lib.works().map { idOf(lib, it) }.toSet(); val uses = HashMap<String, Int>()
+        for ((id, x) in a.about) if (id in known) for (t in x.tags) uses[t.name] = (uses[t.name] ?: 0) + 1
+        val tags = a.colours.keys.filter { it in uses } + uses.entries.filter { it.key !in a.colours }.sortedByDescending { it.value }.map { it.key }
+        return ok("folders" to a.tree().map { (f, d) -> mapOf("id" to f.id, "name" to f.name, "depth" to d) }, "tags" to tags.take(200), "notes" to notes)
     }
 
     private fun row(lib: ReferenceLibrary, w: Work, style: Style): Map<String, Any?> {

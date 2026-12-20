@@ -49,6 +49,23 @@ class MainActivity : ComponentActivity(), Side {
             .onFailure { picked = null; store.chips.say("This phone has no file chooser to pick with.") }
     }
 
+    // a file named on a work's page stays where it is: Android lets this app read that one again, also after a restart
+    private var linking: ((String, String) -> Unit)? = null
+    private val link = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        val then = linking; linking = null
+        if (u != null && then != null) { runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }; then(u.toString(), nameOf(u) ?: "file") }
+    }
+    override fun linkFile(title: String, done: (path: String, name: String) -> Unit) { linking = done; runCatching { link.launch(arrayOf("*/*")) }.onFailure { linking = null; store.chips.say("This phone has no file chooser to pick with.") } }
+    override fun openFile(path: String): Boolean {
+        if (!path.startsWith("content:")) { store.chips.say("That file is on the computer it was linked on: $path"); return true }
+        val u = Uri.parse(path)
+        if (runCatching { contentResolver.openFileDescriptor(u, "r")!!.close() }.isFailure) return false
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, contentResolver.getType(u) ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { store.chips.say("No app on this phone opens it.") }
+        return true
+    }
+    /** What is picked is copied in, so nothing stands beside it. */
+    override fun beside(file: File) = ""
+
     /** What was chosen, as files of our own under their own names (the rules read the ending). Off the main thread. */
     private fun copyIn(l: List<Uri>, done: (List<File>) -> Unit) {
         Thread({
@@ -146,6 +163,6 @@ class MainActivity : ComponentActivity(), Side {
         /** The library's file is touched on one thread, whichever window is up. */
         private val work = Executors.newSingleThreadExecutor { Thread(it, "library") }
         private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        private fun typeOf(name: String) = when (name.substringAfterLast('.').lowercase()) { "docx" -> DOCX; "json" -> "application/json"; "bib" -> "application/x-bibtex"; else -> "application/octet-stream" }
+        private fun typeOf(name: String) = when (name.substringAfterLast('.').lowercase()) { "docx" -> DOCX; "json" -> "application/json"; "bib" -> "application/x-bibtex"; "ris" -> "application/x-research-info-systems"; "rdf" -> "application/rdf+xml"; "csl" -> "application/vnd.citationstyles.style+xml"; else -> "application/octet-stream" }
     }
 }
