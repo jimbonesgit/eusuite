@@ -1,5 +1,7 @@
 package com.eumeter.eustudio.desktop
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,29 +44,45 @@ import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuSwitch
 
 /**
- * WHAT THE SOUND PASSES THROUGH on its way out: the chosen track's effects on
- * the left, the whole mix's (and its level) on the right. Each list is run
- * from the top down. Everything here is the project's own plain values
+ * THE MIX: how loud each track is and where it stands, all of them one under
+ * the other; then WHAT THE SOUND PASSES THROUGH on its way out, the chosen
+ * track's effects on the left and the whole song's on the right, each list
+ * run from the top down. Everything here is the project's own plain values
  * (`"effects"` in project.json, FORMAT.md): a helper may write them, and this
  * follows.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EffectsPanel(s: Studio, modifier: Modifier = Modifier) {
+fun MixPanel(s: Studio, modifier: Modifier = Modifier) {
     val p = s.project ?: return
     val t = s.track
-    FlowRow(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (t != null) EffectList(
-            title = t.name, about = "This track's sound goes through these, from the top down, before its level and pan.",
-            list = t.effects, tempo = p.tempo,
-            onChange = { list, save -> s.setTrack(t.copy(effects = list), save) }, onDone = s::commit,
-        )
-        EffectList(
-            title = "The whole mix", about = "Everything together goes through these, from the top down, before the level below and the ceiling that nothing passes.",
-            list = p.masterEffects, tempo = p.tempo,
-            onChange = { list, save -> s.edit(save) { it.copy(masterEffects = list) } }, onDone = s::commit,
-        ) {
-            Knob("Level", p.masterGain, 0.0, 2.0, num(p.masterGain), onChange = { v -> s.edit(save = false) { it.copy(masterGain = r2(v)) } }, onDone = s::commit)
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (p.tracks.isEmpty()) { Text("When the song has tracks, here you set how loud each one is.", color = colors.onSurfaceVariant); return@Column }
+        for (one in p.tracks) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(one.name, Modifier.width(150.dp).clickable(onClickLabel = "Choose ${one.name}") { s.selectTrack(one.id) }, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (one.id == s.trackId) colors.primary else colors.onSurface)
+            Letter("M", "Mute ${one.name}", one.mute) { s.setTrack(one.copy(mute = !one.mute)) }
+            Letter("S", "Solo: only the soloed tracks sound", one.solo) { s.setTrack(one.copy(solo = !one.solo)) }
+            Knob("Level", one.gain, 0.0, 2.0, percent(one.gain), onChange = { s.setTrack(one.copy(gain = r2(it)), save = false) }, onDone = s::commit)
+            Knob("Left, right", one.pan, -1.0, 1.0, panWord(one.pan), onChange = { s.setTrack(one.copy(pan = r2(it)), save = false) }, onDone = s::commit)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("The whole song", Modifier.width(222.dp), style = MaterialTheme.typography.bodyMedium)
+            Knob("Level", p.masterGain, 0.0, 2.0, percent(p.masterGain), onChange = { v -> s.edit(save = false) { it.copy(masterGain = r2(v)) } }, onDone = s::commit)
+        }
+        HorizontalDivider()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (t != null) EffectList(
+                title = "Effects on ${t.name}", about = "This track's sound goes through these, from the top down, before its level and pan.",
+                list = t.effects, tempo = p.tempo,
+                onChange = { list, save -> s.setTrack(t.copy(effects = list), save) }, onDone = s::commit,
+            )
+            EffectList(
+                title = "Effects on the whole song", about = "Everything together goes through these, from the top down, before the whole song's level and the ceiling that nothing passes.",
+                list = p.masterEffects, tempo = p.tempo,
+                onChange = { list, save -> s.edit(save) { it.copy(masterEffects = list) } }, onDone = s::commit,
+            )
         }
     }
 }
@@ -98,13 +116,12 @@ private fun percent(v: Double): String = "${Math.round(v * 100)} %"
 /** The lengths of an echo offered in beats, by the names musicians give them. */
 private val BEATS = listOf(0.125 to "1/32", 0.25 to "1/16", 1.0 / 3 to "1/8 triplet", 0.375 to "dotted 1/16", 0.5 to "1/8", 2.0 / 3 to "1/4 triplet", 0.75 to "dotted 1/8", 1.0 to "1/4", 1.5 to "dotted 1/4", 2.0 to "1/2", 3.0 to "dotted 1/2", 4.0 to "whole")
 
-/** One list of effects: its name, a way to add one, and each effect as a card with its own settings. [above] is drawn between the name and the list. */
+/** One list of effects: its name, a way to add one, and each effect as a card with its own settings. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EffectList(
     title: String, about: String, list: List<Effect>, tempo: Double,
     onChange: (List<Effect>, save: Boolean) -> Unit, onDone: () -> Unit,
-    above: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     // as wide with nothing in it as with a card: the other list does not move when the first effect is added
@@ -125,7 +142,6 @@ private fun EffectList(
                 }
             }
         }
-        above?.invoke()
         list.forEachIndexed { k, e ->
             fun set(n: Effect, save: Boolean = false) = onChange(list.toMutableList().also { it[k] = n }, save)
             Surface(color = colors.surface, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {

@@ -1,5 +1,7 @@
 # eustudio — notes
 
+**The latest: "A first song without being shown how" (2026-12-20), below.**
+
 Status: **first pass built** (2026-12-04, the same day Jim said to start),
 **second pass 2026-12-06**: a `.deb` and its line in `install-desktop.sh`, and
 the window's plainest gaps (redo; several notes at once with copy, cut, paste,
@@ -29,6 +31,84 @@ judged how they sound).
 Installed with `./install-desktop.sh eustudio`. Not the same app as
 eumusic (`docs/EUMUSIC.md`), which controls what other apps play; eustudio is
 for making music.
+
+## A first song without being shown how (2026-12-20)
+
+Jim, on both apps: "year it button doesn't work, all buttons being side scroll equal is horrible to navigate. No
+undo. Super unintuitive still although better. Imagine being a naive user and wanting to put a track together - what
+all do they need and where would they look to find them?" This section is how the screens are **now**; where an older
+section below says otherwise, this one holds.
+
+**"Hear it" was silent, and why.** The button sent a note's start and its end in the same instant. Both reached the
+engine in one stretch of sound, where the note's loudness had not begun to rise; the engine took a note let go at
+loudness nothing for one that was over, and threw it away. So every drawn sound and every recorded one was silent,
+always, on both apps (a kit's drums ring on after they are let go, so those did sound). Proven by
+`HearItTest.aNotePressedAndLetGoAtOnceIsHeard`, which failed on the old engine. Two repairs: the engine lets any note
+played by hand sound for at least a twentieth of a second, and "Hear it" is no longer a note at all but the sound
+rendered by itself and played whole (`Hearing.sound`: a drawn sound in the middle of what its track plays, a kit's
+drums one after the other), with its second press as Stop. Also found and put right on the way:
+
+- a track muted, turned down or beside a soloed one made it silent too (now it is heard whatever the mix says);
+- on the computer a sound line that failed once was never tried again until the window was closed;
+- on the phone nothing asked for the phone's sound (audio focus), so another app could go on over it; and with the
+  media volume at zero nothing was said. Both are done now, by Play and "Hear it" alike;
+- Play on a song with nothing in it ran in silence. Now it says there is nothing to hear yet, and what keeps it
+  silent when something does (all muted, levels at zero, a loop round an empty part); past the last note it starts over.
+
+**Undo and Redo** are two buttons with their words, in the same place on every page: in the bar above the phone's
+pages, beside Play in the computer's bar (and Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y). Every change is one step: notes, blocks,
+tracks, sounds, levels, effects, speed, key, loop, names, takes. What is taken out is also said in the family's chip
+with Undo. Deleting a whole song from the phone's list can be undone while its chip is there (`Library.putAside`).
+What can be undone is kept while the song is open, not after it is closed.
+
+**Undo and a helper's changes (decided).** Undo takes back **what was done here and nothing else** (`Acts.kt`: only the
+values, tracks, blocks and notes the act itself changed). What a helper wrote in the files meanwhile stays; where it
+wrote the very same thing, that is left as it is and the line says so. A helper's change has its own way back, "Put it
+back" beside the line that says it, and that is a step of undo too. (Until now Undo stepped back over a helper's change
+like any other, which could throw away work done outside.)
+
+**Where things are.** The same five places in the same order on both, the order a song is made in:
+
+| Place | What it is for |
+|---|---|
+| **Song** | Every track and its blocks; "Add a track" under them. On the computer it is always there, above the tabs |
+| **Record** | Keys or pads, a tap pad (phone), the microphone; then "What was it?": a tune, a rhythm, kept as it is, or an instrument |
+| **Notes** | The chosen block's notes |
+| **Sound** | How the chosen track sounds, with "Hear it" at the top |
+| **Mix** | Every track's level, left or right, Mute, Solo; the whole song's level; on the computer the effects |
+
+- **Phone** (`phone/App.kt`, `Song.kt`, `Record.kt`, `Roll.kt`, `Sound.kt`, `Mix.kt`): the places are the bar at the
+  foot; above it, on every page, Start, Play, Loop, the bar and speed, Undo, Redo. No row of buttons is scrolled
+  sideways any more (only the song's bars and the notes' beats are). On Song the foot of the page shows what can be
+  done to the one thing chosen: an empty block asks how to fill it (Hum or Tap, Play, Write); a block has Edit notes,
+  Repeat, Copy, Take off, and the rest under its three dots; an empty place takes a new or copied block; a track has
+  its notes, keys, sound, and its own three dots (rename, remove). Which track and which block a page works on are
+  fields that open, not rows of chips. Share is in the top bar; the song's name opens name, speed and key.
+- **Computer**: one bar always there (Play, Loop, Undo, Redo, Record keys, speed, key, Export, three dots, gear), the
+  song under it, and tabs Record, Notes, Sound, Mix. The helper's panel and opening another song are under the three dots.
+  In a narrow window the bar's words go and its icons stay.
+- **Add a track** (both) asks in the words of a song: a beat, a bass, chords (each ready-made in a feel that can be
+  heard first, in the song's key, the one that goes with what is there first; or empty), a tune, a sound you draw, your
+  voice, a sound file. (`Grooves.add`)
+- **A phone on its side**: playing and the places share one row at the foot, what can be done stands beside the tracks,
+  and the record button stands beside the track's name, so that the keys and the notes have the height. (In a split
+  screen of about 330 dp, little of the notes shows at once; the other pages scroll.) The piano's keys are light and
+  dark the right way round in the light theme too.
+- **An empty page says what it is for** and has the one button that begins it.
+- **The gear**, last in the bar on both: the theme at hand, and the settings (look, microphone on the phone, keys on
+  the computer, MIDI, where the songs are). The computer's theme is kept as its siblings keep theirs.
+
+**New on the phone**: renaming a track or a block, left or right and the whole song's level, recording files brought in
+through Add a track. Nothing was taken away; the phone still has no page for effects (they play, and Mix says so).
+
+**Tested**: `HearItTest`, `ActsTest` (core); `StudioActsTest` (25 kinds of change undone and done again, in the project
+and in its files; "Hear it" from the press to the sound, its Stop, and its reasons); `PhoneSceneTest`: the phone's real
+screens, drawn at 360 by 780 and walked as a newcomer walks them, by their words, also with letters twice as large,
+each page checked for anything beyond the sides; the same on its side (800 by 360) and in a low
+split screen, in the light theme. (The phone's screens are compiled into the computer's tests with a
+stand-in for what is Android's, `phone/Door.kt`.) `SceneTest` and `EditingSceneTest` walk the computer's.
+**Not tested**: nothing of this has been on a phone or heard through a speaker; the audio focus, the media volume and
+the microphone's question are Android's and compiled only.
 
 ## Easier to use (2026-12-17)
 
@@ -282,8 +362,9 @@ eutime and eubooks have none: it is a window that is opened and closed.
   line at the foot says what changed ("Changed on disk: tempo 100 → 84;
   pattern Tune: 3 → 5 notes"). A file that cannot be read is said there
   with its line; that one piece is silent until the file is whole again, and
-  the window never writes over it. Undo (Ctrl+Z) steps back over a helper's
-  change like any other; **Redo** (Ctrl+Shift+Z or Ctrl+Y, and the arrow
+  the window never writes over it. Undo (Ctrl+Z) takes back what was done
+  here, never a helper's change, which has "Put it back" beside the line that
+  says it (see "A first song", 2026-12-20); **Redo** (Ctrl+Shift+Z or Ctrl+Y, and the arrow
   beside Undo) does again what was undone, until a new act is made.
 - **Timeline**: tracks as rows (mute, solo, add), patterns as blocks with
   their notes in small; drag to move (to another row too), drag the right
@@ -384,7 +465,7 @@ eutime and eubooks have none: it is a window that is opened and closed.
    patterns, instruments, the arrangement; checks with `validate`,
    `describe` and `render`.
 3. The window takes each saved file up within a second and says what
-   changed; the person hears it, changes anything by hand, or undoes it.
+   changed; the person hears it, changes anything by hand, or puts it back.
 
 The helper is therefore reached by the person's own means and costs what
 their own helper costs; the app is complete without one.

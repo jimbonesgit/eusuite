@@ -25,8 +25,9 @@ class AudioOut(private val engine: Engine) : com.eumeter.eustudio.studio.SoundOu
     @Volatile override var trouble: String? = null
         private set
 
-    override fun start() {
+    @Synchronized override fun start() {
         if (thread != null) return
+        trouble = null
         val t = Thread({
             var line: SourceDataLine? = null
             try {
@@ -53,6 +54,8 @@ class AudioOut(private val engine: Engine) : com.eumeter.eustudio.studio.SoundOu
                 trouble = "No sound: " + (e.message ?: e.javaClass.simpleName)
             } finally {
                 runCatching { line?.stop(); line?.close() }
+                // so that the next Play tries again (until 2026-12-20 a line that failed once left the window silent until it was closed)
+                if (thread === Thread.currentThread()) thread = null
             }
         }, "eustudio-audio")
         t.isDaemon = true

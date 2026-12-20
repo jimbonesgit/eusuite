@@ -33,16 +33,16 @@ import java.io.File
 /**
  * eustudio's one activity on the phone: the studio shared with the computer
  * (studio/Studio.kt) on the phone's host, under the phone's own screens
- * (Screens.kt). It owns the questions only an activity can ask: a file to
+ * (App.kt). It owns the questions only an activity can ask: a file to
  * read or write through the system's chooser, and the microphone.
  */
-class MainActivity : ComponentActivity(), StudioHost {
+class MainActivity : ComponentActivity(), StudioHost, PhoneDoor {
     lateinit var studio: Studio
         private set
 
     // ── the phone's side of the studio (StudioHost) ──────────────────────
 
-    override fun out(engine: Engine): SoundOut = PhoneOut(engine)
+    override fun out(engine: Engine): SoundOut = PhoneOut(this, engine)
     override fun mic(sampleRate: Int): MicIn = PhoneMic(sampleRate)
     override fun midi(onNote: (pitch: Int, velocity: Float, down: Boolean) -> Unit): MidiDoor = PhoneMidi(this, onNote)
 
@@ -105,14 +105,14 @@ class MainActivity : ComponentActivity(), StudioHost {
     }
 
     /** The whole piece as a WAV file, where the person says (the system's chooser; no storage permission). */
-    fun exportWav() {
-        val name = (studio.project?.name?.ifBlank { null } ?: studio.folder?.name ?: "piece") + ".wav"
+    override fun exportWav() {
+        val name = (studio.project?.name?.ifBlank { null } ?: studio.folder?.name ?: "song") + ".wav"
         runCatching { wavSaver.launch(name) }.onFailure { studio.line = "This phone has no file chooser to save with" }
     }
 
     /** The whole piece as a WAV file handed to another app the person picks (a one-time grant to that one file). */
-    fun shareWav() {
-        val name = (studio.folder?.name ?: "piece") + ".wav"
+    override fun shareWav() {
+        val name = (studio.folder?.name ?: "song") + ".wav"
         val temp = File(exportsDir().also { dir -> dir.listFiles().orEmpty().forEach { it.delete() } }, name)
         saidName = name
         studio.export(temp) { done ->
@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity(), StudioHost {
     }
 
     /** The project in [folder] as one zip, where the person says. */
-    fun exportProject(folder: File, say: (String) -> Unit) {
+    override fun exportProject(folder: File, say: (String) -> Unit) {
         zipFrom = folder; zipSaid = say
         runCatching { zipSaver.launch(folder.name + ".zip") }.onFailure { zipFrom = null; zipSaid = null; say("This phone has no file chooser to save with") }
     }
@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity(), StudioHost {
     }
 
     /** A zipped project brought in beside the others (none is replaced); [then] gets its folder, or null and why. */
-    fun importProject(then: (File?, String) -> Unit) {
+    override fun importProject(then: (File?, String) -> Unit) {
         zipIn = then
         runCatching { zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
             .onFailure { zipIn = null; then(null, "This phone has no file chooser to pick with") }
@@ -161,9 +161,9 @@ class MainActivity : ComponentActivity(), StudioHost {
 
     // ── the microphone ───────────────────────────────────────────────────
 
-    val micAllowed: Boolean get() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    override val micAllowed: Boolean get() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     /** Android will not ask again (refused for good): the way on is the app's page in the phone's settings. */
-    val micRefusedForGood: Boolean get() = !micAllowed && prefs.getBoolean("micAsked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+    override val micRefusedForGood: Boolean get() = !micAllowed && prefs.getBoolean("micAsked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
 
     private var onMic: ((Boolean) -> Unit)? = null
     private val micAsk = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -172,19 +172,19 @@ class MainActivity : ComponentActivity(), StudioHost {
     }
 
     /** Android's own question for the microphone; asked only from the Record button, after our one sentence of why. */
-    fun askMic(then: (Boolean) -> Unit) {
+    override fun askMic(then: (Boolean) -> Unit) {
         if (micAllowed) { then(true); return }
         onMic = then
         prefs.edit().putBoolean("micAsked", true).apply()
         runCatching { micAsk.launch(Manifest.permission.RECORD_AUDIO) }.onFailure { onMic = null; then(false) }
     }
 
-    fun openAppSettings() {
+    override fun openAppSettings() {
         runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
     }
 
     /** Back to the shelf: the piece is closed (its files are already as it stands) and is not reopened by itself next time. */
-    fun closeProject() {
+    override fun closeProject() {
         if (studio.recording) studio.stopRecording()
         studio.close()
         studio.audio.stop()
@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity(), StudioHost {
     override fun onStop() {
         super.onStop()
         if (studio.recording) studio.stopRecording()
-        studio.stop()
+        studio.stop(); studio.stopHearing()
         studio.engine.allNotesOff()
         studio.engine.stopListening()
         studio.audio.stop()

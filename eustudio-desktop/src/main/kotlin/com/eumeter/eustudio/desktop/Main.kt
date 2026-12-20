@@ -54,6 +54,11 @@ fun main(args: Array<String>) {
             }
             if (given != null) studio.create(given, given.absoluteFile.name)
         }
+        // dark unless asked otherwise, and the family's tones, kept as its siblings keep them
+        remember {
+            com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eustudio") { com.eumeter.look.EuTide.enabled = it }
+            com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eustudio")) { com.eumeter.desk.ThemePref.set("eustudio", it) }
+        }
         val quit = { pageTabs.quit { studio.audio.stop(); studio.midi.close(); exitApplication() } }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
         val page: @androidx.compose.runtime.Composable () -> Unit = {

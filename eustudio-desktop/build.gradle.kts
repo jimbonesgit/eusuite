@@ -29,6 +29,10 @@ kotlin {
     sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     // THE STUDIO ITSELF (the open project and everything done to it) is shared with the phone: one file set, compiled by both
     sourceSets["main"].kotlin.srcDir("../eustudio/src/main/kotlin/com/eumeter/eustudio/studio")
+    // THE PHONE'S SCREENS, for the tests only (PhoneSceneTest): drawn at a phone's size without a phone. What is Android's
+    // stays out (the activity, its sound, its Back); the tests have their own in its place (phone/PhoneStandIn.kt).
+    sourceSets["test"].kotlin.srcDir("../eustudio/src/main/kotlin/com/eumeter/eustudio/phone")
+    sourceSets["test"].kotlin.exclude("MainActivity.kt", "PhoneAudio.kt", "Back.kt")
 }
 
 dependencies {
@@ -42,6 +46,9 @@ dependencies {
     implementation(libs.org.json)   // the family socket and the shared tab strip
     testImplementation(libs.junit)
 }
+
+// each test class in a Java of its own: eu-look decides once, at its first use, whether it draws a phone or a computer
+tasks.withType<Test>().configureEach { setForkEvery(1) }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 

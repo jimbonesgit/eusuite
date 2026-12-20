@@ -1,15 +1,14 @@
 package com.eumeter.eustudio.desktop
 
+import com.eumeter.eustudio.studio.Pick
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -115,9 +114,13 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
         }
         // which pattern, and its own few settings
         else Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (pat in p.patterns.values) FilterChip(pat.id == s.patternId, { s.patternId = pat.id; if (s.placed?.pattern != pat.id) s.placed = null }, { EuLabel(pat.name) })
-                IconAct(Icons.Outlined.Add, "A new pattern, placed after what the chosen track already plays", enabled = s.track != null) { s.newPattern() }
+            // the chosen track's blocks in the order they play, then the others: one field, not a row to scroll along
+            val here = p.arrangement.filter { it.track == s.trackId }.sortedBy { it.at }.map { it.pattern }.distinct()
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Pick(s.pattern?.name ?: "Choose a block", (here + p.patterns.keys.filter { it !in here }).map { it to (p.patterns[it]?.name ?: it) }, Modifier.weight(1f, fill = false), chosen = s.patternId, what = "Block") { id ->
+                    s.patternId = id; if (s.placed?.pattern != id) s.placed = null
+                }
+                IconAct(Icons.Outlined.Add, "A new block, after what the chosen track already plays", enabled = s.track != null) { s.newPattern() }
             }
             val pat = s.pattern
             if (pat != null) {
@@ -127,12 +130,10 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
                 StudioField(s, num(pat.length / p.barBeats), "Bars", 70.dp) { v ->
                     v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it * p.barBeats >= 0.25 && it <= 256 }?.let { s.setPattern(pat.copy(length = it * p.barBeats)) }
                 }
-                IconAct(EuIcons.Delete, "Delete this pattern…", tint = MaterialTheme.colorScheme.error) { deleting = pat.id }
+                IconAct(EuIcons.Delete, "Delete this block…", tint = MaterialTheme.colorScheme.error) { deleting = pat.id }
                 Gap(8.dp)
-                for ((g, name) in GRIDS) {
-                    EuMouseTooltip("Notes are set on a grid of $name notes") { FilterChip(Math.abs(s.grid - g) < 1e-9, { s.grid = g }, { EuLabel(name) }) }
-                    Gap(4.dp)
-                }
+                EuMouseTooltip("Notes are set on a grid of these") { Pick("Grid " + (GRIDS.firstOrNull { Math.abs(s.grid - it.first) < 1e-9 }?.second ?: num(s.grid)), GRIDS, chosen = GRIDS.firstOrNull { Math.abs(s.grid - it.first) < 1e-9 }?.first) { s.grid = it } }
+                Gap(4.dp)
                 // THE DRAW TOOL, and beside it (while it is on, and the project's key is understood) whether the line keeps to the key
                 val scale = s.scale
                 if (s.drawTool && scale != null && s.instrument !is DrumInstrument) {
@@ -153,13 +154,13 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
             val gone = p.patterns[id]
             if (gone == null) deleting = null
             else EuConfirm(
-                title = "Delete the pattern ${gone.name}?", confirm = "Delete", destructive = true, text = Removal.askPattern(p, id),
+                title = "Delete ${gone.name}?", confirm = "Delete", destructive = true, text = Removal.askPattern(p, id),
                 onConfirm = { deleting = null; s.deletePattern(id) }, onDismiss = { deleting = null },
             )
         }
         val pat = s.pattern
         if (pat == null) {
-            Text("No pattern is chosen.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Notes are written in blocks. Choose a block above, or add a track.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Grid(s, pat, Modifier.weight(1f))
     }
 }

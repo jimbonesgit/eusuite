@@ -56,6 +56,11 @@ class EditingSceneTest {
             val img = scene.render(t * 1_000_000)
             shots?.let { File(it, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
         }
+        /** Found by its words, as a person finds it. */
+        private val walk = com.eumeter.eustudio.Walk(scene, false, 1240, 820)
+        fun <T> walked(what: com.eumeter.eustudio.Walk.() -> T): T { walk.t = t; return walk.what().also { t = walk.t } }
+        fun press(text: String, nth: Int = 0) = walked { press(text, nth) }
+        fun where(text: String, nth: Int = 0) = walked { where(text, nth) }
         private fun mods(shift: Boolean, ctrl: Boolean, alt: Boolean = false) = PointerKeyboardModifiers(isCtrlPressed = ctrl, isShiftPressed = shift, isAltPressed = alt)
         /** Longer than two clicks may be apart and still be a double click. */
         fun pause() { Thread.sleep(500) }
@@ -122,7 +127,7 @@ class EditingSceneTest {
     private val laneTop = 737f
     private val laneBottom = 783f
     /** The draw tool's button in the pattern's row. */
-    private val pencil = Offset(1148f, 389f)
+    private fun Rig.pencil() = press(if (s.drawTool) "Drawing a line of notes" else "Draw a line of notes")
 
     /** A stroke that goes a beat along, then two rows down, [beats] times over: from the middle of one beat to the middle of the next. */
     private fun stairs(x: Float, y: Float, beats: Int = 3): List<Offset> {
@@ -135,6 +140,8 @@ class EditingSceneTest {
     private fun three(r: Rig) {
         r.click(gx + 40f, gy + 60f); r.click(gx + 40f + beat, gy + 110f); r.click(gx + 40f + 2 * beat, gy + 160f)
         assertEquals(listOf(0.0, 1.0, 2.0), r.starts())
+        // each was heard as it was written; the sound card's part is played here, so that what follows starts from silence
+        val b = FloatArray(8192); repeat(20) { r.s.engine.render(b, 4096) }
     }
 
     @Test fun choosingMovingCopyingAndUndoingNotes() {
@@ -316,7 +323,7 @@ class EditingSceneTest {
             assertTrue(s.pattern!!.notes.isEmpty())
 
             // THE DRAW TOOL (the pencil in the pattern's row): one drag falling across the grid lays a note at every beat
-            r.click(pencil.x, pencil.y)
+            r.pencil()
             assertTrue(s.drawTool)
             r.path(stairs(gx + 0.5f * beat, gy + 40f))
             val drawn = s.pattern!!.notes
@@ -365,7 +372,7 @@ class EditingSceneTest {
             r.key(KeyEvent.VK_ESCAPE)
 
             // the tool off: Alt held does the same for one drag
-            r.click(pencil.x, pencil.y)
+            r.pencil()
             assertFalse(s.drawTool)
             r.path(stairs(gx + 1.5f * beat, gy + 200f, beats = 2), alt = true)
             assertEquals(4, s.pattern!!.notes.size)
@@ -420,23 +427,24 @@ class EditingSceneTest {
             assertTrue(File(r.dir, "patterns/$id.json").isFile)
 
             // THE PATTERN: its bin asks; Cancel leaves everything
-            r.click(756f, 389f); r.pump(20)
+            r.press("Delete this block…")
             r.shot("e5-ask-pattern")
             assertEquals(whole, s.project)
-            r.click(764f, 467f); r.pump(20)
+            r.press("Cancel")
             assertEquals(whole, s.project)
             // asked again and answered Delete: the pattern, its block and its file go, and the line offers Undo
-            r.click(756f, 389f); r.pump(20)
-            r.click(840f, 467f); r.pump(20)
+            r.press("Delete this block…")
+            r.press("Delete")
             assertFalse(id in s.project!!.patterns)
             assertTrue(s.project!!.arrangement.none { it.pattern == id })
             assertFalse(File(r.dir, "patterns/$id.json").exists())
             assertEquals(emptyList<Any>(), ProjectFiles.read(r.dir).errors)
-            assertEquals("Pattern Tune deleted", s.line)
+            assertEquals("Block Tune deleted", s.line)
             assertTrue(s.offerUndo)
             r.shot("e6-pattern-deleted")
             // the Undo offered beside those words
-            r.click(184f, 806f); r.pump(10)
+            r.walked { assertTrue(sees("Block Tune deleted")) }
+            r.press("Undo", 1)
             assertEquals(whole, s.project)
             assertEquals(whole, r.onDisk())
             assertFalse(s.offerUndo)
@@ -449,12 +457,12 @@ class EditingSceneTest {
             assertEquals(whole, r.onDisk())
 
             // THE INSTRUMENT, from the Sound tab: asked with what goes with it
-            r.click(180f, 350f); r.pump(10)
+            r.press("Sound")
             val inst = s.instrument!!.id
-            r.click(323f, 454f); r.pump(20)
+            r.press("More for Melody"); r.press("Delete sound…")
             r.shot("e7-ask-instrument")
             assertEquals(whole, s.project)
-            r.click(840f, 467f); r.pump(20)
+            r.press("Delete")
             val after = s.project!!
             assertFalse(inst in after.instruments)
             assertTrue(after.tracks.none { it.instrument == inst })
@@ -462,7 +470,7 @@ class EditingSceneTest {
             assertEquals(whole.patterns, after.patterns)
             assertFalse(File(r.dir, "instruments/$inst.json").exists())
             assertEquals(emptyList<Any>(), ProjectFiles.read(r.dir).errors)
-            assertEquals("Instrument Soft wave deleted", s.line)
+            assertEquals("Sound Soft wave deleted", s.line)
             // the track that is left is the chosen one
             assertEquals("drums", s.trackId)
             r.shot("e8-instrument-deleted")
@@ -477,13 +485,13 @@ class EditingSceneTest {
         val s = r.s
         try {
             three(r)
-            // LISTENING BACK: a take (as the microphone would leave it), the Play and record tab, Listen
-            r.click(300f, 350f); r.pump(10)
+            // LISTENING BACK: a take (as the microphone would leave it), the Record tab, Hear it
+            r.press("Record")
             val take = FloatArray(22050) { Math.sin(it * 0.06).toFloat() * 0.3f }
             s.lastTake = take
             r.pump(10)
             val project = s.project
-            r.click(204f, 480f)
+            r.press("Hear it")
             assertTrue(s.engine.listening)
             // the sound card's part, played here: what comes out is the take, and nothing was made of it
             val buf = FloatArray(4096 * 2)
@@ -495,17 +503,17 @@ class EditingSceneTest {
             assertEquals(project, s.project)
             assertNotNull(s.lastTake)
             // the same button stops it
-            r.click(204f, 480f)
+            r.press("Stop")
             s.engine.render(buf, 4096); r.pump()
             assertFalse(s.listening)
             assertEquals(0f, buf[2000], 0f)
             // listened to the end, it is over by itself
-            r.click(204f, 480f)
+            r.press("Hear it")
             repeat(8) { s.engine.render(buf, 4096) }
             r.pump()
             assertFalse(s.listening)
             // let go, it is gone and silent
-            r.click(204f, 480f)
+            r.press("Hear it")
             s.dropTake(); s.engine.render(buf, 4096); r.pump()
             assertNull(s.lastTake)
             assertFalse(s.engine.listening)
@@ -514,7 +522,7 @@ class EditingSceneTest {
             val out = File(r.dir.parentFile, "exported")
             var suggested: File? = null
             s.askSave = { f, chosen -> suggested = f; chosen(out) }
-            r.click(1110f, 24f)
+            r.press("Export…")
             assertEquals(File(r.dir.parentFile, "first-idea.wav").absolutePath, suggested!!.absolutePath)
             var waited = 0
             while ((s.exporting || !s.line.startsWith("Exported")) && waited++ < 400) r.pump(2)
@@ -547,19 +555,21 @@ class EditingSceneTest {
             val plain = s.project!!
             val file = File(r.dir, "project.json")
             assertFalse(file.readText().contains("effects"))
-            // THE EFFECTS TAB: the chosen track's list on the left, the whole mix's on the right
-            r.click(525f, 350f); r.pump(10)
+            // THE MIX: every track's level, then the chosen track's effects on the left, the whole song's on the right
+            r.press("Mix")
+            /** A knob's slider, by its name ([nth] of that name), dragged from its middle by [by] points. */
+            fun knob(name: String, nth: Int, by: Float) { val o = r.where(name, nth); val at = Offset(o.right + 8f + 75f, o.center.y); r.drag(at, at + Offset(by, 0f)) }
             r.shot("g1-effects-none")
 
             // "Add an effect" on the track, and Delay in its menu: the track has a delay, and so has the file
-            r.click(131f, 396f); r.pump(20)
+            r.press("Add an effect")
             r.shot("g2-effects-menu")
-            r.click(214f, 476f); r.pump(20)
+            r.press("Delay: echoes")
             assertEquals(listOf<Effect>(DelayEffect()), s.track!!.effects)
             assertEquals(s.project, r.onDisk())
             assertTrue(file.readText().contains("\"type\": \"delay\""))
             // its Mix slider dragged to the right: louder echoes, written when the pointer lets go, one step of undo
-            r.drag(Offset(157f, 565f), Offset(250f, 565f))
+            knob("Mix", 1, 60f)
             val mix = (s.track!!.effects[0] as DelayEffect).mix
             assertTrue("$mix", mix > 0.8)
             assertEquals(mix, (r.onDisk().tracks[0].effects[0] as DelayEffect).mix, 0.0)
@@ -569,28 +579,26 @@ class EditingSceneTest {
             r.key(KeyEvent.VK_Y, ctrl = true)
             assertEquals(mix, (s.track!!.effects[0] as DelayEffect).mix, 0.0)
             // its switch: off, it stays in the list and in the file, and is passed by
-            r.click(46f, 442f)
+            r.where("Delay").let { r.click(it.left - 28f, it.center.y) }
             assertFalse(s.track!!.effects[0].on)
             assertTrue(file.readText().contains("\"on\": false"))
-            r.click(46f, 442f)
+            r.where("Delay").let { r.click(it.left - 28f, it.center.y) }
             assertTrue(s.track!!.effects[0].on)
 
             // THE WHOLE MIX: a limiter from its own menu, and its level
-            r.click(768f, 396f); r.pump(20)
-            r.click(851f, 584f); r.pump(20)
+            r.press("Add an effect", 1); r.press("Limiter: ")
             assertEquals(listOf<Effect>(LimiterEffect()), s.project!!.masterEffects)
-            r.drag(Offset(747f, 437f), Offset(700f, 437f))
+            knob("Level", 2, -60f)
             assertTrue("${s.project!!.masterGain}", s.project!!.masterGain < 0.6)
             assertEquals(s.project, r.onDisk())
             // a second effect on the track, moved before the first by its arrow: the order is the order the sound takes
-            r.click(131f, 396f); r.pump(20)
-            r.click(214f, 510f); r.pump(20)
+            r.press("Add an effect"); r.press("Reverb: ")
             assertEquals(listOf("delay", "reverb"), s.track!!.effects.map { it.type })
             r.shot("g3-effects")
-            r.click(498f, 616f)
+            r.press("Earlier: the sound reaches it sooner", 1)
             assertEquals(listOf("reverb", "delay"), s.track!!.effects.map { it.type })
             // the bin takes one out, and Undo brings it back
-            r.click(554f, 442f)
+            r.press("Remove this reverb")
             assertEquals(listOf("delay"), s.track!!.effects.map { it.type })
             r.click(600f, 280f)
             r.key(KeyEvent.VK_Z, ctrl = true)
@@ -599,8 +607,10 @@ class EditingSceneTest {
             // WHAT IS HEARD is what an export holds: the window's engine gives the samples the render gives
             val export = com.eumeter.eustudio.Render.project(s.project!!, r.dir)
             assertTrue(export.seconds > com.eumeter.eustudio.Render.project(plain, r.dir).seconds + 0.5)
-            s.seek(0.0); s.togglePlay()
+            // (the engine has sounded since: a level changed glides there, so it is let arrive first)
             val buf = FloatArray(2048)
+            repeat(80) { s.engine.render(buf, 1024) }
+            s.seek(0.0); s.togglePlay()
             val live = FloatArray(export.frames * 2)
             var at = 0
             while (at < export.frames) { val n = minOf(1024, export.frames - at); s.engine.render(buf, n); System.arraycopy(buf, 0, live, at * 2, n * 2); at += n }

@@ -295,6 +295,8 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
     private var wasPlaying = false
     private var clock = 0L
     private var liveSeed = 12345
+    /** The least a note played by hand sounds before it may be let go: a twentieth of a second. */
+    private val leastLive = sampleRate / 20L
 
     // ── what other threads say ───────────────────────────────────────────
 
@@ -562,6 +564,12 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
         val frames = when (snd) { is WaveSound -> snd.env.releaseFrames; is SampleSound -> snd.env.releaseFrames; else -> 0f }
         // a drum piece is one stroke: it rings out whatever the note's length
         if (snd is DrumSound) { v.hold = Long.MAX_VALUE; return }
+        // A NOTE PLAYED BY HAND IS ALWAYS HEARD ("Hear it" was silent until 2026-12-20): let go in the same block it began
+        // in, its envelope had not risen at all and the voice was thrown away unheard. It sounds for a moment, then falls.
+        if (v.live) {
+            val sounded = Long.MAX_VALUE - v.hold
+            if (sounded < leastLive) { v.hold = leastLive - sounded; return }
+        }
         v.stage = 3
         v.releaseDec = if (frames > 0f) v.level / frames else 1f
         if (v.level <= 0f) v.active = false

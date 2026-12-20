@@ -3,7 +3,6 @@ package com.eumeter.eustudio.desktop
 import com.eumeter.common.SafeFile
 import com.eumeter.desk.XdgPaths
 import com.eumeter.eustudio.Engine
-import com.eumeter.eustudio.ProjectFiles
 import com.eumeter.eustudio.studio.MicIn
 import com.eumeter.eustudio.studio.MidiDoor
 import com.eumeter.eustudio.studio.SoundOut

@@ -4,14 +4,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
+import com.eumeter.eustudio.Act
+import com.eumeter.eustudio.ActHistory
+import com.eumeter.eustudio.Acts
 import com.eumeter.eustudio.Arrange
 import com.eumeter.eustudio.Clip
 import com.eumeter.eustudio.Describe
 import com.eumeter.eustudio.DrumInstrument
 import com.eumeter.eustudio.Engine
 import com.eumeter.eustudio.Heard
+import com.eumeter.eustudio.Hearing
 import com.eumeter.eustudio.Grooves
-import com.eumeter.eustudio.History
 import com.eumeter.eustudio.Hum
 import com.eumeter.eustudio.Ids
 import com.eumeter.eustudio.Instrument
@@ -108,9 +111,14 @@ class Studio(
         private set
     var canRedo by mutableStateOf(false)
         private set
-    /** The last act took something out of the project: the line at the foot offers Undo beside what it says. */
-    var offerUndo by mutableStateOf(false)
+    /** Something was just taken out of the piece: what it was, said with Undo beside it ([UndoChip]) until the next act. */
+    class Offer(val said: String)
+    var offer by mutableStateOf<Offer?>(null)
         private set
+    val offerUndo: Boolean get() = offer != null
+    /** Says what was taken out, and offers it back. */
+    private fun gone(said: String) { line = said; offer = Offer(said) }
+    fun offerSeen() { offer = null }
     /** The note grid is what is shown: its keys (choose all, copy, paste, Delete on the chosen notes) apply. */
     var notesShown by mutableStateOf(true)
     /** The draw tool of the note grid: a drag from an empty place lays a line of notes instead of one. */
@@ -126,10 +134,17 @@ class Studio(
     @Volatile private var stamp = ""
     /** The project as it was when the drag in progress began. */
     private var before: Project? = null
-    private val history = History<Project>()
+    /** What was done here, by hand: what Undo takes back. What came from outside is never in it ([outside]). */
+    private val history = ActHistory()
+    /** What changed on disk while the piece was open, the last one last: taken back only when asked for by name ([putBackOutside]). */
+    private val outside = ArrayDeque<Act>()
+    var canPutBackOutside by mutableStateOf(false)
+        private set
 
     val track: Track? get() = project?.track(trackId)
     val pattern: Pattern? get() = project?.patterns?.get(patternId)
+    /** The chosen block, when the chosen track is one that plays it: what a page about this track shows. */
+    val patternHere: Pattern? get() = pattern?.takeIf { b -> project?.arrangement?.any { it.track == trackId && it.pattern == b.id } == true }
     val instrument: Instrument? get() = track?.let { project?.instruments?.get(it.instrument) }
 
     init {
@@ -158,7 +173,8 @@ class Studio(
         if (p == null) { line = loaded.errors.firstOrNull()?.toString() ?: "${dir.path} is not a project"; return }
         engine.stop(); engine.allNotesOff(); engine.seekBeats(0.0)
         folder = dir; project = p; saved = p; problems = loaded.errors
-        history.clear(); canUndo = false; canRedo = false; offerUndo = false; before = null
+        history.clear(); canUndo = false; canRedo = false; offer = null; before = null
+        outside.clear(); canPutBackOutside = false; hearing = null; engine.stopListening()
         chosenNotes = emptySet(); notesShown = true
         trackId = p.tracks.firstOrNull()?.id
         placed = null; clipChosen = null
@@ -196,7 +212,8 @@ class Studio(
 
     fun close() {
         engine.stop(); engine.allNotesOff(); engine.stopListening()
-        folder = null; project = null; saved = null; line = ""; offerUndo = false
+        folder = null; project = null; saved = null; line = ""; offer = null; hearing = null
+        outside.clear(); canPutBackOutside = false
     }
 
     fun lookForMidi() {
@@ -232,8 +249,9 @@ class Studio(
         val was = before
         before = null
         if (was == null || was == p) return
-        history.did(was)
-        canUndo = true; canRedo = false; offerUndo = false
+        // what was done here and nothing else: what came from outside meanwhile is merged in below, and is no part of it
+        history.did(Act(was, p))
+        canUndo = true; canRedo = false; offer = null; tappedTempo = null
         // the line said what the last act was; a new act makes it old
         if (line == "Undone" || line == "Redone") line = ""
         try {
@@ -242,6 +260,7 @@ class Studio(
             if (base != null && ProjectFiles.stamp(dir) != stamp) {
                 val theirs = ProjectFiles.read(dir).project
                 if (theirs != null && theirs != base) {
+                    cameFromOutside(base, theirs)
                     p = Merge.three(base, theirs, p)
                     project = p
                     engine.setScore(Score.build(p, dir, engine.sampleRate, bank))
@@ -256,34 +275,65 @@ class Studio(
         }
     }
 
+    /**
+     * The last thing done here, taken back. What came from outside since stays as it is, and where it changed the very
+     * same thing that is said and left ([Acts]).
+     */
     fun undo() {
         if (before != null) commit()
-        // the files as they stand first: a step writes the project whole, and what a helper wrote since the last
-        // look would have been written over unseen (now it is in the history, and this step is taken from there)
+        // the files as they stand first: a step writes the project, and what a helper wrote since the last look must be in it
         diskChanged()
         val now = project ?: return
-        step(history.undo(now) ?: return, "Undone")
+        val act = history.undo() ?: return
+        step(Acts.apply(act.to, act.from, now), now, "Undone")
     }
 
     /** What was last undone, done again (Ctrl+Shift+Z, Ctrl+Y). A new act in between leaves nothing to redo. */
     fun redo() {
         if (before != null) commit()
-        // the files as they stand first: a step writes the project whole, and what a helper wrote since the last
-        // look would have been written over unseen (now it is in the history, and this step is taken from there)
         diskChanged()
         val now = project ?: return
-        step(history.redo(now) ?: return, "Redone")
+        val act = history.redo() ?: return
+        step(Acts.apply(act.from, act.to, now), now, "Redone")
     }
 
-    /** The project becomes [to], an earlier or later state of itself, and the files with it. */
-    private fun step(to: Project, said: String) {
+    /** The project becomes what the step made of it, and the files with it. */
+    private fun step(to: Acts.Result, now: Project, said: String) {
         val dir = folder ?: return
-        canUndo = history.canUndo; canRedo = history.canRedo; offerUndo = false
-        project = to
-        engine.setScore(Score.build(to, dir, engine.sampleRate, bank))
-        try { ProjectFiles.write(dir, to, saved); saved = to; stamp = ProjectFiles.stamp(dir); line = said }
+        canUndo = history.canUndo; canRedo = history.canRedo; offer = null; tappedTempo = null
+        val p = to.project
+        project = p
+        engine.setScore(Score.build(p, dir, engine.sampleRate, bank))
+        val kept = to.kept.joinToString(", ")
+        line = when {
+            to.kept.isEmpty() -> said
+            p == now -> "Left as it is: $kept was changed in the files since"
+            else -> "$said, but $kept was changed in the files since and stays"
+        }
+        try { ProjectFiles.write(dir, p, saved); saved = p; stamp = ProjectFiles.stamp(dir) }
         catch (e: Exception) { line = "Could not save: ${e.message}" }
         keepSelection()
+        // a track that is there again is the one looked at, as when it was added
+        p.tracks.firstOrNull { now.track(it.id) == null }?.let { t -> selectTrack(t.id); placed = p.arrangement.firstOrNull { it.track == t.id } }
+    }
+
+    private fun cameFromOutside(was: Project, now: Project) {
+        outside.addLast(Act(was, now))
+        while (outside.size > 50) outside.removeFirst()
+        canPutBackOutside = true
+    }
+
+    /** What last changed in the files from outside, put back as it was. An act like any other: Undo lets the change stand again. */
+    fun putBackOutside() {
+        if (before != null) commit()
+        diskChanged()
+        val now = project ?: return
+        val act = outside.removeLastOrNull() ?: return
+        canPutBackOutside = outside.isNotEmpty()
+        val r = Acts.apply(act.to, act.from, now)
+        edit { r.project }
+        keepSelection()
+        line = if (r.kept.isEmpty()) "Put back as it was before the files changed" else "Put back, but ${r.kept.joinToString(", ")} was changed since and stays"
     }
 
     /** The folder's files are not what they were: read them, keep playing, say what changed. */
@@ -299,7 +349,7 @@ class Studio(
         if (p == null) { line = "The files changed and cannot be read: " + (problems.firstOrNull()?.toString() ?: ""); return }
         val old = project
         val said = if (old != null && old != p) Describe.changes(old, p) else null
-        if (old != null && old != p) { history.did(old); canUndo = true; canRedo = false; offerUndo = false }
+        if (old != null && old != p) cameFromOutside(old, p)
         project = p; saved = p
         // always: a recording replaced under the same name changes the sound and nothing in the project
         engine.setScore(Score.build(p, dir, engine.sampleRate, bank))
@@ -311,7 +361,8 @@ class Studio(
     private fun keepSelection() {
         val p = project ?: return
         if (p.track(trackId) == null) trackId = p.tracks.firstOrNull()?.id
-        if (patternId !in p.patterns) patternId = p.arrangement.firstOrNull { it.track == trackId }?.pattern ?: p.patterns.keys.firstOrNull()
+        // the track's own next block, or none: never another track's, whose notes would be shown as this one's
+        if (patternId !in p.patterns) patternId = p.arrangement.firstOrNull { it.track == trackId }?.pattern ?: p.patterns.keys.firstOrNull().takeIf { p.tracks.isEmpty() }
         if (placed != null && placed !in p.arrangement) placed = null
         if (clipChosen != null && clipChosen !in p.clips) clipChosen = null
         // of the chosen notes, those that are still there
@@ -320,7 +371,10 @@ class Studio(
 
     // ── the transport ────────────────────────────────────────────────────
 
-    fun play() { if (!quiet) audio.start(); engine.looping = looping; engine.play() }
+    /** The way out to the speakers, opened if it is not (it may have gone with a headset), and the phone's sound asked for. */
+    private fun wake() { if (!quiet) { audio.start(); audio.claim { if (engine.playing) stop(); stopHearing() } } }
+
+    fun play() { wake(); stopHearing(); engine.looping = looping; engine.play(); claimed = true }
 
     fun stop() {
         engine.stop(); endTake()
@@ -328,7 +382,63 @@ class Studio(
         if (recording && takeAt != null) stopRecording()
     }
 
-    fun togglePlay() { if (engine.playing) stop() else play() }
+    /** Play, or Stop while it plays. Where there is nothing to hear it says so instead of seeming broken; where something keeps it silent, that is said too. */
+    fun togglePlay() {
+        if (engine.playing) { stop(); return }
+        val p = project ?: return
+        val why = Hearing.why(p, looping)
+        if (why?.nothing == true) { line = why.say; return }
+        // beyond the last note there is only silence: from there Play begins again
+        if (!looping && engine.positionBeats >= Hearing.lastSound(p) - 1e-6) seek(0.0)
+        play()
+        val say = why?.say ?: audio.hushed.takeIf { !quiet }
+        if (say != null) line = say else if (line in hushes) line = ""
+        if (say != null) hushes += say
+    }
+
+    /** Reasons of silence that were said: gone from the line once Play is heard again. */
+    private val hushes = HashSet<String>()
+    /** The phone's sound was asked for and not yet given back. */
+    private var claimed = false
+
+    // ── one sound by itself: "Hear it" ───────────────────────────────────
+
+    /** Which "Hear it" is being heard now (its key), so that its button says Stop; null when none is. */
+    var hearing by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * HEAR IT: the chosen track's sound by itself, on [pitch] or on its own note, whatever the mix says of the track
+     * ([Hearing.sound]). Pressed again while it sounds, it stops. Where there is nothing to hear, the line says why.
+     */
+    fun hear(key: String = HEAR, pitch: Int? = null) = hearThis(key) {
+        val p = project ?: return@hearThis null
+        Hearing.sound(p, trackId ?: "", folder, engine.sampleRate, pitch)
+    }
+
+    /** A feel's first bars, before it is chosen ([Grooves]); also with no piece open. */
+    fun hearFeel(feel: Grooves.Feel) = hearThis("feel:${feel.id}") { Hearing.Heard(Hearing.start(Grooves.project(feel, ""), null, engine.sampleRate, 16.0), null) }
+
+    private fun hearThis(key: String, make: () -> Hearing.Heard?) {
+        val was = hearing
+        stopHearing()
+        if (was == key) return
+        if (engine.playing) stop()
+        wake(); claimed = true
+        hearing = key; heardBegan = false
+        scope.launch {
+            val h = runCatching { withContext(Dispatchers.Default) { make() } }.getOrElse { Hearing.Heard(FloatArray(0), "That could not be heard: ${it.message ?: it.javaClass.simpleName}") }
+            // another was pressed, or this one again, while it was being made
+            if (hearing != key) return@launch
+            if (h == null || h.why != null) { hearing = null; h?.why?.let { line = it }; return@launch }
+            if (line in hushes) line = ""
+            if (!quiet) audio.hushed?.let { line = it; hushes += it }
+            engine.listen(h.samples); heardBegan = true
+        }
+    }
+    private var heardBegan = false
+
+    fun stopHearing() { if (hearing != null) { if (heardBegan) engine.stopListening(); hearing = null } }
 
     fun toggleLoop() { looping = !looping; engine.looping = looping }
 
@@ -341,8 +451,15 @@ class Studio(
         playing = now
         val b = engine.positionBeats
         if (b != beat) beat = b
-        val l = engine.listening
+        // a take played back; the same way out carries "Hear it", which is not one
+        val sounding = engine.listening
+        if (hearing != null && heardBegan && !sounding) hearing = null
+        val l = sounding && hearing == null
         if (l != listening) listening = l
+        // there is no way out to the speakers: nothing pretends to play, and why is said
+        val trouble = if (quiet) null else audio.trouble
+        if (trouble != null && (now || sounding)) { if (now) stop(); stopHearing(); engine.stopListening(); line = trouble }
+        if (claimed && !now && !sounding && hearing == null) { claimed = false; if (!quiet) audio.release() }
     }
 
     // ── notes played by hand ─────────────────────────────────────────────
@@ -357,6 +474,7 @@ class Studio(
         val p = project ?: return
         val t = p.tracks.indexOfFirst { it.id == trackId }
         if (t < 0 || pitch !in 0..127) return
+        if (!quiet) audio.start()
         held.put(pitch, t)?.let { engine.noteOff(it, pitch) }
         engine.noteOn(t, pitch, velocity)
         if (armed && engine.playing) {
@@ -387,7 +505,7 @@ class Studio(
     fun recordKeys() {
         if (keysRecording) { stop(); armed = false; return }
         val p = project ?: return
-        if (pattern == null) { line = "Choose a block to record into first"; return }
+        if (pattern == null || instrument == null) { line = "Choose a track that plays notes or drums, and a block to record into"; return }
         val from = (placed?.takeIf { it.pattern == patternId } ?: p.arrangement.firstOrNull { it.pattern == patternId && it.track == trackId })?.at ?: 0.0
         armed = true
         if (!engine.playing) { seek(from); play() }
@@ -447,6 +565,18 @@ class Studio(
         trackId = tid; patternId = pat.id; placed = null
     }
 
+    /** A beat, a bass, chords or a tune as a track of its own: ready-made in [feel], or empty ([Grooves.add]). Its block is chosen. */
+    fun addPart(part: Grooves.Part, feel: Grooves.Feel?) {
+        val p = project ?: return
+        stopHearing()
+        val made = Grooves.add(p, part, feel)
+        edit { made.project }
+        trackId = made.track; patternId = made.pattern; clipChosen = null
+        placed = project?.arrangement?.lastOrNull { it.track == made.track && it.pattern == made.pattern }
+        val name = project?.track(made.track)?.name ?: ""
+        line = if (feel != null) "$name added: ${feel.name.lowercase()}. Press Play to hear it" else "$name added, with an empty block to fill"
+    }
+
     fun addWaveTrack() = addTrack(freeName("Wave")) { WaveInstrument(it, freeName("Wave"), Starter.softWave(WAVE_POINTS)) }
     fun addKitTrack() = addTrack(freeName("Kit")) { Starter.kit(it, freeName("Kit")) }
 
@@ -460,8 +590,10 @@ class Studio(
 
     /** The track goes, with what was placed on it. Its instrument and patterns stay in the project (their files are not removed). */
     fun removeTrack(id: String) {
+        val name = project?.track(id)?.name ?: return
         edit { p -> p.copy(tracks = p.tracks.filter { it.id != id }, arrangement = p.arrangement.filter { it.track != id }, clips = p.clips.filter { it.track != id }) }
         keepSelection()
+        gone("Track $name removed")
     }
 
     // ── recordings on the timeline ───────────────────────────────────────
@@ -499,6 +631,7 @@ class Studio(
     fun removeClip(c: Clip) {
         edit { p -> val k = p.clips.indexOf(c); if (k < 0) p else p.copy(clips = p.clips.toMutableList().also { it.removeAt(k) }) }
         if (clipChosen == c) clipChosen = null
+        gone("${c.file.substringAfterLast('/')} taken off the song")
     }
 
     /** How the person is asked for a sound file: the system's own dialog (the tests answer for it). */
@@ -533,8 +666,8 @@ class Studio(
         val p = project ?: return
         val t = track ?: return
         var n = p.patterns.size + 1
-        while (p.patterns.values.any { it.name == "Pattern $n" }) n++
-        val pat = Pattern(Ids.from("pattern-$n", p.patterns.keys), "Pattern $n", p.barBeats)
+        while (p.patterns.values.any { it.name == "Block $n" }) n++
+        val pat = Pattern(Ids.from("pattern-$n", p.patterns.keys), "Block $n", p.barBeats)
         val pl = Placement(t.id, pat.id, endOf(p, t.id))
         edit { it.copy(patterns = it.patterns + (pat.id to pat), arrangement = it.arrangement + pl) }
         patternId = pat.id; placed = pl
@@ -545,8 +678,8 @@ class Studio(
         val p = project ?: return
         val t = p.track(track) ?: return
         var n = p.patterns.size + 1
-        while (p.patterns.values.any { it.name == "Pattern $n" }) n++
-        val pat = Pattern(Ids.from("pattern-$n", p.patterns.keys), "Pattern $n", p.barBeats)
+        while (p.patterns.values.any { it.name == "Block $n" }) n++
+        val pat = Pattern(Ids.from("pattern-$n", p.patterns.keys), "Block $n", p.barBeats)
         val pl = Placement(t.id, pat.id, maxOf(0.0, at))
         edit { it.copy(patterns = it.patterns + (pat.id to pat), arrangement = it.arrangement + pl) }
         trackId = t.id; patternId = pat.id; placed = pl
@@ -570,6 +703,7 @@ class Studio(
     fun removePlacement(pl: Placement) {
         edit { p -> val k = p.arrangement.indexOf(pl); if (k < 0) p else p.copy(arrangement = p.arrangement.toMutableList().also { it.removeAt(k) }) }
         if (placed == pl) placed = null
+        gone("${project?.patterns?.get(pl.pattern)?.name ?: "Block"} taken off the song")
     }
 
     fun setLoop(range: LoopRange?) = edit { it.copy(loop = range) }
@@ -586,7 +720,7 @@ class Studio(
         val again = Arrange.repeat(p, pl) ?: return
         edit { again }
         placed = Placement(pl.track, pl.pattern, pl.at + len, pl.length)
-        line = "${p.patterns[pl.pattern]?.name ?: "The block"} again after itself"; offerUndo = false
+        line = "${p.patterns[pl.pattern]?.name ?: "The block"} again after itself"
     }
 
     /** The copied block put down on [track] at [at] (a bar line); a drum block goes only where drums play, notes only where notes do. */
@@ -660,7 +794,7 @@ class Studio(
         clip = c; pasteIn = pat.id; pasteAt = c.origin
         setPattern(pat.copy(notes = NoteEdits.without(pat.notes, chosen)))
         clearChosen()
-        line = "${notes(c.notes.size)} cut"
+        gone("${notes(c.notes.size)} cut")
     }
 
     fun deleteChosen() {
@@ -670,7 +804,7 @@ class Studio(
         val left = NoteEdits.without(pat.notes, gone)
         setPattern(pat.copy(notes = left))
         clearChosen()
-        line = "${notes(pat.notes.size - left.size)} removed"
+        gone("${notes(pat.notes.size - left.size)} removed")
     }
 
     /** What was copied, into the pattern shown: after the last paste there, or where it was copied from in a pattern it has not been pasted into yet. */
@@ -681,7 +815,7 @@ class Studio(
         val at = if (pasteIn == pat.id) pasteAt else c.origin
         val r = NoteEdits.paste(pat.notes, c, at, pat.length)
         if (r.pasted.isEmpty()) {
-            line = if (r.beyond > 0) "No room in ${pat.name} from ${Describe.barBeat(p, at)}: make the pattern longer (Bars) and paste again"
+            line = if (r.beyond > 0) "No room in ${pat.name} from ${Describe.barBeat(p, at)}: make the block longer and paste again"
             else { pasteIn = pat.id; pasteAt = at + c.span; "Those notes are already there" }
             return
         }
@@ -689,7 +823,7 @@ class Studio(
         choose(r.pasted)
         pasteIn = pat.id; pasteAt = at + c.span
         line = "${notes(r.pasted.size)} pasted at ${Describe.barBeat(p, at)}" +
-            (if (r.beyond > 0) "; ${r.beyond} did not fit in the pattern (make it longer in Bars)" else "") +
+            (if (r.beyond > 0) "; ${r.beyond} did not fit in the block (make it longer)" else "") +
             (if (r.doubles > 0) "; ${r.doubles} already there" else "")
     }
 
@@ -700,7 +834,7 @@ class Studio(
         val pat = project?.patterns?.get(id) ?: return
         edit { Removal.pattern(it, id) }
         keepSelection()
-        line = "Pattern ${pat.name} deleted"; offerUndo = true
+        gone("Block ${pat.name} deleted")
     }
 
     /** The instrument goes with the tracks it plays and what is placed on them; its file goes from the folder (a recording it played stays). */
@@ -709,7 +843,7 @@ class Studio(
         engine.allNotesOff(); held.clear()
         edit { Removal.instrument(it, id) }
         keepSelection()
-        line = "Instrument ${inst.name} deleted"; offerUndo = true
+        gone("Sound ${inst.name} deleted")
     }
 
     // ── the piece as a sound file ────────────────────────────────────────
@@ -738,7 +872,7 @@ class Studio(
         // the whole piece is held as samples while it is written: one too long for this program's memory is said, not tried
         val minutes = (p.endBeats / p.tempo).coerceAtLeast(0.0)
         if (minutes * 60 * engine.sampleRate * 16 > Runtime.getRuntime().maxMemory() * 0.6) {
-            line = "This piece (${num(minutes)} minutes) is too long to export from the window: the render tool does it (see FORMAT.md)"; return
+            line = "This song (${num(minutes)} minutes) is too long to export from the window: the render tool does it (see FORMAT.md)"; return
         }
         exporting = true
         line = "Exporting…"
@@ -766,7 +900,7 @@ class Studio(
         private set
 
     // the microphone must not hear the last take played back
-    fun record() { engine.stopListening(); lastTake = null; tappedTempo = null; takeAt = null; mic.start(); recording = true }
+    fun record() { if (hearing != null) stopHearing(); engine.stopListening(); lastTake = null; tappedTempo = null; takeAt = null; mic.start(); recording = true }
 
     /**
      * Records while the piece plays (from where the playhead is; it is started if it was not playing), so that the take
@@ -781,7 +915,7 @@ class Studio(
     /** The last take as it was recorded, once, through the same way out as everything else; nothing is made of it yet. */
     fun listenToTake() {
         val t = lastTake ?: return
-        if (!quiet) audio.start()
+        stopHearing(); wake(); claimed = true
         engine.listen(t)
         listening = true
     }
@@ -887,7 +1021,7 @@ class Studio(
             val h = Tap.toPattern(times, guess ?: p.tempo, grid, pitch, p.barBeats)
             val pat = land(h, "Tapped") ?: return@launch
             tappedTempo = guess?.let { Math.round(it).toDouble() }?.takeIf { it != p.tempo }
-            line = "${times.size} ${if (times.size == 1) "tap" else "taps"} heard, now in ${pat.name}" + (guess?.let { ", tapped at about ${Math.round(it)} beats a minute" } ?: "")
+            line = "${times.size} ${if (times.size == 1) "tap" else "taps"} heard, now in ${pat.name}"
         }
     }
 
@@ -903,10 +1037,12 @@ class Studio(
         val (h, guess) = r
         val pat = land(h, "Tapped") ?: return
         tappedTempo = guess?.let { Math.round(it).toDouble() }?.takeIf { it != p.tempo }
-        line = "${times.size} taps, now in ${pat.name}" + (guess?.let { ", tapped at about ${Math.round(it)} beats a minute" } ?: "")
+        line = "${times.size} taps, now in ${pat.name}"
     }
 
     companion object {
+        /** The one "Hear it" of the chosen track's whole sound. */
+        const val HEAR = "sound"
         /** How many points a wave drawn in the window has. */
         const val WAVE_POINTS = 128
         private fun r3(d: Double): Double = Math.round(d * 1000.0) / 1000.0

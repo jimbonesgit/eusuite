@@ -3,7 +3,9 @@ package com.eumeter.eustudio.phone
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -25,13 +27,34 @@ import com.eumeter.eustudio.studio.SoundOut
  * AudioTrack, for as long as a project is open and the app is in front. The
  * engine never waits; this thread waits on the track (a blocking write).
  */
-class PhoneOut(private val engine: Engine) : SoundOut {
+class PhoneOut(context: Context, private val engine: Engine) : SoundOut {
     @Volatile private var thread: Thread? = null
     @Volatile override var trouble: String? = null
         private set
 
-    override fun start() {
+    private val audio = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    override val hushed: String? get() =
+        if (runCatching { audio.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(1) == 0) "The phone's media volume is at zero: turn it up with the volume keys to hear it" else null
+
+    private var focus: AudioFocusRequest? = null
+
+    /** Other players stop while something sounds here, and this stops when another app or a call takes the sound. No permission is needed for either. */
+    override fun claim(onTaken: () -> Unit) {
+        if (focus != null) return
+        val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener({ change -> if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) onTaken() }, Handler(Looper.getMainLooper()))
+            .build()
+        // refused (a call is going on): it is played all the same, as before; the phone decides what is heard
+        if (runCatching { audio.requestAudioFocus(r) }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = r
+    }
+
+    override fun release() { focus?.let { runCatching { audio.abandonAudioFocusRequest(it) } }; focus = null }
+
+    @Synchronized override fun start() {
         if (thread != null) return
+        trouble = null
         val t = Thread({
             var track: AudioTrack? = null
             try {
@@ -69,7 +92,7 @@ class PhoneOut(private val engine: Engine) : SoundOut {
         t.start()
     }
 
-    override fun stop() { thread = null }
+    override fun stop() { thread = null; release() }
 
     private companion object { const val FRAMES = 256 }
 }

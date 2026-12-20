@@ -65,6 +65,7 @@ class SceneTest {
         val scene = ImageComposeScene(w, h, Density(1f)) {
             EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(s) } }
         }
+        val walk = com.eumeter.eustudio.Walk(scene, false, w, h)
         try {
             var t = pump(scene, 0)
             shot(scene, "1-welcome", t)
@@ -103,7 +104,7 @@ class SceneTest {
 
             // SOUND: a stroke across the wave's box changes the wave, and the file has it
             s.selectTrack("melody")
-            click(scene, 180f, 350f); t = pump(scene, t, 20)
+            walk.t = t; walk.press("Sound"); t = walk.t
             shot(scene, "5-sound", t)
             val wave = (s.instrument as WaveInstrument).wave
             drag(scene, Offset(30f, 520f), Offset(430f, 640f), 40); t = pump(scene, t, 10)
@@ -112,11 +113,11 @@ class SceneTest {
             assertEquals(drawn, (ProjectFiles.read(dir).project!!.instruments.getValue("soft-wave") as WaveInstrument).wave)
             shot(scene, "6-drawn", t)
 
-            click(scene, 300f, 350f); t = pump(scene, t, 20)
+            walk.t = t; walk.press("Record"); t = walk.t
             shot(scene, "7-play-and-record", t)
 
             // THE HELPER'S SIDE: while the piece plays, a file is changed on disk; the window takes it up, keeps playing, and says so
-            click(scene, 60f, 350f)
+            walk.t = t; walk.press("Notes"); t = walk.t
             s.selectTrack("melody"); s.toggleLoop(); s.togglePlay()
             val buf = FloatArray(4096)
             s.engine.render(buf, 2048); t = pump(scene, t, 4)
@@ -135,8 +136,14 @@ class SceneTest {
             assertTrue("still playing after the files changed", s.playing)
             assertTrue(s.beat > 0.0)
             shot(scene, "8-followed", t)
-            // and the change can be stepped back over, like any other
+            // Undo takes back only what was done here: the helper's change stays, and the drawn wave goes
             s.undo()
+            assertEquals(84.0, s.project!!.tempo, 0.0)
+            assertEquals(5, s.project!!.patterns.getValue("tune").notes.size)
+            assertEquals(wave, (s.project!!.instruments.getValue("soft-wave") as WaveInstrument).wave)
+            s.redo()
+            // what came from outside has a way back of its own, and that is an act like any other
+            s.putBackOutside()
             assertEquals(100.0, s.project!!.tempo, 0.0)
             assertEquals(100.0, ProjectFiles.read(dir).project!!.tempo, 0.0)
 
@@ -146,7 +153,7 @@ class SceneTest {
             waited = 0
             while (s.problems.isEmpty() && waited++ < 60) t = pump(scene, t, 5)
             assertTrue(s.line, s.line.contains("patterns/tune.json") && s.line.contains("not valid JSON"))
-            click(scene, w - 40f, 24f); t = pump(scene, t, 10)
+            walk.t = t; walk.press("More"); walk.press("Work with a helper…"); t = walk.t
             shot(scene, "9-helper-and-a-problem", t)
             s.stop()
         } finally {

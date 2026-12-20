@@ -1,5 +1,8 @@
 package com.eumeter.eustudio.desktop
 
+import androidx.compose.material.icons.outlined.MoreVert
+import com.eumeter.eustudio.studio.AddTrack
+import com.eumeter.eustudio.studio.After
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.background
@@ -51,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import com.eumeter.eustudio.Clip
 import com.eumeter.eustudio.Describe
 import com.eumeter.eustudio.LoopRange
-import com.eumeter.eustudio.Placement
 import com.eumeter.eustudio.Track
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
@@ -75,41 +77,58 @@ private val ROW = 44.dp
  * button or Delete takes it off the timeline.
  */
 @Composable
-fun Timeline(s: Studio, modifier: Modifier = Modifier) {
+internal fun Timeline(s: Studio, modifier: Modifier = Modifier, go: (Part) -> Unit = {}) {
     val p = s.project ?: return
     var zoom by remember { mutableStateOf(18f) }
     val hs = rememberScrollState()
     val vs = rememberScrollState()
     Column(modifier) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            EuMouseTooltip("Double-click a row to place the chosen pattern. Drag a block to move it, its right edge to repeat or cut it; the right button removes it. A recording: drag to move it, either end to trim it. On the ruler: click to move the playhead, drag to mark what goes round.") {
-                Text("Timeline", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Gap(4.dp)
             var adding by remember { mutableStateOf(false) }
-            Box {
-                IconAct(Icons.Outlined.Add, "Add a track") { adding = true }
-                DropdownMenu(adding, { adding = false }) {
-                    EuMenuItem({ Text("A wave to draw") }, { adding = false; s.addWaveTrack() })
-                    EuMenuItem({ Text("A drum kit") }, { adding = false; s.addKitTrack() })
-                    EuMenuItem({ Text("A track for recordings") }, { adding = false; s.addAudioTrack() })
-                    EuMenuItem({ Text("A sound file (WAV), at the playhead…") }, { adding = false; s.importAsk() })
-                }
+            TextButton({ adding = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 10.dp), modifier = Modifier.height(32.dp)) {
+                androidx.compose.material3.Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Gap(4.dp); EuLabel("Add a track")
+            }
+            if (adding) AddTrack(s, "this computer", { adding = false }) { when (it) { After.SOUND -> go(Part.SOUND); After.MICROPHONE -> go(Part.RECORD); After.STAY -> {} } }
+            Gap(8.dp)
+            if (s.placed == null && s.clipChosen == null) EuMouseTooltip("Drag a block to move it, its right edge to repeat or cut it; the right button takes it off. Double-click a row to place the chosen block there. A recording: drag to move it, either end to trim it. On the bar numbers: click to go there, drag to mark what loops.") {
+                Text("Click a block to choose it, drag it to move it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.weight(1f))
             s.placed?.let { pl ->
-                SelectionContainer {
-                    Text("${p.patterns[pl.pattern]?.name ?: pl.pattern} · ${Describe.barBeat(p, pl.at)}, ${num(p.lengthOf(pl) / p.barBeats)} bars",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                val name = p.patterns[pl.pattern]?.name ?: pl.pattern
+                val blank = p.patterns[pl.pattern]?.notes.isNullOrEmpty()
+                SelectionContainer(Modifier.weight(6f, fill = false)) {
+                    Text("$name · ${Describe.barBeat(p, pl.at)}, ${num(p.lengthOf(pl) / p.barBeats)} bars" + if (blank) " · empty" else "",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                // the ordinary things done to a block (Jim, 2026-12-17: "move around and work with and copy repeat etc.")
-                EuMouseTooltip("Play it once more straight after itself; what follows on its row moves along") { TextButton({ s.repeatPlacement(pl) }) { EuLabel("Repeat") } }
-                EuMouseTooltip("Copy it, then Paste puts it at the playhead on the chosen row") { TextButton({ s.copiedBlock = pl; s.line = "${p.patterns[pl.pattern]?.name ?: "The block"} copied: move the playhead and choose a row, then Paste" }) { EuLabel("Copy") } }
-                TextButton({ s.removePlacement(pl) }) { EuLabel("Remove from timeline", color = MaterialTheme.colorScheme.error) }
+                Gap(6.dp)
+                // an empty block says how it is filled; a full one, the ordinary things done to it (Jim, 2026-12-17: "move around and work with and copy repeat etc.")
+                if (blank) {
+                    TextButton({ go(Part.RECORD) }) { EuLabel("Hum or play it") }
+                    TextButton({ go(Part.NOTES) }) { EuLabel("Write it") }
+                } else {
+                    EuMouseTooltip("Play it once more straight after itself; what follows on its row moves along") { TextButton({ s.repeatPlacement(pl) }) { EuLabel("Repeat") } }
+                    EuMouseTooltip("Copy it, then Paste puts it where the song stands, on the chosen row") { TextButton({ s.copiedBlock = pl; s.line = "$name copied. Click a bar number and a row, then Paste" }) { EuLabel("Copy") } }
+                }
+                TextButton({ s.removePlacement(pl) }) { EuLabel("Take off") }
+                var more by remember { mutableStateOf(false) }
+                var deleting by remember { mutableStateOf(false) }
+                Box {
+                    IconAct(Icons.Outlined.MoreVert, "More for this block") { more = true }
+                    DropdownMenu(more, { more = false }) {
+                        EuMenuItem({ Text("New block after this track's last") }, { more = false; s.newPattern() })
+                        if (blank) EuMenuItem({ Text("Repeat") }, { more = false; s.repeatPlacement(pl) })
+                        EuMenuItem({ Text("Loop this block") }, { more = false; s.setLoop(LoopRange(pl.at, pl.at + p.lengthOf(pl))); if (!s.looping) s.toggleLoop(); s.line = "Looping $name" })
+                        androidx.compose.material3.HorizontalDivider()
+                        EuMenuItem({ Text("Delete block…", color = MaterialTheme.colorScheme.error) }, { more = false; deleting = true })
+                    }
+                }
+                if (deleting) com.eumeter.look.EuConfirm(title = "Delete $name?", confirm = "Delete", destructive = true, text = com.eumeter.eustudio.Removal.askPattern(p, pl.pattern),
+                    onConfirm = { deleting = false; s.deletePattern(pl.pattern) }, onDismiss = { deleting = false })
             }
             s.copiedBlock?.let { c ->
                 val row = s.trackId ?: c.track
-                EuMouseTooltip("${p.patterns[c.pattern]?.name ?: "The copied block"} at the playhead's bar, on ${p.track(row)?.name ?: "the chosen row"}") {
+                EuMouseTooltip("${p.patterns[c.pattern]?.name ?: "The copied block"} in the bar where the song stands, on ${p.track(row)?.name ?: "the chosen row"}") {
                     TextButton({ s.pasteBlock(row, Math.floor(s.beat / p.barBeats + 1e-9) * p.barBeats) }) { EuLabel("Paste") }
                 }
             }
@@ -118,12 +137,15 @@ fun Timeline(s: Studio, modifier: Modifier = Modifier) {
                     Text("${c.file.substringAfterLast('/')} · ${Describe.barBeat(p, c.at)}, ${num(c.length)} s" + (if (c.start > 0) " from ${num(c.start)} s in" else ""),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                TextButton({ s.removeClip(c) }) { EuLabel("Remove from timeline", color = MaterialTheme.colorScheme.error) }
+                TextButton({ s.removeClip(c) }) { EuLabel("Take off") }
             }
             IconAct(Icons.Outlined.ZoomOut, "Show more bars", enabled = zoom > 6f) { zoom = maxOf(6f, zoom / 1.3f) }
             IconAct(Icons.Outlined.ZoomIn, "Show fewer bars, larger", enabled = zoom < 80f) { zoom = minOf(80f, zoom * 1.3f) }
         }
-        Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(vs)) {
+        if (p.tracks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("A song is made of tracks: a beat, a bass, chords, a tune. Add one, press Play, then add the next.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        else Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(vs)) {
             Column(Modifier.width(HEAD)) {
                 Spacer(Modifier.height(RULER))
                 for (t in p.tracks) TrackHead(s, t)
@@ -146,13 +168,13 @@ private fun TrackHead(s: Studio, t: Track) {
             color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
         Letter("M", "Mute", t.mute) { s.setTrack(t.copy(mute = !t.mute)) }
         Letter("S", "Solo: only the soloed tracks sound", t.solo) { s.setTrack(t.copy(solo = !t.solo)) }
-        IconAct(Icons.Outlined.Add, "Place the chosen pattern on this track, after what it already plays", size = 26.dp) { s.placeAtEnd(t.id) }
+        IconAct(Icons.Outlined.Add, "Put the chosen block on this track, after what it already plays", size = 26.dp) { s.placeAtEnd(t.id) }
     }
 }
 
 /** A one-letter switch (M, S): lit in the accent when on. */
 @Composable
-private fun Letter(letter: String, label: String, on: Boolean, onClick: () -> Unit) {
+internal fun Letter(letter: String, label: String, on: Boolean, onClick: () -> Unit) {
     EuMouseTooltip(label) {
         Box(
             Modifier.padding(horizontal = 2.dp).size(22.dp).clip(RoundedCornerShape(4.dp))
