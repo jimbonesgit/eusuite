@@ -11,6 +11,8 @@ import { join } from 'node:path';
 const REPO = process.argv[2];
 const require = createRequire(import.meta.url);
 const R = require(join(REPO, 'eureferences/addins/out/rules/eureferences.js'));
+globalThis.eureferences = R;
+require(join(REPO, 'eureferences/addins/out/styles.js'));
 const JAVA = process.env.EU_JAVA || '/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr/bin/java';
 const JAR = join(REPO, 'eureferences-core/build/libs/eureferences-core.jar');
 const STDDIR = join(homedir(), '.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.0.21');
@@ -101,6 +103,17 @@ try {
   await same('cite two at once', { op: 'cite', ids: works.slice(0, 2).map(w => w.id), style: 'IEEE', codes });
   await same('cite: a work that is not there', { op: 'cite', ids: ['nope'], style: 'APA7' });
   for (const s of STYLES.slice(1)) await same('restyle in ' + s, { op: 'restyle', codes: codes.concat(['ADDIN EN.CITE <x/>']), style: s });
+  // every CSL style the add-ons carry, in several languages: cited with places, words around and names left out, and restyled
+  const csl = (await same('styles, all', { op: 'styles', csl: true, max: 500 })).styles;
+  check('every shipped style is there', csl.length === 15, csl.length);
+  await same('styles found by words', { op: 'styles', csl: true, q: 'history', recent: ['apa'] });
+  const cites = [{ id: works[0].id, place: '14-16', label: 'page', prefix: 'see' }, { id: works[1].id, place: '3', label: 'chapter', suffix: 'and after' }, { id: works[2].id, suppress: true }];
+  for (const s of csl) for (const lang of ['', 'de-DE', 'ja-JP']) {
+    const a = await same(`cite three in ${s.id} ${lang}`, { op: 'cite', csl: true, cites, style: s.id, lang, codes, note: 3 });
+    await same(`restyle in ${s.id} ${lang}`, { op: 'restyle', csl: true, codes: codes.concat(a.code ? [a.code, codes[0]] : []), style: s.id, lang, at: s.kind === 'In footnotes' ? codes.map((_, i) => i + 1).concat(a.code ? [90, 91] : []) : [] });
+    await same(`search in ${s.id} ${lang}`, { op: 'search', csl: true, q: '', style: s.id, lang });
+  }
+  for (const s of csl) await same(`check in ${s.id}`, { op: 'check', csl: true, text: texts[0], style: s.id });
   await same('restyle raised numbers', { op: 'restyle', codes, style: 'IEEE', numbers: 'superscript' });
   await same('check with live citations', { op: 'check', text: 'As found ' + works.map(w => w.cite).join(' and ') + '.', codes });
 

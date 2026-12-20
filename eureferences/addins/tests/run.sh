@@ -38,11 +38,11 @@ kill $SPID 2>/dev/null; wait $SPID 2>/dev/null
 
 # the pages for the panes: the real files, the stand-ins in place of Office.js and of Apps Script
 OUT="$ADD/out"; P="$TMP/pages"; mkdir -p "$P"
-cp "$OUT/rules/eureferences.js" "$ADD/pane/pane.js" "$ADD/pane/pane.css" "$ADD/word/word-host.js" "$HERE/fake-word.js" "$HERE/fake-docs.js" "$P/"
+cp "$OUT/rules/eureferences.js" "$OUT/styles.js" "$ADD/pane/pane.js" "$ADD/pane/pane.css" "$ADD/word/word-host.js" "$HERE/fake-word.js" "$HERE/fake-docs.js" "$P/"
 cp "$OUT/gdocs/Code.gs" "$P/Code.js"
 cat > "$P/word.html" <<'HTML'
 <!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="pane.css">
-<script src="fake-word.js"></script><script src="eureferences.js"></script><script src="word-host.js"></script></head>
+<script src="fake-word.js"></script><script src="eureferences.js"></script><script src="styles.js"></script><script src="word-host.js"></script></head>
 <body><div id="eu-pane"></div><script src="pane.js"></script></body></html>
 HTML
 python3 - "$OUT/gdocs/Sidebar.html" "$P/docs.html" <<'PY'

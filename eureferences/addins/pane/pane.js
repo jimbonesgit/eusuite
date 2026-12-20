@@ -10,11 +10,12 @@
  * Every rule is eureferences' own, compiled to JavaScript (eureferences.js, from eureferences-core): this page asks
  * it in JSON exactly as euoffice asks its helper, and only shows and carries out. What it asks of the document goes
  * through the host's adapter (word-host.js, docs-host.js), window.euHost:
- *   read()                    -> { text, codes, shown }  paragraphs joined by "\n"; Zotero's field codes; the text
+ *   read()                    -> { text, codes, shown, at }  paragraphs joined by "\n"; Zotero's field codes; the text
  *                                                        of live citations the host keeps otherwise
  *   select(spot)              -> true when found         spot: { parts: [{ text, index }] } (below)
  *   replace(spot, runs)       -> true when done          runs: [{ t, i }] (i: italic)
  *   cite(answer)              -> { live }                answer: the rules' cite answer (code, shown, html)
+ *                                                        (note true: it went into a footnote, as note styles do)
  *   restyle(answer)           -> { written }             answer: the rules' restyle answer
  *   insertList(answer)        -> { live }
  *   live                      true when the host keeps citations as Zotero's fields (Word)
@@ -29,6 +30,12 @@
 	/* ── Words: English; French, Japanese and German written by us, not yet checked by a speaker ── */
 	var WORDS = {
 		en: {
+			searchStyles: 'Search the styles: a journal, a field, a name', lately: 'Used lately', added: 'Added by you', addStyle: 'Add a style from a .csl file', noStyle: 'No style here has these words. Add it from its .csl file.', language: 'Language', ownLanguage: 'the style\'s own', back: 'Back',
+			styleKinds: { 'Name and year': 'Name and year', 'By number': 'By number', 'In footnotes': 'In footnotes', 'Name and page': 'Name and page', 'By label': 'By label', 'Other': 'Other' },
+			withOthers: 'Together with others…', together: 'One citation of these', before: 'Words before', after: 'Words after', place: 'Which', noNames: 'Leave the names out', takeOut: 'Take out', addMore: 'Find more works below and press “Together with others…”.',
+			places: { page: 'page', chapter: 'chapter', section: 'section', paragraph: 'paragraph', figure: 'figure', table: 'table', note: 'note', volume: 'volume', line: 'line', verse: 'verse', timestamp: 'time', 'sub-verbo': 'under the word' },
+			moveNotes: 'This style and this document differ in where citations stand: one in footnotes, the other in the text. An add-in cannot move them. The eureferences app can: open the document there and press “Write it in”.',
+			noteText: 'This style writes footnotes. Word did not let the add-in make one here, so the citation stands in the text.',
 			check: 'Check', cite: 'Cite', style: 'Style', asWritten: 'As the document is',
 			library: 'Library', noLibrary: 'No library chosen: the document is checked against its own list alone.',
 			chooseLibrary: 'Choose a library file', forget: 'Forget', works: '{n} works',
@@ -54,6 +61,12 @@
 			}
 		},
 		fr: {
+			searchStyles: 'Chercher un style : une revue, un domaine, un nom', lately: 'Utilisés récemment', added: 'Ajoutés par vous', addStyle: 'Ajouter un style depuis un fichier .csl', noStyle: 'Aucun style ici ne contient ces mots. Ajoutez-le depuis son fichier .csl.', language: 'Langue', ownLanguage: 'celle du style', back: 'Retour',
+			styleKinds: { 'Name and year': 'Nom et année', 'By number': 'Par numéro', 'In footnotes': 'En notes de bas de page', 'Name and page': 'Nom et page', 'By label': 'Par étiquette', 'Other': 'Autres' },
+			withOthers: 'Avec d’autres…', together: 'Une seule citation de', before: 'Mots avant', after: 'Mots après', place: 'Lequel', noNames: 'Sans les noms', takeOut: 'Retirer', addMore: 'Cherchez d’autres références ci-dessous et choisissez « Avec d’autres… ».',
+			places: { page: 'page', chapter: 'chapitre', section: 'section', paragraph: 'paragraphe', figure: 'figure', table: 'tableau', note: 'note', volume: 'volume', line: 'ligne', verse: 'vers', timestamp: 'minutage', 'sub-verbo': 'à l’entrée' },
+			moveNotes: 'Ce style et ce document ne placent pas les citations au même endroit : l’un en notes, l’autre dans le texte. Un complément ne peut pas les déplacer. L’application eureferences le peut : ouvrez-y le document.',
+			noteText: 'Ce style écrit des notes de bas de page. Word n’a pas permis au complément d’en créer une ici : la citation est dans le texte.',
 			check: 'Vérifier', cite: 'Citer', style: 'Style', asWritten: 'Comme dans le document',
 			library: 'Bibliothèque', noLibrary: 'Aucune bibliothèque choisie : le document est vérifié contre sa seule liste.',
 			chooseLibrary: 'Choisir un fichier de bibliothèque', forget: 'Oublier', works: '{n} références',
@@ -74,6 +87,12 @@
 			failed: 'Le document n’a pas pu être lu ou modifié : {m}'
 		},
 		ja: {
+			searchStyles: 'スタイルを検索: 雑誌、分野、名前', lately: '最近使ったもの', added: '追加したもの', addStyle: '.csl ファイルからスタイルを追加', noStyle: 'この言葉を含むスタイルはありません。.csl ファイルから追加してください。', language: '言語', ownLanguage: 'スタイルの言語', back: '戻る',
+			styleKinds: { 'Name and year': '著者名と年', 'By number': '番号', 'In footnotes': '脚注', 'Name and page': '著者名とページ', 'By label': 'ラベル', 'Other': 'その他' },
+			withOthers: 'ほかの文献と一緒に…', together: 'まとめて一つの引用に', before: '前の言葉', after: '後の言葉', place: '番号', noNames: '著者名を省く', takeOut: '外す', addMore: '下でほかの文献を探し、「ほかの文献と一緒に…」を押してください。',
+			places: { page: 'ページ', chapter: '章', section: '節', paragraph: '段落', figure: '図', table: '表', note: '注', volume: '巻', line: '行', verse: '詩行', timestamp: '時間', 'sub-verbo': '見出し語' },
+			moveNotes: 'このスタイルと文書では引用の位置が異なります(脚注と本文)。アドインでは移動できません。eureferences アプリで文書を開くと移動できます。',
+			noteText: 'このスタイルは脚注に書きます。Word がここでの脚注作成を許さなかったため、引用は本文に入りました。',
 			check: '確認', cite: '引用', style: 'スタイル', asWritten: '文書のまま',
 			library: 'ライブラリ', noLibrary: 'ライブラリが選ばれていません。文書は自身のリストだけで確認されます。',
 			chooseLibrary: 'ライブラリのファイルを選ぶ', forget: '忘れる', works: '{n} 件',
@@ -94,6 +113,12 @@
 			failed: '文書を読み書きできませんでした: {m}'
 		},
 		de: {
+			searchStyles: 'Stile durchsuchen: Zeitschrift, Fach, Name', lately: 'Zuletzt benutzt', added: 'Von Ihnen hinzugefügt', addStyle: 'Stil aus einer .csl-Datei hinzufügen', noStyle: 'Kein Stil hier enthält diese Wörter. Fügen Sie ihn aus seiner .csl-Datei hinzu.', language: 'Sprache', ownLanguage: 'die des Stils', back: 'Zurück',
+			styleKinds: { 'Name and year': 'Name und Jahr', 'By number': 'Nach Nummer', 'In footnotes': 'In Fußnoten', 'Name and page': 'Name und Seite', 'By label': 'Nach Kürzel', 'Other': 'Andere' },
+			withOthers: 'Zusammen mit anderen…', together: 'Ein Zitat aus', before: 'Wörter davor', after: 'Wörter danach', place: 'Welche', noNames: 'Ohne die Namen', takeOut: 'Entfernen', addMore: 'Suchen Sie unten weitere Werke und wählen Sie „Zusammen mit anderen…“.',
+			places: { page: 'Seite', chapter: 'Kapitel', section: 'Abschnitt', paragraph: 'Absatz', figure: 'Abbildung', table: 'Tabelle', note: 'Anmerkung', volume: 'Band', line: 'Zeile', verse: 'Vers', timestamp: 'Zeit', 'sub-verbo': 'unter dem Wort' },
+			moveNotes: 'Dieser Stil und dieses Dokument setzen Zitate an verschiedene Stellen: in Fußnoten oder in den Text. Ein Add-in kann sie nicht verschieben. Die eureferences-App kann es: Öffnen Sie das Dokument dort.',
+			noteText: 'Dieser Stil schreibt Fußnoten. Word hat dem Add-in hier keine erlaubt, darum steht das Zitat im Text.',
 			check: 'Prüfen', cite: 'Zitieren', style: 'Stil', asWritten: 'Wie im Dokument',
 			library: 'Bibliothek', noLibrary: 'Keine Bibliothek gewählt: Das Dokument wird nur gegen sein eigenes Verzeichnis geprüft.',
 			chooseLibrary: 'Bibliotheksdatei wählen', forget: 'Vergessen', works: '{n} Werke',
@@ -119,7 +144,8 @@
 	T.kinds = WORDS.en.kinds;
 	function fill(s, v) { return s.replace(/\{(\w)\}/g, function (_, k) { return v[k]; }); }
 
-	var STYLES = [['APA7', 'APA 7'], ['HARVARD', 'Harvard'], ['CHICAGO', 'Chicago author-date'], ['MLA', 'MLA 9'], ['VANCOUVER', 'Vancouver'], ['IEEE', 'IEEE']];
+	/* the names this pane kept a chosen style under before 2026-12-20 */
+	var OLD = { APA7: 'apa', HARVARD: 'harvard-cite-them-right', CHICAGO: 'chicago-author-date', MLA: 'modern-language-association', VANCOUVER: 'nlm-citation-sequence', IEEE: 'ieee' };
 
 	/* ── What is kept: this pane's own browser storage, nothing else ── */
 	var KEEP = 'eureferences.addin.';
@@ -128,9 +154,22 @@
 	function kept(k, d) { var s = store(); try { var v = s && s.getItem(KEEP + k); return v === null || v === undefined ? d : JSON.parse(v); } catch (e) { return d; } }
 	function keep(k, v) { var s = store(); try { if (!s) return false; if (v === null) s.removeItem(KEEP + k); else s.setItem(KEEP + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 
-	var state = { tab: 'check', style: kept('style', ''), guessed: '', results: null, q: '', where: '', page: '', lib: null, libNote: '', doc: '' };
+	var state = { tab: 'check', style: kept('style', ''), lang: kept('language', ''), recent: kept('recent', []), picked: [], choosing: false, sq: '', styleNote: '', guessed: '', results: null, q: '', where: '', page: '', lib: null, libNote: '', doc: '' };
 
-	function ask(req) { return JSON.parse(R.ask(JSON.stringify(req))); }
+	function ask(req) { req.csl = true; req.lang = state.lang; return JSON.parse(R.ask(JSON.stringify(req))); }
+
+	/* ── Styles: those the add-on carries (styles.js) and the .csl files the person added, kept with the library ── */
+	var all = null;
+	function styles() { if (!all) { var a = ask({ op: 'styles', max: 500 }); all = { list: a.styles, languages: a.languages || [] }; } return all; }
+	function takeStyle(id) {
+		state.style = id; keep('style', id);
+		if (id) { state.recent = [id].concat(state.recent.filter(function (x) { return x !== id; })).slice(0, 8); keep('recent', state.recent); }
+	}
+	function addStyle(name, text, remember) {
+		var a = JSON.parse(R.addStyle(name, text)); all = null;
+		if (a.ok && remember) { var k = kept('added', {}); k[a.id] = { name: name, text: text }; if (!keep('added', k)) state.styleNote = T.notKept; }
+		return a;
+	}
 
 	function useLibrary(name, text, remember) {
 		var a = JSON.parse(R.useLibrary(name, text));
@@ -182,8 +221,8 @@
 	}
 	function say(where, text, cls) { var p = el('p', 'eu-note' + (cls ? ' ' + cls : ''), text); where.appendChild(p); return p; }
 	function htmlLine(html) { var d = el('div', 'eu-entry'); d.innerHTML = html; return d; }   // made by the rules, every text escaped there
-	function label(id) { var s = STYLES.filter(function (x) { return x[0] === id; })[0]; return s ? s[1] : id; }
-	function chosenStyle() { return state.style || state.guessed || 'APA7'; }
+	function label(id) { var s = styles().list.filter(function (x) { return x.id === id; })[0]; return s ? s.label : id; }
+	function chosenStyle() { return state.style || state.guessed || 'apa'; }
 	function failed(e) { return fill(T.failed, { m: (e && e.message) || String(e) }); }
 
 	function build() {
@@ -193,18 +232,13 @@
 		var tabs = el('div', 'eu-tabs'); tabs.setAttribute('role', 'tablist');
 		[['check', T.check], ['cite', T.cite], ['style', T.style]].forEach(function (t) {
 			var b = el('button', 'eu-tab', t[1]); b.type = 'button'; b.dataset.tab = t[0]; b.setAttribute('role', 'tab');
-			b.addEventListener('click', function () { state.tab = t[0]; draw(); });
+			b.addEventListener('click', function () { state.tab = t[0]; state.choosing = false; draw(); });
 			tabs.appendChild(b);
 		});
 		root.appendChild(tabs);
 		var opts = el('div', 'eu-opts');
-		var sl = el('label'); sl.appendChild(el('span', '', T.style));
-		var sel = el('select'); sel.className = 'eu-style';
-		var o0 = el('option', '', T.asWritten); o0.value = ''; sel.appendChild(o0);
-		STYLES.forEach(function (s) { var o = el('option', '', s[1]); o.value = s[0]; sel.appendChild(o); });
-		sel.value = state.style;
-		sel.addEventListener('change', function () { state.style = sel.value; keep('style', sel.value); });
-		sl.appendChild(sel); opts.appendChild(sl);
+		var sl = el('div', 'eu-row'); sl.appendChild(el('span', '', T.style));
+		var sb = button('', function () { state.choosing = !state.choosing; state.sq = ''; draw(); }, 'eu-style'); sl.appendChild(sb); opts.appendChild(sl);
 		root.appendChild(opts);
 		root.appendChild(el('div', 'eu-body'));
 	}
@@ -234,10 +268,49 @@
 
 	function draw() {
 		root.querySelectorAll('.eu-tab').forEach(function (b) { var on = b.dataset.tab === state.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-		var o = root.querySelector('.eu-style option[value=""]');
-		if (o) o.textContent = state.guessed ? T.asWritten + ' (' + label(state.guessed) + ')' : T.asWritten;
+		root.querySelector('.eu-style').textContent = state.style ? label(state.style) : state.guessed ? T.asWritten + ' (' + label(state.guessed) + ')' : T.asWritten;
 		var body = root.querySelector('.eu-body'); body.innerHTML = '';
-		if (state.tab === 'check') drawCheck(body); else if (state.tab === 'cite') drawCite(body); else drawStyle(body);
+		if (state.choosing) drawStyles(body); else if (state.tab === 'check') drawCheck(body); else if (state.tab === 'cite') drawCite(body); else drawStyle(body);
+	}
+
+	/* ── Choosing a style: by words, or what was used lately, then by kind ── */
+	function drawStyles(body) {
+		var q = el('input', 'eu-sq'); q.type = 'search'; q.placeholder = T.searchStyles; q.setAttribute('aria-label', T.searchStyles); q.value = state.sq; body.appendChild(q);
+		var list = el('div', 'eu-list'); body.appendChild(list);
+		function pick(id) { takeStyle(id); state.choosing = false; state.results = null; draw(); }
+		function row(s) { var b = button(s.label, function () { pick(s.id); }, 'eu-pick' + (state.style === s.id ? ' on' : '')); b.dataset.style = s.id; list.appendChild(b); }
+		function run() {
+			list.innerHTML = '';
+			if (state.sq.trim()) {
+				var a = ask({ op: 'styles', q: state.sq, recent: state.recent, max: 80 });
+				if (!a.styles.length) say(list, T.noStyle);
+				a.styles.forEach(row); return;
+			}
+			row({ id: '', label: T.asWritten });
+			var left = styles().list.slice(), late = state.recent.map(function (id) { return left.filter(function (s) { return s.id === id; })[0]; }).filter(Boolean).slice(0, 5);
+			function group(name, of) { if (!of.length) return; list.appendChild(el('h3', '', name)); of.forEach(row); left = left.filter(function (s) { return of.indexOf(s) < 0; }); }
+			group(T.lately, late); group(T.added, left.filter(function (s) { return s.own; }));
+			['Name and year', 'In footnotes', 'By number', 'Name and page', 'By label', 'Other'].forEach(function (k) { group(T.styleKinds[k], left.filter(function (s) { return s.kind === k; })); });
+		}
+		q.addEventListener('input', function () { state.sq = q.value; run(); });
+		run();
+		var file = el('input', 'eu-cslfile'); file.type = 'file'; file.accept = '.csl,application/vnd.citationstyles.style+xml'; file.hidden = true;
+		file.addEventListener('change', function () {
+			var f = file.files && file.files[0]; if (!f) return;
+			var rd = new FileReader();
+			rd.onload = function () { state.styleNote = ''; var a = addStyle(f.name, String(rd.result), true); if (a.ok) pick(a.id); else { state.styleNote = a.error; draw(); } };
+			rd.onerror = function () { state.styleNote = failed(rd.error); draw(); };
+			rd.readAsText(f);
+		});
+		var r = el('div', 'eu-row'); r.appendChild(button(T.addStyle, function () { file.click(); })); body.appendChild(r); body.appendChild(file);
+		if (state.styleNote) say(body, state.styleNote, 'bad');
+		var lr = el('label', 'eu-row'); lr.appendChild(el('span', '', T.language));
+		var ls = el('select', 'eu-language'); var o = el('option', '', T.ownLanguage); o.value = ''; ls.appendChild(o);
+		var first = ['en-US', 'en-GB', 'fr-FR', 'ja-JP', 'de-DE'], names = null;
+		try { names = new Intl.DisplayNames([LANG], { type: 'language' }); } catch (e) { /* the codes then */ }
+		var l = styles().languages; first.filter(function (x) { return l.indexOf(x) >= 0; }).concat(l.filter(function (x) { return first.indexOf(x) < 0; })).forEach(function (x) { var p = el('option', '', names ? names.of(x) : x); p.value = x; ls.appendChild(p); });
+		ls.value = state.lang; ls.addEventListener('change', function () { state.lang = ls.value; keep('language', ls.value); });
+		lr.appendChild(ls); body.appendChild(lr);
 	}
 
 	/* ── Check ── */
@@ -327,6 +400,7 @@
 	function drawCite(body) {
 		var q = el('input'); q.type = 'search'; q.placeholder = T.search; q.setAttribute('aria-label', T.search); q.value = state.q; q.className = 'eu-q';
 		var page = el('input'); page.type = 'text'; page.placeholder = T.page; page.setAttribute('aria-label', T.page); page.value = state.page; page.className = 'eu-page';
+		var basket = el('div'); body.appendChild(basket); drawPicked(basket);
 		var where = places(); body.appendChild(q); if (where) body.appendChild(where); body.appendChild(page);
 		var list = el('div', 'eu-list'); body.appendChild(list);
 		function run() {
@@ -339,7 +413,8 @@
 				var it = el('div', 'eu-item');
 				it.appendChild(htmlLine(w.html));
 				var r = el('div', 'eu-row');
-				r.appendChild(button(T.citeHere, function (e) { citeAtCursor(w.id, e.target, it); }, 'main'));
+				r.appendChild(button(T.citeHere, function (e) { citeAtCursor([{ id: w.id, place: state.page }], e.target, it); }, 'main'));
+				r.appendChild(button(T.withOthers, function () { state.picked.push({ id: w.id, name: w.cite, label: 'page', place: state.page, prefix: '', suffix: '', suppress: false }); state.page = ''; draw(); body.scrollTop = 0; }));
 				r.appendChild(button(T.copy, function (e) { copy(w.line, e.target); }));
 				it.appendChild(r);
 				list.appendChild(it);
@@ -350,17 +425,36 @@
 		page.addEventListener('input', function () { state.page = page.value; });
 		run();
 	}
-	function citeAtCursor(id, b, it) {
+	/* several works in one citation, each with its place, words around it, its names left out */
+	function drawPicked(box) {
+		if (!state.picked.length) return;
+		box.appendChild(el('h3', '', T.together));
+		state.picked.forEach(function (p, k) {
+			var it = el('div', 'eu-item eu-picked'); it.appendChild(el('div', 'eu-kind', p.name));
+			var r = el('div', 'eu-row'), l = el('select'); Object.keys(T.places).forEach(function (x) { var o = el('option', '', T.places[x]); o.value = x; l.appendChild(o); });
+			l.value = p.label; l.addEventListener('change', function () { p.label = l.value; }); r.appendChild(l);
+			function field(key, words) { var i = el('input', 'eu-p-' + key); i.type = 'text'; i.placeholder = words; i.setAttribute('aria-label', words); i.value = p[key]; i.addEventListener('input', function () { p[key] = i.value; }); return i; }
+			r.appendChild(field('place', T.place)); it.appendChild(r);
+			var r2 = el('div', 'eu-row'); r2.appendChild(field('prefix', T.before)); r2.appendChild(field('suffix', T.after)); it.appendChild(r2);
+			var r3 = el('div', 'eu-row'), c = el('label'), t = el('input'); t.type = 'checkbox'; t.checked = p.suppress; t.addEventListener('change', function () { p.suppress = t.checked; }); c.appendChild(t); c.appendChild(el('span', '', ' ' + T.noNames)); r3.appendChild(c);
+			r3.appendChild(button(T.takeOut, function () { state.picked.splice(k, 1); draw(); })); it.appendChild(r3);
+			box.appendChild(it);
+		});
+		var go = el('div', 'eu-row'); go.appendChild(button(T.citeHere, function (e) { citeAtCursor(state.picked, e.target, go).then(function (ok) { if (ok) { state.picked = []; } }); }, 'main eu-together')); box.appendChild(go);
+		say(box, T.addMore, 'quiet');
+	}
+	function citeAtCursor(cites, b, it) {
 		b.disabled = true;
 		return Promise.resolve().then(function () { return H.read(); }).then(function (d) {
-			var a = ask({ op: 'cite', ids: [id], style: chosenStyle(), place: state.page, codes: d.codes || [], form: 'field' });
+			var a = ask({ op: 'cite', cites: cites, style: chosenStyle(), codes: d.codes || [], note: (d.at || []).reduce(function (m, x) { return Math.max(m, x); }, 0) + 1, form: 'field' });
 			if (!a.ok) throw new Error(a.error);
 			return Promise.resolve(H.cite(a)).then(function (r) {
 				b.textContent = T.done;
+				if (H.live && a.note && !r.note) say(it, T.noteText);
 				if (!r.live) say(it, H.live ? T.notLive : T.docsText);
 				else if (H.live) return settle(chosenStyle(), false);
-			});
-		}).catch(function (e) { b.disabled = false; b.textContent = failed(e); });
+			}).then(function () { return true; });
+		}).catch(function (e) { b.disabled = false; b.textContent = failed(e); return false; });
 	}
 
 	/* After a live citation goes in, or when asked: every live citation and the live list written in [style]. Only
@@ -368,8 +462,9 @@
 	function settle(style, always) {
 		return Promise.resolve().then(function () { return H.read(); }).then(function (d) {
 			if (!(d.codes || []).length) return { none: true };
-			var a = ask({ op: 'restyle', codes: d.codes, style: style, form: 'field' });
+			var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], style: style, form: 'field' });
 			if (!a.ok) throw new Error(a.error);
+			if (always && (d.at || []).some(function (n) { return (n > 0) !== a.note; })) throw new Error(T.moveNotes);
 			if (!always && a.changed === 0) return Promise.resolve(H.restyle(a, { listOnly: true })).then(function () { return a; });
 			return Promise.resolve(H.restyle(a, {})).then(function () { return a; });
 		});
@@ -392,7 +487,7 @@
 			}, 'main'));
 		}
 		row.appendChild(button(T.checkStyle, function () {
-			if (!state.style) { state.style = chosenStyle(); keep('style', state.style); root.querySelector('.eu-style').value = state.style; }
+			if (!state.style) takeStyle(chosenStyle());
 			state.tab = 'check'; draw(); runCheck(root.querySelector('.eu-body'), state.style);
 		}, H.live ? '' : 'main'));
 		if (H.live) row.appendChild(button(T.listHere, function (e) {
@@ -400,7 +495,7 @@
 			Promise.resolve().then(function () { return H.read(); }).then(function (d) {
 				// the live list is written from the live citations, as Zotero writes it
 				if (!(d.codes || []).length) throw new Error(T.noLive);
-				var a = ask({ op: 'restyle', codes: d.codes, style: chosenStyle(), form: 'field' });
+				var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], style: chosenStyle(), form: 'field' });
 				if (!a.ok) throw new Error(a.error);
 				return Promise.resolve(H.insertList(a)).then(function (r) { b.textContent = T.done; if (!r.live) say(out, T.notLive); });
 			}).catch(function (err) { b.disabled = false; say(out, failed(err), 'bad'); });
@@ -411,11 +506,14 @@
 	}
 
 	function start() {
+		if (OLD[state.style]) takeStyle(OLD[state.style]);
+		var mine = kept('added', {}); Object.keys(mine).forEach(function (id) { addStyle(mine[id].name, mine[id].text, false); });
+		if (state.style && !styles().list.some(function (s) { return s.id === state.style; })) state.style = '';
 		var lib = kept('library', null);
 		if (lib && lib.name && typeof lib.text === 'string') useLibrary(lib.name, lib.text, false);
 		build(); drawLibrary(); draw();
 	}
 	/* for the checks in eureferences/addins/tests: the same functions the pane uses */
-	window.euPane = { start: start, spot: spot, occurrence: occurrence, state: state, useLibrary: useLibrary, settle: settle };
+	window.euPane = { start: start, spot: spot, occurrence: occurrence, state: state, useLibrary: useLibrary, settle: settle, choose: function (id) { takeStyle(id); state.results = null; draw(); } };
 	if (H.ready) H.ready(start); else start();
 })();

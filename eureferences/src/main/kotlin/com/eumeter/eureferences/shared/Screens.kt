@@ -57,18 +57,7 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.eumeter.eureferences.Formatter
-import com.eumeter.eureferences.Json
-import com.eumeter.eureferences.Person
-import com.eumeter.eureferences.Style
-import com.eumeter.eureferences.Styled
 import com.eumeter.eureferences.Work
 import com.eumeter.look.EuChipHost
 import com.eumeter.look.EuConfirm
@@ -107,6 +96,10 @@ sealed interface Page {
     data object Tags : Page
     data object Document : Page
     data object Settings : Page
+    data object Styles : Page
+    /** A style of the person's own: [own] changes [id], else a new one is made from it. */
+    data class OwnStyle(val id: String, val own: Boolean) : Page
+    data class Cite(val ids: List<String>) : Page
 }
 
 /** EUREFERENCES, every screen, on a computer and a phone alike. Back is the device's (Escape, Android's Back), handed in as [backs]. */
@@ -125,16 +118,18 @@ fun ReferencesApp(store: Store, backs: Backs) {
         val top = stack.lastOrNull() ?: return
         if (top == Page.Settings && settings.back()) return
         val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
-        if (top is Page.Edit && dirty[0]) leave = go else go()
+        if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
         if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet() else listOpen = false
     }
     // a file dropped on the window: its page comes forward, but never over something half typed
-    LaunchedEffect(store.docAsked) { if (store.docAsked > 0 && stack.lastOrNull() != Page.Document) { if (stack.lastOrNull() is Page.Edit) stack.add(stack.lastIndex, Page.Document) else stack.add(Page.Document) } }
-    LaunchedEffect(store.importAsked) { if (store.importAsked > 0 && stack.lastOrNull() != Page.BringIn) { if (stack.lastOrNull() is Page.Edit) stack.add(stack.lastIndex, Page.BringIn) else stack.add(Page.BringIn) } }
+    LaunchedEffect(store.docAsked) { if (store.docAsked > 0 && stack.lastOrNull() != Page.Document) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Document) else stack.add(Page.Document) } }
+    LaunchedEffect(store.importAsked) { if (store.importAsked > 0 && stack.lastOrNull() != Page.BringIn) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.BringIn) else stack.add(Page.BringIn) } }
 
-    Box(Modifier.fillMaxSize()) {
+    LaunchedEffect(store.stylesAsked) { if (store.stylesAsked > 0 && stack.lastOrNull() != Page.Styles) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Styles) else stack.add(Page.Styles) } }
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }) { Box(Modifier.fillMaxSize()) {
         when (val p = stack.lastOrNull()) {
             null, is Page.Work -> LibraryScreen(store, selection, query, { query = it }, (p as? Page.Work)?.id, open = { page ->
                 // one work at a time beside the list: the next takes the place of the last
@@ -146,10 +141,13 @@ fun ReferencesApp(store: Store, backs: Backs) {
             Page.Tags -> TagsScreen(store, back = ::back, show = { listOpen = true; query = ""; stack.clear() })
             Page.Document -> DocumentScreen(store, back = ::back)
             Page.Settings -> SettingsScreen(store, settings, back = ::back)
+            Page.Styles -> StylesScreen(store, back = ::back)
+            is Page.OwnStyle -> OwnStyleScreen(store, p.id, p.own, { dirty[0] = it }, back = ::back, saved = { dirty[0] = false; stack.removeAt(stack.lastIndex) })
+            is Page.Cite -> CiteScreen(store, p.ids, back = ::back)
         }
         EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
-    }
-    leave?.let { go -> EuConfirm("Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
+    } }
+    leave?.let { go -> EuConfirm(if (stack.lastOrNull() is Page.OwnStyle) "Leave without saving this style?" else "Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
 }
 
 /** An icon's word on a rest of the mouse; on a phone, on a hold. */
@@ -179,42 +177,11 @@ internal fun Now(store: Store, modifier: Modifier = Modifier) {
     }
 }
 
-internal fun styled(s: Styled): AnnotatedString = buildAnnotatedString { for ((t, i) in s.runs()) if (i) withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(t) } else append(t) }
-
 @Composable
 internal fun Copied(store: Store, label: String, copy: () -> Unit, text: @Composable () -> Unit) {
     LayoutRow(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) { Quiet(label); SelectionContainer { text() } }
         EuIconAction(Icons.Outlined.ContentCopy, "Copy", copy, tooltip = tip(store))
-    }
-}
-
-@Composable
-internal fun com.eumeter.look.EuGearMenuScope.StyleChoice(store: Store) = Choice("Style", Style.entries.map { it.label }, store.style.ordinal) { store.takeStyle(Style.entries[it]) }
-
-/** A work as the style writes it, each with its copy. */
-@Composable
-internal fun Cited(store: Store, r: Row) {
-    val w = r.work; val style = store.style
-    StylePick(store)
-    val inText = store.citationOf(listOf(w))
-    Copied(store, "In the text", { store.copy(inText, "Citation") }) { Text(inText, style = MaterialTheme.typography.bodyMedium) }
-    if (!style.numeric) { val n = Formatter.narrative(w, style); Copied(store, "In the sentence", { store.copy(n, "Citation") }) { Text(n, style = MaterialTheme.typography.bodyMedium) } }
-    val entry = store.listOf(listOf(w)).single()
-    Copied(store, "In the list", { store.copy(entry, "Entry") }) { Text(styled(entry), style = MaterialTheme.typography.bodyMedium) }
-}
-
-@Composable
-private fun StylePick(store: Store, label: String = "Style") {
-    var open by remember { mutableStateOf(false) }
-    LayoutRow(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.width(8.dp))
-        Box {
-            TextButton({ open = true }) { EuLabel(store.style.label); Icon(EuIcons.Next, null, Modifier.size(18.dp)) }
-            DropdownMenu(open, { open = false }) {
-                for (s in Style.entries) EuMenuItem(text = { EuLabel(s.label, color = if (s == store.style) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified) }, onClick = { open = false; store.takeStyle(s) })
-            }
-        }
     }
 }
 
@@ -319,9 +286,10 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             EuSettingAnchor("Theme") { EuThemeRow(device = if (store.side.phone) "phone" else "computer") }
             EuSettingAnchor("Tones") { EuTonesRow() }
         },
-        EuSettingsGroup("writing", "Writing", "The style citations and lists are written in.", Icons.Outlined.FormatQuote, listOf(EuSetting("Style", "apa harvard chicago vancouver ieee mla citation"))) {
+        EuSettingsGroup("writing", "Writing", "The style and the language citations and lists are written in.", Icons.Outlined.FormatQuote, listOf(EuSetting("Style", "apa harvard chicago vancouver ieee mla citation csl journal own"), EuSetting("Language", "english french german japanese locale"))) {
             EuSettingAnchor("Style") { StylePick(store) }
-            Quiet("The same choice as in the gear, on a work's page and on a document's.")
+            Quiet("The same choice as in the gear, on a work's page and on a document's. Press it to search the styles, add some from a file, or make one of your own.")
+            EuSettingAnchor("Language") { Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) } }
         },
         EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"))) {
             EuSettingAnchor("Where it is kept") {

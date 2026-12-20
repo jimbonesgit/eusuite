@@ -1,0 +1,2829 @@
+[
+{
+"id": "journal",
+"type": "article-journal",
+"title": "Tidal memory in estuarine sediments: a twelve-year record",
+"author": [
+{
+"family": "Okafor",
+"given": "Jane A."
+},
+{
+"family": "Lindqvist",
+"given": "Bo"
+},
+{
+"family": "Marchetti",
+"given": "Carla"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+3,
+4
+]
+]
+},
+"container-title": "Journal of Coastal Studies",
+"volume": "12",
+"issue": "3",
+"page": "345-367",
+"DOI": "10.5555/jcs.2019.0345",
+"ISSN": "1234-5678",
+"URL": "https://example.org/jcs/345",
+"language": "en"
+},
+{
+"id": "journal1",
+"type": "article-journal",
+"title": "Why do archives forget?",
+"author": [
+{
+"family": "Brandt",
+"given": "Eva"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021
+]
+]
+},
+"container-title": "Memory Quarterly",
+"container-title-short": "Mem. Q.",
+"volume": "8",
+"issue": "1",
+"page": "3-19"
+},
+{
+"id": "journal2",
+"type": "article-journal",
+"title": "Two banks of one river",
+"author": [
+{
+"family": "Brandt",
+"given": "Eva"
+},
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"issued": {
+"date-parts": [
+[
+2020,
+11
+]
+]
+},
+"container-title": "Memory Quarterly",
+"volume": "7",
+"page": "101-9",
+"DOI": "10.5555/mq.7.101"
+},
+{
+"id": "journal8",
+"type": "article-journal",
+"title": "Counting herons on one bank",
+"author": [
+{
+"family": "Sato",
+"given": "Yuki"
+},
+{
+"family": "Brandt",
+"given": "Eva"
+},
+{
+"family": "Moreau",
+"given": "Inès"
+},
+{
+"family": "Holt",
+"given": "Mary"
+},
+{
+"family": "Adeyemi",
+"given": "Tunde"
+},
+{
+"family": "Pereira",
+"given": "Ana"
+},
+{
+"family": "Lindqvist",
+"given": "Bo"
+},
+{
+"family": "Okafor",
+"given": "Jane"
+}
+],
+"issued": {
+"date-parts": [
+[
+2022,
+12,
+31
+]
+]
+},
+"container-title": "Journal of Patient Observation",
+"volume": "15",
+"issue": "4-5",
+"page": "210-33"
+},
+{
+"id": "journal22",
+"type": "article-journal",
+"title": "A very large survey of small boats",
+"author": [
+{
+"family": "NameAson",
+"given": "Ada K."
+},
+{
+"family": "NameBson",
+"given": "Bram L."
+},
+{
+"family": "NameCson",
+"given": "Cleo M."
+},
+{
+"family": "NameDson",
+"given": "Dirk N."
+},
+{
+"family": "NameEson",
+"given": "Ada O."
+},
+{
+"family": "NameFson",
+"given": "Bram P."
+},
+{
+"family": "NameGson",
+"given": "Cleo Q."
+},
+{
+"family": "NameHson",
+"given": "Dirk R."
+},
+{
+"family": "NameIson",
+"given": "Ada S."
+},
+{
+"family": "NameJson",
+"given": "Bram T."
+},
+{
+"family": "NameKson",
+"given": "Cleo K."
+},
+{
+"family": "NameLson",
+"given": "Dirk L."
+},
+{
+"family": "NameMson",
+"given": "Ada M."
+},
+{
+"family": "NameNson",
+"given": "Bram N."
+},
+{
+"family": "NameOson",
+"given": "Cleo O."
+},
+{
+"family": "NamePson",
+"given": "Dirk P."
+},
+{
+"family": "NameQson",
+"given": "Ada Q."
+},
+{
+"family": "NameRson",
+"given": "Bram R."
+},
+{
+"family": "NameSson",
+"given": "Cleo S."
+},
+{
+"family": "NameTson",
+"given": "Dirk T."
+},
+{
+"family": "NameUson",
+"given": "Ada K."
+},
+{
+"family": "NameVson",
+"given": "Bram L."
+},
+{
+"family": "NameWson",
+"given": "Cleo M."
+}
+],
+"issued": {
+"date-parts": [
+[
+2015,
+6
+]
+]
+},
+"container-title": "Annals of Harbours",
+"volume": "100",
+"page": "e1207"
+},
+{
+"id": "noauthor",
+"type": "article-journal",
+"title": "Notes from the ferry",
+"issued": {
+"date-parts": [
+[
+2011
+]
+]
+},
+"container-title": "Harbour Review",
+"volume": "3",
+"page": "12"
+},
+{
+"id": "nodate",
+"type": "article-journal",
+"title": "Undated remarks on mud",
+"author": [
+{
+"family": "Lindqvist",
+"given": "Bo"
+}
+],
+"container-title": "Harbour Review"
+},
+{
+"id": "inpress",
+"type": "article-journal",
+"title": "Silt, slowly",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"literal": "in press"
+},
+"status": "in press",
+"container-title": "Harbour Review"
+},
+{
+"id": "bookone",
+"type": "book",
+"title": "The slow archive: Notes on keeping",
+"author": [
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"issued": {
+"date-parts": [
+[
+2018
+]
+]
+},
+"publisher": "Harbour Lane Press",
+"publisher-place": "Leeds",
+"edition": "2",
+"ISBN": "978-0-00-000000-2",
+"number-of-pages": "312",
+"language": "en-GB"
+},
+{
+"id": "bookedited",
+"type": "book",
+"title": "Ways of going",
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+},
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"issued": {
+"date-parts": [
+[
+2020
+]
+]
+},
+"publisher": "Harbour Lane Press",
+"publisher-place": "Leeds",
+"collection-title": "Studies in Walking",
+"collection-number": "4"
+},
+{
+"id": "bookeditor1",
+"type": "book",
+"title": "Going slowly",
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2008
+]
+]
+},
+"publisher": "Estuary Books",
+"publisher-place": "Lund"
+},
+{
+"id": "booktranslated",
+"type": "book",
+"title": "Mud: A short history",
+"author": [
+{
+"family": "Lindqvist",
+"given": "Bo"
+}
+],
+"translator": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2014
+]
+]
+},
+"publisher": "Estuary Books",
+"publisher-place": "Lund",
+"original-date": {
+"date-parts": [
+[
+1998
+]
+]
+},
+"original-title": "Lera",
+"volume": "2",
+"number-of-volumes": "3"
+},
+{
+"id": "bookvolume",
+"type": "book",
+"title": "Collected river papers",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"editor": [
+{
+"family": "Pereira",
+"given": "Ana"
+}
+],
+"volume": "4",
+"volume-title": "The lower reaches",
+"issued": {
+"date-parts": [
+[
+1987
+]
+]
+},
+"publisher": "University of Harbour Press",
+"edition": "Revised edition"
+},
+{
+"id": "bookorg",
+"type": "book",
+"title": "Guidelines for quiet harbours",
+"author": [
+{
+"literal": "International Harbour Association"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016
+]
+]
+},
+"publisher": "International Harbour Association",
+"publisher-place": "Geneva"
+},
+{
+"id": "bookold",
+"type": "book",
+"title": "On Bridges",
+"author": [
+{
+"family": "Vitellius",
+"given": "Marcus"
+}
+],
+"issued": {
+"date-parts": [
+[
+1650
+]
+]
+},
+"publisher-place": "London"
+},
+{
+"id": "bookcirca",
+"type": "book",
+"title": "A pilot's hand-book",
+"author": [
+{
+"family": "Grey",
+"given": "John"
+}
+],
+"issued": {
+"date-parts": [
+[
+1850
+]
+],
+"circa": true
+},
+"publisher": "Grey & Sons",
+"publisher-place": "Hull"
+},
+{
+"id": "bookrange",
+"type": "book",
+"title": "A river atlas",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"issued": {
+"date-parts": [
+[
+1990
+],
+[
+1995
+]
+]
+},
+"publisher": "Carta",
+"publisher-place": "Paris",
+"number-of-volumes": "5"
+},
+{
+"id": "chapter",
+"type": "chapter",
+"title": "Footpaths as common knowledge",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+},
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"container-title": "Ways of going: Essays",
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2020
+]
+]
+},
+"publisher": "Harbour Lane Press",
+"publisher-place": "Leeds",
+"page": "55-80",
+"edition": "3",
+"volume": "1",
+"ISBN": "9780000000001",
+"DOI": "10.5555/wog.55"
+},
+{
+"id": "chapter2",
+"type": "chapter",
+"title": "What the ferryman knew",
+"author": [
+{
+"family": "Pereira",
+"given": "Ana"
+}
+],
+"container-title": "Crossing",
+"editor": [
+{
+"family": "Brandt",
+"given": "Eva"
+},
+{
+"family": "Tanaka",
+"given": "Hiro"
+},
+{
+"family": "Sato",
+"given": "Yuki"
+}
+],
+"translator": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"issued": {
+"date-parts": [
+[
+2003
+]
+]
+},
+"publisher": "Estuary Books",
+"publisher-place": "Lund",
+"page": "1101-1108",
+"collection-title": "Old Trades",
+"collection-number": "7"
+},
+{
+"id": "chapterown",
+"type": "chapter",
+"title": "The second bend",
+"author": [
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"container-author": [
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"container-title": "Bends",
+"issued": {
+"date-parts": [
+[
+2001
+]
+]
+},
+"publisher": "Kawa",
+"page": "20-41"
+},
+{
+"id": "conf",
+"type": "paper-conference",
+"title": "Reading water levels from photographs",
+"author": [
+{
+"family": "Sato",
+"given": "Yuki"
+},
+{
+"family": "Pereira",
+"given": "Ana"
+}
+],
+"event-title": "9th Conference on Quiet Measurement",
+"event-place": "Porto, Portugal",
+"event-date": {
+"date-parts": [
+[
+2017,
+9,
+12
+]
+]
+},
+"container-title": "Proceedings of the 9th Conference on Quiet Measurement",
+"issued": {
+"date-parts": [
+[
+2017
+]
+]
+},
+"page": "88-97",
+"publisher": "QM Society",
+"publisher-place": "Porto",
+"DOI": "10.5555/qm.2017.88"
+},
+{
+"id": "confbare",
+"type": "paper-conference",
+"title": "Unpublished soundings",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"event-title": "River Days",
+"event-place": "Gent",
+"issued": {
+"date-parts": [
+[
+2012,
+5,
+3
+]
+]
+}
+},
+{
+"id": "thesis",
+"type": "thesis",
+"title": "Who names a bend in the river?",
+"author": [
+{
+"family": "Pereira",
+"given": "Ana"
+}
+],
+"genre": "PhD thesis",
+"publisher": "University of Harbour",
+"publisher-place": "Porto",
+"issued": {
+"date-parts": [
+[
+2023
+]
+]
+},
+"URL": "https://example.org/thesis/7",
+"number-of-pages": "240"
+},
+{
+"id": "thesism",
+"type": "thesis",
+"title": "Reeds",
+"author": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"genre": "Master's thesis",
+"publisher": "Harbour College",
+"issued": {
+"date-parts": [
+[
+2009
+]
+]
+}
+},
+{
+"id": "report",
+"type": "report",
+"title": "State of the estuary 2018",
+"author": [
+{
+"literal": "Harbour Water Board"
+}
+],
+"number": "HWB-18",
+"genre": "Technical report",
+"publisher": "Harbour Water Board",
+"publisher-place": "Leeds",
+"issued": {
+"date-parts": [
+[
+2018,
+6
+]
+]
+},
+"URL": "https://example.org/hwb18",
+"page": "1-120",
+"collection-title": "Water Reports"
+},
+{
+"id": "report2",
+"type": "report",
+"title": "Dredging options",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+},
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"number": "17",
+"publisher": "Ministry of Rivers",
+"issued": {
+"date-parts": [
+[
+2004,
+2
+]
+]
+}
+},
+{
+"id": "web",
+"type": "webpage",
+"title": "How to read a tide table",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"container-title": "Harbour School",
+"issued": {
+"date-parts": [
+[
+2022,
+7,
+9
+]
+]
+},
+"accessed": {
+"date-parts": [
+[
+2023,
+1,
+15
+]
+]
+},
+"URL": "https://example.org/tide-table"
+},
+{
+"id": "webnone",
+"type": "webpage",
+"title": "Ferry timetable",
+"container-title": "Harbour Ferries",
+"accessed": {
+"date-parts": [
+[
+2024,
+2,
+1
+]
+]
+},
+"URL": "https://example.org/ferry"
+},
+{
+"id": "weborg",
+"type": "webpage",
+"title": "Closures this week",
+"author": [
+{
+"literal": "Harbour Water Board"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+5
+]
+]
+},
+"accessed": {
+"date-parts": [
+[
+2024,
+5,
+20
+]
+]
+},
+"URL": "https://example.org/closures"
+},
+{
+"id": "preprint",
+"type": "article",
+"title": "Fast sums for slow rivers",
+"author": [
+{
+"family": "Sato",
+"given": "Yuki"
+},
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"publisher": "RiverXiv",
+"number": "2101.00042",
+"genre": "Preprint",
+"issued": {
+"date-parts": [
+[
+2021,
+1,
+4
+]
+]
+},
+"DOI": "10.5555/rx.42",
+"URL": "https://example.org/rx/42",
+"version": "2"
+},
+{
+"id": "magazine",
+"type": "article-magazine",
+"title": "The last lamplighter of the quay",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"container-title": "Harbour Life",
+"issued": {
+"date-parts": [
+[
+2013,
+10,
+5
+]
+]
+},
+"volume": "22",
+"issue": "10",
+"page": "14-18",
+"ISSN": "1111-2222"
+},
+{
+"id": "news",
+"type": "article-newspaper",
+"title": "Bridge closed for eels",
+"author": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"container-title": "The Harbour Times",
+"issued": {
+"date-parts": [
+[
+1999,
+4,
+1
+]
+]
+},
+"page": "A4",
+"edition": "Late",
+"section": "Local",
+"publisher-place": "Leeds",
+"URL": "https://example.org/eels",
+"accessed": {
+"date-parts": [
+[
+2020,
+6,
+6
+]
+]
+}
+},
+{
+"id": "newsnone",
+"type": "article-newspaper",
+"title": "Eels return",
+"container-title": "The Harbour Times",
+"issued": {
+"date-parts": [
+[
+1999,
+4,
+9
+]
+]
+},
+"page": "1"
+},
+{
+"id": "dataset",
+"type": "dataset",
+"title": "Daily water levels, 1990–2020",
+"author": [
+{
+"family": "Pereira",
+"given": "Ana"
+},
+{
+"family": "Sato",
+"given": "Yuki"
+}
+],
+"version": "3.1",
+"publisher": "Open River Data",
+"issued": {
+"date-parts": [
+[
+2021,
+2,
+2
+]
+]
+},
+"DOI": "10.5555/ord.9",
+"genre": "Data set"
+},
+{
+"id": "software",
+"type": "software",
+"title": "Tidewise",
+"author": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"version": "2.4.1",
+"publisher": "Harbour Code",
+"publisher-place": "Leeds",
+"issued": {
+"date-parts": [
+[
+2020,
+8
+]
+]
+},
+"URL": "https://example.org/tidewise",
+"genre": "Computer program",
+"medium": "Python"
+},
+{
+"id": "manuscript",
+"type": "manuscript",
+"title": "Letters on silt",
+"author": [
+{
+"family": "Vitellius",
+"given": "Marcus"
+}
+],
+"issued": {
+"date-parts": [
+[
+1702,
+3
+]
+]
+},
+"genre": "Manuscript",
+"archive": "Harbour Archive",
+"archive_location": "Box 4, folder 2",
+"publisher-place": "Leeds",
+"archive-place": "Leeds",
+"number-of-pages": "12"
+},
+{
+"id": "encyc",
+"type": "entry-encyclopedia",
+"title": "Estuary",
+"author": [
+{
+"family": "Brandt",
+"given": "Eva"
+}
+],
+"container-title": "Encyclopedia of Edges",
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"edition": "4",
+"volume": "2",
+"page": "201-204",
+"publisher": "Harbour Lane Press",
+"publisher-place": "Leeds",
+"issued": {
+"date-parts": [
+[
+2010
+]
+]
+}
+},
+{
+"id": "encycnone",
+"type": "entry-encyclopedia",
+"title": "Ferry",
+"container-title": "Encyclopedia of Edges",
+"issued": {
+"date-parts": [
+[
+2010,
+1,
+2
+]
+]
+},
+"URL": "https://example.org/enc/ferry",
+"accessed": {
+"date-parts": [
+[
+2019,
+9,
+9
+]
+]
+}
+},
+{
+"id": "dict",
+"type": "entry-dictionary",
+"title": "silt",
+"container-title": "A Dictionary of Wet Things",
+"edition": "1",
+"page": "77",
+"publisher": "Wet Press",
+"publisher-place": "Hull",
+"issued": {
+"date-parts": [
+[
+1968
+]
+]
+}
+},
+{
+"id": "entry",
+"type": "entry",
+"title": "Lock gate",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"container-title": "Handbook of Locks",
+"issued": {
+"date-parts": [
+[
+2002
+]
+]
+}
+},
+{
+"id": "blog",
+"type": "post-weblog",
+"title": "What I heard on the pontoon",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"container-title": "Pontoon Notes",
+"issued": {
+"date-parts": [
+[
+2016,
+3,
+30
+]
+]
+},
+"URL": "https://example.org/pontoon",
+"genre": "Blog post",
+"accessed": {
+"date-parts": [
+[
+2016,
+4,
+1
+]
+]
+}
+},
+{
+"id": "post",
+"type": "post",
+"title": "Anyone seen the new buoy?",
+"author": [
+{
+"literal": "@quaywatcher"
+}
+],
+"container-title": "Harbour Forum",
+"issued": {
+"date-parts": [
+[
+2021,
+9,
+14
+]
+]
+},
+"URL": "https://example.org/forum/1",
+"genre": "Online forum post",
+"accessed": {
+"date-parts": [
+[
+2021,
+10,
+1
+]
+]
+}
+},
+{
+"id": "talk",
+"type": "speech",
+"title": "Slow water",
+"author": [
+{
+"family": "Okafor",
+"given": "Jane A."
+}
+],
+"event-title": "Harbour Evenings",
+"event-place": "Leeds",
+"genre": "Public lecture",
+"issued": {
+"date-parts": [
+[
+2018,
+11,
+2
+]
+]
+},
+"URL": "https://example.org/talk"
+},
+{
+"id": "interview",
+"type": "interview",
+"title": "“I never liked the sea”",
+"author": [
+{
+"family": "Lindqvist",
+"given": "Bo"
+}
+],
+"interviewer": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2007,
+8,
+21
+]
+]
+},
+"medium": "Audio recording",
+"container-title": "Harbour Voices"
+},
+{
+"id": "interview2",
+"type": "interview",
+"author": [
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"interviewer": [
+{
+"family": "Grey",
+"given": "Tom"
+},
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2010,
+1,
+5
+]
+]
+},
+"title": "On keeping"
+},
+{
+"id": "letter",
+"type": "personal_communication",
+"title": "Letter about the dredging",
+"author": [
+{
+"family": "Grey",
+"given": "John"
+}
+],
+"recipient": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+1911,
+5,
+17
+]
+]
+},
+"genre": "Letter",
+"archive": "Harbour Archive"
+},
+{
+"id": "letter2",
+"type": "personal_communication",
+"author": [
+{
+"family": "Pereira",
+"given": "Ana"
+}
+],
+"recipient": [
+{
+"family": "Sato",
+"given": "Yuki"
+}
+],
+"issued": {
+"date-parts": [
+[
+2020,
+2,
+2
+]
+]
+},
+"genre": "Email"
+},
+{
+"id": "film",
+"type": "motion_picture",
+"title": "The Long Pier",
+"director": [
+{
+"family": "Marchetti",
+"given": "Carla"
+}
+],
+"producer": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"publisher": "Quay Pictures",
+"issued": {
+"date-parts": [
+[
+1974
+]
+]
+},
+"medium": "DVD",
+"dimensions": "94 min",
+"genre": "Film"
+},
+{
+"id": "filmauthor",
+"type": "motion_picture",
+"title": "Low Tide",
+"author": [
+{
+"family": "Marchetti",
+"given": "Carla"
+}
+],
+"publisher": "Quay Pictures",
+"publisher-place": "Rome",
+"issued": {
+"date-parts": [
+[
+1981
+]
+]
+},
+"URL": "https://example.org/lowtide"
+},
+{
+"id": "episode",
+"type": "broadcast",
+"title": "The eel winter",
+"director": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"script-writer": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"container-title": "Harbour Stories",
+"number": "3",
+"issued": {
+"date-parts": [
+[
+2015,
+1,
+20
+]
+]
+},
+"publisher": "Harbour Television",
+"genre": "Television episode",
+"medium": "television"
+},
+{
+"id": "podcast",
+"type": "broadcast",
+"title": "Episode 12: Fog",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"host": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"container-title": "Quay Talk",
+"number": "12",
+"issued": {
+"date-parts": [
+[
+2019,
+2,
+11
+]
+]
+},
+"URL": "https://example.org/quaytalk/12",
+"genre": "Audio podcast",
+"medium": "podcast",
+"dimensions": "48:10"
+},
+{
+"id": "song",
+"type": "song",
+"title": "Rope and water",
+"performer": [
+{
+"literal": "The Pilot Boats"
+},
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"composer": [
+{
+"family": "Okafor",
+"given": "Jane A."
+}
+],
+"container-title": "Moorings",
+"publisher": "Slack Tide Records",
+"issued": {
+"date-parts": [
+[
+1996
+]
+]
+},
+"medium": "CD",
+"volume": "1"
+},
+{
+"id": "songauthor",
+"type": "song",
+"title": "Night ferry",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"publisher": "Slack Tide Records",
+"issued": {
+"date-parts": [
+[
+1999,
+6
+]
+]
+},
+"genre": "Album",
+"dimensions": "3:12"
+},
+{
+"id": "score",
+"type": "musical_score",
+"title": "Harbour suite",
+"composer": [
+{
+"family": "Okafor",
+"given": "Jane A."
+}
+],
+"publisher": "Reed & Co",
+"publisher-place": "Leeds",
+"issued": {
+"date-parts": [
+[
+1962
+]
+]
+},
+"genre": "Score"
+},
+{
+"id": "performance",
+"type": "performance",
+"title": "The tide play",
+"director": [
+{
+"family": "Marchetti",
+"given": "Carla"
+}
+],
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"event-place": "Old Theatre, Leeds",
+"issued": {
+"date-parts": [
+[
+2011,
+3,
+8
+]
+]
+},
+"genre": "Play"
+},
+{
+"id": "art",
+"type": "graphic",
+"title": "Harbour in grey",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"medium": "Oil on canvas",
+"dimensions": "60 × 80 cm",
+"issued": {
+"date-parts": [
+[
+1932
+]
+]
+},
+"publisher": "Museum of Harbours",
+"publisher-place": "Lund",
+"archive": "Museum of Harbours"
+},
+{
+"id": "figure",
+"type": "figure",
+"title": "Cross-section of a quay",
+"author": [
+{
+"family": "Sato",
+"given": "Yuki"
+}
+],
+"container-title": "Quays",
+"issued": {
+"date-parts": [
+[
+2005
+]
+]
+},
+"number": "4"
+},
+{
+"id": "map",
+"type": "map",
+"title": "The lower estuary",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"scale": "1:25000",
+"publisher": "Carta",
+"publisher-place": "Paris",
+"issued": {
+"date-parts": [
+[
+1984
+]
+]
+},
+"genre": "Topographic map",
+"edition": "3"
+},
+{
+"id": "case",
+"type": "legal_case",
+"title": "Holt v Harbour Water Board",
+"authority": "High Court",
+"container-title": "Harbour Law Reports",
+"volume": "2",
+"page": "33",
+"issued": {
+"date-parts": [
+[
+1985
+]
+]
+},
+"number": "123"
+},
+{
+"id": "case2",
+"type": "legal_case",
+"title": "Eel Fishers v. Ministry",
+"authority": "Supreme Court",
+"container-title": "F.2d",
+"volume": "481",
+"page": "465",
+"issued": {
+"date-parts": [
+[
+1973,
+6,
+4
+]
+]
+}
+},
+{
+"id": "law",
+"type": "legislation",
+"title": "Harbours and Docks Act",
+"container-title": "Public Law",
+"volume": "90",
+"page": "17",
+"number": "90-17",
+"section": "3",
+"issued": {
+"date-parts": [
+[
+1967,
+5,
+1
+]
+]
+},
+"chapter-number": "12"
+},
+{
+"id": "bill",
+"type": "bill",
+"title": "Quiet Harbours Bill",
+"number": "H.R. 101",
+"container-title": "Congressional Record",
+"volume": "55",
+"section": "2",
+"issued": {
+"date-parts": [
+[
+2005,
+3,
+3
+]
+]
+},
+"authority": "House of Commons",
+"chapter-number": "109"
+},
+{
+"id": "hearing",
+"type": "hearing",
+"title": "On the silting of ports",
+"section": "Committee on Waterways",
+"number": "H7",
+"publisher": "Government Printer",
+"publisher-place": "Washington",
+"issued": {
+"date-parts": [
+[
+1977,
+9,
+9
+]
+]
+},
+"event-title": "95th session"
+},
+{
+"id": "treaty",
+"type": "treaty",
+"title": "Treaty on Shared Waters",
+"container-title": "Treaty Series",
+"volume": "14",
+"page": "201",
+"issued": {
+"date-parts": [
+[
+1954,
+2,
+10
+]
+]
+}
+},
+{
+"id": "regulation",
+"type": "regulation",
+"title": "Mooring Regulations",
+"container-title": "Harbour Code",
+"volume": "40",
+"section": "112",
+"issued": {
+"date-parts": [
+[
+1990
+]
+]
+}
+},
+{
+"id": "patent",
+"type": "patent",
+"title": "Self-righting buoy",
+"author": [
+{
+"family": "Grey",
+"given": "Tom"
+},
+{
+"family": "Sato",
+"given": "Yuki"
+}
+],
+"number": "US 4,321,000",
+"authority": "United States",
+"submitted": {
+"date-parts": [
+[
+1980,
+4,
+4
+]
+]
+},
+"issued": {
+"date-parts": [
+[
+1982,
+3,
+23
+]
+]
+},
+"publisher-place": "United States",
+"status": "issued"
+},
+{
+"id": "standard",
+"type": "standard",
+"title": "Measurement of water level",
+"author": [
+{
+"literal": "International Standards Union"
+}
+],
+"number": "ISU 4373",
+"version": "3",
+"publisher": "ISU",
+"publisher-place": "Geneva",
+"issued": {
+"date-parts": [
+[
+2008
+]
+]
+}
+},
+{
+"id": "review",
+"type": "review",
+"title": "Review of Mud",
+"author": [
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"reviewed-title": "Mud: A short history",
+"reviewed-author": [
+{
+"family": "Lindqvist",
+"given": "Bo"
+}
+],
+"container-title": "Memory Quarterly",
+"volume": "2",
+"issue": "2",
+"page": "60-61",
+"issued": {
+"date-parts": [
+[
+2015
+]
+]
+}
+},
+{
+"id": "reviewbook",
+"type": "review-book",
+"title": "Slow reading",
+"author": [
+{
+"family": "Brandt",
+"given": "Eva"
+}
+],
+"reviewed-title": "The slow archive",
+"reviewed-author": [
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"container-title": "Harbour Review",
+"volume": "9",
+"page": "9-12",
+"issued": {
+"date-parts": [
+[
+2019
+]
+]
+}
+},
+{
+"id": "journalissue",
+"type": "periodical",
+"title": "Harbour Review",
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"volume": "9",
+"issue": "1",
+"issued": {
+"date-parts": [
+[
+2019
+]
+]
+},
+"publisher": "Harbour Lane Press"
+},
+{
+"id": "pamphlet",
+"type": "pamphlet",
+"title": "Keep off the mud",
+"author": [
+{
+"literal": "Harbour Water Board"
+}
+],
+"publisher": "Harbour Water Board",
+"publisher-place": "Leeds",
+"issued": {
+"date-parts": [
+[
+1955
+]
+]
+},
+"genre": "Leaflet"
+},
+{
+"id": "classic",
+"type": "classic",
+"title": "On rivers",
+"author": [
+{
+"literal": "Pseudo-Plutarch"
+}
+],
+"translator": [
+{
+"family": "Grey",
+"given": "John"
+}
+],
+"issued": {
+"date-parts": [
+[
+1871
+]
+]
+},
+"publisher": "Grey & Sons",
+"original-date": {
+"date-parts": [
+[
+-150
+]
+]
+}
+},
+{
+"id": "collection",
+"type": "collection",
+"title": "Papers of the pilots",
+"author": [
+{
+"family": "Grey",
+"given": "John"
+}
+],
+"archive": "Harbour Archive",
+"archive_location": "MS 12",
+"issued": {
+"date-parts": [
+[
+1890
+],
+[
+1911
+]
+]
+}
+},
+{
+"id": "event",
+"type": "event",
+"title": "Estuary exhibition",
+"organizer": [
+{
+"family": "Moreau",
+"given": "Inès"
+}
+],
+"event-place": "Lund",
+"event-date": {
+"date-parts": [
+[
+2014,
+5,
+1
+],
+[
+2014,
+6,
+30
+]
+]
+},
+"issued": {
+"date-parts": [
+[
+2014,
+5
+]
+]
+}
+},
+{
+"id": "document",
+"type": "document",
+"title": "Plan of the basin",
+"author": [
+{
+"family": "Grey",
+"given": "John"
+}
+],
+"issued": {
+"date-parts": [
+[
+1904,
+7
+]
+]
+},
+"publisher": "Harbour Office"
+},
+{
+"id": "nvan",
+"type": "book",
+"title": "Windmill paths",
+"author": [
+{
+"family": "van der Berg",
+"given": "Anna Maria"
+}
+],
+"issued": {
+"date-parts": [
+[
+2001
+]
+]
+},
+"publisher": "Carta",
+"publisher-place": "Delft"
+},
+{
+"id": "nndp",
+"type": "book",
+"title": "Dikes",
+"author": [
+{
+"family": "Vries",
+"given": "Pieter",
+"non-dropping-particle": "de"
+}
+],
+"issued": {
+"date-parts": [
+[
+2002
+]
+]
+},
+"publisher": "Carta"
+},
+{
+"id": "ndrop",
+"type": "book",
+"title": "On weirs",
+"author": [
+{
+"family": "Humboldt",
+"given": "Alexander",
+"dropping-particle": "von"
+}
+],
+"issued": {
+"date-parts": [
+[
+1845
+]
+]
+},
+"publisher": "Cotta"
+},
+{
+"id": "ndl",
+"type": "book",
+"title": "Songs of the lagoon",
+"author": [
+{
+"family": "de’ Medici",
+"given": "Lucia"
+},
+{
+"family": "d'Artagnan",
+"given": "Paul"
+},
+{
+"family": "La Fontaine",
+"given": "Jean"
+}
+],
+"issued": {
+"date-parts": [
+[
+2010
+]
+]
+},
+"publisher": "Laguna"
+},
+{
+"id": "njr",
+"type": "book",
+"title": "Anchors",
+"author": [
+{
+"family": "King",
+"given": "Peter L.",
+"suffix": "Jr."
+},
+{
+"family": "Young",
+"given": "William",
+"suffix": "III"
+}
+],
+"issued": {
+"date-parts": [
+[
+1998
+]
+]
+},
+"publisher": "Estuary Books"
+},
+{
+"id": "nhyph",
+"type": "article-journal",
+"title": "Hyphens at sea",
+"author": [
+{
+"family": "Smith-Jones",
+"given": "Jean-Luc"
+},
+{
+"family": "Lee",
+"given": "Mei-ling"
+},
+{
+"family": "O'Brien",
+"given": "Seán Óg"
+}
+],
+"issued": {
+"date-parts": [
+[
+2006
+]
+]
+},
+"container-title": "Harbour Review",
+"volume": "1",
+"page": "1-2"
+},
+{
+"id": "ninit",
+"type": "article-journal",
+"title": "Initials only",
+"author": [
+{
+"family": "Baker",
+"given": "J."
+},
+{
+"family": "Cole",
+"given": "J.R."
+},
+{
+"family": "Dunn",
+"given": "A. B. C."
+}
+],
+"issued": {
+"date-parts": [
+[
+2007
+]
+]
+},
+"container-title": "Harbour Review",
+"volume": "2",
+"page": "5-9"
+},
+{
+"id": "ncjk",
+"type": "book",
+"title": "川の記録",
+"author": [
+{
+"family": "田中",
+"given": "宏"
+},
+{
+"family": "佐藤",
+"given": "由紀"
+}
+],
+"issued": {
+"date-parts": [
+[
+2012
+]
+]
+},
+"publisher": "河川出版",
+"publisher-place": "東京",
+"language": "ja"
+},
+{
+"id": "nmixed",
+"type": "book",
+"title": "Rivers of two towns",
+"author": [
+{
+"literal": "Harbour Historical Society"
+},
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2013
+]
+]
+},
+"publisher": "HHS"
+},
+{
+"id": "nsamerole",
+"type": "book",
+"title": "Old pilots' songs",
+"author": [
+{
+"family": "Grey",
+"given": "John"
+}
+],
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"translator": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+1988
+]
+]
+},
+"publisher": "Estuary Books"
+},
+{
+"id": "nmanyed",
+"type": "book",
+"title": "Handbook of small boats",
+"editor": [
+{
+"family": "Holt",
+"given": "Mary"
+},
+{
+"family": "Grey",
+"given": "Tom"
+},
+{
+"family": "Sato",
+"given": "Yuki"
+},
+{
+"family": "Brandt",
+"given": "Eva"
+},
+{
+"family": "Moreau",
+"given": "Inès"
+},
+{
+"family": "Pereira",
+"given": "Ana"
+},
+{
+"family": "Tanaka",
+"given": "Hiro"
+}
+],
+"issued": {
+"date-parts": [
+[
+2000
+]
+]
+},
+"publisher": "Wet Press",
+"publisher-place": "Hull"
+},
+{
+"id": "tmark",
+"type": "article-journal",
+"title": "Growth of <i>Zostera marina</i> in H<sub>2</sub>O at 10<sup>3</sup> Pa",
+"author": [
+{
+"family": "Pereira",
+"given": "Ana"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016
+]
+]
+},
+"container-title": "Aquatic Notes",
+"volume": "5",
+"page": "1-12"
+},
+{
+"id": "tquote",
+"type": "article-journal",
+"title": "The \"quiet\" harbour and the pilot's 'law'",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2005
+]
+]
+},
+"container-title": "Harbour Review",
+"volume": "11",
+"page": "44-58"
+},
+{
+"id": "tquestion",
+"type": "book",
+"title": "Is it water? Is it land!",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2003
+]
+]
+},
+"publisher": "Wet Press",
+"publisher-place": "Hull"
+},
+{
+"id": "tnocase",
+"type": "article-journal",
+"title": "the life of <span class=\"nocase\">von Neumann</span> in an eLife of mRNA: a study of DNA in the field",
+"author": [
+{
+"family": "Sato",
+"given": "Yuki"
+}
+],
+"issued": {
+"date-parts": [
+[
+2018
+]
+]
+},
+"container-title": "Journal of the small things",
+"volume": "1",
+"page": "9"
+},
+{
+"id": "tcaps",
+"type": "book",
+"title": "THE LOST HARBOUR OF THE NORTH",
+"author": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"issued": {
+"date-parts": [
+[
+1979
+]
+]
+},
+"publisher": "Wet Press"
+},
+{
+"id": "tde",
+"type": "book",
+"title": "Die Stadt und der Fluss",
+"author": [
+{
+"family": "Müller",
+"given": "Jörg"
+}
+],
+"issued": {
+"date-parts": [
+[
+1995,
+10
+]
+]
+},
+"publisher": "Elbverlag",
+"publisher-place": "Hamburg",
+"language": "de-DE"
+},
+{
+"id": "tfr",
+"type": "article-journal",
+"title": "La mémoire de l'eau",
+"author": [
+{
+"family": "Moreau",
+"given": "Inès"
+},
+{
+"family": "Élie",
+"given": "Émile"
+}
+],
+"issued": {
+"date-parts": [
+[
+1994
+]
+]
+},
+"container-title": "Revue des rives",
+"volume": "30",
+"issue": "2",
+"page": "11-29",
+"language": "fr-FR"
+},
+{
+"id": "tstop",
+"type": "article-journal",
+"title": "Trouble at the U.S. docks.",
+"author": [
+{
+"family": "Grey",
+"given": "Tom"
+}
+],
+"issued": {
+"date-parts": [
+[
+1992
+]
+]
+},
+"container-title": "Harbour Review",
+"volume": "4",
+"page": "1-3"
+},
+{
+"id": "tshort",
+"type": "book",
+"title": "The complete and unabridged history of the northern pilots",
+"title-short": "Northern pilots",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+1993
+]
+]
+},
+"publisher": "Wet Press"
+},
+{
+"id": "dseason",
+"type": "article-journal",
+"title": "Spring tides",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"issued": {
+"date-parts": [
+[
+2004
+]
+],
+"season": 1
+},
+"container-title": "Seasons",
+"volume": "1",
+"page": "2-4"
+},
+{
+"id": "drange",
+"type": "article-magazine",
+"title": "Across the summer",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"issued": {
+"date-parts": [
+[
+2005,
+6
+],
+[
+2005,
+7
+]
+]
+},
+"container-title": "Harbour Life",
+"page": "3"
+},
+{
+"id": "drangeday",
+"type": "article-newspaper",
+"title": "A long weekend",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"issued": {
+"date-parts": [
+[
+2006,
+8,
+4
+],
+[
+2006,
+8,
+7
+]
+]
+},
+"container-title": "The Harbour Times",
+"page": "2"
+},
+{
+"id": "draw",
+"type": "article-magazine",
+"title": "Raw date",
+"author": [
+{
+"family": "Adeyemi",
+"given": "Tunde"
+}
+],
+"issued": {
+"raw": "2007-09-03"
+},
+"container-title": "Harbour Life",
+"page": "5"
+},
+{
+"id": "dbc",
+"type": "book",
+"title": "Of ships",
+"author": [
+{
+"literal": "Anonymous of Harbour"
+}
+],
+"issued": {
+"date-parts": [
+[
+-44
+]
+]
+},
+"publisher": "Wet Press"
+},
+{
+"id": "dorig",
+"type": "book",
+"title": "The estuary reader",
+"author": [
+{
+"family": "Holt",
+"given": "Mary"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019
+]
+]
+},
+"original-date": {
+"date-parts": [
+[
+1931
+]
+]
+},
+"publisher": "Harbour Lane Press",
+"original-publisher": "Grey & Sons"
+},
+{
+"id": "s1",
+"type": "article-journal",
+"title": "Salt I",
+"author": [
+{
+"family": "Abara",
+"given": "Ngozi"
+}
+],
+"issued": {
+"date-parts": [
+[
+2017
+]
+]
+},
+"container-title": "Salt",
+"volume": "1",
+"page": "1-9"
+},
+{
+"id": "s2",
+"type": "article-journal",
+"title": "Salt II",
+"author": [
+{
+"family": "Abara",
+"given": "Ngozi"
+}
+],
+"issued": {
+"date-parts": [
+[
+2017
+]
+]
+},
+"container-title": "Salt",
+"volume": "1",
+"page": "10-19"
+},
+{
+"id": "s3",
+"type": "article-journal",
+"title": "Salt III",
+"author": [
+{
+"family": "Abara",
+"given": "Ngozi"
+}
+],
+"issued": {
+"date-parts": [
+[
+2018
+]
+]
+},
+"container-title": "Salt",
+"volume": "2",
+"page": "1-9"
+},
+{
+"id": "s4",
+"type": "article-journal",
+"title": "Brine",
+"author": [
+{
+"family": "Abara",
+"given": "Chidi"
+}
+],
+"issued": {
+"date-parts": [
+[
+2017
+]
+]
+},
+"container-title": "Salt",
+"volume": "3",
+"page": "4-5"
+},
+{
+"id": "s5",
+"type": "article-journal",
+"title": "Foam",
+"author": [
+{
+"family": "Abara",
+"given": "Ngozi"
+},
+{
+"family": "Bello",
+"given": "Sade"
+},
+{
+"family": "Cruz",
+"given": "Luz"
+},
+{
+"family": "Diaz",
+"given": "Ana"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016
+]
+]
+},
+"container-title": "Salt",
+"volume": "4",
+"page": "1"
+},
+{
+"id": "s6",
+"type": "article-journal",
+"title": "Spray",
+"author": [
+{
+"family": "Abara",
+"given": "Ngozi"
+},
+{
+"family": "Bello",
+"given": "Sade"
+},
+{
+"family": "Egan",
+"given": "Tom"
+},
+{
+"family": "Diaz",
+"given": "Ana"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016
+]
+]
+},
+"container-title": "Salt",
+"volume": "4",
+"page": "2"
+},
+{
+"id": "s7",
+"type": "article-journal",
+"title": "Scum",
+"author": [
+{
+"family": "Abara",
+"given": "Ngozi"
+},
+{
+"family": "Bello",
+"given": "Sade"
+},
+{
+"family": "Cruz",
+"given": "Luz"
+},
+{
+"family": "Ford",
+"given": "Kit"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016
+]
+]
+},
+"container-title": "Salt",
+"volume": "4",
+"page": "3"
+},
+{
+"id": "s8",
+"type": "book",
+"title": "Shared name",
+"author": [
+{
+"family": "Wood",
+"given": "Alan"
+}
+],
+"issued": {
+"date-parts": [
+[
+2010
+]
+]
+},
+"publisher": "Wet Press"
+},
+{
+"id": "s9",
+"type": "book",
+"title": "Shared name too",
+"author": [
+{
+"family": "Wood",
+"given": "Amy"
+}
+],
+"issued": {
+"date-parts": [
+[
+2012
+]
+]
+},
+"publisher": "Wet Press"
+}
+]

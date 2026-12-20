@@ -44,7 +44,7 @@ fun runCheck(args: Array<String>, zotero: ZoteroFetch = ZoteroLocal): CheckResul
     if (files.isEmpty() || files.size > 2) return CheckResult(2, "", USAGE)
     if (live && files.size == 2) return CheckResult(2, "", "one library at a time: a library file or --zotero, not both\n$USAGE")
     val styleName = args.firstOrNull { it.startsWith("--style=") }?.substringAfter('=') ?: "apa"
-    val style = Style.of(styleName) ?: return CheckResult(2, "", "unknown style: $styleName")
+    val style: Hand = Style.of(styleName) ?: Styles(StyleFolder(null)).handOrNull(styleName) ?: return CheckResult(2, "", "unknown style: $styleName")
     val numbersName = args.firstOrNull { it.startsWith("--numbers=") }?.substringAfter('=')
     val numbers = numbersName?.let { NumberForm.of(it) ?: return CheckResult(2, "", "unknown way to write numbers: $it") }
     val word = if (files[0].lowercase().endsWith(".docx")) try { WordFile.read(File(files[0]).readBytes()) } catch (e: WordFile.NotWord) { return CheckResult(1, "", e.message ?: "The document could not be read.") } else null
@@ -64,7 +64,7 @@ fun runCheck(args: Array<String>, zotero: ZoteroFetch = ZoteroLocal): CheckResul
             if (c.left.isNotEmpty()) sb.append("Left alone:\n").append(c.left.joinToString("") { "  $it\n" })
         }
         if (liveTo != null) write(liveTo, word.linked(library ?: word.library(), style))
-        if (restyleTo != null) write(restyleTo, word.restyled(style, numbers ?: NumberForm.SQUARE))
+        if (restyleTo != null) write(restyleTo, word.restyled(style, numbers))
         if (liveTo != null || restyleTo != null) return CheckResult(0, sb.toString())
         sb.append('\n')
     }
@@ -92,7 +92,7 @@ fun entriesText(text: String): String {
 }
 
 /** What [main] prints, as a string so that it can be tested. */
-fun checkText(text: String, library: ReferenceLibrary?, style: Style, numbers: NumberForm? = null, libraryName: String = "Library"): String {
+fun checkText(text: String, library: ReferenceLibrary?, style: Hand, numbers: NumberForm? = null, libraryName: String = "Library"): String {
     val report = Matcher.check(text, library)
     val sb = StringBuilder(report.toText())
     if (library == null) return sb.toString()

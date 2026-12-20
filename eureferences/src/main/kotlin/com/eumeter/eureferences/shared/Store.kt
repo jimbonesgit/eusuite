@@ -15,16 +15,19 @@ import com.eumeter.eureferences.Note
 import com.eumeter.eureferences.Out
 import com.eumeter.eureferences.Placed
 import com.eumeter.eureferences.Tag
-import com.eumeter.eureferences.Formatter
 import com.eumeter.eureferences.Json
 import com.eumeter.eureferences.LiveField
 import com.eumeter.eureferences.Matcher
 import com.eumeter.eureferences.Names
 import com.eumeter.eureferences.Shelf
-import com.eumeter.eureferences.Style
-import com.eumeter.eureferences.Styled
 import com.eumeter.eureferences.Work
 import com.eumeter.eureferences.WordChange
+import com.eumeter.eureferences.CslHand
+import com.eumeter.eureferences.Rich
+import com.eumeter.eureferences.StyleAbout
+import com.eumeter.eureferences.StyleEdit
+import com.eumeter.eureferences.StyleFolder
+import com.eumeter.eureferences.Styles
 import com.eumeter.eureferences.WordFile
 import com.eumeter.eureferences.ZoteroFetch
 import com.eumeter.eureferences.ZoteroLibrary
@@ -135,6 +138,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** A document handed to the window (dropped, or named at the start): the document page opens. */
     var docAsked by mutableStateOf(0); private set
     var importAsked by mutableStateOf(0); private set
+    var stylesAsked by mutableStateOf(0); private set
 
     // touched on [work] only
     private var shelf: Shelf? = null
@@ -143,8 +147,54 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private val prefs = File(dir, "settings.json")
     private var kept: Map<String, Any?> = runCatching { Json.obj(Json.parse(prefs.readText()))!!.entries.associate { it.key.toString() to it.value } }.getOrDefault(emptyMap())
     val memory: EuListMemory = EuListMemory.of({ Json.text(kept[it]).ifEmpty { null } }, ::keepPref)
-    var style by mutableStateOf(Style.entries.firstOrNull { it.name == Json.text(kept["style"]) } ?: Style.APA7); private set
-    fun takeStyle(s: Style) { style = s; keepPref("style", s.name) }
+
+    // ── the style ────────────────────────────────────────────────────────
+
+    val styleFiles = StyleFolder(dir) { f, t -> SafeFile.writeText(f, t) }
+    val styles = Styles(styleFiles)
+    /** The language citations are written in; empty: the style's own, or English. */
+    var language by mutableStateOf(Json.text(kept["language"])); private set
+    /** What was chosen under one of the six names of before is the CSL style it stands for. Read off the window's thread ahead of need (the long ones take a moment on a phone). */
+    private val first by lazy { hand(Json.text(kept["style"])) }
+    private var taken by mutableStateOf<CslHand?>(null)
+    val style: CslHand get() = taken ?: first
+    var styleList by mutableStateOf<List<StyleAbout>>(emptyList()); private set
+    /** What was used lately, the newest first. */
+    var recentStyles by mutableStateOf((listOf(styles.now(Json.text(kept["style"]).ifEmpty { "apa" })) + Json.text(kept["styles-recent"]).split(' ').filter { it.isNotEmpty() }).distinct()); private set
+    private fun hand(id: String): CslHand = styles.handOrNull(id.ifEmpty { "apa" }, language) ?: styles.hand("apa", language)
+    fun takeStyle(id: String) = work.execute {
+        val h = try { styles.hand(id, language) } catch (e: Styles.Unusable) { ui.execute { chips.say(e.message.orEmpty()) }; return@execute }
+        ui.execute { taken = h; recentStyles = (listOf(h.id) + recentStyles).distinct().take(12); keepPref("style", h.id); keepPref("styles-recent", recentStyles.joinToString(" ")) }
+    }
+    fun takeLanguage(l: String) { language = l; keepPref("language", l); val id = style.id; work.execute { val h = hand(id); ui.execute { taken = h } } }
+    fun listStyles() { work.execute { val l = styles.all(); ui.execute { styleList = l } } }
+
+    private fun <T> styleWork(what: String, act: () -> T, then: (T) -> Unit) {
+        if (busy != null) return; busy = what; problem = null
+        work.execute {
+            val r = runCatching(act); val l = styles.all()
+            ui.execute { busy = null; styleList = l; r.onSuccess(then).onFailure { problem = it.message ?: "That did not work. Nothing was changed." } }
+        }
+    }
+    fun addStyle() = side.pickFiles("Choose citation styles (.csl)", true) { l -> if (l.isNotEmpty()) addStyles(l) }
+    fun addStyles(files: List<File>) = styleWork("Reading the style…", { files.map { f -> styleFiles.add(f.readText(), f.nameWithoutExtension).also { styles.forget() } } }) { l -> chips.say(if (l.size == 1) "“${l[0].title}” added" else "${l.size} styles added"); l.firstOrNull()?.let { takeStyle(it.id) } }
+    /** Styles of the person's own Zotero, from its data folder ([folder]): read, never changed. */
+    fun stylesFromZotero(folder: File = File(home(), "Zotero/styles")) {
+        if (!folder.isDirectory) { problem = "Zotero's styles were not found in ${folder.path}. If Zotero keeps its data elsewhere, use “From a file” and choose them there."; return }
+        styleWork("Reading Zotero's styles…", { styleFiles.addAll(folder).also { styles.forget() } }) { (n, bad) -> chips.say(if (n == 0) "Nothing new there" else "$n styles added"); if (bad.isNotEmpty()) problem = "Not taken: ${bad.take(3).joinToString("; ")}${if (bad.size > 3) "; and ${bad.size - 3} more" else ""}" }
+    }
+    fun removeStyle(s: StyleAbout) = styleWork("Deleting…", { styleFiles.remove(s.id).also { styles.forget() } }) { was ->
+        if (style.id == s.id) takeStyle("apa")
+        recentStyles = recentStyles - s.id
+        if (was != null) chips.offer("“${s.title}” deleted", "Undo") { styleWork("Putting it back…", { if (s.where == "mine") styleFiles.keepMine(s.id, was) else styleFiles.add(was, s.id); styles.forget() }) {} }
+    }
+    /** Keeps a style made here under [title]; a new one gets a file of its own. */
+    fun keepStyle(id: String?, title: String, edit: StyleEdit, then: () -> Unit) {
+        val to = id ?: StyleEdit.slug(title).let { s -> generateSequence(1) { it + 1 }.map { if (it == 1) s else "$s-$it" }.first { n -> styles.text(n) == null } }
+        edit.own(title, to, java.time.LocalDate.now().toString())
+        styleWork("Saving…", { styleFiles.keepMine(to, edit.xml()).also { styles.forget() } }) { takeStyle(to); chips.say("“$title” saved"); then() }
+    }
+    fun exportStyle(s: StyleAbout) = side.saveFile("Save the style", File(home(), "${s.id}.csl")) { f -> if (f != null) styleWork("Writing ${f.name}…", { SafeFile.writeText(f, styles.text(s.id).orEmpty()) }) { side.written(f) { chips.say(it) } } }
     private fun keepPref(k: String, v: String) {
         kept = kept + (k to v)
         val all = kept
@@ -344,17 +394,20 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         return some.sortedWith(if (ascending) up else up.reversed())
     }
 
-    fun copy(s: Styled, what: String) { side.copy(s.text, html(listOf(s))); chips.say("$what copied") }
+    fun copy(s: Rich, what: String) { side.copy(CslHand.plain(s), s.html()); chips.say("$what copied") }
     fun copy(s: String, what: String) { side.copy(s, null); chips.say("$what copied") }
 
-    /** Several works as one bracket, "(Okafor et al., 2019; Tanaka, 2018)"; a numbered style has no numbers outside a document. */
-    fun citationOf(works: List<Work>): String {
-        val w = if (style.numeric) works else works.sortedBy(Formatter::sortKey)
-        return Formatter.bracket(w.mapIndexed { i, x -> Formatter.inText(x, style, i + 1) }, style)
+    /** Each work's own fields, all of them: a style may ask for more than a [Work] holds. */
+    private fun source(): (Work) -> Map<String, Any?>? { val m = java.util.IdentityHashMap<Work, Map<String, Any?>>(); for (r in rows) m[r.work] = r.item.csl; return { m[it] } }
+    fun shown(r: Row): CslHand.Shown = style.show(r.work, r.item.csl)
+    /** Several works as one citation, "(Okafor et al., 2019; Tanaka, 2018)", each with its place and words when they were given. */
+    fun cited(said: List<CslHand.Said>): Rich = style.compose(listOf(said), source = source()).citations[0]
+    fun listOf(works: List<Work>): List<Rich> = style.compose(emptyList(), works, source = source()).entries.map { it.second }
+    fun copyCitation(works: List<Work>) { val c = cited(works.map { CslHand.Said(it) }); if (c.isEmpty) chips.say("${style.label} has nothing to show for this") else copy(c, "Citation") }
+    fun copyList(works: List<Work>) {
+        if (!style.listed) { chips.say("${style.label} has no list of works"); return }
+        val l = listOf(works); side.copy(l.joinToString("\n") { it.text }, html(l, style.style.hanging)); chips.say(if (l.size == 1) "Entry copied" else "${l.size} entries copied")
     }
-    fun listOf(works: List<Work>): List<Styled> = (if (style.numeric) works else works.sortedBy(Formatter::sortKey)).mapIndexed { i, w -> Formatter.entryStyled(w, style, if (style.numeric) i + 1 else null) }
-    fun copyCitation(works: List<Work>) = copy(citationOf(works), "Citation")
-    fun copyList(works: List<Work>) { val l = listOf(works); side.copy(l.joinToString("\n") { it.text }, html(l)); chips.say(if (l.size == 1) "Entry copied" else "${l.size} entries copied") }
 
     // ── a Word document ──────────────────────────────────────────────────
 
@@ -391,12 +444,14 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         }
     }
     fun makeLive() = writeDoc("live", "Finding each citation's work…") { s, w -> w.linked(if (s.size == 0) w.library() else s.library(), style) }
-    fun restyle(to: Style) = writeDoc(to.label, "Writing it in ${to.label}…") { _, w -> w.restyled(to) }
+    fun restyle(to: CslHand) = writeDoc(to.label.filter { it !in "/\\:()" }.take(40).trim(), "Writing it in ${to.label}…") { _, w -> w.restyled(to) }
     fun mend() = writeDoc("mended", "Mending…") { _, w -> w.mended().let { (f, n) -> WordChange(f, if (n == 0) emptyList() else listOf("$n citation${if (n == 1) "" else "s"} mended"), emptyList()) } }
 
-    /** Files dropped on the window, or named when it was started: a Word document to its page, anything else into the library. */
+    /** Files dropped on the window, or named when it was started: a Word document to its page, a citation style to the styles, anything else into the library. */
     fun handed(files: List<File>) {
-        val (word, other) = files.filter { it.isFile }.partition { it.extension.lowercase() == "docx" }
+        val (styles, rest) = files.filter { it.isFile }.partition { it.extension.lowercase() == "csl" }
+        val (word, other) = rest.partition { it.extension.lowercase() == "docx" }
+        if (styles.isNotEmpty()) { stylesAsked++; addStyles(styles) }
         word.firstOrNull()?.let(::openDoc)
         if (other.isNotEmpty()) { importAsked++; fromFiles(other) }
     }
@@ -404,7 +459,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     // last: everything above has its first value by then
     init {
         work.execute {
-            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }; show() }
+            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }; show(); first }
             catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
         }
     }
@@ -413,7 +468,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         /** How many of the newest works “Recently added” shows. */
         const val RECENT = 100
         fun home() = File(System.getProperty("user.home").orEmpty().ifEmpty { "/" })
-        private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        fun html(l: List<Styled>): String = l.joinToString("") { s -> "<p>" + s.runs().joinToString("") { (t, i) -> if (i) "<i>${esc(t)}</i>" else esc(t) } + "</p>" }
+        /** A list as a word processor takes it in, with its lines set in when the style wants that. */
+        fun html(l: List<Rich>, hanging: Boolean): String = l.joinToString("") { "<p${if (hanging) " style=\"padding-left:2em;text-indent:-2em\"" else ""}>${it.html()}</p>" }
     }
 }

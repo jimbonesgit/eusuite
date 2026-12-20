@@ -7,10 +7,10 @@ package com.eumeter.eureferences
  */
 object LiveStyle {
     /** One citation's new text, or why it is left ([text] null). [up]: plain numbers to be raised by the host. */
-    class Out(val text: String?, val up: Boolean = false, val citation: LiveCitation? = null, val why: String = "")
+    class Out(val text: String?, val up: Boolean = false, val citation: LiveCitation? = null, val why: String = "", /** The same with every look the style gives it, from a CSL style. */ val rich: Rich? = null)
 
     /** [out] in the order the citations came; [lines] the reference list, in the style's order. */
-    class Plan(val out: List<Out>, val lines: List<Styled>, val works: List<Work>)
+    class Plan(val out: List<Out>, val lines: List<Styled>, val works: List<Work>, val rich: List<Rich> = emptyList())
 
     /** A work's one identity across the citations: its first address, else all of its data. */
     fun same(i: LiveItem): String = i.uris.firstOrNull() ?: Json.line(i.csl)
@@ -20,13 +20,37 @@ object LiveStyle {
      * a citation is to be left as it stands (changed by hand), or null. A citation whose work the document does not
      * carry is left too.
      */
-    fun plan(live: List<LiveCitation>, style: Style, numbers: NumberForm = NumberForm.SQUARE, leave: (Int) -> String? = { null }): Plan {
+    fun plan(live: List<LiveCitation>, style: Hand, numbers: NumberForm? = null, notes: List<Int>? = null, leave: (Int) -> String? = { null }): Plan =
+        if (style is CslHand) csl(live, style.numbered(numbers), notes, leave) else ours(live, style as Style, numbers ?: NumberForm.SQUARE, leave)
+
+    private class Met(val usable: List<Boolean>, val first: Map<String, Work>)
+    private fun met(live: List<LiveCitation>): Met {
         val usable = live.map { c -> c.items.all { it.work != null } }
         val works = LinkedHashMap<String, Work>()
         for ((k, c) in live.withIndex()) if (usable[k]) for (i in c.items) works.getOrPut(same(i)) { i.work!! }
         // two people's copies of one work are one work
         val first = LinkedHashMap<String, Work>()
         for ((k, w) in works) first[k] = first.values.firstOrNull { it === w || (w.doi.isNotEmpty() && normalDoi(w.doi) == normalDoi(it.doi)) || (w.year == it.year && Works.same(w, it, 0.95)) } ?: w
+        return Met(usable, first)
+    }
+
+    /** [notes]: the footnote each citation stands in, 0 in the text; left out, what each citation says of itself. */
+    private fun csl(live: List<LiveCitation>, hand: CslHand, notes: List<Int>?, leave: (Int) -> String?): Plan {
+        val m = met(live); val data = HashMap<Work, Map<String, Any?>?>(); for ((k, c) in live.withIndex()) if (m.usable[k]) for (i in c.items) m.first.getValue(same(i)).let { w -> if (w !in data) data[w] = i.csl }
+        val at = live.indices.filter { m.usable[it] }
+        val c = hand.compose(at.map { k -> live[k].items.map { i -> CslHand.Said(m.first.getValue(same(i)), Json.text(i.json["locator"]), Json.text(i.json["label"]).ifEmpty { "page" }, i.prefix, i.suffix, i.suppressAuthor, i.authorOnly) } },
+            notes = at.map { notes?.get(it) ?: live[it].note }) { data[it] }
+        val out = live.mapIndexed { k, l ->
+            if (!m.usable[k]) return@mapIndexed Out(null, why = "its work is not in the document")
+            leave(k)?.let { return@mapIndexed Out(null, why = it) }
+            val r = c.citations[at.indexOf(k)]; if (r.isEmpty) return@mapIndexed Out(null, why = "nothing to show in ${hand.label}, left as written")
+            val up = CslHand.raised(r); Out(r.text, up, l.reading(r.styled(), up), rich = r)
+        }
+        return Plan(out, c.entries.map { it.second.styled() }, c.entries.map { it.first }, c.entries.map { it.second })
+    }
+
+    private fun ours(live: List<LiveCitation>, style: Style, numbers: NumberForm, leave: (Int) -> String?): Plan {
+        val met = met(live); val usable = met.usable; val first = met.first
         val ordered = first.values.distinct()
         val number = ordered.withIndex().associate { it.value to it.index + 1 }
         val letter = HashMap<Work, String>()

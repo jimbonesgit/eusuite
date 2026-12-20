@@ -7,15 +7,49 @@
 import com.eumeter.eureferences.Arrangement
 import com.eumeter.eureferences.Carried
 import com.eumeter.eureferences.CslJson
+import com.eumeter.eureferences.CslStyle
 import com.eumeter.eureferences.EditorRules
 import com.eumeter.eureferences.Json
 import com.eumeter.eureferences.ListLibrary
 import com.eumeter.eureferences.ReferenceLibrary
+import com.eumeter.eureferences.StyleAbout
+import com.eumeter.eureferences.StyleFiles
+import com.eumeter.eureferences.Styles
+import com.eumeter.eureferences.XmlTree
 
 private var library: ReferenceLibrary = ListLibrary(emptyList())
 private var libraryName = ""
 private var arranged = Arrangement()
-private val rules = EditorRules({ arranged }) { _ -> library to emptyList() }
+private val shipped = HashMap<String, String>(); private val picked = LinkedHashMap<String, String>(); private val locales = LinkedHashMap<String, String>()
+private var listed: List<StyleAbout>? = null
+private val styles = Styles(object : StyleFiles {
+    override fun all() = listed ?: (picked.entries.mapNotNull { StyleAbout.of(it.key, it.value, "added") } + shipped.entries.filter { it.key !in picked }.mapNotNull { StyleAbout.of(it.key, it.value, "") }).also { listed = it }
+    override fun style(id: String) = picked[id] ?: shipped[id]
+    override fun locale(lang: String) = locales[lang]
+    override val languages get() = locales.keys.toList()
+})
+private val rules = EditorRules({ arranged }, { if (shipped.isEmpty() && picked.isEmpty()) null else styles }) { _ -> library to emptyList() }
+
+/** The styles and languages the add-on carries (styles.js): {"styles":{id: csl},"locales":{"en-US": xml}}. */
+@JsExport
+fun useStyles(json: String) {
+    val o = Json.obj(Json.parse(json)) ?: return
+    Json.obj(o["styles"])?.forEach { (k, v) -> shipped[k.toString()] = Json.text(v) }; Json.obj(o["locales"])?.forEach { (k, v) -> locales[k.toString()] = Json.text(v) }
+    listed = null; styles.forget()
+}
+
+/** A .csl file the person picked. Answers {"ok":true,"id":…,"label":…}, or what is wrong with it, with its line. */
+@JsExport
+fun addStyle(name: String, text: String): String = Json.line(
+    try {
+        val s = CslStyle.parse(text.removePrefix("\uFEFF")); val id = s.info.id.substringAfterLast('/').removeSuffix(".csl").ifEmpty { name.removeSuffix(".csl") }
+        val was = picked[id]; picked[id] = text; listed = null; styles.forget()
+        try { mapOf("ok" to true, "id" to id, "label" to styles.hand(id).label) } catch (e: Styles.Unusable) { if (was == null) picked.remove(id) else picked[id] = was; listed = null; styles.forget(); mapOf("ok" to false, "error" to e.message) }
+    } catch (e: XmlTree.Bad) { mapOf("ok" to false, "error" to "$name: ${e.message}") }
+)
+
+@JsExport
+fun forgetStyle(id: String) { picked.remove(id); listed = null; styles.forget() }
 
 /**
  * Takes the library from a file the person picked: its [name] (the ending says BibTeX, CSL-JSON or RIS) and its

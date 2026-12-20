@@ -27,7 +27,7 @@ object Corrections {
      * already has stay exactly as they are written and new ones go in square brackets. Given, every numbered
      * citation the library knows is set that way: [1], (1) or ¹.
      */
-    fun propose(text: String, library: ReferenceLibrary, style: Style, numberForm: NumberForm? = null): List<Edit> {
+    fun propose(text: String, library: ReferenceLibrary, style: Hand, numberForm: NumberForm? = null): List<Edit> {
         val form = numberForm ?: NumberForm.SQUARE
         val edits = ArrayList<Edit>()
         val meant = Meant(text, library)
@@ -52,47 +52,65 @@ object Corrections {
             } else cited.forEachIndexed { i, w -> numberOf[w] = i + 1 }
         }
 
+        // A CSL style writes the whole document at once: what each citation reads and each entry says, by the same numbers and letters.
+        val six = style as? Style; val hand = (style as? CslHand)?.numbered(numberForm)
+        val said = HashMap<Citation, List<Rich>>(); var lines: Map<Work, Rich> = emptyMap()
+        if (hand != null) {
+            val listedWorks = report.entries.mapNotNull { e -> libraryWork(e)?.let { it to (e.label ?: (e.index + 1)) } }
+            val clusters = ArrayList<List<CslHand.Said>>(); val whose = ArrayList<Citation>()
+            for (c in report.citations) { val ws = c.refs.map { found[it]?.work ?: return@map null }; if (c.partial || ws.isEmpty() || ws.any { it == null }) continue
+                val l = c.refs.mapIndexed { i, r -> CslHand.Said(ws[i]!!, r.locator, prefix = r.prefix, withoutNames = c.pageOnly) }
+                if (c.narrative && l.size == 1) { val s = l[0]; clusters += listOf(CslHand.Said(s.work, onlyNames = true)); clusters += listOf(CslHand.Said(s.work, s.place, withoutNames = true)); whose += c; whose += c } else { clusters += l; whose += c } }
+            val made = hand.compose(clusters, listedWorks.map { it.first }.distinct(), numbers = if (style.numeric && wasNumeric) listedWorks.reversed().toMap() + numberOf else emptyMap()) { library.source(it) }
+            for ((i, c) in whose.withIndex()) said[c] = (said[c] ?: emptyList()) + made.citations[i]
+            lines = made.lines; if (style.numeric) for ((w, n) in made.numbers) numberOf[w] = n
+        }
+
         // Year letters: two cited works that would read the same in the text get a and b, in title order.
         val letterOf = HashMap<Work, String>()
-        if (!style.numeric) {
-            cited.groupBy { Formatter.authorsInText(it, style) + "|" + it.year }.values.filter { it.size > 1 }.forEach { same ->
+        if (six != null && !six.numeric) {
+            cited.groupBy { Formatter.authorsInText(it, six) + "|" + it.year }.values.filter { it.size > 1 }.forEach { same ->
                 same.sortedBy { Names.fold(it.title) }.forEachIndexed { i, w -> letterOf[w] = ('a' + i).toString() }
             }
         }
         fun letter(w: Work): String? = letterOf[w]
         // MLA has no year to hang a letter on: works that would read the same take a short title instead
-        val titled: Set<Work> = if (style != Style.MLA) emptySet() else cited.groupBy { Formatter.authorsInText(it, style) }.values.filter { it.size > 1 }.flatten().toSet()
+        val titled: Set<Work> = if (six != Style.MLA) emptySet() else cited.groupBy { Formatter.authorsInText(it, six) }.values.filter { it.size > 1 }.flatten().toSet()
         // a page from an MLA citation is bare ("14"); the other styles say what the number is
-        fun place(r: CiteRef): String = if (r.kind == CiteKind.AUTHOR_PAGE && style != Style.MLA) Formatter.pageWord(r.locator) else r.locator
+        fun place(r: CiteRef): String = if (r.kind == CiteKind.AUTHOR_PAGE && six != Style.MLA) Formatter.pageWord(r.locator) else r.locator
         fun formOf(c: Citation) = if (c.superscript) NumberForm.SUPERSCRIPT else if (c.round) NumberForm.ROUND else NumberForm.SQUARE
 
         // ---- the citations ----
         for (c in report.citations) {
-            if (c.partial || c.refs.isEmpty()) continue
+            // a citation typed in the text cannot become a footnote here
+            if (c.partial || c.refs.isEmpty() || style.note) continue
             val works = c.refs.map { found[it] ?: return@map null }
             if (works.any { it == null }) continue
             // a number that stays the same number needs no rewriting, whatever its brackets look like — unless a form was asked for and this is not it
             if (style.numeric && wasNumeric && c.kind == CiteKind.NUMBERED && (numberForm == null || formOf(c) == numberForm)) continue
             val first = works[0]!!.work
-            val written = when {
+            val written = if (hand != null) {
+                if (c.narrative && c.refs.size != 1) continue
+                val r = said[c] ?: continue; if (c.narrative) hand.narrative(first, r[0].text, r[1]) else CslHand.plain(r[0]).ifEmpty { null } ?: continue
+            } else when {
                 // "(14)" with the name elsewhere in the sentence: only the bracket is ours to write
                 c.pageOnly -> when {
-                    style == Style.MLA -> "(" + Formatter.barePages(c.refs[0].locator) + ")"
-                    style.numeric -> Formatter.numberBracket(Formatter.inText(first, style, numberOf[first], place(c.refs[0])), form)
+                    six == Style.MLA -> "(" + Formatter.barePages(c.refs[0].locator) + ")"
+                    style.numeric -> Formatter.numberBracket(Formatter.inText(first, six!!, numberOf[first], place(c.refs[0])), form)
                     else -> "(" + ((first.year?.toString() ?: "n.d.") + (letter(first) ?: first.yearSuffix)) + ", " + place(c.refs[0]) + ")"
                 }
-                c.narrative && c.refs.size == 1 -> Formatter.narrative(first, style, numberOf[first], place(c.refs[0]), letter(first), form)
+                c.narrative && c.refs.size == 1 -> Formatter.narrative(first, six!!, numberOf[first], place(c.refs[0]), letter(first), form)
                 c.narrative -> continue
                 style.numeric && c.refs.all { it.locator.isBlank() && it.prefix.isBlank() } -> Formatter.numberBracket(Formatter.numbers(works.map { numberOf[it!!.work] ?: 0 }), form)
                 // a number with a page or a lead-in word stands in a bracket of its own: "[5], see also [6, p. 2]"
                 style.numeric -> c.refs.mapIndexed { i, r ->
                     val w = works[i]!!.work
-                    (if (r.prefix.isBlank()) "" else r.prefix.trim() + " ") + Formatter.numberBracket(Formatter.inText(w, style, numberOf[w], place(r)), form)
+                    (if (r.prefix.isBlank()) "" else r.prefix.trim() + " ") + Formatter.numberBracket(Formatter.inText(w, six!!, numberOf[w], place(r)), form)
                 }.joinToString(", ")
                 else -> Formatter.bracket(c.refs.mapIndexed { i, r ->
                     val w = works[i]!!.work
-                    (if (r.prefix.isBlank()) "" else r.prefix.trim() + " ") + Formatter.inText(w, style, numberOf[w], place(r), letter(w), withTitle = w in titled)
-                }, style)
+                    (if (r.prefix.isBlank()) "" else r.prefix.trim() + " ") + Formatter.inText(w, six!!, numberOf[w], place(r), letter(w), withTitle = w in titled)
+                }, six!!)
             }
             val raised = written.isNotEmpty() && written[0] in "⁰¹²³⁴⁵⁶⁷⁸⁹"
             // what replaces a superscript needs a space in front; a superscript itself sits on the word before it, so the gap goes
@@ -111,15 +129,16 @@ object Corrections {
         }
 
         // ---- the list ----
-        fun write(w: Work) = Formatter.entryStyled(w, style, numberOf[w], letter(w))
+        fun write(w: Work, number: Int? = numberOf[w]): Styled = if (six != null) Formatter.entryStyled(w, six, number, letter(w)) else lines[w]?.styled() ?: Styled("")
+        if (hand != null && !hand.listed) return edits
         fun edit(start: Int, end: Int, old: String, new: Styled, why: String) = Edit(start, end, old, new.text, why, new.italics)
         val section = report.section
         if (section == null || report.entries.isEmpty()) {
             if (cited.isNotEmpty() && section == null) {
                 val ordered = if (style.numeric) cited.sortedBy { numberOf[it] ?: Int.MAX_VALUE } else cited.sortedBy(Formatter::sortKey)
                 val lead = if (text.endsWith("\n\n")) "" else if (text.endsWith("\n")) "\n" else "\n\n"
-                val heading = if (style == Style.MLA) "Works Cited" else "References"
-                edits += edit(text.length, text.length, "", Styled("$lead$heading\n\n") + Styled.join(ordered.map { write(it) }, "\n") + "\n", "reference list added: ${cited.size} cited work${if (cited.size == 1) "" else "s"}")
+                val heading = if (six == Style.MLA || style.id == "modern-language-association") "Works Cited" else if (style.note) "Bibliography" else "References"
+                if (ordered.isNotEmpty()) edits += edit(text.length, text.length, "", Styled("$lead$heading\n\n") + Styled.join(ordered.map { write(it) }, "\n") + "\n", "reference list added: ${cited.size} cited work${if (cited.size == 1) "" else "s"}")
             }
             return edits
         }
@@ -142,7 +161,7 @@ object Corrections {
                 when {
                     w == null -> rows += Row(Formatter.sortKey(e.work), Int.MAX_VALUE, Styled(if (style.numeric) own else strip.replace(own, "")))
                     !done.add(w) -> {}
-                    style.numeric && numberOf[w] == null -> rows += Row(Formatter.sortKey(w), Int.MAX_VALUE, Formatter.entryStyled(w, style, null, null))
+                    style.numeric && numberOf[w] == null -> rows += Row(Formatter.sortKey(w), Int.MAX_VALUE, if (six != null) Formatter.entryStyled(w, six, null, null) else write(w))
                     else -> rows += Row(Formatter.sortKey(w), numberOf[w] ?: 0, write(w))
                 }
             }
@@ -163,7 +182,7 @@ object Corrections {
         for (e in entries) {
             val w = libraryWork(e) ?: continue
             val number = if (style.numeric) (e.label ?: (e.index + 1)) else null
-            val new = Formatter.entryStyled(w, style, number, letter(w))
+            val new = if (six != null) Formatter.entryStyled(w, six, number, letter(w)) else write(w)
             val old = text.substring(e.start, e.end)
             if (flat(new.text) == flat(old)) continue
             val diffs = Compare.differences(e.work.copy(doi = e.work.doi), w).filter { it.field in setOf("year", "authors", "doi") || (it.field == "title" && Names.titleSimilarity(it.old, it.new) < 0.8) }
@@ -174,7 +193,7 @@ object Corrections {
             val reason = "entry added: ${w.label()} is cited but not in the list"
             if (style.numeric) {
                 val at = entries.last().end
-                edits += edit(at, at, "", Styled(gap) + Formatter.entryStyled(w, style, numberOf[w], null), reason)
+                edits += edit(at, at, "", Styled(gap) + write(w), reason)
             } else {
                 // put where the alphabet puts it
                 val key = Formatter.sortKey(w)

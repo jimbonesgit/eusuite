@@ -5,13 +5,16 @@
 	'use strict';
 	var D = window.fakeWord = { paras: [], fields: {}, nextField: 1, selection: null, sets: { '1.3': true, '1.4': true, '1.5': true }, allowFields: true, log: [] };
 	function cells(t, extra) { return Array.from(t).map(function (c) { return Object.assign({ c: c, i: false, sup: false, f: 0 }, extra || {}); }); }
-	D.load = function (paras) { D.paras = paras.map(function (p) { return typeof p === 'string' ? cells(p) : p; }); D.fields = {}; D.selection = null; };
+	D.load = function (paras) { D.paras = paras.map(function (p) { return typeof p === 'string' ? cells(p) : p; }); D.fields = {}; D.selection = null; D.notes = []; };
 	D.cells = cells;
 	D.text = function (k) { return D.paras[k].map(function (x) { return x.c; }).join(''); };
 	D.all = function () { return D.paras.map(function (_, k) { return D.text(k); }).join('\n'); };
 	/* a field around new letters: [code], its shown text [t], placed at paragraph [p], letter [at] */
 	D.addField = function (p, at, code, t) { var id = D.nextField++; D.fields[id] = { code: code }; D.paras[p].splice.apply(D.paras[p], [at, 0].concat(cells(t, { f: id }))); return id; };
-	D.fieldText = function (id) { var out = ''; D.paras.forEach(function (p) { p.forEach(function (x) { if (x.f === id) out += x.c; }); }); return out; };
+	/* footnotes: each a paragraph of its own under a name ("n1"), in the order they stand */
+	D.notes = [];
+	D.everywhere = function () { return D.paras.concat(D.notes.map(function (n) { return D.paras[n]; })); };
+	D.fieldText = function (id) { var out = ''; D.everywhere().forEach(function (p) { p.forEach(function (x) { if (x.f === id) out += x.c; }); }); return out; };
 
 	function Range(p, s, e, f) { this.p = p; this.s = s; this.e = e; this.f = f || 0; var self = this; this.font = {}; ['italic', 'superscript'].forEach(function (k) { Object.defineProperty(self.font, k, { set: function (v) { for (var i = self.s; i < self.e; i++) D.paras[self.p][i][k === 'italic' ? 'i' : 'sup'] = !!v; } }); }); }
 	Range.prototype.load = function () { return this; };
@@ -46,15 +49,18 @@
 		var id = D.nextField++; D.fields[id] = { code: (type === 'Addin' ? 'ADDIN ' : '') + code };
 		return new Field(id, new Range(this.p, this.s, this.s, id));
 	};
+	Range.prototype.insertFootnote = function (t) { var n = 'n' + (D.notes.length + 1); D.notes.push(n); D.paras[n] = cells(t); return noteItem(n); };
+	function noteItem(n) { return { load: function () { return this; }, body: { getRange: function () { return new Range(n, D.paras[n].length, D.paras[n].length); }, get fields() { return fieldsIn([D.paras[n]]); } } }; }
+	function fieldsIn(paras) { var ids = []; paras.forEach(function (p) { p.forEach(function (x) { if (x.f && ids.indexOf(x.f) < 0) ids.push(x.f); }); }); return { items: ids.map(function (id) { return new Field(id, resultOf(id)); }), load: function () { return this; } }; }
 	Range.prototype.search = function (t, opts) { return search(t, this); };
 
 	function Field(id, result) { this.id = id; this.result = result; }
 	Object.defineProperty(Field.prototype, 'code', { get: function () { return D.fields[this.id] ? D.fields[this.id].code : ''; }, set: function (v) { D.fields[this.id].code = v; } });
 	Field.prototype.load = function () { return this; };
-	Field.prototype.delete = function () { var id = this.id; D.paras.forEach(function (p) { for (var i = p.length - 1; i >= 0; i--) if (p[i].f === id) p.splice(i, 1); }); delete D.fields[id]; };
+	Field.prototype.delete = function () { var id = this.id; D.everywhere().forEach(function (p) { for (var i = p.length - 1; i >= 0; i--) if (p[i].f === id) p.splice(i, 1); }); delete D.fields[id]; };
 
 	function resultOf(id) {
-		for (var p = 0; p < D.paras.length; p++) { var s = -1, e = -1; D.paras[p].forEach(function (x, i) { if (x.f === id) { if (s < 0) s = i; e = i + 1; } }); if (s >= 0) return new Range(p, s, e, id); }
+		var all = Object.keys(D.paras); for (var k = 0; k < all.length; k++) { var p = /^n/.test(all[k]) ? all[k] : +all[k], s = -1, e = -1; D.paras[p].forEach(function (x, i) { if (x.f === id) { if (s < 0) s = i; e = i + 1; } }); if (s >= 0) return new Range(p, s, e, id); }
 		return new Range(0, 0, 0, id);
 	}
 	function search(t, within) {
@@ -73,9 +79,10 @@
 		get paragraphs() { return { items: D.paras.map(function (_, k) { return { text: D.text(k) }; }), load: function () { return this; } }; },
 		get fields() {
 			var ids = []; D.paras.forEach(function (p) { p.forEach(function (x) { if (x.f && ids.indexOf(x.f) < 0) ids.push(x.f); }); });
-			Object.keys(D.fields).map(Number).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
+			Object.keys(D.fields).map(Number).forEach(function (id) { if (ids.indexOf(id) < 0 && !D.notes.some(function (n) { return D.paras[n].some(function (x) { return x.f === id; }); })) ids.push(id); });
 			return { items: ids.map(function (id) { return new Field(id, resultOf(id)); }), load: function () { return this; } };
 		},
+		get footnotes() { return { items: D.notes.map(noteItem), load: function () { return this; } }; },
 		search: function (t) { return search(t, null); }
 	};
 	window.Word = {

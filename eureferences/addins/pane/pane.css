@@ -40,3 +40,11 @@ body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans"
 .eu-note.bad { color: var(--eu-error); }
 .eu-note.quiet { font-size: 12px; }
 .eu-done { opacity: .55; }
+
+.eu-opts .eu-style { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eu-opts .eu-style::after { content: ' \25BE'; color: var(--eu-amber); }
+.eu-pick { display: block; width: 100%; text-align: left; padding: 7px 10px; margin: 0 0 4px; border-radius: 10px; background: var(--eu-surface); }
+.eu-pick.on { color: var(--eu-amber); }
+#eu-pane .eu-picked select { flex: 0 1 45%; width: auto; }
+#eu-pane .eu-picked input[type=text] { flex: 1 1 40%; min-width: 0; margin-top: 0; }
+#eu-pane .eu-language { width: auto; }

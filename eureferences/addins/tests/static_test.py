@@ -26,7 +26,7 @@ try:
 except ET.ParseError as e:
     check("manifest: well-formed", False, e)
 site = out / "word-site"
-for f in ["taskpane.html", "pane.js", "pane.css", "word-host.js", "eureferences.js", "index.html", "manifest.xml"] + [f"assets/icon-{n}.png" for n in (16, 32, 64, 80, 128)]:
+for f in ["taskpane.html", "pane.js", "pane.css", "word-host.js", "eureferences.js", "styles.js", "STYLES-NOTICE.txt", "index.html", "manifest.xml"] + [f"assets/icon-{n}.png" for n in (16, 32, 64, 80, 128)]:
     check("site has " + f, (site / f).is_file())
 for n in (16, 32, 64, 80, 128):
     png = (site / f"assets/icon-{n}.png").read_bytes()

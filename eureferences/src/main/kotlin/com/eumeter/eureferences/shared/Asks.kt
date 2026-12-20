@@ -72,12 +72,12 @@ internal fun Small(title: String, act: String?, onAct: () -> Unit, onDismiss: ()
 
 /** One line to type, ready to be typed in, its words selected; Enter is the act. */
 @Composable
-internal fun Line(value: String, onValue: (String) -> Unit, label: String, done: () -> Unit, modifier: Modifier = Modifier) {
+internal fun Line(value: String, onValue: (String) -> Unit, label: String, done: () -> Unit, modifier: Modifier = Modifier, /** The pointer starts in it. */ first: Boolean = true) {
     val focus = remember { FocusRequester() }
-    var v by remember { mutableStateOf(TextFieldValue(value, TextRange(0, value.length))) }
+    var v by remember { mutableStateOf(TextFieldValue(value, TextRange(if (first) 0 else value.length, value.length))) }
     if (v.text != value) v = TextFieldValue(value, TextRange(value.length))
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    EuOutlinedTextField(v, { v = it; onValue(it.text) }, modifier.fillMaxWidth().focusRequester(focus).testTag("line"), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }))
+    LaunchedEffect(Unit) { if (first) runCatching { focus.requestFocus() } }
+    EuOutlinedTextField(v, { v = it; onValue(it.text) }, modifier.fillMaxWidth().focusRequester(focus).testTag(if (first) "line" else label), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }))
 }
 
 @Composable

@@ -150,6 +150,9 @@ class LiveCitation(val json: Map<String, Any?>, val items: List<LiveItem>) {
     /** The person told Zotero to leave this one alone. */
     val keep: Boolean get() = properties?.get("dontUpdate") == true || !Json.text(properties?.get("custom")).isEmpty()
 
+    /** The footnote it stands in, 0 in the text. */
+    val note: Int get() = Json.text(properties?.get("noteIndex")).toDoubleOrNull()?.toInt() ?: 0
+
     /** The same citation reading [text] now. Everything else of it stays. */
     fun reading(text: Styled, raised: Boolean = false): LiveCitation {
         val p = LinkedHashMap(LiveField.strings(properties ?: emptyMap<String, Any?>()))
@@ -215,9 +218,9 @@ class LivePreferences(val xml: String) {
     /** The style among those written here, when it is one of them. */
     fun style(): Style? = Style.entries.firstOrNull { address(it) == styleName }
 
-    fun withStyle(style: Style): LivePreferences {
+    fun withStyle(style: Hand): LivePreferences {
         val tag = Regex("""<style\b[^>]*\bid="[^"]*"""").find(xml) ?: return of(style)
-        return LivePreferences(xml.replaceRange(tag.range, tag.value.replace(Regex("""\bid="[^"]*""""), """id="http://www.zotero.org/styles/${address(style)}"""")))
+        return LivePreferences(xml.replaceRange(tag.range, tag.value.replace(Regex("""\bid="[^"]*""""), """id="${XmlTree.escape(style.address)}"""")))
     }
 
     companion object {
@@ -231,8 +234,8 @@ class LivePreferences(val xml: String) {
             Style.MLA -> "modern-language-association"
         }
 
-        fun of(style: Style, locale: String = "en-US", session: String = LiveCitation.newId().take(8)): LivePreferences = LivePreferences(
-            """<data data-version="3"><session id="$session"/><style id="http://www.zotero.org/styles/${address(style)}" locale="$locale" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>""" +
+        fun of(style: Hand, locale: String = "en-US", session: String = LiveCitation.newId().take(8)): LivePreferences = LivePreferences(
+            """<data data-version="3"><session id="$session"/><style id="${XmlTree.escape(style.address)}" locale="$locale" hasBibliography="${if ((style as? CslHand)?.listed == false) 0 else 1}" bibliographyStyleHasBeenSet="0"/>""" +
                 """<prefs><pref name="fieldType" value="Field"/></prefs></data>""")
     }
 }

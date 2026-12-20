@@ -31,9 +31,9 @@ fi
 
 # The rules, by name: eureferences-core's files that run anywhere. Left out, being the JVM's: Platform.kt (ours is
 # kotlin/Platform.kt), LibraryFiles.kt, Crossref.kt, Zotero.kt, Shelf.kt, WordFile.kt, Check.kt, Editor.kt,
-# EditorHelper.kt. A new core file the rules need goes here.
+# EditorHelper.kt, StyleFolder.kt. A new core file the rules need goes here.
 CORE="$REPO/eureferences-core/src/main/kotlin/com/eumeter/eureferences"
-RULES=(Arrangement Capitals Corrections CslDate EditorRules Exchange Fields Format Gathered InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names RefList Resolver XmlTree ZoteroRdf)
+RULES=(Arrangement Capitals Corrections CslDate CslEngine CslItem CslLocale CslStyle CslText EditorRules Exchange Fields Format Gathered Hand InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names RefList Resolver StyleEdit Styles XmlTree ZoteroRdf)
 SRC=()
 for f in "${RULES[@]}"; do SRC+=("$CORE/$f.kt"); done
 SRC+=("$HERE/kotlin/Platform.kt" "$HERE/kotlin/Api.kt")
@@ -58,6 +58,24 @@ else
   echo "$NOW" > "$OUT/rules/stamp"
 fi
 
+# The styles and languages (the CSL project's, resources/csl with its NOTICE): all of them for Word; for Google Docs,
+# whose sidebar is one page and which has no footnotes of its own for an add-on, the styles that write in the text and
+# the larger languages.
+python3 - "$REPO/eureferences-core/src/main/resources/csl" "$OUT/styles.js" "$OUT/styles-docs.js" <<'PY'
+import sys, re, json
+from pathlib import Path
+src, word, docs = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+# only the blanks that indent the files are left out; what a term says stays
+def read(p): return re.sub(r">[ \t]*\n\s*<", "><", p.read_text(encoding="utf-8"))
+styles = {p.stem: read(p) for p in sorted((src / "styles").glob("*.csl"))}
+locales = {p.stem[len("locales-"):]: read(p) for p in sorted((src / "locales").glob("locales-*.xml"))}
+some = "en-US en-GB de-DE es-ES fr-FR it-IT ja-JP ko-KR nl-NL pl-PL pt-BR pt-PT ru-RU sv-SE zh-CN".split()
+head = "/* The citation styles and languages are the Citation Style Language project's (citationstyles.org) and their contributors', named in each, under Creative Commons Attribution-ShareAlike 3.0. */\n"
+def write(to, s, l): Path(to).write_text(head + "eureferences.useStyles(" + json.dumps(json.dumps({"styles": s, "locales": l}, ensure_ascii=False), ensure_ascii=False).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029").replace("</", "<\\/").replace("<!--", "<\\!--") + ");\n", encoding="utf-8")
+write(word, styles, locales)
+write(docs, {k: v for k, v in styles.items() if 'class="note"' not in v[:v.index("<info>")]}, {k: locales[k] for k in some})
+PY
+
 # The mark: R14 as the family's tiles, never redrawn here (scripts/family_icons.py sizes).
 ICONS="$OUT/icons"
 if [ ! -f "$ICONS/eureferences-80.png" ]; then
@@ -67,7 +85,8 @@ fi
 # Word: the site and its manifest.
 SITE="$OUT/word-site"
 rm -rf "$SITE" && mkdir -p "$SITE/assets"
-cp "$HERE/word/taskpane.html" "$HERE/word/word-host.js" "$HERE/pane/pane.js" "$HERE/pane/pane.css" "$RULESJS" "$SITE/"
+cp "$HERE/word/taskpane.html" "$HERE/word/word-host.js" "$HERE/pane/pane.js" "$HERE/pane/pane.css" "$RULESJS" "$OUT/styles.js" "$SITE/"
+cp "$REPO/eureferences-core/src/main/resources/csl/NOTICE.txt" "$SITE/STYLES-NOTICE.txt"
 cp "$HERE/word/index.html" "$SITE/index.html"
 for n in 16 32 64 80 128; do cp "$ICONS/eureferences-$n.png" "$SITE/assets/icon-$n.png"; done
 python3 - "$HERE/word/manifest.template.xml" "$OUT/manifest.xml" "$BASE" <<'PY'
@@ -83,16 +102,17 @@ cp "$OUT/manifest.xml" "$SITE/manifest.xml"
 GD="$OUT/gdocs"
 rm -rf "$GD" && mkdir -p "$GD"
 cp "$HERE/gdocs/Code.gs" "$HERE/gdocs/appsscript.json" "$GD/"
-python3 - "$HERE/gdocs/Sidebar.template.html" "$GD/Sidebar.html" "$RULESJS" "$HERE/pane/pane.js" "$HERE/gdocs/docs-host.js" "$HERE/pane/pane.css" <<'PY'
+python3 - "$HERE/gdocs/Sidebar.template.html" "$GD/Sidebar.html" "$RULESJS" "$OUT/styles-docs.js" "$HERE/pane/pane.js" "$HERE/gdocs/docs-host.js" "$HERE/pane/pane.css" <<'PY'
 import sys
-tpl, dst, rules, pane, host, css = sys.argv[1:]
+tpl, dst, rules, styles, pane, host, css = sys.argv[1:]
 def body(p):
     t = open(p, encoding="utf-8").read()
     # nothing in a script may close the script element it is inlined in
-    assert "<!--" not in t and "<script" not in t.lower(), p + " would end its script element early"
-    return t.replace("</script", "<\\/script")
+    assert "<script" not in t.lower(), p + " would end its script element early"
+    # the rules name XML's comment mark in their strings: "<\\!--" is the same string, and opens nothing in HTML
+    return t.replace("</script", "<\\/script").replace("<!--", "<\\!--")
 page = open(tpl, encoding="utf-8").read()
-for key, p in (("{{RULES}}", rules), ("{{PANE}}", pane), ("{{HOST}}", host)):
+for key, p in (("{{RULES}}", rules), ("{{STYLES}}", styles), ("{{PANE}}", pane), ("{{HOST}}", host)):
     assert page.count(key) == 1, key
     page = page.replace(key, body(p))
 assert page.count("{{CSS}}") == 1

@@ -40,11 +40,28 @@
     },
     {
      "title": "Copy",
-     "text": "A citation or a full reference in the style you want, ready to paste."
+     "text": "A citation or a full reference in the style you want, ready to paste: several works in one, with pages and words around them."
     },
     {
      "title": "Plain files",
      "text": "The library is a file other programs can read."
+    }
+   ]
+  },
+  {
+   "title": "Every citation style",
+   "items": [
+    {
+     "title": "The styles Zotero uses",
+     "text": "The same open format. APA, Chicago, MLA, Harvard, IEEE, Vancouver, Nature and more come with it, in 63 languages, and any journal's style file can be added."
+    },
+    {
+     "title": "Styles of your own",
+     "text": "Start from any style and change it in plain choices: how many names, “and” or “&”, italics, dates, order. You see it on your own works as you choose."
+    },
+    {
+     "title": "To take with you",
+     "text": "Yours is a normal style file. Zotero installs it as it is."
     }
    ]
   },
@@ -61,7 +78,7 @@
     },
     {
      "title": "Change the style",
-     "text": "The whole document at once."
+     "text": "The whole document at once, also into footnotes and back."
     },
     {
      "title": "Correct",
@@ -86,7 +103,7 @@
   },
   {
    "title": "Style",
-   "text": "APA, Harvard, Chicago, MLA, Vancouver or IEEE."
+   "text": "Any citation style, one of your own, and the language it writes in."
   },
   {
    "title": "What is corrected",
@@ -98,7 +115,7 @@
   },
   {
    "title": "Export",
-   "text": "As BibTeX or CSL JSON, for any other program."
+   "text": "As BibTeX, BibLaTeX, RIS, Zotero RDF or CSL JSON, for any other program."
   },
   {
    "title": "Dark, light or as the computer",
@@ -128,6 +145,8 @@
  "notyet": [
   "It has not yet been used on a real, long manuscript. Read the corrected copy before you send it.",
   "It works with Word files (.docx). Add-ons for Word and Google Docs exist but are not in any store.",
+  "It does not add works you did not cite to a document's list, nor shorten journal names.",
+  "It does not fetch styles: add a journal's style from its file, or on the computer from your Zotero.",
   "It does not look works up online: what is in no library of yours stays a question.",
   "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
  ],
@@ -145,6 +164,11 @@
    "caption": "One folder"
   },
   {
+   "file": "eureferences-phone-styles.webp",
+   "where": "phone",
+   "caption": "Choosing a style"
+  },
+  {
    "file": "eureferences-phone-work.webp",
    "where": "phone",
    "caption": "One work: its citation ready to copy, its folders, tags and notes"
@@ -160,6 +184,11 @@
    "caption": "A work beside the list"
   },
   {
+   "file": "eureferences-style.webp",
+   "where": "computer",
+   "caption": "A style of your own, seen on your works"
+  },
+  {
    "file": "eureferences-check.webp",
    "where": "computer",
    "caption": "What is cited but not listed, and listed but not cited"
@@ -169,6 +198,8 @@
   {
    "date": "2026-12-20",
    "items": [
+    "Every citation style in the format Zotero uses, in 63 languages, and styles of your own by plain choices.",
+    "Citations with pages, words around them and several works at once; a document into footnotes and back.",
     "Folders in folders, saved searches, tags with colours, notes, linked files and related works.",
     "From Zotero, folders, tags and notes now come too.",
     "Duplicates merged, a bin with everything put back as it was, and Undo for every change.",

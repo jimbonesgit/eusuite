@@ -180,7 +180,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
      * READING AS IT DID (a `@key` is written out in [style]); a reference list whose every entry is cited becomes the
      * live list. What is not sure is left alone and named. From then on Zotero, or [restyled], can rewrite them all.
      */
-    fun linked(library: ReferenceLibrary, style: Style): WordChange {
+    fun linked(library: ReferenceLibrary, style: Hand): WordChange {
         val done = ArrayList<String>(); val left = ArrayList<String>()
         if (preferences?.bookmarks == true) return WordChange(this, done, listOf("This document keeps its citations as bookmarks. In Zotero's Document Preferences choose Fields first; nothing was changed."))
         val meant = Meant(text, library)
@@ -209,8 +209,9 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             }
             while (start < c.end && text[start].isWhitespace()) start++
             val works = found.map { it!!.work }
-            val shown = if (c.kind == CiteKind.KEY) Formatter.bracket(c.refs.mapIndexed { i, r -> lead(r.prefix) + Formatter.inText(works[i], style, null, r.locator) }, style) else text.substring(start, c.end)
+            val shown = if (c.kind == CiteKind.KEY) (if (style is CslHand) style.compose(listOf(c.refs.mapIndexed { i, r -> CslHand.Said(works[i], r.locator, prefix = r.prefix) })) { library.source(it) }.citations[0].text else Formatter.bracket(c.refs.mapIndexed { i, r -> lead(r.prefix) + Formatter.inText(works[i], style as Style, null, r.locator) }, style as Style)) else text.substring(start, c.end)
             if (c.kind == CiteKind.KEY && style.numeric) { no("a key needs a number, which the list gives: restyle after making the others live"); continue }
+            if (c.kind == CiteKind.KEY && style.note) { no("${style.label} cites in footnotes: make it live in a style for the text, then change the style"); continue }
             val items = c.refs.mapIndexed { i, r -> LiveItem.of(works[i], library, r.prefix, if (r.kind == CiteKind.AUTHOR_PAGE) Formatter.pageWord(r.locator) else r.locator, suppressAuthor = c.narrative && c.kind != CiteKind.NUMBERED) }
             val span = Span(start, c.end, LiveField.code(LiveCitation.of(items, Styled(shown))), shown.takeIf { c.kind == CiteKind.KEY })
             if (!holds(span)) { no("it runs over the edge of a paragraph, a link or a tracked change"); continue }
@@ -239,9 +240,12 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
 
     /**
      * Every live citation and the live list written anew in [style]. A citation a person changed by hand is left
-     * as they wrote it, as Zotero leaves it. Citations inside notes are left: a note style is not one of ours.
+     * as they wrote it, as Zotero leaves it. A CSL style may cite in footnotes: then what stood in the text goes into
+     * footnotes of its own, and back again when a style for the text is chosen ([Notes]).
      */
-    fun restyled(style: Style, numbers: NumberForm = NumberForm.SQUARE): WordChange {
+    fun restyled(style: Hand, numbers: NumberForm? = null): WordChange {
+        if (style is CslHand) return Restyle(style.numbered(numbers)).go()
+        style as Style
         val done = ArrayList<String>(); val left = ArrayList<String>()
         if (preferences?.bookmarks == true) return WordChange(this, done, listOf("This document keeps its citations as bookmarks. In Zotero's Document Preferences choose Fields first; nothing was changed."))
         val all = citations.filter { it.part === body }
@@ -316,6 +320,101 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         return WordChange(out.checked(), done, left)
     }
 
+    /** [restyled] with a CSL style: the text and the notes together, in the order a reader meets them. */
+    private inner class Restyle(val hand: CslHand) {
+        private val w = body.w
+        private val done = ArrayList<String>(); private val left = ArrayList<String>()
+        /** Where a note is called in the text. */
+        private inner class Call(val part: Part, val id: String, val at: Int, val run: IntRange, val number: Int)
+        private inner class Spot(val cited: Cited, val call: Call?)
+
+        private fun calls(): List<Call> {
+            val out = ArrayList<Call>()
+            for (p in notes) { val tag = if (p.name.endsWith("endnotes.xml")) "$w:endnoteReference" else "$w:footnoteReference"; var n = 0
+                for (t in Xml.tags(body.xml)) if (t.name == tag && !t.close) { val id = attr(t.text(body.xml), "id") ?: continue; val from = maxOf(body.xml.lastIndexOf("<$w:r>", t.from), body.xml.lastIndexOf("<$w:r ", t.from)); out += Call(p, id, t.from, from until Xml.closing(body.xml, from, "$w:r"), ++n) } }
+            return out
+        }
+        private fun attr(tag: String, name: String) = Regex("""\s$w:$name\s*=\s*["']([^"']*)["']""").find(tag)?.groupValues?.get(1)
+        /** The note [f] stands in: its element's place in the notes. */
+        private fun noteOf(p: Part, at: Int): IntRange? { val tag = if (p.name.endsWith("endnotes.xml")) "${p.w}:endnote" else "${p.w}:footnote"; val from = maxOf(p.xml.lastIndexOf("<$tag ", at), p.xml.lastIndexOf("<$tag>", at)); return if (from < 0) null else (from until Xml.closing(p.xml, from, tag)).takeIf { at in it } }
+        private fun end(p: Part, f: Field) = Xml.closing(p.xml, f.resultTo, "${p.w}:r")
+
+        fun go(): WordChange {
+            if (preferences?.bookmarks == true) return WordChange(this@WordFile, done, listOf("This document keeps its citations as bookmarks. In Zotero's Document Preferences choose Fields first; nothing was changed."))
+            val calls = calls()
+            val spots = citations.map { c -> Spot(c, if (c.part === body) null else noteOf(c.part, c.field.codeFrom)?.let { r -> val id = attr(c.part.xml.substring(r.first, c.part.xml.indexOf('>', r.first) + 1), "id"); calls.firstOrNull { it.part === c.part && it.id == id } }) }
+                .filter { it.cited.part === body || it.call != null }.sortedWith(compareBy({ it.call?.at ?: it.cited.field.codeFrom }, { it.cited.field.codeFrom }))
+            val live = spots.filter { s -> s.cited.live != null && s.cited.live.items.all { it.work != null } }
+            (spots - live.toSet()).forEach { left += "\"${it.cited.shown}\": " + if (it.cited.kind == LiveField.Kind.OTHER) "another program's field, not read here" else "its work is not in the document" }
+            if (live.isEmpty()) return WordChange(this@WordFile, done, left)
+            // a note style: the numbers the notes will have once the citations of the text have theirs
+            val places = (calls.map { it.at } + (if (hand.note) live.filter { it.call == null }.map { it.cited.field.codeFrom } else emptyList())).sorted()
+            fun number(s: Spot): Int = if (s.call == null && !hand.note) 0 else places.indexOf(s.call?.at ?: s.cited.field.codeFrom) + 1
+            val plan = LiveStyle.plan(live.map { it.cited.live!! }, hand, notes = live.map { number(it) }) { i -> if (live[i].cited.changedByHand || live[i].cited.live!!.keep) "changed by hand, left as written" else null }
+
+            val cuts = HashMap<Part, ArrayList<Xml.Cut>>(); fun cut(p: Part, c: Xml.Cut) { cuts.getOrPut(p) { ArrayList() } += c }
+            var count = 0; var toNotes = 0; var toText = 0; val fresh = StringBuilder()
+            val foot = notes.firstOrNull { it.name.endsWith("footnotes.xml") }
+            var next = (foot?.let { p -> Regex("<${p.w}:footnote\\b[^>]*\\s${p.w}:id=\"(-?\\d+)\"").findAll(p.xml).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() } ?: 0).coerceAtLeast(0) + 1
+            for ((i, s) in live.withIndex()) {
+                val c = s.cited; val f = c.field; val o = plan.out[i]
+                if (o.rich == null) { left += "\"${c.shown}\": ${o.why}"; continue }
+                val code = LiveField.recode(f.code.toString(), o.citation!!)
+                val kept = c.part.rewritable(f, paragraphs = false)
+                if (kept == null || f.codePieces.isEmpty()) { left += "\"${c.shown}\": its field is built in a way not rewritten here"; continue }
+                val base = raised(f.runProperties, false)
+                val alone = s.call != null && noteOf(c.part, f.codeFrom)!!.let { r -> c.part.pieces.filter { it.xmlFrom in r }.all { it.inField || c.part.xml.substring(it.xmlFrom, it.xmlTo).isBlank() } && c.part.fields.count { it.codeFrom in r } == 1 }
+                if (hand.note && s.call == null) {
+                    // out of the text into a footnote; the blank before it goes, as a raised number stands on its word
+                    val id = next++; val before = body.pieces.lastOrNull { it.xmlTo <= f.codeFrom }
+                    if (before != null && !before.inField && before.paragraph == body.pieces.firstOrNull { it.xmlFrom >= f.codeFrom }?.paragraph && body.xml[before.xmlTo - 1] == ' ') cut(body, Xml.Cut(before.xmlTo - 1, before.xmlTo, ""))
+                    cut(body, Xml.Cut(f.codeFrom, end(body, f), "<$w:r>${raised(base, true)}<$w:footnoteReference $w:id=\"$id\"/></$w:r>" + kept))
+                    fresh.append("<$w:footnote $w:id=\"$id\"><$w:p>${if (hasStyle("FootnoteText")) "<$w:pPr><$w:pStyle $w:val=\"FootnoteText\"/></$w:pPr>" else ""}<$w:r>${raised("", true)}<$w:footnoteRef/></$w:r><$w:r><$w:t xml:space=\"preserve\"> </$w:t></$w:r>${begin("", code)}${run("", o.rich)}${end("")}</$w:p></$w:footnote>"); toNotes++; count++; continue
+                }
+                if (!hand.note && alone) {
+                    val call = s.call!!; val before = body.pieces.lastOrNull { it.xmlTo <= call.run.first }
+                    val gap = if (before == null || body.xml[before.xmlTo - 1].isWhitespace() || CslHand.raised(o.rich)) "" else "<$w:r><$w:t xml:space=\"preserve\"> </$w:t></$w:r>"
+                    cut(body, Xml.Cut(call.run.first, call.run.last + 1, gap + begin("", code) + run("", o.rich) + end(""))); noteOf(c.part, f.codeFrom)!!.let { cut(c.part, Xml.Cut(it.first, it.last + 1, "")) }; toText++; count++; continue
+                }
+                if (o.rich.text == c.shown && code == f.code.toString()) continue
+                f.codePieces.forEachIndexed { k, r -> cut(c.part, Xml.Cut(r.first, r.last + 1, if (k == 0) Xml.escaped(code) else "")) }
+                cut(c.part, Xml.Cut(f.resultFrom, f.resultTo, run(base, o.rich) + kept)); count++
+            }
+            if (count > 0) done += "$count citation${if (count == 1) "" else "s"} written in ${hand.label}"
+            if (toNotes > 0) done += "$toNotes of them put into footnotes"; if (toText > 0) done += "$toText of them taken out of their notes into the text"
+            for (f in lists.take(1)) {
+                val json = Regex("""\{.*\}""", RegexOption.DOT_MATCHES_ALL).find(f.code.toString())?.value?.let { try { Json.obj(Json.parse(it)) } catch (e: Json.Bad) { null } }
+                val touched = listOf("uncited", "omitted", "custom").any { k -> (json?.get(k) as? Collection<*>)?.isNotEmpty() == true || (json?.get(k) as? Map<*, *>)?.isNotEmpty() == true }
+                val kept = body.rewritable(f, paragraphs = true)
+                if (!hand.listed) left += "${hand.label} has no list of works: the list is left as it is"
+                else if (touched) left += "The list has works added, left out or rewritten by hand: left as it is (Zotero can refresh it)"
+                else if (left.any { it.endsWith("its work is not in the document") }) left += "The list is left as it is: a citation's work is not in the document, and would be missing from it"
+                else if (kept == null) left += "The list is built in a way not rewritten here: left as it is (Zotero can refresh it)"
+                else { cut(body, Xml.Cut(f.resultFrom, f.resultTo, plan.rich.joinToString("</$w:p><$w:p>${f.paragraphProperties}") { run(f.runProperties, it) } + kept)); done += "the reference list written in ${hand.label} (${plan.rich.size} works)" }
+            }
+            if (cuts.isEmpty()) return change(this@WordFile, done, left)
+            var out: WordFile = this@WordFile
+            for ((p, l) in cuts) out = out.with(p.name, Xml.cut(p.xml, l))
+            if (fresh.isNotEmpty()) out = out.withNotes(fresh.toString())
+            return change(out.withPreferences(preferences?.withStyle(hand) ?: LivePreferences.of(hand)), done, left)
+        }
+        private fun hasStyle(id: String) = part(mainName.substringBeforeLast('/', "").let { if (it.isEmpty()) "styles.xml" else "$it/styles.xml" })?.contains("w:styleId=\"$id\"") == true
+    }
+
+    /** [notes] put at the end of the document's footnotes; a document that has none gets the part, with the two lines Word wants above them. */
+    private fun withNotes(notes: String): WordFile {
+        val dir = mainName.substringBeforeLast('/', ""); val name = if (dir.isEmpty()) "footnotes.xml" else "$dir/footnotes.xml"; val w = body.w
+        part(name)?.let { old -> val at = old.lastIndexOf("</"); val ns = Part(name, old).w; return with(name, old.substring(0, at) + (if (ns == w) notes else notes.replace("<$w:", "<$ns:").replace("</$w:", "</$ns:").replace(" $w:", " $ns:")) + old.substring(at)) }
+        val space = Regex("""xmlns:$w="([^"]*)"""").find(body.xml)?.groupValues?.get(1) ?: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        var out = with(name, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<$w:footnotes xmlns:$w=\"$space\"><$w:footnote $w:type=\"separator\" $w:id=\"-1\"><$w:p><$w:r><$w:separator/></$w:r></$w:p></$w:footnote><$w:footnote $w:type=\"continuationSeparator\" $w:id=\"0\"><$w:p><$w:r><$w:continuationSeparator/></$w:r></$w:p></$w:footnote>$notes</$w:footnotes>")
+        val types = out.part("[Content_Types].xml") ?: throw NotWord("the document has no [Content_Types].xml")
+        if (!types.contains("/$name\"")) out = out.with("[Content_Types].xml", Regex("<Types\\b([^>]*)/>").replace(types) { "<Types${it.groupValues[1]}></Types>" }.replace("</Types>", "<Override PartName=\"/$name\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/></Types>"))
+        val relName = (if (dir.isEmpty()) "" else "$dir/") + "_rels/" + mainName.substringAfterLast('/') + ".rels"
+        val rels = out.part(relName) ?: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>"
+        val type = if (space.contains("purl.oclc.org")) "http://purl.oclc.org/ooxml/officeDocument/relationships/footnotes" else "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+        return out.with(relName, Regex("<Relationships\\b([^>]*)/>").replace(rels) { "<Relationships${it.groupValues[1]}></Relationships>" }.replace("</Relationships>", "<Relationship Id=\"rIdEuNotes\" Type=\"$type\" Target=\"footnotes.xml\"/></Relationships>"))
+    }
+
     private fun lead(prefix: String) = if (prefix.isBlank()) "" else prefix.trimEnd() + " "
 
     // ---- pieces of WordprocessingML --------------------------------------------------------------------------------
@@ -331,6 +430,27 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             }
             "<$w:r>$p<$w:t xml:space=\"preserve\">${Xml.escaped(s)}</$w:t></$w:r>"
         }
+    }
+
+    /** The stretches of a CSL style, each with every look it was given over the run's own. */
+    private fun run(properties: String, text: Rich): String {
+        val w = body.w; val sb = StringBuilder()
+        for ((i, p) in text.parts.withIndex()) {
+            if (i > 0 && p.kind.isNotEmpty() && !text.parts[i - 1].text.endsWith(" ")) sb.append("<$w:r>$properties<$w:t xml:space=\"preserve\"> </$w:t></$w:r>")
+            for (r in p.runs) if (r.text.isNotEmpty()) sb.append("<$w:r>${dressed(properties, r.look)}<$w:t xml:space=\"preserve\">${Xml.escaped(r.text)}</$w:t></$w:r>")
+        }
+        return sb.toString()
+    }
+    private fun dressed(properties: String, l: Look): String {
+        val w = body.w; val want = LinkedHashMap<String, String>()
+        if (l.bold) want["b"] = "<$w:b/>"; if (l.italic) want["i"] = "<$w:i/>"; if (l.smallCaps) want["smallCaps"] = "<$w:smallCaps/>"; if (l.underline) want["u"] = "<$w:u $w:val=\"single\"/>"; if (l.up != 0) want["vertAlign"] = "<$w:vertAlign $w:val=\"${if (l.up > 0) "superscript" else "subscript"}\"/>"
+        if (want.isEmpty()) return properties
+        val inner = if (properties.isEmpty()) "" else properties.substring(properties.indexOf('>') + 1, properties.lastIndexOf("</"))
+        // what the run has, piece by piece, with ours set among them in the order Word's format fixes
+        val had = ArrayList<Pair<String, String>>(); var depth = 0; var from = 0
+        for (t in Xml.tags(inner)) { if (t.close) { if (--depth == 0) had += t.name.substringAfter(':') to inner.substring(from, t.to) } else if (t.alone) { if (depth == 0) had += t.name.substringAfter(':') to t.text(inner) } else if (depth++ == 0) from = t.from }
+        val all = (had.filter { it.first !in want } + want.toList()).sortedBy { (n, _) -> ORDER.indexOf(n).let { if (it < 0) ORDER.size else it } }
+        return "<$w:rPr>" + all.joinToString("") { it.second } + "</$w:rPr>"
     }
 
     /** A run's properties with its text raised, or not: raised numbers must not leave raised names behind them. */
@@ -415,7 +535,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
     }
 
     /** A change that left the document's tags unpaired must never reach a file. */
-    private fun checked(): WordFile = also { Xml.mustPair(it.body.xml) }
+    private fun checked(): WordFile = also { Xml.mustPair(it.body.xml); it.notes.forEach { n -> Xml.mustPair(n.xml) } }
 
     fun bytes(): ByteArray {
         val out = ByteArrayOutputStream()
@@ -428,6 +548,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
     companion object {
         // A document is the person's own, but it may come from anyone: an archive that unfolds without end is refused.
         private const val MOST = 600L * 1024 * 1024
+        private val ORDER = listOf("rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath", "rPrChange")
 
         fun read(bytes: ByteArray): WordFile {
             val parts = ArrayList<Pair<String, ByteArray>>()

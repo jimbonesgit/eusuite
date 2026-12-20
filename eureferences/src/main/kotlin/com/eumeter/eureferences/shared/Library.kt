@@ -215,7 +215,7 @@ private fun HomeBar(store: Store, open: (Page) -> Unit, ask: (Ask) -> Unit, titl
     EuIconAction(Icons.Outlined.LibraryBooks, if (store.side.phone) "Bring in a library or a reference" else "Bring in from Zotero or a file", { open(Page.BringIn) }, tooltip = tip(store))
     EuIconAction(Icons.Outlined.Description, "A Word document", { open(Page.Document) }, tooltip = tip(store))
     EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
-        StyleChoice(store)
+        Action("Style: ${store.style.label}…") { open(Page.Styles) }
         Switch("Folders show what is inside them", store.below) { store.showBelow(it) }
         Action("Export the library…", enabled = store.rows.isNotEmpty()) { ask(Ask.Export(null, null)) }
     }
@@ -358,6 +358,7 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
                             @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { more = false; act() })
                             m("Select all ${shown.size}") { selection.selectAll(shown.map { it.id }) }
                             m("Copy as one citation") { store.copyCitation(picked) }
+                            if (ids.size <= 40) m("Cite with pages or other words…") { open(Page.Cite(shown.filter { it.id in ids }.map { it.id })) }
                             if (from != null && from.find == null) { m("Move to…") { ask(Ask.MoveTo(ids, from.id)) }; m("Take out of “${from.name}”") { store.unfile(ids, from.id); selection.clear() } }
                             if (ids.size > 1) m("Merge into one") { val best = shown.filter { it.id in ids }.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }
                             if (ids.size > 1) m("Mark as related") { for (i in ids.take(40)) store.relate(i, ids.take(40).toSet()); selection.clear() }
@@ -458,7 +459,7 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
                         DropdownMenu(menu, { menu = false }) {
                             @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { menu = false; act() })
                             val ids = meant(); val works = shown.filter { it.id in ids }.map { it.work }; val here = (store.place as? Place.In)?.folder?.takeIf { store.arrangement.folder(it)?.find == null }
-                            m("Copy the citation") { store.copyCitation(works) }; m(if (ids.size == 1) "Copy the entry" else "Copy as a list") { store.copyList(works) }
+                            m("Copy the citation") { store.copyCitation(works) }; if (ids.size <= 40) m("Cite with pages or other words…") { open(Page.Cite(shown.filter { it.id in ids }.map { it.id })) }; m(if (ids.size == 1) "Copy the entry" else "Copy as a list") { store.copyList(works) }
                             m("Folders…") { ask(Ask.Folders(ids)) }
                             if (here != null) { m("Move to…") { ask(Ask.MoveTo(ids, here)) }; m("Take out of this folder") { store.unfile(ids, here) } }
                             m("Tags…") { ask(Ask.Tags(ids)) }

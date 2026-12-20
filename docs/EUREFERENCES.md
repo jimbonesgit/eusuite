@@ -6,11 +6,13 @@ store** (2026-12-04, second round 2026-12-06, Word documents 2026-12-15, the win
 the add-ons 2026-12-19: "In euoffice" and "The add-ons" below). `eureferences-core` is a plain-Kotlin
 module with no screen: it reads citations and reference lists by rule, matches
 them both ways, holds a library (BibTeX, CSL-JSON, RIS files, or the person's
-Zotero read live), resolves loose references, writes six styles (with their
-italics marked for a host that can set them), proposes corrections,
+Zotero read live), resolves loose references, writes every CSL style, Zotero's
+own format, through a processor of ours (15 styles and 63 languages come with
+it, any .csl file can be added, and the person makes their own; "The styles"
+below), proposes corrections,
 writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
-tests (`scripts/gb :eureferences-core:test`) and, once, on Jim's own Zotero
+tests (`scripts/gb :eureferences-core:test`), beside Zotero's own citeproc.js on made-up works, and, once, on Jim's own Zotero
 library ("The real library" below); never on a real manuscript. A phone app since 2026-12-20 ("The phone" below).
 Not built: the add-ons' store listings (Jim's, docs/DEVELOPER_STEPS.md step 14). The Crossref client is written but has never
 spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
@@ -81,7 +83,10 @@ app or a phone app can each take it as it is. Rules only, no AI.
 | `Zotero.kt` | `ZoteroLibrary`: the person's own Zotero as a `ReferenceLibrary`, read live from Zotero's local API through an injected `ZoteroFetch`; `ZoteroUnavailable` says in plain words why it could not be read; `ZoteroLocal` is the one fetch that opens the localhost connection. |
 | `Json.kt` | The core's own small JSON reader and writer (no dependency). |
 | `Resolver.kt` | A loose reference ("Smith 2019", a key, a DOI, a few title words) → the one work, or the candidates when unsure. |
-| `Format.kt` | A work as a citation and as a list entry in APA 7, Harvard, Chicago author-date, MLA 9, Vancouver, IEEE. `entry` is plain text; `entryStyled` is the same text as a `Styled` (text + the ranges in italics). `NumberForm`: a numeric style's numbers as [1], (1) or ¹. |
+| `CslStyle.kt`, `CslLocale.kt`, `CslItem.kt`, `CslText.kt`, `CslEngine.kt` | Our CSL 1.0.2 processor: a style and a language read, a work's fields, text with its looks, and a whole document written ("The styles"). |
+| `Hand.kt` | One face for whatever writes a style (`Hand`); `CslHand` is a CSL style at work in a language. |
+| `Styles.kt`, `StyleFolder.kt`, `StyleEdit.kt` | The styles at hand and how one is found; the folder they are kept in (JVM); a style changed by plain choices. |
+| `Format.kt` | The six styles of before, by hand: still what the check falls back to where no CSL files are at hand. A work as a citation and as a list entry in APA 7, Harvard, Chicago author-date, MLA 9, Vancouver, IEEE. `entry` is plain text; `entryStyled` is the same text as a `Styled` (text + the ranges in italics). `NumberForm`: a numeric style's numbers as [1], (1) or ¹. |
 | `Corrections.kt` | `propose(text, library, style, numberForm)` → a list of edits (span, old, new, reason, and the italics of the new text); `apply(text, edits)` applies exactly the edits passed in and refuses stale or overlapping ones. Nothing is ever applied by itself. |
 | `Lookup.kt` | `WorkLookup` (by DOI; by title + author + year), `Compare` (differences → proposed field corrections, taken one by one), `CrossrefLookup` for api.crossref.org. |
 | `LiveCitations.kt` | A citation as Zotero keeps it inside a document: the field's code and JSON, a work's address, the document's settings. Mendeley's is read too; EndNote's and Citavi's are recognised and never touched. |
@@ -99,7 +104,7 @@ app or a phone app can each take it as it is. Rules only, no AI.
     scripts/gb :eureferences-core:jar
     java -cp eureferences-core/build/libs/eureferences-core.jar:<kotlin-stdlib.jar> \
       com.eumeter.eureferences.CheckKt <text file or .docx> [library.bib|.json|.ris | --zotero] \
-      [--style=apa|harvard|chicago|mla|vancouver|ieee] \
+      [--style=<any style here, by its file's name, or one of the six old names>] \
       [--numbers=square|round|superscript] [--entries] \
       [--live=<new .docx>] [--restyle=<new .docx>]
 
@@ -134,6 +139,114 @@ If Zotero is closed, or its switch is off, the check says so and stops.
 - **Possibly one work cited two ways**: two unlisted citations a slip apart.
 - **Duplicate entries**: same DOI, or same first author, year and title.
 - **No reference list**: citations, but no heading that opens a list.
+
+### The styles (2026-12-20)
+
+Jim: "wildly underdeveloped in citation formats and things - use zoteros public and open formatting stuff to your
+advantage. we can do everything zotero can, with a system that interfaces nicely with them, and more." A style is a
+CSL file (Citation Style Language 1.0.2), the open format Zotero, Mendeley and the journals use. What writes it is
+ours: plain Kotlin, nothing of the JVM, one engine for the window, the phone, euoffice's helper and the add-ons.
+
+**What comes with it.** The 15 styles and 63 languages the Zotero program ships, unchanged, from the CSL project under
+CC BY-SA 3.0 (`eureferences-core/src/main/resources/csl`, `NOTICE.txt`; each file names its makers): ACS, AMA, APA 7,
+APSA, ASA, Chicago 18 (author-date, notes, shortened notes), Elsevier Harvard, Cite Them Right Harvard, IEEE, MHRA,
+MLA, Nature, NLM/Vancouver. The six names used before (APA7, HARVARD, CHICAGO, MLA, VANCOUVER, IEEE) still open the
+style they stood for, and a style Zotero renamed is found under its old name.
+
+**More styles.** "Add styles": from a .csl file (also dropped on the window, or opened); on the computer from the
+person's own Zotero (`~/Zotero/styles`, read only, at a press). A journal's style that only points at another says so
+when that other is missing. `scripts/eureferences-styles.sh` fetches the whole public collection for a person who wants
+it; it is never run by the program, and was not run here. A file that cannot be read is named with the line.
+
+**The person's own.** "Make one of my own" from any style: how many names and then et al., "and", "&" or nothing,
+first names, capitals, quotation marks, italics, the date, DOI and address, order, a line for the same authors, the set-in
+lines, how numbers stand. The person's own works show every choice at once. Below, the CSL text itself, read as it is
+typed, with what is wrong and its line. Saved as a .csl file any CSL program installs, with the makers of the style it
+came from kept in it, as the licence asks. A choice a style answers in several ways reads "as it came" until chosen.
+
+**Choosing.** Search by name, field or kind; what was used lately first, then the person's own, then by how a style
+cites. Never a list by the alphabet. The language is the style's own or any of the 63.
+
+**A citation** can hold several works, each with a place (29 kinds), words before and after, its names left out. Notes
+styles write the full note, the short one and "ibid." by the note each citation stands in.
+
+**A Word document** goes from a style in the text to one in footnotes and back: the citations move into new footnotes as
+Zotero's own fields, or out of them (`WordFile.restyled`). A footnote with other words in it keeps them.
+
+#### Beside Zotero's own processor
+
+`CslOracleTest` writes 110 made-up works of every kind and a paper of 38 citations (repeats, pages, several at once,
+words around) with our engine and with Zotero's citeproc.js, run from outside under node and never copied here, read or
+ported. It runs only when `EUREF_CITEPROC`, `EUREF_STYLES` and `EUREF_LOCALES` name them. Each citation and entry is
+compared letter for letter, then with its italics, bold, small capitals and raising.
+
+Run of 2026-12-20, each style in its own language: **99.52 % of 7,640 letter for letter, 99.52 % with every look**.
+
+| Style | Compared | Same text | Same text and looks |
+|---|---|---|---|
+| american-chemical-society | 512 | 99.2 % | 99.2 % |
+| american-medical-association | 512 | 99.6 % | 99.6 % |
+| american-political-science-association | 512 | 99.8 % | 99.8 % |
+| american-sociological-association | 512 | 99.4 % | 99.4 % |
+| apa | 508 | 99.4 % | 99.4 % |
+| chicago-author-date | 506 | 99.8 % | 99.8 % |
+| chicago-notes-bibliography | 500 | 99.8 % | 99.8 % |
+| chicago-shortened-notes-bibliography | 506 | 99.6 % | 99.6 % |
+| elsevier-harvard | 512 | 99.0 % | 99.0 % |
+| harvard-cite-them-right | 512 | 99.6 % | 99.6 % |
+| ieee | 512 | 99.6 % | 99.6 % |
+| mhra-notes | 500 | 99.8 % | 99.8 % |
+| modern-language-association | 512 | 99.4 % | 99.4 % |
+| nature | 512 | 99.0 % | 99.0 % |
+| nlm-citation-sequence | 512 | 99.6 % | 99.6 % |
+| all | 7,640 | 99.52 % | 99.52 % |
+
+The same 15 styles in other languages (98.96 % of 38,200 with the own language counted in, 98.85 % with looks):
+
+| Language | Same text | The lowest |
+|---|---|---|
+| de-DE | 99.5 % | elsevier-harvard 99.0 % |
+| fr-FR | 99.5 % | elsevier-harvard 99.0 % |
+| ja-JP | 96.9 % | american-sociological-association 92.0 % |
+| en-GB | 99.3 % | american-political-science-association 96.7 % |
+
+The other 58 languages were read and write (`StylesTest`), and were not compared.
+
+Every kind of difference left:
+
+- Initials of a name half hyphenated ("Mei-ling"): ours keeps "M.-L.", theirs drops to "M." or "M ling".
+- "———" for the same authors follows the order of the list, so it differs with the line below.
+- A list's order where the sort keys are equal or a work has no author: one or two entries stand elsewhere.
+- Theirs puts in what reads as a slip, and ours does not: Nature "(1890–(1911))", ACS "buoy?.", ASA's doubled marks
+  ““Letters””, MLA "[NO_PRINTED_FORM]", Japanese "44年紀元後".
+- Chicago shortened notes: a comma before a suffix goes inside the closing quotation mark here, outside there.
+- A raised "o" in "nᵒ": one letter here, a raised "o" there. The same on paper; counted as equal.
+- Japanese: whether a comma stands before と after three names or more, the order of 紀元後 and 年, and "in press年", which
+  ours writes without the 年. APSA in British English: theirs takes the American date order the style has for en-US.
+
+#### Beside Zotero, for a person writing a paper
+
+| | Zotero | eureferences |
+|---|---|---|
+| Any CSL style, any CSL language | yes | yes |
+| Find and install styles from inside the program | yes, online | from a file, or from Zotero's folder; no internet. The whole collection by a script |
+| A style changed without writing CSL | no (a code editor) | yes, by plain choices, seen on your works |
+| Place, label, prefix, suffix, names left out, several in one citation | yes | yes: to copy, in Word, in Google Docs |
+| Only the names ("Okafor et al. (2019)") | by hand | copied ready; in a document read and kept |
+| Citing while typing, live, in Word on the desktop | yes, its plugin | an add-in, for sideloading, never yet tried in a real Word |
+| In LibreOffice | yes, its plugin | euoffice on the desktop; not LibreOffice itself |
+| In Google Docs, live | yes | as text only |
+| A document's style and language changed, live | yes | yes, on a .docx; into footnotes and back too |
+| Works in the list that are not cited, works left out, an entry rewritten by hand | yes | **no**: a list edited so in Zotero is left as it is |
+| Journal names abbreviated | yes (MEDLINE's list) | **no**: a style gets the short name only when the work has one |
+| Typed citations found and made live | no | yes |
+| Citations and list checked against each other, corrections proposed | no | yes |
+| Formatted and HTML copy; BibTeX, BibLaTeX, RIS, CSL-JSON, Zotero RDF in and out | yes | yes |
+| Other formats in (EndNote XML, MEDLINE, MARC, MODS…) | yes | **no** |
+| Folders, saved searches, coloured tags, notes, related works, duplicates, bin | yes | yes |
+| Works caught from a web page, or by DOI or ISBN | yes | **no**: no internet. What Zotero caught comes over |
+| PDFs kept, read and marked; full text searched | yes | links to files only |
+| Synced between devices; shared groups | yes | **no**: the library goes over as a file |
 
 ### Zotero, and the one connection
 
@@ -206,9 +319,11 @@ beside that file, never to the screen. What it measures:
 ### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own
-marks (added, edited) under `custom.eureferences`. `removed.json` beside it
-is the bin: what was deleted, with its folders, tags and notes, so bringing the
-same library in again does not bring those back unless asked. Since 2026-12-20
+marks (added, edited) under `custom.eureferences`. `bin.json` beside it is the
+bin: what was deleted, with its folders, tags and notes. `removed.json` names
+what is not to come back when the same library is brought in again, unless
+asked, and `brought.json` what Zotero last said of each work, to tell its
+changes from the person's. Since 2026-12-20
 (Jim: "does eureferences not have folders????") `arrangement.json` beside them
 holds everything about the works that is not the work: folders in the person's
 own order, which works are in which, saved searches, tags and their colours,
@@ -291,7 +406,8 @@ line copyable, the lists scrolling. Three places and two settings:
   in another order) can only be copied.
 - **Cite.** The library, searched as you type; **Cite at the cursor** puts in the work as Zotero's own live citation
   (a field in a .docx, a reference mark in an .odt, as Zotero's Word and LibreOffice plugins write them), with a
-  page if one is given. The numbers and year letters of the other live citations, and a live list if there is one,
+  page if one is given. (The rules also take several works with places and words, and every CSL style, since 2026-12-20;
+  this panel does not ask for them yet.) The numbers and year letters of the other live citations, and a live list if there is one,
   are put right at once.
 - **Style.** "Write the live citations in this style" rewrites every live citation and the live list (the same
   reckoning as `WordFile.restyled`, `LiveStyle.kt`); typed citations follow through the check's corrections in the
@@ -344,7 +460,7 @@ against a real Zotero; the French, Japanese and German words (written by us, not
 Known: the editor does not hand over a live citation's shown text, so a live citation rewritten by hand is
 rewritten again by Style and by the next citation's renumbering, as upstream's own Zotero refresh does (Zotero
 in Word keeps those; a citation marked "don't update" in Zotero is kept here too). Making typed citations live
-inside the editor is not there: the window does it on a file (`linked`). Footnote styles, as everywhere here: no.
+inside the editor is not there: the window does it on a file (`linked`).
 
 ### The add-ons: Word and Google Docs (2026-12-19)
 
@@ -353,8 +469,14 @@ trying on his own documents by hand; the store listings stay his (docs/DEVELOPER
 sideload steps). Each is the euoffice panel as far as its host allows: Check (findings with Go to; corrections each
 accepted or copied, never all at once), Cite (the library searched as you type, a citation at the cursor), Style.
 
-**One set of rules.** The rules are not written again in JavaScript: `EditorRules` and everything it stands on (15 of
-the core's files, named in `build.sh`) are compiled by Kotlin/JS into one file, `out/rules/eureferences.js` (about
+**Since 2026-12-20**: every style the program has (Docs: those that write in the text, with 15 languages), found by
+words, what was used lately first; a .csl file added in the panel and kept there; the language; several works in one
+citation, each with its place, words before and after and its names left out. In Word a notes style makes a footnote
+with the field in it (`insertFootnote`, WordApi 1.5), and citations in footnotes are read and restyled. Moving a
+document's citations into footnotes or back is the window's and the phone's to do, and the panel says so.
+
+**One set of rules.** The rules are not written again in JavaScript: `EditorRules` and everything it stands on (the core's
+files named in `build.sh`) are compiled by Kotlin/JS into one file, `out/rules/eureferences.js` (about
 870 KB), which both add-ons load and ask in JSON exactly as euoffice's helper is asked (`ask`, plus `useLibrary` and
 `forgetLibrary`, `eureferences/addins/kotlin/Api.kt`). For that the core was made platform-neutral where it was not:
 the JVM's calls went behind `Platform.kt`, the file and network parts into files of their own, and five patterns
@@ -389,7 +511,7 @@ certificate it signs, in the ignored `.local-cert/`). What works (`word-host.js`
 Not there, and why: whether Word on the web lets an add-in insert an ADDIN field at all is unknown until tried (Word's
 documentation lists the field types it inserts, and the fallback is built for the case it refuses); making typed
 citations live (the window does it on a file, `linked`); a document's own Zotero settings (style) are not changed by
-Style, as Zotero would; reading footnotes and text boxes (only the body is read).
+Style, as Zotero would; reading text boxes, and typed citations in footnotes.
 
 **Google Docs** (Apps Script: `Code.gs`, `Sidebar.html` with the rules and the panel inlined, since an Apps Script page
 loads no files of its own, and `appsscript.json` asking exactly `documents.currentonly` and `script.container.ui`).
@@ -412,7 +534,9 @@ certificate and pages over https; `panes.mjs`, both panels in a headless Chrome 
 picked, kept, read again and forgotten, the citations and list read, findings, Go to, Accept (exact text and italics),
 a long stretch, cite (a live field, and text where fields are refused), restyle in IEEE, a live list; in Docs, the
 Zotero link kept and never corrected, an entry added as its own paragraph, cite at the cursor and without one (36
-checks). The core's tests: 170 (6 skipped), all pass. **Not checked:** the real Word (on the web or elsewhere) and the
+checks). The core's tests: 170 (6 skipped), all pass. Again on 2026-12-20 with the styles: 1,016
+answers the same, every shipped style in three languages among them; 44 checks of the panels, a footnote with two works,
+a style added from a file and a broken one among them; the core's tests 191. **Not checked:** the real Word (on the web or elsewhere) and the
 real Google Docs: the stand-ins follow the APIs' documentation, not the hosts; whether Word on the web inserts the
 ADDIN field; a real manuscript; the French, Japanese and German words (ours, not checked by a speaker).
 
@@ -435,7 +559,7 @@ the settings in the document's properties), after Zotero's own sources.
   is cited, because Zotero writes it anew from the citations and would drop
   the rest. What is not sure is left alone and named.
 - **Change the style** (`restyled`, `--restyle=`). Citations and list together,
-  in our six styles. What a person rewrote by hand is left, as Zotero does.
+  in any style here, between the text and footnotes too. What a person rewrote by hand is left, as Zotero does.
 - **Mend.** LibreOffice, and euoffice until its patch is built, drops the space
   before a field's code when it saves a .docx, and Zotero in Word searches for
   it. Every change puts those spaces back.
@@ -449,8 +573,7 @@ in Word with Zotero, on Windows or Mac.** There is none here; the rules come
 from reading the plugins' source.
 
 Not done: OpenDocument (.odt) files; documents that keep their citations as
-bookmarks (refused, with what to do in Zotero); citations in notes are read
-and never restyled; a list with works added or left out by hand is left to
+bookmarks (refused, with what to do in Zotero); a list with works added or left out by hand is left to
 Zotero. A CSL id of the shape `13514722/V5D7Z3EL` is taken as a person's own
 library; if it was a group's, Zotero does not find the work and uses the one
 in the document.
@@ -518,12 +641,8 @@ library) says so. `InText.read(text)` alone reads none of these;
 
 - Heuristics, never yet run on a real manuscript. Real lists will show
   shapes the rules misread; `--entries` is there to find them.
-- Footnote styles (Chicago notes, OSCOLA) are neither read nor written, on
-  purpose. In plain text a footnote is a mark and a note somewhere else, a
-  later note is "Ibid." or a short form that only means something by its
-  place in the order of notes, and the note itself is the host's object
-  (euoffice's footnote, Word's). Doing it by rule on plain text would be
-  guessing. It belongs with the euoffice side, where footnotes are real.
+- Typed footnotes ("Ibid.", a short form after a full one) are not read: in plain text a note is a mark here and words
+  somewhere else. Notes styles are written, and live citations in notes are read and restyled.
 - The careful readings have their price, each named under "What is only
   read with the list to go by": a round-bracket number where an enumeration
   would stand, and an MLA citation of a work missing from the list, are not
@@ -535,7 +654,7 @@ library) says so. `InText.read(text)` alone reads none of these;
   another style is turned into MLA the list's heading is left as it is.
 - A superscript number cannot carry a page: asked for superscripts, a
   citation with a page is written "(2, p. 14)".
-- Italics are marked for list entries only, and Vancouver journal names are
+- Journal names are
   not abbreviated (that needs a list of abbreviations).
 - The Zotero library reads the person's own library only (no group
   libraries), holds it in memory until `refresh()`, and uses `java.net.http`
@@ -570,8 +689,7 @@ Raised by the build:
   details rule. Whether the app ever sends one, and whose, is Jim's call.
   Other sources (OpenAlex, DataCite, PubMed, national libraries for books)
   would each be one more `WorkLookup`.
-- Which styles next, and whether to keep writing styles by hand (five now) or
-  read CSL style files, which is what Zotero and euoffice's plugin use.
+- ~~Which styles next, and whether to write them by hand or read CSL files.~~ CSL, since 2026-12-20 ("The styles").
 - A citation that fits its entry except for the year or a letter of a name is
   linked to that entry and reported; a proposal then follows the library. If
   the library is the thing that is wrong, the proposal is wrong too: the

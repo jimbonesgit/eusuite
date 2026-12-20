@@ -133,17 +133,49 @@ try {
   await ev(`fakeWord.allowFields = true`);
 
   // restyle the live citations, then a live list
-  await ev(`(() => { const s = document.querySelector('.eu-style'); s.value = 'IEEE'; s.dispatchEvent(new Event('change')); })()`);
+  await ev(`document.querySelector('.eu-style').click()`);
+  check('Word: the styles open by kind, what was used lately first', (await paneText()).includes('In footnotes') && (await paneText()).includes('By number'));
+  await type('.eu-sq', 'ieee');
+  await until(`document.querySelectorAll('.eu-pick').length === 1`, 'one style found');
+  await ev(`document.querySelector('.eu-pick').click()`);
+  check('Word: the style chosen', (await ev(`document.querySelector('.eu-style').textContent`)).includes('IEEE'));
   await press('Style');
   await press('Write the live citations in this style');
   await until(`fakeWord.fieldText(+Object.keys(fakeWord.fields)[0]) === '[1]'`, 'the field restyled');
   check('Word: restyle writes the field in IEEE', (await ev(`fakeWord.fieldText(+Object.keys(fakeWord.fields)[0])`)) === '[1]');
-  check('Word: restyle says what it did', (await paneText()).includes('Live citations written in IEEE: 1.'));
+  check('Word: restyle says what it did', (await paneText()).includes('Live citations written in IEEE'));
   await ev(`(async () => { await Word.run(async ctx => { ctx.document.body.search('References').items[0].select('End'); }); })()`);
   await press('Put a live reference list at the cursor');
   await until(`Object.values(fakeWord.fields).some(f => f.code.startsWith('ADDIN ZOTERO_BIBL'))`, 'the live list');
   const bib = await ev(`(() => { const id = Object.keys(fakeWord.fields).find(k => fakeWord.fields[k].code.startsWith('ADDIN ZOTERO_BIBL')); return fakeWord.fieldText(+id); })()`);
   check('Word: the live list written', bib.startsWith('[1] H. Tanaka'), bib);
+
+  // several works in one citation, with places and words, in a style of footnotes
+  await ev(`fakeWord.load(${q(DOC)}); window.euPane.choose('chicago-notes-bibliography')`);
+  await ev(`(async () => { await Word.run(async ctx => { ctx.document.body.search('tides').items[0].select('End'); }); })()`);
+  await press('Cite');
+  await type('.eu-q', 'slow archive'); await until(`document.querySelectorAll('.eu-list .eu-item').length === 1 && document.querySelector('.eu-list').textContent.includes('Tanaka')`, 'the work for the note');
+  await press('Together with others…'); await type('.eu-picked .eu-p-place', '14'); await type('.eu-picked .eu-p-prefix', 'see');
+  await type('.eu-q', 'okafor'); await until(`document.querySelector('.eu-list').textContent.includes('Okafor') && document.querySelectorAll('.eu-list .eu-item').length === 1`, 'the second work');
+  await press('Together with others…');
+  check('Word: two works gathered', await ev(`document.querySelectorAll('.eu-picked').length`) === 2);
+  await ev(`document.querySelector('.eu-together').click()`);
+  await until(`fakeWord.notes.length === 1 && Object.keys(fakeWord.fields).length === 1`, 'the footnote');
+  const note = await ev(`fakeWord.paras.n1.map(x => x.c).join('')`);
+  check('Word: one footnote with both, their places and words, as a field of Zotero\'s', note.startsWith('see Hiro Tanaka, The Slow Archive') && note.includes(', 14; Jane A. Okafor'), note);
+  check('Word: the note\'s titles in italics', (await ev(`fakeWord.paras.n1.filter(x => x.i).map(x => x.c).join('')`)).includes('The Slow Archive'));
+  check('Word: the text itself as it was', (await ev(`fakeWord.all()`)) === DOC.join('\n'));
+  await ev(`window.euPane.choose('apa')`); await press('Style'); await press('Write the live citations in this style');
+  await until(`document.getElementById('eu-pane').innerText.includes('An add-in cannot move them')`, 'the words about moving notes');
+  // a style from a .csl file, kept; a broken one said with its line
+  const csl = '<?xml version="1.0"?><style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>Braces</title><id>http://example.org/styles/braces</id><updated>2026-01-01T00:00:00+00:00</updated></info><citation><layout prefix="{" suffix="}"><names variable="author"><name form="short"/></names></layout></citation></style>';
+  await ev(`document.querySelector('.eu-style').click()`);
+  const give = (name, text) => ev(`(() => { const d = new DataTransfer(); d.items.add(new File([${q('')} + ${q(text)}], ${q(name)})); const i = document.querySelector('.eu-cslfile'); i.files = d.files; i.dispatchEvent(new Event('change')); })()`);
+  await give('bad.csl', '<style>\n<oops'); await until(`document.getElementById('eu-pane').innerText.includes('bad.csl')`, 'a broken style said');
+  await give('braces.csl', csl); await until(`document.querySelector('.eu-style').textContent === 'Braces'`, 'the style added');
+  await open('word.html');
+  check('Word: the added style still there after the pane is opened again', await ev(`document.querySelector('.eu-style').textContent`) === 'Braces');
+  await ev(`window.euPane.choose('')`);
 
   // forgetting the library
   await ev(`window.scrollTo(0, 0)`);
@@ -177,7 +209,10 @@ try {
 
   // a correction that adds an entry on a new line, italics and all
   await ev(`fakeDocs.load(${q(SHORT)})`);
-  await ev(`(() => { const s = document.querySelector('.eu-style'); s.value = 'APA7'; s.dispatchEvent(new Event('change')); })()`);
+  await ev(`window.euPane.choose('apa')`);
+  await ev(`document.querySelector('.eu-style').click()`);
+  check('Docs: no footnote styles offered, for Docs lets an add-on make no footnote', !(await paneText()).includes('In footnotes') && (await paneText()).includes('By number'));
+  await ev(`document.querySelector('.eu-style').click()`);
   await press('Check the document');
   await until(`window.euPane.state.results && window.euPane.state.results.corrections.some(c => c.reason.startsWith('entry added'))`, 'the entry added');
   const add = (await corrections()).find(x => x.reason.startsWith('entry added'));

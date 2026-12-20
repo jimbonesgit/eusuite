@@ -1,0 +1,12 @@
+CITATION STYLES AND LANGUAGES
+
+The files in styles/ and locales/ are the work of the Citation Style Language
+project (https://citationstyles.org) and its contributors, who are named in
+each file. They are used here unchanged, under the licence each file states:
+Creative Commons Attribution-ShareAlike 3.0
+(https://creativecommons.org/licenses/by-sa/3.0/).
+
+A style made in eureferences from one of them stays under the same licence,
+keeps its contributors' names, and says which style it was made from.
+
+The program that reads them is eureferences' own.

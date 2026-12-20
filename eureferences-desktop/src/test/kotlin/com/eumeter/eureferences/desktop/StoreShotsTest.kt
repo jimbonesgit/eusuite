@@ -56,13 +56,13 @@ class StoreShotsTest {
         val out = System.getenv("STORE_SHOTS")?.let { File(it).apply { mkdirs() } }; assumeTrue(out != null)
         Screen(Store(File(tmp.root, "data"), side, now, now, ZoteroFetch { null }), 1120, 720, 1.5f, shots = out).use {
             s.fromText(works); s.brought = null; arrange(s); shot("eureferences-library")
-            press("Why do archives forget?"); shot("eureferences-work"); backs.back(); pump()
+            press("Why do archives forget?"); shot("eureferences-work"); press(s.style.label); press("Add styles"); press("Make one of my own"); shot("eureferences-style"); backs.back(); backs.back(); backs.back(); pump()
             s.handed(listOf(paper())); shot("eureferences-check"); s.makeLive(); shot("eureferences-live")
         }
         val phone = object : Side by side { override val phone = true }
         Screen(Store(File(tmp.root, "phone"), phone, now, now, ZoteroFetch { null }), 400, 820, 2.5f, shots = out).use {
             s.fromText(works); s.brought = null; arrange(s); shot("eureferences-phone")
-            press("1 What mud keeps"); shot("eureferences-phone-folder"); press("Why do archives forget?"); shot("eureferences-phone-work")
+            press("1 What mud keeps"); shot("eureferences-phone-folder"); press("Why do archives forget?"); shot("eureferences-phone-work"); press(s.style.label); shot("eureferences-phone-styles")
         }
     }
 }

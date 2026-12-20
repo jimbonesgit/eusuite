@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
-import com.eumeter.eureferences.Style
 import com.eumeter.eureferences.WordFile
 import com.eumeter.eureferences.ZoteroAnswer
 import com.eumeter.eureferences.ZoteroFetch

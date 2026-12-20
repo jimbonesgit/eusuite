@@ -1,7 +1,7 @@
 package com.eumeter.eureferences
 
 /** The styles the program writes. [numeric] styles cite by number in order of first mention. */
-enum class Style(val label: String, val numeric: Boolean) {
+enum class Style(override val label: String, override val numeric: Boolean) : Hand {
     APA7("APA 7", false),
     HARVARD("Harvard", false),
     CHICAGO("Chicago author-date", false),
@@ -9,6 +9,10 @@ enum class Style(val label: String, val numeric: Boolean) {
     IEEE("IEEE", true),
     /** MLA 9: "(Tanaka 14)" in the text, a list under "Works Cited". */
     MLA("MLA 9", false);
+
+    override val id: String get() = name
+    override val note: Boolean get() = false
+    override val address: String get() = "http://www.zotero.org/styles/" + LivePreferences.address(this)
 
     companion object {
         /** "apa", "APA 7", "chicago", "ieee"… as a person would type it. */

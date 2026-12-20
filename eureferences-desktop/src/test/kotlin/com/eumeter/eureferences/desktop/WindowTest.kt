@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
-import com.eumeter.eureferences.Style
 import com.eumeter.eureferences.WordFile
 import com.eumeter.eureferences.ZoteroAnswer
 import com.eumeter.eureferences.ZoteroFetch
@@ -64,15 +63,15 @@ class WindowTest {
         s.remove(setOf(r.id)); assertEquals(2, s.rows.size)
         s.fromText(bib); assertEquals(2, s.rows.size); assertEquals(1, s.brought!!.removedBefore)
         s.chips.take(s.chips.notes.first { it.action != null }.id); assertEquals(3, s.rows.size)
-        s.takeStyle(Style.MLA)
-        val again = store(); assertEquals(3, again.rows.size); assertEquals("The slow archive", again.rows.first { it.id == r.id }.work.title); assertEquals(Style.MLA, again.style)
+        s.takeStyle("modern-language-association")
+        val again = store(); assertEquals(3, again.rows.size); assertEquals("The slow archive", again.rows.first { it.id == r.id }.work.title); assertEquals("modern-language-association", again.style.id)
     }
 
     @Test fun `a citation and a list are copied with their italics`() {
         val s = store(); s.fromText(bib); val w = s.rows.map { it.work }
         s.copyCitation(w); assertEquals("(Brandt & Tanaka, 2021; Okafor et al., 2019; Tanaka, 2018)", copied)
         s.copyList(w.filter { it.year == 2018 }); assertEquals("Tanaka, H. (2018). The slow archive: Notes on keeping (2nd ed.). Harbour Lane Press.", copied)
-        assertEquals("<p>Tanaka, H. (2018). <i>The slow archive: Notes on keeping</i> (2nd ed.). Harbour Lane Press.</p>", html)
+        assertEquals("<p style=\"padding-left:2em;text-indent:-2em\">Tanaka, H. (2018). <i>The slow archive: Notes on keeping</i> (2nd ed.). Harbour Lane Press.</p>", html)
     }
 
     @Test fun `Zotero is asked only when it is pressed, and a closed one is said plainly`() {
@@ -112,10 +111,47 @@ class WindowTest {
         saveAs = f; s.makeLive(); assertTrue(s.problem!!.contains("never written over")); assertTrue(was.contentEquals(f.readBytes()))
         saveAs = null; s.makeLive(); val live = s.docResult!!.file!!
         assertEquals("paper live.docx", live.name); assertEquals(2, WordFile.read(live.readBytes()).citations.count { it.live != null })
-        s.openDoc(live); assertEquals(2, s.doc!!.live); s.restyle(Style.IEEE)
+        s.openDoc(live); assertEquals(2, s.doc!!.live); s.restyle(s.styles.hand("ieee"))
         assertTrue(WordFile.read(s.docResult!!.file!!.readBytes()).text.contains("remembers [1]")); assertTrue(was.contentEquals(f.readBytes()))
         s.openDoc(File(tmp.root, "x.docx").apply { writeText("no") }); assertNotNull(s.problem); assertNull(s.busy)
     }
+
+    @Test fun `a choice kept under an old name is the style it stood for`() {
+        val dir = File(tmp.root, "old").apply { mkdirs() }; File(dir, "settings.json").writeText("""{"style": "VANCOUVER"}"""); assertEquals(com.eumeter.eureferences.Styles.OLD["VANCOUVER"], store(dir = dir).style.id)
+    }
+
+    private fun csl(title: String, id: String) = """<?xml version="1.0" encoding="utf-8"?><style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>$title</title><id>http://example.org/styles/$id</id><updated>2026-01-01T00:00:00+00:00</updated></info><citation><layout prefix="{" suffix="}"><names variable="author"><name form="short"/></names></layout></citation></style>"""
+
+    @Test fun `a style added from a file is used, taken away and put back`() {
+        val s = store(); s.fromText(bib); picks = listOf(File(tmp.root, "braces.csl").apply { writeText(csl("Braces", "braces")) })
+        s.addStyle(); assertNull(s.problem); assertEquals("Braces", s.style.label); s.copyCitation(listOf(s.rows.first { it.work.year == 2018 }.work)); assertEquals("{Tanaka}", copied)
+        s.copyList(listOf(s.rows[0].work)); assertTrue(s.chips.notes.last().text.contains("has no list"))
+        val a = s.styleList.first { it.title == "Braces" }; s.removeStyle(a); assertEquals("apa", s.style.id); assertTrue(s.styleList.none { it.title == "Braces" })
+        s.chips.take(s.chips.notes.last { it.action != null }.id); assertTrue(s.styleList.any { it.title == "Braces" })
+        picks = listOf(File(tmp.root, "bad.csl").apply { writeText("<style>\n<oops") }); s.addStyle(); assertNotNull(s.problem); assertNull(s.busy)
+    }
+
+    @Test fun `the styles of a Zotero folder come over, and the folder is only read`() {
+        val z = File(tmp.root, "z/styles").apply { mkdirs() }; File(z, "one.csl").writeText(csl("One", "one")); File(z, "two.csl").writeText(csl("Two", "two")); File(z, "broken.csl").writeText("<x")
+        val was = z.walk().filter { it.isFile }.associate { it.name to it.readText() }; val s = store(); s.stylesFromZotero(z)
+        assertTrue(s.styleList.map { it.title }.containsAll(listOf("One", "Two"))); assertTrue(s.problem, s.problem!!.contains("broken")); assertEquals(was, z.walk().filter { it.isFile }.associate { it.name to it.readText() })
+        s.stylesFromZotero(File(tmp.root, "none")); assertTrue(s.problem!!.contains("not found"))
+    }
+
+    @Test fun `a style of one's own, with the mouse`() = Screen(store(), 1280, 800).use {
+        s.fromText(bib); s.brought = null; s.chips.notes.toList().forEach { n -> s.chips.dismiss(n.id) }
+        pump(); press("Why do archives forget?"); press("With a page or other words…"); shot("s30-cite"); assertTrue(has("Which, such as 14 or 14-16")); backs.back(); pump()
+        press(s.style.label); shot("s31-styles"); assertTrue(has("Used lately")); press("ASA Style Guide 6th/7th edition"); assertEquals("american-sociological-association", s.style.id); s.takeStyle("ieee"); pump(); shot("s32-styles-ieee")
+        press("Add styles"); shot("s33-add-styles"); press("Make one of my own"); shot("s34-own-style"); assertTrue(has("A style of your own"))
+        press("[1]"); shot("s35-own-pick"); press("(1)"); press("Save"); assertEquals("mine", s.styleList.first { it.id == s.style.id }.where)
+        s.copyCitation(listOf(s.rows[0].work)); assertEquals("(1)", copied); shot("s36-own-saved")
+    }
+
+    @Test fun `styles on a phone's width`() { val was = side; val phone = object : Side by was { override val phone = true }
+        Screen(Store(File(tmp.root, "phone-styles"), phone, now, now, never), 400, 820, 2f).use {
+            s.fromText(bib); s.brought = null; s.chips.notes.toList().forEach { n -> s.chips.dismiss(n.id) }; pump(); press("All works"); press("Why do archives forget?"); shot("s40-phone-work")
+            press("With a page or other words…"); shot("s41-phone-cite"); backs.back(); pump(); press(s.style.label); shot("s42-phone-styles"); press("Add styles"); assertFalse(has("From my Zotero")); press("Make one of my own"); shot("s43-phone-own")
+        } }
 
     @Test fun `the form keeps what it does not show`() {
         val s = store(); s.fromText("""[{"id": "a", "type": "article-journal", "title": "T", "abstract": "kept", "author": [{"literal": "Water Board"}, {"family": "Abe", "given": "Bo"}], "issued": {"date-parts": [[2020, 3, 4]]}}]""")

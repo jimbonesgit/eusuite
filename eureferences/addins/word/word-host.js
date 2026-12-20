@@ -24,14 +24,35 @@
 		var f = ctx.document.body.fields; f.load('items/code'); return f;
 	}
 
+	/* Zotero's citation fields in the footnotes (WordApi 1.5), each note with its number; [] where Word gives none */
+	function noteFields(ctx) {
+		if (!supports('1.5') || !ctx.document.body.footnotes) return Promise.resolve([]);
+		var notes = ctx.document.body.footnotes; notes.load('items');
+		return ctx.sync().then(function () {
+			var l = notes.items.map(function (n) { var f = n.body.fields; f.load('items/code'); return f; });
+			return ctx.sync().then(function () { return l.map(function (f, k) { return { number: k + 1, fields: f.items.filter(function (x) { return ITEM.test(String(x.code || '')); }) }; }); });
+		}).catch(function () { return []; });
+	}
+	/* [runs] of a citation at a range, each with its look; what this Word has no look for is left plain */
+	function write(range, runs) {
+		var cur = null;
+		runs.filter(function (x) { return x.t; }).forEach(function (x, k) {
+			cur = k === 0 ? range.insertText(x.t, 'Replace') : cur.insertText(x.t, 'End');   // inside what stands there already, so inside the field
+			cur.font.italic = !!x.i; cur.font.bold = !!x.b; cur.font.superscript = x.v === 1; cur.font.subscript = x.v === -1; if (x.u) cur.font.underline = 'Single';
+		});
+		return cur;
+	}
+
 	function read() {
 		return Word.run(function (ctx) {
 			var paras = ctx.document.body.paragraphs; paras.load('items/text');
 			var fields = fieldsOf(ctx);
-			return ctx.sync().then(function () {
+			return ctx.sync().then(function () { return noteFields(ctx); }).then(function (notes) {
 				var text = paras.items.map(function (p) { return p.text; }).filter(function (t) { return t.trim() !== ''; }).join('\n');
 				var codes = fields ? fields.items.map(function (f) { return String(f.code || '').trim(); }).filter(function (c) { return ITEM.test(c); }) : [];
-				return { text: text, codes: codes, shown: [] };
+				var at = codes.map(function () { return 0; });
+				notes.forEach(function (n) { n.fields.forEach(function (f) { codes.push(String(f.code).trim()); at.push(n.number); }); });
+				return { text: text, codes: codes, at: at, shown: [] };
 			});
 		});
 	}
@@ -74,24 +95,44 @@
 
 	/* A field of Zotero's at the selection, its shown text [shown] ([html]: the rules' HTML, for a list). True when
 	   Word made it; false (and nothing left behind) when it would not. */
-	function insertLive(code, shown, html) {
+	function insertLive(code, runs, html) {
 		if (!supports('1.5') || typeof Word.FieldType === 'undefined') return Promise.resolve(false);
+		return Word.run(function (ctx) { return liveAt(ctx, ctx.document.getSelection(), code, runs, html); }).catch(function () { return false; });
+	}
+	function liveAt(ctx, sel, code, runs, html) {
+		var f = sel.insertField('Replace', Word.FieldType.addin || 'Addin', bare(code), false);
+		f.load('code');
+		return ctx.sync().then(function () {
+			if (html) f.result.insertHtml(html, 'Replace'); else write(f.result, runs);
+			return ctx.sync().then(function () { return true; }, function () { f.delete(); return ctx.sync().then(function () { return false; }); });
+		});
+	}
+
+	/* A note style's citation: a footnote at the cursor with the field in it, or its text where no field can be made
+	   there; null when Word makes no footnote here (the citation then goes into the text). */
+	function citeInNote(a) {
+		if (!supports('1.5')) return Promise.resolve(null);
 		return Word.run(function (ctx) {
-			var sel = ctx.document.getSelection();
-			var f = sel.insertField('Replace', Word.FieldType.addin || 'Addin', bare(code), false);
-			f.load('code');
+			var sel = ctx.document.getSelection(); if (!sel.insertFootnote) return null;
+			var n = sel.insertFootnote(''); n.load();
 			return ctx.sync().then(function () {
-				if (html) f.result.insertHtml(html, 'Replace'); else f.result.insertText(shown, 'Replace');
-				return ctx.sync().then(function () { return true; }, function () { f.delete(); return ctx.sync().then(function () { return false; }); });
+				return Promise.resolve().then(function () { return liveAt(ctx, n.body.getRange('End'), a.code, a.runs, null); }).catch(function () { return false; }).then(function (live) {
+					if (live) return { live: true, note: true };
+					write(n.body.getRange('End'), a.runs);
+					return ctx.sync().then(function () { return { live: false, note: true }; });
+				});
 			});
-		}).catch(function () { return false; });
+		}).catch(function () { return null; });
 	}
 
 	function cite(a) {
-		return insertLive(a.code, a.shown, null).then(function (live) {
+		return (a.note ? citeInNote(a) : Promise.resolve(null)).then(function (made) { return made || citeInText(a); });
+	}
+	function citeInText(a) {
+		return insertLive(a.code, a.runs, null).then(function (live) {
 			if (live) return { live: true };
 			return Word.run(function (ctx) {
-				var r = ctx.document.getSelection().insertText(a.shown, 'Replace');
+				var r = write(ctx.document.getSelection(), a.runs);
 				r.select('End');
 				return ctx.sync().then(function () { return { live: false }; });
 			});
@@ -102,15 +143,15 @@
 		if (!supports('1.4')) return Promise.resolve({ written: 0 });
 		return Word.run(function (ctx) {
 			var fields = fieldsOf(ctx);
-			return ctx.sync().then(function () {
+			return ctx.sync().then(function () { return noteFields(ctx); }).then(function (notes) {
 				var items = fields.items.filter(function (f) { return ITEM.test(String(f.code || '')); });
+				notes.forEach(function (n) { items = items.concat(n.fields); });
 				var written = 0;
 				if (!opts.listOnly) items.forEach(function (f, k) {
 					var n = a.fields[k];
 					if (!n || n.same) return;
 					f.code = n.code;
-					var r = f.result.insertText(n.shown, 'Replace');
-					r.font.superscript = /^<sup>/.test(n.html);
+					write(f.result, n.runs);
 					written++;
 				});
 				fields.items.filter(function (f) { return BIBL.test(String(f.code || '')); }).forEach(function (f) { f.result.insertHtml(a.list.html, 'Replace'); });
@@ -120,7 +161,7 @@
 	}
 
 	function insertList(a) {
-		return insertLive(a.list.code, a.list.plain, a.list.html).then(function (live) {
+		return insertLive(a.list.code, null, a.list.html).then(function (live) {
 			if (live) return { live: true };
 			return Word.run(function (ctx) {
 				ctx.document.getSelection().insertHtml(a.list.html, 'Replace');

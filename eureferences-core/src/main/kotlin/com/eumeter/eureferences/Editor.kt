@@ -23,7 +23,8 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
     private var merged: Pair<Any, ListLibrary>? = null
 
     private var arranged = Arrangement()
-    private val rules = EditorRules({ arranged }, ::library)
+    private val styles = Styles(StyleFolder(dir) { _, _ -> throw IllegalStateException("the editor never writes") })
+    private val rules = EditorRules({ arranged }, { styles }, ::library)
 
     /**
      * What the page asked, answered ([EditorRules]). Never throws: anything unforeseen is said in [error]. A check

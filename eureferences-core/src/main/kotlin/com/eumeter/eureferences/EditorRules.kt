@@ -11,6 +11,8 @@ package com.eumeter.eureferences
 class EditorRules(
     /** The person's folders and tags, when the library in use has any: citing can be narrowed to them. */
     private val arrangement: () -> Arrangement = { Arrangement() },
+    /** The CSL styles at hand; without them the six the program writes by its own rules. */
+    private val styles: () -> Styles? = { null },
     private val library: (Map<String, Any?>) -> Pair<ReferenceLibrary, List<String>>,
 ) {
 
@@ -23,9 +25,11 @@ class EditorRules(
             "check" -> check(req)
             "cite" -> cite(req)
             "restyle" -> restyle(req)
-            "styles" -> ok("styles" to Style.entries.map { mapOf("id" to it.name, "label" to it.label) })
+            "styles" -> styles(req)
             else -> mapOf("ok" to false, "error" to "unknown")
         }
+    } catch (e: Styles.Unusable) {
+        mapOf("ok" to false, "error" to e.message)
     } catch (e: Exception) {
         mapOf("ok" to false, "error" to "Something went wrong in eureferences itself (${e::class.simpleName}${e.message?.let { ": $it" }.orEmpty()}).")
     }
@@ -34,7 +38,20 @@ class EditorRules(
 
     private fun idOf(lib: ReferenceLibrary, w: Work): String = Json.text(lib.source(w)?.get("id")).ifEmpty { ZoteroAddress.made(w) }
 
-    private fun styleOf(req: Map<String, Any?>): Style? = Json.text(req["style"]).let { s -> Style.entries.firstOrNull { it.name == s } ?: Style.of(s) }
+    private fun styleOf(req: Map<String, Any?>): Hand? = Json.text(req["style"]).let { s ->
+        if (s.isEmpty()) null else styles()?.let { l -> try { l.hand(s, Json.text(req["lang"])) } catch (e: Styles.Unusable) { Style.of(s)?.let { o -> l.hand(o.name, Json.text(req["lang"])) } ?: throw e } } ?: Style.entries.firstOrNull { it.name == s } ?: Style.of(s) }
+    private fun usual(req: Map<String, Any?>): Hand = styles()?.handOrNull("apa", Json.text(req["lang"])) ?: Style.APA7
+    /** The six a document is compared with to see what it is written in. */
+    private fun guesses(req: Map<String, Any?>): List<Hand> = styles()?.let { l -> Styles.OLD.keys.mapNotNull { l.handOrNull(it, Json.text(req["lang"])) } } ?: Style.entries
+    /** A style's name as the page knows it: one that has not heard of the others is told the old one. */
+    private fun named(h: Hand, req: Map<String, Any?>): String = if (h is CslHand && req["csl"] != true) Styles.OLD.entries.firstOrNull { it.value == h.id }?.key ?: h.id else h.id
+
+    /** The styles to choose from: found by words, or what was used lately first. Without "csl" the first six alone. */
+    private fun styles(req: Map<String, Any?>): Map<String, Any?> {
+        val l = styles(); if (l == null || req["csl"] != true) return ok("styles" to Style.entries.map { mapOf("id" to it.name, "label" to it.label) })
+        val all = l.all(); val found = Styles.find(all, Json.text(req["q"]), Json.list(req["recent"]).map { Json.text(it) })
+        return ok("styles" to found.take((req["max"] as? Double)?.toInt()?.coerceIn(1, 500) ?: 60).map { mapOf("id" to it.id, "label" to it.title, "kind" to it.kind, "field" to it.field, "own" to it.where) }, "total" to all.size, "languages" to l.languages)
+    }
 
     private fun numbersOf(req: Map<String, Any?>): NumberForm? = Json.text(req["numbers"]).ifEmpty { null }?.let { NumberForm.of(it) }
 
@@ -42,7 +59,7 @@ class EditorRules(
 
     private fun search(req: Map<String, Any?>): Map<String, Any?> {
         val (lib, notes) = library(req)
-        val style = styleOf(req) ?: Style.APA7
+        val style = styleOf(req) ?: usual(req)
         val q = Json.text(req["q"]).trim()
         val max = (req["max"] as? Double)?.toInt()?.coerceIn(1, 200) ?: 40
         val here = narrowed(req, lib)
@@ -70,7 +87,9 @@ class EditorRules(
         return ok("folders" to a.tree().map { (f, d) -> mapOf("id" to f.id, "name" to f.name, "depth" to d) }, "tags" to tags.take(200), "notes" to notes)
     }
 
-    private fun row(lib: ReferenceLibrary, w: Work, style: Style): Map<String, Any?> {
+    private fun row(lib: ReferenceLibrary, w: Work, style: Hand): Map<String, Any?> {
+        if (style is CslHand) { val s = style.show(w, lib.source(w)); val e = s.entry ?: s.inText; return mapOf("id" to idOf(lib, w), "line" to e.text, "html" to e.html(), "cite" to CslHand.plain(s.inText)) }
+        style as Style
         val e = Formatter.entryStyled(w, style)
         return mapOf("id" to idOf(lib, w), "line" to e.text, "html" to html(e), "cite" to Formatter.inText(w, style, 1))
     }
@@ -99,9 +118,9 @@ class EditorRules(
         val numbers = numbersOf(req)
         // the document's own style, by rule: of the kind it cites in (numbers, or names), the one that would change it least
         val numberedDoc = report.citations.count { it.kind == CiteKind.NUMBERED } * 2 > report.citations.size
-        val proposals: Map<Style, List<Edit>> = if (lib.works().isEmpty()) emptyMap()
-            else (if (asked != null) listOf(asked) else Style.entries.filter { it.numeric == numberedDoc }).associateWith { s -> Corrections.propose(text, lib, s, numbers).filter { e -> live.none { it.first < maxOf(e.end, e.start + 1) && e.start < it.last + 1 } } }
-        val style = asked ?: proposals.minByOrNull { it.value.size }?.key ?: Style.APA7
+        val proposals: Map<Hand, List<Edit>> = if (lib.works().isEmpty()) emptyMap()
+            else (if (asked != null) listOf(asked) else guesses(req).filter { it.numeric == numberedDoc }).associateWith { s -> Corrections.propose(text, lib, s, numbers).filter { e -> live.none { it.first < maxOf(e.end, e.start + 1) && e.start < it.last + 1 } } }
+        val style = asked ?: proposals.minByOrNull { it.value.size }?.key ?: usual(req)
 
         val findings = report.issues.map { issue ->
             val at = issue.ref?.let { anchor(text, walls, it.start, it.end) } ?: issue.entries.firstOrNull()?.let { anchor(text, walls, it.start, minOf(it.end, lineEnd(text, it.start))) }
@@ -118,7 +137,7 @@ class EditorRules(
         }
         val edits = (proposals[style] ?: emptyList()).mapNotNull { e -> edit(text, walls, e) }
         return ok(
-            "style" to style.name, "styleLabel" to style.label, "guessed" to (asked == null && proposals.isNotEmpty()),
+            "style" to named(style, req), "styleLabel" to style.label, "guessed" to (asked == null && proposals.isNotEmpty()),
             "citations" to report.citations.size, "entries" to report.entries.size, "listFound" to (report.section != null),
             "findings" to findings, "corrections" to edits, "works" to lib.works().size, "notes" to notes,
         )
@@ -180,18 +199,24 @@ class EditorRules(
 
     private fun cite(req: Map<String, Any?>): Map<String, Any?> {
         val (lib, notes) = library(req)
-        val style = styleOf(req) ?: Style.APA7
+        val style = styleOf(req) ?: usual(req)
         val byId = lib.works().associateBy { idOf(lib, it) }
-        val works = Json.list(req["ids"]).map { Json.text(it) }.map { byId[it] ?: return mapOf("ok" to false, "error" to "That work is no longer in the library. Search again.") }
+        // "cites": each work with its own place, words around it, and whether its names are left out; or plain "ids" and one "place"
+        val cites = Json.list(req["cites"]).mapNotNull { Json.obj(it) }
+        val works = (if (cites.isNotEmpty()) cites.map { it["id"] } else Json.list(req["ids"])).map { Json.text(it) }.map { byId[it] ?: return mapOf("ok" to false, "error" to "That work is no longer in the library. Search again.") }
         if (works.isEmpty()) return mapOf("ok" to false, "error" to "Choose a work to cite.")
-        val place = Json.text(req["place"])
-        val items = works.mapIndexed { i, w -> LiveItem.of(w, lib, place = if (i == works.lastIndex) place else "") }
+        val place = Json.text(req["place"]); val note = (req["note"] as? Double)?.toInt() ?: 0
+        val items = works.mapIndexed { i, w ->
+            val c = cites.getOrNull(i) ?: return@mapIndexed LiveItem.of(w, lib, place = if (i == works.lastIndex) place else "")
+            val at = LiveItem.of(w, lib, Json.text(c["prefix"]), Json.text(c["place"]), suppressAuthor = c["suppress"] == true); val label = Json.text(c["label"]); val after = Json.text(c["suffix"])
+            LiveItem(at.json + (if (label.isNotEmpty() && "locator" in at.json) mapOf("label" to label, "locator" to Json.text(c["place"]).trim()) else emptyMap()) + (if (after.isNotBlank()) mapOf("suffix" to after) else emptyMap()))
+        }
         // numbers: the works already cited keep theirs, a new one takes the next; a restyle afterwards puts them in order of mention
         val before = codes(req).mapNotNull { it.second }
-        val plan = LiveStyle.plan(before + LiveCitation.of(items, Styled("")), style, numbersOf(req) ?: NumberForm.SQUARE)
-        val shown = plan.out.last().text ?: Formatter.bracket(works.map { Formatter.inText(it, style, 1) }, style)
-        val c = LiveCitation.of(items, Styled(shown))
-        return ok("code" to asKept(c, Json.text(req["form"]), null), "shown" to shown, "html" to esc(shown), "notes" to notes)
+        val plan = LiveStyle.plan(before + LiveCitation.of(items, Styled(""), note), style, numbersOf(req))
+        val out = plan.out.last(); val shown = out.text ?: (style as? Style)?.let { s -> Formatter.bracket(works.map { Formatter.inText(it, s, 1) }, s) } ?: return mapOf("ok" to false, "error" to "In ${style.label} this citation has nothing to show: give it a page, or leave its names in.")
+        val c = LiveCitation.of(items, out.rich?.styled() ?: Styled(shown), note)
+        return ok("code" to asKept(c, Json.text(req["form"]), null), "shown" to (out.rich?.let { CslHand.plain(it) } ?: shown), "html" to (out.rich?.html() ?: esc(shown)), "runs" to runs(out.rich, shown), "note" to style.note, "notes" to notes)
     }
 
     private fun restyle(req: Map<String, Any?>): Map<String, Any?> {
@@ -199,7 +224,9 @@ class EditorRules(
         val form = Json.text(req["form"])
         val all = codes(req)
         val readable = all.withIndex().filter { it.value.second != null }
-        val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req) ?: NumberForm.SQUARE) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else null }
+        // the footnote each citation stands in, as the document counts them now; without them, what each says of itself
+        val at = Json.list(req["at"]).map { (it as? Double)?.toInt() ?: 0 }.takeIf { it.size == all.size }
+        val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req), at?.let { a -> readable.map { a[it.index] } }) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else null }
         val left = ArrayList<String>()
         var changed = 0
         val fields = all.mapIndexed { k, (code, c) ->
@@ -211,13 +238,13 @@ class EditorRules(
             } else {
                 val same = o.text == c!!.plain
                 if (!same) changed++
-                mapOf("code" to asKept(o.citation!!, form, code), "shown" to o.text, "html" to (if (o.up) "<sup>${esc(o.text)}</sup>" else esc(o.text)), "same" to same)
+                mapOf("code" to asKept(o.citation!!, form, code), "shown" to o.text, "html" to (o.rich?.html() ?: if (o.up) "<sup>${esc(o.text)}</sup>" else esc(o.text)), "runs" to runs(o.rich, o.text, o.up), "same" to same)
             }
         }
         val lines = plan.lines
         return ok(
-            "fields" to fields, "changed" to changed, "left" to left, "style" to style.name, "styleLabel" to style.label,
-            "list" to mapOf("html" to lines.joinToString("") { "<p>" + html(it) + "</p>" }, "plain" to lines.joinToString("\n") { it.text }, "count" to lines.size,
+            "fields" to fields, "changed" to changed, "left" to left, "style" to named(style, req), "styleLabel" to style.label, "note" to style.note,
+            "list" to mapOf("html" to (if (plan.rich.isNotEmpty()) plan.rich.joinToString("") { "<p>" + line(it) + "</p>" } else lines.joinToString("") { "<p>" + html(it) + "</p>" }), "plain" to lines.joinToString("\n") { it.text }, "count" to lines.size,
                 "code" to LiveField.bibliographyCode().trim()),
         )
     }
@@ -225,6 +252,12 @@ class EditorRules(
     companion object {
         /** The core's report lines as the panel shows them: no long dashes in what a person reads there. */
         fun words(s: String): String = s.replace(" — ", ": ").replace("—", ", ").replace(" – ", ", ")
+        /** An entry in one line: a number at the margin is followed by a blank. */
+        fun line(r: Rich): String = Rich(listOf(Rich.Part("", r.parts.flatMapIndexed { i, p -> if (i > 0) listOf(Rich.Run(" ", Look())) + p.runs else p.runs }))).html()
+        /** Piece by piece for an editor that takes no HTML: t the text, and i b u s (small capitals) and v (1 raised, -1 lowered) where they are. */
+        private fun runs(r: Rich?, text: String, up: Boolean = false): List<Map<String, Any?>> = r?.parts?.flatMap { it.runs }?.map { x ->
+            linkedMapOf<String, Any?>("t" to x.text).also { m -> if (x.look.italic) m["i"] = true; if (x.look.bold) m["b"] = true; if (x.look.underline) m["u"] = true; if (x.look.smallCaps) m["s"] = true; if (x.look.up != 0) m["v"] = x.look.up }
+        } ?: listOf(if (up) mapOf("t" to text, "v" to 1) else mapOf("t" to text))
         private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         fun html(s: Styled): String = s.runs().joinToString("") { (t, i) -> if (i) "<i>${esc(t)}</i>" else esc(t) }
     }
