@@ -6,7 +6,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; OFFICE="$(cd "$HERE/../.." && pwd)"; TREE="$(cd "$OFFICE/../.." && pwd)/euoffice-collabora/android"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT; export OUT="${1:-}"; bad=0
 cp -r "$OFFICE/desktop/out/stage/opt/euoffice/share/coolwsd/browser/dist" "$TMP/dist"
-cp "$TREE/android/lib/src/release/assets/dist/bundle.js" "$TMP/dist/bundle.js"
+# the newest of the two: what the app was last built with, or what `make` in the tree made since
+B="$(ls -t "$TREE/android/lib/src/release/assets/dist/bundle.js" "$TREE/browser/dist/bundle.js" 2>/dev/null | head -1)"; cp "$B" "$TMP/dist/bundle.js"
+cp "$OFFICE/branding/"branding*.css "$TMP/dist/"
 # the desktop's page, told it is a small touch screen
 python3 -I - "$TMP/dist/global.js" <<'P' || exit 1
 import re, sys

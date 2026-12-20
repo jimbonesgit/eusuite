@@ -68,6 +68,10 @@ EDITS = {
          "\t\tthis.map.on('AnnotationScrollUp', this.onAnnotationScrollUp, this);\n"),
     ],
     "browser/src/layer/tile/CanvasTileLayer.js": [
+        # a document with comments opened with its page a third of a phone's width (seen 2026-12-20)
+        ("no room is kept beside the page for a column of comments a small screen never draws",
+         "\t\t\t\tif (app.activeDocument.partHasComments) {\n\t\t\t\t\tif ((recalcFirstFit",
+         "\t\t\t\tif (app.activeDocument.partHasComments && !window.mode.isSmallScreenDevice()) { // euoffice (layer_comments.py)\n\t\t\t\t\tif ((recalcFirstFit"),
         ("a touched comment opens alone, and its bar is a handle",
          "\t\tvar menuData = this._map._docLayer.getCommentWizardStructure();\n\t\tthis._map.fire('mobilewizard', {data: menuData});\n\n"
          "\t\t// if annotation is provided we can select particular comment\n\t\tif (annotation) {\n"
