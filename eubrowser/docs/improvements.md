@@ -478,8 +478,8 @@ Three switches in the options window, area "Passwords", all off until chosen:
   button and Ctrl+\ fill the page from eusafe; a short list appears under a
   focused login box (eusafe's own setting can turn that off); signing in
   somewhere new shows a bar "Save … to eusafe?" / "Update the password of …".
-  Needs eusafe running with "Let eubrowser fill and save logins" on; eubrowser
-  asks to connect once and the person allows it in eusafe. Built in
+  Since 2026-12-20 eubrowser offers it by itself at a login box and one yes in
+  eusafe does all of it, with no restart (docs/EUSAFE.md §14.15). Built in
   `layer/eulock/`; tested headless (`tests/eulock_fill_test.py`).
 - **Keep eubrowser's own password saving too** (`eubrowser.eulock.keepOwn`;
   2026-12-14, in place of the opt-in "Let eusafe keep the passwords"). While

@@ -51,6 +51,7 @@ async function run(win, url) {
   out.dialogClosed = !win.gDialogBox?.isOpen;
   browser.focus();
   const panel = () => doc.getElementById("eubrowser-eulock-panel");
+  if (["offer", "bar"].includes(Services.env.get("EULOCK_SELFTEST_MODE"))) return offered(win, browser, url, out);
 
   // The page focuses its username box: the list should come up under it.
   out.inline = await waitFor("inline", () => panel()?.state === "open", 6000).then(() => true, () => false);
@@ -211,6 +212,90 @@ function barText(bar) { return bar.messageText?.textContent || bar.label || Stri
 function barButtons(bar) {
   const all = root => [...(root?.querySelectorAll("button, moz-button") || [])];
   return [...new Set([...all(bar.buttonContainer), ...all(bar)])];
+}
+
+/** Nothing connected yet, eusafe on this computer: the offer, the bar, and the list that goes on by itself (docs/EUSAFE.md §14.15). */
+async function offered(win, browser, url, out) {
+  const doc = win.document, stub = Services.env.get("EULOCK_SELFTEST_STUB");
+  const panel = () => doc.getElementById("eubrowser-eulock-panel");
+  const open = () => panel()?.state === "open";
+  const rows = () => [...(panel()?.querySelectorAll(".eulock-row") || [])];
+  const texts = () => rows().map(b => b.textContent);
+  const world = set => Agent.ask({ op: "world", set });
+  const press = key => browser.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  const here = () => (panel().contains(doc.activeElement) ? rows().indexOf(doc.activeElement) : -1);
+  Agent.places = () => [stub];            // never the eusafe of the computer this runs on
+  const fresh = async () => {
+    panel()?.hidePopup();
+    browser.loadURI(Services.io.newURI(url + "?" + Math.random()), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+    await waitFor("loading", () => !browser.contentTitle.startsWith("ready") || browser.currentURI.spec.includes("?"));
+    await waitFor("page", () => browser.contentTitle.startsWith("ready"));
+    await sleep(1200);
+    panel()?.hidePopup();
+  };
+  const click = async () => { await hand(browser.browsingContext, "click", { sel: "#pass" }); };
+  if (Services.env.get("EULOCK_SELFTEST_MODE") === "bar") {
+    win.dispatchEvent(new win.Event("activate"));
+    const bar = await waitFor("bar", () => win.gNotificationBox.getNotificationWithValue("eubrowser-eulock-offer"), 12000);
+    out.bar = barButtons(bar).map(b => b.label || b.textContent).filter(t => t && t !== "Close");
+    await sleep(1500);
+    barButtons(bar).find(b => /again/.test(b.label || b.textContent)).click();
+    await sleep(500);
+    out.never = !Services.prefs.getBoolPref("eubrowser.eulock.offer", true) && !win.gNotificationBox.getNotificationWithValue("eubrowser-eulock-offer");
+    await click(); await sleep(1000);
+    out.offerAfterNever = open();
+    return out;
+  }
+  await world({ on: false });
+  out.quietAtStart = !open() && !doc.getElementById("eubrowser-eulock-button") && !win.gNotificationBox.getNotificationWithValue("eubrowser-eulock-offer");
+  await sleep(1000);
+  out.offerByScript = open();
+  await click();
+  await waitFor("offer", open);
+  out.offerRows = texts();
+  rows()[0].click(); await sleep(200);
+  out.early = !open() || texts().length !== 3;
+  await sleep(600);
+  rows()[0].click();
+  await waitFor("the list, connected", () => open() && texts()[0]?.startsWith("Test site"));
+  out.after = texts();
+  out.onNow = Services.prefs.getBoolPref("eubrowser.eulock.fill", false) && !!doc.getElementById("eubrowser-eulock-button");
+  await sleep(700);
+  rows()[0].click();
+  out.filled = await waitFor("filled", () => browser.contentTitle.startsWith("filled") && browser.contentTitle);
+  await sleep(600);
+  out.noSecondList = !open();
+  await sleep(1500);
+  // locked: the list that was open goes as eusafe's window takes the keyboard
+  await world({ locked: true });
+  await fresh(); await click();
+  await waitFor("locked list", open);
+  out.lockedRow = texts();
+  await sleep(700);
+  rows()[0].click(); await sleep(800);
+  panel().hidePopup(); await sleep(1500);
+  await world({ locked: false });
+  await waitFor("the list after the unlock", () => open() && texts()[0]?.startsWith("Test site"));
+  out.afterUnlock = texts();
+  // the keys
+  press("ArrowDown"); const a = here(); press("ArrowDown"); const b = doc.activeElement.localName;
+  out.down = a === 0 && b === "input";
+  press("ArrowUp"); out.up = here() === 0;
+  await fresh(); await click(); await waitFor("list", open);
+  press("Escape"); await sleep(300);
+  out.escaped = !open();
+  // not running
+  await world({ down: true });
+  await fresh(); await click();
+  await waitFor("not running", open);
+  out.downRow = texts();
+  await sleep(700);
+  rows()[0].click(); await sleep(1500);
+  out.started = (await IOUtils.readUTF8(stub + ".started")).trim();
+  await world({ down: false });
+  await waitFor("the list after the start", () => open() && texts()[0]?.startsWith("Test site"));
+  out.afterStart = texts();
+  return out;
 }
 
 /** A sign-up page: the suggestion under its new-password box, held when filled, adjusted, held again. */

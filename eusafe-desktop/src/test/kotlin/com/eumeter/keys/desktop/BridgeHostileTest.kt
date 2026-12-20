@@ -130,6 +130,33 @@ class BridgeHostileTest {
         assertEquals("…and nobody was added", 1, bridge.settings.clients.size)
     }
 
+    /** Switched off, one question may still be asked: to be connected. A no changes nothing and is not asked again at once; a yes allows that one browser. */
+    @Test fun whileOffOnlyTheOneQuestionComesAndANoStands() {
+        val token = setUp()
+        bridge.update { BridgeSettings() }
+        val before = raised
+        Thread { waitFor("ask") { model.pairAsk != null }; assertTrue("the question says that it switches the filling on", model.pairAsk!!.switchesOn); model.pairAsk!!.answer.complete(false) }.start()
+        assertEquals("declined", ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("error"))
+        assertEquals(before + 1, raised)
+        repeat(20) { assertEquals("declined", ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("error")) }
+        assertEquals("a no stands: no window comes forward for each try", before + 1, raised)
+        assertEquals(BridgeSettings(), bridge.settings)
+        // switched off by the person with a browser still in the list: its token alone switches nothing back on
+        bridge.againMs = 0
+        bridge.update { it.copy(enabled = true) }
+        Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
+        val t = ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")
+        bridge.update { it.copy(enabled = false) }
+        bridge.pairMs = 200
+        assertEquals("declined", ask(JSONObject().put("op", "pair").put("name", "eubrowser").put("token", t)).getString("error"))
+        assertFalse(bridge.settings.enabled)
+        bridge.pairMs = 120_000
+        Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
+        assertTrue(ask(JSONObject().put("op", "pair").put("name", "eubrowser").put("token", t)).getBoolean("ok"))
+        assertTrue(bridge.settings.enabled); assertEquals("one browser, one line", 1, bridge.settings.clients.size)
+        assertEquals("not-allowed", ask(JSONObject().put("op", "logins").put("token", token).put("url", "https://bank.example.com")).getString("error"))
+    }
+
     @Test fun whatIsNoRequestAtAllNeverStopsOrHangsIt() {
         val token = setUp()
         val before = tree(sync) to tree(data)

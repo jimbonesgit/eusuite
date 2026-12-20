@@ -58,10 +58,10 @@ class BridgeTest {
         bridge.start()
         // Pair: eusafe asks the person; here the "person" allows.
         Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
-        assertEquals("off", ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("error"))
-        bridge.update { it.copy(enabled = true) }
+        // switched off, and one yes is the whole of it: the filling is on and this browser is allowed
+        assertFalse(bridge.settings.enabled)
         val token = ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")
-        assertEquals("eubrowser", bridge.settings.clients.single().name)
+        assertEquals("eubrowser", bridge.settings.clients.single().name); assertTrue(bridge.settings.enabled)
         return token
     }
 

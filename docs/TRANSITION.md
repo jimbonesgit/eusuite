@@ -60,7 +60,7 @@ works. "Tried" is what has been checked so far.
 | Signal, linked | eumessages | Your one-to-one Signal chats in the one inbox: pictures, replies, reactions, edits, unsending, read marks | Step 8 | Against a made-up Signal only |
 | WhatsApp, linked through its own page | eumessages | Your WhatsApp chats whole, and answering from the inbox | Step 8 | Against a made-up page only |
 | A WhatsApp backup, read with your key | eumessages | Old WhatsApp history and its pictures | eumessages › Settings › Where messages come from › WhatsApp backup: switch it on and choose the folder it names; your 64-digit key is in WhatsApp › Settings › Chats › Chat backup › End-to-end encrypted backup | Against a made-up backup only |
-| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Two switches and one yes: step 2, point 3 | Here, with test entries |
+| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | One yes, at the first login box: step 2, point 3 | Here, with test entries |
 | eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 8 | Compiled, never run on a phone |
 | Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 6; Zotero's "Allow other applications…" switch | One real library read, nothing written |
 | Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7: the switch "All books at once from Kindle in a browser" | Made-up exports and a stand-in of Amazon's notebook page only |
@@ -212,12 +212,10 @@ From then on a password changed on one is on the other after a **Quick sync** on
 2. Computer, from Firefox: close Firefox; eubrowser's first start offers to bring your whole profile over (later:
    right-click its icon › "Bring over from Firefox…"). From Chrome: Settings › General › Import browser data. On the phone
    eubrowser starts empty.
-3. Computer: let eusafe fill your logins, once.
-   1. eusafe: Settings › Filling in eubrowser › switch on **Let eubrowser fill and save logins**.
-   2. Right-click eubrowser's icon › **eubrowser options…** › tick **Fill logins from eusafe**. Close eubrowser and open
-      it again.
-   3. On any site's login page click the eusafe button in the toolbar › **Connect to eusafe**, and allow it in eusafe's
-      window.
+3. Computer: let eusafe fill your logins, once. Click into the login box of any site: eubrowser asks **Fill your logins
+   from eusafe?** Choose **Connect eusafe**, then **Allow** in eusafe's window. Your logins for that site then show under the box.
+
+   No question under the box? Then eubrowser is from before 21 December 2026: update it in euinstaller, and close and open it.
 
    On the phone, eusafe fills eubrowser as it does every app: step 1, point 8.
 

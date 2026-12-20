@@ -1,5 +1,8 @@
 package com.eumeter.keys.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.EntryVersion
@@ -71,7 +74,11 @@ data class BridgeSettings(
  * runtime folder (0700), one JSON request and one JSON answer per connection.
  *
  * What it will and won't do:
- *  - nothing at all unless the person switched it on (Settings);
+ *  - nothing at all unless the person switched it on (Settings), or said yes
+ *    in eusafe's own window to the one question a browser may ask while it is
+ *    off: to be connected ("pair", 2026-12-20, docs/EUSAFE.md §14.15). That
+ *    yes switches the filling on and allows that one browser, nothing else.
+ *    A no while it is off is not asked again for [AGAIN_MS];
  *  - nothing for a browser the person hasn't allowed (pairing, in eusafe);
  *  - nothing while eusafe is locked except bring eusafe forward to unlock;
  *  - a password only for an entry saved for the asking site. Another entry
@@ -153,13 +160,16 @@ class Bridge(
     private val configDir: File,
     val socketPath: Path,
     private val raise: () -> Unit,
+    /** Brought forward only to be unlocked for eubrowser: the window may go out of the way again after. */
+    private val raiseToUnlock: () -> Unit = raise,
 ) {
     private val file get() = File(configDir, "bridge.json")
-    @Volatile var settings: BridgeSettings = BridgeSettings.parse(file.takeIf { it.isFile }?.readText()); private set
+    /** Seen live by its page in Settings: a browser allowed meanwhile shows there at once. */
+    var settings: BridgeSettings by mutableStateOf(BridgeSettings.parse(file.takeIf { it.isFile }?.readText())); private set
     private var server: ServerSocketChannel? = null
     private val random = SecureRandom()
 
-    fun update(f: (BridgeSettings) -> BridgeSettings) {
+    @Synchronized fun update(f: (BridgeSettings) -> BridgeSettings) {
         val next = f(settings)
         if (!configDir.exists()) { configDir.mkdirs(); runCatching { Files.setPosixFilePermissions(configDir.toPath(), PosixFilePermissions.fromString("rwx------")) } }
         com.eumeter.common.SafeFile.writeText(file, next.toJson(), ownerOnly = true)
@@ -283,8 +293,8 @@ class Bridge(
             .also { if (s.enabled && known(req)) it.put("breach", model.breach.on).put("passkeys", s.passkeys)
                 // (how long a secret eusafe copied stays on the clipboard: the browser clears what it copied after the same time)
                 .put("clipSeconds", model.record?.clipSeconds ?: com.eumeter.keys.ui.LockPlatform.CLEAR_SECONDS) }
-        if (!s.enabled) return err("off")
         if (op == "pair") return pair(req, peer)
+        if (!s.enabled) return err("off")
         if (!known(req)) return err("not-allowed")
         val url = (req.opt("url") as? String).orEmpty()
         val host = Import.hostOf(url)
@@ -341,7 +351,10 @@ class Bridge(
     }
 
     private fun pair(req: JSONObject, peer: () -> String?): JSONObject {
-        if (known(req)) return ok()
+        val off = !settings.enabled
+        if (!off && known(req)) return ok()
+        // (a no to being switched on stands a while: a program that asks over and over brings no window forward each time)
+        if (off && declinedAt?.let { System.nanoTime() - it < againMs * 1_000_000 } == true) return err("declined")
         // What is shown to the person is letters and figures only: a name cannot bring line breaks or signs of its own.
         val name = req.optString("name", "A browser").filter { it.isLetterOrDigit() || it in " .-_" }.trim().take(60).ifEmpty { "A browser" }
         // One question at a time. A second asker gets "busy" at once: it cannot put its own name over the
@@ -349,22 +362,27 @@ class Bridge(
         if (!pairing.compareAndSet(false, true)) return err("busy")
         val answer = CompletableDeferred<Boolean>()
         val yes = try {
-            model.pairAsk = LockModel.PairAsk(name, answer, runCatching(peer).getOrNull())
+            model.pairAsk = LockModel.PairAsk(name, answer, runCatching(peer).getOrNull(), switchesOn = off)
             raise()
             runBlocking { withTimeoutOrNull(pairMs) { answer.await() } } == true
         } finally {
             if (model.pairAsk?.answer === answer) model.pairAsk = null
             pairing.set(false)
         }
-        if (!yes) return err("declined")
+        if (!yes) { if (off) declinedAt = System.nanoTime(); return err("declined") }
+        // a browser allowed before the filling was switched off keeps its token: one browser, one line in the list
+        if (known(req)) { update { it.copy(enabled = true) }; return ok() }
         val token = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        update { it.copy(clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis())) }
+        update { it.copy(enabled = true, clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis())) }
         return ok().put("token", token)
     }
 
     private val pairing = java.util.concurrent.atomic.AtomicBoolean(false)
     /** How long the person has to answer a browser asking to be allowed (ms). */
     @Volatile internal var pairMs: Long = 120_000
+    @Volatile private var declinedAt: Long? = null
+    /** How long a no given while the filling is off stands without asking again (ms). */
+    @Volatile internal var againMs: Long = AGAIN_MS
 
     private fun secret(req: JSONObject, url: String, host: String?): JSONObject {
         val state = model.openState() ?: return locked("eubrowser asks to fill a login. Unlock to continue.")
@@ -393,7 +411,7 @@ class Bridge(
             if (a != null && a.mayRemember && a.remember && !Matching.matches(e, url, null))
                 runCatching { runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + site)) } }
         }
-        released.note(e.uid)
+        released.note(e.uid); model.filled()
         val code = Totp.parse(e.totp)?.let { Totp.code(it, System.currentTimeMillis() / 1000) }.orEmpty()
         return ok().put("user", e.user).put("password", e.password).put("totp", code)
     }
@@ -631,7 +649,7 @@ class Bridge(
         }
         // (the vault may have locked, and the entry gone, while the window asked)
         if (model.openState()?.entry(h.uid)?.takeIf { !it.deleted && !it.current.archived } == null) return err("declined")
-        released.note(h.uid)
+        released.note(h.uid); model.filled()
         model.used(h.uid)
         val values = JSONObject()
         // "present": boxes the form has but that are not to be filled (one that already holds something). They shape
@@ -917,7 +935,7 @@ class Bridge(
         .put("user", h.current.user).put("totp", h.current.totp.isNotBlank()).also { if (h.share != null) it.put("shared", state.sharedWithWords(h)) }
 
     private fun locked(why: String?): JSONObject {
-        if (why != null) { model.attention = why; raise() }
+        if (why != null) { model.attention = why; raiseToUnlock() }
         return ok().put("locked", true)
     }
 
@@ -941,6 +959,7 @@ class Bridge(
         const val BREACH_BATCH = 16
         const val BREACH_WAIT_MS = 25_000L
         /** Connections answered at one time; eubrowser opens one per request and closes it. */
+        const val AGAIN_MS = 60_000L
         const val MAX_CONNECTIONS = 32
         const val REQUEST_MS = 10_000L
         private val TOO_LONG = String(charArrayOf('t', 'o', 'o'))

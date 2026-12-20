@@ -492,6 +492,8 @@ fun main(args: Array<String>) {
     val startWanted = wantedOf(com.eumeter.desk.FamilyOpen.linkArg(args))
     if (startWanted != null && com.eumeter.desk.FamilySocket.isRunning("eusafe") && com.eumeter.desk.FamilyOpen.handOver("eusafe", args)) return
     if (Bridge.showRunning()) return
+    // eubrowser started it for a login box (EulockFill.sys.mjs "Open eusafe to fill"): out of the way again once unlocked
+    val forFill = "--fill" in args
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusafe") { com.eumeter.look.EuTide.enabled = it }
     // this program's theme: dark unless the person chose light or the computer's (eu-look EuTheme, eu-desk ThemePref)
     com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eusafe")) { com.eumeter.desk.ThemePref.set("eusafe", it) }
@@ -512,6 +514,7 @@ fun main(args: Array<String>) {
         val scope = rememberCoroutineScope()
         var visible by remember { mutableStateOf(true) }
         var raised by remember { mutableStateOf(0) }
+        var awayAfter by remember { mutableStateOf(forFill) }
         val platform = remember { DesktopPlatform() }
         val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
         // eusafe's family socket (eu-desk): hello / status / show, and Protect's
@@ -538,7 +541,9 @@ fun main(args: Array<String>) {
         }
         val bridge = remember {
             Bridge(model, DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"), Bridge.defaultSocket(),
-                raise = { visible = true; raised++ }).also { b ->
+                raise = { awayAfter = false; visible = true; raised++ },
+                // brought up from out of sight only to be unlocked: it goes back there once it is (a window that was open stays)
+                raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ }).also { b ->
                 // The bridge that couldn't start is said (eubrowser then finds no eusafe, with nothing here to explain it).
                 runCatching { b.start() }.onFailure { e ->
                     if (b.settings.enabled) model.fail("eubrowser can't reach eusafe just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.")
@@ -547,6 +552,16 @@ fun main(args: Array<String>) {
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); exitApplication() }
             }
         }
+        // Unlocked for eubrowser, and for nothing else: the window goes, eubrowser is in front again with its list, as a
+        // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
+        LaunchedEffect(model.screen) {
+            if (awayAfter && model.screen !is LockModel.Screen.Loading) {
+                if (model.screen is LockModel.Screen.Open && bridge.settings.enabled && model.wanted == null && model.pairAsk == null) visible = false
+                if (model.screen !is LockModel.Screen.Locked) awayAfter = false
+            }
+        }
+        // the idle lock counts with no window to count in, too
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); model.tick() } }
         Window(
             // While eubrowser may fill from eusafe, closing the window locks and
             // hides it (eusafe keeps answering "unlock first"); otherwise it quits.
@@ -575,12 +590,12 @@ fun main(args: Array<String>) {
 
 @Composable
 fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
-    var s by remember { mutableStateOf(bridge.settings) }
-    fun change(f: (BridgeSettings) -> BridgeSettings) { bridge.update(f); s = bridge.settings }
+    val s = bridge.settings
+    fun change(f: (BridgeSettings) -> BridgeSettings) = bridge.update(f)
     SwitchRow("Let eubrowser fill and save logins", s.enabled) { on -> change { it.copy(enabled = on) } }
     if (s.enabled) {
-        Hint("In eubrowser, switch on \"Fill logins from eusafe\" (app menu › eubrowser options). Then: the eusafe button " +
-            "or Ctrl+\\ fills the page you're on, and signing in somewhere new offers to save it here. Logins come only while " +
+        if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")
+        else Hint("Click a login box in eubrowser and pick the login. Signing in somewhere new offers to save it here. Logins come only while " +
             "eusafe is unlocked; closing this window locks it and keeps it ready in the background.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
@@ -592,7 +607,6 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
         SwitchRow("Make and use passkeys", s.passkeys,
             detail = "Where a site offers a passkey, eubrowser offers to keep it here and to sign in with it. A passkey is made only when you say so in this window; " +
                 "its key never leaves eusafe. A security key or another device can always be chosen instead.") { on -> change { it.copy(passkeys = on) } }
-        if (s.clients.isEmpty()) Hint("No browser allowed yet. eubrowser asks the first time it connects.")
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.name + " · allowed " + com.eumeter.common.EuDate.date(c.added), modifier = Modifier.weight(1f))
@@ -601,6 +615,6 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
         }
         TextButton(onClick = quit) { Label("Quit eusafe") }
     } else {
-        Hint("Off. eubrowser can't reach eusafe at all.")
+        Hint("Off: eubrowser gets nothing from eusafe. It may ask to be connected, and this window then asks you.")
     }
 }

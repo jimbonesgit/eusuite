@@ -1460,7 +1460,8 @@ class LockModel(
      * which any program can do. [program] is which program is at the other end, as the computer says it (its file
      * and process number: the program cannot choose those); null where that could not be told.
      */
-    class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>, val program: String? = null)
+    class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>, val program: String? = null,
+        /** The filling is off: this yes switches it on as well, and the question says so. */ val switchesOn: Boolean = false)
     var pairAsk by mutableStateOf<PairAsk?>(null)
 
     /**
@@ -1539,7 +1540,17 @@ class LockModel(
 
     // ---- locking by itself ------------------------------------------------
 
-    fun touched() { lastActive = clock() }
+    fun touched() { lastActive = clock(); ownTouch = lastActive }
+
+    /** When eusafe's own window was last used (not a fill in the browser). */
+    @Volatile private var ownTouch = clock()
+
+    /**
+     * The person picked a login in eubrowser's list: that is use, as a click here is, so someone signing in all morning is
+     * not asked to unlock every few minutes. For [FILL_KEEPS_MS] at most since eusafe itself was last touched: a browser's
+     * word alone never keeps the vault open for longer (docs/EUSAFE.md §14.15).
+     */
+    fun filled() { if (isOpen && clock() - ownTouch in 0..FILL_KEEPS_MS) lastActive = clock() }
 
     fun tick() {
         protect?.tick()
@@ -1735,6 +1746,7 @@ class LockModel(
         const val ERRAND_MS = 120_000L
         /** How long a fresh proof stands for an export. */
         const val FRESH_MS = 300_000L
+        const val FILL_KEEPS_MS = 3_600_000L
 
         /** "40 s", "5 min": a wait as it is said. */
         fun waitWords(ms: Long): String = if (ms >= 120_000) "${(ms + 59_999) / 60_000} min" else "${(ms + 999) / 1000} s"

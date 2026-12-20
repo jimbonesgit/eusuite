@@ -6,7 +6,8 @@
  * which field is which, what may be filled, what a person can see).
  * Reads nothing else on the page and sends nothing anywhere but to
  * eubrowser's own window (EulockFillParent). Silent unless the person
- * switched on "Fill logins from eusafe".
+ * switched on "Fill logins from eusafe" (or eubrowser may still offer it:
+ * then that a login box was pressed into is said, and nothing of it).
  */
 
 import * as Forms from "resource://eubrowser-eulock/EulockForms.sys.mjs";
@@ -129,7 +130,8 @@ export class EulockFillChild extends JSWindowActorChild {
           if (form) this.#tell(deep, { role: "form", form, pressed }); else left();
           return;
         }
-        if (!on && role !== "otp") return left();
+        // (with the filling off and an offer to connect standing: a login box the person pressed into is said too, and that only)
+        if (!on && role !== "otp" && !(pressed && Services.prefs.getBoolPref("eubrowser.eulock.offering", false))) return left();
         // An email or phone box in an address form with no password box is an identity's, not a login's.
         if (role === "username" && formsOn() && pressed && !passwords(event.target.form || this.document).length) {
           const form = Forms.describe(deep);

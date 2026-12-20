@@ -287,7 +287,7 @@
       "key": "eulock-fill",
       "area": "Passwords",
       "title": "Fill logins from eusafe",
-      "says": "An eusafe button and Ctrl+\\ fill the page you're on from eusafe; signing in somewhere new offers to save it there. Needs eusafe running on this computer, with filling switched on in its Settings.",
+      "says": "An eusafe button and Ctrl+\\ fill the page you're on from eusafe; signing in somewhere new offers to save it there. eubrowser also offers this by itself at a login box, where eusafe is on this computer; eusafe then asks you once, in its own window.",
       "prefs": {
         "eubrowser.eulock.fill": true
       }

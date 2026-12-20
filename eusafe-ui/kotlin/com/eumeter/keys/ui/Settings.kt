@@ -773,7 +773,8 @@ fun EulockApp(model: LockModel) {
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${ask.name} on this computer asks to connect to eusafe. Once allowed, it can offer your logins " +
-                                "for the site you're on, only while eusafe is unlocked, and offer to save new ones. You can remove it in Settings › ${model.platform.fillName ?: "Filling in"}.")
+                                "for the site you're on, only while eusafe is unlocked, and offer to save new ones. " +
+                                (if (ask.switchesOn) "Allowing it also switches on filling in eusafe. " else "") + "You can undo this in Settings › ${model.platform.fillName ?: "Filling in"}.")
                             // what cannot be faked, and that the name can (docs/EUSAFE.md §14.12)
                             SelectionContainer {
                                 Text(if (ask.program != null) "\"${ask.name}\" is only what the program calls itself; any program can say that. What this computer says is asking: ${ask.program}."

@@ -3292,3 +3292,47 @@ the open vault. And a person at the unlocked machine within those five minutes,
 with the page not yet shown, sees the words without the passphrase; they see
 everything kept as well, but the words cannot be changed afterwards. That is why it is
 five minutes and once.
+
+### 14.15 eubrowser connected in one go, 2026-12-20
+
+Jim: "eubrowser and eusafe passwords on desktop are set up but dont seem to
+be itnegrating properly as they should - 1password was nice and eay, we want to
+match that smoothness. prompt where it should".
+
+**What was wrong.** Four things had to be done in two programs (eusafe's switch,
+eubrowser's switch in its options window, a restart, "Connect to eusafe" behind a toolbar
+button), and with any one missing a login box stayed silent, with nothing to
+say why. And after "Unlock eusafe to fill" eubrowser stopped waiting as soon as its
+list closed, which eusafe's own window made happen each time: nobody ever got the list
+they had unlocked for.
+
+**Now.** *eubrowser offers where it is wanted*: under a login box the person
+pressed into, and as a bar when the filling was switched on in eusafe first. Only
+where eusafe's program is on this computer and was never connected; "Not now" is until
+the next start, "Don't ask again" for good (`eubrowser.eulock.offer`). *One yes,
+in eusafe's window*, switches the filling on in both and allows that browser; no
+restart, and the list comes under the same box. *Locked, or not running*: one line under the
+box; after the unlock the list comes by itself, and an eusafe window that was only
+brought up to be unlocked (`raiseToUnlock`, or started with `--fill`) goes out of the way
+again. ↓ ↑ Enter Esc work in the list from the box.
+
+**What changed in what the door allows**, and the bound on each:
+
+- While the filling is off, `pair` (and nothing else) now brings eusafe's window up
+  with its question; before, it answered "off". The question names the program as the
+  kernel says it, as before, and says that a yes switches the filling on. One question at a
+  time; a no stands for a minute (`AGAIN_MS`), so a program that keeps asking brings
+  the window up once a minute at most.
+- A browser still in the list after the person switched the filling off does not
+  switch it back on with its token: it is asked about like any other.
+- A login or card the person picked in the browser counts as use of eusafe, so
+  the idle lock does not fall in the middle of a morning's work; for an hour at most
+  (`FILL_KEEPS_MS`) since eusafe's own window was last touched. A paired program
+  can so keep an open vault open for up to that hour, and no longer.
+- eubrowser, with the filling off, now asks eusafe `status` when its window comes
+  forward (every 4 s at most, and only while it may still offer). It never starts eusafe for that.
+
+**What ran.** `BridgeTest`, `BridgeHostileTest` (one new), the fill test on a copy
+of the engine with a stand-in eusafe: the offer, the bar, the unlock, the start, the
+keys. Not seen on a real screen; whether GNOME gives the focus back to eubrowser
+when eusafe's window goes is for a real desktop to show.

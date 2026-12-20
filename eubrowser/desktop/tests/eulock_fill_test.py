@@ -47,7 +47,9 @@ protocol (the real one is tested by eusafe-desktop's BridgeTest). Then:
      counted from 0 and a shop's own numbers for a state; values the page
      set; shipping beside billing; shared, moved, refused and locked saves;
      Firefox's form history; a sandboxed frame; early clicks;
-  7. switch OFF: no button, no key, no list — eubrowser is plain Firefox.
+  7. connecting in one go (docs/EUSAFE.md 14.15): with nothing switched on and eusafe installed, the offer at a
+     login box and the bar; the list going on by itself after an unlock and after eusafe was started; the keys;
+  8. switch OFF: no button, no key, no list — eubrowser is plain Firefox.
 
     python3 eubrowser/desktop/tests/eulock_fill_test.py [--engine DIR] [--keep]
 
@@ -313,6 +315,7 @@ def fake_agent(path, seen):
         made["held"] = {"id": "h1", "password": pw, "at": int(time.time() * 1000)}
         return {"ok": True, "held": {"id": "h1", "at": made["held"]["at"], "length": len(pw)},
                 "logins": [{"id": "e1", "title": "Test site", "user": "me", "totp": False, "matches": True}]}
+    world = {"on": True, "locked": False, "down": False, "token": "test-token"}    # moved by the self test's own "world" (the offer's runs)
     def serve():
         while True:
             try: c, _ = s.accept()
@@ -324,9 +327,16 @@ def fake_agent(path, seen):
                 data += chunk
             req = json.loads(data or b"{}"); seen.append(req)
             op = req.get("op")
-            if req.get("token") != "test-token" and op not in ("status", "show"):
+            if op == "world": world.update(req["set"]); a = {"ok": True}
+            elif world["down"]: c.close(); continue
+            elif op == "pair":
+                time.sleep(0.5)         # the person reads eusafe's question, and says yes
+                world["on"] = True; a = {"ok": True, "token": "test-token"}
+            elif op != "status" and not world["on"]: a = {"ok": False, "error": "off"}
+            elif op == "logins" and world["locked"]: a = {"ok": True, "locked": True}
+            elif req.get("token") != "test-token" and op not in ("status", "show"):
                 a = {"ok": False, "error": "not-allowed"}
-            elif op == "status": a = {"ok": True, "enabled": True, "locked": False, "paired": req.get("token") == "test-token", "offerSave": True, "inline": True, "suggest": True, "forms": True}
+            elif op == "status": a = {"ok": True, "enabled": world["on"], "locked": world["locked"], "paired": world["on"] and req.get("token") == "test-token", "offerSave": True, "inline": True, "suggest": True, "forms": True}
             elif op == "logins": a = {"ok": True, "host": "127.0.0.1", "items": [{"id": "e1", "title": "Test site", "user": "me", "totp": False, "matches": True}]}
             elif op == "secret": a = {"ok": True, "user": "me", "password": "pw-123", "totp": ""}
             elif op == "check": a = {"ok": True, "update": "Test site"}
@@ -362,9 +372,9 @@ def fake_agent(path, seen):
     threading.Thread(target=serve, daemon=True).start()
     return s
 
-def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-token", tls=None):
+def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-token", tls=None, offer=""):
     seen = []
-    tag = on
+    tag = offer or on
     on = bool(on)
     if real_runtime:
         runtime, agent = real_runtime, None
@@ -412,7 +422,13 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
                EULOCK_SELFTEST_URL="http://127.0.0.1:%d/login" % srv.server_address[1], MOZ_HEADLESS="1",
                EULOCK_SELFTEST_FORMS=json.dumps(urls) if urls else "",
                EULOCK_SELFTEST_TRAPS="" if real_runtime else "1",
-               EULOCK_SELFTEST_MODE="unpaired" if token != "test-token" else "")
+               EULOCK_SELFTEST_MODE=offer or ("unpaired" if token != "test-token" else ""))
+    env.pop("EUBROWSER_LAUNCHER", None)
+    if offer:
+        stub = os.path.join(work, "eusafe-" + offer)            # "eusafe's program": says that it was started, and with what
+        with open(stub, "w") as f: f.write("#!/bin/sh\necho \"$@\" > " + stub + ".started\n")
+        os.chmod(stub, 0o755)
+        env.update(EUBROWSER_LAUNCHER="/bin/true", EULOCK_SELFTEST_STUB=stub)
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=480)
     if agent: agent.close()
@@ -763,6 +779,25 @@ def main():
         check(not r.get("suggestInline") and not r.get("suggested"), "no suggestion under the new-password box")
         check(not any(q.get("op") in ("hold", "held", "keep") or (q.get("op") == "suggest" and q.get("make")) for q in seen),
               "eusafe is never asked to make one (only whether it holds one for the site)")
+
+        print("connecting in one go (docs/EUSAFE.md 14.15):")
+        r, seen = run(engine, work, False, token="", offer="offer")
+        if "error" in r: print(r["error"])
+        check(r.get("quietAtStart") and not r.get("offerByScript"), "nothing at the start, nor where the page itself moves the focus")
+        check(r.get("offerRows") == ["Connect eusafeIt asks you once, in its own window", "Not now", "Don't ask again"], "a login box pressed into: the offer (%s)" % r.get("offerRows"))
+        check(r.get("early") is False, "which takes no click in its first half second")
+        check(r.get("onNow") and r.get("after") == ["Test siteme"], "one yes in eusafe: the filling is on, the button there, and the list comes under the same box, no restart (%s)" % r.get("after"))
+        check(r.get("filled") == "filled:me|pw-123", "and fills (%s)" % r.get("filled"))
+        check(r.get("noSecondList"), "no list comes up again after it filled")
+        check(r.get("lockedRow") == ["eusafe is locked — unlock to fill"] and r.get("afterUnlock") == ["Test siteme"], "locked: unlocked in eusafe's window, the list comes by itself though the first one had closed (%s)" % r.get("afterUnlock"))
+        check(r.get("downRow") == ["Open eusafe to fill"] and r.get("started") == "--fill" and r.get("afterStart") == ["Test siteme"], "not running: one line starts it, and the list comes once it is open (%s, %r)" % (r.get("afterStart"), r.get("started")))
+        check(r.get("down") and r.get("up") and r.get("escaped"), "down goes into the list and along it, up back, Esc closes it")
+        check(sum(1 for q in seen if q.get("op") == "pair") == 1, "eusafe was asked to connect once")
+        r, seen = run(engine, work, False, token="", offer="bar")
+        if "error" in r: print(r["error"])
+        check(r.get("bar") == ["Connect", "Not now", "Don't ask again"], "switched on in eusafe first: eubrowser says so as the person comes to it (%s)" % r.get("bar"))
+        check(r.get("never") and not r.get("offerAfterNever"), "\"Don't ask again\": neither bar nor offer comes again")
+        check(not any(q.get("op") == "pair" for q in seen), "and eusafe was never asked to connect")
 
         print("switch OFF:")
         r, seen = run(engine, work, False)

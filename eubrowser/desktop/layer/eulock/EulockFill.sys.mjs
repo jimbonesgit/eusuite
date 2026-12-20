@@ -3,7 +3,9 @@
  * Part of eubrowser's LAYER: loaded by eubrowser.cfg, laid beside the engine
  * by the launcher, never a change to Firefox itself. It does NOTHING unless
  * the person switched on "Fill logins from eusafe" (eubrowser options), which
- * sets eubrowser.eulock.fill — so with it off eubrowser is exactly Firefox.
+ * sets eubrowser.eulock.fill — so with it off eubrowser is exactly Firefox,
+ * but for one thing (2026-12-20): where eusafe is on this computer and was
+ * never connected, eubrowser offers to connect it ("Connecting, in one go").
  *
  * The 1Password model: the browser asks, the unlocked eusafe answers. eusafe
  * desktop listens on a Unix socket only this user can reach
@@ -73,6 +75,8 @@ const PREF_FORMS = "eubrowser.eulock.forms";
 const PREF_FORMS_OK = "eubrowser.eulock.formsOk";
 const PREF_SCOPE = "eubrowser.autofill.scope";   // the gentle filling's own choice of how much (layer/autofill); here only its "Only this field" (2) is read and set
 const PREF_SEEN = "eubrowser.eulock.lastSeen";   // when eusafe last answered (seconds)
+const PREF_OFFER = "eubrowser.eulock.offer";     // may eubrowser offer to connect to eusafe by itself ("Don't ask again" clears it for good)
+const PREF_OFFERING = "eubrowser.eulock.offering"; // ours: it is offering in this run (the page side reads it: only then is it told of login boxes with the filling off)
 const WIDGET = "eubrowser-eulock-button";
 const HTML = "http://www.w3.org/1999/xhtml";
 
@@ -107,7 +111,7 @@ export const Agent = {
     });
   },
 
-  /** Start eusafe if it isn't running (its installed launcher). */
+  /** Start eusafe if it isn't running (its installed launcher). "--fill": it was asked for from here, and goes out of the way once unlocked. */
   launch() {
     for (const path of this.places()) {
       try {
@@ -116,7 +120,7 @@ export const Agent = {
         if (!f.exists()) continue;
         const p = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
         p.init(f);
-        p.run(false, [], 0);
+        p.run(false, ["--fill"], 1);
         return true;
       } catch (e) {}
     }
@@ -386,6 +390,166 @@ export function init() {
 
 function isOn() { return Services.prefs.getBoolPref(PREF_ON, false); }
 
+// ── Connecting, in one go (Jim, 2026-12-20: "1password was nice and easy, we want to match that smoothness") ──
+//
+// Until then it took a switch in eusafe, a switch in eubrowser's options, a restart, and "Connect" behind a
+// toolbar button; with any one of them missing a login box simply stayed silent. Now eubrowser OFFERS, where it is
+// wanted, and one yes in eusafe's own window does all of it, at once and with no restart:
+//   - under a login box the person clicked into, where eusafe is on this computer and was never connected;
+//   - as a bar, when the person has switched the filling on in eusafe and then comes to eubrowser.
+// "Not now" is until the next start, "Don't ask again" for good. What gives the right to anything is still only
+// eusafe's own question (docs/EUSAFE.md §14.15); nothing here can answer it.
+
+/** win-independent: said "Not now" in this run. */
+let later = false;
+
+/** Whether eubrowser may offer: eusafe is here, nothing was ever connected, the person has not declined. Not in eumessages' unseen instance. */
+function mayOffer() {
+  const p = Services.prefs;
+  return !later && !isOn() && !p.getStringPref(PREF_TOKEN, "") && p.getBoolPref(PREF_OFFER, true) && !!Services.env.get("EUBROWSER_LAUNCHER") && Agent.installed();
+}
+function noteOffer() {
+  const yes = mayOffer();
+  if (Services.prefs.getBoolPref(PREF_OFFERING, false) !== yes) Services.prefs.setBoolPref(PREF_OFFERING, yes);
+  return yes;
+}
+function notNow() { later = true; noteOffer(); }
+function neverAgain() { Services.prefs.setBoolPref(PREF_OFFER, false); noteOffer(); }
+
+const wait = ms => new Promise(res => setTimeout(res, ms));
+/** Ask eusafe's status until [good] likes it, at most [ms]; the last answer. */
+async function statusUntil(good, ms, still = () => true) {
+  const end = Date.now() + ms;
+  let s;
+  do {
+    s = await Agent.ask({ op: "status" }, 3000);
+    if (good(s) || !still()) return s;
+    await wait(700);
+  } while (Date.now() < end);
+  return s;
+}
+
+let connecting = false;
+/**
+ * The person said yes here: start eusafe if need be, have it ask in its own window, and switch the filling on when it
+ * says yes. Returns { ok } or { ok: false, why } in words.
+ */
+async function connect() {
+  if (connecting) return { ok: false, why: "eusafe is already asking, in its own window." };
+  connecting = true;
+  try {
+    let s = await Agent.ask({ op: "status" }, 3000);
+    if (!s.ok) {
+      if (!Agent.launch()) return { ok: false, why: "eusafe isn't installed on this computer." };
+      s = await statusUntil(x => x.ok, 60000);
+      if (!s.ok) return { ok: false, why: "eusafe didn't start. Open it from your apps and try again." };
+    }
+    const r = await Agent.pair();
+    if (!r.ok) {
+      return { ok: false, why: r.error === "declined" ? "Not allowed in eusafe. Nothing was changed." :
+        r.error === "busy" ? "eusafe is already asking you something in its window. Answer that first." :
+        r.error === "off" ? "This eusafe is an older one: switch on \u201cLet eubrowser fill and save logins\u201d in its Settings, then try again." : "eusafe didn't answer." };
+    }
+    Services.prefs.setBoolPref(PREF_ON, true);
+    noteOffer();
+    await refreshStatus();
+    return { ok: true };
+  } finally { connecting = false; }
+}
+
+/** Still the same page in the same tab, in front: what was begun for it may be shown. */
+function stillThere(win, actor) {
+  try { return !win.closed && (!actor || (!!frameOrigin(actor) && actor.browsingContext.top === win.gBrowser.selectedBrowser.browsingContext)); } catch (e) { return false; }
+}
+
+/** Connect from a list or a bar, say how it went where the person is, and go on with the list that was wanted. */
+async function connectHere(win, opts) {
+  const doc = win.document, panel = panelFor(win);
+  panel.firstChild.replaceChildren(el(doc, "p", "eulock-note", "Say yes in eusafe's window…"));
+  const r = await connect();
+  if (win.closed) return;
+  if (r.ok && !isOn()) return;
+  win.focus();
+  if (r.ok && opts && stillThere(win, opts.actor)) { openMenu(win, Object.assign({}, opts, { field: opts.field || null })); return; }
+  panel.hidePopup();
+  ask(win.gNotificationBox, "eubrowser-eulock-connected", r.ok ? "eusafe is connected. Click a login box to fill it; a new login is offered to eusafe when you sign in." : r.why,
+    [{ label: "OK", callback: () => false }]).catch(() => {});
+}
+
+/** Under a login box the person clicked into, with nothing connected yet. */
+function offerAtBox(win, opts) {
+  const doc = win.document, panel = panelFor(win), box = panel.firstChild;
+  begin(win);
+  const rowOf = (text, act, note, does) => {
+    const b = el(doc, "button", "eulock-row");
+    b.append(el(doc, "span", "eulock-name", text));
+    if (note) b.append(el(doc, "span", "eulock-user", note));
+    b.setAttribute("data-act", act);
+    b.onclick = does;
+    return b;
+  };
+  box.replaceChildren(el(doc, "p", "eulock-title", "Fill your logins from eusafe?"),
+    rowOf("Connect eusafe", "connect", "It asks you once, in its own window", () => connectHere(win, opts)),
+    rowOf("Not now", "later", "", () => { notNow(); panel.hidePopup(); }),
+    rowOf("Don't ask again", "never", "", () => { neverAgain(); panel.hidePopup(); }));
+  arm(win);
+  if (panel.state !== "open" && panel.state !== "showing") panel.openPopupAtScreen(opts.screen.x, opts.screen.y, false);
+}
+
+/**
+ * The person came to this window. With the filling switched on in eusafe and nothing connected here, say so at once:
+ * that switch was the yes to the idea. (eusafe is only asked whether it is there and switched on; it is never started.)
+ */
+let looked = 0;
+async function onActivated(win) {
+  if (!win.gBrowser || Date.now() - looked < 4000 || !noteOffer()) return;
+  looked = Date.now();
+  const s = await Agent.ask({ op: "status" }, 2000);
+  if (!s.ok || !s.enabled || s.paired || !mayOffer() || win.closed) return;
+  const id = "eubrowser-eulock-offer";
+  if (win.gNotificationBox.getNotificationWithValue(id)) return;
+  ask(win.gNotificationBox, id, "eusafe is ready to fill your logins in eubrowser.", [
+    { label: "Connect", callback: () => { connectHere(win, null); return false; } },
+    { label: "Not now", callback: () => { notNow(); return false; } },
+    { label: "Don't ask again", callback: () => { neverAgain(); return false; } },
+  ]).catch(() => {});
+}
+
+/**
+ * eusafe is being unlocked in its own window, which has the keyboard: any list here closed as it came. Wait for it
+ * wherever the focus is (two minutes), then come forward with the list that was wanted.
+ * (Until 2026-12-20 this stopped as soon as the list closed, which was always: nothing came after an unlock.)
+ */
+const waiting = new WeakSet();
+async function goOnOnceOpen(win, opts, then = () => openMenu(win, opts)) {
+  if (waiting.has(win)) return;
+  waiting.add(win);
+  try {
+    const s = await statusUntil(x => x.ok && x.locked === false, 120000, () => !win.closed && isOn());
+    if (!s.ok || s.locked !== false || !stillThere(win, opts.actor)) return;
+    win.focus();
+    then(s);
+  } finally { waiting.delete(win); }
+}
+
+/** ↓ in a login box with its list open goes into the list, ↑ ↓ walk it, Enter picks, Esc closes: never a key the page sees. */
+function onKeys(win, e) {
+  if (!["ArrowDown", "ArrowUp", "Escape"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  const panel = win.document.getElementById("eubrowser-eulock-panel");
+  if (panel?.state !== "open") return;
+  const inside = panel.contains(win.document.activeElement);
+  if (e.key === "Escape") { if (inside) return; panel.hidePopup(); e.preventDefault(); e.stopPropagation(); return; }
+  const at = win.document.activeElement;
+  if (inside && at.localName === "input" && at.type !== "text" && at.type !== "search") return;   // a slider's own keys
+  const rows = [...panel.querySelectorAll("button.eulock-row, input.eulock-search")].filter(b => b.getClientRects().length);
+  if (!rows.length || (!inside && e.key === "ArrowUp")) return;
+  const i = inside ? rows.indexOf(at) : -1;
+  const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+  next.focus({ focusVisible: true });
+  e.preventDefault();
+  e.stopPropagation();
+}
+
 function applyOnOff() {
   const on = isOn();
   const CUI = cui();
@@ -412,6 +576,9 @@ function onWindow(win) {
     'href="data:text/css,' + encodeURIComponent(STYLE) + '" type="text/css"');
   win.document.insertBefore(style, win.document.documentElement);
   applyOnOff();
+  win.addEventListener("keydown", e => { try { onKeys(win, e); } catch (err) { console.error("eusafe: key", err); } }, true);
+  win.addEventListener("activate", () => { onActivated(win).catch(() => {}); });
+  noteOffer();
 }
 
 function setKey(win, on) {
@@ -521,28 +688,26 @@ export async function openMenu(win, opts) {
   noteStatus(status);
   if (!current()) return;
   if (status.error === "unreachable" || status.error === "timeout") {
-    if (opts.screen) return;                      // never pop up uninvited when eusafe isn't there
-    const open = el(doc, "button", "eulock-row", "Open eusafe");
-    open.onclick = () => { Agent.launch(); panel.hidePopup(); };
-    render(el(doc, "p", "eulock-note", "eusafe isn't running on this computer."), open);
+    // Under a box only where eusafe is in use here (connected, and on this computer): one quiet line, as when it is locked.
+    const inUse = Services.prefs.getBoolPref(PREF_PAIRED, false) && Agent.installed();
+    if (opts.screen && !inUse) return;
+    if (!Agent.installed()) { render(el(doc, "p", "eulock-note", "eusafe isn't running on this computer.")); return show(); }
+    const open = el(doc, "button", "eulock-row", opts.screen ? "Open eusafe to fill" : "Open eusafe");
+    open.setAttribute("data-act", "open");
+    open.onclick = () => { panel.hidePopup(); if (Agent.launch()) goOnOnceOpen(win, Object.assign({}, opts, { actor })); };
+    render(...(opts.screen ? [] : [el(doc, "p", "eulock-note", "eusafe isn't running.")]), open);
     return show();
   }
-  if (!status.enabled) {
-    if (opts.screen) return;
-    render(el(doc, "p", "eulock-note", "eusafe isn't letting browsers fill. Switch it on in eusafe › Settings › Filling in eubrowser."));
-    return show();
-  }
-  if (opts.screen && !status.inline) return;
-  if (!status.paired) {
-    if (opts.screen) return;
-    const go = el(doc, "button", "eulock-row", "Connect to eusafe");
-    go.onclick = async () => {
-      render(el(doc, "p", "eulock-note", "Allow eubrowser in the eusafe window…"));
-      const r = await Agent.pair();
-      if (r.ok) openMenu(win, opts);
-      else render(el(doc, "p", "eulock-note", r.error === "declined" ? "Not allowed in eusafe." : "eusafe didn't answer."));
-    };
-    render(el(doc, "p", "eulock-note", "Connect eubrowser to eusafe once — eusafe asks you to allow it."), go);
+  if (opts.screen && status.enabled && !status.inline) return;
+  // Switched on here, but eusafe does not know this browser (it was never connected, or was taken off there), or its
+  // own switch is off: one line connects, at the box too. It used to say nothing there at all.
+  if (!status.enabled || !status.paired) {
+    if (opts.screen && (later || (!status.enabled && Services.prefs.getStringPref(PREF_TOKEN, "")))) return;   // switched off in eusafe by the person: not asked at every box
+    if (opts.screen) return offerAtBox(win, Object.assign({}, opts, { actor }));
+    const go = el(doc, "button", "eulock-row", "Connect eusafe");
+    go.setAttribute("data-act", "connect");
+    go.onclick = () => connectHere(win, Object.assign({}, opts, { actor }));
+    render(el(doc, "p", "eulock-note", "eusafe asks you once, in its own window."), go);
     return show();
   }
 
@@ -559,13 +724,7 @@ export async function openMenu(win, opts) {
   if (r.locked) {
     render(el(doc, "p", "eulock-note", "Unlock eusafe to fill " + (host || "this page") + "…"));
     show();
-    // Carry on by itself once the person has unlocked (up to two minutes).
-    for (let i = 0; i < 120 && panel.state === "open"; i++) {
-      await new Promise(res => setTimeout(res, 1000));
-      const s = await Agent.ask({ op: "status" }, 3000);
-      if (!current()) return;
-      if (s.ok && !s.locked) return openMenu(win, Object.assign({}, opts, { actor }));
-    }
+    goOnOnceOpen(win, Object.assign({}, opts, { actor }));   // carries on by itself once the person has unlocked
     return;
   }
   if (!r.ok) { render(el(doc, "p", "eulock-note", "eusafe said: " + r.error)); return show(); }
@@ -951,6 +1110,7 @@ async function fill(win, panel, actor, url, item, elsewhere) {
   t = await targetFor(win, t.actor, url);
   if (!t.actor) return say(t.refused);
   try { await t.actor.sendQuery("EulockFill:Fill", { user: s.user, password: s.password, totp: s.totp }); } catch (e) { console.error("eusafe: fill failed", e); }
+  listOf(win).quiet = win.gBrowser.selectedBrowser.innerWindowID;   // the focus going back to the box brings no new list: only a press does
   panel.hidePopup();
   return undefined;
 }
@@ -1162,12 +1322,7 @@ async function openForms(win, opts) {
   if (r.locked) {
     render(el(doc, "p", "eulock-note", "Unlock eusafe to fill " + what + "…"));
     show();
-    for (let i = 0; i < 120 && panel.state === "open"; i++) {
-      await new Promise(res => setTimeout(res, 1000));
-      const s = await Agent.ask({ op: "status" }, 3000);
-      if (!current()) return true;
-      if (s.ok && !s.locked) return openForms(win, Object.assign({}, opts, { status: s }));
-    }
+    goOnOnceOpen(win, opts, s => openForms(win, Object.assign({}, opts, { status: s })));
     return true;
   }
   const items = (Array.isArray(r.items) ? r.items : []).filter(i => i && i.kind === form.kind && typeof i.id === "string" && typeof i.title === "string").slice(0, 25);
@@ -1475,7 +1630,12 @@ export async function onFocused(actor, data) {
   const screen = { x: data.x, y: data.y };
   // a one-time code box: the phone's fresh code first (eusync's Nearby), whether or not eusafe fills here
   if (data.role === "otp" && (await offerPhoneCode(win, actor, screen))) return;
-  if (!isOn()) return;
+  if (!isOn()) {
+    if (pressed && (data.role === "password" || data.role === "username") && noteOffer()) {
+      offerAtBox(win, { screen, actor, field: data.role === "password" ? { role: "password", fresh: data.fresh === true, rules: cleanRules(data.rules) } : null });
+    }
+    return;
+  }
   // an address or card field (what the page side says of it is untrusted and only draws the list)
   if (data.role === "form") { if (pressed) openForms(win, { screen, actor, form: cleanForm(data.form ? Object.assign({}, data.form, { field: data.field }) : null) }); return; }
   // what the page says of its box (untrusted): it only shapes a suggestion, never where anything goes
