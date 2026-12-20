@@ -62,6 +62,10 @@ fun DesktopTrayBell(size: Dp = 32.dp, tint: androidx.compose.ui.graphics.Color? 
         onOpen = { open = true; poke++; DesktopBell.markSeen() },
         onDismiss = { open = false; seenAt = DesktopBell.seenAt() },
         onKeep = { k -> DesktopBell.setSettings(state.settings.copy(keep = k)); poke++ },
+        onOrb = { on ->
+            read = r?.copy(state = state.copy(settings = state.settings.copy(orb = on)))
+            DesktopBell.setSettings(state.settings.copy(orb = on)); poke++
+        },
         onItem = { item -> open = false; Thread { DesktopBell.open(item.id) }.start(); poke++ },
         onClear = {
             open = false
@@ -88,7 +92,7 @@ fun DesktopNotificationsSettings() {
         now = now,
         onSet = { DesktopBell.setSettings(it) },
         intro = "The bell is the one quiet place for notifications you don't want popping up: from any program, of any kind. " +
-            "It sits at the top only while something here is on, with a count when something came. " +
+            "It sits at the top only while something here is on, and stays quiet unless you ask it for a count. " +
             "What it holds stays on this computer, two weeks at most; clear it from the bell. eumessages does the listening; eumeter reads no notification itself.",
         onlyAbout = "Nothing stays on screen: every notification is closed the moment it comes and held in the bell, and the desktop's " +
             "do-not-disturb is on meanwhile (GNOME), so nothing flashes first; it is put back as it was afterwards. " +

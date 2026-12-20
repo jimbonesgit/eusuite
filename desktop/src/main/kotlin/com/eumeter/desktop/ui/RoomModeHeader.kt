@@ -191,14 +191,12 @@ fun RoomModeHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    when {
-                        session == null && !requireSession -> "room"
-                        session == null -> "room · no session running"
-                        else -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock.takeIf { showTime }, where?.where)
-                    },
-                    // a click hides the running time, another brings it back; the switch by name is in the menu
-                    modifier = if (session != null) Modifier.handCursor().clickable(onClickLabel = if (showTime) "Hide the time" else "Show the time") { flipTime() } else Modifier,
+                // a click hides the running time, another brings it back, and an eye says so; the switch by name is in the menu
+                if (session != null) com.eumeter.ui.room.SessionHeadline(
+                    com.eumeter.ui.room.SessionsAcross.headline(paused, clock.takeIf { showTime }, where?.where),
+                    showTime, { flipTime() }, MaterialTheme.typography.labelSmall, Modifier.handCursor(),
+                ) else Text(
+                    if (requireSession) "room · no session running" else "room",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

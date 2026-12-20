@@ -241,6 +241,11 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
             state = s.copy(settings = next)
             TrayBellModel.setSettings(ctx, next); poke++
         },
+        onOrb = { on ->
+            val next = s.settings.copy(orb = on)
+            state = s.copy(settings = next)
+            TrayBellModel.setSettings(ctx, next)
+        },
         onItem = { open = false; TrayBellModel.open(ctx, it.id); poke++ },
         onClear = {
             open = false
@@ -271,7 +276,7 @@ fun NotificationsSettings() {
         now = now,
         onSet = { TrayBellModel.setSettings(ctx, it) },
         intro = "The bell is the one quiet place for notifications you don't want popping up: from any app, of any kind. " +
-            "It sits at the top of home only while something here is on, with a count when something came. " +
+            "It sits at the top of home only while something here is on, and stays quiet unless you ask it for a count. " +
             "What it holds stays on this phone, two weeks at most; clear it from the bell. euhome does the listening; eumeter reads no notification itself.",
         onlyAbout = "Nothing pops up or makes a sound: every notification is taken down as it comes and held in the bell, and the phone is kept on do-not-disturb. " +
             "Ringing calls and alarms are never held: they ring as your do-not-disturb allows. Media, navigation and timers stay where they are. " +

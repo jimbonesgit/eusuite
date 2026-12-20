@@ -182,9 +182,11 @@ object NotifBell {
         val emails: Boolean = false,
         /** Notifications only in the bell, always. */
         val always: Boolean = false,
+        /** The bell wears a count when something new came. Off unless switched on (Jim, 2026-12-20: "just have it silent"). */
+        val orb: Boolean = false,
     ) {
-        /** One line for the seam: `keep=messages;emails=1;always=0`. */
-        fun format(): String = "keep=$keep;emails=${if (emails) 1 else 0};always=${if (always) 1 else 0}"
+        /** One line for the seam: `keep=messages;emails=1;always=0`, and `;orb=1` when it is on. */
+        fun format(): String = "keep=$keep;emails=${if (emails) 1 else 0};always=${if (always) 1 else 0}${if (orb) ";orb=1" else ""}"
 
         companion object {
             val DEFAULT = Settings()
@@ -194,7 +196,7 @@ object NotifBell {
                 if (text.isNullOrBlank()) return DEFAULT
                 val m = text.split(';').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
                 val keep = m["keep"]?.takeIf { it in setOf(KEEP_OFF, KEEP_MESSAGES, KEEP_ALL) } ?: KEEP_OFF
-                return Settings(keep, m["emails"] == "1", m["always"] == "1")
+                return Settings(keep, m["emails"] == "1", m["always"] == "1", m["orb"] == "1")
             }
         }
     }

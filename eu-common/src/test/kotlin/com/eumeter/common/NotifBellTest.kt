@@ -79,7 +79,7 @@ class NotifBellTest {
     }
 
     @Test fun settingsTravelTheSeamWhole() {
-        for (s in listOf(Settings(), Settings(NotifBell.KEEP_MESSAGES, emails = true), Settings(NotifBell.KEEP_ALL, always = true), Settings(NotifBell.KEEP_OFF, always = true)))
+        for (s in listOf(Settings(), Settings(NotifBell.KEEP_MESSAGES, emails = true), Settings(NotifBell.KEEP_ALL, always = true), Settings(NotifBell.KEEP_OFF, always = true), Settings(always = true, orb = true)))
             assertEquals(s, Settings.parse(s.format()))
         assertEquals(Settings.DEFAULT, Settings.parse(null))
         assertEquals(Settings.DEFAULT, Settings.parse("garbage"))

@@ -65,6 +65,9 @@ import com.eumeter.look.EuSwitchRow
  * problem is fixed, is each platform's; the rules are eu-common NotifBell.
  */
 
+/** The one switch of the bell's count, the same words in its drop-down and in Settings. */
+internal const val ORB_SWITCH = "Show a count of new ones on the bell"
+
 /** One notification the bell kept. */
 data class BellItem(val id: Long, val pkg: String, val app: String, val title: String, val text: String, val at: Long)
 
@@ -88,12 +91,19 @@ data class BellState(
      * while its drop-down is open. Otherwise nothing is drawn.
      */
     fun shows(inUse: Boolean, open: Boolean): Boolean = inUse || open || items.isNotEmpty()
+
+    /**
+     * The count the bell wears: what came since [seenAt], and only where the person switched it on. Quiet is the
+     * start (Jim, 2026-12-20: "too distracting or eye catching when we want the notifs quiet … just have it silent
+     * and the notifs accumulate there to check if desired").
+     */
+    fun worn(seenAt: Long): Int = if (settings.orb) items.count { it.at > seenAt } else 0
 }
 
 /**
  * The bell: nothing at all while it is not in use and holds nothing
  * ([BellState.shows]); otherwise a quiet bell, a count of what came since
- * [seenAt] only when there is something, red when it can't hear while in
+ * [seenAt] only where the drop-down's own switch asks for one, red when it can't hear while in
  * use ([inUse]: the bell keeps something, or a room asks for it), and the
  * drop-down: the problem with its fix, the line saying what holds, the
  * items, Clear.
@@ -107,6 +117,8 @@ fun BellButton(
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     onKeep: (String) -> Unit,
+    /** The switch at the top of the drop-down: the bell wears a count of new ones, or stays quiet. */
+    onOrb: (Boolean) -> Unit,
     onItem: (BellItem) -> Unit,
     onClear: () -> Unit,
     onFix: () -> Unit,
@@ -121,7 +133,7 @@ fun BellButton(
     if (!s.shows(inUse, open)) return
     // the clock hidden (ui-core ClockHide): what came is listed, never when
     val clockHidden = com.eumeter.ui.time.ClockHide.hidden
-    val fresh = s.items.count { it.at > seenAt }
+    val fresh = s.worn(seenAt)
     val problem = s.problem
     val deaf = problem != null && inUse
     Box {
@@ -164,6 +176,8 @@ fun BellButton(
                 style = MaterialTheme.typography.labelMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
+            // decided here, in the moment (Jim, 2026-12-20): does the bell say that something new came?
+            if (!s.off || s.items.isNotEmpty()) EuSwitchRow(ORB_SWITCH, s.settings.orb, onOrb, modifier = Modifier.padding(horizontal = 16.dp))
             // Nothing feeds it now (it shows only because it still holds what came, or was
             // asked open): one way to switch it on, here; the rest is Settings › Notifications.
             if (s.off) com.eumeter.look.EuMenuItem(
@@ -239,6 +253,7 @@ fun BellSettingsSection(
     )
     // what stands in the way, with the way to fix it (only while the bell is in use)
     val inUse = now.keep != NotifBell.KEEP_OFF || now.always
+    if (inUse) EuSwitchRow(ORB_SWITCH, now.orb, { onSet(now.copy(orb = it)) }, modifier = Modifier.padding(top = 4.dp))
     if (inUse && problem != null) {
         Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
         if (fixLabel != null) TextButton(onClick = onFix) { EuLabel(fixLabel) }

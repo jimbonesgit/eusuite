@@ -1,6 +1,7 @@
 package com.eumeter.ui.bell
 
 import com.eumeter.common.NotifBell
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,13 @@ class BellShowsTest {
 
     @Test fun whatItStillHoldsIsNeverOutOfReach() {
         assertTrue(off.copy(items = listOf(item)).shows(inUse = false, open = false))
+    }
+
+    @Test fun itWearsACountOnlyWhereAsked() {
+        val held = off.copy(onlyInBell = true, items = listOf(item, item.copy(id = 2, at = 9L)))
+        assertEquals(0, held.worn(seenAt = 0L))     // quiet to start with, whatever came
+        val asked = held.copy(settings = NotifBell.Settings(orb = true))
+        assertEquals(2, asked.worn(seenAt = 0L)); assertEquals(1, asked.worn(seenAt = 5L)); assertEquals(0, asked.worn(seenAt = 9L))
     }
 
     @Test fun askedOpenItShows() {
