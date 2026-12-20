@@ -443,14 +443,49 @@ phone:**
   writing the words down) opens the settings at that group. What search
   reads is `SettingsWords` (`SettingsSearchTest`).
 
+**First run, as decided 2026-12-20. This replaces "Usable at once" and "The
+recovery words are offered and deferrable" of 2026-11-22, below.** Jim set
+eusafe up on the computer, coming from 1Password, and landed on an empty "New
+login": "this design is horrible, it feels unsafe and if the recovery phrase is
+so important should be presented earlier. very bad ux i got confused even."
+- **The welcome has a door for people coming from another password manager**:
+  "Bring in passwords", naming 1Password, Bitwarden and browsers (`DOOR_IMPORT`).
+- **The passphrase or PIN, then the 24 words**, by every door (`Route.FirstWords`,
+  `WordsFlow(first = …)`): why, the words, four typed back. The passphrase is
+  not asked again; it was chosen seconds ago. Everywhere else the words are
+  still behind a fresh unlock. The backup folder is left to home.
+- **"Later" stays**, as a quiet line on the first of those pages with the risk
+  in one sentence under it: someone with no pen must not be stuck, or write the
+  words into a file to get past the page. Later, and Back, go on as the door says.
+- **Then what the person came for** (`afterSetUp`): the import page, the
+  backups, or the editor, which now says "eusafe is set up", calls itself "Your
+  first login" / "Your first secret" and has "Skip for now".
+- **One page, however far along** (Jim, the same day: "soon as you do one the
+  other seem lost … welcome screeens should be calmer and direct you to what
+  you need and be similar no matter how far along you are as a user"). The
+  welcome and home draw the same list, `SafeRows`: Passwords, Bring in passwords
+  (while there are no logins), Other things to keep, Your eumeter record, Your
+  other devices, Recovery words. Each stays in its place and its line says how
+  it stands. Above it home has the search, at most ONE ask (`NextAsk`: the words
+  first, then the other devices) and the four used last; the lists are one touch in.
+- **Home asks for the words above everything** until they are written
+  (`WordsAsk`), with nothing kept too; a vault set up before this gets it after the
+  update. Where the record card at the top asks for them, that is the one ask.
+- **The words in memory.** `startVault` hands its own copy over once
+  (`takeFirstWords`); it is wiped when the words step goes, by a lock, by the
+  window going and by closing. Unshown, it stands as long as a fresh unlock
+  does (`FRESH_MS`, five minutes), then the passphrase is asked after all. It is in no
+  file. The pass over this change: §14.14.
+- `FirstRunTest` walks every door at a phone's and a window's size.
+
 **First run, as built 2026-11-22 (U13–U16, U36–U43, U103–U106; compiled and
 unit-tested, not run on a device):** "usable and secure, not locking down a
 bank history."
-- **Usable at once.** One screen: choose the PIN or passphrase ("Also open
+- *(Replaced 2026-12-20, above.)* **Usable at once.** One screen: choose the PIN or passphrase ("Also open
   with fingerprint" on a phone that has a reader), and the vault is open on
   the editor of the door the person came in by. "I have a recovery phrase"
   is the other way in, for a vault that already exists.
-- **The recovery words are offered and deferrable.** They exist from the
+- *(Replaced 2026-12-20, above.)* **The recovery words are offered and deferrable.** They exist from the
   first moment (every key derives from them) but writing them down is a
   standing task on home, "Write down your recovery words", using the same
   write-down and check-four screens. Leaving it loses nothing; home keeps
@@ -2500,13 +2535,29 @@ to the person's other devices (`eusuite/eulock/backups`). So with eusync
 installed a person met two things that sounded like syncing, and the vault
 itself was the one eusync did not carry (eusync's own list said "not yet").
 
+**Since 2026-12-20 eusafe asks eusync, and says only what eusync answers.**
+Before, "Keep it with eusync" wrote the files and said they were kept, while
+eusync took them at its next Full check and never at a Quick sync. Now
+every Quick sync carries the vault both ways (docs/EUSUITE.md §2), and
+"Keep it with eusync" / "Bring it with eusync" ask eusync for exactly that at
+once (the op `vault`, eu-common `VaultCarry`; `LockPlatform.eusyncVault`).
+`standingOf` (EusyncStanding.kt) is the one place that turns the answer into
+words: asking, taking it now, Sent (when), could not (why), waiting. "Sent" is
+said only when eusync says the files as they stand are in the record's folder.
+While the vault is open eusafe looks every 3 s whether files of the person's
+other devices have come (`lookForNews`), so a Quick sync shows without
+reopening. A change saved here is NOT sent by itself: whoever syncs by hand
+chose that; home says "Waiting for eusync to take it". Walked whole, computer
+to an empty phone and back, by `VaultOnItsWayTest` (a folder stands in for
+Drive).
+
 **Now.** Where eusync is on the device (the phone: installed; the computer: set up,
 its `~/.config/eusync` is there), the page has one
 button: **Keep it with eusync**. eusafe then writes its sealed files into
 its own carry folder (`…/eusafe/carry/vault`), and eusync carries that
 between the person's devices at `eusuite/eulock/vault` beside their record,
 as it carries the backups. No folder is chosen. On a new device:
-"Bring it back with eusync", then the 24 words.
+"Bring it with eusync", then the 24 words.
 
 The folder a person chooses is still there, **under "More"**, as "A folder
 you choose instead": for people without eusync, a USB stick, another sync
@@ -3209,3 +3260,35 @@ was not known as a card's code.
 **Never seen on a screen or a device.** The dialogs, list and bars were not
 looked at. Nothing of the phone's part was run on a phone: what finding 9
 says a device must prove is unproven.
+
+### 14.14 The first run read by a fresh reader, 2026-12-20
+
+A reader who had not written it attacked the new first run (above, "First
+run, as decided 2026-12-20"), mostly on two questions: what skipping the
+second passphrase prompt gives away, and how long the 24 words stand in
+memory. Found, and done:
+
+1. *The words of one vault could be ticked off for another.* "I've written them
+   down" said only that some words were; it now names the phrase
+   (`wordsWritten(p)`), and a phrase that is not this vault's changes nothing.
+2. *The words outlived a lock.* A lock while the vault was being made, or while
+   the page was coming up, could leave the copy standing. It is dropped again
+   inside the lock's own mutex, and a page that comes up after finds none.
+3. *The page kept its own copy.* What is on screen is now handed to the model
+   (`onShow`) and wiped with the rest (`dropShown`): page left, lock, window gone.
+4. *The bytes the words are made from* were shared with the thread that writes
+   the vault. They are copied before it starts, and each copy is wiped by its owner.
+5. *No second prompt, only for a vault made just now* (`justMade`), in this run, by this
+   person, and for five minutes at most. Every other way to the words still asks.
+6. *"Forget this vault" while the words are unwritten and Protect has backups:*
+   refused, for those backups open with nothing else.
+7. *Words shown as "yours" were never compared with the vault.* The phrase handed
+   over is checked against this vault (`opens`) before a page gets it.
+
+**What stays.** Words drawn on a screen are text, and a JVM's text cannot be
+wiped, only dropped and collected later: someone who can read eusafe's memory
+while or shortly after the page is up can find them. The same person could read
+the open vault. And a person at the unlocked machine within those five minutes,
+with the page not yet shown, sees the words without the passphrase; they see
+everything kept as well, but the words cannot be changed afterwards. That is why it is
+five minutes and once.

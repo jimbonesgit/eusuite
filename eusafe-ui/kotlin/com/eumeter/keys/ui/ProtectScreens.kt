@@ -290,6 +290,8 @@ fun ProtectPage(model: LockModel, back: () -> Unit, restore: () -> Unit) {
                 "Doesn't: someone who has your 24 words, or a program already running as you on this ${p.deviceWord}. " +
                 "To make backups while eusafe is locked, this ${p.deviceWord} keeps the backup key in eusafe's own storage; it opens backups only, never your vault. " +
                 "Losing the 24 words loses the backups.")
+            Hint("Your record itself stays as plain files where it lives: on this ${p.deviceWord} and wherever eusync takes it. " +
+                "Sealing it in place is designed and tested but not switched on in any app yet. Until it is, keep truly sensitive things out of the record.")
         }
     }
 }

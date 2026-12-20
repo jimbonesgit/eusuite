@@ -63,7 +63,7 @@ class ShareFlowTest {
         val words = phrase.words().joinToString(" ")
         m.startVault(phrase, "271828".toCharArray(), finger = false)
         waitFor("open") { m.screen == LockModel.Screen.Open }
-        m.wordsWritten()
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh("271828".toCharArray()) }!!))
         waitFor("words") { m.record!!.wordsKept }
         return Opened(m, p, words, data)
     }

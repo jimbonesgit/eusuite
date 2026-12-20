@@ -264,7 +264,7 @@ class ModelFlowTest {
         assertEquals(null, m.fresh("not my passphrase".toCharArray()))
         m.notice = null
         assertEquals(words, m.wordsOf(m.fresh("my passphrase".toCharArray())!!).words())
-        m.wordsWritten()
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh("my passphrase".toCharArray()) }!!))
         waitFor("kept") { m.record!!.wordsKept }
         assertTrue(DesktopPlatform(config, File(config, "x")).loadDevice()!!.wordsKept)
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ImportExport
@@ -398,13 +399,14 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
     Section("The backup folder")
     Hint(when (val s = model.folderStatus) {
         VaultSession.FolderStatus.NotChosen -> "None yet: your vault is only on this ${p.deviceWord}. If it is lost, the 24 words have nothing to open."
-        is VaultSession.FolderStatus.Ok -> if (model.withEusync) "Kept with eusync, which takes a locked copy to your other devices when it syncs. eusync cannot open it; your 24 words do."
+        is VaultSession.FolderStatus.Ok -> if (model.withEusync) "With eusync, which takes a locked copy to your other devices. eusync cannot open it; your 24 words do."
             else "${r.folderLabel}, up to date. eusafe keeps a locked copy there; whatever syncs or carries that folder carries it."
         is VaultSession.FolderStatus.Unavailable -> "${r.folderLabel} can't be reached (${s.reason}). Changes wait on this ${p.deviceWord}."
         is VaultSession.FolderStatus.OtherVault -> "${r.folderLabel} holds a different vault. Nothing is written there; choose another folder."
         is VaultSession.FolderStatus.Newer -> "${r.folderLabel} was written by a newer eusafe. Update eusafe to change it."
     })
     if (model.withEusync) {
+        EusyncStanding(model)
         // (read once per visit and per change of the vault: it reads the whole copy)
         val long = remember(model.vault) { model.tooLongForEusync() }
         if (long > 0) Warning("One entry in your vault is too large for a phone to take through eusync (${long / 1024} KB in one piece; a phone takes 512 KB). " +
@@ -464,7 +466,7 @@ fun FillPage(model: LockModel, back: () -> Unit) {
 
 /** Bringing logins in from another password manager, or from eusafe's own export. */
 @Composable
-fun ImportPage(model: LockModel, back: () -> Unit) {
+fun ImportPage(model: LockModel, back: () -> Unit, devices: (() -> Unit)? = null) {
     val p = model.platform
     var pass by remember { mutableStateOf("") }
     Page("Bring in passwords", onBack = { model.cancelImport(); back() }) {
@@ -483,11 +485,16 @@ fun ImportPage(model: LockModel, back: () -> Unit) {
                 TextButton(onClick = { pass = ""; model.cancelImport() }) { Label("Cancel") }
             }
         } else if (preview == null) {
-            if (done != null) ImportDoneCard(model, done)
+            if (done != null) {
+                ImportDoneCard(model, done)
+                if (devices != null && done.undone == null && model.record?.folderRef.isNullOrEmpty()) Door(Icons.Outlined.Devices, "Also on your ${otherDevice(p.deviceWord)}?",
+                    "Right now all of this is on this ${p.deviceWord} only.", onClick = devices)
+            }
             if (model.busy) Hint("Reading…")
             p.FileButton(if (done == null) "Choose the export file" else "Choose another file") { name, open -> model.readImport(name, open) }
             Fold("How to export", "1Password, Bitwarden, KeePass, Proton Pass, browsers and others") {
-                Hint("1Password: on a computer, File › Export, choose your account, then the 1PUX format. It keeps everything (sections, one-time codes, old passwords); its CSV keeps less.\n" +
+                Hint("1Password: on a computer, File › Export, choose your account, then the 1PUX format. It keeps everything (sections, one-time codes, old passwords); its CSV keeps less. " +
+                    "Neither holds your passkeys, nor a list of them: in 1Password search for =passkey, then for plain passkey, and note those accounts.\n" +
                     "Bitwarden: Tools › Export vault, file format .json. Not “Encrypted”: eusafe does not open those, and says so.\n" +
                     "KeePass: File › Export › KeePass XML (2.x). KeePassXC: Database › Export › CSV. A .kdbx file itself is not read yet.\n" +
                     "Proton Pass: Settings › Export, without encryption (a ZIP or JSON; its CSV keeps less).\n" +

@@ -61,7 +61,7 @@ works. "Tried" is what has been checked so far.
 | WhatsApp, linked through its own page | eumessages | Your WhatsApp chats whole, and answering from the inbox | Step 8 | Against a made-up page only |
 | A WhatsApp backup, read with your key | eumessages | Old WhatsApp history and its pictures | eumessages › Settings › Where messages come from › WhatsApp backup: switch it on and choose the folder it names; your 64-digit key is in WhatsApp › Settings › Chats › Chat backup › End-to-end encrypted backup | Against a made-up backup only |
 | eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Two switches and one yes: step 2, point 3 | Here, with test entries |
-| eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 7 | Compiled, never run on a phone |
+| eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 8 | Compiled, never run on a phone |
 | Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 6; Zotero's "Allow other applications…" switch | One real library read, nothing written |
 | Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7: the switch "All books at once from Kindle in a browser" | Made-up exports and a stand-in of Amazon's notebook page only |
 | Films and series | eutube | Netflix, Disney+ and others in the one search | Step 10, last part; a free key | Made-up catalogue only |
@@ -149,26 +149,42 @@ eusync carries things between the two through a folder in your own Google Drive,
 
 On the computer, get eubrowser too (step 0): it is what fills your logins there.
 
+**This computer only, or your phone too?**
+- **Only this computer:** do 1 to 5, and stop there. The phone can join any day; nothing has to be done twice.
+- **Both:** first "Phone and computer together" in step 0, unless eusync already syncs on both. Then 1 to 8, straight
+  through.
+
 **Do**
-1. Open **eusafe** on the computer › **Keep passwords**, and choose a passphrase. It opens on an empty new login: go
-   back without filling it in. Then Settings › Recovery › **Write down your recovery words**: **24 words**, on paper.
-   They are the only way back in if this computer is lost or you forget the passphrase: do it now and keep the paper
-   safe.
-2. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
-   in a synced folder.
-3. eusafe: Settings › Bring in and export › **Bring in passwords** › **Choose the export file**. It shows what would
-   come in before anything is written, and the whole import can be undone.
+1. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
+   in a synced folder. Have a pen and paper ready.
+2. Open **eusafe** on the computer › **Bring in passwords**, and choose a passphrase. eusafe then shows you **24
+   recovery words**: write them on paper, and type four of them back from it. They are the only way back in if this
+   computer is lost or you forget the passphrase, so keep the paper safe. (No pen? **Later** goes on without them, and
+   eusafe's first page keeps asking until it is done.)
+3. The import page opens by itself: **Choose the export file**. It shows what would come in before anything is written,
+   and the whole import can be undone.
+
+   Already set eusafe up? Open it: it asks for the 24 words if they are not written down yet, and **Bring in
+   passwords** is on the same page.
 4. **Delete the export file…** in eusafe. If it can't delete it from there, delete it yourself and empty the bin. Until
    then anyone who opens that file reads all your passwords.
-5. Sites where you sign in with a **passkey** (a finger or face instead of a password): sign in there once more and make
-   a new one, in eubrowser after step 2, point 3. 1Password's do not come across.
-6. Your passwords on the phone too, if you want. First "Phone and computer together" in step 0. Then:
-   - Computer: eusafe › Settings › Recovery › **Keep a copy outside this computer** › **Keep it with eusync**. Then press **Quick sync** in eusync.
-   - Phone: press **Quick sync** in eusync. Then open eusafe and choose **I have a recovery phrase** (not "Keep
-     passwords", which starts a new, empty safe) › **Bring it back with eusync** › type your 24 words › **Recover** ›
-     choose a PIN.
-7. Phone: eusafe › Settings › Autofill › **Open Android's autofill list**, and choose eusafe.
-8. Keep 1Password, unused, for a month. Then close it.
+5. Sites where you sign in with a **passkey** (a finger or face instead of a password): 1Password leaves passkeys out of
+   its export and gives no list of them. To find them, type `=passkey` in 1Password's search, then plain `passkey` to
+   catch any the first missed. At each of those sites sign in once more and make a new one, in eubrowser after step 2,
+   point 3. Keep 1Password until that is done.
+6. Computer, for the phone: the import page ends with **Also on your phone?** (later: eusafe's first page › **Your other
+   devices**). Press **Keep it with eusync**, and wait until it says **Sent**.
+7. Phone: open **eusafe** › **I already use eusafe on another device** › **Bring it with eusync**. It is fetched while you
+   watch. Type your 24 words, then choose a PIN or your finger.
+8. Phone: eusafe › Settings › Autofill › **Open Android's autofill list**, and choose eusafe.
+9. Keep 1Password, unused, for a month. Then close it.
+
+From then on a password changed on one is on the other after a **Quick sync** on each.
+
+> **Apps from before 21 December 2026** (release 2026-12-20.4 and older) name this differently and do not carry the vault
+> with Quick sync. There, for 6: eusafe › Settings › Recovery › **Keep a copy outside this computer** › **Keep it with
+> eusync**, then **Full check** in eusync. For 7: **I have a recovery phrase** › **Bring it back with eusync**, then **Full
+> check** in eusync on the phone, then **Look again** in eusafe. Updating both apps on both devices first is easier.
 
 **How it should work**
 - You unlock eusafe once with your PIN, passphrase or finger. In eubrowser, clicking a login box shows your login for
@@ -203,7 +219,7 @@ On the computer, get eubrowser too (step 0): it is what fills your logins there.
    3. On any site's login page click the eusafe button in the toolbar › **Connect to eusafe**, and allow it in eusafe's
       window.
 
-   On the phone, eusafe fills eubrowser as it does every app: step 1, point 7.
+   On the phone, eusafe fills eubrowser as it does every app: step 1, point 8.
 
 **How it should work**
 - Translate a page (the ☰ menu › Translate page…) and the whole site stays translated: links inside it, and tabs opened from it.

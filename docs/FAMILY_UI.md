@@ -448,7 +448,7 @@ widget kit):
 | Import | eumessages' chat-export page | **filled** | a batch of messages |
 | Choose Signal's main.jsonl | eumessages settings | **filled** | no preview: the file picker is all that is left before a whole history comes in |
 | Send in your mail app / Allow notification access / Choose who goes here | eumessages | tonal | opens another app, a system page, a picker |
-| Show my 24 words / I've written them down / Check | eusafe first run | tonal | paging; the warning on the page is not about the press |
+| Show my 24 words / I've written them down / Check | eusafe first run, right after the passphrase (2026-12-20) | tonal | paging; the warning on the page is not about the press |
 | Choose a folder | eusafe first run; Recovery with no folder yet | tonal | first run does not make it filled; points the vault at a folder |
 | Keep it here for now | eusafe "Only on this phone?" | **filled** | confirm of a warning |
 | Move to another folder | eusafe Recovery | **filled** | the whole vault is copied; only the folder picker follows |

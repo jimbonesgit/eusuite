@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.History
@@ -57,8 +58,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.ui.focus.focusRequester
@@ -142,9 +145,12 @@ sealed interface Route {
      * [resume]: the text an editor held when the vault locked, put back as it was.
      * [from]: the page the entry was opened from, or the one a new entry was begun on.
      */
-    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null, val resume: EntryDraft? = null, val from: Route = List) : Route
+    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null, val resume: EntryDraft? = null, val from: Route = List,
+               /** The first entry of a vault just set up: said, with a way past it. */ val first: Boolean = false) : Route
     /** Every one-time code at once. */
     data object Codes : Route
+    /** The passwords, or ([other]) everything else that is kept: search, the list, and what is done with it. */
+    class Kept(val other: Boolean) : Route
     /** The settings' front page: a row for each place below. */
     data object Settings : Route
     /** This device: how eusafe opens here, locking by itself, the clipboard. [fingerOn]: straight to turning the fingerprint on (from the gear). */
@@ -153,6 +159,8 @@ sealed interface Route {
     data object Recovery : Route
     /** Writing the recovery words down: why, the words, four typed back. */
     class Words(val fromHome: Boolean = false) : Route
+    /** The same, straight after the PIN or passphrase of a new vault; [door] is where set-up was started from, and goes on to. */
+    class FirstWords(val door: String?) : Route
     /** Setting up the backup folder. */
     class Backup(val fromHome: Boolean = false) : Route
     /** Filling logins in elsewhere on this device (the phone's autofill, the desktop's eubrowser). */
@@ -185,12 +193,17 @@ sealed interface Route {
 
 @Composable
 fun OpenVault(model: LockModel) {
-    // An editor put away when the vault locked comes back first, as it was; otherwise
-    // set-up started from a door ends at that door: adding the thing the person came for.
+    // An editor put away when the vault locked comes back first, as it was. A vault just made shows its 24 words
+    // first (2026-12-20), and then goes where the door it was started from leads ([afterSetUp]).
     val resumed = remember { model.takeParked() }
+    // (asked before the words are taken: a vault just made whose words were wiped meanwhile, by a lock or the window going,
+    // still opens on its words, behind the passphrase this time, and never as if they had been dealt with)
+    val justMade = remember { model.justMade }
+    val firstWords = remember { model.takeFirstWords() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { firstWords?.wipe() } }
     var route by remember {
         mutableStateOf<Route>(resumed?.let { Route.Edit(it.uid, it.draft.kind, resume = it.draft) }
-            ?: model.takeStartDoor()?.let { if (it == DOOR_PROTECT) Route.Protect(fromHome = true) else Route.Edit(null, it) } ?: Route.List)
+            ?: model.takeStartDoor().let { door -> if (firstWords != null || (justMade && model.record?.wordsKept == false)) Route.FirstWords(door) else afterSetUp(door) })
     }
     if (resumed != null) LaunchedEffect(Unit) { model.notice = "What you hadn't saved is back. Save to keep it." }
     // A key scanned while not in a login's editor (the editor takes it itself): ask where it goes.
@@ -200,6 +213,7 @@ fun OpenVault(model: LockModel) {
     var hadBatch by remember { mutableStateOf(false) }
     LaunchedEffect(scanned, batch, route) {
         val r = route
+        if (r is Route.FirstWords) return@LaunchedEffect   // it waits: the words first
         if (batch != null) hadBatch = true
         if (batch != null && r != Route.PlaceCode) route = Route.PlaceCode
         else if (scanned != null && (r !is Route.Edit || r.kind != EntryVersion.KIND_LOGIN) && r != Route.PlaceCode) route = Route.PlaceCode
@@ -207,6 +221,7 @@ fun OpenVault(model: LockModel) {
     // A launcher shortcut ("Codes"; "Search" is home's own) — never over an editor with text in it.
     val wanted = model.wanted
     LaunchedEffect(wanted, route, model.vault) {
+        if (route is Route.FirstWords) return@LaunchedEffect
         if (wanted != null && route is Route.Edit) model.wanted = null
         else if (wanted == "codes") { model.wanted = null; route = Route.Codes }
         // a family link to one entry (eu://eusafe/item/<uid or title>): its page; one that isn't here leaves the list showing
@@ -224,7 +239,7 @@ fun OpenVault(model: LockModel) {
     // Never over an editor that is open: what is typed there stays.
     val wifi = model.scannedWifi
     LaunchedEffect(wifi, route) {
-        if (wifi == null) return@LaunchedEffect
+        if (wifi == null || route is Route.FirstWords) return@LaunchedEffect
         model.scannedWifi = null
         when {
             model.readOnly -> model.fail("This vault was written by a newer eusafe; update eusafe to add to it.")
@@ -232,6 +247,8 @@ fun OpenVault(model: LockModel) {
             else -> route = Route.Edit(null, com.eumeter.keys.core.Kinds.WIFI, resume = com.eumeter.keys.core.WifiQr.draft(wifi))
         }
     }
+    // What eusync brings while the vault is open is read as it arrives.
+    LaunchedEffect(model.withEusync) { while (model.withEusync) { model.lookForNews(); kotlinx.coroutines.delay(3_000) } }
     val home = { route = Route.List }
     val settings = { route = Route.Settings }
     // Sharing's pages lead to one another and back to Sharing; Sharing itself goes back to where it was opened from.
@@ -246,8 +263,10 @@ fun OpenVault(model: LockModel) {
     com.eumeter.look.EuPageArrive(route, when (route) { Route.List -> 0; is Route.Edit, is Route.ShareEntry, is Route.Person, is Route.Collection, is Route.SealedPage, is Route.Breach, is Route.Restore, Route.AddPerson -> 2; else -> 1 }) { when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
             settings = settings, go = { route = it })
+        is Route.Kept -> HomeScreen(model, open = { route = Route.View(it, r) }, add = { route = Route.Edit(null, it, from = r) },
+            settings = settings, go = { route = it }, showing = r, back = home)
         is Route.View -> EntryScreen(model, r.uid, back = { route = r.from }, edit = { route = Route.Edit(r.uid, it, from = r.from) }, share = { route = Route.ShareEntry(r.uid, r.from) })
-        is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume,
+        is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume, r.first,
             done = { saved -> route = when {
                 // an entry that was there goes back to its page; a new one kept is shown, and Back from it is home
                 r.uid != null -> Route.View(saved ?: r.uid, r.from)
@@ -259,11 +278,15 @@ fun OpenVault(model: LockModel) {
         is Route.Device -> DevicePage(model, r.fingerOn, back = if (r.fromHome) home else settings, words = { route = Route.Words() })
         Route.Recovery -> LaunchedEffect(Unit) { recovery() }
         is Route.Words -> WordsFlow(model, done = { route = if (r.fromHome) Route.List else Route.Recovery })
+        is Route.FirstWords -> WordsFlow(model, first = firstWords, done = {
+            route = afterSetUp(r.door)
+            if (r.door == DOOR_IMPORT || r.door == DOOR_PROTECT) model.notice = "eusafe is set up."
+        })
         is Route.Backup -> BackupFolderScreen(model, back = { route = if (r.fromHome) Route.List else Route.Recovery })
         is Route.Fill -> FillPage(model, back = { model.fillAnswered(); route = if (r.fromHome) Route.List else Route.Settings })
         is Route.Protect -> ProtectPage(model, back = if (r.fromHome) home else settings, restore = { route = Route.Restore(r.fromHome) })
         is Route.Restore -> RestorePage(model, back = { route = Route.Protect(r.fromHome) })
-        is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
+        is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings }, devices = { route = Route.Backup(fromHome = true) })
         Route.Export -> ExportPage(model, back = settings)
         Route.Add -> AddPage(model, back = home, add = { route = Route.Edit(null, it, from = Route.Add) })
         is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it, r) }, breach = { route = Route.Breach(r) })
@@ -286,35 +309,66 @@ fun OpenVault(model: LockModel) {
     } }
 }
 
+/** Where set-up goes on to from the [door] it was started by: never a blank form without a word of why ([Route.Edit.first]). */
+internal fun afterSetUp(door: String?): Route = when (door) {
+    null -> Route.List
+    DOOR_PROTECT -> Route.Protect(fromHome = true)
+    DOOR_IMPORT -> Route.Import(fromHome = true)
+    else -> Route.Edit(null, door, first = true)
+}
+
+/** The 24 words, not yet on paper: the first thing on home for as long as that is so, with or without anything kept. */
+@Composable
+fun WordsAsk(model: LockModel, go: () -> Unit) {
+    val d = model.platform.deviceWord
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("Write down your 24 recovery words", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Text("They are the only way back in if you forget your ${model.typedWord}, and the only thing that opens a copy kept elsewhere if this $d is lost. Nobody else has them, and nobody can reset them. " +
+            "Three minutes, pen and paper.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        // filled: on this ground a tonal button cannot be told from the card, and nothing on home weighs more
+        androidx.compose.material3.Button(onClick = go) { Label("Show my 24 words") }
+    }
+}
+
 /**
- * What is left to do that puts the vault at risk, and what is wrong with its
- * folder — each one a button to the place that settles it (2026-11-22: these
- * were sentences pointing at "Settings › Recovery").
+ * THE ONE NEXT THING, at the top of home, or nothing at all (2026-12-20, Jim: "calmer and direct you to what you need").
+ * At most one at a time, what puts most at risk first; the rows under it ([SafeRows]) say how everything stands.
  */
 @Composable
-fun FolderBanner(model: LockModel, go: (Route) -> Unit = {}) {
+fun NextAsk(model: LockModel, go: (Route) -> Unit) {
     val d = model.platform.deviceWord
-    val r = model.record
-    // One task at a time: the words first (their errand ends at the folder), then the folder. Neither is put before
-    // the doors of a vault that holds nothing yet: the first minute is for keeping the first thing, and nothing is at risk.
-    if (model.vault.versionCount == 0) return
-    // The record card above asks for the words itself when they are its next step: one ask, not two.
-    if (r != null && !r.wordsKept && recordStep(model) == RecordStep.Words) Unit
-    else if (r != null && !r.wordsKept) {
-        Task(Icons.Outlined.Edit, "Write down your recovery words",
-            "Until you do, what you keep here opens only on this $d, with your ${model.typedWord}" + (if (model.hasFinger) " (or fingerprint)" else "") + ". " +
-                "Forget it, or lose or break the $d, and it is all gone for good. Three minutes, pen and paper.") { go(Route.Words(fromHome = true)) }
-    } else when (val s = model.folderStatus) {
-        VaultSession.FolderStatus.NotChosen -> Task(Icons.Outlined.Folder, if (model.platform.eusyncHere) "Keep a copy outside this $d" else "Set up a backup folder",
-            "Everything is kept on this $d only. If it is lost or broken, your 24 words have nothing to open.") { go(Route.Backup(fromHome = true)) }
-        is VaultSession.FolderStatus.Unavailable -> Warning((if (model.withEusync) "The copy kept with eusync" else "Your backup folder") + " can't be reached (${s.reason}). Changes are safe on this $d and are copied when it's back.")
-        is VaultSession.FolderStatus.OtherVault -> Task(Icons.Outlined.Folder, "Choose another backup folder",
+    val r = model.record ?: return
+    val s = model.folderStatus
+    val fill = model.platform.fillName
+    val some = model.vault.versionCount > 0
+    when {
+        !r.wordsKept -> WordsAsk(model) { go(Route.Words(fromHome = true)) }
+        s is VaultSession.FolderStatus.Newer -> Warning("This vault was written by a newer eusafe. You can read it; update eusafe to change it.")
+        s is VaultSession.FolderStatus.OtherVault -> Task(Icons.Outlined.Folder, "Choose another backup folder",
             "The chosen folder holds a different vault; nothing is written there.") { go(Route.Recovery) }
-        is VaultSession.FolderStatus.Newer -> Warning("This vault was written by a newer eusafe. You can read it; update eusafe to change it.")
-        is VaultSession.FolderStatus.Ok -> if (model.pending) Warning("Some changes haven't reached " + (if (model.withEusync) "the copy kept with eusync" else "your backup folder") + " yet. They are safe on this $d.")
+        model.vault.problems.isNotEmpty() -> Task(Icons.Outlined.History, "Some lines couldn't be read",
+            "Everything else is here. Settings › Recovery lists them.") { go(Route.Recovery) }
+        some && s == VaultSession.FolderStatus.NotChosen -> Task(Icons.Outlined.Devices, "Also on your ${otherDevice(d)}?",
+            "Everything is on this $d only. If it is lost or broken, your 24 words have nothing to open.") { go(Route.Backup(fromHome = true)) }
+        model.withEusync && model.eusync?.let { it.carrying && !it.running && it.waiting != false && it.why != null } == true ->
+            Task(Icons.Outlined.Devices, "eusync could not take your vault", model.eusync?.why.orEmpty()) { go(Route.Backup(fromHome = true)) }
+        recordStep(model) == RecordStep.Fix -> Task(Icons.Outlined.Shield, "Your record's backup needs a look", recordLine(model)) { go(Route.Protect(fromHome = true)) }
+        // Offered once, right after the first login is saved: this is what "filled in for you" needs.
+        fill != null && !r.fillAsked && !model.platform.fillOn() && model.vault.kept.any { it.current.kind == EntryVersion.KIND_LOGIN } ->
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Have eusafe fill your passwords in?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(model.platform.fillAbout, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(onClick = { go(Route.Fill(fromHome = true)) }) { Label("Set it up") }
+                    TextButton(onClick = { model.fillAnswered(); model.notice = "It stays in Settings › $fill." }) { Label("Not now") }
+                }
+            }
     }
-    if (model.vault.problems.isNotEmpty()) Task(Icons.Outlined.History, "Some lines couldn't be read",
-        "Everything else is here. Settings › Recovery lists them.") { go(Route.Recovery) }
 }
 
 /**
@@ -330,18 +384,21 @@ private fun SearchField(query: String, onChange: (String) -> Unit, label: String
         trailingIcon = { if (query.isNotEmpty()) IconAction(Icons.Outlined.Close, "Clear the search", onClick = { onChange("") }) })
 }
 
-/** How many of a group home shows before "Show all". */
+/** How many of the entries used last home shows. */
+private const val LAST_USED = 4
+
+/** How many of a group a list shows before "Show all". */
 private const val GROUP_PREVIEW = 6
 
 private val LOCK_MINUTES = listOf(1, 5, 15, 60)
 internal fun lockWords(m: Int) = if (m == 60) "1 hour" else "$m min"
 
 /**
- * Home. A new vault is the doors — what eusafe can do, one tap each. Once
- * there is something in it, home leads with that: search, then what is kept,
- * grouped by door, the most recently used first (never by name); each row
- * copies its username and password without being opened. The gear at the top
- * right drops down the quick settings.
+ * Home, and (with [showing]) the lists one tap behind it. Home is the same page from the first day on (2026-12-20):
+ * search once there is something to find, the one next thing ([NextAsk]), what eusafe keeps in its few rows
+ * ([SafeRows]), and the last few entries used. Hundreds of logins are one row there; their list, with tags, codes,
+ * health, the bin and bringing in, is [Route.Kept]. Lists are grouped by kind, the most recently used first (never by
+ * name); each row copies its username and password without being opened. The gear drops down the quick settings.
  *
  * With a real keyboard the caret starts in the search box: type, then Enter
  * opens the lit row, the arrows move it, Ctrl+B copies its username,
@@ -350,28 +407,30 @@ internal fun lockWords(m: Int) = if (m == 60) "1 hour" else "$m min"
  * comes back to it.
  */
 @Composable
-fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, settings: () -> Unit, go: (Route) -> Unit = {}) {
+fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, settings: () -> Unit, go: (Route) -> Unit = {}, showing: Route.Kept? = null, back: (() -> Unit)? = null) {
     var query by remember { mutableStateOf("") }
     val scan = model.platform.codeScanner { model.offerCode(it) }
     val p = model.platform
     val r = model.record
     // what the person keeps; a password made for a site and not yet a login has its own quiet fold below
-    val all = model.vault.kept
+    val everything = model.vault.kept
+    fun mine(h: EntryHistory) = showing == null || (h.current.kind == EntryVersion.KIND_LOGIN) != showing.other
+    val all = remember(everything, showing) { everything.filter(::mine) }
     val can = !model.readOnly
     val q = query.trim().lowercase()
     // ONE TAG AT A TIME narrows home to the entries that carry it; a tag nobody carries any more is no filter.
-    val tags = remember(all, r?.recent) { model.tagsInUse() }
+    val tags = remember(all, r?.recent) { model.tagsInUse().filter { t -> all.any { t in it.current.tags } } }
     var tagChosen by remember { mutableStateOf<String?>(null) }
     val tag = tagChosen?.takeIf { it in tags }
-    val made = model.vault.made.filter { (q.isEmpty() || it.matches(q)) && tag == null }
+    // the front page itself: not a list, and nothing being looked for
+    val front = showing == null && q.isEmpty()
+    val made = model.vault.made.filter { showing?.other != true && !front && (q.isEmpty() || it.matches(q)) && tag == null }
     val found = remember(all, q, tag, r?.recent) { model.byUse(all.filter { (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }) }
     // BY KIND, in the table's own order (what is reached for most first; never by name), the most recently used first
     // inside. A kind this eusafe does not know (a newer one wrote it) has a list of its own at the end, never among the logins.
     val byKind = remember(found) { found.groupBy { com.eumeter.keys.core.Kinds.groupOf(it.current) } }
     val groups = com.eumeter.keys.core.Kinds.ALL.mapNotNull { k -> byKind[k.id]?.let { Triple(k.id, k.many, it) } } +
         listOfNotNull(byKind[com.eumeter.keys.core.Kinds.OTHER]?.let { Triple(com.eumeter.keys.core.Kinds.OTHER, "From a newer eusafe", it) })
-    val logins = byKind[EntryVersion.KIND_LOGIN].orEmpty()
-    val others = byKind[EntryVersion.KIND_NOTE].orEmpty()
     val favourites = if (q.isEmpty()) found.filter { it.current.favourite } else emptyList()
     val hasCodes = all.any { Totp.parse(it.current.totp) != null }
     // PASSWORD HEALTH, worked out here in memory each time the vault changes; a line on home only when it has something to say.
@@ -384,7 +443,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     var searching by remember { mutableStateOf(false) }
     var lit by remember(q) { mutableStateOf(0) }
     // what the keyboard walks: the rows on screen, in their order (a folded list has none)
-    val rows = groups.filter { q.isNotEmpty() || it.first !in model.foldedKinds }.flatMap { it.third }
+    val rows = if (front) emptyList() else groups.filter { q.isNotEmpty() || it.first !in model.foldedKinds }.flatMap { it.third }
     val litUid = if (p.hasKeyboard && searching) rows.getOrNull(lit)?.uid else null
     val keys = LocalKeys.current
     val rowsNow by androidx.compose.runtime.rememberUpdatedState(rows)
@@ -424,7 +483,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
         if (wanted == "search") model.wanted = null
     }
 
-    Page("eusafe", actions = {
+    Page(if (showing == null) "eusafe" else if (showing.other) "Other things to keep" else "Passwords", onBack = back, actions = {
         GearMenu(onOpenSettings = settings) {
             Action("Lock now") { model.lock() }
             Action("Sharing") { go(Route.Sharing(fromHome = true)) }
@@ -445,47 +504,46 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             }
         }
     }) {
-        RecordCard(model, go)
-        FolderBanner(model, go)
+        if (front && all.isNotEmpty()) SearchField(query, { query = it }, requester = searchFocus, onFocus = { searching = it })
+        if (front) NextAsk(model, go)
         // SHARED WITH YOU and not answered yet: news, so in the accent; nothing is shown when there is none
-        model.vault.offered.firstOrNull()?.let { v ->
+        if (front) model.vault.offered.firstOrNull()?.let { v ->
             NavRow("Sharing", null, (v.owner?.let { model.nameOf(it) } ?: "Someone") + " shares \u201c${v.name}\u201d with you" +
                 (if (model.vault.offered.size > 1) ", and ${model.vault.offered.size - 1} more" else "")) { go(Route.Sharing(fromHome = true)) }
         }
-        if (all.isEmpty()) {
-            Text("What would you like to keep safe?", style = MaterialTheme.typography.titleLarge)
-            Door(Icons.Outlined.Key, "Keep passwords", "Your logins and one-time codes, filled in for you in ${p.fillWhere}.", enabled = can) { add(EntryVersion.KIND_LOGIN) }
-            Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number. Put it here and stop thinking about it.", enabled = can) { add(EntryVersion.KIND_NOTE) }
+        if (front) {
+            // a password found in a breach is news they could not have had: in the accent, on home itself
+            if (breached > 0) NavRow("Password health", health.line.ifEmpty { null }, news = "$breached found in known breaches") { model.launch { if (model.confirmSecret()) go(Route.Health()) } }
+            SafeRows(model) { spot -> when (spot) {
+                Spot.Passwords -> go(Route.Kept(other = false))
+                Spot.BringIn -> go(Route.Import(fromHome = true))
+                Spot.Other -> go(if (all.any { it.current.kind != EntryVersion.KIND_LOGIN }) Route.Kept(other = true) else Route.Add)
+                Spot.Record -> go(Route.Protect(fromHome = true))
+                Spot.Devices -> go(Route.Backup(fromHome = true))
+                Spot.Words -> if (r?.wordsKept == false) go(Route.Words(fromHome = true)) else go(Route.Recovery)
+            } }
+            val last = model.byUse(all).take(LAST_USED)
+            if (last.isNotEmpty()) {
+                ListHead("Used last")
+                last.forEach { EntryRow(it, model) { open(it.uid) } }
+            }
+        } else if (showing != null && all.isEmpty() && made.isEmpty()) {
+            Door(Icons.Outlined.Key, "Add a login", "A site or an app, its username and password.", enabled = can) { add(EntryVersion.KIND_LOGIN) }
+            Door(Icons.Outlined.FileDownload, "Bring in passwords", "From 1Password, Bitwarden or a browser, all at once. You see what comes in before anything is kept.", enabled = can) { go(Route.Import(fromHome = true)) }
             // The scan door is here before any login exists: a code is often the first thing someone moves.
             Door(Icons.Outlined.QrCodeScanner, "Add an authenticator code",
                 if (scan != null) "Scan the QR code a site shows for two-step sign-in, or an authenticator app's export." else "The six digits a site asks for after your password: paste its setup key.",
                 enabled = can) { if (scan != null) scan() else go(Route.Codes) }
-            NavRow("Something else", "Wi-Fi, a payment card, a bank account, an identity, a document, a server, a licence, a membership, a password.") { go(Route.Add) }
-            if (can) NavRow("Bring in passwords", "From 1Password, Bitwarden or a browser.") { go(Route.Import(fromHome = true)) }
         } else {
             SearchField(query, { query = it }, requester = searchFocus, onFocus = { searching = it })
             if (p.hasKeyboard && searching) Text("Enter opens · ↑ ↓ choose · Ctrl+B copies the username · Ctrl+Shift+C the password",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (q.isEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (q.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showing?.other == true) FilledTonalButton(onClick = { go(Route.Add) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add something") }
+                else {
                     FilledTonalButton(onClick = { add(EntryVersion.KIND_LOGIN) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add a login") }
-                    // every other kind, behind one button
-                    TextButton(onClick = { go(Route.Add) }, enabled = can) { com.eumeter.look.EuLabel("Something else") }
                     OutlinedButton(onClick = { go(Route.Codes) }) { IconLabel(Icons.Outlined.Timer, "Codes") }
                     if (scan != null) OutlinedButton(onClick = scan, enabled = can) { IconLabel(Icons.Outlined.QrCodeScanner, "Scan a code") }
-                }
-                // Offered once, right after the first login is saved: this is what "filled in for you" needs.
-                val fill = p.fillName
-                if (fill != null && r != null && !r.fillAsked && !p.fillOn() && logins.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Have eusafe fill this in for you?", style = MaterialTheme.typography.titleSmall)
-                        Hint(p.fillAbout)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { go(Route.Fill(fromHome = true)) }) { Label("Set up ${fill.lowercase()}") }
-                            TextButton(onClick = { model.fillAnswered(); model.notice = "It stays in Settings › $fill." }) { Label("Not now") }
-                        }
-                    }
                 }
             }
             // TAGS: the ones in use, the most used first; a tap narrows home to it, a second tap lets go.
@@ -494,7 +552,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             }
             // The person's own doing, so plain: no count in the accent, and nothing at all when there is nothing to say.
             // …but a password found in a breach is news they could not have had: that one line is in the accent.
-            if (q.isEmpty() && tag == null && (health.anything || breached > 0)) NavRow("Password health", health.line.ifEmpty { null },
+            if (showing?.other == false && q.isEmpty() && tag == null && (health.anything || breached > 0)) NavRow("Password health", health.line.ifEmpty { null },
                 news = if (breached > 0) "$breached found in known breaches" else null) {
                 model.launch { if (model.confirmSecret()) go(Route.Health()) }
             }
@@ -516,8 +574,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                         TextButton(onClick = { add(id) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add") }
                 }
             }
-            if (others.isEmpty() && q.isEmpty() && tag == null) Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number.", enabled = can) { add(EntryVersion.KIND_NOTE) }
-            if (!hasCodes && q.isEmpty() && scan == null) Hint("Authenticator codes: open a login, Edit, and paste the setup key the site gives. They then show under Codes.")
+            if (showing?.other == false && !hasCodes && q.isEmpty() && scan == null) Hint("Authenticator codes: open a login, Edit, and paste the setup key the site gives. They then show under Codes.")
         }
         // MADE, NOT YET SAVED (2026-12-14): every suggested password is held from the moment it was filled or copied.
         // The person's own doing, so plain: no count in the accent, closed until looked for.
@@ -527,19 +584,19 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             }
         }
         // ARCHIVED: put away by the person. Out of the lists above and never offered for filling; a row away, restorable.
-        val archived = model.vault.archived.filter { (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }
+        val archived = model.vault.archived.filter { !front && mine(it) && (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }
         if (archived.isNotEmpty()) androidx.compose.runtime.key("archived", q.isNotEmpty()) {
             Fold("Archived (${archived.size})", "Out of your lists and never filled in. Open one to put it back.", startOpen = q.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { model.byUse(archived).forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
             }
         }
         // (a site's forgotten password settings are no entry of the person's: Settings › This vault has their page)
-        val bin = model.vault.binShown.filter { (q.isEmpty() || it.matches(q)) && tag == null }
+        val bin = model.vault.binShown.filter { !front && mine(it) && (q.isEmpty() || it.matches(q)) && tag == null }
         if (bin.isNotEmpty()) Fold("Deleted (${bin.size})", "Kept, and can be restored.") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { bin.forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
         }
-        // Always here, so it is found after the first entry too (it used to leave home, unsaid); also in Settings.
-        if (all.isNotEmpty() && can && q.isEmpty()) NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export.") { go(Route.Import(fromHome = true)) }
+        // Always here, so it is found after the first entry too; also in Settings.
+        if (showing?.other == false && all.isNotEmpty() && can && q.isEmpty()) NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export.") { go(Route.Import(fromHome = true)) }
     }
 }
 
@@ -925,7 +982,7 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
 // ---- editing ------------------------------------------------------------------
 
 @Composable
-fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Result.Key? = null, resume: EntryDraft? = null, done: (String?) -> Unit) {
+fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Result.Key? = null, resume: EntryDraft? = null, first: Boolean = false, done: (String?) -> Unit) {
     // A password made for a site and held ("made") is edited INTO a login: saving this editor is the person's yes.
     val fromMade = remember(uid) { uid?.let { model.vault.entry(it)?.current?.kind } == EntryVersion.KIND_MADE }
     val start = remember(uid) {
@@ -993,10 +1050,18 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     // a kind of the table is saved as the table has it: named after its naming field when no name was typed, its hidden fields hidden
     val saveNow = { model.save(uid, com.eumeter.keys.core.Kinds.finished(EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields))) { close(it) } }
     // Save is in the bar, always in reach (2026-11-22: it was the last thing on a long scrolling form), and at the end too.
-    Page(if (uid == null) (if (isNote) "Keep something safe" else kindDef?.one ?: "New login") else if (fromMade) "Save as a login" else "Edit", onBack = leave, actions = {
+    Page(if (uid == null) (if (first) (if (isNote) "Your first secret" else "Your first login") else if (isNote) "Keep something safe" else kindDef?.one ?: "New login") else if (fromMade) "Save as a login" else "Edit", onBack = leave, actions = {
         FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Label("Save") }
     }) {
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be saved until eusafe is updated.")
+        // THE FIRST ENTRY OF A NEW VAULT: where the person is, and the way past it, before any empty field
+        if (first) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("eusafe is set up", style = MaterialTheme.typography.titleMedium)
+            Hint(if (isNote) "Here you can keep your first secret: give it a name, put it in, and Save. Or skip this and see what eusafe holds."
+                else "Here you can add your first login: fill in what you have, and Save. Or skip this and see what eusafe holds; “Bring in passwords” is there too.")
+            TextButton(onClick = leave) { Label("Skip for now") }
+        }
         com.eumeter.look.EuOutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (kindDef != null) {
             if (uid == null && kindDef.nameFrom != null) Hint("Left empty, the name is taken from \"${kindDef.nameFrom}\".")

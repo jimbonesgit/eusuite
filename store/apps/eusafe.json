@@ -3,7 +3,7 @@
  "line": "Your passwords, codes, cards and papers, locked with keys only you hold. No internet.",
  "about": [
   "eusafe keeps what must stay private: logins and their one-time codes, passkeys, cards, identities, Wi-Fi networks, documents, notes. Open it with a PIN, a passphrase or your fingerprint.",
-  "Behind that stand 24 words, made on your device and shown to you once to write down. With them you can always get back in. Without them, and without your PIN, nobody can, and neither can we.",
+  "Behind that stand 24 words, made on your device and shown to you as you set it up, to write down. With them you can always get back in. Without them, and without your PIN, nobody can, and neither can we.",
   "The app cannot reach the internet. Where something needs it, another app of the family asks, and only if you switched it on."
  ],
  "platforms": [
@@ -95,7 +95,7 @@
    "items": [
     {
      "title": "24 recovery words",
-     "text": "Print the recovery sheet, and test that you copied them right before you need them."
+     "text": "Shown as soon as you set eusafe up, for you to write on paper. Print them as a recovery sheet if you like, and test that you copied them right before you need them."
     },
     {
      "title": "Locked backups of other apps",
@@ -103,7 +103,7 @@
     },
     {
      "title": "A copy of the vault",
-     "text": "In a folder you choose, or carried by eusync."
+     "text": "Carried by eusync with every Quick sync, or in a folder you choose."
     }
    ]
   }
@@ -228,6 +228,12 @@
   {
    "date": "2026-12-20",
    "items": [
+    "Setting up: your 24 recovery words come right after the passphrase or PIN, and then the thing you came for.",
+    "Coming from 1Password, Bitwarden or a browser: “Bring in passwords” is on the first page.",
+    "The first page asks for your recovery words until they are on paper.",
+    "One calm first page, the same from your first day on: everything eusafe keeps has its line, and the line says how it stands.",
+    "Phone and computer: “Keep it with eusync” sends your vault straight away and says Sent only once it is. “Bring it with eusync” fetches it on the other.",
+    "Coming from 1Password: eusafe tells you how to find your passkeys, which its export leaves out.",
     "Back from an entry returns to the page you opened it from."
    ]
   },

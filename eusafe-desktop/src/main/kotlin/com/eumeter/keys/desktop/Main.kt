@@ -161,6 +161,26 @@ class DesktopPlatform(
      */
     override val eusyncHere: Boolean get() = File(configDir.absoluteFile.parentFile, "eusync").isDirectory
 
+    /** The real eusafe of this person; one made on other folders (the tests) asks no program anything. */
+    private val real get() = dataDir == xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe")
+    private val eusyncProgram = File("/opt/eusync/bin/eusync")
+
+    override suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? = withContext(Dispatchers.IO) {
+        if (!real) return@withContext null
+        fun ask() = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUSYNC,
+            JSONObject().put("op", com.eumeter.common.VaultCarry.OP).put("act", if (carry) com.eumeter.common.VaultCarry.CARRY else com.eumeter.common.VaultCarry.STATE))
+            ?.let { com.eumeter.common.VaultCarry.parse(it.optString("state")) }
+        ask()?.let { return@withContext it }
+        // not running, and the person wants it carried: started as its own login start does, in the tray, with no window
+        if (!carry || !eusyncProgram.canExecute() || com.eumeter.desk.FamilySocket.isRunning(com.eumeter.common.EuApps.EUSYNC.name)) return@withContext null
+        runCatching { ProcessBuilder(eusyncProgram.path, "--hidden").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() }.getOrElse { return@withContext null }
+        repeat(20) { kotlinx.coroutines.delay(1_000); ask()?.let { return@withContext it } }
+        null
+    }
+
+    override fun openEusync(): Boolean = real && eusyncProgram.canExecute() &&
+        runCatching { ProcessBuilder(eusyncProgram.path).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start(); true }.getOrDefault(false)
+
     /**
      * eusync on a computer reads eusafe's carry folder as files. What is shared with people is there for it only
      * while `carry/with/.on` exists: written when the person says yes, taken away when they say no (what eusync

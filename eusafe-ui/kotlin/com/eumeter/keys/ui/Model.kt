@@ -117,6 +117,13 @@ interface LockPlatform {
     val peopleCarry: Boolean? get() = null
     fun setPeopleCarry(on: Boolean) {}
 
+    /**
+     * Ask eusync about the vault kept with it ([com.eumeter.common.VaultCarry]): [carry] it now, both ways, or only how
+     * that stands. Null: eusync gave no answer (not running, or one too old to know the question). Asking to carry may
+     * start eusync where this device can do that. Only these words pass between the two, nothing of the vault.
+     */
+    suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? = null
+
     /** Bring eusync to the front, where the host can (to make a room). False: it cannot; the page says how in words. */
     fun openEusync(): Boolean = false
 
@@ -460,23 +467,32 @@ class LockModel(
     }
 
     /**
-     * A new vault, usable at once (2026-11-22, Jim: "keep it simple … usable
-     * and secure, not locking down a bank history"). The words exist — every
-     * key is derived from them, as always — but are not shown yet: they wait,
-     * wrapped by the PIN or passphrase chosen here (and by the fingerprint's
-     * key when [finger]), until the person writes them down from home.
-     * Until then that wrap is the only way in, which home says plainly.
+     * A new vault. The words exist (every key is derived from them) and are
+     * wrapped by the PIN or passphrase chosen here, and by the fingerprint's
+     * key when [finger]. They are the next thing shown (2026-12-20, Jim:
+     * "if the recovery phrase is so important should be presented earlier"),
+     * handed over once through [takeFirstWords]. Until they are written down
+     * that wrap is the only way in, which home says plainly.
      */
-    fun startVault(p: Phrase, secret: CharArray, finger: Boolean) = work {
+    fun startVault(p: Phrase, secret: CharArray, finger: Boolean) {
+        val e = p.entropy()   // now, on the caller's thread: the page's own may be wiped before the work has its turn
+        work { startVaultOf(p, e, secret, finger) }
+    }
+
+    private suspend fun startVaultOf(p: Phrase, e: ByteArray, secret: CharArray, finger: Boolean) {
         val deviceId = DeviceRecord.newDeviceId()
-        val e = p.entropy()
+        // Its own copy from here on: the window closing wipes the one on screen ([windowGone]), at any moment.
+        // Wiped before this began, there is nothing to make a vault of (a key of zeros would be anyone's).
+        if (e.all { it == 0.toByte() }) { secret.fill(' '); if (screen is Screen.Start) screen = Screen.Welcome; return }
+        val mine = Phrase(e)
+        var handed = false
         try {
             val typed = try { wrapTyped(e, deviceId, secret) } finally { secret.fill(' ') }
-            if (typed == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was made; try again."); return@work }
+            if (typed == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was made; try again."); return }
             if (platform.localFolder().vaultFiles().isNotEmpty()) platform.setAsideLocal()
             parked = null
             val keys = VaultKeys.of(e)
-            protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
+            protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(mine))
             val s = VaultSession(keys, deviceId, platform.localFolder(), null).also { it.roomsDir = platform.roomsDir() }
             s.refresh()
             val canFinger = !platform.quickNeedsSecret && platform.quickAvailable()
@@ -492,12 +508,52 @@ class LockModel(
                 else notice = "Fingerprint wasn't turned on. Your $typedWord opens eusafe; the fingerprint can be turned on in Settings › This ${platform.deviceWord}."
             }
             p.wipe()
+            dropFirstWords(); firstWords = mine; handed = true; justMade = true
             screen = Screen.Open
-        } finally { e.fill(0) }
+            if (hiddenAt != null) armHidden()   // set up as the window went out of sight: the grace still counts
+        } finally { e.fill(0); if (!handed) mine.wipe() }
     }
 
-    /** The words are on paper and four of them were typed back: the standing task on home is done. */
-    fun wordsWritten() = work {
+    /**
+     * The new vault's words, in hand from [startVault] so that its passphrase is not asked for again seconds
+     * after it was chosen. Memory only, taken once by the words step, which wipes them when it goes; wiped here
+     * by a lock, by the window going, by closing. For [FRESH_MS] at most: [firstWordsStand].
+     */
+    @Volatile private var firstWords: Phrase? = null
+    /** A vault was made in this run and its words have not been come to yet (cleared by a lock and once taken): the words step shows even where nothing is in hand. */
+    @Volatile var justMade = false; private set
+    fun takeFirstWords(): Phrase? {
+        justMade = false
+        val p = firstWords ?: return null
+        firstWords = null
+        val r = record
+        if (!isOpen || r == null || r.wordsKept || !opens(p, r)) { p.wipe(); return null }
+        onShow?.wipe(); onShow = p
+        return p
+    }
+
+    /**
+     * The words a page has in its hands now ([takeFirstWords], [wordsOf]). The page wipes them as it goes; a lock, the
+     * window going and a close wipe them here too, because a window out of sight draws nothing and so leaves no page.
+     */
+    @Volatile private var onShow: Phrase? = null
+    private fun dropShown() { onShow?.wipe(); onShow = null }
+
+    /** True when [p] is the phrase of the vault kept here: what a page shows as "your words" is never another vault's, nor a wiped one's. */
+    private fun opens(p: Phrase, r: DeviceRecord): Boolean { val e = p.entropy(); return try { VaultKeys.keyIdOf(e) == r.keyId } finally { e.fill(0) } }
+    private fun dropFirstWords() { firstWords?.wipe(); firstWords = null }
+
+    /** True while the passphrase chosen at set-up still stands for seeing the words; after it, a fresh one is asked as everywhere. */
+    fun firstWordsStand(): Boolean = isFresh()
+
+    /** [p], the words the person copied, are on paper and four of them were typed back: the standing task on home is done. Only for this vault's own words. */
+    fun wordsWritten(p: Phrase) {
+        val r0 = record ?: return
+        if (!opens(p, r0)) { fail("Those were not this vault's words. Show them again and check your paper."); return }
+        wordsAreKept()
+    }
+
+    private fun wordsAreKept() = work {
         val r = record ?: return@work
         if (!r.wordsKept) r.copy(wordsKept = true).let { platform.saveDevice(it); record = it }
     }
@@ -589,6 +645,7 @@ class LockModel(
         protect?.started(deviceId)
         adopt(s)
         confirmedAt = clock(); freshAt = clock()
+        if (folderRef == EUSYNC_REF) sendWithEusync()   // this device has joined: the others hear of it, and what was still on its way comes
         screen = if (offer) Screen.Quick(p, settingUp = true) else { p.wipe(); Screen.Open }
     }
 
@@ -766,6 +823,7 @@ class LockModel(
         if (keys.keyId != r.keyId) { keys.wipe(); typed?.wipe(); fail("That opens a different vault."); return }
         val folder = r.folderRef.takeIf { it.isNotEmpty() }?.let { platform.openFolder(it) }
         val s = VaultSession(keys, r.deviceId, platform.localFolder(), folder).also { it.roomsDir = platform.roomsDir() }
+        carrySeen = carryNow(r)
         s.refresh()
         if (folder == null && r.folderRef.isNotEmpty()) {
             fail("Your backup folder can't be reached right now; changes wait on this ${platform.deviceWord}.")
@@ -1071,12 +1129,56 @@ class LockModel(
         platform.saveDevice(updated); record = updated
         session = s
         adopt(s)
-        notice = if (ref == EUSYNC_REF) "A locked copy of your vault is now kept with eusync. It goes to your other devices the next time eusync syncs." else "A copy of your vault is now kept in $label."
+        // (eusync: nothing is "kept" until eusync says it took it; the page follows that, [EusyncStanding])
+        if (ref == EUSYNC_REF) sendWithEusync() else notice = "A copy of your vault is now kept in $label."
     }
 
     /** The vault kept with eusync ([LockPlatform.eusyncHere]): the same change as any folder, in its own words. */
     fun keepWithEusync() = changeFolder(EUSYNC_REF, EUSYNC_LABEL)
     val withEusync: Boolean get() = record?.folderRef == EUSYNC_REF
+
+    /** How the vault stands with eusync, as eusync last said; null: it has not answered. [eusyncAsked]: it was asked at least once. */
+    var eusync by mutableStateOf<com.eumeter.common.VaultCarry.State?>(null); private set
+    var eusyncAsked by mutableStateOf(false); private set
+    /** The person (or a page for them) asked for the vault to be carried, and eusync has not answered yet. */
+    var eusyncAsking by mutableStateOf(false); private set
+
+    suspend fun askEusync(carry: Boolean): com.eumeter.common.VaultCarry.State? {
+        if (carry) eusyncAsking = true
+        try {
+            val s = withContext(Dispatchers.IO) { runCatching { platform.eusyncVault(carry) }.getOrNull() }
+            eusync = s; eusyncAsked = true
+            return s
+        } finally { if (carry) eusyncAsking = false }
+    }
+
+    /** Ask eusync to carry the vault now, both ways. */
+    fun sendWithEusync() { scope.launch { askEusync(carry = true) } }
+
+    /** While a page shows how it stands: asked again and again, closely while something is happening. */
+    suspend fun followEusync() {
+        while (true) {
+            if (!eusyncAsking) askEusync(carry = false)
+            var waited = 0L
+            while (waited < 8_000) { kotlinx.coroutines.delay(1_500); waited += 1_500; if (eusync?.running == true || eusyncAsking) break }
+        }
+    }
+
+    /** The carry folder as it was last read ([com.eumeter.keys.core.CarryFolder.stamp]). */
+    @Volatile private var carrySeen: String? = null
+    private fun carryNow(r: DeviceRecord): String? = if (r.folderRef != EUSYNC_REF) null
+        else runCatching { (platform.openFolder(EUSYNC_REF) as? com.eumeter.keys.core.CarryFolder)?.stamp(r.deviceId) }.getOrNull()
+
+    /**
+     * What eusync brought while the vault is open is read at once: a password changed on another device is here after a
+     * Quick sync, with no lock and unlock (2026-12-20). Not under an open editor, whose text stays as it is.
+     */
+    suspend fun lookForNews() {
+        val r = record ?: return
+        if (!isOpen || busy || editor != null || !withEusync) return
+        val now = withContext(Dispatchers.IO) { carryNow(r) } ?: return
+        if (now != carrySeen) { carrySeen = now; refresh() }
+    }
 
     // ---- sharing (docs/EUSAFE.md §14.11) ------------------------------------
 
@@ -1204,7 +1306,7 @@ class LockModel(
     }
 
     /** The 24 words of a fresh proof, to show; [e] is wiped here. */
-    fun wordsOf(e: ByteArray): Phrase = try { Phrase(e) } finally { e.fill(0) }
+    fun wordsOf(e: ByteArray): Phrase = try { Phrase(e).also { onShow?.wipe(); onShow = it } } finally { e.fill(0) }
 
     // ---- secrets on show --------------------------------------------------------
 
@@ -1302,7 +1404,8 @@ class LockModel(
                 "Set one up first (Settings › Recovery), or they would be lost.")
             return@work
         }
-        if (record?.wordsKept == false && vault.versionCount > 0) {
+        // (also an empty vault whose words lock the backups of other apps: Protect's copies open with them alone)
+        if (record?.wordsKept == false && (vault.versionCount > 0 || protect?.state?.let { s -> com.eumeter.common.EuApps.ALL.any { s.app(it.name).let { a -> a.on || a.lastOk > 0 } } } == true)) {
             fail("Not yet: you haven't written down your recovery words. Without them nothing could open this vault again, " +
                 "here or anywhere. Write them down first (Settings › Recovery).")
             return@work
@@ -1326,6 +1429,7 @@ class LockModel(
     fun lock() {
         closeAsks()
         runCatching { platform.clearCopied() }
+        dropFirstWords(); dropShown()
         // An editor with unsaved changes is sealed first, while the keys are still here.
         park()
         // At once, so nothing of the vault is drawn again; the keys are wiped
@@ -1337,7 +1441,8 @@ class LockModel(
         breach.locked()
         clearOpened()
         scope.launch {
-            mutex.withLock { session?.lock(); session = null }
+            // (the words too: a set-up that was still running when the lock was asked for hands them over as it ends)
+            mutex.withLock { session?.lock(); session = null; dropFirstWords(); dropShown() }
             // (again, after running work let go: a file that was being opened as the vault locked)
             if (openedAny) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() }; openedAny = false }
             vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null
@@ -1506,6 +1611,7 @@ class LockModel(
      * wiped and it starts again, as it always did.
      */
     fun windowGone() {
+        dropFirstWords(); dropShown()
         when (val s = screen) {
             is Screen.Start -> s.phrase.wipe()
             is Screen.Quick -> { s.phrase.wipe(); lock() }   // the vault exists by now: locked, not open unseen
@@ -1521,7 +1627,7 @@ class LockModel(
 
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
-        closeAsks()
+        closeAsks(); dropFirstWords(); dropShown()
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; filesHere = emptyMap(); filesOpened = false
         // at once and on this thread: the process may be gone before another thread runs
         if (openedAny) runCatching { platform.clearOpened(); openedAny = false }

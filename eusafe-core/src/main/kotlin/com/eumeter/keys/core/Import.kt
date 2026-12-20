@@ -320,6 +320,10 @@ object Import {
      */
     fun onePux(open: () -> InputStream): Batch = read("export.1pux", open)
 
+    /** Said with every 1Password export: what it leaves out that the person would miss. */
+    const val PASSKEYS_LEFT = "Passkeys are not in this file: 1Password leaves them out of every export and gives no list of them. " +
+        "In 1Password, search for =passkey, then for plain passkey (the first can miss some), and note those accounts. Each needs a new passkey made at its site. Keep 1Password until that is done."
+
     /**
      * [archive]: where the export's `files/` are read from, and [inArchive] the document ids found there (a
      * 1PUX names an attached file `files/<documentId>__<fileName>`). With them an item's files come with it;
@@ -359,6 +363,7 @@ object Import {
             ". Keep them from 1Password before you delete it."
         else if (stray > 0) warnings += "$stray file${if (stray == 1) "" else "s"} in the export belong${if (stray == 1) "s" else ""} to no item eusafe could match ${if (stray == 1) "it" else "them"} to. Keep them from 1Password before you delete it."
         val left = if (manyVaults) listOf("Separate vaults (the export holds ${vaults.size}): eusafe has one vault, so each entry is tagged with the name of the vault it was in.") else emptyList()
+        if (items.isNotEmpty()) warnings += PASSKEYS_LEFT
         return Batch("1Password", items, warnings, left, archive.takeIf { brought > 0 })
     }
 

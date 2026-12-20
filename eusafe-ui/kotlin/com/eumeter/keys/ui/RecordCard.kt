@@ -1,47 +1,37 @@
 package com.eumeter.keys.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.eumeter.common.EuApps
+import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Kinds
 
 /**
  * KEEPING EUMETER'S RECORD SAFE, at the front of eusafe (Jim, 2026-11-26: "eusafe should
  * probably right at front welcome tell users about how to secure their record … beside the
- * password manager"). Only what is built is offered: sealed, versioned backups of the record
+ * password manager"). Since 2026-12-20 it is one of home's rows ([SafeRows]), beside the passwords, always. Only what is built is offered: sealed, versioned backups of the record
  * that only the 24 words open (Protect, docs/EUSAFE_PROTECT.md), and the words themselves.
- * Sealing the record where it lives is built but not deployed (docs/RECORD_SEAL.md), and the
- * card says so rather than implying it.
+ * Sealing the record where it lives is built but not deployed (docs/RECORD_SEAL.md), and
+ * Protect's page says so rather than implying it.
  */
 
 /** The welcome's door to Protect: set-up ends on the Protect page instead of an editor. */
 const val DOOR_PROTECT = "protect"
 
-/** What the record card asks for next; one thing at a time. */
+/** The welcome's door for someone coming from another password manager: set-up ends on "Bring in passwords". */
+const val DOOR_IMPORT = "import"
+
+/** What the record wants next; one thing at a time. */
 enum class RecordStep { SwitchOn, Fix, Words, Done }
 
-/** The record card's next step, or null when there is no card (no Protect here, eumeter not installed, not yet looked). */
+/** The record's next step, or null when it has no row (no Protect here, eumeter not installed, not yet looked). */
 fun recordStep(model: LockModel): RecordStep? {
     val pm = model.protect ?: return null
     if (!pm.lookedInstalled || EuApps.EUMETER !in pm.installed) return null
@@ -55,98 +45,58 @@ fun recordStep(model: LockModel): RecordStep? {
     }
 }
 
-/** One fact about the record's safety: done or not, in words. */
-@Composable
-private fun Fact(done: Boolean, text: String) {
-    Row(verticalAlignment = Alignment.Top) {
-        Icon(if (done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, contentDescription = if (done) "Done" else "Not yet",
-            tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 1.dp).size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        SelectionContainer { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
-    }
-}
-
-@Composable
-private fun CardBox(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-}
-
-@Composable
-private fun CardHead(title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-/** What is not built, said once and kept behind a fold. */
-@Composable
-private fun NotYetFold(d: String) {
-    Fold("What it doesn't do yet") {
-        Hint("Your record itself stays as plain files where it lives: on this $d and wherever eusync takes it. " +
-            "Sealing it in place is designed and tested but not switched on in any app yet. Until it is, keep truly sensitive things out of the record.")
-    }
-}
-
-/** The welcome's first door: before any vault exists, so nothing is done yet and set-up comes first. */
-@Composable
-fun RecordWelcome(model: LockModel) {
-    val pm = model.protect ?: return
-    LaunchedEffect(Unit) { pm.lookInstalled() }
-    if (!pm.lookedInstalled || EuApps.EUMETER !in pm.installed) return
-    val d = model.platform.deviceWord
-    CardBox {
-        CardHead("Keep your eumeter record safe")
-        Hint("A locked copy of your record every day, kept for a year, that only your 24 recovery words open. " +
-            "Lose this $d, or a sync or a delete goes wrong, and your record comes back, on any device.")
-        Fact(false, "Not backed up by eusafe yet")
-        Fact(false, "No recovery words yet")
-        FilledTonalButton(onClick = { model.begin(DOOR_PROTECT) }) { Label("Protect my record") }
-        NotYetFold(d)
-    }
-}
-
-/** Home's card: the record's safety now, and the one next thing to do. Done, it is one quiet row. */
-@Composable
-fun RecordCard(model: LockModel, go: (Route) -> Unit) {
-    val pm = model.protect ?: return
-    LaunchedEffect(Unit) { pm.lookInstalled() }
-    val step = recordStep(model) ?: return
-    val d = model.platform.deviceWord
-    val s = pm.state
+/** The record's backup now, in a line: for its row on home. */
+fun recordLine(model: LockModel): String {
+    val s = model.protect?.state ?: return ""
     val a = s.app(EuApps.EUMETER.name)
-    val failed = a.lastError.isNotEmpty() && a.lastErrorAt >= a.lastOk
-    val backed = when {
-        !a.on -> "Not backed up by eusafe"
+    return when {
+        !a.on -> "Not backed up by eusafe yet"
         !s.hasDestination() -> "Backups on, but nowhere chosen to keep them"
-        failed -> "Last backup failed ${ProtectModel.whenWords(a.lastErrorAt)}: ${a.lastError}"
+        a.lastError.isNotEmpty() && a.lastErrorAt >= a.lastOk -> "Last backup failed ${ProtectModel.whenWords(a.lastErrorAt)}: ${a.lastError}"
         a.lastOk > 0 -> "Backed up ${ProtectModel.whenWords(a.lastOk)}" + (if (a.lastWhere.isNotEmpty()) ", in ${a.lastWhere}" else "")
         else -> "Backups on; the first one runs next"
     }
-    val words = model.record?.wordsKept != false
-    if (step == RecordStep.Done) {
-        NavRow("Your eumeter record", "$backed. Recovery words written down.") { go(Route.Protect(fromHome = true)) }
-        return
-    }
-    CardBox {
-        CardHead("Your eumeter record")
-        Fact(a.on && !failed && s.hasDestination(), backed)
-        Fact(words, if (words) "Recovery words written down" else "Recovery words not written down yet")
-        Fact(false, "Sealed where it lives: not yet")
-        when (step) {
-            RecordStep.SwitchOn -> {
-                Hint("A locked copy every day that only your recovery words open: a lost $d or a bad sync can then be undone.")
-                FilledTonalButton(onClick = { go(Route.Protect(fromHome = true)) }) { Label("Protect my record") }
-            }
-            RecordStep.Fix -> FilledTonalButton(onClick = { go(Route.Protect(fromHome = true)) }) { Label("See what's wrong") }
-            RecordStep.Words -> {
-                Hint("Without them the backups open only on this $d.")
-                FilledTonalButton(onClick = { go(Route.Words(fromHome = true)) }) { Label("Write down your recovery words") }
-            }
-            RecordStep.Done -> {}
-        }
-        NotYetFold(d)
-    }
+}
+
+/** What a row of [SafeRows] leads to. */
+enum class Spot { Passwords, BringIn, Other, Record, Devices, Words }
+
+/**
+ * WHAT EUSAFE KEEPS, IN THE SAME FEW ROWS ALWAYS (2026-12-20, Jim: the welcome page "has several things to do but soon as
+ * you do one the other seem lost"; "be similar no matter how far along you are as a user"). The welcome page and home draw
+ * these, same order, same icons, same names: before set-up a row says what it is for, afterwards how it stands now.
+ * Doing one never makes another go. On the welcome page the last two are its own two doors and the step after the
+ * passphrase, so they come once there is a vault.
+ */
+@Composable
+fun SafeRows(model: LockModel, welcome: Boolean = false, go: (Spot) -> Unit) {
+    val pm = model.protect
+    LaunchedEffect(Unit) { pm?.lookInstalled() }
+    val p = model.platform
+    val d = p.deviceWord
+    val can = welcome || !model.readOnly
+    val kept = if (welcome) emptyList() else model.vault.kept
+    val byKind = androidx.compose.runtime.remember(kept) { kept.groupBy { Kinds.groupOf(it.current) } }
+    val logins = byKind[EntryVersion.KIND_LOGIN].orEmpty()
+    val codes = androidx.compose.runtime.remember(logins) { logins.count { it.current.totp.isNotBlank() } }
+    val others = Kinds.ALL.filter { it.id != EntryVersion.KIND_LOGIN }.mapNotNull { k -> byKind[k.id]?.let { k to it.size } } 
+
+    Door(Icons.Outlined.Key, "Passwords",
+        if (logins.isEmpty()) "Your logins and one-time codes, filled in for you in ${p.fillWhere}." else "${logins.size} ${if (logins.size == 1) "login" else "logins"}" + (if (codes > 0) ", $codes with a one-time code" else "")) { go(Spot.Passwords) }
+    if (logins.isEmpty()) Door(Icons.Outlined.FileDownload, "Bring in passwords", "From 1Password, Bitwarden or a browser, all at once. You see what comes in first.", enabled = can) { go(Spot.BringIn) }
+    Door(Icons.Outlined.Shield, "Other things to keep",
+        if (others.isEmpty()) "A recovery code, a PIN, a payment card, Wi-Fi, a passport." else others.joinToString(", ") { (k, n) -> if (n == 1) "1 ${k.one.replaceFirstChar { c -> if (k.one.startsWith("Wi-Fi")) c else c.lowercaseChar() }}" else "$n ${k.many.replaceFirstChar { c -> if (k.many.startsWith("Wi-Fi")) c else c.lowercaseChar() }}" }) { go(Spot.Other) }
+    if (pm != null && pm.lookedInstalled && EuApps.EUMETER in pm.installed) Door(Icons.Outlined.SettingsBackupRestore, "Your eumeter record",
+        if (welcome) "A locked copy every day, so a lost $d or a bad sync can be undone." else recordLine(model)) { go(Spot.Record) }
+    if (welcome) return
+    val r = model.record
+    if (model.withEusync) LaunchedEffect(Unit) { model.followEusync() }
+    Door(Icons.Outlined.Devices, "Your other devices", when {
+        model.withEusync -> eusyncStanding(model).short
+        r == null || r.folderRef.isEmpty() -> "Everything is on this $d only"
+        model.folderStatus is com.eumeter.keys.core.VaultSession.FolderStatus.Unavailable -> "${r.folderLabel} can't be reached now. Changes wait on this $d."
+        model.pending -> "Some changes have not reached ${r.folderLabel} yet. They are safe on this $d."
+        else -> "A locked copy is kept in ${r.folderLabel}"
+    }) { go(Spot.Devices) }
+    Door(Icons.Outlined.Edit, "Recovery words", if (r?.wordsKept == true) "Written down" else "Not written down yet") { go(Spot.Words) }
 }

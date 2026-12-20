@@ -105,6 +105,14 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
     override fun deleteVault(name: String) = lines.delete(name)
     override fun appendVaultLines(name: String, lines: List<String>) = this.lines.append(name, lines)
 
+    /**
+     * What is here from OTHER devices, as names, lengths and times: changes when eusync has brought something, and not
+     * when this device ([mine]) writes its own lines. No file is read.
+     */
+    fun stamp(mine: String): String = listOf(Layout.VAULT, Layout.FILES, Sharing.DIR).flatMap { d ->
+        File(root, d).walkTopDown().filter { it.isFile && !it.name.startsWith(".") && !it.name.startsWith("$mine.") }.map { "${it.relativeTo(root).path}:${it.length()}:${it.lastModified()}" }.toList()
+    }.sorted().joinToString("\n")
+
     // ---- kept files, in pieces ----
 
     private val piece = Regex("(.+)\\.([0-9]{4,6})")

@@ -112,7 +112,7 @@ class ImportFormatsTest {
 
         assertEquals(listOf("Shared"), b.item("Passport scan").marks!!.tags)
         // the file the archive holds comes with its item (2026-12-15: FilesTest brings it in), so nothing is warned of
-        assertEquals(emptyList<String>(), b.warnings)
+        assertEquals(emptyList<String>(), b.warnings - Import.PASSKEYS_LEFT)
         assertEquals(1, b.item("Passport scan").files.size)
         comesIn(b)
     }
@@ -146,7 +146,7 @@ class ImportFormatsTest {
         assertEquals(Kinds.SERVER, key.draft.kind); assertTrue(key.f("Private key").hidden); assertTrue(key.f("Private key").value.startsWith("-----BEGIN OPENSSH"))
         assertEquals("ssh-ed25519 AAAAC3Nza example", key.f("Public key").value)
 
-        assertTrue("the passkey that cannot come is named: ${b.warnings}", b.warnings.single().let { it.contains("Passkey site") && it.contains("Passkeys") })
+        assertTrue("the passkey that cannot come is named: ${b.warnings}", (b.warnings - Import.PASSKEYS_LEFT).single().let { it.contains("Passkey site") && it.contains("Passkeys") })
         assertEquals("fallback-pw", b.item("Passkey site").draft.password)
         for (said in listOf("master password again", "matching rule", "linked", "Attached files", "tags")) assertTrue("said: $said in ${b.left}", b.left.any { it.contains(said) })
         comesIn(b)
@@ -222,7 +222,7 @@ class ImportFormatsTest {
         val note = b.item("Locker code")
         assertEquals(EntryVersion.KIND_NOTE, note.draft.kind); assertEquals(listOf("Internet"), note.marks!!.tags)
         assertTrue(b.item("Binned").deleted)
-        assertTrue("the attachment is named: ${b.warnings}", b.warnings.single().contains("Example Shop"))
+        assertTrue("the attachment is named: ${b.warnings}", (b.warnings - Import.PASSKEYS_LEFT).single().contains("Example Shop"))
         for (said in listOf("2 older versions", "Auto-type", "tags")) assertTrue("said: $said in ${b.left}", b.left.any { it.contains(said) })
         comesIn(b)
     }

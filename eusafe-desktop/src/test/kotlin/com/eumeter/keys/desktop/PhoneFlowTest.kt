@@ -400,7 +400,7 @@ class PhoneFlowTest {
         // "Show my recovery words": behind a fresh PIN, the vault's own words — the same every time.
         assertEquals(words, m.wordsOf(m.fresh(pin.toCharArray())!!).words().joinToString(" "))
         assertEquals(words, m.wordsOf(m.fresh(pin.toCharArray())!!).words().joinToString(" "))
-        m.wordsWritten()
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh(pin.toCharArray()) }!!))
         waitFor("kept") { m.record!!.wordsKept }
 
         // Changing the PIN: the new one opens, the old one no longer does.
@@ -746,7 +746,7 @@ class PhoneFlowTest {
         shot("04-new-login") { com.eumeter.keys.ui.EditScreen(fm, null, "login") {} }
         shot("05-new-secret") { com.eumeter.keys.ui.EditScreen(fm, null, "note") {} }
         // The words, when the person comes to them.
-        shot("06-why-words") { com.eumeter.keys.ui.WhyWordsScreen(fm, {}, {}) }
+        shot("06-why-words") { com.eumeter.keys.ui.WhyWordsScreen(fm, {}, onProof = {}) }
         shot("07-words") { com.eumeter.keys.ui.NewPhraseScreen(fwords, {}, {}) }
         shot("08-check") { com.eumeter.keys.ui.ConfirmScreen(fwords, {}, {}) }
         shot("09-backup-folder") { com.eumeter.keys.ui.BackupFolderScreen(fm, afterWords = true) {} }
@@ -765,7 +765,7 @@ class PhoneFlowTest {
         m.used(mail)
         waitFor("used") { m.record!!.recent.firstOrNull() == mail }
         shot("10-home-words-waiting") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
-        m.wordsWritten()
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh(pin.toCharArray()) }!!))
         waitFor("kept") { m.record!!.wordsKept }
         shot("10b-home") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
         shot("11-gear", listOf(gear)) { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
@@ -777,7 +777,7 @@ class PhoneFlowTest {
         shot("17-this-phone") { com.eumeter.keys.ui.DevicePage(m, back = {}) }
         shot("19-recovery") { com.eumeter.keys.ui.RecoveryPage(m, {}) }
         shot("20-export") { com.eumeter.keys.ui.ExportPage(m) {} }
-        shot("21-bring-in") { com.eumeter.keys.ui.ImportPage(m) {} }
+        shot("21-bring-in") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
         m.offerCode("otpauth://totp/Example:me%40example.org?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example")
         shot("22-place-code") { com.eumeter.keys.ui.PlaceCodeScreen(m, m.scannedCode!!, {}, {}) }
         m.scannedCode = null
@@ -823,7 +823,7 @@ class PhoneFlowTest {
         pm.runner.update { it.with("eumeter") { a -> a.copy(on = true, lastOk = System.currentTimeMillis(), lastWhere = "eusync") }.copy(carry = true) }
         pm.seen(); waitFor("state") { pm.state.app("eumeter").on }
         assertEquals(com.eumeter.keys.ui.RecordStep.Words, com.eumeter.keys.ui.recordStep(m))
-        m.wordsWritten(); waitFor("kept") { m.record!!.wordsKept }
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh(pin.toCharArray()) }!!)); waitFor("kept") { m.record!!.wordsKept }
         assertEquals(com.eumeter.keys.ui.RecordStep.Done, com.eumeter.keys.ui.recordStep(m))
         pm.runner.update { it.with("eumeter") { a -> a.copy(lastError = "eumeter didn't answer", lastErrorAt = System.currentTimeMillis() + 1) } }
         pm.seen(); waitFor("failed") { pm.state.app("eumeter").lastError.isNotEmpty() }
@@ -871,7 +871,7 @@ class PhoneFlowTest {
         waitFor("saved") { m.vault.live.size == 1 }
         shot("03-home-words") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
         shot("03w-home-words-desktop", 1800, 1300) { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
-        m.wordsWritten(); waitFor("kept") { m.record!!.wordsKept }
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh(pin.toCharArray()) }!!)); waitFor("kept") { m.record!!.wordsKept }
         shot("04-home-done") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
         pm.runner.update { it.with("eumeter") { a -> a.copy(lastError = "eumeter didn't answer (is it set up?)", lastErrorAt = System.currentTimeMillis() + 1) } }
         pm.seen(); waitFor("failed") { pm.state.app("eumeter").lastError.isNotEmpty() }

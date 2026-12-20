@@ -61,7 +61,7 @@ class KindsFlowTest {
         m.begin(null)
         m.startVault((m.screen as LockModel.Screen.Start).phrase, pin.toCharArray(), finger = false)
         waitFor("open") { m.screen == LockModel.Screen.Open }
-        m.wordsWritten()
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh(pin.toCharArray()) }!!))
         waitFor("words") { m.record!!.wordsKept }
         return m
     }

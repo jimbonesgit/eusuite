@@ -30,6 +30,7 @@ dependencies {
     // Drawing the QR code a guest's phone scans to join a Wi-Fi network (the library the phone already carries for
     // reading codes, and eusync for its invite). An encoder: no camera, no network.
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation(project(":eusync-core"))   // the whole way of a vault between two devices (VaultOnItsWayTest)
     testImplementation(libs.junit)
 }
 

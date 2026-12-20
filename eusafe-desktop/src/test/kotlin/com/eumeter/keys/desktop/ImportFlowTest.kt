@@ -48,7 +48,7 @@ class ImportFlowTest {
         m.begin(null)
         m.startVault((m.screen as LockModel.Screen.Start).phrase, "271828".toCharArray(), finger = false)
         waitFor("open") { m.screen == LockModel.Screen.Open }
-        m.wordsWritten()
+        m.wordsWritten(m.wordsOf(kotlinx.coroutines.runBlocking { m.fresh("271828".toCharArray()) }!!))
         waitFor("words") { m.record!!.wordsKept }
         return m
     }
@@ -91,7 +91,7 @@ class ImportFlowTest {
         assertEquals(look.items.size, m.importPlan.size)
         assertTrue(m.importPlan.all { it.doing == VaultSession.Doing.NEW })
         assertEquals("looking wrote nothing", 0, m.vault.entries.size)
-        draw("1-look") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("1-look") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
 
         // THE YES
         m.runImport()
@@ -105,13 +105,13 @@ class ImportFlowTest {
         // the file still lies there, the page says where, and nothing deleted it
         assertEquals(file.path, done.file!!.where)
         assertTrue("the export is never deleted unasked", file.isFile && deletes.isEmpty())
-        draw("2-done") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("2-done") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
 
         // THE SAME FILE AGAIN: nothing to do, and the page says so
         m.readImport("again") { file.inputStream() }
         waitFor("read again") { m.importPreview != null && !m.busy }
         assertTrue(m.importPlan.all { it.doing == VaultSession.Doing.SAME })
-        draw("3-again") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("3-again") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
         m.cancelImport()
 
         // UNDO, as a whole
@@ -129,14 +129,14 @@ class ImportFlowTest {
         waitFor("back") { m.lastImport?.report?.updated == n && !m.busy }
         assertEquals(look.items.count { it.deleted }, m.vault.bin.size)
         assertEquals(2, Imports.of(m.vault).size)
-        draw("4-earlier") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("4-earlier") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
 
         // THE FILE: deleted when the person says so, and only then
         assertTrue(file.isFile && deletes.isEmpty())
         m.deleteImportFile()
         waitFor("deleted") { m.lastImport?.fileGone == true }
         assertFalse(file.exists()); assertEquals(listOf(file.path), deletes)
-        draw("5-file-gone") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("5-file-gone") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
     }
 
     @Test fun twoManagersFilesMeetAndWhatIsNotReadIsSaidInWords() {
@@ -150,7 +150,7 @@ class ImportFlowTest {
         println("[imports] a browser's file after Bitwarden's: " + plan.groupingBy { it.doing }.eachCount())
         assertEquals("every row is one of: new, already here, kept beside", plan.size,
             plan.count { it.doing == VaultSession.Doing.NEW || it.doing == VaultSession.Doing.TWIN || it.doing == VaultSession.Doing.BESIDE })
-        draw("6-second-manager") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("6-second-manager") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
         m.runImport(); waitFor("second") { m.lastImport?.source?.contains("Chrom") == true && !m.busy }
         assertEquals(had + plan.count { it.doing != VaultSession.Doing.TWIN }, m.vault.entries.size)
         assertEquals(2, Imports.of(m.vault).size)
@@ -166,7 +166,7 @@ class ImportFlowTest {
         m.readImport(kdbx.name) { kdbx.inputStream() }
         waitFor("refused") { m.notice != null }
         assertTrue("${m.notice}", m.notice!!.contains("KeePass") && m.notice!!.contains("XML"))
-        draw("7-refused") { com.eumeter.keys.ui.ImportPage(m) {} }
+        draw("7-refused") { com.eumeter.keys.ui.ImportPage(m, back = {}) }
     }
 
     /** The sheet as it is offered (behind the words), what it is given, and the page as the printer gets it. */

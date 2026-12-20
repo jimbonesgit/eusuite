@@ -434,7 +434,7 @@ class FilesTest {
 
         // the inner file alone (someone unpacked the ZIP): the entries come, the files are said to be missing
         val alone = Export.openSealed(read.text, "export pass".toCharArray())!!
-        assertTrue(alone.warnings.single().contains("2 attached files"))
+        assertTrue((alone.warnings - Import.PASSKEYS_LEFT).single().contains("2 attached files"))
         val c = Dev("ccccccccccccccc3", folder(), keys = ByteArray(32) { 6 })
         val rc = c.s.importItems(alone.items, from = alone.source, strangers = true, files = alone.files)
         assertEquals(2, rc.added); assertEquals(0, rc.files); assertEquals(2, rc.filesLeft.size)
@@ -469,7 +469,7 @@ class FilesTest {
         val big = Dev("aaaaaaaaaaaaaaa1", folder(), r = FileRules(chunk = 512, padFloor = 0))
         val batch = Import.read("x.1pux") { File(fixtures, "1password-files.1pux").inputStream() }
         assertEquals(2, batch.fileCount)
-        assertTrue("the file the export does not hold is named, with its item: ${batch.warnings}", batch.warnings.single().let { it.contains("Example Mail") && !it.contains("Passport scan") })
+        assertTrue("the file the export does not hold is named, with its item: ${batch.warnings}", (batch.warnings - Import.PASSKEYS_LEFT).single().let { it.contains("Example Mail") && !it.contains("Passport scan") })
         val r = big.s.importItems(batch.items, from = batch.source, strangers = true, files = batch.files)
         assertEquals(listOf(2, 2, 0), listOf(r.added, r.files, r.filesLeft.size))
         val passport = big.s.state.live.first { it.current.title == "Passport scan" }; val mail = big.s.state.live.first { it.current.title == "Example Mail" }
@@ -483,19 +483,19 @@ class FilesTest {
         assertEquals(2, File(big.local, "files").list()!!.size)
         // the first fixture's Document item brings its file too (it used to be a warning)
         val first = Import.read("x.1pux") { File(fixtures, "1password.1pux").inputStream() }
-        assertEquals(1, first.fileCount); assertTrue(first.warnings.isEmpty())
+        assertEquals(1, first.fileCount); assertTrue((first.warnings - Import.PASSKEYS_LEFT).isEmpty())
         // export.data alone, without its ZIP: the files cannot come, and are named
         val bare = Import.onePuxData(JSONObject(java.util.zip.ZipInputStream(File(fixtures, "1password-files.1pux").inputStream()).use { z ->
             generateSequence { z.nextEntry }.first { it.name == "export.data" }; z.readBytes().toString(Charsets.UTF_8) }))
         assertEquals(0, bare.fileCount)
-        assertTrue(bare.warnings.single().let { it.contains("Passport scan") && it.contains("Example Mail") && it.contains(".1pux") })
+        assertTrue((bare.warnings - Import.PASSKEYS_LEFT).single().let { it.contains("Passport scan") && it.contains("Example Mail") && it.contains(".1pux") })
     }
 
     @Test fun keePassXmlsAttachedFilesComeWithTheirEntries() {
         val a = Dev("aaaaaaaaaaaaaaa1", folder(), r = FileRules(chunk = 512, padFloor = 0))
         val batch = Import.read("x.xml") { File(fixtures, "keepass-files.xml").inputStream() }
         assertEquals(4, batch.fileCount)
-        assertTrue("the one whose bytes the file does not hold is named: ${batch.warnings}", batch.warnings.single().contains("Example Mail"))
+        assertTrue("the one whose bytes the file does not hold is named: ${batch.warnings}", (batch.warnings - Import.PASSKEYS_LEFT).single().contains("Example Mail"))
         val r = a.s.importItems(batch.items, from = batch.source, strangers = true, files = batch.files)
         assertEquals(listOf(2, 0), listOf(r.added, r.filesLeft.size))
         val passport = a.s.state.live.first { it.current.title == "Passport" }; val mail = a.s.state.live.first { it.current.title == "Example Mail" }
@@ -506,7 +506,7 @@ class FilesTest {
         assertTrue(a.read(mail.files.first { it.name == "key.pub" }).toString(Charsets.UTF_8).startsWith("ssh-ed25519 "))
         // the first fixture names a file whose bytes it does not hold: still a warning, by name
         val first = Import.read("x.xml") { File(fixtures, "keepass.xml").inputStream() }
-        assertEquals(0, first.fileCount); assertTrue(first.warnings.single().contains("Example Shop"))
+        assertEquals(0, first.fileCount); assertTrue((first.warnings - Import.PASSKEYS_LEFT).single().contains("Example Shop"))
     }
 
     /** A ZIP bomb, or a gzip bomb, in an attachment's place: that file is refused, in words, read no further than a file may be; the rest comes. */
@@ -536,7 +536,7 @@ class FilesTest {
             val batch2 = Import.read("x.1pux") { zip.inputStream() }
             val r2 = b.s.importItems(batch2.items, from = batch2.source, strangers = true, files = batch2.files)
             assertEquals(2, r2.added); assertEquals(0, r2.files); assertEquals(1, r2.filesLeft.size)
-            assertTrue("the file after the bomb is said at the look: ${batch2.warnings}", batch2.warnings.single().contains("Example Mail"))
+            assertTrue("the file after the bomb is said at the look: ${batch2.warnings}", (batch2.warnings - Import.PASSKEYS_LEFT).single().contains("Example Mail"))
             assertTrue((System.nanoTime() - t0) < 60_000_000_000L)
             ImportFormats.skipMax = skip
 
