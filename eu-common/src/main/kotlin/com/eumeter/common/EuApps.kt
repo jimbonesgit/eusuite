@@ -92,10 +92,10 @@ object EuApps {
 
     /**
      * euinstaller (docs/EUINSTALLER.md, 2026-12-18): puts the family's apps on a phone and keeps them up to date, from
-     * the public releases, each file checked against a signed list. On the computer it is the update helper's daily
-     * fetch (scripts/desktop-updates), with no window of its own.
+     * the public releases, each file checked against a signed list. On the computer (a window since 2026-12-20) it asks the
+     * update helper (scripts/desktop-updates), which also fetches once a day by itself.
      */
-    val EUINSTALLER = App("euinstaller", "com.eumeter.euinstaller", null, "gets the family's apps and keeps them up to date", motto = "know thy updates")
+    val EUINSTALLER = App("euinstaller", "com.eumeter.euinstaller", "euinstaller", "gets the family's apps and keeps them up to date", motto = "know thy updates")
 
     val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC, EUINSTALLER)
 

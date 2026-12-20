@@ -1,0 +1,256 @@
+{
+ "app": "eusafe",
+ "line": "Your passwords, codes, cards and papers, locked with keys only you hold. No internet.",
+ "about": [
+  "eusafe keeps what must stay private: logins and their one-time codes, passkeys, cards, identities, Wi-Fi networks, documents, notes. Open it with a PIN, a passphrase or your fingerprint.",
+  "Behind that stand 24 words, made on your device and shown to you once to write down. With them you can always get back in. Without them, and without your PIN, nobody can, and neither can we.",
+  "The app cannot reach the internet. Where something needs it, another app of the family asks, and only if you switched it on."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "What it keeps",
+   "items": [
+    {
+     "title": "Eleven kinds of entry",
+     "text": "Login, Wi-Fi network, payment card, bank account, identity, document or ID, server, software licence, membership, password, and any other secret."
+    },
+    {
+     "title": "One-time codes",
+     "text": "The six figures that change every half minute, shown beside the login they belong to."
+    },
+    {
+     "title": "Files",
+     "text": "Attach a scan or a letter; it is locked with the rest."
+    },
+    {
+     "title": "Order as you like",
+     "text": "Tags, favourites, an archive, and a place for deleted things you can still take back."
+    },
+    {
+     "title": "Earlier versions",
+     "text": "Each entry remembers what it was before, old passwords included."
+    },
+    {
+     "title": "Wi-Fi by picture",
+     "text": "A saved network becomes a code a guest can scan."
+    }
+   ]
+  },
+  {
+   "title": "Using it every day",
+   "items": [
+    {
+     "title": "Fills sites in eubrowser",
+     "text": "On the computer, with a button or Ctrl+\\: logins, identities and cards."
+    },
+    {
+     "title": "Suggests strong passwords",
+     "text": "On a new-password box, adjusted to what that site accepts, and it remembers the site's rules."
+    },
+    {
+     "title": "Passkeys",
+     "text": "Keeps passkeys and signs you in with them, in eubrowser on the computer and through Android on newer phones."
+    },
+    {
+     "title": "Fills apps on the phone",
+     "text": "Through Android's own autofill."
+    },
+    {
+     "title": "Password health",
+     "text": "Shows weak, repeated and old ones."
+    },
+    {
+     "title": "Known leaks",
+     "text": "Off until you switch it on: asks whether a password has appeared in a leak, without ever sending the password."
+    }
+   ]
+  },
+  {
+   "title": "Coming in and going out",
+   "items": [
+    {
+     "title": "Bring everything over",
+     "text": "From 1Password, Bitwarden, KeePass, Proton Pass, LastPass, NordPass, Dashlane, or a browser's export. You see what will come in first, and can undo all of it."
+    },
+    {
+     "title": "Export",
+     "text": "Your entries can leave again whenever you want."
+    },
+    {
+     "title": "Share an entry",
+     "text": "With another person who has eusafe, after both of you compare ten words. Or as a locked page that opens in any browser with twelve words."
+    },
+    {
+     "title": "Shared collections",
+     "text": "A set of entries kept with your household or a small group."
+    }
+   ]
+  },
+  {
+   "title": "Never locked out",
+   "items": [
+    {
+     "title": "24 recovery words",
+     "text": "Print the recovery sheet, and test that you copied them right before you need them."
+    },
+    {
+     "title": "Locked backups of other apps",
+     "text": "A daily copy of eumeter, eumessages and euweather, older ones kept by day, week and month."
+    },
+    {
+     "title": "A copy of the vault",
+     "text": "In a folder you choose, or carried by eusync."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "How you open it",
+   "text": "A PIN, a passphrase or a fingerprint, or several of them."
+  },
+  {
+   "title": "When it locks itself",
+   "text": "After one minute, five, fifteen or an hour without use."
+  },
+  {
+   "title": "How long a copied password stays",
+   "text": "The clipboard is cleared after the time you set."
+  },
+  {
+   "title": "Fields of your own",
+   "text": "Add any field to any entry and say whether it is hidden."
+  },
+  {
+   "title": "Tags and favourites",
+   "text": "Your own words, as many as you like."
+  },
+  {
+   "title": "The passwords it makes",
+   "text": "Length and the kinds of characters, remembered per site."
+  },
+  {
+   "title": "What eubrowser may do",
+   "text": "Logins, suggestions, cards and identities, passkeys and the leak check each have their own switch."
+  },
+  {
+   "title": "Which apps are backed up",
+   "text": "Per app, and how many days, weeks and months of copies to keep."
+  },
+  {
+   "title": "Who sees what",
+   "text": "Share one entry, or a collection, and stop sharing it."
+  },
+  {
+   "title": "Look",
+   "text": "Dark, light or as the phone, with backgrounds that follow the hour or keep still."
+  }
+ ],
+ "together": [
+  {
+   "app": "eubrowser",
+   "text": "Fills logins, cards, identities and passkeys, and asks the leak question on the computer."
+  },
+  {
+   "app": "eusync",
+   "text": "Carries the locked vault between your devices, and shared collections."
+  },
+  {
+   "app": "eumeter",
+   "text": "eusafe makes a locked backup of its record each day."
+  },
+  {
+   "app": "eumessages",
+   "text": "Its history can be backed up, locked, and shared with the computer."
+  },
+  {
+   "app": "euweather",
+   "text": "Its places and settings can be backed up too."
+  }
+ ],
+ "needs": {
+  "internet": "None. eusafe does not have the permission. The leak check, if you switch it on, is asked by eubrowser or eusync with five characters of a scrambled password.",
+  "permissions": [
+   {
+    "name": "Fingerprint or face",
+    "why": "To open the vault, if you choose that."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 11 or newer; passkeys need Android 14. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "No outside expert has reviewed its security yet.",
+  "Filling in apps, and passkeys, have not been tried on a real phone.",
+  "On the computer passkeys work in eubrowser only.",
+  "Sharing and importing are new and little tried. Keep your old password manager until you have checked what came over.",
+  "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password."
+ ],
+ "source": "eusafe",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eusafe-list.webp",
+   "where": "computer",
+   "caption": "Logins, cards, networks and papers in one list"
+  },
+  {
+   "file": "eusafe-login.webp",
+   "where": "computer",
+   "caption": "A login with its one-time code and its own fields"
+  },
+  {
+   "file": "eusafe-health.webp",
+   "where": "computer",
+   "caption": "Weak, repeated and old passwords"
+  },
+  {
+   "file": "eusafe-import.webp",
+   "where": "phone",
+   "caption": "What will come in, before it comes in"
+  },
+  {
+   "file": "eusafe-words.webp",
+   "where": "phone",
+   "caption": "Sharing begins with ten words you compare"
+  },
+  {
+   "file": "eusafe-share.webp",
+   "where": "phone",
+   "caption": "A shared collection, and how it reaches the others"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-19",
+   "items": [
+    "Message history from the phone can be unlocked and read on the computer."
+   ]
+  },
+  {
+   "date": "2026-12-15",
+   "items": [
+    "Passkeys, sharing with other people, files in entries, cards and identities in eubrowser.",
+    "A check for known leaks, off until you switch it on.",
+    "Brings in exports from more password managers, with a preview and an undo."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "More kinds of entry: Wi-Fi, cards, bank accounts, identities, documents, servers, licences, memberships.",
+    "Suggested passwords adapt to what a site accepts."
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "items": [
+    "The app's name is eusafe. Vaults made earlier open as before."
+   ]
+  }
+ ]
+}

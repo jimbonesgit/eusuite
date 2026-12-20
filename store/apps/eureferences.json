@@ -1,0 +1,153 @@
+{
+ "app": "eureferences",
+ "line": "Citations and reference lists put right by rules you can read, not by guessing.",
+ "about": [
+  "Hand eureferences a Word document and it compares what you cited in the text with what stands in your list: what is missing, what was never cited, where a year or a name differs, what appears twice.",
+  "Then it corrects: in a style you choose, from your own library, always into a new copy so your document is never changed under you.",
+  "Everything is done by fixed rules. There is no AI in it, and nothing leaves your computer."
+ ],
+ "platforms": [
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Your library",
+   "items": [
+    {
+     "title": "Bring it in",
+     "text": "From Zotero, which is only read, from a BibTeX, RIS or CSL file, or from a list you paste."
+    },
+    {
+     "title": "Add by hand",
+     "text": "Articles, books, chapters, reports, web pages and more."
+    },
+    {
+     "title": "Copy",
+     "text": "A citation or a full reference in the style you want, ready to paste."
+    },
+    {
+     "title": "A plain file",
+     "text": "The library is one file other programs can read."
+    }
+   ]
+  },
+  {
+   "title": "Your document",
+   "items": [
+    {
+     "title": "Check both ways",
+     "text": "Cited but not listed, listed but not cited, years and names that differ, spelling, doubles."
+    },
+    {
+     "title": "Make citations live",
+     "text": "Typed ones become real Zotero citations in Word, so they can be updated later."
+    },
+    {
+     "title": "Change the style",
+     "text": "The whole document at once."
+    },
+    {
+     "title": "Correct",
+     "text": "See each proposal and accept what you agree with. The result is a new file."
+    }
+   ]
+  },
+  {
+   "title": "Beside your text",
+   "items": [
+    {
+     "title": "Inside euoffice",
+     "text": "A References side bar with the same checks and the same library."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Style",
+   "text": "APA, Harvard, Chicago, MLA, Vancouver or IEEE."
+  },
+  {
+   "title": "What is corrected",
+   "text": "Each proposal can be taken or left."
+  },
+  {
+   "title": "Which library",
+   "text": "Your own file, where you keep it, filled from the places you pick."
+  },
+  {
+   "title": "Export",
+   "text": "As BibTeX or CSL JSON, for any other program."
+  },
+  {
+   "title": "Dark, light or as the computer",
+   "text": "With backgrounds that follow the hour or keep still."
+  }
+ ],
+ "together": [
+  {
+   "app": "euoffice",
+   "text": "A References side bar beside your document."
+  },
+  {
+   "app": "eubrowser",
+   "text": "For opening a work's page when you want to check it."
+  },
+  {
+   "app": "eufiles",
+   "text": "Where the corrected copy appears."
+  }
+ ],
+ "needs": {
+  "internet": "None. Zotero is read from your own computer.",
+  "permissions": [],
+  "account": "None.",
+  "system": "Computer only: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "It has not yet been used on a real, long manuscript. Read the corrected copy before you send it.",
+  "It works with Word files (.docx). Add-ons for Word and Google Docs exist but are not in any store.",
+  "It does not look works up online: what is in no library of yours stays a question.",
+  "There is no phone app."
+ ],
+ "source": "eureferences-desktop",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eureferences-check.webp",
+   "where": "computer",
+   "caption": "What is cited but not listed, and listed but not cited"
+  },
+  {
+   "file": "eureferences-library.webp",
+   "where": "computer",
+   "caption": "Your library, in the style you choose"
+  },
+  {
+   "file": "eureferences-bring-in.webp",
+   "where": "computer",
+   "caption": "Bringing works in from Zotero, a file or pasted text"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-19",
+   "items": [
+    "A References side bar inside euoffice."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "A window of its own, with the library in a plain file and Bring in from Zotero.",
+    "Put right after reading a library of 4,829 works."
+   ]
+  },
+  {
+   "date": "2026-12-15",
+   "items": [
+    "Word documents, with citations that stay live."
+   ]
+  }
+ ]
+}

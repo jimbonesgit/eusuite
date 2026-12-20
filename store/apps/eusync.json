@@ -1,0 +1,214 @@
+{
+ "app": "eusync",
+ "line": "Keeps eumeter the same on all your devices, through storage that is yours.",
+ "about": [
+  "eusync is the only app that carries eumeter's record over a network. It uses your own Google Drive or your own WebDAV server; there is no server of ours in between.",
+  "Two devices can write at the same time, offline, and eusync brings the entries together. When the same note was changed in two places, you see both and choose.",
+  "You never have to use it. eumeter is complete without it."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Syncing",
+   "items": [
+    {
+     "title": "Your own storage",
+     "text": "Google Drive, where eusync sees only the files it made, or a WebDAV server such as your own cloud."
+    },
+    {
+     "title": "Quick sync and full check",
+     "text": "Small changes go at once; a full check looks through everything now and then."
+    },
+    {
+     "title": "Nothing lost offline",
+     "text": "Write on both devices without a connection. Entries from each are kept when they meet."
+    },
+    {
+     "title": "Conflicts you can read",
+     "text": "Two versions of a note side by side, chosen line by line."
+    },
+    {
+     "title": "History",
+     "text": "What went where and when, by the names of the things that changed."
+    },
+    {
+     "title": "Missing files brought back",
+     "text": "If a file went missing in the storage, a device that still has it can restore it."
+    }
+   ]
+  },
+  {
+   "title": "Sharing",
+   "items": [
+    {
+     "title": "Shared rooms",
+     "text": "Invite someone to a room. They see that room and nothing else of yours."
+    },
+    {
+     "title": "A name per room",
+     "text": "Choose how you are called in each shared room."
+    },
+    {
+     "title": "Devices",
+     "text": "See every device, rename it, remove it, and if you wish remove the entries it made."
+    }
+   ]
+  },
+  {
+   "title": "Also carried, if you want",
+   "items": [
+    {
+     "title": "eusafe's vault",
+     "text": "Moved already locked: eusync cannot open it."
+    },
+    {
+     "title": "Messages on your computer",
+     "text": "The phone's eumessages history, locked on the way, to read and search on the computer."
+    },
+    {
+     "title": "Places for euweather",
+     "text": "The same saved places everywhere."
+    }
+   ]
+  },
+  {
+   "title": "Nearby, over Bluetooth",
+   "items": [
+    {
+     "title": "Send to the computer",
+     "text": "A link, a file or the clipboard, from the share menu or a quick settings tile, without any network."
+    },
+    {
+     "title": "One-time codes",
+     "text": "A code that arrives on the phone can be handed to the computer."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Where it goes",
+   "text": "Google Drive, a WebDAV server, or nothing at all."
+  },
+  {
+   "title": "When it runs",
+   "text": "By itself, or only when you press. Full checks can wait for Wi-Fi."
+  },
+  {
+   "title": "What is carried",
+   "text": "Each kind (record, rooms, vault, messages, places) is a separate yes."
+  },
+  {
+   "title": "What Nearby may do",
+   "text": "Links, clipboard, files, codes and messages each have their own switch."
+  },
+  {
+   "title": "How it shows itself",
+   "text": "A widget and a quick settings tile on the phone; a small icon with one state on the computer."
+  },
+  {
+   "title": "Per room",
+   "text": "Which rooms are shared, with whom, and under what name."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "The record and shared rooms. This is what eusync is for."
+  },
+  {
+   "app": "eusafe",
+   "text": "Carries the locked vault and shared collections, and on the phone asks the known-leak question if you switched that on in eusafe."
+  },
+  {
+   "app": "eumessages",
+   "text": "Brings the phone's message history to the computer, locked on the way."
+  },
+  {
+   "app": "euweather",
+   "text": "Carries your saved places."
+  }
+ ],
+ "needs": {
+  "internet": "Yes. It talks to the storage you chose (Google Drive or your WebDAV server). If you turn on eusafe's known-leak check it also asks that service, sending five characters of a scrambled password and never the password.",
+  "permissions": [
+   {
+    "name": "Notifications",
+    "why": "To show that a sync is running and to tell you when it needs you."
+   },
+   {
+    "name": "Nearby devices (Bluetooth)",
+    "why": "Only for sending things to your computer nearby."
+   },
+   {
+    "name": "Keep running while syncing",
+    "why": "So a long first sync is not cut off."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "So syncing goes on after a restart."
+   },
+   {
+    "name": "Network state",
+    "why": "To wait for a connection, or for Wi-Fi if you asked for that."
+   }
+  ],
+  "account": "None with us. Your own Google account, or an address and password for your own WebDAV server.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "Nearby over Bluetooth is new and has not been tried between a real phone and a real computer.",
+  "Google may show a warning that the app is not verified when you sign in to Drive.",
+  "Carrying messages and eusafe's shared collections is new and little tried.",
+  "The record in your storage is made of readable files: whoever can open your Drive or server can read them. eusafe's vault and the messages are locked."
+ ],
+ "source": "eusync",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eusync-what.webp",
+   "where": "phone",
+   "caption": "Each kind of thing carried is its own yes"
+  },
+  {
+   "file": "eusync-home.webp",
+   "where": "phone",
+   "caption": "What is carried, the rooms you share and your devices on one page"
+  },
+  {
+   "file": "eusync-settings.webp",
+   "where": "phone",
+   "caption": "History, nearby devices, names and checks"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-19",
+   "items": [
+    "The phone's message history can be carried, locked, and searched on the computer."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "On the computer, eusync's tabs can stand in another family app's window.",
+    "Dates are written year, month, day."
+   ]
+  },
+  {
+   "date": "2026-12-15",
+   "items": [
+    "Shared eusafe collections are carried only after you say yes, through a room you pick."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "A very long note's two versions open without trouble."
+   ]
+  }
+ ]
+}

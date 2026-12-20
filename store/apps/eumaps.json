@@ -1,0 +1,223 @@
+{
+ "app": "eumaps",
+ "line": "Find somewhere to eat by what you feel like, and see why each place is on the list.",
+ "about": [
+  "eumaps searches the open map of the world for food. Write what you want, several things at once if you like, in any of 26 languages, and it shows the places that fit, each with the reasons.",
+  "It knows hundreds of cuisines and dishes. There are no adverts, no paid places and no reviews: the order follows what you asked, what is open, and how near it is.",
+  "Walk, cycle or take public transport there, and follow the way on the map."
+ ],
+ "platforms": [
+  "phone"
+ ],
+ "groups": [
+  {
+   "title": "Searching",
+   "items": [
+    {
+     "title": "Several wishes at once",
+     "text": "“Ramen, dumplings”: places with any of them, or only those with all."
+    },
+    {
+     "title": "Cuisines and dishes",
+     "text": "Over 700 cuisines and 800 dishes, and kinds of place from bakery to night market."
+    },
+    {
+     "title": "More of this, less of that",
+     "text": "Turn a word up or down in weight and the list follows."
+    },
+    {
+     "title": "Why it is here",
+     "text": "Each place says what matched: its name, its cuisine, its kind, or a tag someone added."
+    },
+    {
+     "title": "Filters",
+     "text": "Open now or at a time you say, vegetarian, vegan, halal, kosher, gluten-free, outdoor seats, takeaway, delivery, local food, not a chain, within so many minutes."
+    }
+   ]
+  },
+  {
+   "title": "Going there",
+   "items": [
+    {
+     "title": "On foot, by bike, by public transport",
+     "text": "The way on the map with its minutes, and arrival told again as you go."
+    },
+    {
+     "title": "Stops",
+     "text": "The next departures at a stop, where a city's timetable is available."
+    },
+    {
+     "title": "Compare two places",
+     "text": "Side by side: what they serve, how far, how long, opening hours."
+    },
+    {
+     "title": "Hand over",
+     "text": "Open the place in another map app or call it."
+    }
+   ]
+  },
+  {
+   "title": "The map",
+   "items": [
+    {
+     "title": "Layers",
+     "text": "Different base maps, hills, overlays, and a globe when you zoom far out."
+    },
+    {
+     "title": "Save an area",
+     "text": "Keep a piece of the map for when there is no connection."
+    },
+    {
+     "title": "Any spot",
+     "text": "Press and hold to ask about a place on the map."
+    }
+   ]
+  },
+  {
+   "title": "Yours",
+   "items": [
+    {
+     "title": "Saved and recent",
+     "text": "Places you keep and places you opened, only on this device."
+    },
+    {
+     "title": "Record where you go",
+     "text": "If you want it. Off until you say yes."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Words of your own",
+   "text": "Teach it what a word means to you, and it searches for that."
+  },
+  {
+   "title": "Weights",
+   "text": "How much each wish counts."
+  },
+  {
+   "title": "Order",
+   "text": "Recommended or nearest first."
+  },
+  {
+   "title": "Filters that stay",
+   "text": "Diet and other filters keep as you set them, and say how many places they hide."
+  },
+  {
+   "title": "The map's look",
+   "text": "Base map, overlays, hills, globe, dark or light."
+  },
+  {
+   "title": "How you travel",
+   "text": "Your usual way, and how many minutes are too many."
+  },
+  {
+   "title": "A widget",
+   "text": "Straight to food that is open now, from your home screen."
+  },
+  {
+   "title": "Where the data comes from",
+   "text": "The public servers, or for some parts a server of your own if you run one."
+  },
+  {
+   "title": "What is remembered",
+   "text": "Recent places can be cleared; recording your way is a switch."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "Arriving at or leaving a saved place can start a routine."
+  },
+  {
+   "app": "euhome",
+   "text": "Its widget can stand inside eumeter's home."
+  }
+ ],
+ "needs": {
+  "internet": "Yes: map pictures, places, ways and timetables come from OpenStreetMap's public servers and city timetables. It asks before it first sends a search online. What you search for and roughly where is sent to those servers, with no name or account.",
+  "permissions": [
+   {
+    "name": "Location",
+    "why": "To find what is near you. You can type a town instead."
+   },
+   {
+    "name": "Location in the background",
+    "why": "Only for recording where you go, or for telling eumeter that you arrived, if you switch those on."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "To go on recording after a restart, only if you said yes."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. On a computer it is a web page, not an app."
+ },
+ "notyet": [
+  "It knows what people have written into the open map. In some towns that is everything, in others little, and opening hours can be out of date.",
+  "There are no photos or reviews.",
+  "City timetables are ready for only a few cities so far.",
+  "Public servers can be slow or busy; the app then says so."
+ ],
+ "source": "eumaps",
+ "builton": "Map data © OpenStreetMap contributors (ODbL), Natural Earth, drawn with MapLibre GL (BSD).",
+ "shots": [
+  {
+   "file": "eumaps-start.webp",
+   "where": "phone",
+   "caption": "What is around here, before you search"
+  },
+  {
+   "file": "eumaps-search.webp",
+   "where": "phone",
+   "caption": "Two wishes at once, and the reason beside each place"
+  },
+  {
+   "file": "eumaps-filters.webp",
+   "where": "phone",
+   "caption": "Filters, with categories of your own"
+  },
+  {
+   "file": "eumaps-place.webp",
+   "where": "phone",
+   "caption": "A place: the way there, hours, and where each fact comes from"
+  },
+  {
+   "file": "eumaps-layers.webp",
+   "where": "phone",
+   "caption": "Other base maps, and what else is drawn on them"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-17",
+   "items": [
+    "When it finds too little nearby it looks further, in every direction.",
+    "Search this area answers at once.",
+    "The page's background follows the hour and season."
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "items": [
+    "Layers: base maps, overlays, hills, a globe.",
+    "Filters say how many places they hid."
+   ]
+  },
+  {
+   "date": "2026-11-21",
+   "items": [
+    "Compare two places.",
+    "Follow a way, with the time left.",
+    "The next departures at a stop."
+   ]
+  },
+  {
+   "date": "2026-11-20",
+   "items": [
+    "Recording where you go, only if you switch it on."
+   ]
+  }
+ ]
+}

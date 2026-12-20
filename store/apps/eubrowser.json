@@ -1,0 +1,252 @@
+{
+ "app": "eubrowser",
+ "line": "Firefox, quieter: no paid content, your own sites on the new tab, and many switches.",
+ "about": [
+  "eubrowser is Firefox with a thin layer of ours. The engine that shows pages is Mozilla's and untouched, so sites work as they do there, and on the computer Mozilla's own updates arrive as usual.",
+  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 37 plain switches for the things people most often wish were different."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "From Firefox",
+   "items": [
+    {
+     "title": "Extensions",
+     "text": "Ad blockers and the rest, from Mozilla's own collection."
+    },
+    {
+     "title": "Private tabs and tracking protection",
+     "text": "With a stricter setting if you want it."
+    },
+    {
+     "title": "Reader view, passwords, downloads, themes",
+     "text": "All where Firefox has them."
+    },
+    {
+     "title": "Your other devices",
+     "text": "Sign in with a Mozilla account, if you have one, to share bookmarks and tabs."
+    }
+   ]
+  },
+  {
+   "title": "What we add",
+   "items": [
+    {
+     "title": "A new tab of your own sites",
+     "text": "Pinned and often used sites and your bookmarks on a grid you arrange. On the phone the home page is such a grid too."
+    },
+    {
+     "title": "Translation that stays",
+     "text": "Translate one page and the rest of that site follows, until you choose the original. It happens on your device."
+    },
+    {
+     "title": "Forms filled with care",
+     "text": "Nothing you typed is overwritten, you choose how much to fill, and can undo it (computer)."
+    },
+    {
+     "title": "Quiet from the start",
+     "text": "No paid suggestions, no usage reports, no stories, no tour."
+    },
+    {
+     "title": "Bring Firefox with you",
+     "text": "On the computer your bookmarks, passwords and history can come over in one step; Firefox itself is only read."
+    },
+    {
+     "title": "Two ways to open a link",
+     "text": "On the phone: in a new tab at once, or in a background tab."
+    },
+    {
+     "title": "An ad blocker in one click",
+     "text": "None is put in unasked; a menu item takes you to one."
+    }
+   ]
+  },
+  {
+   "title": "With your other apps",
+   "items": [
+    {
+     "title": "Other apps' tabs",
+     "text": "Mail, a note or a folder can stand beside your pages (computer)."
+    },
+    {
+     "title": "Remote for the TV",
+     "text": "When eutube plays on a TV, its controls appear in the address bar (computer)."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Tabs",
+   "text": "Down the side or across the top, in the family's shape or Firefox's, opened next to this one or at the end, closed with a double click, switched in the order you used them."
+  },
+  {
+   "title": "New tab",
+   "text": "Your grid, Firefox's page, or nothing at all."
+  },
+  {
+   "title": "Toolbars",
+   "text": "Compact or roomy, bookmarks always showing or not, solid scrollbars, the whole address."
+  },
+  {
+   "title": "Dark",
+   "text": "The browser dark or light, and whether sites are asked for their dark version. Pages are never recoloured."
+  },
+  {
+   "title": "Starting and ending",
+   "text": "Open where you left off, keep the window when the last tab closes, ask before closing several."
+  },
+  {
+   "title": "Privacy",
+   "text": "Strict protection, tracking codes cut from links, secure connections only, no site may ask to notify you."
+  },
+  {
+   "title": "Reading view",
+   "text": "Warm dark tones with roomier lines."
+  },
+  {
+   "title": "Sound and video",
+   "text": "Nothing plays until you press play."
+  },
+  {
+   "title": "Translation",
+   "text": "Offer by itself or wait to be asked; keep a site translated or one page at a time."
+  },
+  {
+   "title": "AI features",
+   "text": "Off unless you turn them on. Translation works either way."
+  },
+  {
+   "title": "Passwords",
+   "text": "eusafe's, eubrowser's own, or both; and separate switches for suggestions, cards, passkeys and the leak check."
+  },
+  {
+   "title": "Forms and downloads",
+   "text": "Our careful filling or Firefox's; ask where to save each time."
+  },
+  {
+   "title": "Your new tab's order",
+   "text": "Drag sites and bookmarks where you want them."
+  },
+  {
+   "title": "Everything Firefox lets you change",
+   "text": "Its settings, themes and extensions are all still there."
+  }
+ ],
+ "together": [
+  {
+   "app": "eusafe",
+   "text": "Fills logins, codes, cards, identities and passkeys on the computer, and suggests passwords."
+  },
+  {
+   "app": "eumail",
+   "text": "Opens links from mail here, and mail can stand in a tab."
+  },
+  {
+   "app": "eumessages",
+   "text": "WhatsApp's page, and sending what you write in eumessages, if you switch that on."
+  },
+  {
+   "app": "eutube",
+   "text": "The TV's remote in the address bar."
+  },
+  {
+   "app": "eumeter",
+   "text": "A website can be a tile, with a count of visits."
+  }
+ ],
+ "needs": {
+  "internet": "Yes, it is a browser. It talks to the sites you open and, as Firefox does, to Mozilla for updates, extensions and lists of harmful sites. Usage reports are off. Nothing goes to us.",
+  "permissions": [
+   {
+    "name": "Camera, microphone, location",
+    "why": "Only when a site asks and you say yes to that site."
+   },
+   {
+    "name": "Photos, sound and files",
+    "why": "To upload something you pick and to save downloads."
+   },
+   {
+    "name": "Notifications",
+    "why": "For downloads, playing media, and sites you allow."
+   },
+   {
+    "name": "Installing apps",
+    "why": "Only if you open an app file you downloaded; Android asks first."
+   },
+   {
+    "name": "Fingerprint",
+    "why": "To guard saved passwords, if you choose."
+   }
+  ],
+  "account": "None. A Mozilla account is optional.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "Filling from eusafe, the switches window and other apps' tabs are on the computer only.",
+  "Some sites that only accept certain browsers' names may complain, as they do with Firefox.",
+  "The phone version is updated by us, so it can be a little behind Firefox.",
+  "Several of the switches have been little used so far."
+ ],
+ "source": "eubrowser",
+ "builton": "Firefox (MPL 2.0). eubrowser is not Mozilla's and carries none of its trademarks.",
+ "shots": [
+  {
+   "file": "eubrowser-newtab.webp",
+   "where": "computer",
+   "caption": "A new tab of your own sites, bookmarks and recent pages"
+  },
+  {
+   "file": "eubrowser-arrange.webp",
+   "where": "computer",
+   "caption": "Arranging it: move, resize, remove, add"
+  },
+  {
+   "file": "eubrowser-sidetabs.webp",
+   "where": "computer",
+   "caption": "Tabs down the side, compact toolbars, the whole address"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "“Recently visited” on the new tab shows your pages. It had stood empty."
+   ]
+  },
+  {
+   "date": "2026-12-19",
+   "items": [
+    "A fault that closed the phone app as it started is gone."
+   ]
+  },
+  {
+   "date": "2026-12-18",
+   "items": [
+    "On the phone the background of menus and pages follows the hour and season, with a switch."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "A site you translated stays translated as you move through it.",
+    "eutube's TV remote in the address bar."
+   ]
+  },
+  {
+   "date": "2026-12-15",
+   "items": [
+    "Cards, identities and passkeys from eusafe on the computer."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "A new password can be suggested and adjusted to the site."
+   ]
+  }
+ ]
+}

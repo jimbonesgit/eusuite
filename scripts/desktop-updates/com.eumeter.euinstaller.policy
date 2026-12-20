@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- The password question euinstaller's window brings up. auth_admin_keep: the same open window is not asked again for a few minutes. -->
+<policyconfig>
+  <vendor>eusuite</vendor>
+  <vendor_url>https://github.com/jimbonesgit/eusuite</vendor_url>
+  <action id="com.eumeter.euinstaller.do">
+    <description>Put on, update or take off apps of the eu family</description>
+    <message>euinstaller needs your password to change the eu family's apps on this computer</message>
+    <icon_name>euinstaller</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/euinstaller/do</annotate>
+  </action>
+</policyconfig>

@@ -39,5 +39,9 @@ class Store(ctx: Context) {
     fun publicFile(pkg: String): String? = p.getString("public.$pkg", null)
     fun setPublicFile(pkg: String, sum: String) = p.edit().putString("public.$pkg", sum).apply()
 
+    /** The list's file an install (by its time) was found to be the same as, by its source ([decide]'s "once found the same"). */
+    fun sameAs(pkg: String, at: Long): String? = p.getString("same.$pkg", null)?.split('|')?.takeIf { it.size == 2 && it[1] == at.toString() }?.get(0)
+    fun setSameAs(pkg: String, at: Long, sum: String) = p.edit().putString("same.$pkg", "$sum|$at").apply()
+
     fun putHash(pkg: String, path: String, at: Long, sum: String) = p.edit().putString("hash.$pkg", "$path|$at|$sum").apply()
 }

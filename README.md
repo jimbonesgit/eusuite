@@ -32,7 +32,7 @@ had an outside security review yet; read the code before trusting it with someth
 | **eumaps** | A food finder on OpenStreetMap, with walking routes and city timetables. | yes | its web page (`eumaps/web`) |
 | **eustudio** | Making music from nothing: hum, tap, play; no music experience needed. | yes | yes |
 | **eumusic** | Every player on the phone in one place, one playing at a time. | yes | |
-| **euinstaller** | Gets the family's apps and keeps them up to date, each file checked against a signed list. | yes, and on a TV | yes (no window) |
+| **euinstaller** | The family's store: a page for every app, Get and Update, each file checked against a signed list. | yes, and on a TV | yes |
 | **eureferences** | References and citations put right by rule, compatible with Zotero's fields in Word documents. | | yes |
 
 ## Getting them
@@ -42,7 +42,7 @@ on the computer (64-bit Ubuntu or Debian; euoffice wants Ubuntu 26.04).
 - Phone or TV: open [euinstaller.apk](../../releases/latest/download/euinstaller.apk), install it, and touch Get beside
   the apps you want.
 - Computer: download [euinstaller.deb](../../releases/latest/download/euinstaller.deb), then
-  `sudo apt install ~/Downloads/euinstaller.deb` and `sudo eu-apply-updates get all` (or name the apps).
+  `sudo apt install ~/Downloads/euinstaller.deb`, and open euinstaller from your apps.
 
 It believes the release's list only with a good signature and checks every file against it
 ([docs/EUINSTALLER.md](docs/EUINSTALLER.md)). Every phone app carries the same signing key, which is what lets them work

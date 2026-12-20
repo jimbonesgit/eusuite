@@ -1,0 +1,197 @@
+{
+ "app": "euoffice",
+ "line": "Documents, spreadsheets and slides in Microsoft's formats, with no account.",
+ "about": [
+  "euoffice is a full office: write, calculate and present. It is Collabora Office, the same engine as LibreOffice, with a thin layer of ours on the phone and on the computer.",
+  "New files are Word, Excel and PowerPoint files from the start, and opening one, changing it and sending it back is what we care about most.",
+  "Your files stay where they are. Nothing needs to be uploaded."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Writing",
+   "items": [
+    {
+     "title": "Documents",
+     "text": "Styles, tables, pictures, headers, footnotes, contents, page numbers."
+    },
+    {
+     "title": "Tracked changes and comments",
+     "text": "See every change, only a mark in the margin, or the finished text. Accept or refuse them."
+    },
+    {
+     "title": "Sources from Zotero",
+     "text": "On the computer, cite from the Zotero library you already have, without its web service."
+    },
+    {
+     "title": "Templates",
+     "text": "Start from a letter, a report, a budget or your own."
+    }
+   ]
+  },
+  {
+   "title": "Calculating",
+   "items": [
+    {
+     "title": "Spreadsheets",
+     "text": "Formulas, charts, filters, pivot tables, conditional colours."
+    },
+    {
+     "title": "Excel files recalculated",
+     "text": "Figures are worked out afresh when a file is opened."
+    }
+   ]
+  },
+  {
+   "title": "Presenting",
+   "items": [
+    {
+     "title": "Slides",
+     "text": "Layouts, animations, transitions, notes."
+    },
+    {
+     "title": "The mouse behaves as you expect",
+     "text": "Select, move and copy objects and slides the familiar way, also in the space beside the slide."
+    },
+    {
+     "title": "Presenter view",
+     "text": "Your notes and the next slide for you, the slide for the room (computer)."
+    }
+   ]
+  },
+  {
+   "title": "Files",
+   "items": [
+    {
+     "title": "Many formats",
+     "text": "Microsoft's and OpenDocument, old and new, and PDF out."
+    },
+    {
+     "title": "Fonts that fit",
+     "text": "When a Microsoft font is missing, the closest free one of the same width is used, so lines break where they should."
+    },
+    {
+     "title": "Open to read first",
+     "text": "On the phone a file opens for reading until you tap the pencil."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Language",
+   "text": "English, French, Japanese or German, on the phone apart from the phone's own language if you like."
+  },
+  {
+   "title": "The name on your comments",
+   "text": "Asked once, changed any time."
+  },
+  {
+   "title": "Dark or light",
+   "text": "Or as the device."
+  },
+  {
+   "title": "How changes are shown",
+   "text": "All, simple marks, or hidden."
+  },
+  {
+   "title": "Tools",
+   "text": "The side bar open or closed, the toolbar in tabs or compact."
+  },
+  {
+   "title": "Templates",
+   "text": "Your own beside the ones that come with it."
+  },
+  {
+   "title": "Default formats",
+   "text": "Microsoft's to begin with; OpenDocument if you prefer it."
+  },
+  {
+   "title": "Citation style",
+   "text": "On the computer, through Zotero or the References side bar."
+  }
+ ],
+ "together": [
+  {
+   "app": "euview",
+   "text": "When euoffice is installed, Edit on an office file opens it here."
+  },
+  {
+   "app": "eufiles",
+   "text": "Documents open from your folders."
+  },
+  {
+   "app": "eureferences",
+   "text": "A References side bar inside euoffice on the computer: check, cite, change the style, correct."
+  }
+ ],
+ "needs": {
+  "internet": "Not needed. Everything happens on your device; the connection is used only if you follow a link or open something that is online.",
+  "permissions": [
+   {
+    "name": "All files",
+    "why": "To open documents where they are and save them back to the same place."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Ubuntu 26.04."
+ },
+ "notyet": [
+  "It is new and has been little used on real documents. Keep a copy of important files.",
+  "Complicated Microsoft files can still look a little different.",
+  "Macros written for Microsoft Office may not work.",
+  "Writing at the same time as someone else is not set up.",
+  "Citing from Zotero and the References side bar are on the computer only.",
+  "On the computer it needs Ubuntu 26.04."
+ ],
+ "source": "euoffice",
+ "builton": "Collabora Office and LibreOffice (MPL 2.0).",
+ "shots": [
+  {
+   "file": "euoffice-sheet.webp",
+   "where": "phone",
+   "caption": "A budget with a chart, on the phone"
+  },
+  {
+   "file": "euoffice-slides.webp",
+   "where": "phone",
+   "caption": "Slides one under another, the strip at the foot"
+  },
+  {
+   "file": "euoffice-new.webp",
+   "where": "phone",
+   "caption": "New files in Microsoft's formats, and your recent ones"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-19",
+   "items": [
+    "A References side bar on the computer: check, cite, change the style and correct."
+   ]
+  },
+  {
+   "date": "2026-12-18",
+   "items": [
+    "A saved document is no longer offered again as unsaved."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "The page keeps its place while you zoom.",
+    "Backgrounds follow the hour and season."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "A picture's crop is kept as it was.",
+    "Citing from your own Zotero library."
+   ]
+  }
+ ]
+}

@@ -6,7 +6,7 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eusafe   just those
 #
-# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences eubrowser eumail eutube euoffice. Naming apps is
+# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences euinstaller eubrowser eumail eutube euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built and replaced; everything else is untouched.
 #
@@ -37,13 +37,13 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences eubrowser eumail eutube euoffice)
+ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences euinstaller eubrowser eumail eutube euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eucalendar|eustudio|eureferences|eubrowser|eumail|eutube|euoffice) APPS+=("$arg") ;;
+    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eucalendar|eustudio|eureferences|euinstaller|eubrowser|eumail|eutube|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -211,7 +211,7 @@ if [ "$WANT_EUMAIL" = 1 ]; then
   else echo "eumail NOT installed — see the message above" >&2; res "eumail" "NOT updated (see above)"; fi
 fi
 
-# eutube: the television page on a screen of this computer, with the phone as its remote (eutube/docs/remote.md §20).
+# eutube: a window on YouTube, and a screen for the phone's remote (eutube/docs/desktop.md).
 # It runs in eubrowser's engine, so eubrowser's layer goes on with it, also when only eutube was named.
 if [ "$WANT_EUTUBE" = 1 ]; then
   if { [ "$WANT_EUBROWSER" = 1 ] || eubrowser/desktop/install.sh; } && eutube/desktop/install.sh; then

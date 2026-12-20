@@ -81,6 +81,8 @@ include(":eucalendar")
 include(":eumusic")
 // euinstaller (docs/EUINSTALLER.md): gets the family's apps and keeps them up to date, from the signed public list.
 include(":euinstaller")
+// euinstaller desktop: the store's window on the computer, the phone's core/ and shared/ compiled as source; its package also carries the update helper.
+include(":euinstaller-desktop")
 // eucalendar desktop: the phone's core/ and shared/ (every screen, the files) compiled as source.
 include(":eucalendar-desktop")
 // eureferences desktop (docs/EUREFERENCES.md): the library, bringing in from Zotero, Word documents.

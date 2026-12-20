@@ -1,0 +1,217 @@
+{
+ "app": "eufiles",
+ "line": "Your files: browse, arrange, find, and look inside, on the phone and the computer.",
+ "about": [
+  "eufiles shows the folders of your phone or computer as they are. Browse in tabs, see two folders side by side, search names and contents, look inside archives, and undo what you just did.",
+  "Its home is yours to arrange: folders, recent files, starred ones and kinds of file as tiles you move and resize.",
+  "It has no internet permission."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Moving about",
+   "items": [
+    {
+     "title": "Tabs and two sides",
+     "text": "Open folders in tabs, or split the window to drag between two of them."
+    },
+    {
+     "title": "List, columns or pictures",
+     "text": "A list with columns you size and sort, or a grid of small to large pictures."
+    },
+    {
+     "title": "Home",
+     "text": "Places, recent, starred, pictures, sound, documents, on tiles."
+    },
+    {
+     "title": "Go straight there",
+     "text": "Type a path, use bookmarks, or jump back through where you have been."
+    }
+   ]
+  },
+  {
+   "title": "Doing things",
+   "items": [
+    {
+     "title": "Copy, move, rename",
+     "text": "With undo and redo. Moving to another disk carries everything before anything is removed."
+    },
+    {
+     "title": "Rename many",
+     "text": "Find and replace in names, or give them a name and a number."
+    },
+    {
+     "title": "Archives",
+     "text": "Look inside a zip or tar without unpacking it, make one, or take out one file."
+    },
+    {
+     "title": "New from a template",
+     "text": "Start a document from a file you use as a model."
+    },
+    {
+     "title": "Delete gently",
+     "text": "Things go to the trash first. Deleting for good is a separate choice."
+    },
+    {
+     "title": "Open with",
+     "text": "Any program you have, or open this folder in a terminal on the computer."
+    }
+   ]
+  },
+  {
+   "title": "Finding",
+   "items": [
+    {
+     "title": "Names and contents",
+     "text": "Search both, then narrow by kind and by date."
+    },
+    {
+     "title": "Duplicates",
+     "text": "Find files that are the same, whatever they are called."
+    },
+    {
+     "title": "If this were lost",
+     "text": "Shows which files exist only here, and where the others are kept."
+    },
+    {
+     "title": "Other devices",
+     "text": "See the list of a folder on another of your devices, even when that one is off."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Your home",
+   "text": "Choose which tiles are there, where, and how large."
+  },
+  {
+   "title": "List or grid, for real",
+   "text": "Which columns, how wide, sorted by which one; or pictures in the size you like."
+  },
+  {
+   "title": "Your own order",
+   "text": "Arrange a folder by hand and it stays that way."
+  },
+  {
+   "title": "Stars and bookmarks",
+   "text": "Mark what you return to."
+  },
+  {
+   "title": "What counts as recent",
+   "text": "Take any file out of Recent, or leave Recent off your home."
+  },
+  {
+   "title": "Stand in for the system's file manager",
+   "text": "On the computer, one switch makes folders opened by other programs open here. Off until you turn it on."
+  },
+  {
+   "title": "A folder on your home screen",
+   "text": "A widget that shows one folder."
+  },
+  {
+   "title": "Look",
+   "text": "Dark, light or as the device, with backgrounds that follow the hour or keep still."
+  }
+ ],
+ "together": [
+  {
+   "app": "euview",
+   "text": "Opens files in place: pictures, PDFs, books, sound, text."
+  },
+  {
+   "app": "euoffice",
+   "text": "Opens documents, sheets and slides for editing."
+  },
+  {
+   "app": "eumeter",
+   "text": "The files of eumeter's record appear as places, by the names you know them by."
+  },
+  {
+   "app": "eusync",
+   "text": "Backs up a folder you choose and keeps earlier versions."
+  }
+ ],
+ "needs": {
+  "internet": "None.",
+  "permissions": [
+   {
+    "name": "All files",
+    "why": "A file manager has to see your files. Without it eufiles can only show what you hand it."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "Opening folders for other programs on the computer is new and little tried.",
+  "When another program asks you to choose a file, the system's own window appears, not eufiles.",
+  "There is no separate window for a file's properties; details are shown in place.",
+  "It does not connect to network drives by itself."
+ ],
+ "source": "eufiles",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eufiles-home.webp",
+   "where": "phone",
+   "caption": "A home of places, recent files and kinds"
+  },
+  {
+   "file": "eufiles-arrange.webp",
+   "where": "phone",
+   "caption": "Arranging that home: move, resize, take off"
+  },
+  {
+   "file": "eufiles-grid.webp",
+   "where": "phone",
+   "caption": "A folder as pictures"
+  },
+  {
+   "file": "eufiles-search.webp",
+   "where": "phone",
+   "caption": "Searching names across the phone"
+  },
+  {
+   "file": "eufiles-columns.webp",
+   "where": "computer",
+   "caption": "Columns you size and sort, with folders in tabs"
+  },
+  {
+   "file": "eufiles-pictures.webp",
+   "where": "computer",
+   "caption": "A folder of pictures on the computer"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-18",
+   "items": [
+    "Every file shown can be dragged out, from Recent, search and the trash too."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "On the computer eufiles can open folders for other programs: one switch, off at first.",
+    "Recent, Starred, search and the trash have a folder's columns, as wide as you drag them.",
+    "Delete is gentle everywhere; deleting for good is a choice of its own."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "Ctrl+Shift+T brings back the last closed tab."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "A move to another disk carries everything before anything is removed."
+   ]
+  }
+ ]
+}

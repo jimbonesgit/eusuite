@@ -1,0 +1,179 @@
+{
+ "app": "euinstaller",
+ "line": "Get the family's apps, see what each one does, and keep them up to date.",
+ "about": [
+  "euinstaller is where the apps come from. Each has a page with what it does, how you can make it yours, what it asks for, what it cannot do yet, pictures, and what is new.",
+  "Take the ones you want, or all of them. Every file is checked against a signed list before it is installed, so what you get is what we made.",
+  "There is no account, and it does not report what you install."
+ ],
+ "platforms": [
+  "phone",
+  "computer",
+  "tv"
+ ],
+ "groups": [
+  {
+   "title": "Choosing",
+   "items": [
+    {
+     "title": "A page for every app",
+     "text": "Features, customisation, permissions with their reasons, limits, pictures and versions, before you install."
+    },
+    {
+     "title": "What is new",
+     "text": "What changed in each version, in plain words."
+    },
+    {
+     "title": "Get",
+     "text": "One app at a time."
+    }
+   ]
+  },
+  {
+   "title": "Keeping up to date",
+   "items": [
+    {
+     "title": "Update, or Update all",
+     "text": "One tap for one app or for everything."
+    },
+    {
+     "title": "By itself",
+     "text": "Once a day on Wi-Fi, if you leave that on. Newer phones do not ask each time."
+    },
+    {
+     "title": "Look now",
+     "text": "When you do not want to wait."
+    },
+    {
+     "title": "On the computer",
+     "text": "A window with Get, Update and Update all. An open app is updated once you close it."
+    }
+   ]
+  },
+  {
+   "title": "On a TV",
+   "items": [
+    {
+     "title": "eutube and itself",
+     "text": "Made for a remote control, showing only what a TV can use."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "By itself or by hand",
+   "text": "One switch for updates that come on their own."
+  },
+  {
+   "title": "When to be told",
+   "text": "Only when an update needs something from you, or never."
+  },
+  {
+   "title": "Which apps",
+   "text": "Nothing comes with anything else. Each app works alone."
+  },
+  {
+   "title": "Phone, computer, TV",
+   "text": "Each device keeps its own choice of apps."
+  },
+  {
+   "title": "From the command line",
+   "text": "On the computer, the same can be done in a terminal, for one app or for all."
+  }
+ ],
+ "together": [
+  {
+   "app": "eutube",
+   "text": "Puts it on your TV and keeps it current."
+  },
+  {
+   "app": "eumail",
+   "text": "On a new phone, get eumail here, then scan the code from the computer."
+  },
+  {
+   "app": "eusync",
+   "text": "A separate app on purpose: the one that installs never touches your record."
+  }
+ ],
+ "needs": {
+  "internet": "Yes: it reads the list of apps and the apps themselves from the public release page on GitHub, and nothing else.",
+  "permissions": [
+   {
+    "name": "Install apps",
+    "why": "Android asks once whether you allow this app to install others."
+   },
+   {
+    "name": "Notifications",
+    "why": "To tell you when an update needs you."
+   },
+   {
+    "name": "Network state",
+    "why": "To wait for Wi-Fi."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "So the daily look goes on after a restart."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer (Android 12 or newer to update without asking). TV: Android TV or Google TV. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "It has not been seen on a real television yet.",
+  "The first installation needs your yes several times: Android and Play Protect ask about apps from outside their store.",
+  "The store pages and the computer's window are brand new.",
+  "You cannot go back to an older version from here."
+ ],
+ "source": "euinstaller",
+ "builton": "",
+ "shots": [
+  {
+   "file": "euinstaller-list.webp",
+   "where": "phone",
+   "caption": "What you have, and what is there to get"
+  },
+  {
+   "file": "euinstaller-page.webp",
+   "where": "phone",
+   "caption": "An app's page: pictures, features, what it asks for"
+  },
+  {
+   "file": "euinstaller-computer.webp",
+   "where": "computer",
+   "caption": "The same store on the computer"
+  },
+  {
+   "file": "euinstaller-updates.webp",
+   "where": "computer",
+   "caption": "Updates, with what each brings, one by one or all at once"
+  },
+  {
+   "file": "euinstaller-tv.webp",
+   "where": "tv",
+   "caption": "On a TV, by remote control"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "Every app has a page with features, pictures, permissions and what is new.",
+    "A window on the computer with Get, Update and Update all.",
+    "The computer follows new versions by itself."
+   ]
+  },
+  {
+   "date": "2026-12-19",
+   "items": [
+    "All the apps are here now, and it runs on a TV."
+   ]
+  },
+  {
+   "date": "2026-12-18",
+   "items": [
+    "The first version, for phone and computer."
+   ]
+  }
+ ]
+}

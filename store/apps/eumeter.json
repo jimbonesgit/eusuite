@@ -1,0 +1,451 @@
+{
+ "app": "eumeter",
+ "line": "Know thyself: track anything about yourself, your own way. No internet, ever.",
+ "about": [
+  "eumeter is a home screen of tiles, and each tile is something you want to know, do or keep: did I stretch, how much water, how the day felt, a running list, a timer, a note, an alarm. Tap a tile and it is recorded. Later you can look back at any day, any figure, any note, and at the entries each figure was made from.",
+  "You decide what is measured, when it starts again, what counts as reached, and how each tile looks. Nothing is suggested to you as good or bad, and there are no streaks to defend unless you make one.",
+  "It works entirely on your own device. There is no account, no internet permission, and the record is made of files you can read without eumeter."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "What a tile can be",
+   "items": [
+    {
+     "title": "Yes or no",
+     "text": "One tap says it was done. A second answer, a correction or a past day is as easy."
+    },
+    {
+     "title": "A number",
+     "text": "Add up through the day, keep a value until you change it, or log separate readings with their times. Type it, step it by an amount you choose, or use a slider, even or stretched for values that range widely. Units and decimals are yours."
+    },
+    {
+     "title": "A duration, or a timer",
+     "text": "Write down how long something took, or let a countdown or a stopwatch time it and record the run in whichever tile you pick."
+    },
+    {
+     "title": "A choice or a few words",
+     "text": "Your own list of options, with free answers if you like, or simply a line of text."
+    },
+    {
+     "title": "A survey of your own",
+     "text": "Several questions in one: scales with a label at each point, choices, more than one answer, free text. A survey can be copied as text and given to someone else."
+    },
+    {
+     "title": "A standing note",
+     "text": "A page that stays on your home, written in Markdown. Every version is kept: search them, compare two, bring one back. It can submit itself at the end of the day or after a quiet while and start empty."
+    },
+    {
+     "title": "A to-do list",
+     "text": "Tick things off; finished tasks are swept away on a schedule you set and stay in the record."
+    },
+    {
+     "title": "An alarm or a reminder",
+     "text": "On your home like anything else, and what you answered or missed is kept."
+    }
+   ]
+  },
+  {
+   "title": "The day as it goes",
+   "items": [
+    {
+     "title": "Catch a moment",
+     "text": "At the foot of the home: a pulse from 1 to 100 that you press and let go, a word, a quick note, a colour for how it feels, or a voice recording. No set-up needed."
+    },
+    {
+     "title": "Add what it meant",
+     "text": "Any entry can carry a comment and tags, at the time or later, and an entry for a past day or hour can be added."
+    },
+    {
+     "title": "Alarms that fit a life",
+     "text": "Once, on a date, daily, on chosen weekdays, monthly, every so many days, at several times, or at a random moment inside hours you give. Each with its own message, sound and snooze."
+    },
+    {
+     "title": "Reminders in sets",
+     "text": "One reminder, or a page of them kept together, with ones that are done, missed or still to come."
+    },
+    {
+     "title": "Find anything",
+     "text": "Search runs over names, notes and files together."
+    }
+   ]
+  },
+  {
+   "title": "Goals, rules and routines",
+   "items": [
+    {
+     "title": "Goals as you mean them",
+     "text": "A goal can look at the latest value, a total, a count, an average, or enough days out of so many, over a day, a week, a month or a window of your own. Join conditions with “and” and “or”. The goal is always read back to you as a plain sentence."
+    },
+    {
+     "title": "A goal can look at other goals",
+     "text": "“Reading done and at least two of these three” is one goal, made from other tiles."
+    },
+    {
+     "title": "Routines",
+     "text": "A set of steps that run when you say so: by hand, at a time, when an alarm is turned off, a timer ends, something is recorded, a number crosses a line, a room is entered, rain or a place is reported by another app, or another routine ends."
+    },
+    {
+     "title": "Only if",
+     "text": "A routine can check first: these days, these hours, only in this room, only if this was recorded, only if that routine has run. All of them, any of them, or not."
+    },
+    {
+     "title": "What a routine can do",
+     "text": "Record a value, ask you something, hold apps back for a while, hide the clock, or run another routine."
+    },
+    {
+     "title": "A quiet stretch",
+     "text": "Hold back every app but the essentials, only some, or allow only some, firmly or gently. Chosen people can still reach you, and there is always an emergency way out with a wait you pick."
+    }
+   ]
+  },
+  {
+   "title": "Rooms, cabinets and drawers",
+   "items": [
+    {
+     "title": "Rooms",
+     "text": "A separate home with its own tiles and its own record, for a project, a practice, a study or a time of your life. What is written in a room stays in the room unless you decide otherwise."
+    },
+    {
+     "title": "Sessions",
+     "text": "Enter a room to begin a session. It can ask a few questions at the start, begin with clean tiles, pause, and hold your notifications until you leave."
+    },
+    {
+     "title": "Shared rooms",
+     "text": "With eusync a room can be shared with other people, each writing on their own device."
+    },
+    {
+     "title": "Cabinets",
+     "text": "A place to file tiles, notes and documents, with cabinets inside cabinets. The same tile can stand in two places and still be one thing."
+    },
+    {
+     "title": "Drawers",
+     "text": "One tile that holds others and shows something about them: a sum, an average, or whether their goals are reached."
+    },
+    {
+     "title": "Nothing vanishes quietly",
+     "text": "Deleted things can be brought back, a deleted room with everything in it."
+    }
+   ]
+  },
+  {
+   "title": "Looking back",
+   "items": [
+    {
+     "title": "The log",
+     "text": "Your days as a feed to browse, as a timeline, or as a grid of days across your habits."
+    },
+    {
+     "title": "A page for each thing",
+     "text": "Every metric has its own page of figures and charts suited to its kind. Tap a figure to see the entries behind it."
+    },
+    {
+     "title": "Reports",
+     "text": "A week, a month or any span, with the notes and figures that belong to it."
+    },
+    {
+     "title": "Time is counted honestly",
+     "text": "A state you kept for six hours counts as six hours, not as one entry."
+    },
+    {
+     "title": "Bring your past along",
+     "text": "Take in a folder of Markdown notes, voice recordings, or a backup from Loop Habit Tracker. The original files are only read."
+    },
+    {
+     "title": "What is recorded",
+     "text": "One page lists every kind of data eumeter can hold, each with its switch."
+    }
+   ]
+  },
+  {
+   "title": "Your phone's home, and your computer",
+   "items": [
+    {
+     "title": "Use it as the phone's home screen",
+     "text": "If you like, eumeter can be your launcher, with an app drawer, dots for waiting notifications, app tiles and the widgets of your other apps."
+    },
+    {
+     "title": "Tools as tiles",
+     "text": "Flashlight, camera, calendar, world clock, QR scanner, volume, brightness, Wi-Fi, Bluetooth, do not disturb, screen off, a website, a program, a file, and on the computer sleep, restart and shut down."
+    },
+    {
+     "title": "Widgets on any home screen",
+     "text": "Put a tile or a metric on your usual home screen from the smallest size up, and tap yes, no or plus there."
+    },
+    {
+     "title": "The same on the computer",
+     "text": "The same tiles, log and notes in a window with tabs, keyboard shortcuts and a wide page for writing."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "What a tile's colour means",
+   "text": "A tile can fill with colour, grow a bar, or do both, and each follows what you choose: how near the goal is, whether it is reached, how much of the day has passed, how long since you last did it, the value on its scale, the number of entries, or another tile altogether."
+  },
+  {
+   "title": "Mix the meanings",
+   "text": "Combine several: all of them, any, their average, or one multiplied by another, or turned round so the tile fades as things are done. You arrange them by dragging, with the live tile above and Undo beside it. Suggested looks are there if you would rather pick."
+  },
+  {
+   "title": "Which way the bar grows",
+   "text": "From the bottom, the top, the left or the right."
+  },
+  {
+   "title": "Colours",
+   "text": "Each tile has one colour for done and one for not yet. A room can have its own colour, and so can the whole app."
+  },
+  {
+   "title": "Size and shape",
+   "text": "Homes have eight columns. Stretch a tile to any width and height, several at once, and undo it if you change your mind. Add as many pages as you want."
+  },
+  {
+   "title": "Icon, name, or both",
+   "text": "Choose from some 140 searchable icons or use a picture of your own. Show the icon and the name, only one of them, or nothing but colour."
+  },
+  {
+   "title": "How tools and apps look",
+   "text": "Plain, icon style, lit tiles or eumeter's own tone. App icons in their own colours, in black and white, in the tile's colour or in the family's."
+  },
+  {
+   "title": "Words on a tile",
+   "text": "On the computer: size, weight, slant, alignment, a typewriter face, and colour."
+  },
+  {
+   "title": "Backgrounds",
+   "text": "Put your own picture behind a home, a room or a cabinet, on this device or all of them."
+  },
+  {
+   "title": "When things start again",
+   "text": "A tile can start again each day, week or month at the hour you choose, after a number of hours, or never. The goal may follow a different window."
+  },
+  {
+   "title": "When your day ends",
+   "text": "If your night runs past midnight, your day can end at four. The week starts on the day you say."
+  },
+  {
+   "title": "How you answer",
+   "text": "For each tile: the step of a tap, a slider's ends, units, decimals, options, free answers, and how long an entry can still be changed."
+  },
+  {
+   "title": "Where a capture goes",
+   "text": "In a room, choose for each kind (pulse, word, note, colour, recording) whether it belongs to you, to the room, or to both."
+  },
+  {
+   "title": "How an alarm treats you",
+   "text": "Sound, message, snooze lengths, whether snoozing is offered at all, several times a day, a random time within a window."
+  },
+  {
+   "title": "Dark, light, and the hour",
+   "text": "Dark to begin with, or light. The background shifts gently with the time of day and the season, or stays the same: one switch."
+  },
+  {
+   "title": "Movement",
+   "text": "The way pages and rooms open can be turned down to the classic, plain kind."
+  },
+  {
+   "title": "Hide the clock",
+   "text": "If watching the time does not help you, eumeter can leave it out, now and then or by a routine."
+  },
+  {
+   "title": "One arrangement or several",
+   "text": "Keep the same layout on all your devices, or let each have its own."
+  },
+  {
+   "title": "Put on your home only what you want",
+   "text": "A fresh home is nearly empty. Everything on it can be moved, resized, hidden, filed or removed."
+  },
+  {
+   "title": "Open to your own helpers",
+   "text": "The record is plain, documented files in a folder you choose, so a script or an assistant of your own can read it."
+  }
+ ],
+ "together": [
+  {
+   "app": "eusync",
+   "text": "Keeps eumeter the same on all your devices, and lets you share a room."
+  },
+  {
+   "app": "euhome",
+   "text": "On the phone: other apps' widgets, screen off, quick switches, notification dots, holding apps back, hiding the clock, and a record of phone use if you want one."
+  },
+  {
+   "app": "eutime",
+   "text": "Shows and edits the same alarms, timers and reminders, with a wider set of clocks."
+  },
+  {
+   "app": "eucalendar",
+   "text": "Your events appear in the small calendar that drops down from the greeting, and reminders from events can be handed to eumeter."
+  },
+  {
+   "app": "eusafe",
+   "text": "Makes a locked backup of the record each day, if you ask it to."
+  },
+  {
+   "app": "euweather",
+   "text": "Rain or a condition of your own can start a routine."
+  },
+  {
+   "app": "eumaps",
+   "text": "Arriving at or leaving a saved place can start a routine."
+  }
+ ],
+ "needs": {
+  "internet": "None. eumeter does not have the permission, so it cannot send anything anywhere. Only eusync carries the record between devices, and only if you install it.",
+  "permissions": [
+   {
+    "name": "Microphone",
+    "why": "For voice recordings, asked the first time you make one."
+   },
+   {
+    "name": "Notifications",
+    "why": "To show reminders, a running timer and a recording in progress."
+   },
+   {
+    "name": "Full-screen alarms",
+    "why": "So an alarm can appear over the lock screen when it rings."
+   },
+   {
+    "name": "Alarms at an exact time",
+    "why": "So alarms and reminders come when they should."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "Android forgets alarms when it restarts; eumeter sets them again."
+   },
+   {
+    "name": "Vibrate",
+    "why": "For alarms and small touches."
+   },
+   {
+    "name": "Keep running while recording or ringing",
+    "why": "So a recording or a ring is not cut off when you leave the app."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "Many of the newer things, above all the ways of composing a tile's colour and bar, have been little used on real phones so far.",
+  "There is no version for iPhone, Windows or Mac.",
+  "The record is kept as plain files so that it stays yours. eumeter itself does not lock them with a password; eusafe can keep a locked copy.",
+  "Holding apps back, screen off, other apps' widgets and the record of phone use need euhome beside it on the phone.",
+  "A widget on your usual home screen whose look follows the time changes only when Android refreshes it."
+ ],
+ "source": "app",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eumeter-home.webp",
+   "where": "phone",
+   "caption": "A home of many kinds of tile: yes or no, number, mood, list, note, alarm, timer, small tools"
+  },
+  {
+   "file": "eumeter-looks.webp",
+   "where": "phone",
+   "caption": "The same kind of tile ten ways: what its colour and its bar follow is yours to choose"
+  },
+  {
+   "file": "eumeter-composer.webp",
+   "where": "phone",
+   "caption": "Composing a look: each ingredient of the colour and of the bar, with the live tile on top"
+  },
+  {
+   "file": "eumeter-goal.webp",
+   "where": "phone",
+   "caption": "A goal built from conditions and read back as a sentence"
+  },
+  {
+   "file": "eumeter-routine.webp",
+   "where": "phone",
+   "caption": "A routine: what starts it, then what it does, in your order"
+  },
+  {
+   "file": "eumeter-data.webp",
+   "where": "computer",
+   "caption": "One thing in figures and charts, with the entries behind them"
+  },
+  {
+   "file": "eumeter-weeks.webp",
+   "where": "phone",
+   "caption": "Looking back: days across habits, every square openable"
+  },
+  {
+   "file": "eumeter-pulse.webp",
+   "where": "phone",
+   "caption": "A pulse caught at any moment, from the dial"
+  },
+  {
+   "file": "eumeter-room.webp",
+   "where": "phone",
+   "caption": "A room with its own colour, tiles and record"
+  },
+  {
+   "file": "eumeter-cabinet.webp",
+   "where": "phone",
+   "caption": "A cabinet: drawers, a note and a list filed together"
+  },
+  {
+   "file": "eumeter-arrange.webp",
+   "where": "phone",
+   "caption": "Arranging: every tile moves, resizes and opens its own settings"
+  },
+  {
+   "file": "eumeter-computer.webp",
+   "where": "computer",
+   "caption": "The same home on the computer"
+  },
+  {
+   "file": "eumeter-note.webp",
+   "where": "computer",
+   "caption": "A standing note, open on the computer"
+  },
+  {
+   "file": "eumeter-computer-look.webp",
+   "where": "computer",
+   "caption": "A tile's look, tried out as you choose it"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-19",
+   "items": [
+    "On the computer, tiles of the family's apps show the same marks as on the phone."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "The home appears in one piece when you open it.",
+    "A note you submit stands cleared, ready for the next.",
+    "On the computer a right click on a row opens its menu and nothing else."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "The background's change with hour and season can now be seen; one switch keeps it still.",
+    "Every date is written year, month, day.",
+    "On the computer, eumeter's tabs can stand in another family app's window."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "A deleted room keeps everything in it and can be restored.",
+    "“Every so many days” can count from a day you choose.",
+    "On the computer Ctrl+Shift+T brings back the tab you just closed."
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "items": [
+    "Every figure on a data page opens the entries it was counted from."
+   ]
+  }
+ ]
+}

@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 OWNER=jimbonesgit; REPO=eusuite
 PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic euinstaller)
 DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
-      euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop)
+      euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop euinstaller-desktop)
 LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk
             eutube/android/out/eutube-universal.apk)   # (eutube's one file is for phones and TVs alike)
 name_of() { case "$1" in app|desktop) echo eumeter ;; *) echo "${1%-desktop}" ;; esac; }
@@ -58,7 +58,10 @@ dir_of() { case "$1" in eumaps) echo eumaps/android ;; *) echo "$1" ;; esac; }
 # a build older than the last change to its app or to what the apps share is not taken (it would publish old code)
 SHARED=(ui-core eu-look eu-common eu-desk eu-seam eu-widget-kit core-sync eusync-core eusafe-core eusafe-ui eubooks-core
         eustudio-core eureferences-core eu-runtime)
-stale() { local last; last=$(git log -1 --format=%ct main -- "$2" "${SHARED[@]}"); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
+# (euinstaller's computer package is made of more: the phone's store screens, the update helper, the list's public key)
+more_of() { case "$1" in euinstaller-desktop) echo euinstaller/src/main/kotlin/com/eumeter/euinstaller/core euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared scripts/desktop-updates scripts/release/eu-index-public.pem ;; esac; }
+# shellcheck disable=SC2046
+stale() { local last; last=$(git log -1 --format=%ct main -- "$2" $(more_of "$2") "${SHARED[@]}"); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
 
 # Always as $OWNER by name, whichever account gh has active: other folders may use another account.
 if [ "$GO" = 1 ]; then
@@ -118,12 +121,12 @@ if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/buil
 elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice)" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
 else take "$d" "$(basename "$d")"; fi
 
-# euinstaller's part for the computer: the update helper as a package of its own (scripts/desktop-updates/make-deb.sh)
-if d=$(scripts/desktop-updates/make-deb.sh "$OUT" 2>&1); then IN+=("$(basename "$d") (the computer's updater)")
-else LEFT+=("euinstaller computer: $d"); fi
 # eubrowser, eumail, eutube and eushell for the computer: our layer and its installer, made from main as it stands
 if d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
 else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); fi
+# THE STORE: every app's page, its pictures and what is new (store/README.md). No release goes out with a page missing or wrong.
+if st=$(store/build.py "$OUT" 2>&1); then IN+=("$st")
+else echo "NOT GATHERED WHOLE: $st"; exit 1; fi
 # THE LIST euinstaller reads on the phone and on the computer, signed (scripts/release/make-index.py)
 if [ "${#IN[@]}" -gt 0 ]; then
   if ix=$(scripts/release/make-index.py "$OUT" "$TAG" 2>&1); then IN+=("eu-index.json and its signature: $ix")
@@ -132,7 +135,7 @@ fi
 # the two files a newcomer starts with, under names that never change, so a guide (or a TV's remote) can name one address:
 # …/releases/latest/download/euinstaller.apk and …/euinstaller.deb. After the list: they are copies, not more apps.
 cp -p "$OUT/euinstaller-$DAY.apk" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
-d=$(ls "$OUT"/euinstaller_*_all.deb 2>/dev/null | head -1); [ -n "$d" ] && cp -p "$d" "$OUT/euinstaller.deb"
+d=$(ls "$OUT"/euinstaller_*_amd64.deb 2>/dev/null | head -1); [ -n "$d" ] && cp -p "$d" "$OUT/euinstaller.deb"
 [ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
 cat > "$OUT/NOTES.md" <<EOF
 eusuite, built $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
@@ -142,9 +145,10 @@ apps for you and keeps them up to date. It does the same on a TV, for eutube. Or
 once to allow installing from your browser or files app. All phone apps here carry one signing key, so they can work together; an
 app of the family installed earlier with another key must be uninstalled first.
 
-**Computer (Ubuntu or Debian, 64-bit):** download euinstaller.deb, then in a terminal
-\`sudo apt install ./Downloads/euinstaller.deb\` and \`sudo eu-apply-updates get all\` (or name the apps you want;
-\`sudo eu-apply-updates get\` says which there are). From then on they update themselves, each when it is next closed.
+**Computer (Ubuntu or Debian, 64-bit):** download euinstaller.deb and open it, or in a terminal
+\`sudo apt install ./Downloads/euinstaller.deb\`. Then open euinstaller from your apps: every app has a page with what it
+does, pictures and what is new, and a Get button. From then on they update themselves, each when it is next closed.
+(In a terminal the same is \`sudo eu-apply-updates get all\`, or name the apps you want.)
 
 New here? docs/TRANSITION.md in the source takes you over from your old apps one at a time.
 

@@ -1,5 +1,11 @@
 /* Runs inside a headless copy of the engine for window_test.py: eutube's window, used as a person uses it. Never part of an install. */
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
+/* Pictures for the store's page, only when a folder is named (EUTUBE_SHOTS=<folder>; the tests run without). */
+async function shot(win, name) {
+  const to = env("EUTUBE_SHOTS"); if (!to) return;
+  await sleep(1200); const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "black"), c = new win.OffscreenCanvas(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0);
+  await IOUtils.write(PathUtils.join(to, name + ".png"), new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer()));
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms)), env = k => Services.env.get(k);
 async function waitFor(what, cond, ms = 15000) { const until = Date.now() + ms; while (Date.now() < until) { try { const v = await cond(); if (v) return v; } catch (e) {} await sleep(60); } throw new Error("timed out: " + what); }
 export function start(path) {
@@ -39,6 +45,12 @@ async function run(win, r) {
   win.BrowserCommands.back(); await waitFor("back to the start page", () => view() === "start"); r.title = d.title;
   await waitFor("what was watched is there", () => $("#eutube-start .one .name"));
   r.kept = [...d.querySelectorAll("#eutube-start .one")].map(x => [x.querySelector(".name").textContent, x.querySelector(".by").textContent]);
+  if (env("EUTUBE_SHOTS")) { // a fuller page, made up, and not this computer's name
+    const W = ChromeUtils.importESModule("resource://eubrowser-eutube/EutubeWatched.sys.mjs"), was = await W.watched(), redraw = async () => { press("Clear"); await sleep(400); press("Undo"); await sleep(400); };
+    W.putBack([["Bread at home, the slow way", "Rye and Salt", 412, 1260], ["How a harbour works at night", "Small Places", 95, 2140], ["Mending a lamp", "The Bench", 301, 655], ["Forty minutes of rain on a tin roof", "Quiet Hours", 1500, 2400], ["Learning the accordion, week 3", "Edda Plays", 40, 930], ["The oldest tram line", "Small Places", 700, 1120], ["Winter stars, month by month", "Look Up", 0, 1800], ["A garden in twelve pots", "Balcony", 222, 840]].map(([title, by, at, length], i) => ({ v: "standinaaa" + "AFKPUZej"[i], title, by, at, length, when: Date.now() - i * 1000 })));
+    await redraw(); $("#eutube-start input").value = ""; d.activeElement?.blur?.(); for (const n of d.querySelectorAll("#eutube-start .foot")) n.textContent = "Your phone can play here too: in its eutube, Play on TV › “eutube · living room”.";
+    await shot(win, "eutube-start"); W.putBack(was); await redraw();
+  }
   press("Forward"); await waitFor("forward again", () => view() === "tube" && /^\/results/.test(at())); key("Home", { Alt: 1 }); await waitFor("the start page by key", () => view() === "start");
   // a doorway after that: back leads to the start page, not into what was before
   press("History"); await waitFor("a doorway", () => at() === "/feed/history"); key("ArrowLeft", { Alt: 1 }); await waitFor("straight back", () => view() === "start"); r.straight = true;

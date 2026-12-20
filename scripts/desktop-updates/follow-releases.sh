@@ -14,7 +14,7 @@ cd "$(dirname "$0")/../.."
 [ "$(id -u)" != 0 ] || { echo "Run it as yourself, without sudo: it asks when it needs to."; exit 1; }
 LAYERS=(eubrowser eumail eutube)
 sudo bash scripts/desktop-updates/setup.sh
-sudo /usr/local/sbin/eu-apply-updates get "${LAYERS[@]}" eushell || { echo "NOT DONE: see above. Run it again."; exit 1; }
+sudo /usr/local/sbin/eu-apply-updates get "${LAYERS[@]}" eushell euinstaller || { echo "NOT DONE: see above. Run it again."; exit 1; }
 for a in "${LAYERS[@]}"; do
   [ -f "/usr/share/eusuite/$a/version" ] || { echo "NOT DONE: $a's package is not on."; exit 1; }
   m="$HOME/.local/share/$a/.eusuite-package"
@@ -29,4 +29,5 @@ echo "Now the packaged apps, whatever is newer:"
 sudo /usr/local/sbin/eu-apply-updates fetch on
 echo
 echo "DONE. Every app of the family on this computer now follows the releases, checked once a day."
+echo "euinstaller is in your apps now: every app's page, what is new, and updates by hand when you want them."
 echo "eubrowser, eumail, eutube and eushell take theirs at your next login; the others when each is next closed."

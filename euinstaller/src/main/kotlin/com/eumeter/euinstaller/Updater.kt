@@ -21,6 +21,8 @@ import com.eumeter.euinstaller.core.Installed
 import com.eumeter.euinstaller.core.Kind
 import com.eumeter.euinstaller.core.OnTv
 import com.eumeter.euinstaller.core.PhoneBuild
+import com.eumeter.euinstaller.core.StoreBook
+import com.eumeter.euinstaller.core.StoreShelf
 import com.eumeter.euinstaller.core.decide
 import com.eumeter.euinstaller.core.signedByFamily
 import java.io.File
@@ -30,9 +32,12 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,12 +48,20 @@ import kotlinx.coroutines.withTimeoutOrNull
  * One install at a time. Everything it downloads is checked against the signed list before Android sees it.
  */
 object Updater {
-    data class Row(val build: PhoneBuild, val kind: Kind, val installedVersion: String?, val name: String, val what: String)
+    data class Row(val build: PhoneBuild, val kind: Kind, val have: Installed?, val name: String, val what: String, val canOpen: Boolean)
 
     data class Ui(
         val rows: List<Row> = emptyList(),
         val index: FamilyIndex? = null,
-        /** What is being done now ("Reading the list", "Downloading eumusic"), or null. */
+        /** The store's pages, when the list names them and they could be read. */
+        val book: StoreBook? = null,
+        /** The list is being read. */
+        val checking: Boolean = false,
+        /** The app being put on now (its package), and the ones that wait their turn. */
+        val now: String? = null,
+        val queued: List<String> = emptyList(),
+        val canStop: Boolean = false,
+        /** What is being done now ("Downloading", "Installing"), or null. */
         val doing: String? = null,
         /** Download progress of the app being fetched, 0..1. */
         val progress: Float? = null,
@@ -62,16 +75,31 @@ object Updater {
     /** euinstaller's page is on the screen: Android's confirmation can be shown at once. */
     @Volatile var foreground = false
     private val one = Mutex()
+    /** Installs asked for on the page go on when the page turns, or goes: they are not the page's. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** The package whose download was asked to stop. */
+    @Volatile private var stopping: String? = null
     private val results = ConcurrentHashMap<Int, CompletableDeferred<Pair<Int, String?>>>()
     /** Android's confirmation for an install that waits for the person, by package. */
     val confirmations = ConcurrentHashMap<String, Intent>()
 
     // ------------------------------------------------------------------------------------------------- the list
 
+    private fun kept(ctx: Context) = com.eumeter.euinstaller.core.KeptList(File(ctx.filesDir, "list"))
+
+    /** What the last check found, from this phone alone, so the page is never empty while a new one is on its way. */
+    suspend fun known(ctx: Context) = withContext(Dispatchers.IO) {
+        if (ui.value.index != null) return@withContext
+        val ix = kept(ctx).read(testHost = testList(ctx) != null) ?: return@withContext
+        val rows = rowsFor(ctx, ix)
+        val book = StoreShelf(File(ctx.cacheDir, "store")) { _, _ -> throw IOException("not asked") }.book(ix)
+        ui.update { if (it.index != null) it else it.copy(index = ix, rows = rows, book = book) }
+    }
+
     /** Reads the newest list; on success the page's rows follow it. */
     suspend fun check(ctx: Context): Result<FamilyIndex> = withContext(Dispatchers.IO) {
         val store = Store(ctx)
-        ui.update { it.copy(doing = "Reading the list of the family's apps", trouble = null) }
+        ui.update { it.copy(checking = true, trouble = null) }
         val r = runCatching {
             val test = testList(ctx)
             val url = test ?: Family.INDEX_URL
@@ -79,17 +107,20 @@ object Updater {
             // not as a fault: the apps on the phone are untouched and nothing is wrong with them.
             val json = try { fetchSmall(ctx, url) } catch (e: NotFound) { throw NotPublished() }
             val sig = fetchSmall(ctx, "$url.sig")
-            IndexReader.read(json, sig, store.lastPublished, testHost = test != null).getOrThrow()
+            IndexReader.read(json, sig, store.lastPublished, testHost = test != null).getOrThrow().also { kept(ctx).keep(json, sig) }
         }
-        store.lastCheck = System.currentTimeMillis()
         r.onSuccess { ix ->
+            store.lastCheck = System.currentTimeMillis()
             store.lastPublished = ix.published
             store.lastResult = "The list of ${ix.release} (${ix.phone.size} apps)"
-            ui.update { it.copy(index = ix, rows = rowsFor(ctx, ix), doing = null) }
+            // the apps first; their pages may still be on the way (and an older book is better than none meanwhile)
+            ui.update { it.copy(index = ix, rows = rowsFor(ctx, ix)) }
+            val book = shelf(ctx).book(ix)
+            ui.update { it.copy(book = book ?: it.book, checking = false) }
         }.onFailure { e ->
-            val words = if (e is NotPublished) NOT_PUBLISHED else "The list could not be read: ${say(e)}"
+            val words = if (e is NotPublished) NOT_PUBLISHED else "The list of apps could not be read: ${say(e)}."
             store.lastResult = words
-            ui.update { it.copy(doing = null, trouble = words) }
+            ui.update { it.copy(checking = false, trouble = words) }
         }
         r
     }
@@ -107,8 +138,10 @@ object Updater {
             val app = EuApps.ALL.firstOrNull { it.androidPackage == b.pkg }
             val have = installed(ctx, b.pkg)
             if (!OnTv.shows(b, tv, have != null)) return@mapNotNull null
-            Row(b, decide(b, have, ix.commit, Build.VERSION.SDK_INT), have?.versionName, app?.name ?: b.app,
-                app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "")
+            val kind = decide(b, have, ix.commit, Build.VERSION.SDK_INT)
+            // found the same by its source: the list's builds are followed from here on, whatever the next list's commit
+            if (kind == Kind.UP_TO_DATE && have != null && have.sha256 != b.sha256) Store(ctx).setSameAs(b.pkg, have.lastUpdate, b.sha256)
+            Row(b, kind, have, app?.name ?: b.app, app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "", front(ctx, b.pkg) != null)
         }.sortedBy { r -> order.indexOf(r.build.pkg).let { if (it < 0) Int.MAX_VALUE else it } }   // the family's own order, never alphabetical
     }
 
@@ -126,31 +159,62 @@ object Updater {
         }
         val from = store.builtFrom(pkg)
         return Installed(info.versionName, info.lastUpdateTime, sum, from?.first, from?.second,
-            fromList = sum != null && sum == store.publicFile(pkg))
+            fromList = sum != null && sum == store.publicFile(pkg), sameAs = store.sameAs(pkg, info.lastUpdateTime))
     }
 
     // ------------------------------------------------------------------------------------------------- installing
 
-    enum class Outcome { INSTALLED, WAITS_FOR_YOU, FAILED }
+    enum class Outcome { INSTALLED, WAITS_FOR_YOU, FAILED, STOPPED }
+    private class Stopped : IOException("stopped")
+
+    /** From the page: [pkgs] one after another, euinstaller itself last (its own update ends it). */
+    fun enqueue(ctx: Context, pkgs: List<String>) {
+        val app = ctx.applicationContext
+        val fresh = pkgs.filter { p -> ui.value.let { it.now != p && p !in it.queued } }.sortedBy { it == app.packageName }
+        ui.update { it.copy(queued = (it.queued + fresh).sortedBy { p -> p == app.packageName }) }
+        fresh.forEach { _ -> scope.launch {
+            one.withLock {
+                val u = ui.value
+                val pkg = u.queued.firstOrNull() ?: return@launch
+                ui.update { it.copy(queued = it.queued - pkg) }
+                val ix = u.index ?: return@launch
+                ix.phone.firstOrNull { it.pkg == pkg }?.let { put(app, it, ix, quiet = false) }
+            }
+        } }
+    }
+
+    /** Out of the queue, or its download ended. Once Android has the file it is Android's. */
+    fun stop(pkg: String) {
+        ui.update { it.copy(queued = it.queued - pkg) }
+        if (ui.value.now == pkg) stopping = pkg
+    }
+
+    /** What opens [pkg]: its front on a phone, or a TV's. */
+    fun front(ctx: Context, pkg: String): Intent? = ctx.packageManager.run { if (isTv(ctx)) getLeanbackLaunchIntentForPackage(pkg) ?: getLaunchIntentForPackage(pkg) else getLaunchIntentForPackage(pkg) }
+
+    fun shelf(ctx: Context) = StoreShelf(File(ctx.cacheDir, "store")) { url, most -> fetchSmall(ctx, url, most) }
 
     /**
      * Downloads [b], checks it is the list's file and signed by the family, and hands it to Android. [quiet]: from the
      * daily check; an install that needs the person is then left waiting on the page (and told, if asked) instead of
      * being put on the screen.
      */
-    suspend fun install(ctx: Context, b: PhoneBuild, ix: FamilyIndex, quiet: Boolean = false): Outcome = one.withLock {
+    suspend fun install(ctx: Context, b: PhoneBuild, ix: FamilyIndex, quiet: Boolean = false): Outcome = one.withLock { put(ctx, b, ix, quiet) }
+
+    private suspend fun put(ctx: Context, b: PhoneBuild, ix: FamilyIndex, quiet: Boolean): Outcome =
         withContext(Dispatchers.IO) {
             val name = EuApps.ALL.firstOrNull { it.androidPackage == b.pkg }?.name ?: b.app
             val dir = File(ctx.noBackupFilesDir, "downloads").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }   // what an earlier, cut-off run left
             val file = File(dir, b.file)
             try {
-                ui.update { it.copy(doing = "Downloading $name", progress = 0f, trouble = null) }
-                download(ctx, ix.urlOf(b), file, b.size) { f -> ui.update { it.copy(progress = f) } }
-                ui.update { it.copy(doing = "Checking $name", progress = null) }
+                stopping = null
+                ui.update { it.copy(now = b.pkg, canStop = true, doing = "Downloading", progress = 0f, trouble = null) }
+                download(ctx, ix.urlOf(b), file, b.size) { f -> if (stopping == b.pkg) throw Stopped(); ui.update { it.copy(progress = f) } }
+                ui.update { it.copy(canStop = false, doing = "Checking", progress = null) }
                 if (file.length() != b.size || fileSha(file) != b.sha256) throw IOException("the download is not the file the list names")
                 checkArchive(ctx, file, b.pkg)
-                ui.update { it.copy(doing = "Installing $name") }
+                ui.update { it.copy(doing = "Installing") }
                 // (written before: an install the person confirms later is this file too; it counts only while the app IS this file)
                 Store(ctx).setPublicFile(b.pkg, b.sha256)
                 val (status, message) = commit(ctx, file, b.pkg)
@@ -161,18 +225,20 @@ object Updater {
                         if (quiet) tellWaiting(ctx, name)
                         Outcome.WAITS_FOR_YOU
                     }
-                    else -> { ui.update { it.copy(trouble = "$name was not installed: ${message ?: "Android said no ($status)"}") }; Outcome.FAILED }
+                    else -> { ui.update { it.copy(trouble = "$name was not installed: ${said(status, message)}") }; Outcome.FAILED }
                 }
+            } catch (e: Stopped) {
+                Outcome.STOPPED
             } catch (e: Exception) {
                 ui.update { it.copy(trouble = "$name was not installed: ${say(e)}") }
                 Outcome.FAILED
             } finally {
                 file.delete()
-                ui.update { it.copy(doing = null, progress = null) }
+                // the rows before the app stops being "now", or it would say Update again for a moment
                 refresh(ctx)
+                ui.update { it.copy(now = null, canStop = false, doing = null, progress = null) }
             }
         }
-    }
 
     /** The archive's package must be the list's, and its signer the family's. */
     private fun checkArchive(ctx: Context, file: File, pkg: String) {
@@ -224,7 +290,12 @@ object Updater {
             confirmations.remove(pkg)
             ui.update { it.copy(waiting = it.waiting - pkg) }
         }
-        results[session]?.complete(status to message)
+        val waited = results[session]
+        if (waited != null) { waited.complete(status to message); return }
+        // the answer to Android's question, long after the install was handed over: a no from Android is said here, or
+        // nowhere (found 2026-12-20: Install was pressed and the page only said Get again). The person's own Cancel is no fault.
+        if (status !in listOf(PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_PENDING_USER_ACTION, PackageInstaller.STATUS_FAILURE_ABORTED))
+            ui.update { u -> u.copy(trouble = "${u.rows.firstOrNull { it.build.pkg == pkg }?.name ?: pkg} was not installed: ${said(status, message)}") }
     }
 
     /** Puts Android's confirmation for [pkg] on the screen. */
@@ -291,14 +362,14 @@ object Updater {
     private class NotFound : IOException("the server answered 404")
     private class NotPublished : IOException("no release published yet")
 
-    private fun fetchSmall(ctx: Context, url: String): ByteArray {
+    private fun fetchSmall(ctx: Context, url: String, most: Long = 4L shl 20): ByteArray {
         val c = connect(ctx, url)
         try {
             if (c.responseCode == 404) throw NotFound()
             if (c.responseCode != 200) throw IOException("the server answered ${c.responseCode}")
             return c.inputStream.use { s ->
                 val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(1 shl 14)
-                while (true) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > 4 shl 20) throw IOException("the list is too large") }
+                while (true) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > most) throw IOException("$url is too large") }
                 out.toByteArray()
             }
         } finally { c.disconnect() }
@@ -327,9 +398,15 @@ object Updater {
         return md.digest().hex()
     }
 
+    /** Android's reasons in plain words, with what to do; its own words where there are none better. */
+    private fun said(status: Int, message: String?): String = com.eumeter.euinstaller.core.refusal(message)
+        ?: if (status == PackageInstaller.STATUS_FAILURE_BLOCKED) "this phone held it back. Play Protect, or whoever manages the phone, may have said no."
+        else message ?: "Android said no ($status)."
+
     private fun say(e: Throwable): String = when (e) {
         is java.net.UnknownHostException -> "no connection to the internet"
         is java.net.SocketTimeoutException -> "the connection timed out"
+        is java.net.ConnectException, is java.net.NoRouteToHostException -> "the place they come from did not answer"
         else -> e.message ?: e.javaClass.simpleName
     }
 }

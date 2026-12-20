@@ -35,6 +35,7 @@ try:
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "USER", "LOGNAME", "EU_JOB")}
     env.update(HOME=home, XDG_RUNTIME_DIR=work + "/run", EUBROWSER_HOME=eb, EUTUBE_HOME=work + "/eutube", MOZ_HEADLESS="1", MOZ_HEADLESS_WIDTH="1600", MOZ_HEADLESS_HEIGHT="1000", EUTUBE_TV_SITE=me, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_SHOTS=me, EUTUBE_TV_FILMS=me + "/films", EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_SELFTEST=result)
 
+    if os.environ.get("EUTUBE_SHOTS"): env["EUTUBE_SHOTS"] = os.environ["EUTUBE_SHOTS"]
     # the installer, as install-desktop.sh runs it: another app's picture and the cache written just before, within the same second
     icons = home + "/.local/share/icons/hicolor"; open(icons + "/64x64/apps/another.png", "wb").write(standin.picture(.1))
     subprocess.run(["gtk-update-icon-cache", "-q", "-t", icons], check=True); subprocess.run(["bash", os.path.join(HERE, "..", "install.sh")], env=env, check=True, stdout=subprocess.DEVNULL)

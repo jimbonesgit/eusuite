@@ -1,0 +1,223 @@
+{
+ "app": "eustudio",
+ "line": "Make music from nothing: hum a tune, tap a beat, and build on it. No lessons needed.",
+ "about": [
+  "Start from a feeling, not from theory. Pick “slow and warm” or “driving” and a beat and a key are laid out for you. Hum, and your voice becomes notes. Tap, and it becomes a rhythm.",
+  "When you want more, there is more: a grid of notes, instruments you shape yourself, effects, recordings from the microphone, a keyboard plugged in. Everything can be undone.",
+  "It has no internet, and a project is plain files that belong to you."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Starting",
+   "items": [
+    {
+     "title": "From a feel",
+     "text": "Bright and steady, slow and warm, laid back, driving, dark and slow, or an empty page."
+    },
+    {
+     "title": "Hum it",
+     "text": "Sing or whistle and it is written as notes in the key you are in."
+    },
+    {
+     "title": "Tap it",
+     "text": "Tap a rhythm on the screen or the keys and it becomes drums."
+    },
+    {
+     "title": "Record",
+     "text": "The microphone, with a button that shows you it is listening."
+    },
+    {
+     "title": "Play it",
+     "text": "The computer's keys as a piano, or a MIDI keyboard."
+    }
+   ]
+  },
+  {
+   "title": "Building",
+   "items": [
+    {
+     "title": "Ready-made parts",
+     "text": "Beats, basses and chords to hear first and take; those that fit your song come first."
+    },
+    {
+     "title": "Tracks and blocks",
+     "text": "Move, copy, loop and stretch pieces of the song along a line."
+    },
+    {
+     "title": "Notes",
+     "text": "Draw single notes or a whole line; how hard each is struck can be changed."
+    },
+    {
+     "title": "Stay in key",
+     "text": "Choose a scale and what you draw keeps to it, or turn that off."
+    },
+    {
+     "title": "Mix",
+     "text": "Loudness, left and right, mute and solo."
+    }
+   ]
+  },
+  {
+   "title": "Sound",
+   "items": [
+    {
+     "title": "Three instruments",
+     "text": "A drawn wave you shape, a drum kit made from nothing, and any recording played at different heights."
+    },
+    {
+     "title": "Shaping",
+     "text": "How a note begins, holds and fades, and how bright it is."
+    },
+    {
+     "title": "Effects",
+     "text": "Filter, echo, room, and two that even out loudness."
+    },
+    {
+     "title": "Take it out",
+     "text": "The finished piece as a WAV file, or the project as one zip."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Speed, beat and key",
+   "text": "Any tempo, time signature, key and scale."
+  },
+  {
+   "title": "Your instruments",
+   "text": "Five wave shapes to start from, mixed with your own envelope and filter."
+  },
+  {
+   "title": "Your own recordings as instruments",
+   "text": "A cup, a door, your voice."
+  },
+  {
+   "title": "Effects in your order",
+   "text": "On each track, as many as you need."
+  },
+  {
+   "title": "How you put notes in",
+   "text": "Voice, tapping, drawing, keys or MIDI."
+  },
+  {
+   "title": "Open files",
+   "text": "A project can be edited by a helper or script of your own while the window follows."
+  },
+  {
+   "title": "Dark, light or as the device",
+   "text": "With backgrounds that follow the hour or keep still."
+  }
+ ],
+ "together": [
+  {
+   "app": "eufiles",
+   "text": "Projects and recordings are plain files there."
+  },
+  {
+   "app": "euview",
+   "text": "Plays the finished piece."
+  },
+  {
+   "app": "euhome",
+   "text": "On the computer, its tabs can stand with your other apps'."
+  }
+ ],
+ "needs": {
+  "internet": "None.",
+  "permissions": [
+   {
+    "name": "Microphone",
+    "why": "Asked the first time you record or hum."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "It is young: expect rough edges, above all on the phone, where it has been little tried.",
+  "On the phone, effects are heard but not yet changed; add them on the computer.",
+  "It does not load instruments or effects made for other music programs.",
+  "Humming works best one note at a time in a quiet room."
+ ],
+ "source": "eustudio",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eustudio-song.webp",
+   "where": "phone",
+   "caption": "Tracks and blocks of a small song"
+  },
+  {
+   "file": "eustudio-add.webp",
+   "where": "phone",
+   "caption": "Adding a bass: hear each before you take it"
+  },
+  {
+   "file": "eustudio-hummed.webp",
+   "where": "phone",
+   "caption": "You hummed or tapped: say what it was"
+  },
+  {
+   "file": "eustudio-notes.webp",
+   "where": "phone",
+   "caption": "Notes drawn with a finger"
+  },
+  {
+   "file": "eustudio-sound.webp",
+   "where": "phone",
+   "caption": "Drawing a sound and hearing it at once"
+  },
+  {
+   "file": "eustudio-computer.webp",
+   "where": "computer",
+   "caption": "The same song on the computer, tracks above and notes below"
+  },
+  {
+   "file": "eustudio-mix.webp",
+   "where": "computer",
+   "caption": "The mix: level and side of each track"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "“Hear it” plays the sound every time, and a second press stops it.",
+    "Undo and Redo are on every page, for every change.",
+    "Five clear places: Song, Record, Notes, Sound, Mix. No more rows of buttons to scroll.",
+    "“Add a track” asks what you want: a beat, a bass, chords, a tune or your voice, and lets you hear the ready-made ones first."
+   ]
+  },
+  {
+   "date": "2026-12-18",
+   "items": [
+    "Start from a feel.",
+    "A Record button that shows it is listening.",
+    "Tracks and blocks on a grid, and Back goes back."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "On the phone, pages slide in and back."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "On the computer, its tabs can stand in another family app's window."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "The phone app."
+   ]
+  }
+ ]
+}

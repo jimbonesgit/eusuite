@@ -369,10 +369,11 @@ const LISTS = {
 
   async visited() {
     const db = await lazy.PlacesUtils.promiseDBConnection();
+    // (the LIKE pattern is bound: Firefox refuses a query with one written in, and the tile stood empty until 2026-12-20)
     const rows = await db.executeCached(
       `SELECT url, title FROM moz_places
-       WHERE last_visit_date NOT NULL AND hidden = 0 AND url LIKE 'http%'
-       ORDER BY last_visit_date DESC LIMIT :n`, { n: LIST_MAX });
+       WHERE last_visit_date NOT NULL AND hidden = 0 AND url LIKE :web
+       ORDER BY last_visit_date DESC LIMIT :n`, { n: LIST_MAX, web: "http%" });
     const out = rows
       .map(r => ({ url: r.getResultByName("url"), title: r.getResultByName("title") }))
       .filter(r => web(r.url))

@@ -91,7 +91,7 @@ allow_android() { # Android's own question ("Update this app?" / "Do you want to
 
 echo "== 1. what the page shows"
 "$ADB" shell am start -n com.eumeter.euinstaller/.MainActivity >/dev/null
-if wait_text "A newer build" 40; then ok "eumusic (debug key on the phone) shows a newer build"; else bad "eumusic shows a newer build"; fi
+if wait_text "Update of " 40; then ok "eumusic (debug key on the phone) shows its update"; else bad "eumusic shows its update"; fi
 if ui | grep -q 'text="Get"'; then ok "eutime, not on the phone, can be got"; else bad "eutime can be got"; fi
 
 echo "== 2. Update, the first time"

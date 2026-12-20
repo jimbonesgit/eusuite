@@ -105,4 +105,21 @@ class FamilyTest {
         assertFalse(signedByFamily(listOf("0".repeat(64)), 26))
         assertFalse(signedByFamily(listOf(Family.RELEASE_CERT, "0".repeat(64)), 35))
     }
+
+    // Jim, 2026-12-20: "a lot of my apps are also now weirdly saying newer than public when they before said up to date"
+    @Test fun oneReleaseLaterAnUnchangedAppIsStillUpToDate() {
+        val build = PhoneBuild("eumusic", "com.eumeter.eumusic", "f.apk", 1, "a".repeat(64), built = 1_000, versionCode = 1, versionName = "1", minSdk = 26, signer = "")
+        val mine = Installed("1", lastUpdate = 5_000, sha256 = "c".repeat(64), builtFrom = "aaaaaaa", builtFromAt = 5_000)
+        assertEquals(Kind.UP_TO_DATE, decide(build, mine, "aaaaaaa", 35))
+        // the next release: another commit, the same file. What was found the same before is remembered
+        assertEquals(Kind.UP_TO_DATE, decide(build, mine.copy(sameAs = build.sha256), "bbbbbbb", 35))
+        // and another file is an update, also one built before this install
+        assertEquals(Kind.UPDATE, decide(build.copy(sha256 = "d".repeat(64), built = 2_000), mine.copy(sameAs = build.sha256), "bbbbbbb", 35))
+    }
+
+    @Test fun androidsRefusalsAreSaidInPlainWords() {
+        assertTrue(refusal("INSTALL_FAILED_DUPLICATE_PERMISSION: Package a attempting to redeclare b")!!.contains("take it off"))
+        assertTrue(refusal("INSTALL_FAILED_INSUFFICIENT_STORAGE")!!.contains("room"))
+        assertEquals(null, refusal("INSTALL_FAILED_SOMETHING_NEW")); assertEquals(null, refusal(null))
+    }
 }

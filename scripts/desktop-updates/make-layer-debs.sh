@@ -31,7 +31,7 @@ for app in eubrowser eumail eutube; do
   case "$app" in
     eubrowser) what="web browser: Firefox and a thin layer"; needs="" ;;
     eumail)    what="mail: Thunderbird and a thin layer"; needs="" ;;
-    eutube)    what="YouTube's TV page on a screen of this computer, with the phone as its remote"; needs=", eubrowser" ;;
+    eutube)    what="YouTube in a window of its own, and a screen for the phone's remote"; needs=", eubrowser" ;;
   esac
   cat > "$d/usr/share/eusuite/$app/start" <<'SH'
 #!/usr/bin/env bash

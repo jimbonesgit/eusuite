@@ -120,7 +120,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
 
     companion object {
         /** [set]: the made-up home's files; [open]: the folder to start in, from the home folder. */
-        fun play(open: String?, w: Int = 1200, h: Int = 800, prefs: Map<String, String> = emptyMap(), set: (File) -> Unit, act: suspend Stage.() -> Unit) {
+        fun play(open: String?, w: Int = 1200, h: Int = 800, prefs: Map<String, String> = emptyMap(), density: Float = 1f, set: (File) -> Unit, act: suspend Stage.() -> Unit) {
             val home = Files.createTempDirectory("eufiles-stage").toFile()
             val before = System.getProperty("user.home")
             System.setProperty("user.home", home.absolutePath)
@@ -133,7 +133,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                     val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
                     val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg) { f -> opened += f.name }
                     val seen = Seen()
-                    val scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
+                    val scene = CanvasLayersComposeScene(Density(density), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
                         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })
                     scene.setContent {
                         com.eumeter.look.EuFamily(true) { Surface(color = MaterialTheme.colorScheme.background) {

@@ -1,0 +1,208 @@
+{
+ "app": "eutime",
+ "line": "Clocks, alarms, timers, stopwatches and a metronome in one calm place.",
+ "about": [
+  "eutime is your clock app: the time here and elsewhere, every alarm in one list, as many timers and stopwatches at once as you like, and a metronome.",
+  "On its own it rings with its own alarm. With eumeter installed, the same alarms, timers and reminders are shown and changed in either place and ring once.",
+  "It has no internet permission."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Time",
+   "items": [
+    {
+     "title": "World clocks",
+     "text": "Add places and drag them into your order."
+    },
+    {
+     "title": "The next 24 hours",
+     "text": "A strip that shows when each alarm will ring."
+    }
+   ]
+  },
+  {
+   "title": "Alarms and timers",
+   "items": [
+    {
+     "title": "Alarms",
+     "text": "Once, daily or on chosen days, each with its own message and sound, and a snooze."
+    },
+    {
+     "title": "Timers you keep",
+     "text": "Name them, set the lengths you use, and run several together."
+    },
+    {
+     "title": "Count up",
+     "text": "A timer can count upwards as well."
+    }
+   ]
+  },
+  {
+   "title": "Stopwatches",
+   "items": [
+    {
+     "title": "Laps and tags",
+     "text": "Several at once, each with laps and a name."
+    },
+    {
+     "title": "Keep the run",
+     "text": "With eumeter, a run can be recorded into a metric you pick. Nothing is recorded unless you ask."
+    }
+   ]
+  },
+  {
+   "title": "Metronome",
+   "items": [
+    {
+     "title": "Five sounds",
+     "text": "Woodblock, click, beep, a low knock or a bell."
+    },
+    {
+     "title": "Over your music",
+     "text": "It can lower other sound while it plays."
+    }
+   ]
+  },
+  {
+   "title": "Your data",
+   "items": [
+    {
+     "title": "Every run and ring",
+     "text": "On one page, row by row, to read or export as a table."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Tiles",
+   "text": "Arrange and resize the clocks, timers and stopwatches on their pages."
+  },
+  {
+   "title": "Timer presets",
+   "text": "Set the lengths offered to the ones you use."
+  },
+  {
+   "title": "Sound",
+   "text": "Pick the ring for an alarm and for timers, or let it be a different one each time."
+  },
+  {
+   "title": "Vibrate",
+   "text": "On or off when it rings."
+  },
+  {
+   "title": "Metronome",
+   "text": "Beat, sound, and whether other sound is lowered."
+  },
+  {
+   "title": "Dark, light or as the phone",
+   "text": "With backgrounds that follow the hour or keep still."
+  },
+  {
+   "title": "Where runs go",
+   "text": "Into an eumeter metric of your choice, changed or taken off at any time."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "The same alarms, timers and reminders in both, and runs recorded as durations or numbers."
+  },
+  {
+   "app": "eucalendar",
+   "text": "An event's reminder can be handed over."
+  },
+  {
+   "app": "euhome",
+   "text": "The choice to hide the clock is followed here."
+  }
+ ],
+ "needs": {
+  "internet": "None.",
+  "permissions": [
+   {
+    "name": "Exact alarms",
+    "why": "So an alarm rings on the minute."
+   },
+   {
+    "name": "Notifications and full screen",
+    "why": "To show a ringing alarm over the lock screen and a running timer in the shade."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "To set alarms again after a restart."
+   },
+   {
+    "name": "Vibrate, stay awake, keep playing",
+    "why": "For a ring that is not cut off, and for the metronome."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "On the computer, eutime's own alarms are silent notices and only come while it is open.",
+  "Try an alarm once before you rely on it: some phones stop apps in the background to save battery."
+ ],
+ "source": "eutime",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eutime-clock.webp",
+   "where": "phone",
+   "caption": "The time here and in places you choose, in your order"
+  },
+  {
+   "file": "eutime-alarms.webp",
+   "where": "phone",
+   "caption": "Alarms with a strip of the next 24 hours"
+  },
+  {
+   "file": "eutime-timers.webp",
+   "where": "phone",
+   "caption": "Several timers at once, with lengths of your own"
+  },
+  {
+   "file": "eutime-stopwatch.webp",
+   "where": "phone",
+   "caption": "A stopwatch with laps, recorded where you say"
+  },
+  {
+   "file": "eutime-metronome.webp",
+   "where": "phone",
+   "caption": "A metronome, by beats or by seconds"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-17",
+   "items": [
+    "Pages slide in and back, and nothing hides under the phone's bars."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "Alarms are set again when you change time zone."
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "items": [
+    "A data page where each figure opens its rows."
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "items": [
+    "The app's name is eutime.",
+    "Reset, lap and record are on the tiles.",
+    "Nothing is recorded in eumeter unless you ask."
+   ]
+  }
+ ]
+}

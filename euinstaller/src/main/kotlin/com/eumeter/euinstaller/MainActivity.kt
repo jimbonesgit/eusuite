@@ -1,39 +1,23 @@
 package com.eumeter.euinstaller
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,25 +25,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.eumeter.euinstaller.core.Kind
+import com.eumeter.euinstaller.core.Picture
+import com.eumeter.euinstaller.shared.Device
+import com.eumeter.euinstaller.shared.Item
+import com.eumeter.euinstaller.shared.StoreApp
+import com.eumeter.euinstaller.shared.StoreHost
+import com.eumeter.euinstaller.shared.StoreUi
+import com.eumeter.euinstaller.shared.seen
 import com.eumeter.look.EuFamily
-import com.eumeter.look.EuLabel
-import com.eumeter.look.EuNavRow
-import com.eumeter.look.EuSection
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTheme
-import com.eumeter.look.EuTopBar
 import com.eumeter.look.euDark
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -95,137 +80,82 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** What this phone, or TV, does its own way; the screens are shared/ (the computer's window draws the same). */
+private class PhoneHost(private val ctx: Context, override val device: Device) : StoreHost {
+    private fun row(app: String) = Updater.ui.value.rows.firstOrNull { it.name == app }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    override fun check() { scope.launch { Updater.check(ctx) } }
+    override fun install(apps: List<String>) = Updater.enqueue(ctx, apps.mapNotNull { row(it)?.build?.pkg })
+    override fun stop(app: String) { row(app)?.let { Updater.stop(it.build.pkg) } }
+    override fun open(app: String) { row(app)?.let { r -> Updater.front(ctx, r.build.pkg)?.let { go(it) } } }
+    override val about: (String) -> Unit = { app -> row(app)?.let { go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${it.build.pkg}"))) } }
+    override val remove: ((String) -> Unit)? = null   // (Android's own page does it: asking Android from here takes one more permission)
+    override fun allow(app: String) { row(app)?.let { Updater.confirm(ctx, it.build.pkg) } }
+    override fun allowInstalling() {
+        // (some TVs have only the list of apps, or only the settings' front, not euinstaller's own line)
+        listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")),
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES), Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            .firstOrNull { go(it) }
+    }
+    override fun link(url: String) { go(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    private fun go(i: Intent) = runCatching { ctx.startActivity(i) }.isSuccess
+
+    override fun picture(p: Picture): ByteArray? = Updater.ui.value.index?.let { Updater.shelf(ctx).picture(it.base, p) }
+    override fun decode(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+
+    @Composable override fun Settings() {
+        val store = remember { Store(ctx) }
+        var auto by remember { mutableStateOf(store.auto) }
+        var tell by remember { mutableStateOf(store.tell) }
+        val askTell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given -> tell = given; store.tell = given }
+        val tv = device == Device.TV
+        EuSwitchRow("Update by itself", auto, { on -> auto = on; store.auto = on; Updater.schedule(ctx) }, modifier = Modifier.seen(tv),
+            about = "Once a day on Wi-Fi: newer builds of the apps you have. New apps only when you choose them.")
+        EuSwitchRow("Tell me when an update needs me", tell, { on ->
+            if (on && Build.VERSION.SDK_INT >= 33) askTell.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else { tell = on; store.tell = on }
+        }, modifier = Modifier.seen(tv), about = "Android asks before some updates. Off: they wait here for you.")
+    }
+
+    @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
+
+    override val self: String by lazy {
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        "euinstaller ${info.versionName}, put on ${com.eumeter.euinstaller.shared.day(info.lastUpdateTime)}."
+    }
+}
+
 @Composable
 fun InstallerApp(back: Int) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val store = remember { Store(ctx) }
-    val ui by Updater.ui.collectAsState()
-    var auto by remember { mutableStateOf(store.auto) }
-    var tell by remember { mutableStateOf(store.tell) }
+    val up by Updater.ui.collectAsState()
+    val host = remember { PhoneHost(ctx, if (Updater.isTv(ctx)) Device.TV else Device.PHONE) }
     var mayInstall by remember { mutableStateOf(ctx.packageManager.canRequestPackageInstalls()) }
-    val askTell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given -> tell = given; store.tell = given }
-
     LaunchedEffect(back) {
         mayInstall = ctx.packageManager.canRequestPackageInstalls()
-        if (ui.index == null || System.currentTimeMillis() - store.lastCheck > 10 * 60_000L) Updater.check(ctx) else Updater.refresh(ctx)
+        val first = up.index == null
+        Updater.known(ctx)   // what is known already, at once; then the check
+        if (first || System.currentTimeMillis() - store.lastCheck > 10 * 60_000L) Updater.check(ctx) else Updater.refresh(ctx)
     }
-    val busy = ui.doing != null
-    val tv = remember { Updater.isTv(ctx) }
-    val first = remember { FocusRequester() }
-    // on a TV the remote starts somewhere: at the first thing that can be pressed
-    LaunchedEffect(tv, ui.rows.isEmpty(), mayInstall) { if (tv) runCatching { first.requestFocus() } }
-    fun install(r: Updater.Row) { val ix = ui.index ?: return; scope.launch { Updater.install(ctx, r.build, ix) } }
+    val ui = remember(up, mayInstall) { storeUi(up, mayInstall, store.lastCheck, host.device) }
+    Box(Modifier.fillMaxSize().statusBarsPadding()) { StoreApp(ui, host) }
+}
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        EuTopBar("euinstaller", onBack = null)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            // (a TV may cut off its edges, so its page keeps further in)
-            .padding(horizontal = if (tv) 48.dp else 16.dp, vertical = if (tv) 24.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-
-            if (!mayInstall) {
-                EuNavRow("Allow euinstaller to install apps", modifier = Modifier.focusRequester(first).seen(tv), onClick = {
-                    // (some TVs have only the list of apps, or only the settings' front, not euinstaller's own line)
-                    listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")),
-                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES), Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
-                        .firstOrNull { i -> runCatching { ctx.startActivity(i) }.isSuccess }
-                }, about = "Android asks this once. Until then nothing can be installed or updated.")
-                HorizontalDivider()
-            }
-
-            ui.doing?.let { doing ->
-                Text(doing, style = MaterialTheme.typography.bodyMedium)
-                val p = ui.progress
-                if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            ui.trouble?.let { Copyable(tv) { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it == NOT_PUBLISHED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) } }
-
-            val have = ui.rows.filter { it.kind != Kind.GET && !(it.kind == Kind.NEEDS_ANDROID && it.installedVersion == null) }
-            val more = ui.rows - have.toSet()
-            val due = have.filter { it.kind == Kind.UPDATE }
-
-            if (have.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    EuSection(if (tv) "On this TV" else "On this phone", modifier = Modifier.weight(1f))
-                    if (due.size > 1) FilledTonalButton(modifier = Modifier.seen(tv), enabled = !busy && mayInstall, onClick = {
-                        val ix = ui.index ?: return@FilledTonalButton
-                        scope.launch { for (r in due.sortedBy { it.build.pkg == ctx.packageName }) Updater.install(ctx, r.build, ix) }
-                    }) { EuLabel("Update all") }
-                }
-                have.forEach { r -> AppRow(r, tv, r.build.pkg in ui.waiting, busy || !mayInstall, { install(r) }) { Updater.confirm(ctx, r.build.pkg) } }
-            }
-            if (more.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                if (tv) EuSection("For this TV", about = "The rest of the family is for phones and computers.")
-                else EuSection("More of the family", about = "Each works alone; together they share what you allow.")
-                more.forEach { r -> AppRow(r, tv, r.build.pkg in ui.waiting, busy || !mayInstall, { install(r) }) { Updater.confirm(ctx, r.build.pkg) } }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            EuSwitchRow("Update by itself", auto, { on -> auto = on; store.auto = on; Updater.schedule(ctx) }, modifier = Modifier.seen(tv),
-                about = "Once a day on Wi-Fi: newer builds of the apps you have. New apps only when you choose them.")
-            EuSwitchRow("Tell me when an update needs me", tell, { on ->
-                if (on && Build.VERSION.SDK_INT >= 33) askTell.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else { tell = on; store.tell = on }
-            }, modifier = Modifier.seen(tv), about = "Android asks before some updates. Off: they wait here for you.")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Copyable(tv, Modifier.weight(1f)) {
-                    Column {
-                        val when_ = if (store.lastCheck == 0L) "Not looked yet" else "Looked " + DateUtils.getRelativeTimeSpanString(store.lastCheck)
-                        Text(when_, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        store.lastResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Text("From github.com/jimbonesgit/eusuite, each file checked against the family's signed list.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                FilledTonalButton(modifier = (if (mayInstall) Modifier.focusRequester(first) else Modifier).seen(tv), enabled = !busy, onClick = { scope.launch { Updater.check(ctx) } }) { EuLabel("Look now") }
-            }
-        }
+/** The phone's rows, and the pages of the apps made only for a computer, as the shared screens take them. */
+private fun storeUi(up: Updater.Ui, mayInstall: Boolean, lastCheck: Long, device: Device): StoreUi {
+    fun nameOf(pkg: String) = up.rows.firstOrNull { it.build.pkg == pkg }?.name ?: pkg
+    val here = up.rows.map { r ->
+        val b = r.build; val kind = r.kind
+        Item(app = r.name, pkg = b.pkg, name = r.name, line = up.book?.pages?.get(r.name)?.line ?: r.what, kind = kind,
+            built = b.built, size = b.size, version = b.versionName,
+            installed = r.have != null, installedVersion = r.have?.versionName, installedAt = r.have?.lastUpdate ?: 0, canOpen = r.canOpen && r.have != null && r.name != "euinstaller",
+            waiting = b.pkg in up.waiting, canExchange = kind == Kind.NEWER_HERE)
     }
+    val known = here.map { it.app }.toSet()
+    val elsewhere = if (device == Device.TV) emptyList() else up.book?.let { k -> k.order.mapNotNull { k.pages[it] } }.orEmpty()
+        .filter { it.app !in known && "phone" !in it.platforms }.map { Item(it.app, null, it.app, it.line, kind = null) }
+    return StoreUi(here + elsewhere, up.book, up.index?.release.orEmpty(), up.checking, up.now?.let(::nameOf), up.doing, up.progress, up.queued.map(::nameOf), up.canStop,
+        trouble = up.trouble, quiet = up.trouble == NOT_PUBLISHED, lastCheck = lastCheck, mayInstall = mayInstall)
 }
-
-@Composable
-private fun AppRow(r: Updater.Row, tv: Boolean, waiting: Boolean, disabled: Boolean, onInstall: () -> Unit, onConfirm: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Copyable(tv, Modifier.weight(1f)) {
-            Column {
-                Text(r.name, style = MaterialTheme.typography.bodyLarge)
-                val line = when (r.kind) {
-                    Kind.UP_TO_DATE -> "Up to date"
-                    Kind.UPDATE -> "A newer build, of ${shortDate(r.build.built)}"
-                    Kind.NEWER_HERE -> if (tv) "This TV's build is newer than the public one" else "This phone's build is newer than the public one"
-                    Kind.NEEDS_ANDROID -> "Needs a newer Android"
-                    Kind.GET -> r.what
-                }
-                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        when {
-            waiting -> FilledTonalButton(modifier = Modifier.seen(tv), onClick = onConfirm) { EuLabel("Allow") }
-            r.kind == Kind.UPDATE -> FilledTonalButton(modifier = Modifier.seen(tv), enabled = !disabled, onClick = onInstall) { EuLabel("Update") }
-            r.kind == Kind.GET -> FilledTonalButton(modifier = Modifier.seen(tv), enabled = !disabled, onClick = onInstall) { EuLabel("Get") }
-        }
-    }
-}
-
-/** On a TV, where the remote is: a line round what OK would press (a phone needs none, and gets none). */
-@Composable
-private fun Modifier.seen(tv: Boolean): Modifier {
-    if (!tv) return this
-    var on by remember { mutableStateOf(false) }
-    return onFocusChanged { on = it.hasFocus }
-        .border(2.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(20.dp)).padding(4.dp)
-}
-
-/** Text that can be copied; on a TV plain text, or the remote would stop at every line of it with nothing to press. */
-@Composable
-private fun Copyable(tv: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    if (tv) Box(modifier) { content() } else SelectionContainer(modifier) { content() }
-}
-
-private fun shortDate(ms: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(ms))

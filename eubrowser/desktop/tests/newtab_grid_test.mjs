@@ -142,5 +142,9 @@ check(cleanLayout({ tiles: Array(41).fill({ id: "mark", x: 0, y: 0, w: 1, h: 1 }
 const extra = cleanLayout({ v: 9, junk: "x".repeat(999), tiles: [{ id: "mark", x: 1, y: 2, w: 3, h: 1, more: {} }] });
 check(JSON.stringify(extra) === '{"v":1,"tiles":[{"id":"mark","x":1,"y":2,"w":3,"h":1}]}', "anything extra in it is dropped");
 
+// Firefox refuses a query whose LIKE pattern is written into it: "Recently visited" stood empty for it until 2026-12-20.
+const { readFileSync } = await import("node:fs");
+check(!/LIKE\s+['"]/i.test(readFileSync(new URL("../layer/newtab/EubrowserNewtab.sys.mjs", import.meta.url), "utf8")), "every LIKE pattern is bound");
+
 console.log(failed ? `FAILED: ${failed}` : "PASS");
 process.exit(failed ? 1 : 0);

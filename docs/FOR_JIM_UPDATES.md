@@ -11,6 +11,14 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 
 | What you asked | Where it stands |
 |---|---|
+| euinstaller as a store, on the phone and the computer (20 December) | Built: Apps, Updates, Settings; a page for every app with pictures, features, every way to customise it, what it asks for, what it cannot do yet and what is new; Get, Update, Update all, Check for updates, Open. Seen on an emulator; the computer's window and the TV only drawn in tests |
+| "Newer than public" on apps that were up to date (20 December) | Fixed. Any app built here was compared with each new release by its source, so the next release made it "newer" for good. It now says Up to date and follows the releases |
+| euinstaller blank while it checks (20 December) | Fixed: it opens on the last list it knew |
+| eumessages: reactions, sent, communities, by app (20 December) | I had told you these were there, and they were not. Built now: Sent and Reactions have lists of their own, a community's groups stand together, and By app is a view of the same inbox instead of a second row over it, the apps you use first. Not tried with your real apps |
+| eustudio: "Hear it" silent, no undo, rows of buttons (20 December) | Built: it was silent for every drawn and recorded sound, always. Undo and Redo on every page; five places: Song, Record, Notes, Sound, Mix. Not run on a phone or heard through a speaker |
+| eutube on the computer: forced full screen, no logo (20 December) | Built: an ordinary window with its mark and a start page; full screen only when asked. Only tried on a stand-in for YouTube's page |
+| eutube: the TV not found (20 December) | The phone looks harder, and linking with the TV's code is in plain sight. Likeliest cause, not proved: SmartTube's own switch (Settings › Remote control › Show in YouTube cast list) is off by default |
+| Found while taking the pictures, not asked (20 December) | euview's PDFs and EPUBs blank on the phone; euhome's page over a blocked app hidden by the home screen; eumail's read mails almost black on black on the phone; eubrowser's "Recently visited" always empty. All fixed |
 | euweather: places to the right, no new place or map on the left (5 times) | Built, phone and desktop |
 | eumeter's own tabs in another app's window (6 dates) | Built, and followed there and back in the packaged apps: eumeter, euoffice, eusync and eustudio. Needs eushell/install.sh. eusafe does not: see the decisions |
 | euoffice: what lies past a slide's edge: seen, scrolled to, moved (3 points) | Built on the desktop and the phone. The phone's has not been seen running |

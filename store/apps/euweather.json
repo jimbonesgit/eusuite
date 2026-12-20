@@ -1,0 +1,249 @@
+{
+ "app": "euweather",
+ "line": "The weather as one graph, with the figures and the source behind every claim.",
+ "about": [
+  "euweather draws the coming days as one graph you can run your finger along: temperature, rain, wind, cloud, and how sure the forecast is. Several forecast models are there to compare, with what each one says.",
+  "If a page says “likely dry”, you can see the number it rests on and where it came from. Beyond the forecast you can ask about the past, back to 1940, for any place.",
+  "There is no account and no advert."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "The forecast",
+   "items": [
+    {
+     "title": "One graph",
+     "text": "From the next twelve hours to the whole forecast. Drag along it to read any moment."
+    },
+    {
+     "title": "Lines you switch on",
+     "text": "Feels like, dew point, chance of rain, wind and gusts, cloud, pressure, humidity, sun strength, air quality."
+    },
+    {
+     "title": "How sure it is",
+     "text": "A band drawn from 51 runs of the same forecast shows where the outcome is likely to lie."
+    },
+    {
+     "title": "Five models side by side",
+     "text": "The European, German, American, French and Canadian ones, and which has done best at this place lately."
+    },
+    {
+     "title": "Day by day",
+     "text": "High, low, rain and its chance, and how that compares with what is usual for the date."
+    },
+    {
+     "title": "Rain in the next hour",
+     "text": "From radar, with a moving map."
+    }
+   ]
+  },
+  {
+   "title": "Beyond the forecast",
+   "items": [
+    {
+     "title": "Explore the past",
+     "text": "Any quantity (highs, lows, means, rain, snow, sunshine, wind) for any place, from 1940, by hour, day, month, year or decade."
+    },
+    {
+     "title": "Compare",
+     "text": "Places, years or your own plot: lines, bars, points or boxes, with figures beside them and the table to take away."
+    },
+    {
+     "title": "Usual for here",
+     "text": "Thirty years of climate behind each date."
+    },
+    {
+     "title": "Sun",
+     "text": "Rise, set and length of the day."
+    }
+   ]
+  },
+  {
+   "title": "Your own conditions",
+   "items": [
+    {
+     "title": "Say what good weather is",
+     "text": "For a run: 8 to 18 degrees, dry, little wind. euweather marks the hours that fit."
+    },
+    {
+     "title": "Be told",
+     "text": "When your condition is coming, when rain is less than two hours away, or frost tonight."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "The page of each place",
+   "text": "Tiles for now, the graph, days, models, radar, sun, the past and more: moved, resized, taken off, for one place or for all."
+  },
+  {
+   "title": "Places",
+   "text": "As many as you like, in your order, with one as home for the widget and notices."
+  },
+  {
+   "title": "Units",
+   "text": "Celsius or Fahrenheit; km/h, m/s, mph or knots; millimetres or inches; 12 or 24 hours."
+  },
+  {
+   "title": "How much chance is worth showing",
+   "text": "Show the chance of rain always, or from 10, 20, 30 or 50 per cent."
+  },
+  {
+   "title": "Lines and span",
+   "text": "Which lines the graph opens with, and how far it reaches."
+  },
+  {
+   "title": "Which model leads",
+   "text": "The best match, or the one you trust."
+  },
+  {
+   "title": "Conditions",
+   "text": "As many as you like, each with a name, its limits and whether it tells you."
+  },
+  {
+   "title": "Notices",
+   "text": "Each kind has its own switch. All are off until you want them."
+  },
+  {
+   "title": "Widgets",
+   "text": "The weather now, or the graph itself."
+  },
+  {
+   "title": "Your own questions",
+   "text": "Build a plot from any quantity, place and span, and choose how it is drawn."
+  },
+  {
+   "title": "Keep a history",
+   "text": "If you want, the weather at your place is kept for your own record. Off to begin with."
+  },
+  {
+   "title": "Look",
+   "text": "Dark, light or as the device, with backgrounds that follow the hour or keep still."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "Rain or your own condition can start a routine; the weather can stand on your home as a tile."
+  },
+  {
+   "app": "eusync",
+   "text": "Carries your places to your other devices."
+  },
+  {
+   "app": "eusafe",
+   "text": "Can keep a locked backup of your places and settings."
+  }
+ ],
+ "needs": {
+  "internet": "Yes: for forecasts and past weather from Open-Meteo, radar from RainViewer, and maps from OpenFreeMap and NASA; airport reports only when you tap for them. Places are rounded to about a kilometre before they are asked for.",
+  "permissions": [
+   {
+    "name": "Approximate location",
+    "why": "For the page Here. You can type a place instead and never grant it."
+   },
+   {
+    "name": "Location in the background",
+    "why": "Only if you want the widget or notices to follow where you are."
+   },
+   {
+    "name": "Notifications",
+    "why": "For rain, frost and your own conditions."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "So the widget and notices carry on after a restart."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "A forecast stays a forecast. The range and the models show how unsure it is; they do not remove it.",
+  "Official storm warnings are not shown. Follow your weather service for those.",
+  "Radar does not cover every country."
+ ],
+ "source": "euweather",
+ "builton": "Weather data by Open-Meteo, radar by RainViewer, maps by OpenFreeMap, OpenStreetMap contributors and NASA.",
+ "shots": [
+  {
+   "file": "euweather-place.webp",
+   "where": "phone",
+   "caption": "A place on one page: now, the graph, the days"
+  },
+  {
+   "file": "euweather-models.webp",
+   "where": "phone",
+   "caption": "Several models and the likely range on the same graph"
+  },
+  {
+   "file": "euweather-arrange.webp",
+   "where": "phone",
+   "caption": "Every part of the page moves, resizes and has its own settings"
+  },
+  {
+   "file": "euweather-condition.webp",
+   "where": "phone",
+   "caption": "Your own condition, marked on the hours that fit"
+  },
+  {
+   "file": "euweather-explore.webp",
+   "where": "phone",
+   "caption": "Eighty years of two places against each other"
+  },
+  {
+   "file": "euweather-explore-year.webp",
+   "where": "phone",
+   "caption": "This year drawn over the spread of thirty"
+  },
+  {
+   "file": "euweather-two-places.webp",
+   "where": "phone",
+   "caption": "Two places on one page"
+  },
+  {
+   "file": "euweather-computer.webp",
+   "where": "computer",
+   "caption": "The same page, wide"
+  },
+  {
+   "file": "euweather-explore-computer.webp",
+   "where": "computer",
+   "caption": "Explore on the computer"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-16",
+   "items": [
+    "Explore stands left of your places, and swiping always turns the page the same way.",
+    "Dates are written year, month, day."
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "items": [
+    "Figures open the rows they were made from."
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "items": [
+    "The page of a place is made of tiles you arrange.",
+    "A home place for the widget and notices.",
+    "Explore asks about any quantity, from 1940 on."
+   ]
+  },
+  {
+   "date": "2026-11-21",
+   "items": [
+    "Choose from which chance on rain is shown.",
+    "An update that fails says why."
+   ]
+  }
+ ]
+}

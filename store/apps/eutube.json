@@ -1,0 +1,237 @@
+{
+ "app": "eutube",
+ "line": "Video without adverts, on the phone, the TV and the computer, arranged the way you like.",
+ "about": [
+  "eutube is built on SmartTube, the well-loved video app for televisions. On a TV it is that app in our colours. On the phone we gave it a touch interface of its own, and on the computer a window with search and what you were watching, which can also be a screen your phone steers.",
+  "You can watch and follow people without an account, or sign in to have your own recommendations. Films and series from the services you already pay for can be found in the same search."
+ ],
+ "platforms": [
+  "phone",
+  "computer",
+  "tv"
+ ],
+ "groups": [
+  {
+   "title": "Watching",
+   "items": [
+    {
+     "title": "No adverts",
+     "text": "And the parts inside a video that are sponsor messages or long intros can be skipped for you."
+    },
+    {
+     "title": "Picture and sound as you like",
+     "text": "Quality, speed, sound only, subtitles in your language, remembered for next time."
+    },
+    {
+     "title": "Go on elsewhere",
+     "text": "A small window over other apps, or playing on with the screen off."
+    },
+    {
+     "title": "Queue and what comes next",
+     "text": "Line videos up, then play the next, play it again, shuffle or stop."
+    }
+   ]
+  },
+  {
+   "title": "Finding (phone)",
+   "items": [
+    {
+     "title": "A home you arrange",
+     "text": "Recommended, people you follow, watched, music, news, gaming, live, sports, as tiles or rows."
+    },
+    {
+     "title": "Follow without an account",
+     "text": "Kept on your phone."
+    },
+    {
+     "title": "Your own sources",
+     "text": "Add a feed or a page from somewhere else and its videos stand beside the rest."
+    },
+    {
+     "title": "Films and series",
+     "text": "Search what is on the services you use; it opens in that service's own app."
+    },
+    {
+     "title": "Hide",
+     "text": "A video you do not want to see again."
+    }
+   ]
+  },
+  {
+   "title": "The TV and the computer",
+   "items": [
+    {
+     "title": "Phone as remote",
+     "text": "Found by itself on your Wi-Fi, or joined by a code. Play, pause, search, queue."
+    },
+    {
+     "title": "On the TV",
+     "text": "SmartTube's interface for a remote control, with the rows you choose."
+    },
+    {
+     "title": "On the computer",
+     "text": "YouTube's TV page without adverts on the screen you pick, for a monitor across the room."
+    },
+    {
+     "title": "Move the subtitles",
+     "text": "One button when they cover something that matters."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Home",
+   "text": "Every section: shown or hidden, its place, its size, in rows or a grid."
+  },
+  {
+   "title": "Quality",
+   "text": "A usual one and a highest one, so mobile data is not eaten up."
+  },
+  {
+   "title": "Speed",
+   "text": "Kept from one video to the next, or fresh each time."
+  },
+  {
+   "title": "Subtitles",
+   "text": "Language, place on the picture, on or off to begin with."
+  },
+  {
+   "title": "What is skipped",
+   "text": "For each kind (sponsor, intro, reminder to subscribe and others): skip, offer, or leave alone."
+  },
+  {
+   "title": "When a video ends",
+   "text": "Play the next, play it again, shuffle, stop, or close the player."
+  },
+  {
+   "title": "When you leave",
+   "text": "Small window, sound only, or stop."
+  },
+  {
+   "title": "Which services you have",
+   "text": "Tick them and your country, and films from others stay out of the way."
+  },
+  {
+   "title": "TV rows",
+   "text": "Choose what the TV's home shows."
+  },
+  {
+   "title": "Colours",
+   "text": "On the TV, eutube's own or SmartTube's other ones."
+  },
+  {
+   "title": "Account or none",
+   "text": "Sign in with a code, or never."
+  },
+  {
+   "title": "What is remembered",
+   "text": "Watched videos, places to go on from, hidden videos and the queue, each cleared on its own."
+  },
+  {
+   "title": "Take it with you",
+   "text": "Save your sources and the arrangement of home to a file and read them in again."
+  }
+ ],
+ "together": [
+  {
+   "app": "eubrowser",
+   "text": "On the computer, the TV's controls appear in the address bar."
+  },
+  {
+   "app": "eumusic",
+   "text": "Pauses eutube when something else starts."
+  },
+  {
+   "app": "euinstaller",
+   "text": "Brings eutube to the TV and keeps it up to date."
+  }
+ ],
+ "needs": {
+  "internet": "Yes: to YouTube for videos, to SponsorBlock for what to skip, to the sources you add, and, with your own key, to a film search service. Nothing goes to us.",
+  "permissions": [
+   {
+    "name": "Notifications",
+    "why": "For the controls while something plays."
+   },
+   {
+    "name": "Keep playing",
+    "why": "So sound goes on when you leave the app."
+   },
+   {
+    "name": "Wi-Fi discovery",
+    "why": "To find your TV."
+   },
+   {
+    "name": "Microphone",
+    "why": "For searching by voice, on the TV."
+   },
+   {
+    "name": "Show over other apps",
+    "why": "For the small window on some devices."
+   },
+   {
+    "name": "Files",
+    "why": "To save and read your settings."
+   }
+  ],
+  "account": "None needed. A Google account if you want your own recommendations; a free key of your own for films and series.",
+  "system": "Phone: Android 8 or newer. TV: Android TV or Google TV. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "The TV version in our colours has not been seen on a real television yet.",
+  "On the computer it has been tried on a stand-in page only.",
+  "The search for films and series has not been run with a real key yet. It allows 1,000 searches a month for free.",
+  "When YouTube changes something, playing can stop until SmartTube and we catch up."
+ ],
+ "source": "eutube",
+ "builton": "SmartTube by yuliskov (MIT). Not made by or connected with YouTube or Google.",
+ "shots": [
+  {
+   "file": "eutube-computer.webp",
+   "where": "computer",
+   "caption": "On the computer: search, and go on where you stopped"
+  },
+  {
+   "file": "eutube-settings.webp",
+   "where": "phone",
+   "caption": "How it plays, in one searchable list"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "On the computer, eutube is now a window like any other: it remembers its size, has a start page with search and what you were watching, and fills the screen only when you ask. The TV screen for your phone is still there, in the gear.",
+    "On the phone, Play on TV looks harder for TVs on your Wi-Fi, and linking with the TV's code is right on the screen."
+   ]
+  },
+  {
+   "date": "2026-12-19",
+   "items": [
+    "In euinstaller, for the phone and the TV."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "On the computer, with the phone as remote.",
+    "Films and series from your services in the same search."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "The phone's home is one page you arrange.",
+    "The TV is found with nothing to set up."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "A button that moves the subtitles out of the way.",
+    "Without signing in, the phone starts with Music instead of an empty page."
+   ]
+  }
+ ]
+}

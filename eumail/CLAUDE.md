@@ -425,6 +425,11 @@ eu-seam's providers answer it.
 
 ## State
 
+2026-12-20 (phone): **read mails and the line under a subject can be read in the dark**: upstream draws both in
+`colorOutline`, which on the family's grounds was dark brown on black; `MessageViewHolderColors.kt` now takes
+`colorOnSurfaceVariant` (apply.py, one named edit, two places). Seen on an emulator before; `out/eumail.apk` built with it.
+Pictures for the store's page (desktop): `desktop/tests/store_shots.py <engine> <folder>`, made-up mails, nothing sent.
+
 2026-12-18 (phone; docs/EUMAIL.md §18): **the tones follow the day and the seasons**, as in every family app: the
 Compose screens through the theme library (EumailTide.follow), the older screens through theme overlays made from
 EuTide; Settings › Display › "Tones follow the day and seasons", on by default; eumeter's "Apply to all" reaches it

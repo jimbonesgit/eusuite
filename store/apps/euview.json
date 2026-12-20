@@ -1,0 +1,195 @@
+{
+ "app": "euview",
+ "line": "Opens almost any file, and lets you fix the small things on the spot.",
+ "about": [
+  "euview is for the moment you tap a file and just want to see it: a picture, a PDF, a book, a table, a song, a mail saved as a file, an archive.",
+  "And for small changes: correct a line of text, crop a picture, mark up a PDF, change a cell.",
+  "It has no internet permission. It opens the file you give it and nothing else."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "What it opens",
+   "items": [
+    {
+     "title": "Text, notes and code",
+     "text": "With colours for code, and Markdown shown as a page or as text."
+    },
+    {
+     "title": "Tables",
+     "text": "CSV files as a table you can edit."
+    },
+    {
+     "title": "Pictures",
+     "text": "Zoom far into large ones, pause an animated one, see where and when it was taken."
+    },
+    {
+     "title": "PDF",
+     "text": "Search, jump to a page, copy text, open ones with a password."
+    },
+    {
+     "title": "Office files",
+     "text": "Documents, sheets and slides to read, with light editing."
+    },
+    {
+     "title": "Books",
+     "text": "EPUB, Kindle files without a lock, FB2 and comic archives on the phone; EPUB on the computer."
+    },
+    {
+     "title": "Sound and video",
+     "text": "With speed, subtitles, sound tracks, a small window over other apps, and playing on when you leave."
+    },
+    {
+     "title": "Archives, mails, calendars, contact cards",
+     "text": "Looked into without importing them anywhere."
+    }
+   ]
+  },
+  {
+   "title": "What it changes",
+   "items": [
+    {
+     "title": "Text",
+     "text": "Edit with find and replace, and undo."
+    },
+    {
+     "title": "Pictures",
+     "text": "Crop and turn."
+    },
+    {
+     "title": "PDFs",
+     "text": "Highlight, write, draw, or add a picture, in the colour and thickness you pick. It is saved in the PDF itself, so others see it."
+    },
+    {
+     "title": "Print",
+     "text": "From any of them."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Accent",
+   "text": "Orange, amber, rose, violet, blue, teal or green."
+  },
+  {
+   "title": "Dark, light, or as the device",
+   "text": "And whether the background follows the hour and season."
+  },
+  {
+   "title": "Reading",
+   "text": "Text small, normal or large; lines narrow, normal or wide."
+  },
+  {
+   "title": "Code",
+   "text": "Long lines wrapped or left to run."
+  },
+  {
+   "title": "Playing",
+   "text": "Start at once or wait, what to do at the end, keep playing when you leave, the speed."
+  },
+  {
+   "title": "Marks in a PDF",
+   "text": "Colour and thickness for highlighting, drawing and writing."
+  },
+  {
+   "title": "What it remembers",
+   "text": "Keep a list of recent files, or remember nothing."
+  }
+ ],
+ "together": [
+  {
+   "app": "euoffice",
+   "text": "When it is installed, Edit on an office file opens it there, in a full editor."
+  },
+  {
+   "app": "eufiles",
+   "text": "Files you tap there open here."
+  },
+  {
+   "app": "eubooks",
+   "text": "For reading a whole library, with highlights and notes."
+  }
+ ],
+ "needs": {
+  "internet": "None.",
+  "permissions": [
+   {
+    "name": "Keep playing in the background",
+    "why": "Only used after you say yes to keeping sound going when you leave."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "HEIC and AVIF pictures do not open on the computer.",
+  "On the computer, books are EPUB only.",
+  "On the computer, sound and video use VLC's engine and PDFs use the poppler tools; both are common on Linux.",
+  "Editing office files here is light. Complicated layouts are better in euoffice."
+ ],
+ "source": "euview",
+ "builton": "pdf.js (Apache 2.0), foliate-js (MIT) and OpenDocument.core (MPL 2.0). On the computer, VLC's engine and poppler from your system.",
+ "shots": [
+  {
+   "file": "euview-pdf.webp",
+   "where": "phone",
+   "caption": "Highlighting, writing and drawing in a PDF"
+  },
+  {
+   "file": "euview-text.webp",
+   "where": "phone",
+   "caption": "Markdown as a page, with boxes to tick"
+  },
+  {
+   "file": "euview-table.webp",
+   "where": "phone",
+   "caption": "A CSV file as a table"
+  },
+  {
+   "file": "euview-picture.webp",
+   "where": "phone",
+   "caption": "A picture, with nothing in its way"
+  },
+  {
+   "file": "euview-sound.webp",
+   "where": "phone",
+   "caption": "Sound, with speed and more behind the dots"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "On the phone, PDFs and EPUB books open again. They had come up blank."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "On the computer: mark up a PDF, and play sound and video."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "Edit on an office file opens euoffice when it is installed."
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "items": [
+    "More kinds of file open in place."
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "items": [
+    "A pinch zooms a video."
+   ]
+  }
+ ]
+}

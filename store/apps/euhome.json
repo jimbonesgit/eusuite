@@ -1,0 +1,228 @@
+{
+ "app": "euhome",
+ "line": "Lets eumeter act on your phone; on the computer, one window for the whole family.",
+ "about": [
+  "On the phone, euhome holds the accesses that eumeter itself should not have: turning the screen off, quick switches, other apps' widgets, notification dots, holding apps back. You grant only the ones you want, one at a time, and each says what it is for and whether it works.",
+  "On the computer it is a window that lists every family app, its windows and its tabs, and lets you gather any of them in one place.",
+  "It has no internet permission on the phone."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "On the phone",
+   "items": [
+    {
+     "title": "Screen and power",
+     "text": "A tile in eumeter that turns the screen off, opens the power menu, or pulls down the notification shade."
+    },
+    {
+     "title": "Quick switches",
+     "text": "Bluetooth, brightness and do not disturb from a tile, with the tile lit when the thing is on."
+    },
+    {
+     "title": "Widgets of other apps",
+     "text": "Live widgets from your other apps, inside eumeter's own home."
+    },
+    {
+     "title": "Notification dots and the bell",
+     "text": "Dots on app tiles, and a bell in eumeter that can hold notifications back and give them to you when you are ready."
+    },
+    {
+     "title": "Phone use",
+     "text": "If you want it, a record of which apps were used and for how long, kept in eumeter. Off until you turn it on."
+    }
+   ]
+  },
+  {
+   "title": "Holding apps back",
+   "items": [
+    {
+     "title": "Blocks that a routine starts",
+     "text": "eumeter's routines can hold back apps for a while; euhome is what puts the quiet page in front of them."
+    },
+    {
+     "title": "Try it first",
+     "text": "A 20-second test block shows exactly what happens before you rely on it."
+    },
+    {
+     "title": "People who always get through",
+     "text": "Choose contacts whose calls still ring during a block."
+    },
+    {
+     "title": "A way out",
+     "text": "Ending a block is always possible, with the wait you set, and one button turns everything off."
+    },
+    {
+     "title": "Hide the clock",
+     "text": "Covers the time at the top of the screen in other apps while you would rather not see it."
+    }
+   ]
+  },
+  {
+   "title": "On the computer",
+   "items": [
+    {
+     "title": "Every app and window at a glance",
+     "text": "All family apps, which are open, and the tabs each one holds."
+    },
+    {
+     "title": "Bring tabs together",
+     "text": "Drag a tab, or use Bring here or Bring every tab here: mail, a note, a web page and a file side by side in one window."
+    },
+    {
+     "title": "Send them back",
+     "text": "A tab returns to its own app's window when you say so."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Only the accesses you grant",
+   "text": "Each access is separate. Grant screen off and nothing else, or all of them. The list shows what is on and really working."
+  },
+  {
+   "title": "Where the clock cover sits",
+   "text": "Left, middle or right, to match your phone's status bar."
+  },
+  {
+   "title": "What the bell keeps",
+   "text": "Keep copies of held notifications, only of conversations, or none. Set from eumeter."
+  },
+  {
+   "title": "Who gets through",
+   "text": "The people allowed during a block are your choice."
+  },
+  {
+   "title": "What phone use records",
+   "text": "Nothing until you turn it on, in eumeter's own list of what is recorded."
+  },
+  {
+   "title": "Which apps share a window",
+   "text": "On the computer you decide which tabs stand together, and in what order."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "euhome exists mainly for eumeter: its tiles, routines and bell use these accesses."
+  },
+  {
+   "app": "eutime",
+   "text": "Follows the same “hide the clock” choice."
+  },
+  {
+   "app": "eubrowser",
+   "text": "On the computer its tabs can stand in euhome's window, like most of the family's. eusafe's never leave its own."
+  }
+ ],
+ "needs": {
+  "internet": "None on the phone. It cannot send anything anywhere.",
+  "permissions": [
+   {
+    "name": "Accessibility, in three separate switches",
+    "why": "One for screen off, the power menu and the shade; one for holding apps back; one for covering the clock. Each can be granted without the others."
+   },
+   {
+    "name": "Notification access",
+    "why": "For dots on tiles and for the bell."
+   },
+   {
+    "name": "Usage access",
+    "why": "To hold apps back and, if you turn it on, to record phone use."
+   },
+   {
+    "name": "Modify system settings",
+    "why": "To change brightness from a tile."
+   },
+   {
+    "name": "Do not disturb access",
+    "why": "To switch it from a tile."
+   },
+   {
+    "name": "Nearby devices (Bluetooth)",
+    "why": "To show and change Bluetooth from a tile."
+   },
+   {
+    "name": "Contacts and call screening",
+    "why": "So the people you chose can still call during a block."
+   },
+   {
+    "name": "NFC and network state",
+    "why": "To show on a tile whether NFC or Wi-Fi is on."
+   },
+   {
+    "name": "Exact alarms, and start with the phone",
+    "why": "So a block ends when it should, even after a restart."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian. Gathering tabs on the computer uses the family's extension for the GNOME desktop."
+ },
+ "notyet": [
+  "On its own the phone app does little: it is made to serve eumeter.",
+  "Some phones stop apps like this in the background; euhome says so when an access is granted but not working.",
+  "Gathering windows on the computer works on the GNOME desktop only."
+ ],
+ "source": "euhome",
+ "builton": "",
+ "shots": [
+  {
+   "file": "euhome-accesses.webp",
+   "where": "phone",
+   "caption": "Each access on its own line, with whether it is on"
+  },
+  {
+   "file": "euhome-block.webp",
+   "where": "phone",
+   "caption": "The quiet page in front of an app that is held back"
+  },
+  {
+   "file": "euhome-blocking.webp",
+   "where": "phone",
+   "caption": "Blocking: a test that ends by itself, and who may still reach you"
+  },
+  {
+   "file": "euhome-clock-cover.webp",
+   "where": "phone",
+   "caption": "Hiding the clock in other apps"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "The page that says an app is held back shows again instead of being covered by the home screen."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "Tabs from eumeter, eustudio and eusync can be gathered too."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "Ctrl+Shift+T brings back the last closed tab, also one that came from another app."
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "items": [
+    "A status list at the top: “on” now means it works.",
+    "Accesses are granted step by step.",
+    "The clock can be covered in other apps."
+   ]
+  },
+  {
+   "date": "2026-11-21",
+   "items": [
+    "Apps can be held back by a routine, with a 20-second test."
+   ]
+  }
+ ]
+}

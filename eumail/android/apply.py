@@ -455,6 +455,12 @@ def main(src):
          "        val htmlText = checkNotNull(currentHtmlText)\n",
          "    private fun refreshDisplayedContent() {\n"
          "        val htmlText = EumailTranslateLine.shown(this) ?: checkNotNull(currentHtmlText) // eumail: the translation while it is shown\n")
+    # READ MAILS WERE NEARLY INVISIBLE (seen 2026-12-20): upstream writes a read mail's line and every preview in its OUTLINE
+    # colour, a mid grey there; the family's outline is a hairline's colour, dark brown on near black. The family's muted text it is.
+    hues = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/item/MessageViewHolderColors.kt"
+    for part in ("read", "previewText"):
+        edit(hues, f"the mail list: {part} can be read", f"                {part} = theme.resolveColorAttribute(MaterialR.attr.colorOutline),",
+             f"                {part} = theme.resolveColorAttribute(MaterialR.attr.colorOnSurfaceVariant),")
     edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/general/GeneralSettingsFragment.kt", "the setting: mails in another language",
          "        setPreferencesFromResource(R.xml.general_settings, rootKey)\n",
          "        setPreferencesFromResource(R.xml.general_settings, rootKey)\n"

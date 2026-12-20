@@ -2,8 +2,8 @@
 
 > **Jim's first run: pick up here** (written 20 December 2026; only for Jim, and goes once this is done)
 >
-> The Gmail account has been removed from eumail on the phone. First, in euinstaller: **Look now**, and update eumail
-> (its sign-in screens now say what each kind of account needs). Then:
+> The Gmail account has been removed from eumail on the phone. First, in euinstaller: **Updates** › **Check for updates** › **Update all**
+> (eumail's sign-in screens now say what each kind of account needs; euinstaller is a store now, with a page for every app). Then:
 >
 > 1. Get the sign-in code onto the phone: the part after `google.client_id=` in
 >    `eumail/android/oauth-clients.local.properties`. Send it to yourself privately (Signal › Note to Self).
@@ -84,7 +84,8 @@ works. "Tried" is what has been checked so far.
    source** › Back › **Install**. If Play Protect says it doesn't know the app: **More details** › **Install anyway**.
    Both are Android's usual questions for an app that is not from its store.
 4. Open **euinstaller**. At the top touch **Allow euinstaller to install apps**, switch it on, and come back.
-5. Beside each app you want, touch **Get**, and say yes when Android asks. If one says **Needs a newer Android**, this
+5. Touch an app's name to see what it does: pictures, features, what it asks for, what it cannot do yet. Beside each
+   app you want, touch **Get**, and say yes when Android asks. If one says **Needs a newer Android**, this
    phone is too old for that one. What this guide uses:
 
    | App | For |
@@ -100,7 +101,8 @@ works. "Tried" is what has been checked so far.
    | eumeter, eusync | a diary of your day, and what carries it and your passwords between phone and computer |
 
 From then on euinstaller brings newer builds once a day on Wi-Fi. On Android 12 and newer it does so without asking
-(the first time for an app you installed another way, it asks once). **Look now** at the bottom does it at once.
+(the first time for an app you installed another way, it asks once). **Updates** › **Check for updates** does it at once,
+and says what each update brings.
 
 If an app later says Android **restricted** a setting (notification access, autofill): Settings › Apps › that app ›
 **⋮** at the top › **Allow restricted settings**, then try again.
@@ -116,16 +118,13 @@ If an app later says Android **restricted** a setting (notification access, auto
        sudo apt install ~/Downloads/euinstaller.deb
 
    A last line about "unsandboxed" download or `_apt` is harmless.
-3. See which apps there are, then get the ones you want, or all of them (about 1.7 GB):
+3. Open **euinstaller** from your apps. Click an app's name to see what it does; click **Get** beside the ones you want
+   (all of them are about 1.7 GB). It asks for your password.
 
-       sudo eu-apply-updates get
-       sudo eu-apply-updates get eusafe eubrowser eumail eufiles
-       sudo eu-apply-updates get all
-
-   It ends with one line per app: **installed**, or NOT INSTALLED and where the reason is written.
-4. Open them from the menu like any program. eubrowser, eumail and eutube set themselves up the first time you open
+   Rather type? `sudo eu-apply-updates get all` gets every app, or name them: `sudo eu-apply-updates get eusafe eumail`.
+4. Open them there (**Open**) or from the menu like any program. eubrowser, eumail and eutube set themselves up the first time you open
    them (they fetch Firefox or Thunderbird, which they are built on, from Mozilla; a minute or two).
-5. Only if you want other programs' windows as tabs inside these apps, and only on Ubuntu's normal desktop (GNOME): after `get all` or `get eushell`, log
+5. Only if you want other programs' windows as tabs inside these apps, and only on Ubuntu's normal desktop (GNOME): get **eushell** in euinstaller too, log
    out and in, then:
 
        gnome-extensions enable eushell@eumeter.com

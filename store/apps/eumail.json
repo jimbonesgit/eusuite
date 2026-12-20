@@ -1,0 +1,286 @@
+{
+ "app": "eumail",
+ "line": "Mail without adverts or a middleman: Thunderbird, made calmer and easier.",
+ "about": [
+  "eumail is Thunderbird, the open mail program, with a layer of ours. Your mail goes straight between your device and your own provider; we never see it.",
+  "From Thunderbird come any number of accounts of almost any provider, folders, filters, encryption and years of care. From us come conversations you can read in one go, undo and send later, writing in the corner while you read, tiles in the empty space, and translation on your own device."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Reading",
+   "items": [
+    {
+     "title": "Conversations",
+     "text": "A whole exchange on one page, quoted parts folded away, everyone named in the list."
+    },
+    {
+     "title": "All accounts together",
+     "text": "One inbox for all, or each on its own."
+    },
+    {
+     "title": "Translate on your device",
+     "text": "A mail in another language can be translated without being sent anywhere; the language's files are fetched once."
+    },
+    {
+     "title": "Search that understands people",
+     "text": "Names however you have written them, suggestions as you type, best matches first (computer)."
+    },
+    {
+     "title": "New mail at once",
+     "text": "Pushed by the server where the provider allows it, or checked as often as you say."
+    }
+   ]
+  },
+  {
+   "title": "Writing",
+   "items": [
+    {
+     "title": "Write while you read",
+     "text": "On the computer new mails open in the corner, several at once, and can fold to a bar or fill the window."
+    },
+    {
+     "title": "Undo send",
+     "text": "A few seconds to change your mind."
+    },
+    {
+     "title": "Send later",
+     "text": "This evening, tomorrow morning, Monday, or your own time."
+    },
+    {
+     "title": "Templates and addresses",
+     "text": "Save mails you write often, and send from any of your addresses with its own signature."
+    },
+    {
+     "title": "A last look",
+     "text": "Tells you when the subject is empty or a promised attachment is missing (computer)."
+    }
+   ]
+  },
+  {
+   "title": "Keeping order",
+   "items": [
+    {
+     "title": "Archive, delete, undo",
+     "text": "On the phone by swiping, with Undo after a delete."
+    },
+    {
+     "title": "Snooze",
+     "text": "Put a mail away and have it come back later (computer)."
+    },
+    {
+     "title": "Labels",
+     "text": "Gmail's labels shown and changed from the mail (computer)."
+    },
+    {
+     "title": "Filters and folders",
+     "text": "Thunderbird's own, all still there."
+    },
+    {
+     "title": "Tiles where no mail is open",
+     "text": "Unread, people, a folder or a saved search in the empty space (computer)."
+    }
+   ]
+  },
+  {
+   "title": "Signing in",
+   "items": [
+    {
+     "title": "Type your address",
+     "text": "eumail shows, before you pick a way, what your provider asks for."
+    },
+    {
+     "title": "Gmail on the phone",
+     "text": "With an app password that Google makes for you, or with a sign-in code if you were given one or made your own."
+    },
+    {
+     "title": "From the computer to the phone",
+     "text": "Show a code on the computer and scan it. Accounts that use a password come over ready; a Gmail account still asks for its app password."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "How conversations are listed",
+   "text": "One line per conversation, opened out, or every mail by itself."
+  },
+  {
+   "title": "Conversation view or plain",
+   "text": "One page for the exchange, or Thunderbird's own way."
+  },
+  {
+   "title": "A corner or the whole window",
+   "text": "Where a new mail opens, and whether replies follow."
+  },
+  {
+   "title": "Undo time",
+   "text": "How long a mail waits before it goes, or no waiting."
+  },
+  {
+   "title": "Keys",
+   "text": "Gmail's one-letter keys, or Thunderbird's."
+  },
+  {
+   "title": "The empty area",
+   "text": "Arrange tiles, resize them, take them off, or leave it plain."
+  },
+  {
+   "title": "Other languages",
+   "text": "Translate, offer to, or leave alone; and languages never to translate."
+  },
+  {
+   "title": "One line or two",
+   "text": "How much the mail list shows of each mail."
+  },
+  {
+   "title": "What else Thunderbird has",
+   "text": "Calendar, tasks, chat and address book are tucked away; one switch brings them back."
+  },
+  {
+   "title": "How new mail arrives",
+   "text": "At once, every so many minutes, or only when you ask, per account."
+  },
+  {
+   "title": "Swipes and actions on the phone",
+   "text": "What a swipe to each side does, in Settings."
+  },
+  {
+   "title": "Look",
+   "text": "Dark, light or as the device; backgrounds follow the hour or keep still."
+  },
+  {
+   "title": "Pasted text and attachments",
+   "text": "Whether pasted text loses its colours, and whether attachments open by what they really are."
+  },
+  {
+   "title": "Extensions",
+   "text": "On the computer, Thunderbird's add-ons can be installed."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumessages",
+   "text": "Shows your mail beside your messages, if you choose."
+  },
+  {
+   "app": "eumeter",
+   "text": "A mail can become a reminder or a tile on your home; a link to it can stand in a note."
+  },
+  {
+   "app": "eubrowser",
+   "text": "On the computer mail can stand in a tab next to your pages."
+  },
+  {
+   "app": "euview",
+   "text": "Attachments open there, or in whatever program you pick."
+  }
+ ],
+ "needs": {
+  "internet": "Yes: with your own mail provider. Looking up a provider's settings, and language files for translating, come from Thunderbird and Mozilla. Nothing goes to us.",
+  "permissions": [
+   {
+    "name": "Notifications",
+    "why": "To tell you about new mail and sign-in problems."
+   },
+   {
+    "name": "Contacts",
+    "why": "To suggest addresses from your phone's address book."
+   },
+   {
+    "name": "Camera",
+    "why": "Only to scan the code that brings accounts from your computer."
+   },
+   {
+    "name": "Exact alarms",
+    "why": "To keep new mail arriving at once, and to send a planned mail on time."
+   },
+   {
+    "name": "Keep a connection open",
+    "why": "For mail that arrives at once. It uses a little battery and can be turned off."
+   },
+   {
+    "name": "Fingerprint",
+    "why": "To guard certain actions, if you choose."
+   }
+  ],
+  "account": "Your own mail account. For Gmail on the phone: an app password (made at Google under 2-Step Verification), or a sign-in code.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "Outlook.com and Hotmail cannot sign in on the phone yet; on the computer they can use Microsoft's own page.",
+  "Many work and school accounts cannot sign in on the phone for the same reason.",
+  "The sign-in code for Google on the phone is new and has not been tried with Google yet. It is for people who were given one, at most 100, or who register their own for free.",
+  "Scanning the computer's code does not bring a Gmail sign-in with it: the phone asks for an app password.",
+  "Snooze, tiles, labels and the writing corner are on the computer only."
+ ],
+ "source": "eumail",
+ "builton": "Thunderbird for Android (Apache 2.0) on the phone and Thunderbird (MPL 2.0) on the computer. eumail is not Thunderbird's and carries none of its marks.",
+ "shots": [
+  {
+   "file": "eumail-conversation.webp",
+   "where": "computer",
+   "caption": "A whole exchange on one page"
+  },
+  {
+   "file": "eumail-write.webp",
+   "where": "computer",
+   "caption": "Writing in the corner while the mail stays open"
+  },
+  {
+   "file": "eumail-tiles.webp",
+   "where": "computer",
+   "caption": "Your own tiles where no mail is open"
+  },
+  {
+   "file": "eumail-inbox.webp",
+   "where": "phone",
+   "caption": "The inbox on the phone"
+  },
+  {
+   "file": "eumail-mail.webp",
+   "where": "phone",
+   "caption": "A mail, with Reply and Reply all side by side"
+  },
+  {
+   "file": "eumail-drawer.webp",
+   "where": "phone",
+   "caption": "Folders, and how new mail arrives"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    "On the phone, mails you have read and the line under each subject can be read again in the dark. They were almost black.",
+    "Before you pick a way to sign in, eumail says what your provider asks for and what cannot work yet.",
+    "If signing in fails, it says why and what to do."
+   ]
+  },
+  {
+   "date": "2026-12-19",
+   "items": [
+    "Only mail by default; Thunderbird's calendar, tasks and chat are a switch away.",
+    "Translation choices per language.",
+    "A sign-in code for Google on the phone."
+   ]
+  },
+  {
+   "date": "2026-12-18",
+   "items": [
+    "Tiles in the empty area of the window.",
+    "Addresses you write from, each with its signature, found in your sent mail.",
+    "On the phone the background follows the hour and season, with a switch."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "An attachment opens as the kind of file it really is."
+   ]
+  }
+ ]
+}

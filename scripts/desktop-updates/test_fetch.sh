@@ -97,6 +97,27 @@ out=$(EU_UPDATES_DPKG="$T/dpkg-ok" EU_UPDATES_OPT="$T/opt" EU_UPDATES_POLL=1 tim
 check "a named one is fetched and installed ($(tail -1 <<<"$out"))" bash -c "[ $rc = 0 ] && cmp -s '$T/state/current/eutbeta.deb' '$T/rel/eutbeta_1.0_all.deb'"
 "$H" get 'rm -rf' >/dev/null 2>&1; check "a name that is no app's is refused" [ "$?" = 2 ]
 
+echo "== get by name an app this computer built itself"
+echo cccccc1 > "$T/state/from/eutdelta"; rm -f "$T/state/public/eutdelta" "$T/state/current/eutdelta.deb"
+out=$(EU_UPDATES_DPKG="$T/dpkg-ok" EU_UPDATES_OPT="$T/opt" EU_UPDATES_POLL=1 timeout 60 "$H" get eutdelta 2>&1); rc=$?
+check "takes the list's build in its place ($(tail -1 <<<"$out"))" bash -c "[ $rc = 0 ] && cmp -s '$T/state/current/eutdelta.deb' '$T/rel/eutdelta_1.0_all.deb'"
+
+echo "== remove"
+printf '#!/bin/sh\necho "$@" >> "%s/asked"\nexit 0\n' "$T" > "$T/dpkg-says"; chmod +x "$T/dpkg-says"
+rem() { EU_UPDATES_DPKG="$T/dpkg-says" EU_UPDATES_OPT="$T/opt" timeout 60 "$H" remove "$@" 2>&1; }
+out=$(rem eutbeta); rc=$?
+check "an app named is taken off with dpkg -r ($(tail -1 <<<"$out"))" bash -c "[ $rc = 0 ] && grep -qx -- '-r eutbeta' '$T/asked'"
+check "  never purged" bash -c "! grep -q -- '-P\|purge' '$T/asked'"
+check "  and its kept package goes with it" test ! -e "$T/state/current/eutbeta.deb"
+: > "$T/asked"; rem euinstaller >/dev/null; r1=$?; rem 'eut beta' >/dev/null; r2=$?; rem firefox >/dev/null; r3=$?; rem euruntime12 >/dev/null; r4=$?
+check "euinstaller itself, the shared Java and what is not the family's are refused" bash -c "[ '$r1$r2$r3$r4' = 2222 ] && [ ! -s '$T/asked' ]"
+
+echo "== what the window may ask for as root (do)"
+sed "s|^exec /usr/local/sbin/eu-apply-updates|exec echo RUN|" "$here/do" > "$T/do"; chmod +x "$T/do"
+may() { [ "$("$T/do" "$@" 2>/dev/null)" = "RUN $*" ]; }; no() { ! "$T/do" "$@" >/dev/null 2>&1; }
+check "get and remove with names, fetch on and off" bash -c "$(declare -f may); T='$T'; may get eumeter eutime && may remove eubooks && may fetch on && may fetch off"
+check "nothing else: no file, no option, no other word, no empty ask" bash -c "$(declare -f no); T='$T'; no stage /tmp/a.deb && no get && no get /tmp/a.deb && no get --from && no remove 'eu a' && no fetch && no run && no"
+
 echo "== nothing left in the download folder"
 check "no part files" bash -c "! ls '$T/state/fetch/'*.part '$T/state/fetch/'*.deb >/dev/null 2>&1"
 

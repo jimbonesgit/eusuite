@@ -57,13 +57,25 @@ data class PhoneBuild(
     val versionCode: Long, val versionName: String, val minSdk: Int, val signer: String,
 )
 
+/** One package for a computer in a list. */
+data class DeskBuild(
+    val app: String, val pkg: String, val file: String, val size: Long, val sha256: String, val built: Long, val version: String, val arch: String,
+)
+
+/** A file of the release that is no app (the store's pages). */
+data class ListedFile(val file: String, val size: Long, val sha256: String)
+
 data class FamilyIndex(
     val published: String, val release: String, val base: String, val commit: String, val phone: List<PhoneBuild>,
+    val computer: List<DeskBuild> = emptyList(),
+    /** The store's pages (StorePages.kt); null in a list older than the store. */
+    val store: ListedFile? = null,
 ) {
     fun urlOf(b: PhoneBuild) = base + b.file
 }
 
 object IndexReader {
+    private val SUM = Regex("[0-9a-f]{64}")
     private val TIME = Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ")
 
     /**
@@ -90,8 +102,18 @@ object IndexReader {
             PhoneBuild(e.optString("app").ifBlank { pkg }, pkg, file, e.optLong("size"), sum, built,
                 e.optLong("versionCode"), e.optString("versionName"), e.optInt("minSdk", 26), e.optString("signer"))
         }.distinctBy { it.pkg }
+        val desk = d.optJSONArray("computer")
+        val packages = (0 until (desk?.length() ?: 0)).mapNotNull { i ->
+            val e = desk!!.optJSONObject(i) ?: return@mapNotNull null
+            val pkg = e.optString("package"); val file = e.optString("file"); val sum = e.optString("sha256")
+            if (!Regex("eu[a-z0-9]+").matches(pkg) || !Regex("[A-Za-z0-9._+~-]+\\.deb").matches(file) || !SUM.matches(sum)) return@mapNotNull null
+            val built = parseTime(e.optString("built")) ?: return@mapNotNull null
+            DeskBuild(e.optString("app").ifBlank { pkg }, pkg, file, e.optLong("size"), sum, built, e.optString("version"), e.optString("arch"))
+        }.distinctBy { it.pkg }
+        val store = d.optJSONObject("store")?.let { ListedFile(it.optString("file"), it.optLong("size"), it.optString("sha256")) }
+            ?.takeIf { it.file == "eu-store.json" && SUM.matches(it.sha256) && it.size in 1..StoreReader.MOST_BYTES }
         val commit = d.optString("commit").takeIf { Regex("[0-9a-f]{7,64}").matches(it) } ?: ""
-        return Result.success(FamilyIndex(published, d.optString("release"), base.let { if (it.endsWith("/")) it else "$it/" }, commit, builds))
+        return Result.success(FamilyIndex(published, d.optString("release"), base.let { if (it.endsWith("/")) it else "$it/" }, commit, builds, packages, store))
     }
 
     fun parseTime(s: String): Long? = if (!TIME.matches(s)) null else runCatching {
@@ -118,6 +140,8 @@ class Refused(why: String) : Exception(why)
 data class Installed(
     val versionName: String?, val lastUpdate: Long, val sha256: String?, val builtFrom: String? = null, val builtFromAt: Long? = null,
     val fromList: Boolean = false,
+    /** The list's file this install was once found to be the same as, by its source: from then on the list is followed. */
+    val sameAs: String? = null,
 )
 
 enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
@@ -126,22 +150,58 @@ enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
  * IS THE LIST'S BUILD NEWER THAN THIS PHONE'S? The family's version numbers do not move with every build, so:
  *   - the same file (SHA-256) is up to date;
  *   - an install built from the very source the list was built from (install-phone.sh says so) is up to date;
+ *   - an install once found to be the same as a list's build follows the list from then on: while the list still names
+ *     that build it is up to date, when it names another that is the update (Jim, 2026-12-20: after the second release
+ *     "a lot of my apps are also now weirdly saying newer than public when they before said up to date": the release's
+ *     commit had moved, the apps' builds had not);
  *   - an app that came from the public list follows the list: whatever the newest list has instead is the update (also a
  *     build made before that install and published after it: an app got at noon, a release built that morning and
  *     published in the evening);
  *   - a build made after this phone last installed the app is an update;
  *   - otherwise this phone's own build is the newer (a developer's phone), and nothing is offered over it.
  */
-fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind = when {
-    sdk < b.minSdk -> Kind.NEEDS_ANDROID
+fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind =
+    if (sdk < b.minSdk) Kind.NEEDS_ANDROID else decide(b.sha256, b.built, i, commit)
+
+/** The same on any device: the list's file [sum], built at [built]. */
+fun decide(sum: String, built: Long, i: Installed?, commit: String): Kind = when {
     i == null -> Kind.GET
-    i.sha256 == b.sha256 -> Kind.UP_TO_DATE
-    commit.isNotEmpty() && i.builtFrom == commit && i.builtFromAt == i.lastUpdate -> Kind.UP_TO_DATE
-    i.fromList -> Kind.UPDATE
-    b.built > i.lastUpdate -> Kind.UPDATE
+    i.sha256 == sum || i.sameAs == sum -> Kind.UP_TO_DATE
+    sameSource(i, commit) -> Kind.UP_TO_DATE
+    i.fromList || i.sameAs != null -> Kind.UPDATE
+    built > i.lastUpdate -> Kind.UPDATE
     else -> Kind.NEWER_HERE
 }
+
+/** Was this install built from the very source the list was? */
+fun sameSource(i: Installed, commit: String): Boolean = commit.isNotEmpty() && i.builtFrom == commit && i.builtFromAt == i.lastUpdate
 
 /** May an archive signed by [signers] (SHA-256 of each certificate) go on? Android 9 on: the family key; Android 8: the key it began with. */
 fun signedByFamily(signers: Collection<String>, sdk: Int): Boolean =
     if (sdk >= 28) signers.toSet() == setOf(Family.RELEASE_CERT) else signers.toSet() == setOf(Family.DEBUG_CERT) || signers.toSet() == setOf(Family.RELEASE_CERT)
+
+/**
+ * THE LAST LIST BELIEVED, kept as it came with its signature, so the store opens on what it knows and checks for news
+ * after (Jim, 2026-12-20). Read back it is believed no more than a fresh one: the signature is checked again.
+ */
+class KeptList(private val dir: java.io.File) {
+    private val json = java.io.File(dir, "list.json"); private val sig = java.io.File(dir, "list.json.sig")
+    fun keep(list: ByteArray, signature: ByteArray) { runCatching {
+        dir.mkdirs()
+        for ((f, b) in listOf(sig to signature, json to list)) { val t = java.io.File(dir, f.name + ".tmp"); t.writeBytes(b); if (!t.renameTo(f)) t.delete() }
+    } }
+    /** Null: none yet, or not whole (a list half replaced has another's signature; the next check writes both again). */
+    fun read(publicKeyPem: String = Family.INDEX_KEY, testHost: Boolean = false): FamilyIndex? = runCatching {
+        IndexReader.read(json.readBytes(), sig.readBytes(), null, publicKeyPem, testHost).getOrNull()
+    }.getOrNull()
+}
+
+/** What Android's INSTALL_FAILED_… answers mean for the person, and what to do; null for one that has no better words than its own. */
+fun refusal(message: String?): String? = message?.let { m -> when {
+    "DUPLICATE_PERMISSION" in m || "UPDATE_INCOMPATIBLE" in m || "SHARED_USER_INCOMPATIBLE" in m ->
+        "an app of the family on this device was built by someone else, or long ago, and the two cannot stand side by side. Back that one up, take it off, then try again."
+    "INSUFFICIENT_STORAGE" in m -> "there is not enough room. Free some space, then try again."
+    "VERSION_DOWNGRADE" in m -> "a newer one is already here."
+    "OLDER_SDK" in m || "NO_MATCHING_ABIS" in m -> "this device is too old, or of another kind, for it."
+    else -> null
+} }

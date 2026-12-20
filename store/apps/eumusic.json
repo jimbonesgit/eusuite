@@ -1,0 +1,125 @@
+{
+ "app": "eumusic",
+ "line": "Every music, radio and podcast app in one place, and only one playing at a time.",
+ "about": [
+  "eumusic does not play anything itself. It shows a tile for each app on your phone that does, with what is on now and the buttons to pause, skip and seek.",
+  "When one starts, the others pause. No more two things playing at once, and no more hunting for which app is making that sound.",
+  "It has no internet and asks for one access only."
+ ],
+ "platforms": [
+  "phone"
+ ],
+ "groups": [
+  {
+   "title": "What it does",
+   "items": [
+    {
+     "title": "A tile per player",
+     "text": "What is playing, its picture, play and pause, next and back, and a bar to move within it."
+    },
+    {
+     "title": "One at a time",
+     "text": "Starting one pauses the rest. Turn this off if you like things together."
+    },
+    {
+     "title": "Pause everything",
+     "text": "One button."
+    },
+    {
+     "title": "What comes next",
+     "text": "The queue, for apps that share it."
+    },
+    {
+     "title": "Wake a closed app",
+     "text": "Start a player from its tile even when the app is not open, where the app allows it."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Which players are there",
+   "text": "They appear as they play; add others yourself and take off what you do not want."
+  },
+  {
+   "title": "Arrange",
+   "text": "Put the tiles in your order."
+  },
+  {
+   "title": "One at a time, or not",
+   "text": "A switch."
+  },
+  {
+   "title": "A widget",
+   "text": "The same buttons on your home screen."
+  },
+  {
+   "title": "Dark, light or as the phone",
+   "text": "With backgrounds that follow the hour or keep still."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "Put the Players widget among your tiles; euhome makes that possible."
+  },
+  {
+   "app": "eutube",
+   "text": "Shows up as a player like any other."
+  },
+  {
+   "app": "eustudio",
+   "text": "For making music instead of playing it."
+  }
+ ],
+ "needs": {
+  "internet": "None.",
+  "permissions": [
+   {
+    "name": "Notification access",
+    "why": "Android's only way to let an app see and control what other apps play. eumusic uses it for that and nothing else."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer."
+ },
+ "notyet": [
+  "It is new and has not been tried with the well-known music apps yet. How much works depends on what each app allows.",
+  "It cannot search in or choose music from another app.",
+  "There is no computer version."
+ ],
+ "source": "eumusic",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eumusic-players.webp",
+   "where": "phone",
+   "caption": "Every player on one page, one of them playing"
+  },
+  {
+   "file": "eumusic-one-at-a-time.webp",
+   "where": "phone",
+   "caption": "One at a time, or all at once: your choice"
+  },
+  {
+   "file": "eumusic-add.webp",
+   "where": "phone",
+   "caption": "Any app that plays can be a tile"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-17",
+   "items": [
+    "Pages slide in and back, clear of the phone's bars."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "The first version: a tile per player, one at a time, and a widget.",
+    "Pause everything with one button."
+   ]
+  }
+ ]
+}

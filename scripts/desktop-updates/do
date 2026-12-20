@@ -1,0 +1,16 @@
+#!/bin/bash -p
+# What euinstaller's window may ask to be done as root, and nothing more (docs/EUINSTALLER.md, "The computer's window").
+# pkexec runs this after the system's own password question (com.eumeter.euinstaller.policy). It takes the names of the
+# family's apps only; which files go on is decided by eu-apply-updates from the signed list, never by who asks.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
+name() { [[ "$1" =~ ^eu[a-z0-9]{1,40}$ ]]; }
+what="${1:-}"; shift || true
+case "$what" in
+  get|remove)
+    [ "$#" -gt 0 ] && [ "$#" -le 64 ] || { echo "do: which apps?" >&2; exit 2; }
+    for a in "$@"; do name "$a" || { echo "do: not an app of the family" >&2; exit 2; }; done ;;
+  fetch) case "$*" in on|off) ;; *) echo "do: fetch on, or off" >&2; exit 2 ;; esac ;;
+  *) echo "do: get, remove or fetch" >&2; exit 2 ;;
+esac
+exec /usr/local/sbin/eu-apply-updates "$what" "$@"

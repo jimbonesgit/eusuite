@@ -26,6 +26,11 @@
 #       the same list, for apps this computer does NOT have yet: fetches,
 #       checks and installs the ones named and waits until they are on.
 #       With no name: says which there are.
+#       An app named that is here already takes the list's build too, whatever
+#       this computer built itself (asked for by name, it is what was asked).
+#   eu-apply-updates remove <app>…                                 (root)
+#       takes an app's program off (dpkg -r; never --purge, and nothing of
+#       the person's is touched). Not while it runs, and not euinstaller.
 #   eu-apply-updates status [<package>…]                            (anyone)
 #       one line per app: <package> <state> <version> <when> <detail>
 #       state: staged | waiting (it is running) | applying | installed | failed
@@ -442,7 +447,7 @@ PY
       [ -f "$have" ] && [ "$(sha256sum "$have" | cut -d' ' -f1)" = "$sum" ] && continue 2
     done
     was=$(cat "$STATE/public/$pkg" 2>/dev/null)
-    if [ -z "$new" ]; then
+    if [ -z "$new" ] && { [ -z "$WANT" ] || [[ " $WANT " == *" all "* ]]; }; then
       [ "$commit" != - ] && [ "$(cat "$STATE/from/$pkg" 2>/dev/null)" = "$commit" ] && [ -z "$was" ] && continue
       [ -n "$was" ] || [ "$built" -gt "$when" ] || continue
     fi
@@ -512,11 +517,34 @@ cmd_get() {
   [ -z "$bad" ]
 }
 
+# ---------------------------------------------------------------- remove
+cmd_remove() {
+  local p bad=""
+  [ "$#" -gt 0 ] || { echo "remove: which app?" >&2; return 2; }
+  for p in "$@"; do
+    case "$p" in euinstaller|euruntime*) echo "remove: not $p" >&2; return 2 ;; esac
+    valid_pkg "$p" || { echo "remove: $p is not an app of the family" >&2; return 2; }
+  done
+  exec 8>"$STATE/.run.lock"; flock -w 600 8 || { say "NOT taken off: an update is still under way"; return 1; }
+  mkdir -p "$STATE/log"
+  for p in "$@"; do
+    INUSE=$(in_use)
+    if busy "$p"; then say "$p is open: close it first. NOT taken off"; bad=1; continue; fi
+    rm -f "$STATE/pending/$p.deb" "$STATE/pending/$p.remove"
+    LOGF="$STATE/log/$p.log"; echo "=== $(date '+%F %T') $p taken off" >>"$LOGF"
+    if logrun "${DPKG[@]}" -r "$p"; then rm -f "$STATE/current/$p.deb" "$STATE/status/$p" "$STATE/public/$p" "$STATE/from/$p"; say "$p taken off; what you kept in it stays"
+    else say "$p: NOT taken off. Why: $LOGF"; bad=1; fi
+  done
+  sweep_runtimes
+  [ -z "$bad" ]
+}
+
 case "${1:-}" in
+  remove) shift; cmd_remove "$@" ;;
   get)    shift; if [ "$(id -u)" != 0 ] && [ -z "${EU_UPDATES_STATE:-}" ]; then echo "get: run it with sudo" >&2; exit 1; fi; cmd_get "$@" ;;
   stage)  shift; cmd_stage "$@" ;;
   fetch)  shift; cmd_fetch "$@" ;;
   status) shift; cmd_status "$@" ;;
   run)    cmd_run ;;
-  *) sed -n '2,38p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,43p' "$0" >&2; exit 2 ;;
 esac

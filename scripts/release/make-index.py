@@ -28,6 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PUBLIC = os.path.join(HERE, "eu-index-public.pem")
 OWNER_REPO = "jimbonesgit/eusuite"
 FORMAT = 1
+STORE = "eu-store.json"
 # what a package of the family may be called: on the phone com.eumeter.<word> (euhome's com.eumeter.eulock and eusafe's
 # com.eumeter.keys among them), on the computer eu<letters/digits> (the helper installs nothing else either)
 PHONE_PKG = re.compile(r"^com\.eumeter\.[a-z0-9]+$")
@@ -116,7 +117,15 @@ def verify(folder, public=PUBLIC):
         die(f"the list's signature is NOT good ({r.stdout.strip() or r.stderr.strip()})")
     data = json.load(open(idx))
     bad = []
-    for e in data["phone"] + data["computer"]:
+    files = data["phone"] + data["computer"]
+    if "store" in data:
+        files.append(data["store"])
+        try:
+            pages = json.load(open(os.path.join(folder, data["store"]["file"])))["apps"]
+        except (OSError, ValueError) as e:
+            die(f"the store's pages: {e}")
+        files += [s for p in pages for s in p["shots"] + [p["icon"]]]
+    for e in files:
         p = os.path.join(folder, e["file"])
         if not os.path.exists(p):
             bad.append(f"{e['file']}: missing")
@@ -124,7 +133,8 @@ def verify(folder, public=PUBLIC):
             bad.append(f"{e['file']}: not the file the list names")
     if bad:
         die("; ".join(bad))
-    print(f"list good: signed, {len(data['phone'])} phone apps and {len(data['computer'])} computer packages, every file as named")
+    print(f"list good: signed, {len(data['phone'])} phone apps and {len(data['computer'])} computer packages, every file as named"
+          + (f", the store's {len(pages)} pages and their pictures" if "store" in data else ""))
 
 
 def main(argv):
@@ -166,6 +176,10 @@ def main(argv):
         "phone": phone,
         "computer": computer,
     }
+    # the store's pages (store/build.py put them here first): the signed list vouches for them, they for their pictures
+    store = os.path.join(folder, STORE)
+    if os.path.exists(store):
+        index["store"] = {"file": STORE, "size": os.path.getsize(store), "sha256": sha256(store)}
     out = os.path.join(folder, "eu-index.json")
     with open(out + ".tmp", "w") as f:
         json.dump(index, f, indent=1)

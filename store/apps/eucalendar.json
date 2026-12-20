@@ -1,0 +1,174 @@
+{
+ "app": "eucalendar",
+ "line": "Your calendar without an account: your own events, files from elsewhere, one clear page.",
+ "about": [
+  "eucalendar shows days, months and years, and the events you write yourself. It can read a calendar file exported from any other service, and on the phone show the calendars other apps already keep there.",
+  "Each calendar has a coloured dot and a switch, so you see exactly what you want to see.",
+  "It has no internet permission. Nothing is fetched and nothing is sent."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Seeing",
+   "items": [
+    {
+     "title": "Month and day",
+     "text": "Swipe from month to month or jump to any; pull the day up or down to give it more or less room under the month."
+    },
+    {
+     "title": "All calendars in one space",
+     "text": "Yours, imported ones and the phone's, each with its dot and switch."
+    },
+    {
+     "title": "Alarms and reminders too",
+     "text": "With eumeter, its alarms and reminders stand on their days."
+    }
+   ]
+  },
+  {
+   "title": "Writing",
+   "items": [
+    {
+     "title": "Events",
+     "text": "All day or at a time, with a place, a note, and a mark for “not sure yet”."
+    },
+    {
+     "title": "Repeats",
+     "text": "Every day, week, month or year, every so many of them, until a date or a number of times."
+    },
+    {
+     "title": "Change one or all",
+     "text": "Delete a single day of a repeating event, or the whole of it."
+    }
+   ]
+  },
+  {
+   "title": "Files",
+   "items": [
+    {
+     "title": "Bring a calendar in",
+     "text": "From a file exported by Google Calendar, Outlook or any other."
+    },
+    {
+     "title": "Update it later",
+     "text": "A newer export of the same calendar updates what is there; nothing is doubled."
+    },
+    {
+     "title": "Take it out",
+     "text": "Export one calendar or all of them as files any calendar can read."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "Your own calendars",
+   "text": "As many as you like, named, coloured and ordered by you."
+  },
+  {
+   "title": "What is shown",
+   "text": "A switch on each calendar, and one for eumeter's alarms and reminders."
+  },
+  {
+   "title": "Week starts on",
+   "text": "The day you say."
+  },
+  {
+   "title": "Room for the day",
+   "text": "Drag the day under the month to the size you want; it stays."
+  },
+  {
+   "title": "Dark or light",
+   "text": "Or as the device, with backgrounds that follow the hour or keep still."
+  },
+  {
+   "title": "A reminder for new events",
+   "text": "Set what a new event starts with."
+  },
+  {
+   "title": "What eumeter sees",
+   "text": "Choose whether your events show in eumeter's small calendar."
+  }
+ ],
+ "together": [
+  {
+   "app": "eumeter",
+   "text": "Shows your events in the calendar under its greeting, and takes an event's reminder when you tap Remind me in eumeter."
+  },
+  {
+   "app": "eutime",
+   "text": "Without eumeter, an event's reminder can be handed to eutime."
+  }
+ ],
+ "needs": {
+  "internet": "None.",
+  "permissions": [
+   {
+    "name": "Calendar, to read",
+    "why": "Only when you tap “Show the calendars on this phone”. They are read, never changed."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "It shows no notification of its own: a reminder is handed to eumeter or eutime from the event's page.",
+  "The phone's other calendars can be seen but not changed here.",
+  "It does not sync with an online calendar. Bring in a newer file instead.",
+  "There is no week page yet."
+ ],
+ "source": "eucalendar",
+ "builton": "",
+ "shots": [
+  {
+   "file": "eucalendar-month.webp",
+   "where": "phone",
+   "caption": "The month with your events, and the day beneath"
+  },
+  {
+   "file": "eucalendar-calendars.webp",
+   "where": "phone",
+   "caption": "Each calendar with its colour and its switch"
+  },
+  {
+   "file": "eucalendar-event.webp",
+   "where": "phone",
+   "caption": "An event that repeats on the days you pick, until the day you pick"
+  },
+  {
+   "file": "eucalendar-eumeter.webp",
+   "where": "phone",
+   "caption": "Your events in eumeter's calendar, under the greeting"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-17",
+   "items": [
+    "Pull the day down to see the whole month, or up to see more of the day."
+   ]
+  },
+  {
+   "date": "2026-12-16",
+   "items": [
+    "Dates are written year, month, day.",
+    "Backgrounds follow the hour and season, with a switch."
+   ]
+  },
+  {
+   "date": "2026-12-14",
+   "items": [
+    "No notifications of its own any more: hand a reminder to eumeter from the event."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "The first version, on phone and computer."
+   ]
+  }
+ ]
+}

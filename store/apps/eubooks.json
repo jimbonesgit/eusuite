@@ -1,0 +1,160 @@
+{
+ "app": "eubooks",
+ "line": "A quiet reader for your own books that brings your Kindle highlights with it.",
+ "about": [
+  "eubooks opens the EPUB books you own, on the phone and the computer. Pages curl under your finger, or slide, or simply change.",
+  "If you come from a Kindle, it takes in your highlights and notes and puts each one at its place in your own copy of the book. What it cannot place, it keeps and shows you.",
+  "It asks for no permission at all and has no internet."
+ ],
+ "platforms": [
+  "phone",
+  "computer"
+ ],
+ "groups": [
+  {
+   "title": "Reading",
+   "items": [
+    {
+     "title": "Pages that turn",
+     "text": "A curl that follows your finger, a slide, a plain change, or one long scroll."
+    },
+    {
+     "title": "Highlight and note",
+     "text": "Press and drag over words, pick a colour, write a note if you like."
+    },
+    {
+     "title": "Find your way",
+     "text": "Contents, all highlights in one list, and your place kept."
+    },
+    {
+     "title": "Library",
+     "text": "Your books with their covers, in a folder you choose."
+    }
+   ]
+  },
+  {
+   "title": "Coming from a Kindle",
+   "items": [
+    {
+     "title": "From the Kindle apps",
+     "text": "Use their own Export notebook, on phone, tablet or computer."
+    },
+    {
+     "title": "From the e-reader",
+     "text": "Its clippings file, over a cable."
+    },
+    {
+     "title": "All books at once",
+     "text": "A small helper that runs on your own notebook page in your browser. Off until you switch it on."
+    },
+    {
+     "title": "Placed, to check, or kept aside",
+     "text": "Each highlight says how sure its place is. You decide about the doubtful ones."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "How a page turns",
+   "text": "Curl, slide, none or scroll."
+  },
+  {
+   "title": "Text size",
+   "text": "From small to very large, for every book."
+  },
+  {
+   "title": "Four highlight colours",
+   "text": "Yellow, blue, pink and orange."
+  },
+  {
+   "title": "Where your books are",
+   "text": "Your own folder, as plain files. Nothing is copied into a hidden place."
+  },
+  {
+   "title": "Dark or light",
+   "text": "Or as the device, with backgrounds that follow the hour or keep still."
+  },
+  {
+   "title": "What to do with a doubtful highlight",
+   "text": "Accept its place, move on, or leave it unplaced."
+  }
+ ],
+ "together": [
+  {
+   "app": "euview",
+   "text": "Opens a book you only want to glance at, and more formats."
+  },
+  {
+   "app": "eufiles",
+   "text": "A book tapped in your files can be opened here."
+  }
+ ],
+ "needs": {
+  "internet": "None. The Kindle helper runs in your own browser, not in eubooks.",
+  "permissions": [],
+  "account": "None.",
+  "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
+ },
+ "notyet": [
+  "Books must be EPUB without a lock. Kindle books themselves cannot be opened here; you need your own copy.",
+  "Other formats and choice of typeface are not there yet.",
+  "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
+  "The helper for all books at once has been tried only on a stand-in page."
+ ],
+ "source": "eubooks",
+ "builton": "The page curl builds on oleksandrbalan/pagecurl (Apache 2.0).",
+ "shots": [
+  {
+   "file": "eubooks-library.webp",
+   "where": "phone",
+   "caption": "Your own books in your own folder"
+  },
+  {
+   "file": "eubooks-curl.webp",
+   "where": "phone",
+   "caption": "A page curling under the finger"
+  },
+  {
+   "file": "eubooks-highlight.webp",
+   "where": "phone",
+   "caption": "Highlights in four colours, with a note if you like"
+  },
+  {
+   "file": "eubooks-kindle.webp",
+   "where": "phone",
+   "caption": "Bringing a Kindle over: only the steps for where you read"
+  },
+  {
+   "file": "eubooks-reading.webp",
+   "where": "computer",
+   "caption": "Text size, page turn and theme"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-19",
+   "items": [
+    "Highlights from all your Kindle books at once, with a helper you switch on yourself."
+   ]
+  },
+  {
+   "date": "2026-12-17",
+   "items": [
+    "Library and reader slide in and back, clear of the phone's bars."
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "items": [
+    "The newest place wins when you read on two devices."
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "items": [
+    "The first version: reading, highlights, and Kindle notebooks."
+   ]
+  }
+ ]
+}
