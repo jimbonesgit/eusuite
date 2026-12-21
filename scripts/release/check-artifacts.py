@@ -85,6 +85,8 @@ def main():
         else:
             entries = [("", open(path, "rb").read())]
         for inner, body in entries:
+            # a signature's own files are digests in base64: any four letters turn up there by chance
+            if re.search(r"(^|/)META-INF/[^/]+\.(SF|MF|RSA|DSA|EC)$", inner): continue
             # other people's legal texts and word lists inside a package
             if re.search(r"(^|/)(legal|licenses?|LICENSE|NOTICE|hyphen|dict|dictionaries|autocorr|wordbook|thesaurus)(/|$|[.\-_])", inner, re.I):
                 continue
