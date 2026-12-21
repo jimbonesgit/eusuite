@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -67,6 +66,7 @@ import com.eumeter.look.EuClock
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTheme
 import com.eumeter.look.EuThemeChoice
 import com.eumeter.look.EuTopBar
@@ -269,7 +269,7 @@ private fun DayBar(folded: Boolean, onDrag: (Float) -> Unit, onEnd: () -> Unit, 
         contentAlignment = Alignment.Center,
     ) {
         HorizontalDivider(Modifier.align(Alignment.TopCenter))
-        Box(Modifier.size(36.dp, 4.dp).background(c.onSurfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
+        Box(Modifier.size(36.dp, 4.dp).background(c.onSurfaceVariant.copy(alpha = 0.45f), EuShapes.Pill))
     }
 }
 
@@ -346,8 +346,8 @@ private fun MonthGrid(
 private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Shown>, modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(
-        modifier.padding(1.dp).clip(RoundedCornerShape(8.dp))
-            .then(if (isSelected) Modifier.border(1.dp, c.primary.copy(alpha = 0.7f), RoundedCornerShape(8.dp)) else Modifier)
+        modifier.padding(1.dp).clip(EuShapes.Small)
+            .then(if (isSelected) Modifier.border(1.dp, c.primary.copy(alpha = 0.7f), EuShapes.Small) else Modifier)
             .combinedClickable(onLongClick = onHold, onLongClickLabel = "Add an event", onClick = onClick).padding(horizontal = 2.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
