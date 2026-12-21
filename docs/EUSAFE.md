@@ -3459,3 +3459,22 @@ eu-common, euhome. A second, fresh hostile read of the fixed code was run after.
   `busy` is set at the tap; eubrowser's ask names a damaged computer's need for the words.
 - *Open, by choice*: no way yet to retire a vault in eusync whose words are all lost (a typed, confirmed "Replace the
   vault in eusync" is the proposal); the carry folder itself does not yet refuse a header the model did not confirm.
+
+**A third read, the same evening** (19 real findings, 2 high), closed:
+
+- *Two devices that each heard a fresh "none"*: eusync's engine never pushes a vault header over a different one in
+  the record. It takes the record's and keeps its own beside it under a conflict name, never carried
+  (`MirrorSync.takeRecordsHeader`, VaultToPhoneTest).
+- *eusafe narrowed to its shared rooms on a phone*: the door says so in hello (`carryOnly:with/`, eu-seam EuCarry), and
+  eusync then keeps the vault and the family's files in its own folder instead of failing every pass.
+- *A failed bring-in deletes nothing of this device's*: only the record and key it wrote go (`forgetRecord`). A copy
+  here from a newer eusafe is refused before anything is made.
+- *The eusync question runs outside the vault's lock* ("Keep it with eusync", Remove). It stops at once when eusync
+  says why it can't (not joined, offline, removed) and says that reason. It starts a stopped eusync on the computer, and
+  the page says "Asking eusync…" while it waits. `busy` is counted atomically.
+- *The first page's "none"* counts only for a pass that ended after its own ask. It asks to carry now and again, and is
+  reset when the person comes back to it.
+- *The recover page*: "Your vault is here" only once the header is here too; "eusync hasn't finished looking" instead of
+  "there is none" before eusync has looked; it notices eusync installed meanwhile; door names updated.
+- *Smaller*: the kept-aside header is never listed for carrying; eubrowser's silent asks set no lasting notice, and
+  opening clears it; the "different vault" message names a way out that works.

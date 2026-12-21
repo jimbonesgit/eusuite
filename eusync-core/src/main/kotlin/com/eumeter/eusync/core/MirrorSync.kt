@@ -1076,6 +1076,25 @@ class MirrorSync(
                     else localStats?.get(path) ?: ""
                 state[path] = FileState(ref, remoteSig, md5, localStat = settledStat)
             }
+            /**
+             * EUSAFE'S VAULT HEADER IS THE RECORD'S (2026-12-21, third hostile pass): two devices that each heard a fresh
+             * "no vault" both wrote a header, and the later push replaced the record's. A header is never pushed over
+             * a different one: the record's is taken here, and this device's own, if it names another vault, is kept
+             * beside it under a conflict name (never carried), so eusafe here says plainly "a different vault".
+             */
+            fun takeRecordsHeader(path: String, theirs: ByteArray, ref: String, sig: String?): Boolean {
+                if (!isVaultHeader(path)) return false
+                val mine = local.read(path) ?: return false
+                val theirKey = vaultKeyOf(theirs) ?: return false
+                if (vaultKeyOf(mine) != theirKey) {
+                    val dir = path.substringBeforeLast('/', "")
+                    val name = MergeCore.conflictNameFor(path.substringAfterLast('/'), local.siblingNames(path))
+                    local.write(if (dir.isEmpty()) name else "$dir/$name", mine)
+                }
+                local.write(path, theirs); writtenThisRun += path
+                agree(ref, sig ?: "", Digest.md5(theirs))
+                return true
+            }
 
             // A file that IS here but could not be read this run (a SAF
             // hiccup, a file mid-write) is not absent. "Treat it as absent"
@@ -1289,6 +1308,7 @@ class MirrorSync(
                                 checkpoint(state)
                                 continue
                             }
+                            if (carry && takeRecordsHeader(path, bytes, remote.ref, remote.sig)) { pulled++; pulledPaths += path; checkpoint(state); continue }
                             // No agreement on record and the bytes differ, so
                             // this device genuinely cannot tell which side is
                             // newer — another of the user's own devices may
@@ -1364,6 +1384,7 @@ class MirrorSync(
                                     checkpoint(state)
                                     continue
                                 }
+                                if (carry && takeRecordsHeader(path, bytes, remote.ref, remote.sig)) { pulled++; pulledPaths += path; checkpoint(state); continue }
                                 // True both-sides change: preserve the remote
                                 // version under a conflict name the merge
                                 // engine recognises, then push ours.
@@ -1431,6 +1452,11 @@ class MirrorSync(
          *  - a piece of a file kept in the vault never changes, but for being EMPTIED when the file is erased for
          *    good: an empty side is that erasure, and it holds.
          */
+        /** eusafe's vault header, in the family's carry (`eulock/eulock.json` under any prefix). */
+        internal fun isVaultHeader(path: String) = path == "eulock/eulock.json" || path.endsWith("/eulock/eulock.json")
+        internal fun vaultKeyOf(b: ByteArray): String? =
+            runCatching { org.json.JSONObject(String(b, Charsets.UTF_8)).optString("keyId").takeIf { it.isNotBlank() } }.getOrNull()
+
         internal fun mergeCarried(path: String, mine: ByteArray, theirs: ByteArray): ByteArray? {
             if (path.endsWith(".jsonl")) return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
             val name = path.substringAfterLast('/')

@@ -181,6 +181,8 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         localDir.deleteRecursively()
     }
 
+    override fun forgetRecord() { recordFile.delete(); recordCopy.delete() }
+
     override fun localFolder(): VaultFolder = FileFolder(localDir, "this phone")
 
     override fun vaultBroughtHere(): Boolean =

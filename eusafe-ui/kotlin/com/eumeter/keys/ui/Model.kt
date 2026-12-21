@@ -106,6 +106,9 @@ interface LockPlatform {
      */
     fun forgetDevice()
 
+    /** Only the record (and its copy): what a failed bring-in wrote, while this device's private copy stays. */
+    fun forgetRecord() {}
+
     /** This device's private copy of the vault (app storage). */
     fun localFolder(): VaultFolder
     /**
@@ -413,16 +416,27 @@ class LockModel(
     suspend fun lookForVaultElsewhere(carry: Boolean = false) {
         if (withContext(Dispatchers.IO) { runCatching { platform.vaultBroughtHere() }.getOrDefault(false) }) { vaultElsewhere = Elsewhere.HERE; return }
         if (vaultElsewhere == Elsewhere.HERE) return   // once seen, never taken back by a later silence
-        val s = if (platform.eusyncHere) askEusync(carry) else null
+        var s: com.eumeter.common.VaultCarry.State? = null
+        if (platform.eusyncHere) {
+            if (carry) {
+                // NONE only for a pass that ended after THIS ask (third pass: an old "none" let the question go)
+                val first = askEusync(carry = false)
+                s = askEusync(carry = true)
+                noneAfter = first?.at ?: if (s?.running == true) s.at else Long.MAX_VALUE
+            } else s = askEusync(carry = false)
+        }
         vaultElsewhere = when {
             s?.stored == true -> Elsewhere.HERE
-            s != null && plainNo(s) -> Elsewhere.NONE
+            s != null && plainNo(s) && s.at > noneAfter -> Elsewhere.NONE
             else -> Elsewhere.UNKNOWN
         }
     }
+    /** A "none" counts only from a vault pass that ended after this: the page's own ask to carry. */
+    private var noneAfter = Long.MAX_VALUE
     /** eusync said, freshly and without a fault, that the record's storage holds no vault. */
     private fun plainNo(s: com.eumeter.common.VaultCarry.State) = s.carrying && s.stored == false && s.why == null && !s.running && s.at > 0
     fun backToWelcome() {
+        if (vaultElsewhere != Elsewhere.HERE) { vaultElsewhere = Elsewhere.LOOKING; noneAfter = Long.MAX_VALUE }
         (screen as? Screen.Start)?.phrase?.wipe()
         startDoor = null
         // A damaged record is still damaged: Back from recovering returns there, never to a "first run".
@@ -720,6 +734,10 @@ class LockModel(
             Holds.NOTHING -> if (folderRef == EUSYNC_REF && !eusyncSaysNone()) { refuse(eusyncUnsure); return@work }
             else -> {}
         }
+        // this device's own copy too, as refresh reads it (third pass: a newer eusafe's copy here was found only after the record was written)
+        if (runCatching { holds(platform.localFolder(), keys.keyId) }.getOrNull() == Holds.NEWER) {
+            refuse("What is kept on this ${platform.deviceWord} was written by a newer eusafe. Update eusafe here first. Nothing was changed."); return@work
+        }
         // the way in next: if it can't be set, nothing at all is changed
         val typedWrap = if (secret == null) null else {
             val e = p.entropy()
@@ -745,7 +763,9 @@ class LockModel(
         if (s.folderStatus is VaultSession.FolderStatus.OtherVault || s.folderStatus is VaultSession.FolderStatus.Newer) {
             // (changed between the check above and now: nothing of this try is left behind)
             s.lock()
-            runCatching { platform.forgetDevice() }; typedWrap?.let { runCatching { platform.dropPin(it) } }
+            // only what this try wrote: the record and its key; this device's own copy is never deleted here
+            runCatching { platform.forgetRecord() }
+            typedWrap?.let { w -> runCatching { if (platform.quickNeedsSecret) platform.dropQuick(w) else platform.dropPin(w) } }
             record = null
             fail("That folder already holds a vault made with a different recovery phrase. " +
                 "Choose another folder, or recover that vault with its own phrase.")
@@ -753,6 +773,7 @@ class LockModel(
         }
         protect?.started(deviceId)
         adopt(s)
+        attention = null
         confirmedAt = clock(); freshAt = clock()
         if (typedWrap != null && finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
             val e = p.entropy()
@@ -895,6 +916,13 @@ class LockModel(
      */
     private suspend fun eusyncSaysNone(): Boolean = freshEusync()?.let(::plainNo) == true
 
+    /** Why eusync can't say now, in words a person can act on; null when nothing stands in its way. */
+    private fun eusyncCannot(s: com.eumeter.common.VaultCarry.State): String? = when {
+        !s.carrying -> "eusync isn't syncing your record on this ${platform.deviceWord} yet: open eusync and join your record, then try again. Nothing was changed."
+        s.why != null -> "eusync couldn't sync just now (${s.why}). Nothing was changed; try again when it can."
+        else -> null
+    }
+
     /**
      * eusync asked to carry now, and its answer once that pass has ended (its [VaultCarry.State.at] moved past the one
      * it gave when asked), or as soon as it says the record holds a vault. Null: no answer, or no pass ended in
@@ -902,15 +930,18 @@ class LockModel(
      */
     private suspend fun freshEusync(stopWhen: () -> Boolean = { false }): com.eumeter.common.VaultCarry.State? {
         if (!platform.eusyncHere) return null
-        // when the last pass ended, asked before the carry (an eusync that carries before answering is fresh at once)
-        val before = askEusync(carry = false)?.at ?: return null
+        // when the last pass ended, asked before the carry (an eusync that carries before answering is fresh at once);
+        // an eusync not running answers only the carry, which starts it: then its own "running" marks the new pass
+        val first = askEusync(carry = false)
         var s = askEusync(carry = true) ?: return null
-        var waited = 0L
+        val before = first?.at ?: if (s.running) s.at else return null
+        val start = clock()
         while (true) {
             if (s.stored == true || stopWhen()) return s
+            if (eusyncCannot(s) != null) return s          // it said why it can't: no point waiting (third pass)
             if (!s.running && s.at > before) return s
-            if (waited >= EUSYNC_WAIT_MS) return null
-            kotlinx.coroutines.delay(EUSYNC_POLL_MS); waited += EUSYNC_POLL_MS
+            if (clock() - start >= EUSYNC_WAIT_MS) return null
+            kotlinx.coroutines.delay(EUSYNC_POLL_MS)
             s = askEusync(carry = false) ?: return null
         }
     }
@@ -967,6 +998,7 @@ class LockModel(
         }
         protect?.started(deviceId)
         adopt(s)
+        attention = null
         confirmedAt = clock(); freshAt = clock()
         if (typedWrap != null && finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
             val e = p.entropy()
@@ -1374,36 +1406,66 @@ class LockModel(
     fun undelete(uid: String) = work { session?.let { it.undelete(uid); adopt(it) } }
     fun restore(v: EntryVersion) = work { session?.let { it.restore(v); adopt(it) } }
 
-    fun changeFolder(ref: String, label: String) = work {
-        val r = record ?: return@work
-        val old = session ?: return@work
+    /** eusafe is asking eusync whether the record already holds a vault (shown where Keep it with eusync was pressed). */
+    var eusyncChecking by mutableStateOf(false); private set
+
+    private val otherInEusync get() = "eusync already holds a different eusafe vault (made with other 24 words, most likely on your other device). " +
+        "This vault was not sent, so nothing of that one is changed. To use that vault here instead: keep what is in this one " +
+        "(Settings › Export), then Settings › Recovery › Keep a copy outside this ${platform.deviceWord} › Choose a backup folder (so nothing is only here), then Settings › Remove " +
+        "from this ${platform.deviceWord}, and choose Open your vault on the first page."
+
+    /**
+     * eusync's place: this vault goes there only if it holds this vault already, or on eusync's plain, FRESH "the
+     * record holds none" (2026-12-21 recheck: a silent or stale eusync let a second vault be written and sent over the
+     * first; a vault of the record not yet brought here was taken for "a different vault" without a look). Asked
+     * OUTSIDE the vault's lock (third pass: held for up to a minute, it stopped eubrowser's saves and the lock's wipe);
+     * the short write after it takes the lock and looks again.
+     */
+    fun changeFolder(ref: String, label: String) {
+        if (ref != EUSYNC_REF) { work { changeFolderNow(ref, label) }; return }
+        if (eusyncChecking || busy) return
+        val keyId = record?.keyId ?: return
+        eusyncChecking = true
+        scope.launch {
+            val why = try { withContext(Dispatchers.IO) { eusyncRefusal(keyId) } } finally { eusyncChecking = false }
+            if (why != null) fail(why) else work { changeFolderNow(ref, label) }
+        }
+    }
+
+    /** Null: eusync's place may take this vault. Otherwise why not, in words. */
+    private suspend fun eusyncRefusal(keyId: String): String? {
+        val folder = platform.openFolder(EUSYNC_REF) ?: return "eusafe's place for eusync can't be reached on this ${platform.deviceWord}. Nothing was changed."
+        fun now() = runCatching { holds(folder, keyId) }.getOrDefault(Holds.NOTHING)
+        var h = now()
+        if (h == Holds.NOTHING) {
+            val st = freshEusync(stopWhen = { now() != Holds.NOTHING })
+            h = now()
+            if (h == Holds.NOTHING && st != null) eusyncCannot(st)?.let { return it }
+            if (h == Holds.NOTHING && st?.stored == true) {
+                // the record holds a vault that has not reached this device yet: wait for it, then compare
+                val start = clock()
+                while (h == Holds.NOTHING && clock() - start < EUSYNC_WAIT_MS) { kotlinx.coroutines.delay(EUSYNC_POLL_MS); h = now() }
+                if (h == Holds.NOTHING) return "eusync says your record holds an eusafe vault, and it hasn't reached this ${platform.deviceWord} yet. " +
+                    "Nothing was changed. Open eusync, let it sync, then try again."
+            } else if (h == Holds.NOTHING && (st == null || !plainNo(st))) return eusyncUnsure
+        }
+        return when (h) {
+            Holds.OTHER -> otherInEusync
+            Holds.NEWER -> "eusync holds a vault written by a newer eusafe. Update eusafe on this ${platform.deviceWord} first. Nothing was changed."
+            else -> null
+        }
+    }
+
+    private suspend fun changeFolderNow(ref: String, label: String) {
+        val r = record ?: return
+        val old = session ?: return   // locked meanwhile: nothing is written
         val folder = platform.openFolder(ref)
-        if (folder == null) { fail("That folder can't be reached. Nothing was changed."); return@work }
-        val otherInEusync = "eusync already holds a different eusafe vault (made with other 24 words, most likely on your other device). " +
-            "This vault was not sent, so nothing of that one is changed. To use that vault here instead: keep what is in this one " +
-            "(Settings › Export), then Settings › Remove from this ${platform.deviceWord}, and choose Open your vault on the first page."
-        // eusync's place: this vault goes there only if it holds this vault already, or on eusync's plain, FRESH "the
-        // record holds none" (2026-12-21 recheck: a silent or stale eusync let a second vault be written and sent over
-        // the first; a vault of the record not yet brought here was taken for "a different vault" without a look).
-        if (ref == EUSYNC_REF) {
-            fun now() = runCatching { holds(folder, r.keyId) }.getOrDefault(Holds.NOTHING)
-            var h = now()
-            if (h == Holds.NOTHING) {
-                val st = freshEusync(stopWhen = { now() != Holds.NOTHING })
-                h = now()
-                if (h == Holds.NOTHING && st?.stored == true) {
-                    // the record holds a vault that has not reached this device yet: wait for it, then compare
-                    var waited = 0L
-                    while (h == Holds.NOTHING && waited < EUSYNC_WAIT_MS) { kotlinx.coroutines.delay(EUSYNC_POLL_MS); waited += EUSYNC_POLL_MS; h = now() }
-                    if (h == Holds.NOTHING) { fail("eusync says your record holds an eusafe vault, and it hasn't reached this ${platform.deviceWord} yet. " +
-                        "Nothing was changed. Open eusync, let it sync, then try again."); return@work }
-                } else if (h == Holds.NOTHING && (st == null || !plainNo(st))) { fail(eusyncUnsure); return@work }
-            }
-            when (h) {
-                Holds.OTHER -> { fail(otherInEusync); return@work }
-                Holds.NEWER -> { fail("eusync holds a vault written by a newer eusafe. Update eusafe on this ${platform.deviceWord} first. Nothing was changed."); return@work }
-                else -> {}
-            }
+        if (folder == null) { fail("That folder can't be reached. Nothing was changed."); return }
+        // looked at again under the lock: what eusync's place holds may have changed during the question
+        if (ref == EUSYNC_REF) when (runCatching { holds(folder, r.keyId) }.getOrDefault(Holds.NOTHING)) {
+            Holds.OTHER -> { fail(otherInEusync); return }
+            Holds.NEWER -> { fail("eusync holds a vault written by a newer eusafe. Update eusafe on this ${platform.deviceWord} first. Nothing was changed."); return }
+            else -> {}
         }
         // The same keys on the new folder: refresh copies every vault file this
         // device holds into it (its own, and others' that the folder lacks).
@@ -1411,11 +1473,11 @@ class LockModel(
         s.refresh()
         if (s.folderStatus is VaultSession.FolderStatus.OtherVault) {
             fail(if (ref == EUSYNC_REF) otherInEusync else "That folder holds a different vault (made with other 24 words). Nothing was changed there. " +
-                "To use that vault here instead, recover it from that folder with its own words."); return@work
+                "To use that vault here instead, recover it from that folder with its own words."); return
         }
         if (s.folderStatus !is VaultSession.FolderStatus.Ok) {
             fail("That folder couldn't be written" + ((s.folderStatus as? VaultSession.FolderStatus.Unavailable)?.let { " (${it.reason})" } ?: "") + ". Nothing was changed.")
-            return@work
+            return
         }
         val updated = (record ?: r).copy(folderRef = ref, folderLabel = label)
         platform.saveDevice(updated); record = updated
@@ -1690,9 +1752,25 @@ class LockModel(
     }
 
     /** Leave this device. Refused while changes haven't reached the folder. */
-    fun forget() = work {
+    // eusync is asked first, OUTSIDE the vault's lock (starting it can take 20 s on a computer; third pass)
+    fun forget() {
+        if (busy || eusyncChecking) return
+        if (record?.folderRef != EUSYNC_REF || vault.versionCount == 0 || !platform.eusyncHere) { work { forgetNow(null) }; return }
+        eusyncChecking = true
+        scope.launch {
+            val st = try {
+                // the pass this starts is waited for (a moment ago it was refused as "not sent" while it ran)
+                var s = askEusync(carry = true); val start = clock()
+                while (s != null && s.running && !s.sent && clock() - start < EUSYNC_WAIT_MS) { kotlinx.coroutines.delay(EUSYNC_POLL_MS); s = askEusync(carry = false) }
+                s
+            } finally { eusyncChecking = false }
+            work { forgetNow(st) }
+        }
+    }
+
+    private suspend fun forgetNow(asked: com.eumeter.common.VaultCarry.State?) {
         if (record?.folderRef == EUSYNC_REF && vault.versionCount > 0) {
-            val st = if (platform.eusyncHere) askEusync(carry = true) else null
+            val st = asked
             if (st == null || !st.sent) {
                 // eusync gone, or this device removed from the record: it will never send, so the way out is named
                 // (2026-12-21 recheck: "Open eusync" could be impossible, and Remove refused for good)
@@ -1701,19 +1779,19 @@ class LockModel(
                     ", so it can't take what is only here. Keep it first: choose a backup folder (Settings › Recovery) or Export it (Settings › Export), then Remove."
                 else "Not yet: eusync hasn't taken everything of your vault" + (st?.why?.let { " ($it)" } ?: if (st == null) " (it didn't answer)" else "") +
                     ". Removing it now could lose what is only on this ${platform.deviceWord}. Open eusync, let it send, then try again.")
-                return@work
+                return
             }
         }
         if (pending || record?.folderRef.isNullOrEmpty() && vault.versionCount > 0) {
             fail("Not yet: this ${platform.deviceWord} holds changes that aren't in a backup folder. " +
                 "Set one up first (Settings › Recovery), or they would be lost.")
-            return@work
+            return
         }
         // (also an empty vault whose words lock the backups of other apps: Protect's copies open with them alone)
         if (record?.wordsKept == false && (vault.versionCount > 0 || protect?.state?.let { s -> com.eumeter.common.EuApps.ALL.any { s.app(it.name).let { a -> a.on || a.lastOk > 0 } } } == true)) {
             fail("Not yet: you haven't written down your recovery words. Without them nothing could open this vault again, " +
                 "here or anywhere. Write them down first (Settings › Recovery).")
-            return@work
+            return
         }
         session?.lock(); session = null
         platform.dropQuick(record?.quick)
@@ -2073,9 +2151,9 @@ class LockModel(
     }
 
     /** Works asked for and not finished: [busy] is true from the tap itself, so a second tap queues nothing unseen. */
-    private var queued = 0
+    private val queued = java.util.concurrent.atomic.AtomicInteger()
     private fun work(block: suspend () -> Unit) {
-        queued++; busy = true
+        queued.incrementAndGet(); busy = true
         scope.launch {
             mutex.withLock {
                 try {
@@ -2085,7 +2163,7 @@ class LockModel(
                     // (the editor stays open with it); stored entries are untouched.
                     fail("That didn't work: ${e.message ?: e.javaClass.simpleName}. Anything not yet saved is still on screen.")
                 } finally {
-                    queued--; busy = queued > 0
+                    busy = queued.decrementAndGet() > 0
                 }
             }
         }

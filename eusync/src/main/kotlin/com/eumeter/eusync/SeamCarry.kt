@@ -47,7 +47,8 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
         fun vault(ctx: Context): LocalTree? {
             if (!EuSeam.installed(ctx, EuApps.EUSAFE)) return null
             val hello = EuSeam.hello(ctx, EuApps.EUSAFE, timeoutMs = 5_000) ?: throw java.io.IOException("eusafe did not answer")
-            return if ("carryList" in hello.offers) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+            // narrowed to its shared rooms (EuCarry.ONLY_MARK): the vault is not let through, so it waits in eusync's folder
+            return if ("carryList" in hello.offers && hello.offers.none { it.startsWith(EuCarry.ONLY_MARK) }) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
         }
 
         /** eusafe's whole carry folder, when eusafe is here and its door is open; null otherwise. */
@@ -62,6 +63,8 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
         fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {
             val parts = EuApps.ALL.filter { it != EuApps.EUSYNC && it.androidPackage != null }
                 .filter { EuSeam.offers(ctx, it, "carryList") }
+                // a door narrowed to one part (eusafe's shared rooms only) takes nothing of the family pass
+                .filter { app -> app != EuApps.EUSAFE || EuSeam.hello(ctx, app, timeoutMs = 5_000)?.offers?.none { it.startsWith(EuCarry.ONLY_MARK) } != false }
                 .associate {
                     val tree: LocalTree = PortTree(SeamCarryPort(ctx, it))
                     // carryName: a renamed app's files stay where they were carried. What eusafe keeps for single

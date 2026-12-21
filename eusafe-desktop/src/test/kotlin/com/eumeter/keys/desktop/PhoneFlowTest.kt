@@ -66,6 +66,7 @@ class PhoneFlowTest {
         override fun loadDevice() = files.loadDevice()
         override fun saveDevice(record: DeviceRecord) = files.saveDevice(record)
         override fun forgetDevice() = files.forgetDevice()
+        override fun forgetRecord() = files.forgetRecord()
         override fun localFolder(): VaultFolder = files.localFolder()
         override fun setAsideLocal() = files.setAsideLocal()
         override fun openFolder(ref: String) = files.openFolder(ref)

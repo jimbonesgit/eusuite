@@ -45,7 +45,13 @@ object EuCarry {
     fun only(ctx: Context): String? = prefs(ctx).getString("only", null)
 
     /** What to list in hello when on. */
-    fun offers(ctx: Context): List<String> = if (enabled(ctx)) METHODS else emptyList()
+    fun offers(ctx: Context): List<String> = if (!enabled(ctx)) emptyList() else METHODS + listOfNotNull(only(ctx)?.let { "$ONLY_MARK$it" })
+    /**
+     * Said in hello beside the methods when the door is narrowed ([setOnly]): "carryOnly:with/". eusync then carries
+     * only that part through the door and keeps the rest in its own folder (2026-12-21, a hostile pass: told nothing,
+     * it wrote the vault's files into a door that refuses them, and every vault and family pass failed).
+     */
+    const val ONLY_MARK = "carryOnly:"
 
     /** The file [relpath] names inside the folder, or null when it would step outside it. */
     fun resolve(root: File, relpath: String?): File? {

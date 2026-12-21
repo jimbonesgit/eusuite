@@ -1,0 +1,133 @@
+# Finishing your set-up, step by step (2026-12-21)
+
+For Jim, to do with me. Five things, in this order: get today's builds, passwords on both devices, Kindle, Zotero's
+library and a PDF, and the Bluetooth link. At each **Check**, tell me what you see, word for word if it is not what is
+written here. A screenshot is fine as long as nothing private shows.
+
+What is **not ready to test yet**: opening the computer's eusafe with the phone's fingerprint. The locking and
+answering of both ends is built and tested (docs/DEVICE_LINK.md §9), but none of it is wired into the apps yet. We test
+it after the link in step 5 works.
+
+## 0. Today's builds on both devices
+
+Everything below needs today's eusafe and eusync. The release with them is not published yet (I ask at the end).
+
+- **Computer, from the repo now:** `./install-desktop.sh eusafe eusync eubrowser eubooks eureferences`
+- **Phone, from the repo now, with the phone on USB:** `./install-phone.sh eusafe eusync eubooks eureferences eubrowser`
+- **Or, once the release is out:** euinstaller › **Updates** › **Check for updates**, on both.
+
+Then close and open eusafe and eusync on both, so the new versions run. (A running app keeps its old version.)
+
+**Check:** each script ends with one line per app saying "installed and checked". Any "NOT INSTALLED" or "NOT YET":
+send me that line.
+
+## 1. Passwords on the computer and the phone
+
+### 1a. The computer holds the vault and sends it
+
+1. Open **eusync** on the computer. It should be signed in to your Google Drive record. Press **Quick sync** once.
+2. Open **eusafe** and unlock it with your passphrase.
+3. eusafe › **Your other devices**. It must say the vault is **kept in step by eusync** (or **Sent**).
+   - If it offers **Keep it with eusync**: press it and wait. Today's eusafe first asks eusync whether your record
+     already holds a vault, so it can take up to half a minute. Then it should say **Sent**.
+   - If it says "eusync hasn't said yet whether your record already holds an eusafe vault": press Quick sync in eusync,
+     then try again.
+   - If it says "eusync already holds a different eusafe vault": **stop and tell me.** Nothing was changed. This is
+     the case where your phone made a second vault earlier, and we sort out which one is yours together.
+
+**Check:** the words on the **Your other devices** page.
+
+### 1b. The phone
+
+1. Open **eusync** on the phone and press **Quick sync**. Wait until it finishes.
+2. Open **eusafe** on the phone. What you see depends on what the phone kept from last time:
+   - **"eusafe is locked"**, with a PIN field and the 24 words below: choose a PIN, type it twice, turn on the
+     fingerprint, then type your 24 words **once**. It opens by itself. From then on the PIN or finger opens it.
+   - **"Open your vault on this phone"**: tap it, choose the PIN (and the finger) first, then the 24 words, once.
+   - **"eusafe needs your 24 words, once"** (a damaged record): PIN first, then the words, as above.
+   - **"I already have a vault" / "Set up eusafe"**, with nothing about eusync: tap **I already have a vault**, never
+     Set up. If it asks "Do you already use eusafe?", answer **Yes, bring my vault here**.
+3. Close eusafe (Home), open it again. It must ask only for the PIN or the finger.
+4. eusafe › Settings › Autofill › **Open Android's autofill list** › choose **eusafe**.
+
+**Check:** step 3 asks only for the PIN or finger, never the words. The locked page says the vault is on this phone and
+how eusync keeps it.
+
+### 1c. Filling, on both
+
+1. **Computer:** in eubrowser, open a site whose login you keep in eusafe, and click into its login box. The first time
+   it asks **Fill your logins from eusafe?**: **Connect eusafe**, then **Allow** in eusafe's window. Your login shows
+   under the box; a click fills it.
+2. **Phone:** in eubrowser, or in any app with a login (a bank, a shop), tap the user name box. eusafe's suggestion
+   shows (above the keyboard, or under the box, as the keyboard does it); tap it, then the PIN or finger.
+3. **Both ways:** change one password on the computer (an entry you can safely test with, or a new entry "Test", user
+   "test", password "one"). Quick sync on the computer, then on the phone. Open it on the phone: it shows the new one.
+   Then change it on the phone and do it the other way.
+
+**Check:** which of the three worked, and for the one that didn't, what you saw instead.
+
+## 2. Kindle into eubooks, highlights placed
+
+1. **Your own books first.** eubooks on the computer › **+**, or drop the folder of your books on its window (a whole
+   folder works since today). Locked shop books don't open, and eubooks names each.
+2. **The e-reader's highlights, if you have a Kindle e-reader:** eubooks › **Bring your Kindle** › switch on **A Kindle
+   e-reader** › **Show the steps**, then plug it in by USB with eubooks open. Everything comes at once.
+3. **The Kindle app's highlights, all books at once:**
+   1. eubooks › **Bring your Kindle** › switch on **Kindle in a web browser** › **Show the steps**. In "eubooks is
+      ready", press **More** and switch on **All books at once from Kindle in a browser**.
+   2. **Open the helper page** and drag its link "eubooks: Kindle notes" to the bookmarks bar (Ctrl+Shift+B shows it).
+   3. In that browser, signed in, open `read.amazon.com/notebook` and click the bookmark. Leave it until its box says
+      "saved" (about a second per book).
+   4. Drop the saved `kindle-notebook-<date>.html` on eubooks' window, or leave it in Downloads with "Also look in
+      Downloads" on.
+4. **On the phone too:** on the shelf, say **Yes** to "Keep your books on all your devices?" on both, then Quick sync on
+   both. A big library takes several runs; Settings › **Your devices** shows what is still on its way.
+
+**Check:** pick one book with many highlights. Count them against Kindle's. Open three and see that each sits in the
+text. Tell me the counts, and which books ended up "highlights only" although you own the book (those are the matching
+misses I want to see).
+
+## 3. eureferences: your Zotero library, and a PDF opened from it
+
+**Computer**
+1. Zotero 7 › Settings › Advanced › tick **Allow other applications on this computer to communicate with Zotero**. Leave
+   Zotero open.
+2. eureferences › **Bring in your library** › **Read my Zotero library**. Compare the count with Zotero's.
+3. Browse: the side list (All works, Recently added, your folders as in Zotero), the search box (author, title, words),
+   a work's page with its tags, notes and **Files**.
+4. On a work that has a PDF in Zotero, click the file under **Files**. It opens in the program your computer opens PDFs
+   with (eubrowser's reader, or another you chose), straight from Zotero's own storage. Nothing is copied or changed.
+
+**Phone** (no Zotero there, so the library comes as a file)
+1. Computer: eureferences › **Export the library…**, saved somewhere the phone can reach (or sent to the phone).
+2. Phone: open that file with eureferences, or eureferences › **Bring in your library** › **From a file**.
+3. A PDF on the phone: a work's page › **Files** › **Link a file** › pick the PDF on the phone. Tapping it then opens it
+   with the phone's PDF app. (Files linked on the computer are on the computer's disk: the phone says so, and doesn't
+   pretend it can open them.)
+
+**Check:** both counts, one PDF opened on each, and anything in the browsing that felt wrong or slow.
+
+## 4. The Bluetooth link, a first try
+
+1. Pair the phone and the computer once, in each one's own Bluetooth settings.
+2. **Computer:** eusync (tray › Show / hide window) › Settings › **Nearby** › turn on **Link with your phone** › click
+   your phone's name.
+3. **Phone:** eusync › gear › Open settings › **Nearby** › turn on **Link with your computer** › allow Nearby devices and
+   notifications › tap the computer's name.
+4. Both show six digits. If they match: **Same code on the computer** on the phone, **Same code** on the computer.
+5. Switch on at **both** ends what to try (all start off): Open on the other device, Clipboard, Files, One-time codes.
+6. Try, one by one:
+   - phone browser › Share › **Send to computer**: the page opens on the computer;
+   - computer: copy text › tray › **Send clipboard to phone**: "Copied from <computer>" on the phone;
+   - phone: a photo › Share › **Send to computer**: it lands in Downloads › From phone;
+   - eubrowser on the computer › ≡ › **Open on phone**: a notification on the phone opens it.
+
+**Check:** which worked, which didn't, and how long each took. This is the link's first time on real Bluetooth, so
+anything odd is useful, including "it worked but took ten seconds".
+
+## 5. After that: the phone's fingerprint for the computer
+
+Once step 4 holds, I wire the unlock in (the link's unlock channel, eusync carrying the ask, eusafe's pages on both
+ends, the phone's keystore key), have it reviewed again, and we test it together: on the locked computer you click
+**Use my phone**, the phone shows three numbers, you tap the one the computer shows, then the finger. Nothing of your
+vault ever travels; only a key that opens it on that computer, for that one unlock.

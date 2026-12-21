@@ -38,7 +38,7 @@ class SuiteTree(
         var moved = 0
         for (path in elsewhere.files()) {
             val (app, rest) = split(path) ?: continue
-            if (path.startsWith("$VAULT_HEADER.kept-")) continue   // a header kept aside stays here, never handed on
+            if (keptAside(path)) continue   // a header kept aside stays here, never handed on
             val part = parts[app] ?: continue
             val bytes = elsewhere.read(path) ?: continue
             if (rest in part.files()) {
@@ -67,12 +67,14 @@ class SuiteTree(
     }
 
     private val VAULT_HEADER = "eulock/eulock.json"
+    /** A vault header kept aside here ([adopt]): eusync's own, never listed for carrying, whatever is present. */
+    private fun keptAside(f: String) = f.startsWith("$VAULT_HEADER.kept-")
     private fun vaultKey(b: ByteArray): String? = runCatching { org.json.JSONObject(String(b, Charsets.UTF_8)).optString("keyId").takeIf { it.isNotBlank() } }.getOrNull()
 
     override fun files(): Set<String> {
         val out = HashSet<String>()
         for ((app, t) in parts) for (f in t.files()) out += "$app/$f"
-        for (f in elsewhere.files()) if (split(f)?.first !in parts) out += f
+        for (f in elsewhere.files()) if (split(f)?.first !in parts && !keptAside(f)) out += f
         return out
     }
 
@@ -80,7 +82,7 @@ class SuiteTree(
     override fun listedFiles(): Set<String>? {
         val out = HashSet<String>()
         for ((app, t) in parts) for (f in t.listedFiles() ?: return null) out += "$app/$f"
-        for (f in elsewhere.listedFiles() ?: return null) if (split(f)?.first !in parts) out += f
+        for (f in elsewhere.listedFiles() ?: return null) if (split(f)?.first !in parts && !keptAside(f)) out += f
         return out
     }
 
@@ -108,7 +110,7 @@ class SuiteTree(
     override fun statAll(): Map<String, String>? {
         val out = HashMap<String, String>()
         for ((app, t) in parts) for ((f, s) in t.statAll() ?: return null) out["$app/$f"] = s
-        for ((f, s) in elsewhere.statAll() ?: return null) if (split(f)?.first !in parts) out[f] = s
+        for ((f, s) in elsewhere.statAll() ?: return null) if (split(f)?.first !in parts && !keptAside(f)) out[f] = s
         return out
     }
 }

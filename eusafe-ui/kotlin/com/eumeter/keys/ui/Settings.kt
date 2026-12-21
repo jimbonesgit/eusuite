@@ -440,7 +440,8 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
         if (p.eusyncHere) Fold("More", "Keep it with eusync instead") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Hint("eusync can take the locked copy to your other devices itself, with no folder to choose. The copy is kept in one place: moving it to eusync leaves this folder as it is, no longer brought up to date.")
-                WeighedButton(true, onClick = { model.keepWithEusync() }, modifier = Modifier.fillMaxWidth()) { Label("Keep it with eusync") }
+                if (model.eusyncChecking) Hint("Asking eusync whether your record already holds a vault (up to half a minute)…")
+                WeighedButton(true, onClick = { model.keepWithEusync() }, enabled = !model.busy && !model.eusyncChecking, modifier = Modifier.fillMaxWidth()) { Label("Keep it with eusync") }
             }
         }
     }

@@ -326,9 +326,9 @@ fun WelcomeScreen(model: LockModel) {
         // Asked again and again while this page shows: eusync may be signed in, finish its first pass or be installed
         // while the person waits, and the page follows (a one-time look settled on "set up" for good).
         LaunchedEffect(Unit) {
-            var first = true
+            var n = 0
             while (true) {
-                model.lookForVaultElsewhere(carry = first); first = false
+                model.lookForVaultElsewhere(carry = n % 6 == 0); n++   // asked to carry now and again, not only once
                 if (model.vaultElsewhere == LockModel.Elsewhere.HERE) break
                 kotlinx.coroutines.delay(if (model.vaultElsewhere == LockModel.Elsewhere.UNKNOWN) 3_000 else 8_000)
             }
@@ -561,7 +561,7 @@ fun BackupFolderScreen(model: LockModel, afterWords: Boolean = false, back: () -
             } else {
                 Hint("A locked copy of your vault is kept in ${r!!.folderLabel}. With that folder and your 24 words, everything comes back on a new $d.")
                 Text("On your $other", style = MaterialTheme.typography.titleMedium)
-                Hint("That folder has to be there too. Open eusafe, choose “I already use eusafe on another device”, choose the folder and type your 24 words.")
+                Hint("That folder has to be there too. Open eusafe, choose “I already have a vault”, choose the folder, then a PIN, then your 24 words, once.")
             }
             FilledTonalButton(onClick = back, modifier = Modifier.fillMaxWidth()) { Label("Done") }
             return@Page
@@ -573,8 +573,9 @@ fun BackupFolderScreen(model: LockModel, afterWords: Boolean = false, back: () -
         // The folder of the person's own choosing stays, behind More.
         if (model.platform.eusyncHere) {
             Hint("eusync can take a locked copy to your other devices, beside your record. It cannot open it: only your 24 words do. eusafe itself still has no internet.")
-            if (model.busy) Hint("Copying…")
-            FilledTonalButton(onClick = { model.keepWithEusync() }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Keep it with eusync") }
+            if (model.eusyncChecking) Hint("Asking eusync whether your record already holds a vault (up to half a minute)…")
+            else if (model.busy) Hint("Copying…")
+            FilledTonalButton(onClick = { model.keepWithEusync() }, enabled = !model.busy && !model.eusyncChecking, modifier = Modifier.fillMaxWidth()) { Label("Keep it with eusync") }
             TextButton(onClick = back) { Label("Not now") }
             Fold("More", "A folder you choose instead") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -673,7 +674,10 @@ private fun EusyncFetch(model: LockModel, found: Boolean) {
         !s.carrying -> { Warning("eusync is not set up on this $d yet. Open it and join the folder your eumeter record is in. Then come back here: this goes on by itself."); open() }
         s.running -> Hint("eusync is fetching it…" + (if (s.line.isNotEmpty()) " ${s.line}" else ""))
         s.why != null -> { Warning("eusync could not fetch it: ${s.why}."); again() }
-        s.stored == true -> Hint("Your vault is in eusync; eusync is bringing it to this $d…")
+        s.stored == true -> { Hint("Your vault is in eusync; eusync is bringing it to this $d…"); again() }
+        // not looked yet (its first sync still running, or an older eusync): never "there is none"
+        s.stored == null || s.at == 0L -> { Hint("eusync hasn't finished looking in your record yet (its first sync may still be running; an older eusync needs updating). " +
+            "This page goes on by itself once it has."); again(); open() }
         else -> {
             Warning("eusync looked, and there is no eusafe vault in your record's folder yet. On the device that has your vault, open eusafe › Your other devices: it must say Sent. " +
                 "If it does, check that eusync here syncs the same record.")
@@ -710,6 +714,16 @@ fun RecoverScreen(model: LockModel) {
     // the vault's own header is here (not only some of its lines): opening before it would write this device's own
     var headerHere by remember { mutableStateOf(false) }
 
+    // eusync installed or joined while this page shows (its hint says to): looked for again and again, and taken
+    // when it brings the vault (third pass: nothing on this page looked again)
+    var eusyncNow by remember { mutableStateOf(model.platform.eusyncHere) }
+    LaunchedEffect(ref.isEmpty()) {
+        while (ref.isEmpty()) {
+            eusyncNow = model.platform.eusyncHere
+            if (model.platform.vaultBroughtHere()) { ref = LockModel.EUSYNC_REF; label = LockModel.EUSYNC_LABEL; break }
+            kotlinx.coroutines.delay(3_000)
+        }
+    }
     LaunchedEffect(ref) {
         if (ref.isEmpty()) return@LaunchedEffect
         looked = false; keyIds = null; keyIds = model.keyIdsIn(ref); looked = true
@@ -730,10 +744,12 @@ fun RecoverScreen(model: LockModel) {
     Page("Bring eusafe here", onBack = { if (words.isNotBlank() || pinA.isNotEmpty()) askLeave = true else model.backToWelcome() }) {
         val viaEusync = ref == LockModel.EUSYNC_REF
         // eusync's choice also where eusync itself is gone but brought the vault here before: it is in eusafe's own place
-        val eusyncWay = model.platform.eusyncHere || viaEusync
+        val eusyncWay = eusyncNow || model.platform.eusyncHere || viaEusync
         Text(if (eusyncWay) "1. Where it is" else "1. The folder that holds it", style = MaterialTheme.typography.titleMedium)
         if (eusyncWay) {
-            if (viaEusync) EusyncFetch(model, found = !keyIds.isNullOrEmpty())
+            // found = the lines AND the vault's header (the button waits for both; third pass: "your vault is here"
+            // while it stayed greyed, and eusync's own failure could not show)
+            if (viaEusync) EusyncFetch(model, found = !keyIds.isNullOrEmpty() && headerHere)
             else {
                 Hint("If your other device keeps it with eusync, eusync fetches it to this ${model.platform.deviceWord} now.")
                 FilledTonalButton(onClick = { ref = LockModel.EUSYNC_REF; label = LockModel.EUSYNC_LABEL; verdict = null }, modifier = Modifier.fillMaxWidth()) { Label("Bring it with eusync") }
@@ -741,7 +757,7 @@ fun RecoverScreen(model: LockModel) {
             Hint("Or, if you chose a folder for it yourself:")
         } else {
             Hint("Your backup folder: the one you chose in eusafe, with a folder named eulock in it.")
-            Hint("Kept with eusync on your other device? Install eusync on this ${model.platform.deviceWord} (or open it once), join the same record, then come back: eusafe finds the vault by itself.")
+            Hint("Kept with eusync on your other device? Install eusync on this ${model.platform.deviceWord} (or open it once), join the same record, then come back to this page: it finds the vault by itself, or press Bring it with eusync when it shows.")
         }
         model.platform.FolderButton(if (ref.isEmpty() || viaEusync) "Choose the folder" else "Choose a different folder", if (viaEusync) "" else ref, weighty = false) { r, l -> ref = r; label = l; verdict = null }
         if (ref.isNotEmpty() && !viaEusync) {

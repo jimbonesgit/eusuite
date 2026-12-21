@@ -155,6 +155,8 @@ class DesktopPlatform(
         localDir.deleteRecursively()
     }
 
+    override fun forgetRecord() { recordFile.delete(); recordCopy.delete() }
+
     override fun localFolder(): VaultFolder { privateDir(dataDir); privateDir(localDir); return FileFolder(localDir, "this computer") }
 
     override fun setAsideLocal() {

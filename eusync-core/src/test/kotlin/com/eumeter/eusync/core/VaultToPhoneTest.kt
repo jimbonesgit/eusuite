@@ -8,6 +8,7 @@ import com.eumeter.keys.core.VaultKeys
 import com.eumeter.keys.core.VaultSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -118,5 +119,29 @@ class VaultToPhoneTest {
         phoneSync.pass(PortTree(door), c)
         desk.refresh(); phone.refresh()
         assertEquals(52, live(desk)); assertEquals(52, live(phone))
+    }
+
+    /**
+     * Two devices that each heard "no vault" and each made one (third hostile pass, 2026-12-21): the record keeps the
+     * first header sent; the second device's own is never pushed over it, it is kept beside under a conflict name,
+     * and that device's eusafe then reads "a different vault" from its own folder.
+     */
+    @Test fun aSecondVaultsHeaderNeverReplacesTheRecordsOne() {
+        val c = Cloud()
+        val (first, carryA) = computer(3)
+        Eusync(tmp.newFolder()).pass(CarryFolderTree(carryA), c)
+        val headerA = String(c.files.getValue("eusuite/eulock/eulock.json"))
+        // the other device: another vault, made before it heard of the first
+        val carryB = tmp.newFolder()
+        VaultSession(VaultKeys.of(ByteArray(32) { 9 }), "b".repeat(16), FileFolder(tmp.newFolder()), CarryFolder(carryB)).also { it.refresh() }
+        assertFalse(Eusync(tmp.newFolder()).pass(CarryFolderTree(carryB), c).failed)
+        assertEquals("the record's header stands", headerA, String(c.files.getValue("eusuite/eulock/eulock.json")))
+        assertEquals("the record's header is put in place on B", headerA, File(carryB, "eulock.json").readText())
+        val beside = carryB.listFiles()!!.filter { it.isFile && it.name != "eulock.json" && it.name.startsWith("eulock") }
+        assertEquals("B's own header is kept beside it: ${carryB.list()!!.toList()}", 1, beside.size)
+        assertTrue(beside[0].readText() != headerA)
+        val b = VaultSession(VaultKeys.of(ByteArray(32) { 9 }), "b".repeat(16), FileFolder(tmp.newFolder()), CarryFolder(carryB)).also { it.refresh() }
+        assertTrue(b.folderStatus is VaultSession.FolderStatus.OtherVault)
+        first.refresh()
     }
 }

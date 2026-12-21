@@ -128,7 +128,11 @@ class VaultOnItsWayTest {
         c.m.keepWithEusync(); until("answered") { c.m.eusyncAsked && !c.m.eusyncAsking }
         assertFalse(c.m.eusync!!.sent); assertTrue(c.m.eusync!!.why!!.isNotEmpty())
         val s = standingOf(c.m.eusync, true, false, "computer"); assertEquals("eusync could not take it", s.title); assertEquals(Standing.Todo.AGAIN, s.todo)
-        cloud.down = false; c.m.sendWithEusync(); until("sent") { c.m.eusync?.sent == true }
+        // offline nothing is written into eusync's place on a guess (third pass, 2026-12-21): it says why, and the
+        // vault stays where it was until the person presses again with eusync able to answer
+        assertEquals("", c.m.record!!.folderRef); until("said why") { c.m.notice.orEmpty().contains("couldn't sync") }; assertEquals("", c.m.record!!.folderRef)
+        cloud.down = false; c.m.keepWithEusync(); until("sent") { c.m.eusync?.sent == true }
+        assertEquals(LockModel.EUSYNC_REF, c.m.record!!.folderRef)
     }
 
     @Test fun whatIsSaidAboutEusyncIsOnlyWhatItSaid() {
