@@ -89,6 +89,9 @@ private val ownerTabs = com.eumeter.look.desk.OwnerTabs("eufiles",
         else com.eumeter.ui.filesmanager.FolderLinks.locOf(com.eumeter.common.EuLink.parse(it.link))?.let { l -> handedFolder.value = l; com.eumeter.desk.SelfWindow.raise() } })
 
 fun main(args: Array<String>) {
+    // ANOTHER PROGRAM'S "CHOOSE A FILE" (eumail's Attach…): a window of its own, no door, no tabs; the chosen paths
+    // go back on standard output (PickMode)
+    if (PickMode.ARG in args) { PickMode.run(args); return }
     if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) {
         val place = args.firstOrNull { it.startsWith("--place=") }?.removePrefix("--place=")
         if (place != null) com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUFILES, org.json.JSONObject().put("op", "place").put("place", place))

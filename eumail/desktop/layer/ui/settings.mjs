@@ -53,6 +53,7 @@ const GROUPS = [
       () => [...new Set([0, 5, 10, 20, 30, undoNow()])].sort((a, b) => a - b).map(n => [n ? `${n} seconds` : "Off", String(n)]), () => String(undoNow()), v => prefs.setIntPref(UNDO, Number(v))),
     flip("Send later", "eumail.compose.send_later", "Beside Send. The mails waiting are in the gear, Scheduled mails."),
     flip("Pasted text drops the page's colours and typefaces", "eumail.compose.cleanPaste", "Bold, links and lists stay."),
+    flip("Attach with eufiles", "eumail.attach.eufiles", "When eufiles stands in for GNOME Files. Off: the system's file chooser."),
     flip("Sent mail is always read", "eumail.sent.read", "What is in a Sent folder never shows as unread."),
   ]],
   ["Search", () => [

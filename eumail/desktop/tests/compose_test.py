@@ -72,6 +72,15 @@ def main():
     os.makedirs(app); D.copy_engine(engine, os.path.join(app, "thunderbird"))
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=run, EUMAIL_HOME=app, XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache", MOZ_CRASHREPORTER_DISABLE="1")
     for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
+    # a stand-in eufiles for Attach… (eufiles-desktop PickMode's answer: the paths into --out, NUL after each; 4 = closed)
+    picks = os.path.join(home, "Picks"); os.makedirs(picks); os.makedirs(os.path.join(home, ".config/eufiles"))
+    for n in ("Notes one.txt", "Scan of the lease.pdf"): open(os.path.join(picks, n), "w").write("x\n")
+    open(os.path.join(home, ".config/eufiles/system-role.json"), "w").write('{"on": true}')
+    standin = os.path.join(root, "eufiles-standin")
+    open(standin, "w").write("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n[ -n \"$EUFILES_STANDIN_CANCEL\" ] && exit 4\n"
+                             "for a; do case \"$a\" in --out=*) o=\"${a#--out=}\";; esac; done\n"
+                             f"printf '%s\\0%s\\0' '{picks}/Notes one.txt' '{picks}/Scan of the lease.pdf' > \"$o\"\n")
+    os.chmod(standin, 0o755); env["EUMAIL_EUFILES"] = standin
     subprocess.run([os.path.join(D.DESKTOP, "install.sh")], env=env, check=True, stdout=subprocess.DEVNULL)
     with open(os.path.join(app, "layer", "eumail.cfg"), "a") as f: f.write(open(os.path.join(HERE, "compose_selftest.js")).read())
     profile = os.path.join(app, "profile"); box = os.path.join(profile, "Mail", "pop.compose.invalid")
@@ -107,6 +116,10 @@ def main():
         print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {got}"))
         if not ok: fails.append(name)
     check("ran without an error", bool(r) and not r.get("errors"), r.get("errors"))
+    at = r.get("attach") or {}
+    check("Attach… asks eufiles, when it stands in for GNOME Files, and attaches what it hands back",
+          at.get("names") == ["Notes one.txt", "Scan of the lease.pdf"] and "--pick" in (at.get("asked") or "") and "--multiple" in (at.get("asked") or ""), at)
+    check("eufiles closed without a choice attaches nothing, and the system's chooser is not opened instead", at.get("afterCancel") == 2, at)
     k = r.get("keys") or {}
     for f in ("to", "cc", "bcc", "subject"):
         x = k.get(f) or {}

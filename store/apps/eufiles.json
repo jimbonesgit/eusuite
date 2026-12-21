@@ -188,6 +188,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "On the computer, other programs can ask eufiles to choose files: eumail's Attach does when eufiles stands in for GNOME Files. Tick the files, then Send."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "Tick files straight away: click the left side of a row, as many as you like. The name still opens it, and Ctrl and Shift clicks work from there.",

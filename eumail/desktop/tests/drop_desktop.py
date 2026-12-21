@@ -156,6 +156,13 @@ def test():
     put("eufiles", 0, 40, 900, 900); put("eubrowser", 600, 40, 990, 900); time.sleep(3); shot("eufiles")
     check("from eufiles", ["Report one.txt"], lambda: drag(EU2, onto()))
     check("a folder is refused, and it says so", [], lambda: drag(EU1, onto()), lambda: "zip" in mail()["note"])
+    # Jim, 2026-12-21: "i was just trying to drop a pdf into an email and it just doesnt work at all"
+    check("a PDF from eufiles", ["Scan of the lease.pdf"], lambda: drag(EU3, onto()))
+    notes = HOME + "/.local/share/eumail/last-drops.txt"
+    said = open(notes).read() if os.path.exists(notes) else ""
+    ok = "taken" in said and "lease" not in said
+    print(("ok    " if ok else "WRONG ") + "each drop is noted, by its kinds only" + ("" if ok else f"   {said[-400:]!r}"), flush=True)
+    if not ok: bad.append("notes")
     p = mail()["pane"]; x, y = em()["at"][:2]
     click(x + p[0] + p[2] - 81, y + p[1] + 20); time.sleep(1.5)
     check("onto the composer folded to its bar", ["Report one.txt"], lambda: drag(EU2, mid(mail()["pane"], em())), lambda: mail()["pane"][3] > 300 and not mail()["note"])
@@ -166,12 +173,13 @@ def test():
     return bool(bad)
 
 
-FILE2, EU1, EU2 = (300, 160), (330, 285), (330, 341)
+FILE2, EU1, EU2, EU3 = (300, 160), (330, 285), (330, 341), (330, 397)
 
 
 def main():
     shell("Main.overview.hide()")
     os.makedirs(HOME + "/Files"); open(HOME + "/Files/Report one.txt", "w").write("one\n" * 20); os.makedirs(HOME + "/Files/A folder")
+    open(HOME + "/Files/Scan of the lease.pdf", "wb").write(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
     lay_eumail()
     start("eumail", HOME + "/.local/bin/eumail")
     if not until(lambda: mail().get("pane"), 90): print("eumail's composer never came up"); shot("no-eumail"); return 1

@@ -2,6 +2,7 @@ package com.eumeter.eufiles.desktop
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
@@ -120,7 +121,9 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
 
     companion object {
         /** [set]: the made-up home's files; [open]: the folder to start in, from the home folder. */
-        fun play(open: String?, w: Int = 1200, h: Int = 800, prefs: Map<String, String> = emptyMap(), density: Float = 1f, set: (File) -> Unit, act: suspend Stage.() -> Unit) {
+        fun play(open: String?, w: Int = 1200, h: Int = 800, prefs: Map<String, String> = emptyMap(), density: Float = 1f, set: (File) -> Unit,
+                 /** What the screens are given in place of the library itself (PickModeTest: the chooser's). */
+                 host: (DesktopLibrary) -> com.eumeter.ui.filesmanager.FilesHost = { it }, act: suspend Stage.() -> Unit) {
             val home = Files.createTempDirectory("eufiles-stage").toFile()
             val before = System.getProperty("user.home")
             System.setProperty("user.home", home.absolutePath)
@@ -137,7 +140,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })
                     scene.setContent {
                         com.eumeter.look.EuFamily(true) { Surface(color = MaterialTheme.colorScheme.background) {
-                            FilesManager(lib, start = open?.let { Loc("fs", File(home, it).absolutePath) }) } }
+                            FilesManager(remember { host(lib) }, start = open?.let { Loc("fs", File(home, it).absolutePath) }) } }
                     }
                     try { Stage(scene, seen, IntSize(w, h), lib, home, opened).apply {
                         settle(1_000)

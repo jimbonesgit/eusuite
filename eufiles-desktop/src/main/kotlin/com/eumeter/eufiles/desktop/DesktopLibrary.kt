@@ -115,6 +115,8 @@ class DeskConfig(private val file: File = File(System.getProperty("user.home"), 
  * backup; versions older than 30 days are pruned.
  */
 class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskConfig = DeskConfig(),
+                     /** False for another program's "choose a file" (PickMode): only looks, never walks or backs up the linked folders. */
+                     private val walks: Boolean = true,
                      /** Where a file opened goes instead of the person's own app for it (the tests': nothing is started). */
                      private val opener: ((File) -> Unit)? = null) : FilesHost {
     /**
@@ -187,7 +189,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         // linked folder through (and backing up what changed, and writing the lists to the eumeter folder) ran at once at
         // every start, beside the first folder's listing and the window's first frames, on the same disk. It waits a few
         // seconds now; the folder in view is read first, and the walk follows.
-        scope.launch { kotlinx.coroutines.delay(if (deskFolders.isEmpty() && eumeter == null) 0L else START_WALK_MS); refresh() }
+        if (walks) scope.launch { kotlinx.coroutines.delay(if (deskFolders.isEmpty() && eumeter == null) 0L else START_WALK_MS); refresh() }
         // the kinds' tables are read once, ahead of the first listing that needs them
         scope.launch(Dispatchers.IO) { MimeTable.system }
         scope.launch(Dispatchers.IO) { followGnome() }

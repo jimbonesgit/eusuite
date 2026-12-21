@@ -598,6 +598,23 @@ class Pane {
 
   // ── files ──
   pickFiles() {
+    // eufiles' own chooser when the person put eufiles in GNOME Files' place (Jim, 2026-12-21: "the attach button
+    // still uses nautilus not eufiles despite other things being eufiles by now"); otherwise, or when it cannot start,
+    // the system's. Never forced: it follows that switch of theirs and eumail.attach.eufiles.
+    if (eufilesPicks()) {
+      pickWithEufiles().then(paths => {
+        if (paths === null) return this.systemPick();
+        for (const p of paths) {
+          const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+          try { f.initWithPath(p); if (f.exists()) this.addFile(f); } catch (e) { console.error("eumail: a chosen file", e); }
+        }
+      });
+      return;
+    }
+    this.systemPick();
+  }
+
+  systemPick() {
     const fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
     fp.init(this.win.browsingContext, "Attach files", Ci.nsIFilePicker.modeOpenMultiple);
     fp.open(rv => {
@@ -614,8 +631,16 @@ class Pane {
   takesDrops() {
     const root = this.root;
     const hint = on => root.classList.toggle("ec-dropping", on);
+    // a drag that reaches eumail's window but not the composer is said too, once a drag: where it landed
+    const win = root.ownerGlobal;
+    if (win && !win.eumailDropsHeard) {
+      win.eumailDropsHeard = true;
+      win.addEventListener("drop", ev => {
+        if (!ev.target?.closest?.(".eumail-compose")) noteDrag("dropped outside a composer, on " + (ev.target?.id || ev.target?.localName || "?"), ev.dataTransfer);
+      }, true);
+    }
     root.addEventListener("dragover", ev => {
-      if (!attachable(ev.dataTransfer)) return;
+      if (!attachable(ev.dataTransfer)) { noteDrag("over, not taken", ev.dataTransfer); return; }
       ev.preventDefault(); ev.stopPropagation();
       ev.dataTransfer.dropEffect = "copy";   // never "move": the file stays where it was
       hint(true);
@@ -624,10 +649,12 @@ class Pane {
     root.addEventListener("drop", ev => {
       hint(false);
       const dt = ev.dataTransfer;
-      if (!attachable(dt)) return;
+      if (!attachable(dt)) { noteDrag("dropped, not taken", dt); return; }
       ev.preventDefault(); ev.stopPropagation();
       if (this.minimised) this.minimise(false);
-      this.takeDrop(carried(dt)).catch(e => H.report("drop", e));
+      const things = carried(dt);
+      noteDrag(things.length ? "dropped, " + things.length + " taken" : "dropped, nothing readable", dt);
+      this.takeDrop(things).catch(e => H.report("drop", e));
     }, true);
   }
 
@@ -1381,11 +1408,86 @@ async function asFile(url, name, type) {
 
 const FILE = "application/x-moz-file", MAIL = "text/x-moz-message", PROMISE = "application/x-moz-file-promise";
 
-/** Whether a drag carries something to attach: files, whole mails, another mail's attachments. */
+const URIS = "text/uri-list";
+
+// ── eufiles as the chooser (eufiles-desktop PickMode) ──
+// (EUMAIL_EUFILES: compose_test.py's stand-in; nobody else sets it)
+const EUFILES = Services.env.get("EUMAIL_EUFILES") || "/opt/eufiles/bin/eufiles";
+/** True when eufiles is on this computer, stands in GNOME Files' place (its Settings › This computer's file manager)
+ *  and eumail.attach.eufiles is on. */
+function eufilesPicks() {
+  if (!Services.prefs.getBoolPref("eumail.attach.eufiles", true)) return false;
+  try {
+    const bin = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    bin.initWithPath(EUFILES);
+    if (!bin.exists() || !bin.isExecutable()) return false;
+    const role = Services.dirsvc.get("Home", Ci.nsIFile);
+    for (const part of [".config", "eufiles", "system-role.json"]) role.append(part);
+    if (!role.exists()) return false;
+    const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    const stream = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream);
+    stream.init(role, -1, 0, 0);
+    const text = NetUtil.readInputStreamToString(stream, stream.available(), { charset: "UTF-8" });
+    stream.close();
+    return JSON.parse(text).on === true;
+  } catch (e) { return false; }
+}
+/** The paths chosen in eufiles' window ([] for none), or null when it could not be started. */
+async function pickWithEufiles() {
+  const out = Services.dirsvc.get("TmpD", Ci.nsIFile);
+  out.append("eumail-pick.txt");
+  try {
+    out.createUnique(Ci.nsIFile.NORMAL_FILE_TYPE, 0o600);
+    const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+    const proc = await Subprocess.call({ command: EUFILES, arguments: ["--pick", "--multiple", "--title=Attach files", "--wants=files to attach", "--out=" + out.path] });
+    const { exitCode } = await proc.wait();
+    if (exitCode === 4) return [];   // closed without a choice (PickMode.CANCELLED)
+    if (exitCode !== 0) return null;
+    const text = new TextDecoder().decode(await IOUtils.read(out.path));
+    return text.split("\0").filter(p => p.startsWith("/"));
+  } catch (e) { console.error("eumail: eufiles' chooser", e); return null; }
+  finally { try { out.remove(false); } catch (e) {} }
+}
+
+/** The files a list of addresses names (file:// only; one to a line, # lines are comments). */
+function filesOf(list) {
+  const out = [];
+  for (const l of String(list || "").split(/\r?\n/)) {
+    const u = l.trim();
+    if (!u.startsWith("file://")) continue;
+    try { out.push(Services.io.newURI(u).QueryInterface(Ci.nsIFileURL).file); } catch (e) {}
+  }
+  return out;
+}
+
+/**
+ * Whether a drag carries something to attach: files, whole mails, another mail's attachments. Every form a file can
+ * come in (2026-12-21, Jim: "a simple drag an attachment into an email compose STILL doesnt work"; the real-pointer
+ * test passed, his desktop did not): Mozilla's own file type at ANY item, the system's list of file addresses, or the
+ * page's "Files". Checked at drop by what can really be read.
+ */
 function attachable(dt) {
-  if (!dt || !dt.mozItemCount) return false;
-  const types = [...dt.mozTypesAt(0)];
-  return types.includes(FILE) || types.includes(MAIL) || (types.includes(PROMISE) && types.includes("text/x-moz-url"));
+  if (!dt) return false;
+  const all = [...(dt.types || [])];
+  for (let i = 0; i < (dt.mozItemCount || 0); i++) all.push(...dt.mozTypesAt(i));
+  return all.includes(FILE) || all.includes(MAIL) || all.includes("Files") || all.includes("application/x-moz-file-promise-url") ||
+    (all.includes(PROMISE) && all.includes("text/x-moz-url")) ||
+    (all.includes(URIS) && (dt.mozItemCount > 0) && (() => { try { return filesOf(dt.getData(URIS)).length > 0 || dt.getData(URIS) === ""; } catch (e) { return true; } })());
+}
+
+/** What the last drags onto a composer carried: their types only, never a name or a byte of them (`last-drops.txt`). */
+function noteDrag(what, dt) {
+  try {
+    const items = [];
+    for (let i = 0; i < (dt?.mozItemCount || 0); i++) items.push([...dt.mozTypesAt(i)].join(","));
+    const line = new Date().toISOString().slice(0, 19) + "  " + what + "  types: " + [...(dt?.types || [])].join(",") + "  items: " + items.join(" | ") + "\n";
+    if (what.startsWith("over") && line.slice(20) == noteDrag.last) return;   // a drag passing over says it once
+    noteDrag.last = line.slice(20);
+    const f = PathUtils.join(PathUtils.parent(PathUtils.profileDir), "last-drops.txt");
+    // ("append" alone fails while the file is not there yet); kept small: past 64 KB it starts over
+    IOUtils.stat(f).then(st => st.size > 65536, () => false)
+      .then(big => IOUtils.writeUTF8(f, line, { mode: big ? "overwrite" : "appendOrCreate" })).catch(() => {});
+  } catch (e) {}
 }
 
 /** What a drop carries, one entry a thing: {file} | {mail: its address} | {url, name, type} (an attachment). */
@@ -1400,9 +1502,17 @@ function carried(dt) {
     if (mail) { out.push({ mail: String(mail) }); continue; }
     // Thunderbird's attachment list: address, name, size, type, one to a line
     const [url, name, , type] = String(get("text/x-moz-url") || "").split("\n");
-    if (url && types.includes(PROMISE)) out.push({ url, name: name || "attachment", type });
+    if (url && types.includes(PROMISE)) { out.push({ url, name: name || "attachment", type }); continue; }
+    // the system's list of file addresses (what a file manager offers when Mozilla's own type is not made from it)
+    for (const file of filesOf(get(URIS))) out.push({ file });
   }
-  return out;
+  if (!out.length) {
+    // last: the page's own Files (each knows its path inside Mozilla)
+    for (const f of dt.files || []) { try { if (f.mozFullPath) { const n = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); n.initWithPath(f.mozFullPath); out.push({ file: n }); } } catch (e) {} }
+  }
+  // one file named twice (its own type and the address list) is attached once
+  const seen = new Set();
+  return out.filter(t => { const k = t.file ? "f:" + t.file.path : t.mail ? "m:" + t.mail : "u:" + t.url; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 /** @returns {{files, missing}}: the mail's files, and the names of those that could not be read. */

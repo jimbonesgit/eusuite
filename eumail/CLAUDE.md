@@ -391,6 +391,18 @@ change is Jim's call).
   forward, a reopened draft and a scheduled mail went without their files, silently. Now a file that cannot be read is
   named in the pane, such a draft is not replaced, and a scheduled mail is not sent without it.
   `eumail/desktop/tests/drop_test.sh [pictures' folder]`: real drags on an invisible desktop, ~3 min.
+  2026-12-21 (Jim: "i was just trying to drop a pdf into an email and it just doesnt work at all"; the 12-17 code he
+  ran had passed every real drag of drop_test.sh, so the source of his drag is not known): `attachable` also takes
+  `text/uri-list` with file:// addresses, `application/x-moz-file-promise-url` and the types of every item, `carried`
+  falls back to the uri-list and to `dt.files` (`mozFullPath`). Every drag let go on or over the composer, and every drop
+  in eumail's window outside one, is noted by its KINDS ONLY (never a name or a content) in
+  `~/.local/share/eumail/last-drops.txt` (`noteDrag`): the file to ask for when a drop is still not taken.
+- **Attach… with eufiles** (2026-12-21, Jim: "the attach button still uses nautilus not eufiles despite other things
+  being eufiles by now"): when `/opt/eufiles/bin/eufiles` is there and stands in GNOME Files' place
+  (`~/.config/eufiles/system-role.json` `on`), `pickFiles` runs `eufiles --pick --multiple --out=<tmp file>`
+  (eufiles-desktop `PickMode`: a window of its own, the paths written NUL-separated, exit 4 = closed without a choice);
+  it cannot start → the system's chooser. Pref `eumail.attach.eufiles`, settings' "Attach with eufiles". Never forced:
+  it follows the person's own eufiles switch.
 - **Tests:** `python3 eumail/desktop/tests/compose_test.py <unpacked thunderbird>` (the composer's keys, suggestions, From; ~1 min), `python3 eumail/desktop/tests/search_test.py <unpacked thunderbird>` (search ranking against Thunderbird's
   own, suggestions' speed, in-place opening and Back; ~3 min), `python3 eumail/desktop/tests/ui_test.py <unpacked
   thunderbird>` (the module's touches; three starts, the third lent to a stand-in host with Drafts and Sent on

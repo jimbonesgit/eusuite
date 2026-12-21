@@ -381,6 +381,22 @@
           ln.queued = q ? q.getTotalMessages(false) : -1;
           ln.raw = q ? await win.IOUtils.readUTF8(q.filePath.path) : "";
         } catch (e) { ln.error = String(e) + " @ " + e.stack; }
+        // ATTACH… WITH EUFILES (Jim, 2026-12-21): compose_test.py put a stand-in eufiles and its "in GNOME Files' place"
+        // switch; it hands back two files, the second of them a PDF, and is asked once more and closed without a choice
+        var at = out.attach = {};
+        try {
+          var p4 = win.eumailCompose.open({ kind: "new" });
+          await wait(win, 400);
+          p4.pickFiles();
+          await until(win, function () { return p4.attachments.length >= 2; }, 60);
+          at.names = p4.attachments.map(function (a) { return a.name; });
+          at.asked = await win.IOUtils.readUTF8(Services.env.get("EUMAIL_EUFILES") + ".args").catch(function () { return ""; });
+          Services.env.set("EUFILES_STANDIN_CANCEL", "1");
+          p4.pickFiles();
+          await wait(win, 2500);
+          at.afterCancel = p4.attachments.length;
+          p4.dirty = false; p4.remove();
+        } catch (e) { at.error = String(e) + " @ " + e.stack; }
         // EumailPdf.sys.mjs took its place in front of Thunderbird's way of opening an attachment
         try { out.pdfWrapped = String(ChromeUtils.importESModule("resource:///modules/AttachmentInfo.sys.mjs").AttachmentInfo.prototype.open).includes("toHolder"); } catch (e) { out.pdfWrapped = String(e); }
         p2.dirty = false; p2.remove(); p.dirty = false; p.remove();
