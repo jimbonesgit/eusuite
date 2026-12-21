@@ -40,12 +40,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuShapes
 
 /**
  * Choosing another app's widget for eumeter (Jim, 2026-10-30). eumeter
@@ -111,11 +112,7 @@ class WidgetPickActivity : ComponentActivity() {
             .entries.sortedWith(compareBy({ !it.key.startsWith("com.eumeter.") }, { appLabel(it.value.first()).lowercase() }))
             .map { it.value.first() to it.value }
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFF6B73C), background = Color(0xFF0D0A08), surface = Color(0xFF17120E),
-                ),
-            ) {
+            EuFamily(dark = true) {
                 // A SHEET OVER YOUR EUMETER HOME (the window is see-through):
                 // the home stays in view behind it, dimmed; a tap above closes.
                 // kept when the phone is turned
@@ -128,7 +125,7 @@ class WidgetPickActivity : ComponentActivity() {
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                        shape = EuShapes.SheetTop,
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.86f)
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -142,7 +139,7 @@ class WidgetPickActivity : ComponentActivity() {
                             )
                             Text(
                                 "It shows live on your eumeter home. Android asks once to let euhome host widgets.",
-                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8AC9C),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
                             )
                             OutlinedTextField(
@@ -157,7 +154,7 @@ class WidgetPickActivity : ComponentActivity() {
                             }
                             if (shown.isEmpty()) Text(
                                 if (byApp.isEmpty()) "No widgets on this phone." else "Nothing matches.",
-                                color = Color(0xFFE4DACD), modifier = Modifier.padding(20.dp),
+                                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(20.dp),
                             )
                             LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                                 items(shown, key = { it.first.provider.packageName }) { (first, list) ->
@@ -179,7 +176,7 @@ class WidgetPickActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
                 if (icon != null) Image(icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(appLabel(first), style = MaterialTheme.typography.titleSmall, color = Color(0xFFE4DACD))
+                Text(appLabel(first), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -207,10 +204,10 @@ class WidgetPickActivity : ComponentActivity() {
         val boxW = if (ratio >= 1.47f) 220.dp else (150 * ratio).dp
         val boxH = if (ratio >= 1.47f) (220 / ratio).dp else 150.dp
         Column(
-            Modifier.width(maxOf(boxW, 96.dp)).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(4.dp),
+            Modifier.width(maxOf(boxW, 96.dp)).clip(EuShapes.Card).clickable(onClick = onClick).padding(4.dp),
         ) {
             Box(
-                Modifier.size(boxW, boxH).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A221C)),
+                Modifier.size(boxW, boxH).clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -234,11 +231,11 @@ class WidgetPickActivity : ComponentActivity() {
                 }
             }
             Text(
-                info.loadLabel(packageManager), style = MaterialTheme.typography.labelLarge, color = Color(0xFFE4DACD),
+                info.loadLabel(packageManager), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            Text("$cw × $ch", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8AC9C))
+            Text("$cw × $ch", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 

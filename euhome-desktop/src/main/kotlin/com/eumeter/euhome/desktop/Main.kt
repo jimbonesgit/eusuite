@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +51,7 @@ import com.eumeter.desk.TabWire
 import com.eumeter.desk.XdgPaths
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTheme
 import com.eumeter.look.EuThemeChoice
 import com.eumeter.look.EuThemeRow
@@ -231,7 +231,7 @@ private fun Family(tabs: HostTabs, onSettings: () -> Unit) {
 
 @Composable
 private fun MemberCard(m: Member, changed: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 familyIcon(m.app.name)?.let { Image(it, null, Modifier.size(28.dp)); Spacer(Modifier.width(12.dp)) }

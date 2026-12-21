@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -66,6 +65,7 @@ import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
 import kotlinx.coroutines.delay
+import com.eumeter.look.EuShapes
 
 /**
  * EUHOME'S ONE PAGE (docs/USABILITY_2026-11-21.md U44–U48, U107, U109).
@@ -1153,7 +1153,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun BlockCard(b: AppBlocks.Block, throughMissing: List<String>) {
         val until = Blocks.endWord(this@MainActivity, b.endAt)
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Text(AppBlocks.line(b, until), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Text(
