@@ -54,10 +54,10 @@ internal fun OnlineScreen(store: Store, ids: List<String>, back: () -> Unit) {
                 if (sources.size > 1) LayoutRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (i in sources.indices) { if (i == which) FilledTonalButton({}) { EuLabel(sources[i].name) } else TextButton({ which = i }) { EuLabel(sources[i].name) } } }
                 EuSection("To whom", "${source.name}, at ${source.host}. ${source.about}")
                 EuSection("What is sent", "${source.sends} Like any web address that is opened, ${source.name} sees the internet address this computer has at the moment.")
-                EuSection(if (plan.size == 1) "The address that is asked" else "The addresses that are asked, one work after another", "A work with a DOI is asked for by it. The address with the title, the first name and the year is asked only when there is no DOI, or the DOI is not known there." + source.steps.let { if (it.isEmpty()) "" else " $it" })
+                EuSection(if (plan.size == 1) "The address that is asked" else "The addresses that are asked, one work after another", source.how + source.steps.let { if (it.isEmpty()) "" else " $it" })
                 for ((row, addresses) in plan) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(row.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium)
-                    if (addresses.isEmpty()) Quiet("Nothing to ask: it has no title and no DOI.")
+                    if (addresses.isEmpty()) Quiet("Nothing to ask: ${source.name} is asked by ${source.needs}, and this work has none.")
                     for (a in addresses) SelectionContainer { Text(a, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 LayoutRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

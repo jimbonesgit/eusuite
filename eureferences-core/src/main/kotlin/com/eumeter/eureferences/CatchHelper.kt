@@ -51,4 +51,4 @@ object CatchHelper {
  * (tests). `-Deureferences.catch.crossref=http://127.0.0.1:…/works` names a stand-in for the record; eubrowser asks only
  * the hosts in its own list whatever is said here.
  */
-fun main() = CatchHelper.run(CatchDesk(EditorHelper.home(), CatchHelper::wholeWrite, CatchSources.all(System.getProperty("eureferences.catch.crossref"), System.getProperty("eureferences.catch.pubmed"))))
+fun main() = CatchHelper.run(CatchDesk(EditorHelper.home(), CatchHelper::wholeWrite, CatchSources.all(System.getProperty("eureferences.catch.crossref"), System.getProperty("eureferences.catch.pubmed"), System.getProperty("eureferences.catch.openlibrary"))))

@@ -21,6 +21,12 @@ interface RecordSource {
     fun get(address: String): String?
     /** How it answers, where that is more than one address for a work; said on the page before anything is sent. */
     val steps: String get() = ""
+    /** How a work is asked about, said on the page before anything is sent. */
+    val how: String get() = "A work with a DOI is asked for by it. The address with the title, the first name and the year is asked only when there is no DOI, or the DOI is not known there."
+    /** What a work must have to be asked about here, in words. */
+    val needs: String get() = "a DOI or a title"
+    /** The identifier of this record's own kind that a work carries, when the record is asked by that alone (a book's ISBN); null: it is asked as [asks] says. */
+    fun idOf(csl: Map<String, Any?>): String? = null
     /** What this record calls the identifier it can be asked by ("DOI", "PubMed number"). */
     val idName: String
     /** The one address asked for a typed identifier of this record's; null when what is typed is none. Opens nothing. */
@@ -51,8 +57,11 @@ object OnlineCheck {
     class Result(val sent: List<String>, val record: Work?, val corrections: List<FieldCorrection>, /** Why it could not be asked, in words. */ val failed: String? = null, /** What the record says beside the work (CSL names). */ val more: Map<String, String> = emptyMap(), val source: String = "")
 
     /** Asks [source] about [mine]. [fetch] is the source's own unless a test hands in another. Never throws: what went wrong is in the result. */
-    fun one(mine: Work, source: RecordSource, fetch: (String) -> String? = source::get): Result = asked(source, fetch) { l ->
-        val record = Compare.find(mine, l); record to (if (record == null) emptyList() else Compare.differences(mine, record))
+    fun one(mine: Work, source: RecordSource, fetch: (String) -> String? = source::get, /** The work as it is kept, for a record asked by an identifier a [Work] has no place for. */ csl: Map<String, Any?> = emptyMap()): Result {
+        val id = source.idOf(csl)
+        // by its own identifier the record answers with that very thing (an ISBN: that edition), and nothing is searched for
+        if (id != null) return asked(source, fetch, direct = { f -> val record = source.byId(id, f)?.work; record to (if (record == null) emptyList() else Compare.differences(mine, record)) })
+        return asked(source, fetch) { l -> val record = Compare.find(mine, l); record to (if (record == null) emptyList() else Compare.differences(mine, record)) }
     }
 
     /** The one work [source] has under [doi], to be added; nothing is searched for. */

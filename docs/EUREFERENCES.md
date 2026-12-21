@@ -83,8 +83,8 @@ changes only when the code and its test are in.
 | Zotero's own annotations shown | partly | Read from Zotero when it is open (highlight, underline, note, area), shown and never changed; ink is left out. Tested on made-up answers in Zotero's shape, never against a real Zotero. Not carried by a Zotero RDF file. |
 | Retrieve metadata for a PDF | no | |
 | Rename files from metadata | no | |
-| Check a work against the public record, take corrections field by field | yes (computer) | "Check online" below: Crossref or PubMed, asked only when pressed, after showing what is sent. Not on the phone, which has no internet. Never run against the real Crossref. |
-| Add by identifier (DOI, ISBN, PMID) | partly (computer) | A typed DOI (Crossref) or PubMed number (PubMed): "By its number" on Bring in asks when the button is pressed, shows the work, adds it when told to. No ISBN, no arXiv id (each needs its own record). |
+| Check a work against the public record, take corrections field by field | yes (computer) | "Check online" below: Crossref, PubMed, or Open Library for a book by its ISBN, asked only when pressed, after showing what is sent. Not on the phone, which has no internet. Never run against the real Crossref. |
+| Add by identifier (DOI, ISBN, PMID) | yes (computer) | A typed DOI (Crossref), PubMed number (PubMed) or ISBN (Open Library): "By its number" on Bring in asks when the button is pressed, shows the work, adds it when told to. No arXiv id (it needs its own record). |
 | Import: BibTeX, BibLaTeX, RIS, CSL JSON, Zotero RDF | yes | |
 | Import: EndNote XML, MEDLINE/nbib, MODS, MARC, RefWorks, Mendeley/Citavi databases | no | |
 | Export: the same five, and our own file with folders | yes | No Zotero-RDF "with files" bundle, no CSV, no COinS/MODS/TEI/Wikipedia. |
@@ -596,8 +596,25 @@ internet permission and gets none (`Side.records` is empty there).
   each be one more.
 - **A work by its number** (Bring in, "By its number"): a DOI goes to Crossref, a PubMed number ("PMID: 31452104"
   or the digits) to PubMed, one address, shown as soon as what is typed is one; the PubMed number is kept with the
-  work. No ISBN: neither record answers by ISBN, and a books record (a national library, Open Library) is a third
-  `RecordSource` not built.
+  work.
+- **Books by ISBN** (2026-12-21; Jim: "use your judgement", the lead's: Open Library). `OpenLibrarySource`
+  (`OpenLibrary.kt`): openlibrary.org, a catalogue of books from every country that anyone can add to and correct,
+  kept by the Internet Archive; no account, no key. It is asked **by ISBN only**, one address
+  (`/api/books?bibkeys=ISBN:<13 digits>&format=json&jscmd=data`), and never by a title, because **an ISBN names an
+  edition** and a title would be answered by another one. So: an ISBN typed on Bring in goes there; "Check online"
+  with Open Library asks about each book by the ISBN it has here and says of a work without one that there is
+  nothing to ask; two editions of one book in the library are each held against their own record. `Isbn` reads an
+  ISBN in every way it is written (ten or thirteen digits, hyphens, spaces, "ISBN" before it), only with a right
+  check digit, and holds it as thirteen digits so the two forms of one edition are one. The number of pages comes
+  with the book. **A national library later**: `Isbn.group` says the registration group an ISBN stands in ("978-2",
+  "978-3", "978-4"); a record that answers for a group is one more `RecordSource` whose `idAddress` takes only its
+  group's ISBNs, listed before Open Library. None is built and no group or country is preferred.
+- **In the connector** (`CatchRecords`, docs/EUREFERENCES_CONNECTOR.md): a page that names a book by an ISBN and no
+  DOI is asked about at the records that answer by ISBN, and the edition found is merged like any record. It is in
+  the core and **switched off** until eubrowser lets it in: `CatchSources.all(openLibrary = null)` leaves the record
+  out. Needed in eubrowser (not this app's files): `openlibrary.org` in the catch's own list of hosts
+  (`eubrowser/desktop/layer/eureferences/EureferencesCatch.sys.mjs`, `options.json`), and
+  `-Deureferences.catch.openlibrary=` (empty for the real address) where it starts `eureferences --catch`.
 
 **Checked** (`OnlineTest`, against a stand-in on 127.0.0.1 answering in Crossref's shape with made-up records): opening
 the page sends nothing; after Ask exactly the address shown is asked, with `User-Agent: eureferences` and no cookie,
@@ -605,8 +622,12 @@ authorization, referer or from; year and pages proposed, one taken, the other le
 a work unknown to the record; a 503; the record not there at all; no entry where there is no record to ask; a typed
 DOI (not a DOI: nothing asked; unknown; found and added); PubMed in its own shape on the same stand-in: the two
 addresses for a DOI, the search by title when there is none, no summary asked when the search finds nothing, no
-"email=" and no key in any address, a number typed, a number PubMed does not know, a 503.
-**Not checked:** the real Crossref or the real PubMed, ever (rule); so its real answers' oddities (several dates, titles in markup,
+"email=" and no key in any address, a number typed, a number PubMed does not know, a 503. Books (`IsbnTest`,
+`OnlineTest`): ISBNs in eight spellings and nine things that are none; the groups; one address and nothing with it
+that names the person; a book fetched and added with its ISBN and pages; a wrong check digit asking no one; an
+article not asked about; two editions each put right from its own record; the connector's ask, answer, "no record",
+a wait, and that it stays out until let in.
+**Not checked:** the real Crossref, PubMed or Open Library, ever (rule; Open Library's answer is known from its documentation only, and it is community-kept: its editions are sometimes mixed or thin); so its real answers' oddities (several dates, titles in markup,
 books in many editions) are known only from its documentation and the fixtures. Not tried in the installed program.
 
 ### Saved from a page in eubrowser (the computer only, 2026-12-21)

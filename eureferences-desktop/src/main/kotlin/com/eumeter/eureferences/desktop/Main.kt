@@ -59,7 +59,7 @@ private object DeskSide : Side {
     override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
     // the family's PDF reading, eubooks' own (eubooks-desktop PdfDesk.kt, compiled here too)
     override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf
-    override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource(), com.eumeter.eureferences.PubMedSource())
+    override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource(), com.eumeter.eureferences.PubMedSource(), com.eumeter.eureferences.OpenLibrarySource())
     override fun picture(bytes: ByteArray) = runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
     override fun open(address: String) = aside { runCatching { ProcessBuilder("xdg-open", address).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }
 }
@@ -116,7 +116,7 @@ private fun catchHelper(dir: File) {
     }
     com.eumeter.eureferences.CatchHelper.run(com.eumeter.eureferences.CatchDesk(
         dir, com.eumeter.eureferences.CatchHelper::wholeWrite,
-        com.eumeter.eureferences.CatchSources.all(System.getProperty("eureferences.catch.crossref"), System.getProperty("eureferences.catch.pubmed")), window, ::firstPages))
+        com.eumeter.eureferences.CatchSources.all(System.getProperty("eureferences.catch.crossref"), System.getProperty("eureferences.catch.pubmed"), System.getProperty("eureferences.catch.openlibrary")), window, ::firstPages))
 }
 
 fun main(args: Array<String>) {

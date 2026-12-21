@@ -517,7 +517,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var checking by mutableStateOf<String?>(null); private set
     private var asking: java.util.concurrent.atomic.AtomicBoolean? = null
     /** The works meant, each with the addresses that would be asked for it. Opens nothing. */
-    fun planOnline(ids: List<String>, source: RecordSource): List<Pair<Row, List<String>>> = ids.mapNotNull { row(it) }.map { it to source.asks(it.work) }
+    fun planOnline(ids: List<String>, source: RecordSource): List<Pair<Row, List<String>>> = ids.mapNotNull { row(it) }.map { it to (source.idOf(it.item.csl)?.let { id -> listOfNotNull(source.idAddress(id)) } ?: source.asks(it.work)) }
     /** Asks [source] about each of [ids], one after another and no faster than a person would. */
     fun checkOnline(ids: List<String>, source: RecordSource) {
         stopOnline(); checked = emptyMap()
@@ -527,7 +527,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             for ((n, r) in mine.withIndex()) {
                 if (!go.get()) break
                 if (n > 0) side.pause()
-                val res = OnlineCheck.one(r.work, source)
+                val res = OnlineCheck.one(r.work, source, csl = r.item.csl)
                 ui.execute { if (go.get()) { checked = checked + (r.id to res); checking = if (n + 1 < mine.size) "${n + 2} of ${mine.size}" else null } }
             }
             ui.execute { if (asking === go) { asking = null; checking = null } }

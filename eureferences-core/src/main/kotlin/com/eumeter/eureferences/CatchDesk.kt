@@ -133,8 +133,14 @@ class CatchDesk(
 /** The public records the catch may name. One more record is one more line here, and one more host in eubrowser's own list. */
 object CatchSources {
     /** [crossref]: another address only in tests (a stand-in on this computer). */
-    fun all(crossref: String? = null, pubmed: String? = null): List<RecordSource> =
-        listOf(if (crossref.isNullOrEmpty()) CrossrefSource() else CrossrefSource(crossref), if (pubmed.isNullOrEmpty()) PubMedSource() else PubMedSource(pubmed))
+    /**
+     * [openLibrary]: null leaves the record of books out, which is how it stands until eubrowser has openlibrary.org in its
+     * own list of hosts and says so (`-Deureferences.catch.openlibrary=`, empty for the real address); a page that names a
+     * book by its ISBN is then asked about there.
+     */
+    fun all(crossref: String? = null, pubmed: String? = null, openLibrary: String? = null): List<RecordSource> =
+        listOf(if (crossref.isNullOrEmpty()) CrossrefSource() else CrossrefSource(crossref), if (pubmed.isNullOrEmpty()) PubMedSource() else PubMedSource(pubmed)) +
+            listOfNotNull(openLibrary?.let { if (it.isEmpty()) OpenLibrarySource() else OpenLibrarySource(it) })
 }
 
 /**
@@ -159,6 +165,7 @@ object CatchRecords {
     private fun own(source: RecordSource, address: String): Boolean = runCatching { java.net.URI(address).let { (it.scheme == "https" || it.scheme == "http" && it.host == "127.0.0.1") && it.host + (if (it.port > 0 && it.port != 443) ":${it.port}" else "") == source.host } }.getOrDefault(false)
 
     private fun carries(first: Boolean, byDoi: Boolean, source: RecordSource) = when {
+        source.idName == "ISBN" -> "the ISBN"
         !first -> "what ${source.name} answered first: its own numbers for the work"
         byDoi -> "the DOI"
         else -> "words of the title, the first author's family name and the year"
@@ -167,8 +174,11 @@ object CatchRecords {
     /** The first address each record would be asked: by the DOI when there is one, by the work's words only when [search] was asked for. */
     fun asks(s: Catch.Seen, search: Boolean, off: Set<String>, sources: List<RecordSource>): List<Ask> {
         val w = s.work
-        if (w.doi.isEmpty() && !(search && w.title.isNotEmpty())) return emptyList()
-        return sources.filter { it.name !in off }.mapNotNull { src -> src.asks(w).firstOrNull()?.takeIf { own(src, it) }?.let { Ask(src, it, carries(true, w.doi.isNotEmpty(), src)) } }
+        // a page that names a book by its ISBN and no DOI: the records that answer by ISBN are asked for that edition
+        val isbn = if (w.doi.isEmpty()) Isbn.read(s.ids.isbn) else null
+        val books = if (isbn == null) emptyList() else sources.filter { it.name !in off }.mapNotNull { src -> src.idAddress(isbn)?.takeIf { own(src, it) }?.let { Ask(src, it, "the ISBN") } }
+        if (w.doi.isEmpty() && !(search && w.title.isNotEmpty())) return books
+        return books + sources.filter { src -> src.name !in off && books.none { it.source === src } }.mapNotNull { src -> src.asks(w).firstOrNull()?.takeIf { own(src, it) }?.let { Ask(src, it, carries(true, w.doi.isNotEmpty(), src)) } }
     }
 
     fun read(s: Catch.Seen, search: Boolean, off: Set<String>, sources: List<RecordSource>, answers: Map<String, Answer>): Read {
@@ -177,12 +187,23 @@ object CatchRecords {
         // "has no record of it": said only when no record has it. PubMed keeps one field's journals, and its silence about a
         // work Crossref knows is not news (the line that says who was asked still names it).
         val none = ArrayList<String>()
-        if (!byDoi && !(search && mine.title.isNotEmpty())) return Read(found, more, asked, said, news)
+        val isbn = if (byDoi) null else Isbn.read(s.ids.isbn)
+        if (!byDoi && isbn == null && !(search && mine.title.isNotEmpty())) return Read(found, more, asked, said, news)
         for (src in sources) {
             if (src.name in off) continue
-            val first = src.asks(mine).firstOrNull() ?: continue
+            val byIsbn = isbn?.let { src.idAddress(it) }
+            if (byIsbn == null && !byDoi && !(search && mine.title.isNotEmpty())) continue
+            val first = byIsbn ?: src.asks(mine).firstOrNull() ?: continue
             val sent = ArrayList<String>()
             try {
+                if (byIsbn != null) {
+                    if (!own(src, byIsbn)) throw java.io.IOException("an address that is not ${src.name}'s was left unasked")
+                    val x = answers[byIsbn] ?: throw Need(byIsbn)
+                    sent += byIsbn; asked += Ask(src, byIsbn, "the ISBN")
+                    val got = src.byId(isbn!!) { when (x.status) { 200 -> x.text; 404 -> null; 0 -> throw java.net.ConnectException(); else -> throw Refused(x.status, x.wait) } }
+                    if (got == null) none += "${src.name} has no record of ISBN $isbn." else found += Found(src, got.work, item(src, got.work, emptyList(), news) + got.more)
+                    continue
+                }
                 val lookup = src.lookup { a ->
                     if (!own(src, a)) throw java.io.IOException("an address that is not ${src.name}'s was left unasked")
                     val x = answers[a] ?: throw Need(a)

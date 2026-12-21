@@ -1,6 +1,7 @@
 package com.eumeter.eureferences.desktop
 
 import com.eumeter.eureferences.CrossrefSource
+import com.eumeter.eureferences.OpenLibrarySource
 import com.eumeter.eureferences.PubMedSource
 import com.eumeter.eureferences.RecordSource
 import com.eumeter.eureferences.ZoteroFetch
@@ -30,6 +31,7 @@ class OnlineTest {
     private lateinit var server: HttpServer
     private lateinit var base: String
     private lateinit var pubmed: String
+    private lateinit var books: String
     /** Every request the stand-in got: its address as asked, and its headers. */
     private val got = ArrayList<Pair<String, Map<String, List<String>>>>()
     private var down = false
@@ -75,7 +77,20 @@ class OnlineTest {
             }
             val bytes = body.toByteArray(); x.sendResponseHeaders(code, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
         }
-        server.start(); base = "http://127.0.0.1:${server.address.port}/works"; pubmed = "http://127.0.0.1:${server.address.port}/eutils"
+        // Open Library's one address for a book by ISBN, in its shape: two made-up editions of one made-up book
+        server.createContext("/api/books") { x ->
+            synchronized(got) { got += x.requestURI.toString() to x.requestHeaders.toMap() }
+            val q = x.requestURI.rawQuery.orEmpty()
+            fun edition(isbn: String, date: String, publisher: String) = """{"ISBN:$isbn": {"title": "Archives of salt", "authors": [{"name": "Mireille Dubois"}], "publishers": [{"name": "$publisher"}], "publish_places": [{"name": "Leeds"}], "publish_date": "$date", "number_of_pages": 312}}"""
+            val (code, body) = when {
+                down -> 503 to "busy"
+                q.contains("ISBN:9780555000014&") -> 200 to edition("9780555000014", "March 2018", "Harbour Lane Press")
+                q.contains("ISBN:9780555000021&") -> 200 to edition("9780555000021", "2021", "Harbour Lane Press")
+                else -> 200 to "{}"
+            }
+            val bytes = body.toByteArray(); x.sendResponseHeaders(code, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
+        }
+        server.start(); base = "http://127.0.0.1:${server.address.port}/works"; pubmed = "http://127.0.0.1:${server.address.port}/eutils"; books = "http://127.0.0.1:${server.address.port}"
     }
     @After fun stop() { server.stop(0) }
 
@@ -181,6 +196,25 @@ class OnlineTest {
         val res = st.checked[okafor.id]!!; assertNull(res.failed); assertEquals(listOf("year", "pages"), res.corrections.map { it.field }); assertEquals("45–67", res.corrections[1].new)
         assertNull(st.checked[dubois.id]!!.record)
         down = true; st.checkOnline(listOf(okafor.id), source); assertTrue(st.checked[okafor.id]!!.failed!!.contains("PubMed answered 503"))
+    }
+
+    @Test fun `a book is fetched by its ISBN and checked by it, and two editions are never taken for one`() {
+        val st = store(listOf(CrossrefSource(base), PubMedSource(pubmed), OpenLibrarySource(books))); val ol = st.side.records[2]
+        // typed in any form: it goes to the record of books, one address; a wrong check digit is no ISBN and asks no one
+        assertNull(st.idAsk("0-555-00001-1")); val (who, address) = st.idAsk("ISBN 0-555-00001-X")!!; assertEquals("Open Library", who.name); assertEquals("$books/api/books?bibkeys=ISBN:9780555000014&format=json&jscmd=data", address); assertEquals(0, got.size)
+        st.askId("ISBN 0-555-00001-X"); assertEquals(listOf("/api/books?bibkeys=ISBN:9780555000014&format=json&jscmd=data"), got.map { it.first })
+        val h = got[0].second.mapKeys { it.key.lowercase() }; assertEquals(listOf("eureferences"), h["user-agent"]); for (k in listOf("cookie", "authorization", "referer", "from")) assertNull(k, h[k])
+        assertEquals("Archives of salt", st.idFound!!.record!!.title); st.addFound()
+        val one = st.rows.first { it.item.csl["ISBN"] == "9780555000014" }; assertEquals(2018, one.work.year); assertEquals("Harbour Lane Press", one.work.publisher); assertEquals("312", one.item.csl["number-of-pages"])
+        st.askId("9780140328721"); assertNull(st.idFound!!.record); assertNull(st.idFound!!.failed)
+        // the later edition, kept here with a wrong year: asked by ITS ISBN, put right from ITS record, the first edition untouched
+        var two = ""; st.keepCsl(null, mapOf("type" to "book", "title" to "Archives of salt", "author" to listOf(mapOf("family" to "Dubois", "given" to "Mireille")), "issued" to mapOf("date-parts" to listOf(listOf(2018))), "publisher" to "Harbour Lane Press", "ISBN" to "978-0-555-00002-1")) { two = it }
+        val okafor = st.rows.first { it.work.title.startsWith("Tidal") }; got.clear()
+        val plan = st.planOnline(listOf(okafor.id, one.id, two), ol); assertEquals(listOf(0, 1, 1), plan.map { it.second.size }); assertTrue(plan[2].second[0].contains("ISBN:9780555000021&"))
+        st.checkOnline(listOf(okafor.id, one.id, two), ol)
+        assertEquals("the article has no ISBN and is not asked about", listOf("/api/books?bibkeys=ISBN:9780555000014&format=json&jscmd=data", "/api/books?bibkeys=ISBN:9780555000021&format=json&jscmd=data"), got.map { it.first })
+        assertNull(st.checked[okafor.id]); assertEquals(emptyList<String>(), st.checked[one.id]!!.corrections.map { it.field }); assertEquals(listOf("year"), st.checked[two]!!.corrections.map { it.field })
+        st.acceptOnline(two, st.checked[two]!!.corrections[0]); assertEquals(2021, st.row(two)!!.work.year); assertEquals(2018, st.row(one.id)!!.work.year); assertEquals("978-0-555-00002-1", st.row(two)!!.item.csl["ISBN"])
     }
 
     @Test fun `where there is no record to ask, as on a phone, nothing offers to`() {

@@ -40,7 +40,7 @@
     },
     {
      "title": "Check online (computer)",
-     "text": "A work held against Crossref's or PubMed's public record, only when you ask. You see to whom and every address that is sent first, then each difference with yours and the record's side by side, and take what you want."
+     "text": "A work held against Crossref's or PubMed's public record, or a book against Open Library by its ISBN, only when you ask. You see to whom and every address that is sent first, then each difference with yours and the record's side by side, and take what you want."
     },
     {
      "title": "Duplicates and a bin",
@@ -153,7 +153,7 @@
   }
  ],
  "needs": {
-  "internet": "Phone: none; a PDF you ask for is brought by eusync. Computer: none by itself. Zotero is read from your own computer, and Crossref or PubMed is asked only when you press “Check online” or ask for a work by its number.",
+  "internet": "Phone: none; a PDF you ask for is brought by eusync. Computer: none by itself. Zotero is read from your own computer, and Crossref, PubMed or Open Library is asked only when you press “Check online” or ask for a work by its number.",
   "permissions": [],
   "account": "None.",
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
@@ -163,7 +163,7 @@
   "It works with Word files (.docx). Add-ons for Word and Google Docs exist but are not in any store.",
   "It does not add works you did not cite to a document's list, nor shorten journal names.",
   "It does not fetch styles: add a journal's style from its file, or on the computer from your Zotero.",
-  "It looks a work up online only on the computer and only when you ask; on the phone not at all. It finds no book by its ISBN yet.",
+  "It looks a work up online only on the computer and only when you ask; on the phone not at all.",
   "Getting a PDF onto the phone waits for an eusync update. Until then the phone says so, and the library and your marks go over as a file.",
   "The library is not kept the same on your devices by itself: export it on one, open that file on the other.",
   "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
@@ -225,6 +225,7 @@
     "On the computer: “Check online” holds a work, or several, against Crossref's public record. It asks only when you press Ask, after showing exactly what is sent, and you take each correction field by field.",
     "On the computer: type a DOI or a PubMed number on Bring in, and the work is fetched and added when you say so.",
     "Check online can ask PubMed as well as Crossref.",
+    "Books by ISBN, on the computer: type an ISBN on Bring in and the book is fetched from Open Library; Check online holds a book against the record of its own edition.",
     "On the phone a PDF is no longer expected to be there: its row says it is on your computer, with “Get the PDF”, and what you got can be removed again. eusync will bring it; that part of eusync is not ready yet.",
     "On the computer: “Bring my PDFs over” copies your linked PDFs, Zotero's too, into eureferences' own folder. It says how many and how much room first, can be stopped and goes on later, and never changes or deletes anything of Zotero's.",
     "Search can look inside your PDFs too: type something, then press “Also inside the PDFs”.",
