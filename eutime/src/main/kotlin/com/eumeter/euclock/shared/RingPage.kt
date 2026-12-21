@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.LocalEuOpen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
@@ -122,7 +122,7 @@ fun ColumnScope.RingPage(uid: String, line: Int?, listing: FamilyClock.Listing?,
             // the one that was tapped first, then by when they come; the ones with nothing to come last
             for (l in item.lines.sortedWith(compareBy({ it.index != line }, { !it.armed || it.next == null }, { it.next ?: Long.MAX_VALUE }))) {
                 val asked = l.index == line
-                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(EuShapes.Card)
                     .then(if (asked) Modifier.background(c.secondaryContainer) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SelectionContainer(Modifier.weight(1f)) {

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 
 /**
  * What stands between eutime's OWN ring and the person (only without
@@ -94,7 +94,7 @@ internal fun RingHealthBanner() {
     val c = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp)).background(c.errorContainer).padding(horizontal = 12.dp, vertical = 8.dp),
+            .clip(EuShapes.Card).background(c.errorContainer).padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(gap.words, style = MaterialTheme.typography.bodyMedium, color = c.onErrorContainer)
         TextButton(

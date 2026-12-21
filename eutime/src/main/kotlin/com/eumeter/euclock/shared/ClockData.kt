@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.LocalEuOpen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -127,11 +127,11 @@ fun ColumnScope.ClockDataPage(
                 Spacer(Modifier.height(6.dp))
                 val top = s.perTag.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: 1L
                 if (s.perTag.isEmpty()) Text("No runs yet.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                for ((tag, secs) in s.perTag) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = Behinds.tag(rows, tag) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                for ((tag, secs) in s.perTag) Row(Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = Behinds.tag(rows, tag) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tag.ifBlank { "untagged" }, Modifier.width(110.dp), style = MaterialTheme.typography.bodyMedium,
                         color = if (tag.isBlank()) c.onSurfaceVariant else c.onSurface, maxLines = 1)
                     Box(Modifier.weight(1f).height(14.dp)) {
-                        Box(Modifier.fillMaxWidth((secs.toFloat() / top).coerceIn(0.02f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(c.primary))
+                        Box(Modifier.fillMaxWidth((secs.toFloat() / top).coerceIn(0.02f, 1f)).fillMaxHeight().clip(EuShapes.Badge).background(c.primary))
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(TimeText.length(secs * 1000), style = MaterialTheme.typography.bodySmall)
@@ -145,7 +145,7 @@ fun ColumnScope.ClockDataPage(
                     EuSection("Given to eumeter's metrics")
                     val open = LocalEuOpen.current
                     for ((metric, secs) in perMetric) Text("${metric.second} · ${TimeText.length(secs * 1000)}",
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(enabled = metric.first.isNotBlank()) { open(metricLink(metric.first, metric.second)) }.padding(vertical = 5.dp),
+                        Modifier.fillMaxWidth().clip(EuShapes.Small).clickable(enabled = metric.first.isNotBlank()) { open(metricLink(metric.first, metric.second)) }.padding(vertical = 5.dp),
                         style = MaterialTheme.typography.bodyMedium)
                 }
                 if (s.starts.size >= 3) {
@@ -159,7 +159,7 @@ fun ColumnScope.ClockDataPage(
                     EuSection("Laps per run")
                     for ((start, n) in s.lapsPerRun.filter { it.second > 0 }.takeLast(12).reversed()) Text(
                         com.eumeter.look.EuClock.fullDate(start, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(start))) + " — $n ${if (n == 1) "lap" else "laps"}",
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = Behinds.lapsOf(rows, start) }.padding(vertical = 5.dp),
+                        Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = Behinds.lapsOf(rows, start) }.padding(vertical = 5.dp),
                         style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(20.dp))
@@ -193,7 +193,7 @@ fun ColumnScope.ClockDataPage(
                     }
                     for ((week, t) in s.alarmWeeks.takeLast(8).reversed()) Text(
                         "Week of $week — ${t.first} answered, ${t.second} missed, ${t.third} snoozes",
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = Behinds.ownWeek(rows, week) }.padding(vertical = 5.dp),
+                        Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = Behinds.ownWeek(rows, week) }.padding(vertical = 5.dp),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -206,7 +206,7 @@ fun ColumnScope.ClockDataPage(
 
 @Composable
 private fun Stat(label: String, value: String, onClick: (() -> Unit)? = null) {
-    Column(Modifier.clip(RoundedCornerShape(8.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+    Column(Modifier.clip(EuShapes.Small).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleMedium)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -253,7 +253,7 @@ private fun ColumnScope.BehindPage(b: Behind, onBack: () -> Unit, onExport: (Str
                 if (b.count == 0) Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 for (r in b.rows) {
                     val opens = r.kind == ClockUse.RUN && openRun != null && canOpen(r.start)
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                    Column(Modifier.fillMaxWidth().clip(EuShapes.Small)
                         .then(if (opens) Modifier.clickable { openRun?.invoke(r.start) } else Modifier).padding(vertical = 7.dp)) {
                         Text(r.label.ifBlank { ClockUse.label(r.kind) }, style = MaterialTheme.typography.bodyLarge)
                         Text(rowWhat(r) + (ClockUse.tagsOf(r.subject).takeIf { it.isNotEmpty() }?.let { " · " + it.joinToString(", ") } ?: ""),

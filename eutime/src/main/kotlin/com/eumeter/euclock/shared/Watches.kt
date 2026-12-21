@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.LocalEuOpen
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -303,7 +303,7 @@ fun ClockTile(
         val inner = maxWidth - side - 6.dp
         val tapStarts = tiny && atRest && main != null
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = EuShapes.Card,
             color = if (alarm) c.errorContainer else c.surfaceContainer,
             modifier = Modifier.fillMaxSize().combinedClickable(
                 onClick = if (tapStarts) main!!.onClick else onOpen,
