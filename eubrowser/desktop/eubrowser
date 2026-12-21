@@ -106,6 +106,9 @@ lay_layer() { # lay_layer <engine folder> [count]
   # gentler form filling (nothing typed is overwritten): the same way.
   for f in "$LAYER"/autofill/*.sys.mjs; do lay "$f" "$to/eubrowser-autofill/$(basename "$f")" $c; done
   for f in "$LAYER"/tabs/*; do lay "$f" "$to/eubrowser-tabs/$(basename "$f")" $c; done
+  # eureferences' catch ("save this page's reference"): the same way. Shows
+  # nothing where eureferences is not installed.
+  for f in "$LAYER"/eureferences/*; do lay "$f" "$to/eubrowser-eureferences/$(basename "$f")" $c; done
 }
 lay_layer "$FX" count
 # An update Firefox has staged waits as a whole copy of the engine in

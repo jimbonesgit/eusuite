@@ -1,6 +1,9 @@
 # eureferences in eubrowser: catching a reference from the web
 
-Status: **research and design only (2026-12-21). Nothing here is built.** It answers Jim, 2026-12-21:
+Status: **a first build on the computer (2026-12-21), tested headless against stand-ins only; never yet pressed in a
+real window or on a real site.** Jim, 2026-12-21, on this document: "all in the doc and decision recs look good go
+ahead", so §6 is decided as recommended. What is built, what is not, and what was never tried is in §5.1. The
+research and design below stand as written. They answer Jim, 2026-12-21:
 
 > "zotero connector browser replacement- we can do better. We want that functionality certainly but in our own
 > self improved way. So research about the common issue and complaints and design it to be even better. Making
@@ -19,7 +22,7 @@ I rely on one, it is linked, and the wording is mine unless in quotation marks. 
 (gnu.org, NCBI's E-utilities book, dblp's FAQ, Unpaywall's API page): what I say of those is marked.
 
 Contents: 1 what the Zotero Connector does · 2 what people complain about · 3 the public records and how to merge
-them · 4 the design · 5 the build in stages · 6 what is Jim's to decide · 7 what I am unsure of.
+them · 4 the design · 5 the build in stages, and what is built · 6 what Jim decided · 7 what I am unsure of.
 
 ---
 
@@ -625,38 +628,118 @@ Stage 1 touches: `eureferences-core` (Catch, Sources, CatchHelper; additive), `e
 It needs the library helper's work on folders and tags to have landed (it has: 2a1f3884) and should wait for the
 PDF reader before stage 3.
 
+### 5.1 What is built (2026-12-21), and what is not
+
+Built, on the computer, cut across the stages above by what Jim asked for first (the page's own data, the button
+and the hand-over, the page's PDF, the public record):
+
+- **Reading the page** (`eureferences-core` `Catch.kt`; the layer's `EureferencesPage.mjs` only collects). The
+  identifier in the order of §4.2: the page's metadata (Highwire `citation_*`, bepress, eprints, PRISM, Dublin
+  Core, schema.org as JSON-LD or microdata), then the address, then canonical and cite-as links. A DOI that only
+  stands in the text is another work's as far as the page says, and is offered, never taken. Fields from the same
+  sources plus a single COinS, Open Graph and the plain title; type, people, date, container, pages, language,
+  abstract, keywords. A page with no identifier is still read (a web page, a news article). A selection or a typed
+  line is read as an identifier or as a reference written out (the reference reader that exists).
+- **The merge** (`CatchMerge.kt`): §3.3's table for the sources that exist. Each field carries its source's name;
+  a title in capitals gives way; the fuller given names win person by person; abstract, short journal name and
+  language prefer the page or PubMed as the table says; a difference that matters is kept beside the field ("≠",
+  the other value, Take); a DOI that the record contradicts is said.
+- **The public record** (`CatchDesk.kt` `CatchRecords`): Crossref and PubMed through the `RecordSource`s that
+  exist, asked by eubrowser, never by eureferences. PubMed in its two steps (by the DOI, then by the number it
+  answered); it gives its short journal name, PMID and PMCID, and its silence about a work Crossref has is not said. Retracted, expression of concern, corrected, "published since" for a preprint
+  (with "Take that one"). Failures in words (not found, too many requests with the wait, no answer, an answer that
+  is not this DOI's). A work with no identifier is searched for only by its own button and comes back as a
+  candidate with its differences; "It is this work" takes it.
+- **The button and the panel** (`eubrowser/desktop/layer/eureferences/`): eureferences' own mark in the address
+  bar, plain / lit / with the family's dot when the library has the work; Ctrl+Shift+S; "Find this reference" on
+  a selection and "Save this reference" on a link to a DOI, in the page's menu. The panel stays until Save or
+  Close: kind, every field editable with its source word (what is typed says "you"), the news, folder (the last
+  one remembered) and tags (the library's, the page's keywords as suggestions, a new one typed), the PDF line, the
+  "asked" line with the very addresses, Save, Undo for about ten seconds, "Open in eureferences". Already in the
+  library: where, "Add to this folder", "Add these tags", "Attach this PDF to it", and no second copy.
+- **The hand-over** (`eureferences --catch`, `CatchHelper.kt`; `CatchSave`): a helper over a pipe, started by the
+  first question, gone after ten idle minutes. It reads the library; a save goes to the open window over the
+  family socket (`catch.save`, `catch.undo`) so the file has one writer, and is written by the helper only when no
+  window is open. An open window older than this build is never written beside: the panel says to reopen it.
+  Where each field came from is kept with the work in the plain file (`custom."eureferences-sources"`).
+- **The PDF** (§4.4, the page's own only): the address the page gives (`citation_pdf_url`, eprints, one
+  `rel=alternate` PDF that is not a supplement) or the PDF open in the tab, fetched at Save as the page would
+  fetch it. Kept only if it is a PDF and, where its words can be read (the installed program; the family's PDF
+  reading), its first pages carry the title. Kept under `<library>/pdfs/Family Year Title.pdf` and linked. A
+  sign-in page in its place: the work is saved, the file is not, and the panel says to open the PDF in a tab.
+- **Switches** (options › References): No reference button · Do not look in my library while browsing · Do not ask
+  Crossref · Do not ask PubMed · Ctrl+Shift+S takes a screenshot.
+
+Tests (no service, no real site, no library of anyone's): `:eureferences-core:test --tests '*Catch*'` (the reader
+on made-up page facts, the merge, the record's answers hand-written, save / already / into / undo, the PDF checks,
+the one-writer rule, the pipe); `eubrowser/desktop/tests/eureferences_catch_test.py` (a real headless Firefox on a
+copy of the engine, made-up pages, stand-ins for Crossref and PubMed and a made-up PDF on 127.0.0.1, eureferences' helper from
+the core's jar on a made-up library: nothing asked before the press, at it one request to Crossref and PubMed's two, none with a cookie or a
+referrer, the merged fields and their sources, save into a folder with tags and the PDF, Undo, already yours while
+browsing, attach, a sign-in page for a PDF, the search by its own button, an address that is not the record's own
+not fetched, the switches).
+
+**Never tried:** in a real window with a person's hand (the panel was drawn headless and read, not looked at); on
+any real publisher's, PubMed's, arXiv's or a news site's page; against the real Crossref or PubMed from the panel
+(their answers in the tests are written by hand from their documented shape); with the
+installed eureferences (the test runs the helper from the jar: the `--catch` word of the packed program, its
+window's `catch.save` over the socket and the first-pages check with the real PDF reader are compiled and
+unit-tested in their parts, not run end to end); a site that changes its pages in place; a PDF behind a real
+institutional sign-in.
+
+**Not built** (each is where §5 puts it): DataCite, Europe PMC, arXiv, OpenAlex and Unpaywall as sources, so a DOI
+that neither Crossref nor PubMed knows is saved as the page gives it; a PubMed number or an arXiv number without a
+DOI is read from the page but no record is asked by it; the agency lookup at doi.org; open copies from the
+registries; reading an identifier from a PDF's own properties or first page; following a page's export link or
+unAPI; `sites.json`; many items at once (a selection with several references takes the first and says how many
+were left); books by ISBN; the phone; the panel's "More" (copy a citation, save as a file, keep a copy of the
+page, check again); "Save another copy"; taking a record's corrections one by one into a work already in the
+library (Check online in eureferences does that); the email field of 6.2 (none is sent, and Unpaywall is not
+asked at all); a search field over many folders (a plain list for now).
+
 ---
 
-## 6. What is Jim's to decide
+## 6. What Jim decided
 
-Each with my recommendation; none blocks stage 1 except 6.1.
+Jim, 2026-12-21: "all in the doc and decision recs look good go ahead". Each is decided as recommended; what that
+means today is said after each.
 
 1. **Does pressing the button ask the registries at once, or show the page's own data first and wait for a second
    press?** Recommend: at once (the press is the act), with the "Asked" line every time and one sentence the
    first time saying which services and that only the identifier is sent.
+   **Decided: at once.** Built so, with the line and the first-time sentence.
 2. **An email address for the services that ask for one** (Crossref's faster pool, NCBI's courtesy field,
    Unpaywall, which requires it)? Recommend: send none by default; a field in options where a person may type
    their own; Unpaywall off until they do, since OpenAlex, Crossref, Europe PMC and arXiv cover most open copies.
    (This also settles the open Crossref question in docs/EUREFERENCES.md.)
+   **Decided: none by default.** No address is sent; the field for a person's own is not built yet, and Unpaywall is not asked.
 3. **Should the button show "already in your library" while browsing**, which means asking eureferences on this
    computer (never the network) about each page that names a work? Recommend: yes; it is the thing people ask
    Zotero for and it costs one local question.
+   **Decided: yes.** Built, with its switch.
 4. **Should the catch work for a person with eubrowser but no eureferences** (copy a citation, save a RIS/BibTeX
    file, so Zotero users can use it), by eubrowser carrying the core compiled to JavaScript? Recommend: yes, as
    part of stage 6, not before.
+   **Decided: yes, in stage 6.** Not built.
 5. **Zotero's translators as an optional AGPL pack for sites the three rungs do not reach?** Recommend: not now.
    Build stages 1 to 4, use it, and decide from the sites that actually disappoint; most can be one row in our
    own table. If yes later: a separate download, labelled AGPL, run shut in, never mixed into our files.
+   **Decided: not now.**
 6. **May the panel hand an item straight to a running Zotero** (through the port its own Connector uses), or only
    by file? Recommend: only by file; "Zotero is only ever read" has served well.
+   **Decided: only by file.** Nothing is ever sent to Zotero.
 7. **Scopus and Web of Science**: agree that we read the DOI from their pages and their export files, and never
    use their APIs? Recommend: yes (§3.1 says why nothing else is possible).
+   **Decided: yes.** Their pages' DOI is read like any page's; their APIs are never used.
 8. **A copy of the web page** (snapshot) for web pages and news: off unless asked, as designed, or on for pages
    with no registry (they change and vanish)? Recommend: off, with "Keep a copy of the page" one press away.
+   **Decided: off.** "Keep a copy of the page" is not built yet.
 9. **The key**: Ctrl+Shift+S is Zotero's and familiar to its users; eubrowser may want it for something else.
    Recommend: Ctrl+Shift+S.
+   **Decided: Ctrl+Shift+S.** Built. It is also Firefox's own screenshot key, which the recommendation did not say: the switch "Ctrl+Shift+S takes a screenshot" gives it back, and the screenshot stays in the page's menu. Worth Jim's second look.
 10. **Other browsers**: an extension of ours for Firefox and Chrome carrying the same reader, for people without
     eubrowser? Recommend: not until ours has been used for a while; the design does not prevent it.
+   **Decided: not yet.**
 
 ---
 

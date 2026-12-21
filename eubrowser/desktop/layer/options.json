@@ -338,6 +338,51 @@
       }
     },
     {
+      "key": "references-off",
+      "area": "References",
+      "title": "No reference button",
+      "says": "With eureferences installed, its mark stands in the address bar: plain on an ordinary page, lit on a page that names a work (an article, a book, a preprint), with an amber dot when that work is already in your library. Pressing it shows the work as it would be saved, every field with where it came from, and saves it into your eureferences library with the folder, tags and PDF you choose. This takes the button, its key and its entries in the page's menu away.",
+      "prefs": {
+        "eubrowser.eureferences.catch": false
+      }
+    },
+    {
+      "key": "references-not-while-browsing",
+      "area": "References",
+      "title": "Do not look in my library while browsing",
+      "says": "On a page that names a work, eubrowser asks eureferences on this computer (never anyone on the internet) whether your library already has it, so the button can say so before you press. That keeps a small part of eureferences running while you read such pages; it leaves by itself after ten idle minutes. With this on, your library is looked in only when you press the button.",
+      "prefs": {
+        "eubrowser.eureferences.have": false
+      }
+    },
+    {
+      "key": "references-no-crossref",
+      "area": "References",
+      "title": "Do not ask Crossref",
+      "says": "When you press the reference button on a page that names a DOI, the DOI is sent to Crossref (api.crossref.org), the registry publishers file their DOIs with, and its record is laid beside what the page says. Nothing else goes along: no account, no cookie, not the page you are on. With this on, Crossref is never asked and the work is saved as the page gives it.",
+      "prefs": {
+        "eubrowser.eureferences.ask.crossref": false
+      }
+    },
+    {
+      "key": "references-no-pubmed",
+      "area": "References",
+      "title": "Do not ask PubMed",
+      "says": "PubMed (eutils.ncbi.nlm.nih.gov), the index of medicine and the life sciences, is one of the public records the reference button may ask about a work's DOI. With this on, it is never asked.",
+      "prefs": {
+        "eubrowser.eureferences.ask.pubmed": false
+      }
+    },
+    {
+      "key": "references-keep-screenshot-key",
+      "area": "References",
+      "title": "Ctrl+Shift+S takes a screenshot",
+      "says": "Ctrl+Shift+S opens the reference panel (the key reference managers use); Firefox's screenshot stays in the page's right-click menu and the toolbar. With this on, the key is Firefox's screenshot again and the reference panel is opened by its button only.",
+      "prefs": {
+        "eubrowser.eureferences.key": false
+      }
+    },
+    {
       "key": "eumessages-send",
       "area": "Messages",
       "title": "Send from eumessages",

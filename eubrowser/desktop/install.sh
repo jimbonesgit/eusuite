@@ -48,6 +48,8 @@ install -Dm644 ../../scripts/mozilla/EuPdfSignatures.sys.mjs "$NEW/layer/tabs/Eu
 # the tones that follow the day and seasons (the recipe is every app's: eu-look/web)
 install -Dm644 ../../scripts/mozilla/EuTones.sys.mjs "$NEW/layer/tabs/EuTones.sys.mjs"
 install -Dm644 ../../eu-look/web/eu-tide.js "$NEW/layer/tabs/eu-tide.mjs"
+# eureferences' own mark, as it is, for its button in the address bar (layer/eureferences)
+install -Dm644 ../../eureferences-desktop/src/main/resources/eureferences-icon.png "$NEW/layer/eureferences/mark.png"
 install -Dm644 carry_over.py "$NEW/carry_over.py"
 install -Dm644 eumeter_outbox.py "$NEW/eumeter_outbox.py"
 install -Dm644 eubrowser_options.py "$NEW/eubrowser_options.py"

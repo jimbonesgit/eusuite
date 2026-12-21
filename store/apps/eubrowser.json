@@ -3,7 +3,7 @@
  "line": "Firefox, quieter: no paid content, your own sites on the new tab, and many switches.",
  "about": [
   "eubrowser is Firefox with a thin layer of ours. The engine that shows pages is Mozilla's and untouched, so sites work as they do there, and on the computer Mozilla's own updates arrive as usual.",
-  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 37 plain switches for the things people most often wish were different."
+  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 42 plain switches for the things people most often wish were different."
  ],
  "platforms": [
   "phone",
@@ -74,6 +74,10 @@
     {
      "title": "Remote for the TV",
      "text": "When eutube plays on a TV, its controls appear in the address bar (computer)."
+    },
+    {
+     "title": "Save a reference",
+     "text": "On a page about an article or a book, eureferences' mark in the address bar saves it into your library, each field with where it came from (computer)."
     }
    ]
   }
@@ -154,6 +158,10 @@
    "text": "The TV's remote in the address bar."
   },
   {
+   "app": "eureferences",
+   "text": "Saves the work a page is about into your library, with its PDF when the page offers one (computer)."
+  },
+  {
    "app": "eumeter",
    "text": "A website can be a tile, with a count of visits."
   }
@@ -189,7 +197,8 @@
   "Filling from eusafe, the switches window and other apps' tabs are on the computer only.",
   "Some sites that only accept certain browsers' names may complain, as they do with Firefox.",
   "The phone version is updated by us, so it can be a little behind Firefox.",
-  "Several of the switches have been little used so far."
+  "Several of the switches have been little used so far.",
+  "Saving a reference is new and has only been tried on made-up pages, not yet on real journals' sites. It asks Crossref and PubMed only, so a work neither knows is saved as its page gives it, and it takes one work at a time."
  ],
  "source": "eubrowser",
  "builton": "Firefox (MPL 2.0). eubrowser is not Mozilla's and carries none of its trademarks.",
@@ -214,6 +223,10 @@
   {
    "date": "2026-12-21",
    "items": [
+    "On the computer, with eureferences installed: its mark in the address bar saves the work a page is about into your library. It lights up on a page that names an article, a book or a preprint, and shows a dot when you already have it.",
+    "Pressing it shows the work before it is saved: every field with where it came from (the page, or the public records of Crossref and PubMed), the folder and tags you choose, and the page's own PDF when it offers one.",
+    "Nothing is asked of anyone before you press. Then Crossref and PubMed are asked about the work's DOI only, with no account, no cookie and not the page you are on, and the panel shows the very addresses that were asked.",
+    "Ctrl+Shift+S opens it; the screenshot stays in the page's right-click menu. Five new switches under References turn off the button, the look into your library while browsing, each public record, or give the key back to the screenshot.",
     "On the phone, Translate's \"to\" is your own language also on a page whose language Firefox has said nothing about yet."
    ]
   },

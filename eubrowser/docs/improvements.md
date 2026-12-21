@@ -700,6 +700,25 @@ the same rules as the desktop's `EubrowserTranslateSites.sys.mjs`. Tests: `andro
 as Mozilla shipped it (160.0, each found once). The 2026-12-21 change to "to" is in no built APK yet, and none of
 this has been seen on a real phone.
 
+## Save this page's reference to eureferences (Jim, 2026-12-21)
+
+Applied, as a default he asked for, each part one switch away (options › References). The design, the complaints
+about the Zotero Connector it answers, and the state are in docs/EUREFERENCES_CONNECTOR.md; the rules that must
+hold are in eubrowser/CLAUDE.md (`desktop/layer/eureferences/`).
+
+| Pref (ours) | Default | Switch |
+|---|---|---|
+| `eubrowser.eureferences.catch` | true | "No reference button": the mark, its key and its menu entries go |
+| `eubrowser.eureferences.have` | true | "Do not look in my library while browsing": eureferences on this computer is asked only at a press |
+| `eubrowser.eureferences.ask.crossref` | true | "Do not ask Crossref" |
+| `eubrowser.eureferences.ask.pubmed` | true | "Do not ask PubMed" |
+| `eubrowser.eureferences.key` | true | "Ctrl+Shift+S takes a screenshot": the key is Firefox's again |
+
+Kept by itself, not switches: `eubrowser.eureferences.folder` (the folder last saved into), `.file` (whether the
+PDF tick was on), `.told` (the first-time sentence was shown). No Firefox setting is changed. Ctrl+Shift+S is taken
+from Firefox's screenshot while the key switch is as it comes (a capturing key listener in the window; the
+screenshot stays in the page's menu): Jim chose the key from the design, which did not say it was taken.
+
 ## Waiting on Jim — small but noticeable
 
 | Change | Setting | Note |
