@@ -21,6 +21,7 @@ import com.eumeter.eureferences.Out
 import com.eumeter.eureferences.PdfCarry
 import com.eumeter.eureferences.PdfKeep
 import com.eumeter.eureferences.PdfLend
+import com.eumeter.eureferences.PdfWords
 import com.eumeter.eureferences.Placed
 import com.eumeter.eureferences.Tag
 import com.eumeter.eureferences.Json
@@ -340,6 +341,108 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** The linked file as one that can be read on this device. */
     private fun fileFor(f: Linked): File? = pdfKeep?.here(f.hash) ?: side.fileOf(f.path)
 
+    // ── the computer: "Bring my PDFs over" into eureferences' own folder ──
+
+    /** eureferences' own folder for PDFs, beside the library: each under what names its content. */
+    val ownPdfs: File get() = File(dir, "pdfs")
+    /** How the linked PDFs stand before anything is brought over: counted and weighed, nothing copied. */
+    class PdfPlan(val all: Int, val own: Int, val ownBytes: Long, val toBring: Int, val bytes: Long, val zotero: Int, val missing: Int, val free: Long)
+    var pdfPlan by mutableStateOf<PdfPlan?>(null); private set
+    /** Said while it goes, and after: "12 of 40, 80 MB of 310 MB". */
+    var bringSaid by mutableStateOf(""); private set
+    var bringing by mutableStateOf(false); private set
+    private var bringGo: java.util.concurrent.atomic.AtomicBoolean? = null
+    private val bringAside by lazy { side.worker("bring") }
+    private fun own(f: Linked) = File(f.path).absoluteFile.parentFile == ownPdfs.absoluteFile
+    private fun linkedPdfs() = rows.flatMap { r -> r.about.files.filter { it.name.endsWith(".pdf", ignoreCase = true) }.map { r.id to it } }
+
+    /** Counts and weighs; the files are looked at, not read. */
+    fun planPdfs() { if (side.phone) return; val mine = linkedPdfs(); bringAside.execute {
+        var own = 0; var ownBytes = 0L; var n = 0; var bytes = 0L; var z = 0; var missing = 0; val seen = HashSet<String>()
+        for ((_, f) in mine) { val file = File(f.path); if (!seen.add(file.absolutePath)) continue
+            if (!file.isFile) missing++ else if (own(f)) { own++; ownBytes += file.length() } else { n++; bytes += file.length(); if (f.from.startsWith("zotero/")) z++ } }
+        val plan = PdfPlan(mine.size, own, ownBytes, n, bytes, z, missing, runCatching { dir.mkdirs(); dir.usableSpace }.getOrDefault(0L))
+        ui.execute { pdfPlan = plan }
+    } }
+
+    /**
+     * Copies each linked PDF that is not yet eureferences' own into [ownPdfs], a file at a time: read where it stands
+     * (Zotero's folder too, which is only ever read: nothing there is changed, moved or deleted), written under what names
+     * its content, checked, and only then does the link point to the copy. Then they are lent to eusync. Stopped or
+     * interrupted, what was copied stays and the next run goes on from there.
+     */
+    fun bringPdfs() {
+        if (side.phone || bringing) return
+        val mine = linkedPdfs().filter { !own(it.second) && File(it.second.path).isFile }
+        val total = mine.distinctBy { File(it.second.path).absolutePath }.sumOf { File(it.second.path).length() }
+        if (runCatching { dir.mkdirs(); dir.usableSpace }.getOrDefault(Long.MAX_VALUE) < total + (64L shl 20)) { bringSaid = "There is not room on this computer: ${PdfCarry.size(total)} are needed where the library is kept. Nothing was copied."; return }
+        val go = java.util.concurrent.atomic.AtomicBoolean(true); bringGo = go; bringing = true; bringSaid = "0 of ${mine.size}"
+        bringAside.execute {
+            var done = 0; var bytes = 0L; var failed = 0
+            for ((id, f) in mine) {
+                if (!go.get()) break
+                try {
+                    val from = File(f.path); val size = from.length(); ownPdfs.mkdirs()
+                    val hash = PdfCarry.hash(from); val to = File(ownPdfs, "$hash.pdf")
+                    if (!(to.isFile && to.length() == size)) {
+                        val part = File(ownPdfs, "$hash.pdf.part"); from.inputStream().use { i -> part.outputStream().use { i.copyTo(it) } }
+                        if (PdfCarry.hash(part) != hash) { part.delete(); throw java.io.IOException("the copy is not the file") }
+                        if (!part.renameTo(to)) { part.delete(); throw java.io.IOException("the copy could not be kept") }
+                    }
+                    val wait = java.util.concurrent.CountDownLatch(1)
+                    work.execute { try { shelf?.hashed(id, f.path, hash, size, movedTo = to.path) } finally { wait.countDown() } }
+                    wait.await(); done++; bytes += size
+                } catch (e: Exception) { failed++ }
+                val d = done; val b = bytes
+                ui.execute { bringSaid = "$d of ${mine.size}, ${PdfCarry.size(b)} of ${PdfCarry.size(total)}" }
+            }
+            val stopped = !go.get(); val d = done; val b = bytes; val bad = failed
+            ui.execute {
+                bringing = false; bringGo = null
+                bringSaid = (if (stopped) "Stopped. " else "") + "$d PDF${if (d == 1) "" else "s"} brought over, ${PdfCarry.size(b)}." + (if (stopped || bad > 0) " ${mine.size - d} still to bring; press again to go on." else "") + (if (bad > 0) " $bad could not be read." else "")
+                // from here eusync can keep them where a phone gets one at a time
+                if (!lending) { lending = true; keepPref("lend", "true") }
+                lendNow { planPdfs() }
+            }
+        }
+    }
+    fun stopBringing() { bringGo?.set(false) }
+
+    // ── searching inside the PDFs ─────────────────────────────────────────
+
+    /** "Also inside the PDFs": a search looks into the words of the linked PDFs that are on this device too. */
+    var deep by mutableStateOf(Json.text(kept["deep"]) == "true"); private set
+    fun searchDeep(on: Boolean) { deep = on; keepPref("deep", on.toString()); if (!on) { deepHits = "" to emptySet(); deepSaid = "" } }
+    /** The works whose PDFs say what was searched for: the search it answers, and their ids. */
+    var deepHits by mutableStateOf("" to emptySet<String>()); private set
+    var deepSaid by mutableStateOf(""); private set
+    private val wordsAside by lazy { side.worker("words") }
+    /**
+     * Looks for [query] inside the PDFs. The words of a PDF are read out of it once and kept (`words/`), so the first search
+     * takes as long as the PDFs are many. Only files that are on this device are read: on a phone, the ones that were got.
+     */
+    fun lookInside(query: String) {
+        val opener = side.pdf ?: return; if (!deep) return
+        val words = Placed.split(query); if (words.isEmpty()) { deepHits = "" to emptySet(); return }
+        val go = {
+            val mine = rows.flatMap { r -> r.about.files.filter { it.hash.isNotEmpty() && it.name.endsWith(".pdf", ignoreCase = true) }.map { r.id to it } }
+            wordsAside.execute {
+                val kept = PdfWords(dir) { f, t -> SafeFile.writeText(f, t) }
+                val todo = mine.filter { !kept.has(it.second.hash) }.distinctBy { it.second.hash }
+                for ((n, x) in todo.withIndex()) {
+                    val file = fileFor(x.second)?.takeIf { it.isFile } ?: continue
+                    ui.execute { deepSaid = "Reading the words of PDF ${n + 1} of ${todo.size}…" }
+                    runCatching { opener.open(file).use { src -> kept.put(x.second.hash, (0 until src.pageCount).map { i -> runCatching { src.page(i).let { p -> com.eumeter.eureferences.PageText(p.width, p.height, p.glyphs.map { com.eumeter.eureferences.Letter(it.text, it.x, it.y, it.w, it.size) }).text } }.getOrDefault("") }) } }
+                }
+                val hits = kept.find(words, mine.map { it.second.hash }); val ids = mine.filter { it.second.hash in hits }.map { it.first }.toSet()
+                val unread = mine.count { !kept.has(it.second.hash) }
+                ui.execute { deepHits = query to ids; deepSaid = if (unread == 0) "" else if (side.phone) "$unread PDF${if (unread == 1) " is" else "s are"} not on this phone and could not be looked into." else "$unread PDF${if (unread == 1) "" else "s"} could not be read." }
+            }
+        }
+        // a computer first reads what names each file, so its words are kept under that
+        if (side.phone) go() else lendNow { go() }
+    }
+
     // ── the computer: what names a file's content, and lending the PDFs to eusync ──
 
     /** "PDFs for the phone" (a computer): the linked PDFs are lent to eusync, so a phone can ask for one. */
@@ -615,7 +718,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     fun shown(query: String, sort: SortBy, ascending: Boolean, from: Place = Place.All): List<Row> {
         val words = Placed.split(query); val held = held(from)
-        val some = if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && r.placed.says(words) }
+        val some = if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) }
         val up = when (sort) {
             // [rows] are newest first, and works that came together keep the order they had
             SortBy.ADDED -> return if (ascending) some.reversed() else some

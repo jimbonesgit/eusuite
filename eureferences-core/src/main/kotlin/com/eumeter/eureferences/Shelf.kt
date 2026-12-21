@@ -155,11 +155,11 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
      * A linked file's content has been read: [hash] and [size] are kept with the link, and what was marked in it stands
      * under that name from now on ([MarkFile.moved]), so it follows the file to another device.
      */
-    fun hashed(work: String, path: String, hash: String, size: Long): Change {
+    fun hashed(work: String, path: String, hash: String, size: Long, /** The file was copied into eureferences' own folder: the link points there from now on, under the name it had. */ movedTo: String? = null): Change {
         val x = arranged.of(work); val f = x.files.firstOrNull { it.path == path } ?: return change()
-        if (f.hash == hash && f.size == size) return change()
+        if (f.hash == hash && f.size == size && movedTo == null) return change()
         marks.moved(work, MarkFile.keys(f), hash)
-        return change(arranged = arranged.with(work, x.copy(files = x.files.map { if (it.path == path) it.copy(hash = hash, size = size) else it })))
+        return change(arranged = arranged.with(work, x.copy(files = x.files.map { if (it.path == path) it.copy(hash = hash, size = size, path = movedTo ?: it.path, title = if (movedTo == null) it.title else it.name) else it })))
     }
 
     /** The next free name for a folder, a note. */

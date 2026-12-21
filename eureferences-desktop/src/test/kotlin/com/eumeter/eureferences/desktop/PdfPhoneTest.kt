@@ -193,4 +193,30 @@ class PdfPhoneTest {
             press("Remove from this phone"); pump(); assertTrue(has("Get the PDF")); assertNotNull(p.pdfAt(g) as? PdfAt.Away)
         }
     }
+
+    @Test fun `bring my PDFs over says what it takes first, copies a file at a time, goes on after a stop, and changes nothing where they stood`() {
+        val cdir = File(tmp.root, "c2"); val zotero = File(tmp.root, "Zotero/storage/ABCD1234").apply { mkdirs() }
+        val small = paper(File(zotero, "okafor-2019.pdf")); val large = big(File(tmp.root, "papers2/dubois-2018.pdf").apply { parentFile.mkdirs() })
+        val c = Store(cdir, Desk(), now, now, never); c.fromText(bib); c.brought = null
+        c.link(c.id("Tidal"), small.path, "Okafor 2019 - Tidal memory.pdf"); c.link(c.id("Archives"), large.path, large.name); c.link(c.id("Archives"), "/nowhere/gone.pdf", "gone.pdf")
+        c.keepMark(c.id("Tidal"), small.path, Mark("m-early", "highlight", 0, listOf(listOf(72f, 70f, 60f, 14f)), "Tidal memory", made = "2026-12-21T10:00:00Z"))
+        val before = small.readBytes().toList() to large.readBytes().toList(); val stamp = small.lastModified()
+        // counted and weighed, nothing copied
+        c.planPdfs(); val p = c.pdfPlan!!; assertEquals(3, p.all); assertEquals(2, p.toBring); assertEquals(small.length() + large.length(), p.bytes); assertEquals(0, p.own); assertEquals(1, p.missing); assertTrue(p.free > 0)
+        assertFalse(File(cdir, "pdfs").exists()); assertFalse(c.lending)
+        c.bringPdfs(); assertFalse(c.bringing); assertTrue(c.bringSaid, c.bringSaid.startsWith("2 PDFs brought over, 1.1 MB."))
+        // each is eureferences' own now, under what names its content, the link points there and keeps its name; the old files are as they were
+        val f = c.file("Tidal"); assertEquals(File(cdir, "pdfs/${f.hash}.pdf").path, f.path); assertEquals("Okafor 2019 - Tidal memory.pdf", f.name); assertEquals(before.first, File(f.path).readBytes().toList())
+        assertEquals(before, small.readBytes().toList() to large.readBytes().toList()); assertEquals(stamp, small.lastModified())
+        assertEquals(listOf("m-early"), c.marksNow(c.id("Tidal"), f.hash).map { it.id })
+        // and lent from there, so a phone can get one
+        assertTrue(c.lending); assertEquals(setOf(File(cdir, "pdfs/${f.hash}.pdf").path, File(cdir, "pdfs/${PdfCarry.hash(large)}.pdf").path), CarryLent.read(File(cdir, "carry")).map { it.file.path }.toSet())
+        c.planPdfs(); assertEquals(2, c.pdfPlan!!.own); assertEquals(0, c.pdfPlan!!.toBring)
+        c.bringPdfs(); assertTrue("nothing left: nothing done twice", c.bringSaid.startsWith("0 PDFs brought over"))
+        c.read(c.id("Tidal"), c.file("Tidal")); assertNull(c.problem); assertEquals(listOf("m-early"), c.reading!!.marks.map { it.id }); c.closeReading()
+        // a copy that was cut short is not taken for the file: it is made again
+        val d = Store(File(tmp.root, "c3"), Desk(), now, now, never); d.fromText(bib); d.brought = null; d.link(d.id("Archives"), large.path, large.name)
+        File(tmp.root, "c3/pdfs").mkdirs(); File(tmp.root, "c3/pdfs/${PdfCarry.hash(large)}.pdf").writeBytes(ByteArray(10))
+        d.bringPdfs(); assertEquals(large.length(), File(d.file("Archives").path).length()); assertEquals(PdfCarry.hash(large), PdfCarry.hash(File(d.file("Archives").path)))
+    }
 }

@@ -359,7 +359,8 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
     val place = store.place
     key(place.slot) {
         val sort = rememberEuSort("works." + place.slot, SORTS, EuSort(SortBy.ADDED, false), store.memory) { it.name }
-        val shown = remember(store.rows, store.arrangement, store.doubles, store.below, store.tags, place, query, sort.value) { store.shown(query, sort.value.key, sort.value.ascending, place) }
+        androidx.compose.runtime.LaunchedEffect(query, store.deep) { if (store.deep && query.isNotBlank()) { kotlinx.coroutines.delay(500); store.lookInside(query) } }
+        val shown = remember(store.rows, store.arrangement, store.doubles, store.below, store.tags, place, query, sort.value, store.deep, store.deepHits) { store.shown(query, sort.value.key, sort.value.ascending, place) }
         val from = (place as? Place.In)?.folder?.let { store.arrangement.folder(it) }
         Column(modifier) {
             if (selection.active) {
@@ -394,7 +395,9 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
                 SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
                 if (store.tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in store.tags) TagChip(store, t, true, onRemove = { store.tags = store.tags - t }) }
                 val all = store.held(place).size
+                if (store.deep && query.isNotBlank() && store.deepSaid.isNotEmpty()) Quiet(store.deepSaid, Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
                 EuListBar(if (narrow) sort.value else null, SORTS, { sort.set(it) }, Modifier.padding(start = if (narrow) 6.dp else 16.dp, end = 12.dp)) {
+                    if (query.isNotBlank() && store.side.pdf != null) TextButton({ store.searchDeep(!store.deep) }) { if (store.deep) { Icon(EuIcons.Done, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }; EuLabel("Also inside the PDFs") }
                     if (query.isNotBlank() || store.tags.isNotEmpty()) TextButton({ ask(Ask.Search(null, Find(query.trim(), store.tags.toList(), folder = from?.takeIf { it.find == null }?.id.orEmpty()))) }) { EuLabel("Save this search") }
                     Quiet(if (shown.size == all) (if (all == 1) "1 work" else "$all works") else "${shown.size} of $all")
                     if (!narrow) { Spacer(Modifier.width(8.dp)); ColumnPick(store, place) }

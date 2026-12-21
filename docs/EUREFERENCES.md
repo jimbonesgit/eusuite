@@ -66,13 +66,13 @@ changes only when the code and its test are in.
 | Tags read from imports, written on export | yes | Zotero live and RDF, BibTeX/BibLaTeX `keywords`, RIS `KW`, CSL JSON `keyword`; written back to each, and our own file (`ArrangementTest`: every kind of file out and in again). |
 | Saved searches | yes | A folder that fills itself: words, tags, kinds, years, folder, with file / note. |
 | Advanced search (any field, is / contains / before, match any or all, nested) | partly | Only the conditions above, all of which must hold. |
-| Quick search: titles-creators-year / all fields and tags / everything | partly | One mode: every field, tags, notes and file names. No search inside the PDFs' text. |
+| Quick search: titles-creators-year / all fields and tags / everything | yes | Every field, tags, notes and file names; with "Also inside the PDFs" (2026-12-21) the words of the linked PDFs that are on this device too ("Search inside the PDFs" below). No narrower mode than every field. |
 | My Publications | no | |
 | Duplicates, and merging them | yes | By DOI, ISBN, or title + first name + year; keep one, it takes what only the others knew; "Merge all". No field-by-field choice of which version wins. |
 | Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
 | Notes standing alone | no | Zotero's are counted and left out when bringing in. |
 | Attachments: linked files | yes | By path; opened in the person's own program. On the phone a linked PDF is fetched one at a time when asked for ("A PDF on the phone, when asked for" below; eusync's half is not built yet). |
-| Attachments: stored copies, web snapshots, links to pages | no | Zotero's stored files are linked where Zotero keeps them, not copied. |
+| Attachments: stored copies, web snapshots, links to pages | partly (computer) | "Bring my PDFs over" copies every linked PDF, Zotero's stored ones included, into eureferences' own folder (2026-12-21). No web snapshots, no links to pages; other kinds of file stay linked where they are. |
 | Related items | yes | Both ways; come over from Zotero. |
 | Every item type and field | yes | CSL's 45 kinds, every field of each (`Fields`), which is what Zotero's own kinds become; "Extra" lines are read. Zotero-only fields with no CSL name (e.g. "Library catalog" variants) stay in Extra. |
 | Creators of every role, one or two fields | partly | Every CSL role; an organisation as a single name. Typed one a line as "Family, Given", not Zotero's row per creator with a switch. |
@@ -453,6 +453,25 @@ on the phone whole; a work's PDF is not there until he asks for that one; then i
 again. Never all at once. The phone app has no internet and gets none: **eusync brings the file**, as the family's
 carrier (docs/INTEGRATION.md §4, docs/EUSUITE.md §2 point 8).
 
+**Where this is going** (Jim, 2026-12-21: "references structure will too [sync] before long and we'll move zotero
+pdfs to gdrive storage that eureferences can access; we'll fully get out of zotero's payment for cloud storage"):
+the PDFs live in his own Drive, in the folder eusync carries (`<record>/eusuite/eureferences/files/`, the way books
+live in `eusuite/eubooks/`); the computer puts them there, Zotero's stored attachments included, as a deliberate step;
+a phone fetches one when asked; and the library's structure is carried by eusync too. Built of that: everything on
+eureferences' side for the PDFs (below). Not built: eusync's half, and the carrying of the structure (last paragraph).
+
+**Bring my PDFs over** (the computer; Settings, Your library, under "PDFs for the phone"). The page first counts and
+weighs, copying nothing: how many linked PDFs, how many already in eureferences' own folder, how many elsewhere and
+how many of those in Zotero's folder, how many are not on this computer, **what it takes: that many bytes more on
+this computer (and how much is free) and the whole in the place eusync carries to**. Then "Bring N PDFs over": a
+file at a time, each read where it stands, copied into `~/.local/share/eureferences/pdfs/<hash>.pdf`, the copy hashed
+again, and only then does the work's link point to the copy (under the name it had; Zotero's key of it stays, so
+reading Zotero again knows it and does not link it twice). Progress "12 of 40, 80 MB of 310 MB", Stop; stopped or
+interrupted, what was copied stays and pressing again goes on. It refuses to start when the computer has not the
+room. At the end the PDFs are lent to eusync (step 2 below) from eureferences' own folder. **Nothing in Zotero's
+folder is ever changed, moved or deleted by eureferences**; what Jim does with Zotero's storage afterwards is his
+own act in Zotero. The switch above it lends the PDFs where they stand, without copying, for whoever keeps Zotero.
+
 **How it goes, end to end**
 
 1. **The computer names each PDF by what is in it.** `PdfCarry.hash`: the first 32 hex digits of the file's SHA-256,
@@ -518,11 +537,37 @@ PDF itself; nothing comes by itself; "no" to the question leaves the door shut; 
 its progress, the bytes equal; a second without a second question, opened in the reader with the mark made on the
 computer; a mark made on the phone back on the computer; let go and asked again; Stop; a broken piece; a file no
 longer lent; a library without hashes; the phone-width screen through all four states.
+Also checked there: Bring my PDFs over (the count and sizes before, two files copied from a made-up "Zotero" folder
+and another, the links and the mark following, the originals byte for byte and untouched, lent from the own folder,
+nothing done twice, a copy cut short made again).
 **Not checked, not built:** eusync's half (above), so on a real phone today "Get the PDF" answers "This eusync cannot
-bring a single PDF yet". Never run on a phone or the emulator. The library itself still goes over as a file (no
-automatic carrying of the library: two devices changing it need a journal form, a job of its own). A second computer
+bring a single PDF yet", and on the computer the PDFs are listed for eusync and not yet taken to Drive. Never run on a
+phone or the emulator, nor on a real Zotero folder (rule: Jim's is never read by a test; the first real run is his).
+How long thousands of PDFs take was not measured.
+
+**The structure, carried (the target; not built).** Today the library goes over as a file, with the marks in it.
+To be carried by eusync like the record it needs a form that cannot conflict: each device appends its own changes
+(a work added or changed, a folder, a tag, a note, a mark, a deletion, each with its time) to
+`eusuite/eureferences/log/<device>.jsonl`, eu-common `CarryJournal`'s way, and every device replays all logs into its
+`Shelf`. `Shelf.change` is already the one place every change passes, and `Shelf.Change` knows before and after, so
+the writer is one hook there; the reader is a merge by id with "the later time wins a field" and deletions as
+entries. The carry files stay under 512 KB by rolling. That is a job of its own, with its own tests of two devices
+changing the same work; until then: export on one, open on the other. A second computer
 cannot fetch yet (only the phone has "Get the PDF"). A fetched PDF is read here and is not handed to another program
 on the phone. A PDF changed on the computer under the same size is not noticed until it is opened there.
+
+### Search inside the PDFs (2026-12-21)
+
+While something is typed in the search, the bar offers "Also inside the PDFs" (remembered). On, a work is also found
+when its linked PDF says every word typed, by the same rule as everywhere (each word begins a word). The words of a
+PDF are read out of it once, by the family's PDF reading, and kept as one plain text file a PDF in `words/` beside the
+library (`PdfWords`, named by the PDF's content), so the first search takes as long as the PDFs are many and says
+"Reading the words of PDF 3 of 40…"; after that it is a read of small files. Only files on this device are read: on
+the phone, the PDFs that were got; the rest are counted and said. A scan has no words and is found by none.
+**Checked** (`ReaderTest`): off by default and nothing kept; a word that only page three has; an answer belongs to
+the search it was asked for; the words file is used again with the PDF gone. **Not checked:** a library of
+thousands of PDFs (how long the first search takes, how long a search of the kept words takes), a real two-column
+paper's word order, the phone. A saved search does not look inside PDFs.
 
 ### Check online (the computer only, 2026-12-21)
 

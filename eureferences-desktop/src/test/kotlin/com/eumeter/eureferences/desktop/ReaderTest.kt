@@ -114,4 +114,18 @@ class ReaderTest {
             press("Highlight and write"); assertNotNull(r.editing); press("Cancel"); assertEquals(1, r.marks.size)
         }
     }
+
+    @Test fun `a search also looks inside the PDFs when told to, and reads each PDF's words only once`() {
+        val dir = File(tmp.root, "data"); val (st, f) = library(dir)
+        fun found(q: String) = st.shown(q, com.eumeter.eureferences.shared.SortBy.ADDED, false).map { it.work.title }
+        assertEquals("the title says it", 1, found("tidal").size); assertEquals("only page three says herons", 0, found("herons").size)
+        st.lookInside("herons"); assertEquals("not unless told to", 0, found("herons").size); assertFalse(File(dir, "words").exists())
+        st.searchDeep(true); st.lookInside("herons"); assertEquals(listOf("Tidal memory in estuarine sediments"), found("herons")); assertEquals("", st.deepSaid)
+        val hash = st.rows[0].about.files.single().hash; assertTrue(File(dir, "words/$hash.txt").readText().contains(" twelve cores were taken"))
+        assertEquals("an answer is for the search it was asked for", 0, found("cores").size)
+        st.lookInside("walrus"); assertEquals(0, found("walrus").size)
+        // the words are kept: the PDF itself is not needed again
+        val before = f.readBytes(); f.delete(); st.lookInside("cores river"); assertEquals(1, found("cores river").size); f.writeBytes(before)
+        st.searchDeep(false); assertEquals(0, found("cores river").size)
+    }
 }

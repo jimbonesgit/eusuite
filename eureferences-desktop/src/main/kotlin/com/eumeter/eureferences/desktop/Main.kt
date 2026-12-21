@@ -116,7 +116,7 @@ private fun catchHelper(dir: File) {
     }
     com.eumeter.eureferences.CatchHelper.run(com.eumeter.eureferences.CatchDesk(
         dir, com.eumeter.eureferences.CatchHelper::wholeWrite,
-        com.eumeter.eureferences.CatchSources.all(System.getProperty("eureferences.catch.crossref")), window, ::firstPages))
+        com.eumeter.eureferences.CatchSources.all(System.getProperty("eureferences.catch.crossref"), System.getProperty("eureferences.catch.pubmed")), window, ::firstPages))
 }
 
 fun main(args: Array<String>) {

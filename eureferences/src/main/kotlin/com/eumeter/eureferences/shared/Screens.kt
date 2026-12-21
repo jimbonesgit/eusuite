@@ -350,6 +350,22 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
                 Column {
                     com.eumeter.look.EuSwitchRow("PDFs for the phone", store.lending, { store.lend(it) }, about = "eusync keeps your linked PDFs where your phone can get one when you ask for it there. None goes to the phone before that. They take room in the place eusync carries to; switched off, that room is given back.")
                     if (store.lendSaid.isNotEmpty()) SelectionContainer { Quiet(store.lendSaid) }
+                    Spacer(Modifier.height(10.dp))
+                    // counted when the page is opened: what it would take is said before anything is copied
+                    LaunchedEffect(Unit) { store.planPdfs() }
+                    Text("Bring my PDFs over", style = MaterialTheme.typography.bodyMedium)
+                    val p = store.pdfPlan
+                    SelectionContainer { Quiet(when {
+                        p == null -> "Counting your linked PDFs…"
+                        p.all == 0 -> "No work has a PDF linked yet."
+                        else -> "${p.all} linked PDF${if (p.all == 1) "" else "s"}: ${p.own} in eureferences’ own folder (${com.eumeter.eureferences.PdfCarry.size(p.ownBytes)}), ${p.toBring} elsewhere (${com.eumeter.eureferences.PdfCarry.size(p.bytes)}; ${p.zotero} of them in Zotero’s folder)" + (if (p.missing > 0) ", ${p.missing} not on this computer" else "") + ".\n" +
+                            (if (p.toBring == 0) "Nothing is left to bring over." else "Bringing them over copies each into ${store.ownPdfs.path}, so your library no longer leans on Zotero’s folder. It takes ${com.eumeter.eureferences.PdfCarry.size(p.bytes)} more on this computer (${com.eumeter.eureferences.PdfCarry.size(p.free)} are free) and, with eusync, ${com.eumeter.eureferences.PdfCarry.size(p.bytes + p.ownBytes)} in the place eusync carries to. Zotero’s files are read and never changed, moved or deleted. It can be stopped and goes on from where it was.")
+                    }) }
+                    LayoutRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (store.bringing) TextButton({ store.stopBringing() }) { EuLabel("Stop") }
+                        else if (p != null && p.toBring > 0) FilledTonalButton({ store.bringPdfs() }) { EuLabel("Bring ${p.toBring} PDF${if (p.toBring == 1) "" else "s"} over") }
+                        if (store.bringSaid.isNotEmpty()) SelectionContainer { Quiet(store.bringSaid) }
+                    }
                 }
             }
         },

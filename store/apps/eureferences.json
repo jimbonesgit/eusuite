@@ -107,7 +107,7 @@
     },
     {
      "title": "From a page in eubrowser",
-     "text": "On the computer, a button in eubrowser saves the article or book a page is about: checked against Crossref's public record, each field with where it came from, into the folder and with the tags you choose, with the page's PDF when it offers one."
+     "text": "On the computer, a button in eubrowser saves the article or book a page is about: checked against the public records of Crossref and PubMed, each field with where it came from, into the folder and with the tags you choose, with the page's PDF when it offers one."
     }
    ]
   }
@@ -226,6 +226,8 @@
     "On the computer: type a DOI or a PubMed number on Bring in, and the work is fetched and added when you say so.",
     "Check online can ask PubMed as well as Crossref.",
     "On the phone a PDF is no longer expected to be there: its row says it is on your computer, with “Get the PDF”, and what you got can be removed again. eusync will bring it; that part of eusync is not ready yet.",
+    "On the computer: “Bring my PDFs over” copies your linked PDFs, Zotero's too, into eureferences' own folder. It says how many and how much room first, can be stopped and goes on later, and never changes or deletes anything of Zotero's.",
+    "Search can look inside your PDFs too: type something, then press “Also inside the PDFs”.",
     "What you mark in a PDF now belongs to the file itself, and travels with the library file between your phone and your computer.",
     "On the computer, in eubrowser: a button in the address bar saves the work a page is about into your library. It shows the work first, each field with where it came from, says when you already have it, and takes it back with Undo.",
     "A PDF saved that way is kept in a pdfs folder beside the library, named by author, year and title."

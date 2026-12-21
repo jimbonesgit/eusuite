@@ -144,3 +144,19 @@ class PdfKeep(private val carry: File, private val keep: File, private val save:
         return out
     }
 }
+
+/**
+ * THE WORDS OF THE PDFS, FOR SEARCHING INSIDE THEM (docs/EUREFERENCES.md "Search inside the PDFs"). One plain text file a
+ * PDF in `words/` beside the library, named by the PDF's content ([PdfCarry.hash]) and holding its words folded as the
+ * search folds what is typed. Made the first time it is searched for, from the file where it is; the PDF is only read.
+ */
+class PdfWords(dir: File, private val save: (File, String) -> Unit) {
+    private val at = File(dir, "words")
+    private fun file(hash: String) = File(at, "$hash.txt")
+    fun has(hash: String): Boolean = PdfCarry.isHash(hash) && file(hash).isFile
+    /** [pages]: the words of each page as they stand in the file. A scan has none, and is kept as having none. */
+    fun put(hash: String, pages: List<String>) { if (!PdfCarry.isHash(hash)) return; at.mkdirs(); save(file(hash), " " + Names.fold(pages.joinToString(" "))) }
+    /** Which of [among] have every one of [folded] beginning a word in them: the rule of the search everywhere else. */
+    fun find(folded: List<String>, among: Collection<String>): Set<String> =
+        if (folded.isEmpty()) emptySet() else among.toSet().filter { h -> has(h) && runCatching { file(h).readText() }.getOrNull()?.let { t -> folded.all { t.contains(" $it") } } == true }.toSet()
+}
