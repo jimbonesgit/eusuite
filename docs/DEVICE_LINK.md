@@ -230,3 +230,95 @@ Phone: `./install-phone.sh eusync eumessages eufiles euweather eumaps eumeter`
    - euweather › a place's menu › **Open on computer**; eumaps › a place's card › the open-in-new
      button; eumeter › a note › Add a window › **On your computer**;
    - a sign-in code by SMS: in eubrowser click the site's code box › "Code from your phone: …".
+
+## 9. L4: the computer's eusafe opened by the phone's fingerprint (design v2, 2026-12-21)
+
+Jim, 2026-12-21: "first test of desktop-mobile Bluetooth link and potentially using that to unlock desktop thru
+phone fingerprint if can be done sufficiently safely." Design v1 was reviewed by two hostile reviewers and their
+verifiers the same day: the shape held, five holes did not (asks not signed by the computer, nothing proving the person
+is at the computer, rotation trusting acks, an enrolment signature without label or binding, the phone's keystore
+details left open). v2 below closes them.
+
+### 9.1 What the person sees
+
+- **Once, on the computer** (eusafe open, Settings › This computer › **Unlock with your phone**): the computer shows a
+  name for itself (editable) and asks the phone. The phone's eusafe (opened by its own PIN or finger) shows
+  "Let eusafe on <name> be opened with this phone's fingerprint?", and the fingerprint confirms. The computer then says
+  "Your phone opens eusafe here".
+- **Each time**, on the computer's locked page: **Unlock with your phone** (only after a click; never sent by itself).
+  The page shows a two-digit number and "Asked on your phone…". The phone's notification "Unlock eusafe on the
+  computer?" (no name on the lock screen) opens eusafe, which shows the computer's name as it was set up, three numbers,
+  and "Only if you are at that computer right now". The right number, then the fingerprint, and the computer opens.
+  The passphrase stays and works as before.
+- **Said plainly when it can't:** "Your phone isn't linked right now", "Unlock is off in eusync's Nearby on one side",
+  "Declined on your phone", "No answer from your phone", "Your phone's fingerprints changed: unlock with the
+  passphrase, then turn it on again". After a refusal or a wrong number, the phone ignores that computer for 10
+  minutes; "This wasn't me" on the phone turns it off for that computer until it is set up again there.
+- **Stop:** on the computer (works without the phone: a lost phone), and on the phone (Settings › This phone ›
+  The computer it opens › Forget; works without the computer). Both delete everything of that pairing.
+- Needs: eusync's Nearby linked with **Unlock** on at both ends (off by default), the same vault on both, and a strong
+  (class 3) fingerprint on the phone; without one it is not offered, and the reason is shown.
+- **One computer and one phone** for now (the link has one peer); a second enrolment is refused, not half-supported.
+
+### 9.2 Keys and messages
+
+- **What it protects is the 24 words' secret** (the computer's passphrase wrap seals the same; §9 never claims less).
+- **The computer** keeps, in its own `device.json` (never synced): an Ed25519 **ask key Kc** made at enrolment, the
+  enrolment (ids, the phone's RSA public key, the name, the link peer's identity), and at most **two wraps** of the
+  root, generations g and g+1, each `AES-256-GCM(HKDF(W_g, salt = enrolment id, "eusafe phone unlock wrap v1"))` with
+  AAD = label ‖ enrolment id ‖ computer deviceId ‖ keyId ‖ g. It keeps the highest generation it has accepted and refuses
+  any lower.
+- **The phone** keeps, in eusafe's own files: the enrolment (ids, Kc's public key, the name, the link peer's identity)
+  and up to two W ciphertexts by generation, each RSA-OAEP to a keystore key of its own alias
+  `eusafe.phoneunlock.<enrolment id>`: RSA 3072, PURPOSE_DECRYPT, OAEP with SHA-256 and MGF1-SHA-1 (stated explicitly
+  on both ends: older Android allows MGF1-SHA-1 only), user authentication for every use, BIOMETRIC_STRONG only
+  (never the screen PIN), invalidated by a new fingerprint, unlocked device required. Decryption only through
+  BiometricPrompt with the cipher as its CryptoObject. The OAEP plaintext is W ‖ g ‖ enrolment id ‖ keyId, checked after
+  decryption.
+- **Enrolment** (computer unlocked; phone's eusafe unlocked): computer → phone `enrol-ask {enrolment id, challenge
+  (32 random, 2 minutes), computer deviceId, keyId, name, Kc_pub, link identity}` signed with **share-ed25519** under
+  label `eusafe-phone-unlock computer v1`. The phone checks it against its own share key (same words), shows the name,
+  takes the fingerprint, makes the keystore key, and answers `enrol-key {RSA SPKI, phone deviceId, challenge}` signed
+  with share-ed25519 under `eusafe-phone-unlock phone v1`. The computer checks it, makes W_1, wraps, sends
+  `enrol-w {g = 1, RSA-OAEP(W_1 ‖ 1 ‖ ids)}` signed by Kc. Only two holders of this vault can enrol; nothing in between
+  can swap a key. A forgotten phone's RSA key fingerprint is kept on the computer and refused for good.
+- **An ask** (computer locked): `ask {enrolment id, ask id, nonce, one-time X25519 public key, g (newest), the number,
+  expiry 120 s}` signed by **Kc** under `eusafe-phone-unlock ask v1`. The phone's eusafe checks the signature, the
+  enrolment, the link peer's identity and the time BEFORE anything is shown; an ask that fails is dropped without a word
+  (and logged). One waiting ask at a time; the number is picked from three.
+- **The answer**: the phone decrypts W_g (the finger), checks g and ids, makes its own one-time X25519 key, and sends
+  `answer {ask id, g, phone one-time public key, AES-GCM(W_g)}` under
+  `HKDF(X25519, salt = nonce, info = label ‖ hash(signed ask) ‖ both one-time public keys ‖ g ‖ ids)`, AAD the same. The
+  computer accepts exactly one answer for the waiting ask, unwraps generation g, checks the root's key id against the
+  record, and wipes W, the one-time key and the root's copy once the vault keys are made.
+- **A new W, retired by use, never by an ack**: right after an unlock with W_g the computer writes the wrap of a fresh
+  W_g+1 to disk first, then sends `enrol-w {g+1, …}` signed by Kc. Generation g is dropped only when an unlock with g+1
+  succeeds (a good AEAD unwrap is the proof). A new rotation replaces a pending one: never more than two. The phone
+  keeps the newest two.
+- **Refusals** (`no {ask id, why}`: declined, wrong number, key gone, not enrolled, paused) are signed by the phone's
+  share key only when the phone's eusafe is unlocked; unsigned, they are shown but change nothing on the computer.
+- **eusync on both devices carries only signed or sealed bytes**, in memory only, never in its history, digest or log.
+  On the phone the ask reaches eusafe through eusync's signature-guarded door; the notification is only a pointer (no
+  extras that matter), and eusafe's activity is not exported.
+- Phone asks never touch the computer's wrong-try counter. A log of every ask (time, outcome) is kept on the phone.
+
+### 9.3 What it protects, and what not (said plainly in Settings)
+
+- A stolen laptop, offline: its disk holds wraps without W and an ask key that only makes the phone ask; nothing opens.
+- A stolen laptop near the person's phone: it can make the phone ask, but only the person at that computer can pick the
+  number; a refusal pauses it for 10 minutes; "This wasn't me" ends it. The passphrase was never weaker than this.
+- A stolen phone: W ciphertexts need the finger, and W opens nothing without the computer's disk.
+- A compromised eusync (either side) or another family app: cannot sign an ask (no Kc), cannot read W (sealed to the
+  computer's one-time key), cannot enrol (no share key).
+- Not protected: a program running as the person on the computer (it can read the passphrase as it is typed, and can
+  read Kc); a person who picks the right number for someone else.
+
+### 9.4 Where it goes
+
+`eusafe-core` `PhoneUnlock` (both ends' messages, signatures, wraps and answer crypto, as plain JVM with the keystore
+behind an interface; tested end to end with a stand-in keystore); `eu-common` `LinkFrames.UNLOCK` out of `LATER`,
+carried like `code`; eusync relays `unlock` frames (computer: its family socket to eusafe; phone: a pointer
+notification and eusafe's door); eusafe desktop (Settings, the locked page); eusafe phone (the keystore key, the
+prompt, the computer it opens).
+
+Status: **design v2; the crypto of both ends is built** (`eusafe-core` PhoneUnlock.kt, every message checked by PhoneUnlockTest: enrol, unlock, rotation retired by use, tamper on every field, replay, stale asks, a forged ask key, a wrong vault's root). The one-time keys are X25519 (eusafe-core already carries it for sharing); the phone's keystore key stays RSA-OAEP. Not wired yet: the link's UNLOCK channel, eusync's relay, eusafe's pages on both ends, the phone's keystore key. Not seen on real hardware until Jim and I test it together.
