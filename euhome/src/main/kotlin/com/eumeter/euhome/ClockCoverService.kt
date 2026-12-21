@@ -44,10 +44,12 @@ import android.view.accessibility.AccessibilityWindowInfo
  *  - WHILE ONE IS, it is told only THAT the set of windows changed
  *    (TYPE_WINDOWS_CHANGED: no text, no app content travels with it), and
  *    looks only at the SYSTEM's own windows, never an app's. In those it
- *    asks for the views with the system bar's own names for its clock
- *    ([ClockCover.BAR_IDS], [ClockCover.LOCK_IDS]) and reads two things of
- *    each: whether it shows, and where. Never its text, never anything else
- *    on screen.
+ *    reads each view's NAME (its resource id, the same for every phone of a
+ *    kind) to find the ones named as a clock or a notification's time
+ *    ([ClockCover.kind]; since 2026-12-21, because Samsung's names are not
+ *    stock Android's), and of those two things: whether it shows, and where.
+ *    Never any text, never anything else on screen. It is also told when the
+ *    system bar's own shade scrolls (the kind of event only).
  *  - Nothing is logged, kept or sent. euhome has no internet permission.
  *  - The cover is not touchable: every touch goes to what is under it.
  *
@@ -55,7 +57,7 @@ import android.view.accessibility.AccessibilityWindowInfo
  * Compose switches every app onto its slow accessibility path.
  *
  * WHAT IT CANNOT DO, said on euhome's page: the always-on display, the
- * times on other apps' notifications, a clock an app draws itself, and the
+ * a notification time the phone gives no name, a clock an app draws itself, and the
  * blink between the screen changing and the cover following it.
  */
 class ClockCoverService : AccessibilityService() {
@@ -93,7 +95,10 @@ class ClockCoverService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // the one event asked for, and only its kind is read
-        if (working && event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) lookSoon()
+        if (!working || event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) lookSoon()
+        // the shade scrolled (its notifications' times moved): only the kind and that it is the system bar's are read
+        else if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && event.packageName == ClockCover.SYSTEM_UI) lookSoon()
     }
 
     override fun onInterrupt() = Unit
@@ -130,7 +135,7 @@ class ClockCoverService : AccessibilityService() {
     private fun start() {
         working = true
         ask(
-            events = AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            events = AccessibilityEvent.TYPE_WINDOWS_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED,
             flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                 AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS,
         )
@@ -196,16 +201,31 @@ class ClockCoverService : AccessibilityService() {
                     .map { n -> n.getBoundsInScreen(r); id to ClockCover.Box(r.left, r.top, r.right, r.bottom) }
                     .filter { !it.second.empty }
             }
-            val clocks = where(ClockCover.BAR_IDS + ClockCover.LOCK_IDS).filter { ClockCover.clockSized(it.second, scr) }
-            if (clocks.any { it.first in ClockCover.LOCK_IDS }) lock = true
-            if (inBar && clocks.any { it.first in ClockCover.BAR_IDS }) {
+            // every view of this system window named as a clock or a time stamp (ClockCover.kind): its name and place only
+            val named = ArrayList<Pair<ClockCover.Kind, ClockCover.Box>>()
+            fun walk(n: android.view.accessibility.AccessibilityNodeInfo?, depth: Int) {
+                if (n == null || depth > 40 || named.size > 60) return
+                val k = ClockCover.kind(runCatching { n.viewIdResourceName }.getOrNull())
+                if (k != null && n.isVisibleToUser) {
+                    n.getBoundsInScreen(r)
+                    val b = ClockCover.Box(r.left, r.top, r.right, r.bottom)
+                    if (!b.empty && ClockCover.clockSized(b, scr)) named += k to b
+                }
+                for (i in 0 until n.childCount) walk(runCatching { n.getChild(i) }.getOrNull(), depth + 1)
+            }
+            walk(root, 0)
+            val clocks = named.filter { it.first == ClockCover.Kind.CLOCK }.map { it.second }
+            if (!inBar && clocks.isNotEmpty()) lock = true
+            if (inBar && clocks.isNotEmpty()) {
                 bar = true
                 // IN THE STATUS BAR the cover runs on from the clock over the notification icons, and is kept
                 // off the status icons (signal, battery): their places are asked for too, for that only
                 val icons = where(ClockCover.ICON_IDS).map { it.second }
                 val keep = if (icons.isEmpty()) emptyList() else where(ClockCover.KEEP_IDS).map { it.second }
-                for ((id, box) in clocks) found += if (id in ClockCover.BAR_IDS) ClockCover.barCover(box, icons, keep, scr) else box
-            } else found += clocks.map { it.second }
+                for (box in clocks) found += ClockCover.barCover(box, icons, keep, scr)
+            } else found += clocks
+            // the time stamps on notifications in the pulled-down shade and on the lock screen
+            if (!inBar) found += named.filter { it.first == ClockCover.Kind.TIME }.map { it.second }
         }
         ClockHiding.sawClocks(this, bar, lock)
         val keyguard = runCatching { getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)

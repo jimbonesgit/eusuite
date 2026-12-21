@@ -52,6 +52,33 @@ object ClockCover {
     val LOCK_IDS = listOf("lockscreen_clock_view", "lockscreen_clock_view_large", "animatable_clock_view", "animatable_clock_view_large")
 
     /**
+     * WHAT A VIEW'S NAME SAYS IT IS (2026-12-21, Jim: "when clock hidden still shows on lock screen, still shows in
+     * notif area"). The names above are stock Android's; a phone maker's system bar (Samsung's One UI on his Galaxy
+     * A54) names its lock-screen and shade clocks its own way, so the exact lists found nothing there. Every view of
+     * the SYSTEM's windows is now asked its name (only the name and its place, never its text), and this decides:
+     * [Kind.CLOCK] for any name with "clock" in it but for the clock's neighbours (an alarm's icon, the next alarm),
+     * [Kind.TIME] for a notification's time stamp ("android:id/time", a maker's "…_time"), else null.
+     * [full] is Android's resource name, "package:id/entry".
+     */
+    enum class Kind { CLOCK, TIME }
+
+    fun kind(full: String?): Kind? {
+        if (full.isNullOrEmpty()) return null
+        val entry = full.substringAfter(":id/", "").lowercase()
+        if (entry.isEmpty()) return null
+        if ("clock" in entry) return if (NOT_CLOCK.any { it in entry }) null else Kind.CLOCK
+        if (entry == "time" || entry.endsWith("_time") || entry == "time_view" || entry == "header_time") {
+            return if (NOT_TIME.any { it in entry }) null else Kind.TIME
+        }
+        return null
+    }
+
+    /** Neighbours of a clock that carry its name but show no time of day (an icon, the next alarm) or hold the whole lock screen's middle. */
+    private val NOT_CLOCK = listOf("icon", "alarm", "stopwatch", "timer", "plugin_frame")
+    /** Times that are not a time of day (screen time, a call's length). */
+    private val NOT_TIME = listOf("screen", "duration", "elapsed", "remain", "left")
+
+    /**
      * The notification icons' own area in the status bar (Jim, 2026-11-22:
      * "notification icons from other apps also dont want, just in bell"), by
      * the names Android's system bar gives it. Only its place is read.

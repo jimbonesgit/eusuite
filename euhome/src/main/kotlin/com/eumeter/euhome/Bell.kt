@@ -369,6 +369,8 @@ object Bell {
         val item = synchronized(lock) { all(activity).firstOrNull { it.id == id } } ?: return false
         val pi = opens.remove(id)
         remove(activity, listOf(id))
+        // its own notification from "what went by", if it has one, goes with it
+        runCatching { activity.getSystemService(NotificationManager::class.java)?.cancel(TAG_ONE + id, AFTER_ID) }
         if (pi != null) try {
             val opts = if (Build.VERSION.SDK_INT >= 34) ActivityOptions.makeBasic()
                 .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
@@ -401,31 +403,72 @@ object Bell {
     }.getOrDefault(pkg)
 
     /**
-     * WHAT WENT BY (Jim, 2026-11-18): when "only in the bell" ends and
-     * anything came meanwhile, ONE notification says so, gently but so it
-     * isn't missed: "7 came while you were in Work", the first few listed, a
-     * tap opens eumeter's bell. Nothing if nothing came; nothing re-posted.
+     * WHAT WENT BY (Jim, 2026-11-18; one by one and only what is new since 2026-12-21, [BellAfter]): when "only in
+     * the bell" ends, what came meanwhile and was NOT seen since (its app opened, eumeter's bell looked over) comes
+     * back ONE BY ONE, each its own notification that opens where it came from and leaves the bell, under one short
+     * summary that opens eumeter's bell. At most [BellAfter.EACH] one by one; the rest, and what was already seen,
+     * are counted in the summary and stay in the bell. Nothing if nothing is new.
      */
     fun afterward(ctx: Context, from: Long, where: String) {
-        val came = items(ctx, from)
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        if (came.isEmpty() || from <= 0L) return
+        if (from <= 0L) return
+        val came = items(ctx, from)
+        if (came.isEmpty()) return
         prepareChannel(ctx)
         if (!nm.areNotificationsEnabled()) return
-        val title = (if (came.size == 1) "1 notification came" else "${came.size} notifications came") +
-            (if (where.isNotBlank()) " while you were in $where" else " while they were held in the bell")
-        val byApp = came.groupBy { label(ctx, it.pkg) }.entries.sortedByDescending { it.value.size }
-        val summary = byApp.take(4).joinToString(" · ") { (app, list) -> if (list.size > 1) "$app ${list.size}" else app }
+        // the last time's ones go first: a new summary never stands beside an old one's leftovers
+        runCatching { nm.activeNotifications.filter { it.tag?.startsWith(TAG_ONE) == true || it.id == AFTER_ID }.forEach { nm.cancel(it.tag, it.id) } }
+        val fresh = BellAfter.unseen(came, prefs(ctx).getLong(K_SEEN_UP_TO, 0L), resumedSince(ctx, from))
+        if (fresh.isEmpty()) return
+        val each = fresh.takeLast(BellAfter.EACH)
+        val title = BellAfter.title(fresh.size, where)
+        val line = BellAfter.line(came.size - fresh.size, fresh.size - each.size)
         val style = Notification.InboxStyle().setBigContentTitle(title)
-        came.take(5).forEach { style.addLine("${label(ctx, it.pkg)}: ${it.title.ifBlank { it.text }}") }
-        if (came.size > 5) style.setSummaryText("and ${came.size - 5} more, in the bell")
+        fresh.takeLast(5).reversed().forEach { style.addLine("${label(ctx, it.pkg)}: ${it.title.ifBlank { it.text }}") }
+        style.setSummaryText(line)
         val open = ctx.packageManager.getLaunchIntentForPackage(com.eumeter.common.EuApps.EUMETER.androidPackage!!)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.putExtra(EXTRA_OPEN_BELL, true)
-        val n = Notification.Builder(ctx, CHANNEL_AFTER).setSmallIcon(R.drawable.ic_stat_bell).setColor(0xFFD4860A.toInt())
-            .setContentTitle(title).setContentText(summary).setStyle(style).setAutoCancel(true)
+        val summary = Notification.Builder(ctx, CHANNEL_AFTER).setSmallIcon(R.drawable.ic_stat_bell).setColor(0xFFD4860A.toInt())
+            .setContentTitle(title).setContentText(line).setStyle(style).setAutoCancel(true)
+            .setGroup(GROUP_AFTER).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
             .apply { if (open != null) setContentIntent(PendingIntent.getActivity(ctx, AFTER_ID, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) }
-        runCatching { nm.notify(AFTER_ID, n.build()) }
+        // one by one: oldest first, so the newest stands on top; only the summary makes a sound
+        for (it in each) {
+            val tap = Intent(ctx, BellOpenActivity::class.java).putExtra(BellOpenActivity.EXTRA_ID, it.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val one = Notification.Builder(ctx, CHANNEL_AFTER).setSmallIcon(R.drawable.ic_stat_bell).setColor(0xFFD4860A.toInt())
+                .setContentTitle(it.title.ifBlank { label(ctx, it.pkg) })
+                .setContentText(it.text).setStyle(Notification.BigTextStyle().bigText(it.text))
+                .setSubText(label(ctx, it.pkg)).setWhen(it.at).setShowWhen(true).setAutoCancel(true)
+                .setGroup(GROUP_AFTER).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                .setContentIntent(PendingIntent.getActivity(ctx, (it.id and 0x7fffffff).toInt(), tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            runCatching { nm.notify(TAG_ONE + it.id, AFTER_ID, one.build()) }
+        }
+        runCatching { nm.notify(AFTER_ID, summary.build()) }
     }
+
+    /** Which apps came to the front since [from], and when (usage access; none without it). Only package names and times are read. */
+    private fun resumedSince(ctx: Context, from: Long): Map<String, List<Long>> = runCatching {
+        if (!UsageProvider.hasAccess(ctx)) return emptyMap()
+        val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
+        val events = usm.queryEvents(from, System.currentTimeMillis())
+        val e = android.app.usage.UsageEvents.Event()
+        val out = HashMap<String, MutableList<Long>>()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            if (e.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) e.packageName?.let { out.getOrPut(it) { mutableListOf() } += e.timeStamp }
+        }
+        out
+    }.getOrDefault(emptyMap())
+
+    /** eumeter's bell was looked over (NotifProvider `bellSeen`): what came before now is seen. */
+    fun seen(ctx: Context, at: Long) {
+        prefs(ctx).edit().putLong(K_SEEN_UP_TO, maxOf(at, prefs(ctx).getLong(K_SEEN_UP_TO, 0L))).apply()
+    }
+
+    private const val TAG_ONE = "bell-after-"
+    private const val GROUP_AFTER = "com.eumeter.euhome.bell_after"
+    private const val K_SEEN_UP_TO = "seenUpTo"
 
     /** eumeter's MainActivity opens its bell's drop-down when launched with this. */
     const val EXTRA_OPEN_BELL = "com.eumeter.app.OPEN_BELL"

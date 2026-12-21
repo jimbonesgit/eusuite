@@ -867,10 +867,10 @@ class MainActivity : ComponentActivity() {
                             "While eumeter hides the clock “and in other apps”, euhome draws a plain patch over the clock in Android's status bar and the notification icons beside it, " +
                                 "in the header of the pulled-down shade and on the lock screen, wherever this phone says where that clock is. Touches go through it.\n\n" +
                                 "The access: Android only lets an accessibility service draw over its status bar, and such a service is able to look at what is on screen; Android's warning says so. " +
-                                "What euhome does with it: while a clock is hidden it is told that the windows on screen changed, never what is in them, " +
-                                "and asks Android's own system bar, never an app, where its clock, its notification icons and its status icons are (the last so the patch stays off them); it reads their places, not what they show. " +
+                                "What euhome does with it: while a clock is hidden it is told that the windows on screen changed or the shade scrolled, never what is in them, " +
+                                "and looks only in Android's own system bar, never an app, for the views named as its clock, a notification's time, its notification icons and its status icons (the last so the patch stays off them); it reads their names and places, not what they show. " +
                                 "While no clock is hidden it asks Android for nothing. It keeps nothing, and euhome has no internet access.\n\n" +
-                                "What it can't cover: the always-on display; the times on other apps' notifications in the shade (eumeter's “Hold notifications in the bell” takes those down instead); " +
+                                "What it can't cover: the always-on display; a notification's time where this phone gives it no name (eumeter's “Hold notifications in the bell” takes those down instead); " +
                                 "a clock an app draws itself, such as a clock widget; and the blink between the screen changing and the patch following. " +
                                 "The patch is black or white with the phone's dark mode: it can't take the bar's exact colour without reading the screen, which euhome does not do.",
                         )

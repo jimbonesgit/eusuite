@@ -113,7 +113,13 @@ object TrayBellModel {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("family-bell", Context.MODE_PRIVATE)
     /** When the bell was last opened on this phone: the count is what came after. */
     fun seenAt(ctx: Context): Long = prefs(ctx).getLong("seenAt", 0L)
-    fun markSeen(ctx: Context) { prefs(ctx).edit().putLong("seenAt", System.currentTimeMillis()).apply() }
+    fun markSeen(ctx: Context) {
+        val now = System.currentTimeMillis()
+        prefs(ctx).edit().putLong("seenAt", now).apply()
+        // euhome too: what was looked over here is not brought back one by one when holding ends (euhome Bell.afterward)
+        val app = ctx.applicationContext
+        Thread { runCatching { app.contentResolver.call(Euhome.NOTIFS_URI, "bellSeen", now.toString(), null) } }.start()
+    }
 
     // ── the switches (this phone's) ───────────────────────────────────────
 

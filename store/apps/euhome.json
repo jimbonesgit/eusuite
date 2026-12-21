@@ -193,6 +193,13 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "Hiding the clock in other apps also finds the clocks on Samsung's lock screen and in the pulled-down shade, and covers the times on notifications there.",
+    "When notifications held in the bell are let go, only what you have not seen comes back: ones whose app you opened since, or that you looked over in eumeter's bell, stay in the bell. The rest come one by one, each opening where it came from, under one short summary."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "The page that says an app is held back shows again instead of being covered by the home screen.",

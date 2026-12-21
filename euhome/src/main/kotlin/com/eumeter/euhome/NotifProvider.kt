@@ -38,6 +38,7 @@ class NotifProvider : ContentProvider() {
                 return if (method == METHOD_BELL) Bell.answer(ctx) else Bundle()
             }
             METHOD_BELL_CLEAR -> { Bell.clear(ctx, arg?.toLongOrNull() ?: 0L); return Bundle() }
+            METHOD_BELL_SEEN -> { Bell.seen(ctx, arg?.toLongOrNull() ?: System.currentTimeMillis()); return Bundle() }
         }
         if (method == METHOD_REFRESH) NotifService.refreshNow(ctx)
         else if (method != METHOD_STATE) return null
@@ -68,5 +69,7 @@ class NotifProvider : ContentProvider() {
         const val METHOD_BELL_SETTINGS = "bellSettings"
         /** Lets everything (since arg ms) go from the bell. */
         const val METHOD_BELL_CLEAR = "bellClear"
+        /** eumeter's bell was looked over at arg ms: what came before is seen, and not brought back one by one (Bell.afterward). */
+        const val METHOD_BELL_SEEN = "bellSeen"
     }
 }

@@ -178,4 +178,24 @@ class ClockCoverTest {
         assertNull(ClockCover.foundLine(looked = false, bar = false, lock = false))
         assertTrue(ClockCover.foundLine(looked = true, bar = false, lock = false)!!.contains("place"))
     }
+
+    @Test fun namesOfClocksOnAnyPhone() {
+        // stock Android
+        assertEquals(ClockCover.Kind.CLOCK, ClockCover.kind("com.android.systemui:id/clock"))
+        assertEquals(ClockCover.Kind.CLOCK, ClockCover.kind("com.android.systemui:id/lockscreen_clock_view_large"))
+        // a maker's own names (Samsung-like): found by "clock" in the name
+        assertEquals(ClockCover.Kind.CLOCK, ClockCover.kind("com.android.systemui:id/keyguard_clock_view"))
+        assertEquals(ClockCover.Kind.CLOCK, ClockCover.kind("com.android.systemui:id/qs_header_clock"))
+        assertEquals(ClockCover.Kind.CLOCK, ClockCover.kind("com.android.systemui:id/left_clock"))
+        // a notification's time stamp
+        assertEquals(ClockCover.Kind.TIME, ClockCover.kind("android:id/time"))
+        assertEquals(ClockCover.Kind.TIME, ClockCover.kind("com.android.systemui:id/notification_time"))
+        // neighbours that are no time of day
+        assertNull(ClockCover.kind("com.android.systemui:id/clock_alarm_icon"))
+        assertNull(ClockCover.kind("com.android.systemui:id/next_alarm_clock"))
+        assertNull(ClockCover.kind("com.android.systemui:id/screen_time"))
+        assertNull(ClockCover.kind("com.android.systemui:id/battery"))
+        assertNull(ClockCover.kind(null))
+        assertNull(ClockCover.kind("clock"))
+    }
 }
