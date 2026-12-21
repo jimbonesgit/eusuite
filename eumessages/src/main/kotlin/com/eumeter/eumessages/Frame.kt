@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * AN APP ITSELF, from By app (shared/HomeParts.kt). Where eumessages is an app's client here, its own conversations are
+ * AN APP ITSELF, in its own place under the strip (shared/Places.kt, shared/Strip.kt). Where eumessages is an app's client here, its own conversations are
  * the app in full; everywhere else the bar's "Open WhatsApp" opens the app. Android lets no app draw another app inside
  * itself. (Until 2026-12-20 this was a strip over the inbox, "Each app as itself".)
  */
@@ -14,6 +14,14 @@ object Frame {
         pkg == Sms.PKG -> Sms.isDefault(context)
         pkg == SIGNAL -> com.eumeter.eumessages.signal.SignalLink.linked(context)
         else -> page(context, pkg)
+    }
+
+    /** How eumessages is [pkg]'s own client here, for what its place says is not here ([ByApp.lacks]). */
+    fun own(context: Context, pkg: String): ByApp.Own = when {
+        !inside(context, pkg) -> ByApp.Own.NO
+        pkg == Sms.PKG -> ByApp.Own.TEXTS
+        pkg == SIGNAL -> ByApp.Own.SIGNAL
+        else -> ByApp.Own.PAGE
     }
 
     /** [pkg]'s own page is linked here and can be shown (WhatsApp Web). */

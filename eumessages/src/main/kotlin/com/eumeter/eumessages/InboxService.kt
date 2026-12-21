@@ -186,7 +186,7 @@ class InboxService : NotificationListenerService() {
                     if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
                 }
                 val landed = store.ingest(sbn.packageName, withPictures, change)
-                if (reply != null) store.noteAnswers(sbn.packageName)       // "Reply here" in By app
+                if (reply != null) store.noteAnswers(sbn.packageName)       // "Reply here" on the app's place
                 if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 keepSenderFaces(store, landed.conv, senderFaces)
@@ -543,6 +543,13 @@ class InboxService : NotificationListenerService() {
 
         /** Opens the conversation in its own app (the thread itself while its notification lives, otherwise the app). */
         fun open(context: Context, pkg: String, key: String): Boolean {
+            if (openChat(context, pkg, key)) return true
+            val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            return runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+
+        /** Opens THAT VERY CHAT in its own app; false = the app can't be opened at it from here (it may still open at its front page: [open]). */
+        fun openChat(context: Context, pkg: String, key: String): Boolean {
             if (pkg == Sms.PKG) return handOff(context, pkg, key, "")      // no such package: the phone's SMS app, at this number
             val pi = live[liveKey(pkg, key)]?.open
             if (pi != null) {
@@ -557,9 +564,7 @@ class InboxService : NotificationListenerService() {
             // the person's contact entry for that app opens their chat; and failing both, the app itself.
             if (key.isNotEmpty() && !key.startsWith("t:") && Launcher.start(context, pkg, key)) return true
             val number = runCatching { Store.get(context).convByKey(pkg, key)?.addr }.getOrNull().orEmpty()
-            if (number.isNotEmpty() && Contacts.openChat(context, pkg, number)) return true
-            val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-            return runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+            return number.isNotEmpty() && Contacts.openChat(context, pkg, number)
         }
 
         /** The action that takes typed text: marked as a reply where the app says so, else the first that accepts free text. */

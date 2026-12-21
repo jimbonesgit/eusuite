@@ -57,7 +57,7 @@ import com.eumeter.look.EuTopBar
 /** Opens WhatsApp's page over everything: at a conversation (its id), or at its list (-1). */
 val LocalWaPage = staticCompositionLocalOf<(Long) -> Unit> { {} }
 
-/** WhatsApp's own web page, the whole screen of it ([WaWeb]). [conv]: the chat it opens at; null = its list. [bar] off: it stands under a bar of its host's (By app). */
+/** WhatsApp's own web page, the whole screen of it ([WaWeb]). [conv]: the chat it opens at; null = its list. [bar] off: it stands under its host's own head (an app's place). */
 @Composable
 fun WaPage(conv: Conv?, bar: Boolean = true, back: () -> Unit) {
     val context = LocalContext.current

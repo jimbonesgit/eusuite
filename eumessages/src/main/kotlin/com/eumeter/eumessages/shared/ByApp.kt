@@ -1,11 +1,16 @@
 package com.eumeter.eumessages
 
-/** The home's three views (Look.home, kept by these numbers): the list, the grid of people, the apps. */
+/**
+ * The shared inbox's two views (Look.home, kept by these numbers): the list, the grid of people. Until 2026-12-21 a
+ * third, "By app" (2), stood beside them; the apps are the home itself now (shared/Places.kt), and whoever kept 2 has
+ * the list in the inbox.
+ */
 object HomeView {
     const val LIST = 0
     const val GRID = 1
+    /** Kept by older versions only. */
     const val BY_APP = 2
-    fun of(kept: Int): Int = if (kept in LIST..BY_APP) kept else LIST
+    fun of(kept: Int): Int = if (kept in LIST..GRID) kept else LIST
 }
 
 /**
@@ -148,7 +153,26 @@ object ByApp {
     /** [own] = eumessages is this app's client here, or it is linked; [answers] = its notifications can be answered. */
     fun reach(own: Boolean, answers: Boolean): Reach = when { own -> Reach.HERE; answers -> Reach.REPLY; else -> Reach.READ }
 
+    /** How eumessages is an app's own client here, where it is. */
+    enum class Own { NO, TEXTS, SIGNAL, PAGE }
+
+    /**
+     * What is NOT here for an app, said on its own place where the person would look for it (Jim, 2026-12-20:
+     * "nowhere to be found contrary to your claims"); null = nothing to say. The rest of the truth is in Settings ›
+     * "What eumessages can and cannot see".
+     */
+    fun lacks(app: String, reach: Reach, own: Own = Own.NO): String? = when {
+        own == Own.PAGE -> null
+        own == Own.SIGNAL -> "Not here: writing to a Signal group, a group's name where Signal hasn't notified of it, sending pictures and files, voice messages and video. For those, open Signal."
+        own == Own.TEXTS -> "Not here yet: sending a picture by text."
+        reach == Reach.HERE -> null
+        reach == Reach.REPLY -> "Not here: what you write in $app itself, reactions to other people's messages, whether yours was read, voice messages and video. A new chat starts in $app."
+        else -> "Not here: answering, what you write in $app itself, reactions to other people's messages, voice messages and video."
+    }
+
     const val LINK = "Link it to see everything here"
+    /** Over All apps: how the strip is ordered, and how to keep an app in it. */
+    const val ABOUT_ORDER = "The strip at the top has the apps used in the last $DAYS days, the most used first. Pin one to keep it first; hold a row to arrange them."
 
     /** An app's row. [who] wrote [line] last, at [time]; [unread] = its unread conversations. [linkable]: it could be linked, isn't, and the person has not said no. [opens]: the app can be opened from here. */
     data class Row(val pkg: String, val name: String, val reach: Reach, val who: String, val line: String, val time: Long, val unread: Int, val linkable: Boolean = false, val opens: Boolean = true)

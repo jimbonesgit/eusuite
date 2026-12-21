@@ -19,8 +19,10 @@ data class Look(
     val compact: Boolean = false,
     /** 0 = round bubbles, 1 = squarer, 2 = plain lines (no bubbles). */
     val bubbles: Int = 0,
-    /** The home's view (shared HomeView): 0 = the list, 1 = the grid, 2 = by app. */
+    /** The shared inbox's view (shared HomeView): 0 = the list, 1 = the grid. */
     val home: Int = 0,
+    /** The shared inbox is one of the home's places, first in the strip (shared Places). Off: each app for itself only. */
+    val inbox: Boolean = true,
 ) {
     companion object {
         private val flow = MutableStateFlow(Look())
@@ -32,9 +34,10 @@ data class Look(
                 textScale = store.pref("look.textScale", "1").toFloatOrNull() ?: 1f, compact = store.pref("look.compact") == "1",
                 bubbles = store.pref("look.bubbles", "0").toIntOrNull() ?: 0,
                 home = com.eumeter.eumessages.HomeView.of(store.pref("look.home", "0").toIntOrNull() ?: 0),
+                inbox = store.pref("look.inbox", "1") != "0",
             )
-            // "Each app as itself" (2026-12-18..20) was a switch of its own; it is the home's third view now, and whoever had it on starts there
-            if (store.pref("frame") == "1") set(store) { it.copy(home = com.eumeter.eumessages.HomeView.BY_APP) }
+            // "Each app as itself" (2026-12-18..20) was a switch, then "By app" a third view (to 2026-12-21): each app
+            // for itself is the home now for everyone (shared Places), so neither is kept
             if (store.pref("frame").isNotBlank()) store.setPref("frame", "")
         }
 
@@ -43,6 +46,7 @@ data class Look(
             flow.value = l
             store.setPref("look.mode", l.mode.toString()); store.setPref("look.accent", l.accent.orEmpty()); store.setPref("look.textScale", l.textScale.toString())
             store.setPref("look.compact", if (l.compact) "1" else "0"); store.setPref("look.bubbles", l.bubbles.toString()); store.setPref("look.home", l.home.toString())
+            store.setPref("look.inbox", if (l.inbox) "1" else "0")
         }
     }
 }

@@ -554,51 +554,137 @@ reactions, the status list left out). Test dependency:
 - Files: `wabackup/Crypt15.kt`, `WaRead.kt`, `BackupMerge.kt`, `WaMedia.kt`, `WaInline.kt`,
   `WaBackup.kt` (folder, key, reading, the worker), `WaBackupSettings.kt`.
 
-## By app: the home's third view (2026-12-20; in place of "Each app as itself")
+## The home: each app for itself, the shared inbox by a switch (2026-12-21)
 
-Jim, 2026-12-18: "a messaging app manager rather than the version where its
-the full messaging app replacement itself". A strip over the inbox stood for
-it for two days; Jim, 2026-12-20: it "is garbage and doesn't prioritize apps
-actually used or how to use, its own list conflicts instead of being an
-alternative I requested". The strip, its Together tile and its Settings switch
-are gone; whoever had the switch on starts in By app.
+Jim, 2026-12-18: "at the top is like just filter for app with notif orbs if
+any, and tapping goes and you just see that app its full thing itself then
+below … a messaging app manager rather than the version where its the full
+messaging app replacement itself". Two tries missed it: a strip laid over the
+whole inbox (2026-12-18; "garbage … its own list conflicts instead of being an
+alternative I requested") and "By app" as a third view of the inbox
+(2026-12-20). Jim, 2026-12-20: "we want the each app for itself actually as
+default and main, we have the shared inbox (this can be turned on or off, just
+each app for themself or ALSO the shared inbox), the shared inbox can behave
+basically as our best does today".
 
-- **One home, three views** (List, Grid, By app; `HomeView`, kept in
-  `Look.home`), in the family's view control beside the chips, and in
-  Settings › Appearance › Home. While By app is on, the list and the app
-  chips are not on the screen. Phone and computer draw the same parts
-  (`shared/HomeParts.kt`, `shared/PeopleGrid.kt`).
-- **Order by real use** over 30 days (`shared/ByApp.kt`): each conversation
-  counts once a day, by the most done with it: opened or answered 100, read
-  elsewhere 25, only received 1. Worked out when the view opens, and nothing
-  moves while it is looked at. Pinned on top; a place set by hand wins;
-  nothing in 30 days folds under Others. Answers are read from the person's
-  own messages held, so they count from before; "opened" and "read elsewhere"
-  are written down from this version on (table `used`: conversation, day, how;
-  nothing else).
-- **What can be done**, on the row: **Here** (linked, or eumessages is the
-  app's own client), **Reply here** (its notifications can be answered: known
-  once one with a reply field has arrived), **Read here**.
-- **A tap opens that app's own conversations here**, with one "Open WhatsApp"
-  (its name) in the bar. Where WhatsApp's page is linked the phone has two
-  tabs there: Its own page | Kept here. Android lets no app draw another
-  inside itself, so anything else opens as itself, beside eumessages where
-  the phone shows two apps. On the computer the program's own window is held
-  in the right-hand side by eushell (`AppFrame.kt`, `HomeDesk.kt`
-  ProgramPane; docs/SHARED_TABS.md §21), and given back as it was on leaving;
-  without eushell it comes forward in its own window, and that is said. One
-  Back returns to By app.
-- **Sent and Reactions** stand beside Pictures, Links, Files and Kept
-  (`shared/Kinds.kt`), across everything or inside one app. Sent = the
-  person's own messages that are held, with whom and through which app.
-  Reactions = every one held, with the message it is about, or the app's line
-  as it came where that message is not held. Each opens the conversation at
-  that message. What apps never tell of is not there, and the line on top
-  says so and offers linking once.
-- Tests: `ByAppTest` (the rules), `HomeTest` (the computer's SQLite, the
-  upgrade), `AppFrameTest`; `HomeShotTest` draws both sizes
-  (`EUMESSAGES_SHOT=<folder>`). **Not tried**: on a phone, with a real
-  program's window held by eushell, or against real notifications.
+**What stands now, on the phone and the computer alike** (`shared/Places.kt`
+the rules, `shared/Strip.kt` the strip and an app's head, `shared/ByApp.kt` the
+order; `PlacesTest`, `ByAppTest`):
+
+- **One strip at the top is the only navigator.** Its entries, in order: the
+  **Inbox** (only while the shared inbox is switched on), then **each
+  messaging app really used**, then **All apps**. Below the strip stands the
+  place chosen and nothing else: no row of app chips beside it, no second list.
+- **Order by real use** over 30 days, never A to Z: each conversation counts
+  once a day by the most done with it (opened or answered 100, read elsewhere
+  25, only received 1). Worked out when eumessages comes to the front (on the
+  computer: when the window opens, and again after five minutes away) and left
+  alone in between, so nothing moves under the hand. An app with nothing in 30
+  days is not in the strip until it has something or is pinned; it waits under
+  All apps › Others.
+- **An orb only where something is unseen**: an app's unread conversations in
+  the accent; the Inbox's sum in plain grey (it is no news of its own); All
+  apps carries what the strip does not show, so nothing unseen is out of sight.
+- **Where it opens**: where the person left it, while that place still
+  exists; the first time, and whenever that place is gone, the app used most.
+  Never the shared inbox unasked.
+- **An app's own place** says in one head what it is: "WhatsApp · Reply here",
+  the line that explains it, **what is not here** (`ByApp.lacks`: what you
+  write in the app itself, others' reactions, read marks, voice and video; for
+  a linked Signal: writing to a group, a group's name, pictures), the one
+  button **Open WhatsApp**, and once, "Link it to see everything here". Under
+  it: that app's conversations with Unread, Archived, Sent, Reactions and the
+  rest, and its search.
+- **What "in full" honestly is, app by app.** Android lets no app draw
+  another app inside itself, and that is not a permission eumessages could
+  ask for. So:
+  - Texts (eumessages as the SMS app): **the app itself**. Everything here.
+  - Signal linked: **the app itself for chats of two**; groups are read (from
+    Signal's notifications, which know their names) and answered through the
+    notification while it is up; writing to a group otherwise is in Signal,
+    and the place says so.
+  - WhatsApp with its page linked: **WhatsApp's own page**, whole, in the
+    place (tabs: Its own page | Kept here).
+  - Every other app, and those three unlinked: **its conversations as its
+    notifications brought them, with the reply box where a notification takes
+    an answer**, and one tap into the app itself, beside eumessages where the
+    phone shows two apps.
+  - On the computer "Open WhatsApp" holds the program's own window beside the
+    list where eushell is installed (`AppFrame.kt`, `HomeDesk.kt` ProgramPane);
+    without eushell it comes forward in its own window, and that is said.
+- **The shared inbox is one switch** (gear › Shared inbox; Settings ›
+  Appearance › Home), on until switched off: nobody loses the list they had.
+  It is today's inbox: newest first, List or Grid, Unread, To answer,
+  Communities, your groups, Archived, Sent, Reactions, Pictures. Off: the
+  entry is gone and each app stands for itself.
+- **All apps** is what "By app" was: every app with who wrote last, what can
+  be done with it, pin, arrange by hand, Others. The strip follows its order.
+  A press held on an app in the strip goes there to arrange.
+
+**Where a tap in the shared inbox goes (decided 2026-12-21, `Places.tap`).**
+The question Jim left open: "the shared inbox taking you right to app convo
+or not".
+
+1. **It opens here when eumessages can show and answer it**: texts, a linked
+   Signal chat, WhatsApp with its page linked, and any conversation whose
+   notification takes an answer right now. Leaving for another app to do what
+   can be done on the spot would be a detour, and the quick reply is the
+   inbox's whole point.
+2. **Otherwise it opens in its own app, at that very chat** (the
+   notification's own way in, the chat's shortcut, or the contact's entry for
+   that app). The copy here could only be read, with a hand-over at its foot:
+   a dead end one tap before where the person has to go anyway.
+3. **Where the app can't be opened at that chat, the copy here opens**, with
+   "Open in <app>" in its bar. An app opened at its front page is not the
+   conversation that was tapped.
+4. A row that will leave says so with a small arrow beside its time, so the
+   tap is never a surprise. A search's finds always open here, at the message
+   found. Inside an app's own place a tap always opens the copy here: that
+   place has the button into the app.
+5. One switch, Settings › Appearance › Home › "A tap in the inbox always
+   opens the copy here", for whoever wants no leaving at all.
+6. On the computer rule 3 always applies: no program can be opened at one
+   chat from outside, so a conversation opens here, beside the list.
+
+This replaces the note in docs/SWEEP_2026-12-20.md row J31 ("a tap there
+opens the conversation in its own app's place"): the same leaning, but not
+for conversations that can be answered on the spot.
+
+**What became of the earlier asks, checked in the code 2026-12-21:**
+
+| Ask | Phone | Computer |
+|---|---|---|
+| Seeing sent messages (2026-12-17) | Sent, in every place's row of kinds (`Kinds.SENT`, `FoundList`): what was sent from here and what an app lists of the person's own; the rest only with a link, and the line over the list says so | the same list (`HomeDesk.FoundList`) |
+| Icons for WhatsApp contacts in groups | each sender's picture from the group notification beside their bubbles (`Store.senderFace`, `shared/GroupFaces.kt`) | **cannot exist**: a desktop notification carries one picture. Names are shown. Said in Settings › What eumessages can and cannot see |
+| Communities | headed sections, a Communities chip (`shared/Communities.kt`); what a real WhatsApp community notification holds is still not known | the phone's filing over the link, same sections; desktop notifications name none (said in the same page) |
+| All photos when several are sent together | each its own message and file (`shared/Landing.kt`, `SeveralPicturesTest`) | **cannot exist** by notification (words only); said in the same page |
+| Reactions | Reactions list, chips under a held message, the line as it came otherwise | the same |
+| Read in the other app | "Still unread in WhatsApp" with "Mark read there" in the thread; read elsewhere marks it read here (`ReadElsewhereTest`) | a notification closed as read marks it read here (`Parse.closedReads`); the row's menu says where a Mark read reaches (`ReadReach`) |
+| Desktop reading (2026-12-18) | n/a | WhatsApp's page read for an open chat (`PageRead`, `PageReadTest`), stand-in page only |
+| SMS delivery reports (2026-12-18) | Settings › Text messages › delivery reports; "Arrived" on the bubble (`Sms.kt`, `SmsRulesTest`) | n/a |
+
+What cannot exist is said in the app where the person would look: on each
+app's own place (`ByApp.lacks`), over an empty Sent or Reactions
+(`Kinds.why`), and in Settings › Where messages come from › "What eumessages
+can and cannot see" (now on the computer too, with its own honest text).
+
+**The computer's catch-up (Jim, 2026-12-20: "feels extremely neglected").**
+The same strip, the same places, the same head over an app, the same order,
+the same words (`Places` holds the strings both say; the empty list's lines
+were two wordings), the shared inbox's switch in the same two spots, and the
+"can and cannot see" page. Its bar is still drawn by hand (sweep A2).
+
+Tests: `PlacesTest` (the places, the strip, the tap, what is not here),
+`ByAppTest` (the order), `HomeTest` (the computer's store: the old switch and
+the old third view are not kept, the place and the switch are), `HomeShotTest`
+draws the computer's window at every place and the strip at a phone's size
+(`EUMESSAGES_SHOT=<folder>`).
+
+**Not tried**: anything on a real phone (no phone was connected; the phone
+module compiles and its unit tests pass), with real notifications, with a real
+program's window held by eushell, or with any linked account. In particular
+"opens in its own app at that very chat" rests on each app's own notification
+intent and shortcuts, which only a real phone shows.
 
 ## The phone's history on the computer through eusync (built 2026-12-19)
 

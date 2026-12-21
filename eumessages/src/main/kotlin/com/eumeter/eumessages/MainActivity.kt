@@ -314,6 +314,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        HomeOpened.times.value++
+    }
+
     override fun onResume() {
         super.onResume()
         access.value = InboxService.enabled(this)
@@ -519,6 +524,9 @@ internal object Kept {
     @Synchronized fun clear() = held.clear()
 }
 
+/** Counts each time eumessages comes to the front: the home works its apps' order out anew then, and not in between. */
+internal object HomeOpened { val times = kotlinx.coroutines.flow.MutableStateFlow(0) }
+
 /** Work that must finish though the screen that asked has gone (a draft written as a conversation is left). */
 private val afterScreen = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
@@ -557,14 +565,36 @@ private fun Inbox(
     // HOW MAIL SHOWS (Settings, MailView.Shows): one place, two sides (this screen is one of them), or not here.
     val shows = loaded(store, initial = MailView.DEFAULT, keep = "shows") { Eumail.effective(context, store) }
     val onEmailSide = emailSide && shows == MailView.Shows.TWO_SIDES
-    // BY APP (shared/ByApp.kt): the home's third view. [inApp] = the app whose own conversations are open from it.
-    val byApp = look.home == HomeView.BY_APP && picking == null && !onEmailSide
-    var openedApp by rememberSaveable { mutableStateOf<String?>(null) }
-    val inApp = openedApp.takeIf { byApp }
-    /** One app's conversations: the app opened from By app, or a chip of the list. */
-    val source = inApp ?: chosenSource.takeIf { !byApp }
     /** What eumessages itself holds that this list shows: messages, mail ([Rules.EMAILS]) or both (null). */
     val kind = MailView.kindFor(shows, onEmailSide)
+    // THE HOME'S PLACES (shared/Places.kt): each app for itself, the shared inbox where it is on, All apps; the strip
+    // at the top goes between them. Not while picking where something shared goes, nor on the Email side.
+    val appRows = loaded(store, kind, initial = null as List<ByApp.Row>?, keep = "apps$kind") { Frame.rows(context, store, kind) }
+    // the order by real use: worked out as eumessages comes to the front and then left alone, so that nothing moves
+    // under the hand (ByApp.still); a place set by hand shows at once
+    val opened by HomeOpened.times.collectAsState()
+    @Suppress("UNCHECKED_CAST")
+    val uses by produceState(Kept.get("uses$kind$opened") as? List<ByApp.Use>, kind, opened) {
+        // (what was there stays on screen while the new order is read)
+        val k = "uses$kind$opened"
+        if (!Kept.has(k)) Kept.put(k, withContext(Dispatchers.IO) { store.uses(store.lastByApp(kind).map { it.pkg to it.time }) })
+        value = Kept.get(k) as? List<ByApp.Use>
+    }
+    var hand by remember { mutableStateOf(store.byAppHand) }
+    val order = remember(uses, hand, appRows) { val u = uses; val r = appRows; if (u == null || r == null) null else ByApp.still(ByApp.order(u, hand), r.map { it.pkg }) }
+    val placesOn = picking == null && !onEmailSide
+    /** The strip is there: there is at least one app to stand in it. */
+    val stripOn = placesOn && order != null && (order.shown.isNotEmpty() || order.others.isNotEmpty())
+    /** Not known yet which place this is: nothing is drawn under the bar for that moment (never the wrong place first). */
+    val placing = placesOn && order == null
+    var want by rememberSaveable { mutableStateOf(store.place) }
+    val place = if (stripOn) Places.at(want, order!!, look.inbox) else Places.INBOX
+    /** All apps is the place. */
+    val byApp = place == Places.APPS
+    /** The app whose own place this is. */
+    val inApp = place.takeIf { Places.isApp(it) }
+    /** One app's conversations: the app whose place this is; while picking, a chip of the list. */
+    val source = inApp ?: chosenSource.takeIf { !stripOn }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     // what the list searches: the typed words once typing pauses (each search reads every message; one per key
@@ -572,7 +602,8 @@ private fun Inbox(
     var asked by remember { mutableStateOf(query) }
     LaunchedEffect(query) { if (query.isBlank()) asked = query else { delay(250); asked = query } }
     LaunchedEffect(startSearch) { if (startSearch > 0) searching = true }
-    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; chosenSource = null; openedApp = null; content = null; communities = false } }
+    // "Unread" asked from outside (the widget, a notification): the shared inbox's unread where it is on; without it, All apps, whose orbs say where they are
+    LaunchedEffect(showUnread) { if (showUnread > 0) { archived = false; later = false; space = null; chosenSource = null; content = null; communities = false; unreadOnly = look.inbox; want = if (look.inbox) Places.INBOX else Places.APPS } }
     val spaces = loaded(store, initial = emptyList(), keep = "spaces") { store.spaces() }
     // the groups the person made have a chip each; the communities, which the apps name, share one
     val ownSpaces = loaded(store, initial = emptyList(), keep = "ownSpaces") { store.spaces(own = true) }
@@ -656,9 +687,10 @@ private fun Inbox(
     val roundsOn = loaded(store, initial = false, keep = "roundsOn") { store.roundsOn && store.roundTimes.isNotBlank() }
     val filtered = (source != null && inApp == null) || archived || unreadOnly || later || space != null || content != null || communities
     fun clear() { chosenSource = null; communities = false; archived = false; unreadOnly = false; later = false; space = null; content = null }
-    // one Back from an app's own conversations returns to By app, whatever was narrowed inside it
-    BackHandler(inApp != null) { openedApp = null; clear() }
-    BackHandler(picking != null || searching || filtered && inApp == null) {
+    /** To another place of the home: kept, so that eumessages opens where it was left. What narrowed the old place stays behind. */
+    fun go(p: String) { if (p != place) clear(); want = p; store.place = p }
+    // (the places stand side by side in the strip: Back takes off what narrows one, then leaves eumessages)
+    BackHandler(picking != null || searching || filtered) {
         when { picking != null && !searching -> picking(); searching -> { searching = false; query = "" }; else -> clear() }
     }
     // SEVERAL AT ONCE: a long press on a row picks it (Selecting.kt); Back leaves the selection first
@@ -673,26 +705,36 @@ private fun Inbox(
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
     if (space != null && space !in spaces && hits?.isEmpty() == true) space = null
     if (communities && !hasCommunities && hits?.isEmpty() == true) communities = false
-    if (openedApp != null && !byApp) openedApp = null
-    /** By app itself is on screen: not the list, not one app's. */
-    val apps = byApp && inApp == null && !filtered && query.isBlank()
-    val appRows = loaded(store, byApp, kind, initial = null as List<ByApp.Row>?, keep = "apps$kind") { if (byApp) Frame.rows(context, store, kind) else null }
-    // worked out as the view opens and then left alone: nothing moves while it is looked at (ByApp.still)
-    val uses by produceState<List<ByApp.Use>?>(null, apps, kind) { value = null; if (apps) value = withContext(Dispatchers.IO) { store.uses(store.lastByApp(kind).map { it.pkg to it.time }) } }
-    var hand by remember { mutableStateOf(store.byAppHand) }
+    /** All apps itself is on screen: not a search's finds. */
+    val apps = byApp && !filtered && query.isBlank()
+    val inRow = inApp?.let { a -> appRows?.firstOrNull { it.pkg == a } }
     var arrangingApps by remember { mutableStateOf(false) }
     var othersOpen by rememberSaveable { mutableStateOf(false) }
     if (!apps && arrangingApps) arrangingApps = false
     BackHandler(arrangingApps) { arrangingApps = false }
     /** The opened app's own page is here (WhatsApp's, linked); [keptHere] = the conversations eumessages holds of it instead. */
     val ownPage = loaded(store, inApp, initial = false) { inApp != null && Frame.page(context, inApp) }
-    val opensItself = loaded(store, inApp, initial = false) { inApp != null && Frame.there(context, inApp) }
     var keptHere by rememberSaveable(inApp) { mutableStateOf(false) }
     val onPage = ownPage && inApp != null && !keptHere && !searching
     fun openItself(pkg: String) { if (!Frame.open(context, pkg)) chips.say("${appLabel(context, pkg)} isn't on this phone, so it can't be opened.") }
     fun linkApp(pkg: String) { openSettingsAt?.invoke(if (pkg == SIGNAL) 2 else 3) }
-    fun setView(v: Int) { Look.set(context) { it.copy(home = v) }; openedApp = null; clear() }
-    val grid = look.home == HomeView.GRID && picking == null && !filtered && !searching && !onEmailSide
+    fun setView(v: Int) { Look.set(context) { it.copy(home = v) }; clear() }
+    val lacks = loaded(store, inApp, inRow?.reach, initial = null as String?) { if (inApp == null || inRow == null) null else ByApp.lacks(inRow.name, inRow.reach, Frame.own(context, inApp)) }
+    // WHERE A TAP IN THE SHARED INBOX GOES (Places.tap): here where it can be answered here; else its own app at that
+    // very chat; and here after all where the app can't be opened at it. In an app's own place, always here.
+    val onPhone = remember { HashMap<String, Boolean>() }
+    // (asked once per conversation for each state of the list: every message arriving draws the list anew)
+    val answered = remember(hits) { HashMap<Long, Boolean>() }
+    fun leaves(c: Conv) = stripOn && place == Places.INBOX && asked.isBlank() && !look.tapHere &&
+        Places.tap(answered.getOrPut(c.id) { InboxService.canReply(c.pkg, c.key) }, onPhone.getOrPut(c.pkg) { Frame.there(context, c.pkg) || c.pkg == Sms.PKG }, false) == Places.Tap.ITS_APP
+    fun openConv(c: Conv) {
+        if (!leaves(c)) { open(c.id); return }
+        scope.launch {
+            if (withContext(Dispatchers.IO) { runCatching { InboxService.openChat(context, c.pkg, c.key) }.getOrDefault(false) }) withContext(Dispatchers.IO) { store.noteUse(c.id, ByApp.OPENED) }
+            else open(c.id)
+        }
+    }
+    val grid = look.home == HomeView.GRID && picking == null && !filtered && !searching && !onEmailSide && place == Places.INBOX
     // the grid's edit mode and picker, shared with this bar: Done stands here, where eumeter's home header has it
     val gridState = remember { GridHomeState() }
     // EACH SIDE ITS OWN SCROLL (Messages | Email, and a search's finds): one list shared by them took the place one had
@@ -703,20 +745,13 @@ private fun Inbox(
     Column(Modifier.fillMaxSize()) {
         if (selection.active) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             InboxSelectionBar(store, selection, hits.orEmpty().map { it.conv }, roomy = maxWidth >= 520.dp, shownMail = mail) { c, expanded, dismiss -> ConvMenu(store, c, expanded, dismiss) }
-        } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (!searching && (inApp != null || picking != null || archived || later || space != null || communities)) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (!searching && (picking != null || archived || later || space != null || communities)) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(26.dp),
                     placeholder = { Text(if (inApp != null) "Search in ${appLabel(context, inApp)}" else "Search names and messages") }, modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, "Close search") }
-            } else if (inApp != null) {
-                // ONE APP'S OWN CONVERSATIONS: Back to By app, its name, and the one way to the app itself
-                IconButton(onClick = { openedApp = null; clear() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                Text(appLabel(context, inApp), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                if (opensItself) OpenItself(appLabel(context, inApp), { openItself(inApp) })
-                if (onPage) IconButton(onClick = { com.eumeter.eumessages.web.WaWeb.again(context) }) { Icon(Icons.Outlined.Refresh, "Load the page again") }
-                else IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
             } else {
                 // anything but the whole inbox has its way back at the left, like every page (2026-12-20)
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
@@ -744,9 +779,11 @@ private fun Inbox(
                         MarkAllRead(store, hits?.map { it.conv }, mail, enabled = content == null, scope = scope)
                         if (mailHere) Action(MailView.STOP_TITLE) { keptHint = false; stopShowingMail(context, store, chips) }
                         Divider()
-                        if (!onEmailSide) View(homeViews(), look.home, label = "Home") { setView(it) }
+                        if (placesOn && place == Places.INBOX && look.inbox) View(homeViews(), look.home, label = Places.VIEW_LABEL) { setView(it) }
                         if (grid) Action("Arrange tiles") { gridState.arranging = true }
-                        if (apps) Action("Arrange tiles") { arrangingApps = true }
+                        if (stripOn) Action("Arrange apps") { go(Places.APPS); arrangingApps = true }
+                        // each app for itself is the home; the shared inbox is one more place, by this switch
+                        if (placesOn) Switch(Places.INBOX_SWITCH, look.inbox) { on -> Look.set(context) { it.copy(inbox = on) }; if (on) go(Places.INBOX) else clear() }
                         Divider()
                         Switch("eumessages notifies", deliver) { on ->
                             // switching it on may need Android's own permission, which is asked on the settings page
@@ -762,7 +799,7 @@ private fun Inbox(
             }
         }
         // TWO SIDES: Messages | Email — the same tabs eumeter's Manage screen uses (TabRow + Tab + EuLabel)
-        if (shows == MailView.Shows.TWO_SIDES && !searching && inApp == null) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0) {
+        if (shows == MailView.Shows.TWO_SIDES && !searching) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0) {
             Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { clear(); keptHint = false; setSide(false) } }, text = { EuLabel("Messages") })
             Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { clear(); setSide(true) } }, text = { EuLabel("Email") })
         }
@@ -782,36 +819,46 @@ private fun Inbox(
             Text(if (com.eumeter.look.EuClock.hidden) "$held held for the next round" else "$held held for ${clock(context, nextRound)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { scope.launch(Dispatchers.IO) { Later.bringRound(context, store) }; unreadOnly = true }) { EuLabel("Open now") }
         }
+        // THE STRIP: the home's one navigator. The shared inbox where it is on, each app used, All apps.
+        if (stripOn && appRows != null && !arrangingApps && !(grid && gridState.arranging)) AppStrip(
+            stripEntries(order!!, appRows, place, look.inbox, unreadCount), place, homeLook(), ::go,
+            hold = { go(Places.APPS); arrangingApps = true },
+        )
+        // AN APP'S OWN PLACE: what can be done with it here, what is not here, and the one way to the app itself
+        if (inRow != null && !searching) AppHead(
+            inRow, lacks, { openItself(inRow.pkg) }, { linkApp(inRow.pkg) }, { store.noLink = store.noLink + inRow.pkg },
+        ) { if (onPage) IconButton(onClick = { com.eumeter.eumessages.web.WaWeb.again(context) }) { Icon(Icons.Outlined.Refresh, "Load the page again") } }
         // an app with a page of its own here: the page, or the conversations eumessages keeps of it
         if (ownPage && inApp != null && !searching) TabRow(selectedTabIndex = if (onPage) 0 else 1) {
             Tab(selected = onPage, onClick = { clear(); keptHere = false }, text = { EuLabel("Its own page") })
             Tab(selected = !onPage, onClick = { keptHere = true }, text = { EuLabel("Kept here") })
         }
-        if (!onPage && !arrangingApps && (hits?.isNotEmpty() == true || filtered || (byApp && inApp == null))) Row(
+        if (!onPage && !byApp && !placing && (hits?.isNotEmpty() == true || filtered)) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            // ONE HOME, THREE VIEWS: the list (newest first), the grid the person arranged, and by app
-            // (the family's one view control, eu-look EuViewPick; the Email side has no other view)
-            if (picking == null && !onEmailSide && inApp == null) EuViewPick(homeViews(), look.home, { setView(it) })
+            // THE SHARED INBOX'S VIEWS: the list (newest first) or the grid the person arranged
+            // (the family's one view control, eu-look EuViewPick; an app's place and the Email side have the list)
+            if (placesOn && place == Places.INBOX && (look.inbox || !stripOn)) EuViewPick(homeViews(), look.home, { setView(it) })
             if (filtered) Chip("All", null, false) { clear() }
             val unreadHere = if (inApp == null) unreadCount else appRows?.firstOrNull { it.pkg == inApp }?.unread ?: 0
             if (unreadHere > 0 || unreadOnly) Chip("Unread $unreadHere", null, unreadOnly) { val v = !unreadOnly; clear(); unreadOnly = v }
             if ((laterCount > 0 && inApp == null) || later) Chip("To answer $laterCount", null, later) { val v = !later; clear(); later = v }
             if (hasCommunities && inApp == null || communities) Chip("Communities", null, communities) { val v = !communities; clear(); communities = v }
             if (inApp == null) for (sp in ownSpaces) Chip(sp, null, space == sp) { val v = if (space == sp) null else sp; clear(); space = v }
-            // (by app has the apps themselves: their chips never stand beside them)
-            if (sources.size > 1 && !byApp) for (s in sources) Chip(appLabel(context, s.pkg), s.pkg, source == s.pkg) { val v = if (source == s.pkg) null else s.pkg; clear(); chosenSource = v }
+            // (the strip has the apps themselves: their chips never stand beside it; they are for picking, which has no strip)
+            if (sources.size > 1 && !stripOn) for (s in sources) Chip(appLabel(context, s.pkg), s.pkg, source == s.pkg) { val v = if (source == s.pkg) null else s.pkg; clear(); chosenSource = v }
             if (archivedCount > 0) Chip("Archived", null, archived) { val v = !archived; clear(); archived = v }
         }
         // by what messages carry: only the kinds there are any of
         val carriedKinds = Kinds.all.filter { ((if (inApp == null) carried else carriedIn)[it.first] ?: 0) > 0 || content == it.first }
-        if (carriedKinds.isNotEmpty() && picking == null && !searching && !onPage && !arrangingApps) Row(
+        if (carriedKinds.isNotEmpty() && picking == null && !searching && !onPage && !byApp && !placing) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { for ((k, label) in carriedKinds) Chip(label, null, content == k, small = true) { val v = if (content == k) null else k; clear(); content = v } }
         when {
-            onPage -> com.eumeter.eumessages.web.WaPage(null, bar = false) { openedApp = null }
+            placing -> {}
+            onPage -> com.eumeter.eumessages.web.WaPage(null, bar = false) { keptHere = true }
             content != null -> FoundList(store, content!!, inApp, ::linkApp, openAt)
             grid -> GridHome(store, gridState, open) { sp -> space = sp }
             apps && hits?.isEmpty() != true -> Column(Modifier.fillMaxSize()) {
@@ -821,7 +868,7 @@ private fun Inbox(
                 if (now != null && used != null) ByAppView(
                     now, remember(used, hand, now) { ByApp.still(ByApp.order(used, hand), now.map { it.pkg }) }, hand, arrangingApps, homeLook(),
                     ByAppActs(
-                        open = { openedApp = it }, openItself = ::openItself, link = ::linkApp, noLink = { store.noLink = store.noLink + it },
+                        open = { go(it) }, openItself = ::openItself, link = ::linkApp, noLink = { store.noLink = store.noLink + it },
                         hand = { hand = it; store.byAppHand = it }, arrange = { arrangingApps = it },
                     ),
                     Modifier.weight(1f), othersOpen, { othersOpen = it },
@@ -841,8 +888,8 @@ private fun Inbox(
                 Box(Modifier.weight(1f)) {
                     Quiet(
                         when {
-                            query.isNotBlank() -> "No name or message holds “${query.trim()}”."
-                            filtered -> "Nothing here."
+                            query.isNotBlank() -> Places.nothingHolds(query)
+                            filtered -> Places.NOTHING_HERE
                             picking != null -> "No conversations yet to send this to."
                             !access && !Sms.isDefault(context) -> "Nothing is arriving yet: eumessages has no way in to your messages."
                             else -> "Messages appear here as they arrive."
@@ -851,8 +898,8 @@ private fun Inbox(
                     )
                 }
                 when {
-                    query.isNotBlank() -> TextButton(onClick = { query = "" }) { EuLabel("Clear search") }
-                    filtered -> TextButton(onClick = { clear() }) { EuLabel("Show everything") }
+                    query.isNotBlank() -> TextButton(onClick = { query = "" }) { EuLabel(Places.CLEAR_SEARCH) }
+                    filtered -> TextButton(onClick = { clear() }) { EuLabel(Places.SHOW_EVERYTHING) }
                     picking != null -> TextButton(onClick = picking) { EuLabel("Cancel") }
                     openSettingsAt != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { store.setupPutAway = false }) { EuLabel("Set up") }
@@ -869,7 +916,7 @@ private fun Inbox(
                     // ONE PLACE: chats and eumail's threads in one list, newest first
                     withCommunities(mixedBlocks, { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }, openedCommunities.toSet(), ::toggleCommunity, { p -> if (source == null) appLabel(context, p) else null }) { r ->
                         when (r) {
-                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick, unsent = r.item.conv.id in unsent) { open(r.item.conv.id) }
+                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick, unsent = r.item.conv.id in unsent, leaves = leaves(r.item.conv)) { openConv(r.item.conv) }
                             is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true, selection, picking == null, pick)
                         }
                     }
@@ -881,7 +928,7 @@ private fun Inbox(
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead("From mail apps' notifications") }
                     withCommunities(hitBlocks, { it.conv.id }, openedCommunities.toSet(), ::toggleCommunity, { p -> if (source == null) appLabel(context, p) else null }, all = asked.isNotBlank()) { h ->
                         // found by a message: the thread opens at it; found by its name (or not searching): at its newest
-                        ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else open(h.conv.id) }
+                        ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent, leaves = leaves(h.conv)) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else openConv(h.conv) }
                     }
                 }
             } }
@@ -932,6 +979,8 @@ private fun ConvRow(
     selection: com.eumeter.look.EuSelection<String>? = null, canPick: Boolean = false, pick: (String) -> Unit = {},
     /** It holds a message that did not go (Sending): said in place of the last line's "You:". */
     unsent: Boolean = false,
+    /** A tap leaves for the conversation's own app, which is where it is answered ([Places.tap]): said by a small glyph. */
+    leaves: Boolean = false,
     onOpen: () -> Unit,
 ) {
     val c = h.conv
@@ -992,7 +1041,10 @@ private fun ConvRow(
             }
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread && !c.quiet) colors.primary else colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (leaves) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Opens in ${appLabel(context, c.pkg)}", Modifier.size(13.dp), tint = colors.onSurfaceVariant); Spacer(Modifier.width(4.dp)) }
+                    Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread && !c.quiet) colors.primary else colors.onSurfaceVariant)
+                }
                 if (unread) {
                     Spacer(Modifier.height(4.dp))
                     // a MUTED conversation keeps its count, in grey: it raised nothing, and it is not lost either
@@ -2228,14 +2280,17 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             EuSettingAnchor(MailView.SETTINGS_TITLE, MailView.ALONE_TITLE, MailView.EUMAIL_TITLE, MailView.HOW_TITLE, "Which inboxes") { MailSettings(store) }
         },
         EuSettingsGroup(
-            "appearance", "Appearance", "List, grid or by app; dark or light, text size, spacing, bubbles, background, motion.", Icons.Outlined.Palette,
-            listOf(EuSetting("Appearance", "dark light theme text size roomy close bubbles squarer plain lines colour tones background picture wallpaper classic motion"), EuSetting("Home", "view list grid by app each app as itself strip manager together")),
+            "appearance", "Appearance", "The shared inbox and its view; dark or light, text size, spacing, bubbles, background, motion.", Icons.Outlined.Palette,
+            listOf(EuSetting("Appearance", "dark light theme text size roomy close bubbles squarer plain lines colour tones background picture wallpaper classic motion"), EuSetting("Home", "shared inbox view list grid by app each app as itself for itself strip manager together tap opens")),
         ) {
             EuSettingAnchor("Home") {
-                EuViewRow(
-                    homeViews(), LocalLook.current.home, { v -> Look.set(context) { it.copy(home = v) } }, label = "Home",
-                    about = "List: every conversation, newest first. Grid: the people and groups you put there. By app: your messaging apps, the ones you use first, each with its own conversations and what can be done with it here.",
-                )
+                // each app for itself is the home (the strip at the top); the shared inbox is one more place
+                val l = LocalLook.current
+                EuSwitchRow(Places.INBOX_SWITCH, l.inbox, { on -> Look.set(context) { it.copy(inbox = on) } }, about = Places.INBOX_ABOUT)
+                if (l.inbox) {
+                    EuViewRow(homeViews(), l.home, { v -> Look.set(context) { it.copy(home = v) } }, label = Places.VIEW_LABEL, about = Places.VIEW_ABOUT)
+                    EuSwitchRow(Places.TAP_SWITCH, l.tapHere, { on -> Look.set(context) { it.copy(tapHere = on) } }, about = Places.TAP_ABOUT_PHONE)
+                }
             }
             gap()
             EuSettingAnchor("Appearance") { AppearanceSettings() }

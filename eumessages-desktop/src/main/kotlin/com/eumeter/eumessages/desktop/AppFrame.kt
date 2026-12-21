@@ -4,7 +4,7 @@ import com.eumeter.desk.EuShell
 import java.io.File
 
 /**
- * A PROGRAM AS ITSELF, from By app ("Open WhatsApp"): its own window, found among the desktop's and held beside the
+ * A PROGRAM AS ITSELF, from its own place ("Open WhatsApp"): its own window, found among the desktop's and held beside the
  * list by eushell (the family's way of holding any program's window in a family window: docs/SHARED_TABS.md §21). A web
  * messenger (its notifications came from a browser) is its own page in eubrowser, in a window of its own, held the same
  * way. Nothing is closed by eumessages: leaving it, or closing eumessages, gives the window back as it was. Where eushell

@@ -1320,11 +1320,16 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         }.sortedByDescending { it.time }
     }
 
-    /** What the person set by hand in By app: pins and places. */
+    /** What the person set by hand in All apps: pins and places (the strip follows). */
+    /** The home's place the person was last at (shared/Places.kt): an app, the shared inbox, All apps; "" = never chosen. */
+    var place: String
+        get() = prefs.getString("place", "").orEmpty()
+        set(v) { prefs.edit().putString("place", v).apply() }
+
     var byAppHand: ByApp.Hand
         get() = ByApp.Hand.read(prefs.getString("byAppHand", "").orEmpty())
         set(v) { prefs.edit().putString("byAppHand", v.write()).apply(); bump() }
-    /** Offers to link put away for good: an app's id on its row in By app, or a kind ("sent", "reactions"). */
+    /** Offers to link put away for good: an app's id on its place and its row in All apps, or a kind ("sent", "reactions"). */
     var noLink: Set<String>
         get() = prefs.getStringSet("noLink", emptySet()) ?: emptySet()
         set(v) { prefs.edit().putStringSet("noLink", v).apply(); bump() }
@@ -1529,7 +1534,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     /** Whether any group stands under a community. */
     fun hasCommunities(): Boolean = readableDatabase.rawQuery("SELECT EXISTS(SELECT 1 FROM conv WHERE space_auto=1 AND space!=''" + kindClause() + ")", null).use { it.moveToFirst() && it.getInt(0) == 1 }
 
-    /** Unread conversations per app (not archived, not muted): By app's counts. */
+    /** Unread conversations per app (not archived, not muted): the strip's orbs. */
     fun unreadBySource(): Map<String, Int> = readableDatabase.rawQuery(
         "SELECT pkg, COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + kindClause() + " GROUP BY pkg", null,
     ).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }

@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -64,30 +63,30 @@ import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuViewOption
 
 /*
- * THE HOME'S SHARED PIECES, one copy for the phone and the computer (as MailParts is): By app, Sent, Reactions and a
+ * THE HOME'S SHARED PIECES, one copy for the phone and the computer (as MailParts is): All apps, Sent, Reactions and a
  * community's heading. What an app's icon is, how a time reads and the accent are handed in by each.
  */
 
-/** List, Grid, By app: the family's view glyphs, and the apps' own. */
+/** The shared inbox's views, List and Grid: the family's view glyphs. (The apps are the strip: shared/Strip.kt.) */
 fun homeViews(): List<EuViewOption<Int>> = listOf(
     EuViewOption(HomeView.LIST, EuIcons.ListView, "List"),
     EuViewOption(HomeView.GRID, EuIcons.GridView, "Grid"),
-    EuViewOption(HomeView.BY_APP, Icons.Outlined.Apps, "By app"),
 )
 
 /** What an app looks like where the home is drawn: its icon at a size, a time's words, and the accent for news. */
 class HomeLook(val icon: @Composable (String, Dp) -> Unit, val stamp: (Long) -> String, val news: Brush, val onNews: Color)
 
-/** What can be done from the By app view. [hand] = what is set by hand now. */
+/** What can be done from All apps. [hand] = what is set by hand now. */
 class ByAppActs(
     val open: (String) -> Unit, val openItself: (String) -> Unit, val link: (String) -> Unit, val noLink: (String) -> Unit,
     val hand: (ByApp.Hand) -> Unit, val arrange: (Boolean) -> Unit,
 )
 
 /**
- * BY APP: the apps messages come from, the ones really used first (ByApp.order), each with who wrote last and when, its
- * unread, and what can be done with it here. A tap opens that app's own conversations. Apps not used in thirty days fold
- * under "Others". While [arranging], each row has the family's grip, as every list arranged by hand.
+ * ALL APPS (the strip's last place): the apps messages come from, the ones really used first (ByApp.order), each with
+ * who wrote last and when, its unread, and what can be done with it here. A tap goes to that app's own place. Apps not
+ * used in thirty days fold under "Others" and are not in the strip unless pinned. While [arranging], each row has the
+ * family's grip, as every list arranged by hand: the strip follows this order.
  */
 @Composable
 fun ByAppView(
@@ -98,6 +97,9 @@ fun ByAppView(
     val shown = order.shown.mapNotNull { by[it] }
     val others = order.others.mapNotNull { by[it] }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        if (shown.isNotEmpty() || others.isNotEmpty()) SelectionContainer {
+            Text(ByApp.ABOUT_ORDER, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (shown.isEmpty() && others.isEmpty()) Text(
             "The apps your messages come from stand here once one has written.", Modifier.padding(24.dp),
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -164,19 +166,14 @@ private fun AppRow(r: ByApp.Row, hand: ByApp.Hand, look: HomeLook, acts: ByAppAc
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     val now = shown.map { it.pkg }
                     Text(r.reach.about(r.name), Modifier.padding(horizontal = 12.dp, vertical = 6.dp).width(240.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                    EuMenuItem({ Text(if (pinned) "Unpin" else "Pin to top") }, { menu = false; acts.hand(ByApp.pinned(now, hand, r.pkg, !pinned)) })
+                    EuMenuItem({ Text(if (pinned) "Unpin" else "Pin first") }, { menu = false; acts.hand(ByApp.pinned(now, hand, r.pkg, !pinned)) })
                     if (!arranging) EuMenuItem({ Text("Arrange tiles") }, { menu = false; acts.arrange(true) })
                     if (hand.placed.isNotEmpty()) EuMenuItem({ Text("Order by use again") }, { menu = false; acts.hand(hand.copy(placed = emptyMap())) })
                     if (r.opens) EuMenuItem({ Text("Open ${r.name}") }, { menu = false; acts.openItself(r.pkg) })
                 }
             }
         }
-        if (r.linkable && !arranging) Row(Modifier.fillMaxWidth().padding(start = 60.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                TextButton(onClick = { acts.link(r.pkg) }, modifier = Modifier.heightIn(min = 36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { EuLabel(ByApp.LINK) }
-            }
-            IconButton(onClick = { acts.noLink(r.pkg) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, "Don't offer this again", Modifier.size(18.dp), tint = c.onSurfaceVariant) }
-        }
+        if (r.linkable && !arranging) LinkOffer({ acts.link(r.pkg) }, { acts.noLink(r.pkg) }, Modifier.padding(start = 72.dp, end = 4.dp, bottom = 4.dp))
     }
 }
 

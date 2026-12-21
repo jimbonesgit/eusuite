@@ -111,9 +111,23 @@ class HomeTest {
         assertEquals("Friends", by.getValue("Choir").space); assertFalse(by.getValue("Choir").community)      // grouped by hand: left alone
     }
 
-    @Test fun whoeverHadTheStripOnStartsInByApp() {
-        val s = Store(tmp.newFolder()); s.setPref("frame", "1")
-        try { Look.load(s); assertEquals(HomeView.BY_APP, Look.state.value.home); Look.load(s); assertEquals(HomeView.BY_APP, Look.state.value.home) }
+    @Test fun theOldSwitchAndTheOldThirdViewAreNotKept() {
+        // each app for itself is everyone's home now (shared Places): the inbox has the list, and it is on
+        val s = Store(tmp.newFolder()); s.setPref("frame", "1"); s.setPref("look.home", "2")
+        try { Look.load(s); assertEquals(HomeView.LIST, Look.state.value.home); assertTrue(Look.state.value.inbox); assertEquals("", s.pref("frame")) }
         finally { Look.set(s) { it.copy(home = HomeView.LIST) } }
+    }
+
+    @Test fun thePlaceAndTheInboxSwitchAreKept() {
+        val home = tmp.newFolder(); val s = Store(home)
+        try {
+            Look.load(s); Look.set(s) { it.copy(inbox = false) }; s.place = Sources.SIGNAL
+            val again = Store(home); Look.load(again)
+            assertFalse(Look.state.value.inbox); assertEquals(Sources.SIGNAL, again.place)
+            // the place kept is honoured only while it exists; the inbox switched off is no place
+            val order = ByApp.Order(listOf(Sources.WHATSAPP, Sources.SIGNAL), emptyList())
+            assertEquals(Sources.SIGNAL, com.eumeter.eumessages.Places.at(again.place, order, Look.state.value.inbox))
+            assertEquals(Sources.WHATSAPP, com.eumeter.eumessages.Places.at(com.eumeter.eumessages.Places.INBOX, order, Look.state.value.inbox))
+        } finally { Look.set(s) { it.copy(inbox = true) } }
     }
 }

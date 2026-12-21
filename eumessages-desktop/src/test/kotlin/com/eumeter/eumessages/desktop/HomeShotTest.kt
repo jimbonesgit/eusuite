@@ -1,6 +1,8 @@
 package com.eumeter.eumessages.desktop
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -11,6 +13,10 @@ import androidx.compose.ui.unit.Density
 import com.eumeter.eumessages.ByApp
 import com.eumeter.eumessages.ByAppActs
 import com.eumeter.eumessages.ByAppView
+import com.eumeter.eumessages.AppHead
+import com.eumeter.eumessages.AppStrip
+import com.eumeter.eumessages.Places
+import com.eumeter.eumessages.stripEntries
 import com.eumeter.eumessages.Communities
 import com.eumeter.eumessages.HomeView
 import com.eumeter.eumessages.Kinds
@@ -72,25 +78,53 @@ class HomeShotTest {
         assumeTrue(out != null)
         val s = store()
         try {
-            Look.set(s) { it.copy(home = HomeView.LIST) }
-            shot("desktop-list", 1100, 760) { App(s, null) }
+            // each app for itself: where it starts (the app used most), then the other places of the strip
+            Look.set(s) { it.copy(home = HomeView.LIST, inbox = true) }
+            shot("desktop-app", 1100, 760) { App(s, null) }
             shot("desktop-settings-home", 1100, 760) { App(s, null, startSettings = true) }
+            s.place = Places.INBOX
+            shot("desktop-inbox", 1100, 760) { App(s, null) }
             Look.set(s) { it.copy(home = HomeView.GRID) }
-            shot("desktop-grid", 1100, 760) { App(s, null) }
-            Look.set(s) { it.copy(home = HomeView.BY_APP) }
-            shot("desktop-by-app", 1100, 760) { App(s, null) }
-            CLICKS.forEach { (name, at) -> shot("desktop-by-app-$name", 1100, 760, clicks = at) { App(s, null) } }
+            shot("desktop-inbox-grid", 1100, 760) { App(s, null) }
+            Look.set(s) { it.copy(home = HomeView.LIST) }
+            s.place = Places.APPS
+            shot("desktop-all-apps", 1100, 760) { App(s, null) }
+            Look.set(s) { it.copy(inbox = false) }; s.place = Places.INBOX
+            shot("desktop-inbox-off", 1100, 760) { App(s, null) }
+            Look.set(s) { it.copy(inbox = true) }; s.place = ""
 
             val rows = DeskApps.rows(s, null) { true }.map {
                 when (it.pkg) { Sources.SIGNAL -> it.copy(reach = ByApp.Reach.HERE); Sources.WHATSAPP -> it.copy(reach = ByApp.Reach.REPLY, linkable = true); else -> it }
             }
             val order = ByApp.order(s.uses(rows.map { it.pkg to it.time }))
             val acts = ByAppActs({}, {}, {}, {}, {}, {})
+            phone("phone-strip") {
+                Column(Modifier.fillMaxSize()) {
+                    AppStrip(stripEntries(order, rows, Sources.WHATSAPP, true, s.unreadSources().size), Sources.WHATSAPP, deskLook(), {})
+                    val wa = rows.first { it.pkg == Sources.WHATSAPP }
+                    AppHead(wa, ByApp.lacks(wa.name, wa.reach), {}, {}, {})
+                    val sig = rows.first { it.pkg == Sources.SIGNAL }
+                    AppHead(sig, ByApp.lacks(sig.name, sig.reach, ByApp.Own.SIGNAL), {}, {}, {})
+                }
+            }
             phone("phone-by-app") { ByAppView(rows, order, ByApp.Hand(), false, deskLook(), acts, othersOpen = true) }
             phone("phone-by-app-arrange") { ByAppView(rows, order, ByApp.Hand(), true, deskLook(), acts) }
             phone("phone-sent") { SentList(s.sent(50), Sources::label, deskLook(), Kinds.why(Kinds.SENT, false, "WhatsApp"), "WhatsApp", {}, {}, {}) { _, _ -> } }
             phone("phone-reactions") { ReactionList(s.reactions(50), Sources::label, deskLook(), null, null, {}, {}, {}) { _, _ -> } }
             val hits = s.conversations(null, "", archived = false, unreadOnly = false)
+            // an app's own place as the phone draws it: the strip, the app's head, its conversations
+            phone("phone-places") {
+                Column(Modifier.fillMaxSize()) {
+                    AppStrip(stripEntries(order, rows, Sources.WHATSAPP, true, s.unreadSources().size), Sources.WHATSAPP, deskLook(), {})
+                    val wa = rows.first { it.pkg == Sources.WHATSAPP }
+                    AppHead(wa, ByApp.lacks(wa.name, wa.reach), {}, {}, {})
+                    LazyColumn {
+                        withCommunities(Communities.arrange(hits.filter { it.conv.pkg == Sources.WHATSAPP }) { h -> h.conv.takeIf { it.community }?.let { it.pkg to it.space } }, { it.conv.id }, emptySet(), {}, { null }) { h ->
+                            ConvRow(s, null, null, h, false, false, com.eumeter.look.rememberEuSelection<String>(), null, {}, {})
+                        }
+                    }
+                }
+            }
             phone("phone-communities") {
                 Column { LazyColumn {
                     withCommunities(Communities.arrange(hits) { h -> h.conv.takeIf { it.community }?.let { it.pkg to it.space } }, { it.conv.id }, emptySet(), {}, { Sources.label(it) }) { h ->
@@ -98,16 +132,7 @@ class HomeShotTest {
                     }
                 } }
             }
-        } finally { Look.set(s) { it.copy(home = HomeView.LIST) } }
+        } finally { Look.set(s) { it.copy(home = HomeView.LIST, inbox = true) } }
     }
 
-    private companion object {
-        /** Where things stand in the by-app picture (dp), found by looking at it. */
-        val CLICKS = listOf(
-            "opened" to listOf(Offset(150f, 300f)), "sent" to listOf(Offset(36f, 159f)), "reactions" to listOf(Offset(106f, 159f)),
-            // the reaction whose message is held opens the conversation at that message; the other at its own line
-            "reaction-held" to listOf(Offset(106f, 159f), Offset(150f, 295f)), "reaction-not-held" to listOf(Offset(106f, 159f), Offset(150f, 240f)),
-            "menu" to listOf(Offset(354f, 32f)), "arranging" to listOf(Offset(354f, 32f), Offset(400f, 147f)), "communities" to listOf(Offset(290f, 125f)),
-        )
-    }
 }

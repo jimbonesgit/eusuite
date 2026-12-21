@@ -860,6 +860,8 @@ class Store(val home: File) {
             buildList { while (it.next()) add(ByApp.Last(it.getString(1), it.getString(2), it.getInt(3) != 0, it.getString(4), it.getString(5), it.getLong(6), it.getInt(7) != 0)) }
         }.filter { it.pkg !in off && only(it.pkg) }.sortedByDescending { it.time }
     }
+    /** The home's place the person was last at (shared Places): a program, the shared inbox, All apps; "" = never chosen. */
+    var place: String get() = pref("place"); set(v) = setPrefQuiet("place", v)
     var byAppHand: ByApp.Hand get() = ByApp.Hand.read(pref("byApp.hand")); set(v) = setPref("byApp.hand", v.write())
     /** Offers to link put away for good (an app, or a kind). */
     var noLink: Set<String> get() = pref("noLink").split('\n').filter { it.isNotBlank() }.toSet(); set(v) = setPref("noLink", v.joinToString("\n"))

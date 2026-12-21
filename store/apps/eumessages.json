@@ -1,8 +1,8 @@
 {
  "app": "eumessages",
- "line": "Your chats and texts in one place, as one list or app by app.",
+ "line": "Your chats and texts in one place: each app for itself, and all together if you like.",
  "about": [
-  "Messages reach you through many apps. eumessages gathers them in one place: your texts, Signal, and whatever your other apps announce in notifications, sorted by person rather than by app.",
+  "Messages reach you through many apps. eumessages gathers them in one place: your texts, Signal, and whatever your other apps announce in notifications. Each app has its own place there, and one switch adds an inbox with all of them together.",
   "It can be your SMS app, and it can open WhatsApp's own web page inside. Linking your Signal account as another device is built, but has not been tried with a real account yet. For the rest it shows what the notification said, and replies where that app allows it.",
   "Messages are kept on your device."
  ],
@@ -15,12 +15,16 @@
    "title": "One inbox",
    "items": [
     {
-     "title": "List, grid or by app",
-     "text": "One home, three views: every conversation newest first, the people you put on a grid, or your messaging apps with the ones you really use on top."
+     "title": "Each app for itself",
+     "text": "A strip at the top has your messaging apps, the ones you really use first, each with a dot only when something is unseen. Tap one and its conversations stand below, with one button that opens the app itself."
     },
     {
      "title": "What each app lets you do here",
-     "text": "By app, every app says it plainly: Here, Reply here, or Read here. Tap one for its own conversations, with a button that opens the app itself."
+     "text": "Every app's place says it plainly: Here, Reply here, or Read here, and what is not there, such as what you wrote in the app itself."
+    },
+    {
+     "title": "The shared inbox",
+     "text": "One switch adds a place where every app's conversations stand in one list, newest first, as a list or a grid of people, with Unread and the other filters."
     },
     {
      "title": "Sent and Reactions",
@@ -106,12 +110,16 @@
  ],
  "custom": [
   {
-   "title": "What the first page is",
-   "text": "A list, a grid of people, or your apps."
+   "title": "The shared inbox",
+   "text": "On or off; drawn as a list or as a grid of people."
   },
   {
    "title": "The order of your apps",
-   "text": "By use over the last 30 days, or drag one where you want it and pin others to the top."
+   "text": "By use over the last 30 days, or drag one where you want it and pin others first."
+  },
+  {
+   "title": "Where a tap in the inbox goes",
+   "text": "A conversation you can answer in eumessages opens there; one you can't opens in its own app. Or have every tap open the copy in eumessages."
   },
   {
    "title": "Rounds",
@@ -226,9 +234,14 @@
    "caption": "Every app's messages in one list, a community's groups together"
   },
   {
+   "file": "eumessages-places.webp",
+   "where": "phone",
+   "caption": "Each app for itself: the strip at the top, one app's conversations below"
+  },
+  {
    "file": "eumessages-by-app.webp",
    "where": "phone",
-   "caption": "By app: the ones you use first, each saying whether you can reply there"
+   "caption": "All apps: the ones you use first, each saying whether you can reply there"
   },
   {
    "file": "eumessages-arrange.webp",
@@ -248,10 +261,21 @@
   {
    "file": "eumessages-computer.webp",
    "where": "computer",
-   "caption": "People as tiles in the window on the computer"
+   "caption": "The same strip and places in the window on the computer"
   }
  ],
  "new": [
+  {
+   "date": "2026-12-21",
+   "items": [
+    "Each app for itself is the home now: a strip at the top with the apps you really use, most used first, and the one you choose below it. No second list of apps beside it.",
+    "The shared inbox is a switch (the gear, or Settings, Appearance, Home). On, it is the first place in the strip and works as the inbox did.",
+    "A tap in the shared inbox opens the conversation in eumessages when it can be answered there, and in its own app when it can't. A small arrow on the row says which. One setting keeps every tap in eumessages.",
+    "Each app's place says what is not there: what you wrote in the app itself, other people's reactions, read marks.",
+    "By app is now All apps, the last place in the strip: pin, arrange, and find the apps you have not used for a while.",
+    "The computer has the same strip, places and words as the phone, and its own page on what eumessages can and cannot see."
+   ]
+  },
   {
    "date": "2026-12-20",
    "items": [
