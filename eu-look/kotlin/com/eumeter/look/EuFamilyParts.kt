@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -49,6 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,6 +130,14 @@ fun EuDeleteIcon(description: String?, modifier: Modifier = Modifier) {
  * The bar at the top of a page, as eumeter draws it: the back arrow (48 dp
  * touch, 24 dp icon), the title in titleLarge on one line, icon actions at
  * the end, and a divider under it. No coloured band, no elevation.
+ *
+ * EVERY PAGE'S BAR IS THIS ONE (A2, 2026-12-21). What a bar needs beyond
+ * arrow, title and actions is a parameter here, never a copy drawn by hand:
+ * a quiet line under the title ([sub]), Forward beside Back ([onForward]),
+ * the arrow as Up ([up]), icon buttons at the very edge before the arrow
+ * ([lead]: a drawer's door), a title that may take a second line
+ * ([titleLines]). In a padded page the bar reaches both edges with
+ * `Modifier.euBarBleed(gutter, gutter)`.
  */
 @Composable
 fun EuTopBar(
@@ -138,19 +149,45 @@ fun EuTopBar(
     onTitle: (() -> Unit)? = null,
     /** What stands before the title on an app's home (its mark, 28 dp); a page with a way back has the arrow there. */
     start: (@Composable RowScope.() -> Unit)? = null,
+    /** A quiet line under the title (bodySmall, muted): a count, a motto, what the page is. Shown also when empty, so the bar keeps its height while it fills in. */
+    sub: String? = null,
+    /** How many lines [sub] may take; one, but for a line whose end must not be cut. */
+    subLines: Int = 1,
+    /** How many lines the title may take; one, but for a title that is a sentence (a figure's name). */
+    titleLines: Int = 1,
+    /** The arrow leads to the folder above and not the way you came: the Up glyph, named so. */
+    up: Boolean = false,
+    /** Forward, beside Back (a file browser's history); shown when there is somewhere forward to go. */
+    onForward: (() -> Unit)? = null,
+    /** Icon buttons at the very edge, before the arrow (a drawer's door, Back and Forward as a dimmed pair): no gutter before them. */
+    lead: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 0.dp else 16.dp, end = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null || lead != null) 0.dp else 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(EuIcons.Back, contentDescription = "Back") }
+            if (lead != null) lead()
+            if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                if (up) Icon(EuIcons.Up, contentDescription = "Up to the folder above") else Icon(EuIcons.Back, contentDescription = "Back")
+            }
             else if (start != null) { start(); Spacer(Modifier.width(10.dp)) }
-            if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (onForward != null) IconButton(onClick = onForward, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward")
+            }
+            val wraps = titleLines > 1
+            if (sub != null) Column(Modifier.weight(1f).then(if (onTitle != null) Modifier.clickable(onClick = onTitle) else Modifier)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (onTitle != null) Icon(androidx.compose.material.icons.Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = subLines, softWrap = subLines > 1, overflow = TextOverflow.Ellipsis)
+            }
+            else if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             else Row(Modifier.weight(1f)) {
                 Row(Modifier.heightIn(min = 48.dp).clickable(onClick = onTitle), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Icon(androidx.compose.material.icons.Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

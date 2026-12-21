@@ -178,7 +178,31 @@ table for the rest. On the web the same Outlined paths are inline SVG
 - 48 dp high (the icon button's height). Back arrow at the start edge;
   without one the title starts at the 16 dp gutter.
 - Title in titleLarge, one line. A quiet second line (bodySmall,
-  `onSurfaceVariant`, one line) is allowed under it.
+  `onSurfaceVariant`, one line) is allowed under it: `sub = "…"`.
+- **Every page's bar is `EuTopBar`; none is drawn by hand** (A2,
+  2026-12-21: eumeter's pages on the phone and its two on the computer,
+  eufiles' home, folder, record, archive and linked folder, eumessages'
+  home on the computer). What a bar needs beyond arrow, title and actions
+  is a parameter of the shared one, all optional, none changing a bar that
+  does not name it:
+  - `sub` — the line under the title (a count, a motto, what the page is);
+    `subLines = 2` only where its end must not be cut (a metric's goal);
+  - `titleLines = 2` — only for a title that is a sentence (a figure's
+    name on "the entries behind it");
+  - `onForward` — Forward beside Back (a folder's history), shown when
+    there is somewhere forward to go;
+  - `up = true` — the arrow leads to the folder above: the Up glyph,
+    "Up to the folder above";
+  - `lead = { … }` — icon buttons at the very edge before the arrow (the
+    places drawer's door; eufiles' Back and Forward as a dimmed pair on a
+    computer's home);
+  - `start = { … }` — the app's mark (28 dp) before the name on a home;
+  - `onTitle` — a title that opens something (a calendar's month);
+  - `divider = false` — only where something of the bar's own follows
+    before the rule (tabs, crumbs, a search field), which then draws it.
+- Order in a bar: `[back] [name] … [this page's actions] [search] [gear,
+  last]`. Text buttons (Save, Done, "Past entry") are this page's actions
+  and come before search.
 - Actions at the end are icon buttons, 4 dp from the edge; rarely used ones
   go behind one `MoreVert`.
 - A `HorizontalDivider` under the bar.
@@ -187,9 +211,10 @@ table for the rest. On the web the same Outlined paths are inline SVG
   there is one, icon actions, rarely used ones behind `MoreVert`). The way
   in is a long press on a row (on the desktop Ctrl+click too); then a tap
   picks or unpicks; Close or Back (Escape) leaves.
-- A page that is one padded column with the bar as its first row puts
-  `Modifier.euBarBleed()` on that row (and `euBarBleed(16.dp, 16.dp)` on the
-  divider under it), so the arrow is at the edge there too.
+- A page that is one padded column with the bar as its first row gives
+  the bar `Modifier.euBarBleed(16.dp, 16.dp)` (the gutter, twice), so the
+  arrow is at the edge, the last action 4 dp from the other, and the rule
+  reaches both. (`euBarBleed()` alone was for a row drawn by hand.)
 - On the desktop, a page inside a tab has no bar of its own; where it needs
   a way back it is a `TextButton` with the back arrow and the name of the
   place ("Surveys", "Metrics").
