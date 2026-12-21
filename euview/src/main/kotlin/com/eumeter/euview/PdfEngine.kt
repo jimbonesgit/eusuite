@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
@@ -81,6 +80,7 @@ import kotlinx.coroutines.withContext
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.FileSource
 import com.eumeter.ui.files.FindBar
 import com.eumeter.ui.files.FindState
@@ -463,7 +463,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 val img = thumbs[n]
-                                val shape = RoundedCornerShape(4.dp)
+                                val shape = EuShapes.Badge
                                 val frame = Modifier.fillMaxWidth().border(BorderStroke(if (here) 2.dp else 1.dp, if (here) scheme.primary else scheme.outline), shape)
                                 if (img != null) Image(img, "Page $n", frame.aspectRatio(img.width.toFloat() / img.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
                                 else Box(frame.aspectRatio(0.707f).background(scheme.surfaceVariant, shape))
@@ -646,7 +646,7 @@ private fun PasswordDialog(again: Boolean, onCancel: () -> Unit, onOpen: (String
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.width(280.dp))
             }
         },
-        confirmButton = { Button(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { EuLabel("Open") } },
+        confirmButton = { FilledTonalButton(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { EuLabel("Open") } },
         dismissButton = { TextButton(onClick = onCancel) { EuLabel("Cancel") } },
     )
 }

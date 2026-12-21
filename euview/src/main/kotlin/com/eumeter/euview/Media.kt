@@ -1,5 +1,6 @@
 package com.eumeter.euview
 
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.PlayerLogic
 import android.content.Context
 import android.content.res.Configuration
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -625,7 +625,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (pip) 11.sp else 17.sp),
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(bottom = if (controls && !pip) 120.dp else 24.dp, start = 24.dp, end = 24.dp)
-                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                .background(Color.Black.copy(alpha = 0.6f), EuShapes.Badge)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         )
         if (pip) return@Box
@@ -683,7 +683,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
         // The seek a finger is drawing: the time reached, and how far that is from where it began.
         seek?.let { (from, to) ->
             Column(
-                Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 8.dp)
+                Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.55f), EuShapes.Card).padding(horizontal = 18.dp, vertical = 8.dp)
                     .semantics { contentDescription = "Seeking to " + PlayerLogic.clock(to) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -732,7 +732,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                     Text(
                         PlayerLogic.clock(d.toLong()), color = Color.White, style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.align(Alignment.Center).padding(bottom = 140.dp)
-                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+                            .background(Color.Black.copy(alpha = 0.55f), EuShapes.Small).padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -932,11 +932,11 @@ private fun AudioScreen(source: FileSource, st: PlayState, act: Actions, host: P
         val art = st.artwork
         Box(
             Modifier.widthIn(max = 300.dp).fillMaxWidth(0.72f).aspectRatio(1f)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
+                .background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card),
             contentAlignment = Alignment.Center,
         ) {
             if (art != null) Image(art, contentDescription = "Artwork", contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { clip = true; shape = RoundedCornerShape(12.dp) })
+                modifier = Modifier.fillMaxSize().graphicsLayer { clip = true; shape = EuShapes.Card })
             else Icon(PlayerGlyphs.Music, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(72.dp))
         }
         SelectionContainer {

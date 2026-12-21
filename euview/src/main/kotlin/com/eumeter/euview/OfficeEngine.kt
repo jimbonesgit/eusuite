@@ -535,7 +535,7 @@ private fun OfficePasswordDialog(again: Boolean, onCancel: () -> Unit, onOpen: (
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             }
         },
-        confirmButton = { Button(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { EuLabel("Open") } },
+        confirmButton = { FilledTonalButton(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { EuLabel("Open") } },
         dismissButton = { TextButton(onClick = onCancel) { EuLabel("Cancel") } },
     )
 }

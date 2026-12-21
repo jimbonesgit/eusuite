@@ -967,18 +967,6 @@ private const val STATE_MIME = "euview.open.mime"
 
 private const val READ_ONLY = "The app that sent this file lets euview read it, not change it. Your changes are still here: keep them with Save a copy."
 
-// The family's colours: eumeter's ground and its logo gradient's ends.
-private val EuDark = darkColorScheme(
-    primary = Color(0xFFFD5F3A), secondary = Color(0xFFFBB82E),
-    background = Color(0xFF0D0A08), surface = Color(0xFF14110E),
-    surfaceVariant = Color(0xFF2A241F), onSurfaceVariant = Color(0xFFB8AC9F),
-)
-private val EuLight = lightColorScheme(
-    primary = Color(0xFFC8431F), secondary = Color(0xFFB57F0A),
-    background = Color(0xFFFBF7F2), surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFEFE7DD), onSurfaceVariant = Color(0xFF5E544A),
-)
-
 /**
  * Remembered places (a video's time, a PDF's page) in euview's own private
  * preferences — app data, no permission. See [ResumeBook].

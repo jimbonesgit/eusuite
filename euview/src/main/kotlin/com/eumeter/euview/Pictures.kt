@@ -26,6 +26,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.FileSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -201,7 +202,7 @@ fun AlbumPager(
         // (a picture filling the screen is the picture alone: the count steps aside with the bars)
         if (LocalPictureHost.current?.full != true) androidx.compose.material3.Surface(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+            shape = EuShapes.Pill,
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
         ) {
             Text("${pager.currentPage + 1} / ${pictures.size}", style = MaterialTheme.typography.labelMedium,

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.FileLimits
 import com.eumeter.ui.files.FileSource
 import com.eumeter.ui.files.PlayerLogic
@@ -254,7 +254,7 @@ private fun SoundBody(win: Win, c: PlayCtl) {
 }
 
 @Composable
-private fun Cover(b: ImageBitmap) = Image(b, contentDescription = "Cover", contentScale = ContentScale.Fit, modifier = Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
+private fun Cover(b: ImageBitmap) = Image(b, contentDescription = "Cover", contentScale = ContentScale.Fit, modifier = Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(EuShapes.Card))
 
 /** The bar: where it is, and under it every control in words, each with its key in a tooltip. */
 @Composable

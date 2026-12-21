@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -87,6 +86,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.FileCommands
 import com.eumeter.ui.files.FileSource
 import kotlinx.coroutines.CancellationException
@@ -534,7 +534,7 @@ private fun PdfPage(doc: PopplerDoc, ctl: PdfCtl, cache: PdfPageCache<ImageBitma
         val e = shot.error
         when {
             e != null -> Column(
-                Modifier.background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(8.dp)).padding(16.dp),
+                Modifier.background(Color.White.copy(alpha = 0.92f), EuShapes.Small).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SelectionContainer {
@@ -561,7 +561,7 @@ private fun PdfFindBar(ctl: PdfCtl) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(ctl.findAsked) { runCatching { focus.requestFocus() } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Box(Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Small).padding(horizontal = 10.dp, vertical = 8.dp)) {
             if (ctl.query.isEmpty()) Text("Find in this PDF", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             BasicTextField(
                 value = ctl.query, onValueChange = { v -> v.replace("\n", "").let { if (it != ctl.query) ctl.find(it) } }, singleLine = true,

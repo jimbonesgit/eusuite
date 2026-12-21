@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -52,6 +51,7 @@ import coil3.request.ImageRequest
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuListBar
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortKey
 import com.eumeter.look.EuSorts
@@ -366,7 +366,7 @@ internal fun FileCell(
 @Composable
 private fun Thumb(name: String, mime: String?, picture: Any?, folder: Boolean, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(6.dp)
+    val shape = EuShapes.Small
     Box(modifier.clip(shape).background(scheme.surfaceVariant), contentAlignment = Alignment.Center) {
         val label = if (folder) "Folder" else FileKinds.extensionOf(name).uppercase().ifEmpty { FileKinds.of(name, mime).label }
         Text(label.take(6), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
