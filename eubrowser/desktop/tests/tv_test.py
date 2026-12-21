@@ -10,7 +10,7 @@ Lays the layer onto a COPY of the installed engine with a temporary profile; you
 import argparse, http.server, json, os, queue, shutil, socket, subprocess, sys, tempfile, threading, urllib.parse as U
 
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer")
-ASKED, COMMANDS, CODES, EVENTS = [], [], set(), queue.Queue()
+ASKED, COMMANDS, CODES, EVENTS, RECEIVER = [], [], set(), queue.Queue(), []
 SID, n = "SID1", [2]
 
 def tell(name, **f):
@@ -28,6 +28,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         body = U.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode(), keep_blank_values=True); f = {k: v[0] for k, v in body.items()}
         u = U.urlsplit(self.path); q = {k: v[0] for k, v in U.parse_qs(u.query).items()}
         ASKED.append((u.path, self.headers.get("Cookie"), q.get("name")))
+        if u.path == "/apps/YouTube" and getattr(self.server, "receiver", False): RECEIVER.append(f.get("pairingCode")); return self.say("", code=201)   # the TV's own receiver: takes a launch politely, registers nothing
         if u.path == "/apps/YouTube": CODES.add(f["pairingCode"]); return self.say("", code=201)
         if u.path == "/lounge/pairing/get_screen":
             ok = f["pairing_code"] in CODES or f["pairing_code"] == "123456789012"
@@ -50,7 +51,9 @@ class Web(http.server.BaseHTTPRequestHandler):
         u = U.urlsplit(self.path); ASKED.append((u.path, self.headers.get("Cookie"), None)); me = "http://127.0.0.1:%d" % self.server.server_address[1]
         if u.path == "/asked": return self.say(json.dumps([a[0] for a in ASKED if a[0].startswith(("/d.xml", "/apps", "/lounge", "/title"))]))
         if u.path == "/leave": tell("loungeScreenDisconnected"); return self.say("ok")
-        if u.path == "/d.xml": return self.say("<root><device><friendlyName>Sitting room</friendlyName></device></root>", "text/xml", Application_URL=me + "/apps/")
+        # The same television answering for itself on another port (its built-in cast receiver), as an Android TV does beside SmartTube (eutube/docs/remote.md §23).
+        if u.path == "/d.xml" and getattr(self.server, "receiver", False): return self.say("<root><device><friendlyName>Sitting room TV</friendlyName><manufacturer>Maker</manufacturer></device></root>", "text/xml", Application_URL=me + "/apps/")
+        if u.path == "/d.xml": return self.say("<root><device><friendlyName>Sitting room</friendlyName><manufacturer>SmartTube</manufacturer></device></root>", "text/xml", Application_URL=me + "/apps/")
         if u.path == "/apps/YouTube": return self.say("<service><name>YouTube</name><state>stopped</state></service>", "text/xml")
         if u.path == "/title": return self.say('{"title": "A title"}')
         if u.path == "/lounge/bc/bind":
@@ -64,11 +67,13 @@ class Web(http.server.BaseHTTPRequestHandler):
             return
         self.say("<!doctype html><title>page</title><video width=300></video><script>document.cookie='a=b';const v=document.querySelector('video');v.currentTime=42.7;</script>", "text/html")
 
-def tv_answers(s, port):
+def tv_answers(s, port, cast):
     while True:
         try: data, frm = s.recvfrom(2048)
         except OSError: return
         if data.startswith(b"M-SEARCH"):
+            # the receiver's answer first, as it often comes
+            s.sendto(("HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:%d/d.xml\r\nST: urn:dial-multiscreen-org:service:dial:1\r\nUSN: uuid:cast::x\r\n\r\n" % cast).encode(), frm)
             for st in ("upnp:rootdevice", "urn:dial-multiscreen-org:service:dial:1"):
                 s.sendto(("HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:%d/d.xml\r\nST: %s\r\nUSN: uuid:tv::x\r\n\r\n" % (port, st)).encode(), frm)
 
@@ -94,7 +99,9 @@ def main():
 """)
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web); web.daemon_threads = True; port = web.server_address[1]
         threading.Thread(target=web.serve_forever, daemon=True).start()
-        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); udp.bind(("127.0.0.1", 0)); threading.Thread(target=tv_answers, args=(udp, port), daemon=True).start()
+        receiver = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web); receiver.daemon_threads = True; receiver.receiver = True
+        threading.Thread(target=receiver.serve_forever, daemon=True).start()
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); udp.bind(("127.0.0.1", 0)); threading.Thread(target=tv_answers, args=(udp, port, receiver.server_address[1]), daemon=True).start()
         profile, home, result = (os.path.join(work, x) for x in ("profile", "home", "result.json")); os.makedirs(profile); os.makedirs(home)
         with open(os.path.join(profile, "user.js"), "w") as f:
             # every request that is not to this computer goes to a proxy that is not there
@@ -122,6 +129,7 @@ def main():
         check(r["hiddenAtFirst"] and r["hiddenOnAPage"] and r["shownOnAVideo"], "the button stands on a video and nowhere else")
         check(r["askedBefore"] == [], "nothing was asked of anyone before the panel was opened (%s)" % r["askedBefore"])
         check(json.loads(r["known"]) == [{"id": "scr-1", "name": "Sitting room"}], "found on the network, started with a code, linked, and kept (%s)" % r["known"])
+        check(r["rows"] == ["Sitting room  on this network"] and RECEIVER == [], "a TV that answers for its app and for itself is one row, and its receiver is not started (%s, %s)" % (r["rows"], RECEIVER))
         words = [c["_sc"] for c in COMMANDS]
         check(words == ["setPlaylist", "pause", "seekTo", "setVolume", "next", "stopVideo"], "each press is one command, in order (%s)" % words)
         check([c["ofs"] for c in COMMANDS] == [str(i) for i in range(len(COMMANDS))], "numbered from nought")

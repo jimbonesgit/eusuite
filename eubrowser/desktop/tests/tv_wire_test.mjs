@@ -18,6 +18,21 @@ assert.deepEqual(W.app("<service><name>YouTube</name><state>stopped</state></ser
 assert.equal(W.app("<service><name>Netflix</name></service>"), null);
 assert.equal(W.app("<service><name>YouTube</name><additionalData><screenId>a&amp;b</screenId></additionalData></service>").screen, null);
 
+// one TV, one row (eutube's Dial.oneEach): a TV that answers for its app and for itself is one, the sure one first
+assert.equal(W.maker("<root><device><manufacturer> SmartTube </manufacturer></device></root>"), "SmartTube");
+assert.equal(W.sure("<root><device><manufacturer>smarttube</manufacturer></device></root>", { screen: null }), true);
+assert.equal(W.sure("<root><device><manufacturer>Maker</manufacturer></device></root>", { screen: "abc" }), true);
+assert.equal(W.sure("<root><device><manufacturer>Maker</manufacturer></device></root>", { screen: null }), false);
+assert.equal(W.sure("<root/>", null), false);
+const receiver = { usn: "uuid:cast", name: "Sitting room TV", app: "http://192.168.1.9:8008/apps/YouTube", sure: false };
+const ours = { usn: "uuid:st", name: "eutube", app: "http://192.168.1.9:8090/apps/YouTube", sure: true };
+const other = { usn: "uuid:other", name: "Bedroom", app: "http://192.168.1.12:8008/apps/YouTube", sure: false };
+assert.deepEqual(W.oneEach([receiver, other, ours]), [{ ...ours, also: [receiver.app] }, { ...other, also: [] }]);
+assert.deepEqual(W.oneEach([receiver]), [{ ...receiver, also: [] }], "the receiver alone is still a row");
+assert.deepEqual(W.oneEach(W.oneEach([receiver, ours])), [{ ...ours, also: [receiver.app] }], "done twice it is the same");
+assert.deepEqual(W.oneEach([{ ...receiver, app: "http://192.168.1.90:8008/apps/YouTube" }, ours]).length, 2, "192.168.1.9 and 192.168.1.90 are two TVs");
+assert.deepEqual(W.oneEach([]), []);
+
 // linking
 assert.equal(W.code("123 456 789 012"), "123456789012"); assert.equal(W.code("12 34"), null); assert.equal(W.code("12345678x"), null);
 assert.deepEqual(W.screen('{"screen":{"screenId":"s1","loungeToken":"t1","name":"TV"}}'), { id: "s1", name: "TV", token: "t1" });

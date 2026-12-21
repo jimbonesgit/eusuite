@@ -51,6 +51,31 @@ export function app(xml) {
   return { running: tag(xml, "state").toLowerCase() === "running", screen: /^[\w-]{1,128}$/.test(id) ? id : null };
 }
 
+/** What SmartTube's DIAL server, and so eutube's on a TV, writes as its maker; and who made the device that answered. */
+export const OURS = "SmartTube";
+export const maker = xml => clean(tag(xml, "manufacturer"));
+
+/** What answered is SmartTube or eutube, or names its screen already: its link is the quick and sure one. */
+export const sure = (description, state) => !!state?.screen || maker(description).toLowerCase() === OURS.toLowerCase();
+
+const host = url => /^http:\/\/([^/:]+)/i.exec(String(url))?.[1] ?? String(url);
+
+/**
+ * ONE TV, ONE ROW (eutube's Dial.oneEach; eutube/docs/remote.md §23). An Android TV with SmartTube or eutube on it
+ * answers the search twice: once for the app, once for the TV itself (its built-in cast receiver), and the second takes
+ * a launch without ever saying which screen it is. What answers at one address is one television: the one whose link
+ * is sure goes first and gives the row its name and id, the others are kept in [also] to be asked after it.
+ */
+export function oneEach(found) {
+  const by = new Map();
+  for (const tv of found) { const h = host(tv.app); by.set(h, [...(by.get(h) || []), tv]); }
+  return [...by.values()].map(same => {
+    const first = same.find(t => t.sure) || same[0];
+    const also = [...new Set([...same.filter(t => t !== first).flatMap(t => [t.app, ...(t.also || [])]), ...(first.also || [])])].filter(a => a !== first.app);
+    return { ...first, also };
+  });
+}
+
 export const launchBody = code => "pairingCode=" + encodeURIComponent(code) + "&theme=cl";
 
 // ── Talking to it (YouTube's lounge) ────────────────────────────────────────

@@ -73,27 +73,42 @@ async function describe(a) {
   const tv = d.ok && where.device(d.text, d.apps);
   if (!tv) return null;
   const state = await ask(tv.app, { ms: 4000, local: true });
-  return state.ok && W.app(state.text) ? { usn: a.usn, name: tv.name || new URL(tv.app).hostname, app: tv.app } : null;
+  const app = state.ok && W.app(state.text);
+  return app ? { usn: a.usn, name: tv.name || new URL(tv.app).hostname, app: tv.app, sure: W.sure(d.text, app) } : null;
 }
 
 /** Which screen a found TV is: it says so itself, or it is started with a code made up here and YouTube is asked whose that is. */
 async function screenOf(tv, going) {
+  // One TV may have answered for more than one program (W.oneEach): they are asked one after the other, the sure one
+  // first and briefly (an app that registers a code does it in two or three seconds), the last for the whole wait, each
+  // with a code of its own. The TV's own receiver is not started at all when the app links: starting it would put
+  // another app in front. What is said when none links is what got furthest.
+  const apps = [tv.app, ...(tv.also || [])];
+  let furthest = null;
+  for (let i = 0; i < apps.length && going(); i++) {
+    try { return await screenAt(tv, apps[i], i < apps.length - 1 ? 5 : 8, going); }
+    catch (e) { if (!furthest || (e.far || 0) >= (furthest.far || 0)) furthest = e; }
+  }
+  throw furthest || new Error(tv.name + " could not be linked.");
+}
+const failed = (far, text) => Object.assign(new Error(text), { far });
+async function screenAt(tv, appUrl, tries, going) {
   const named = async () => {
-    const s = await ask(tv.app, { ms: 4000, local: true }), app = s.ok && W.app(s.text);
-    if (!app) throw new Error(tv.name + " does not answer any more.");
+    const s = await ask(appUrl, { ms: 4000, local: true }), app = s.ok && W.app(s.text);
+    if (!app) throw failed(0, tv.name + " does not answer any more.");
     return app.screen && W.token(await lounge(W.TOKEN, { screen_ids: app.screen }).catch(() => ""), app.screen) ? { id: app.screen, name: tv.name } : null;
   };
   const at = await named();
   if (at) return at;
   const code = Services.uuid.generateUUID().toString().slice(1, -1);
-  const r = await ask(tv.app, { body: W.launchBody(code), type: "text/plain; charset=utf-8", ms: 8000, local: true });
-  if (!r.ok) throw new Error(tv.name + " did not start its YouTube app.");
-  for (let i = 0; i < 8 && going(); i++) {
+  const r = await ask(appUrl, { body: W.launchBody(code), type: "text/plain; charset=utf-8", ms: 8000, local: true });
+  if (!r.ok) throw failed(1, tv.name + " did not start its YouTube app.");
+  for (let i = 0; i < tries && going(); i++) {
     await new Promise(r2 => setTimeout(r2, i ? 1500 : 800));
     const s = W.screen(await lounge(W.PAIR, { pairing_code: code }).catch(() => "")) || (await named().catch(() => null));
     if (s) return { id: s.id, name: tv.name };
   }
-  throw new Error(tv.name + " could not be linked. Open its YouTube app and try again, or use a code from it.");
+  throw failed(2, tv.name + " could not be linked. Many Android TVs answer for the TV itself and not for its YouTube app: open the app on the TV and try again, or use a code from it.");
 }
 
 // ── The link ────────────────────────────────────────────────────────────────
@@ -234,7 +249,9 @@ function panelOf(win) {
   const search = async () => {
     if (looking || state) return;
     const mine = ++run; looking = true; found = []; draw();
-    try { await look(tv => { found = [...found.filter(t => t.usn !== tv.usn), tv]; draw(); }, () => mine === run); } catch (e) { console.error("eubrowser tv: search", e); }
+    // One TV, one row: a TV that answers for two programs is listed once, under the one whose link is sure.
+    let each = [];
+    try { await look(tv => { each = [...each.filter(t => t.usn !== tv.usn || t.app !== tv.app), tv]; found = W.oneEach(each); draw(); }, () => mine === run); } catch (e) { console.error("eubrowser tv: search", e); }
     if (mine === run) { looking = false; draw(); }
   };
   const choose = async tv => {

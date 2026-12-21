@@ -40,6 +40,8 @@ async function run(win) {
   Tv.open(win);
   const p = doc.getElementById("eubrowser-tv-panel"), text = () => p.textContent, press = w => [...p.querySelectorAll("button")].find(b => b.textContent.includes(w) || b.title === w).click();
   await until("the TV is found", () => text().includes("Sitting room"));
+  await until("the look is over", () => !text().includes("Looking on this network"));
+  out.rows = [...p.querySelectorAll("button.tv-wide")].map(b => b.textContent).filter(t => t.includes("on this network"));
   out.look = [p.innerHTML];
   press("Sitting room");
   await until("linked", () => Tv.now()?.link === "on");
