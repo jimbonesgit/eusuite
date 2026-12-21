@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,6 +70,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import com.eumeter.look.EuShapes
 
 /*
  * EXPLORE'S PICTURES (Jim, 2026-12-20: "its ugly text walls on text walls … use icons and allow exploration and
@@ -112,7 +112,7 @@ internal fun WorldMap(
     val seen by rememberUpdatedState(view); val setView by rememberUpdatedState(onView); val hold by rememberUpdatedState(onHold)
     val day = remember(now) { BooleanArray(World.COLS * World.rows) { World.day(World.latOf(it / World.COLS), World.lonOf(it % World.COLS), now) } }
     Canvas(
-        modifier.fillMaxWidth().aspectRatio(World.COLS / World.rows.toFloat()).clip(RoundedCornerShape(12.dp))
+        modifier.fillMaxWidth().aspectRatio(World.COLS / World.rows.toFloat()).clip(EuShapes.Card)
             .semantics { contentDescription = "Map of the world. Tap a place, or any spot. Hold one to put it beside the place looked at." }
             .pointerInput(Unit) {
                 // which place is under a finger, if any
@@ -281,7 +281,7 @@ internal class PlaceLook(val box: List<BoxFigures>, val years: List<Pair<Int, Fl
 internal fun PictureCard(title: String, said: String, onClick: () -> Unit, modifier: Modifier = Modifier, picture: @Composable (Modifier) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(scheme.surfaceVariant.copy(alpha = 0.32f)).clickable(role = Role.Button, onClick = onClick).padding(12.dp),
+        modifier.clip(EuShapes.Card).background(scheme.surfaceVariant.copy(alpha = 0.32f)).clickable(role = Role.Button, onClick = onClick).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         picture(Modifier.fillMaxWidth())
@@ -328,7 +328,7 @@ internal fun TopicPicture(id: String, look: PlaceLook?, modifier: Modifier = Mod
                 }
             }
             id == "rain" && rain != null -> Canvas(Modifier.fillMaxSize()) { bars(rain) { BLUE } }
-            id == "change" && look != null && look.years.size > 4 -> Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))) {
+            id == "change" && look != null && look.years.size > 4 -> Canvas(Modifier.fillMaxSize().clip(EuShapes.Small)) {
                 val ys = look.years; val lo1 = ys.minOf { it.second }; val hi1 = ys.maxOf { it.second }; val w = size.width / ys.size
                 for ((i, y) in ys.withIndex()) {
                     val f = (y.second - lo1) / maxOf(0.1f, hi1 - lo1)

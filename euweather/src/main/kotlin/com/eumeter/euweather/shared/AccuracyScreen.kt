@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +58,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.eumeter.look.EuShapes
 
 /** The scores are renewed at most this often: a day adds one day in thirty. */
 private const val SCORES_FRESH_MS = 24 * 3_600_000L
@@ -195,7 +195,7 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
             val lean = when { abs(s.bias) < 0.15f -> "no lean"; s.bias > 0 -> "runs ${units.tempDiff(s.bias)} warm"; else -> "runs ${units.tempDiff(s.bias)} cold" }
             Fold(s.model.title, "${units.tempDiff(s.mae)} off on average · $lean" + (if (store.source == s.model) " · your forecast" else ""), initiallyOpen = rank == 0, key = "accuracy-${s.model.id}") {
                 // Shorter is better: the bar is the average miss, against the worst model's.
-                Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp).fillMaxWidth().height(6.dp).clip(EuShapes.Pill).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     Box(Modifier.fillMaxWidth((s.mae / worst).coerceIn(0.03f, 1f)).height(6.dp).background(Brush.horizontalGradient(listOf(colors.warmA, colors.warmB))))
                 }
                 Facts(

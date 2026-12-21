@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +51,7 @@ import com.eumeter.euweather.core.PageTile
 import com.eumeter.euweather.core.Place
 import com.eumeter.look.EuDragColumn
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.filesmanager.FolderLayout
 import com.eumeter.ui.grid.EditPickBar
 import com.eumeter.ui.grid.EditTileGrid
@@ -261,7 +261,7 @@ private fun AddOtherDialog(store: Store, cells: Map<String, FolderLayout.Cell>, 
                 if (pg != null) {
                     Text("Tile", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelMedium)
                     for (t in Arrangement.offFor(cells, pg)) Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onAdd(Arrangement.keyOf(t, pg)) }
+                        Modifier.fillMaxWidth().clip(EuShapes.Small).clickable(role = Role.Button) { onAdd(Arrangement.keyOf(t, pg)) }
                             .heightIn(min = 44.dp).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -416,7 +416,7 @@ internal fun ArrangePage(
                 if (off.isNotEmpty()) {
                     Text("Not on the page", Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                     for (t in off) Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        Modifier.fillMaxWidth().clip(EuShapes.Small)
                             .clickable(role = Role.Button) { change(Arrangement.added(cells, t.key), "Undo") }
                             .heightIn(min = 48.dp).padding(horizontal = 8.dp)
                             .semantics { contentDescription = "Put ${t.title} back on the page" },
@@ -428,7 +428,7 @@ internal fun ArrangePage(
                 }
                 // A tile of another saved place, on this page (each tile shows one place: its gear changes which).
                 if (store.places.any { it.page != whose }) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    Modifier.fillMaxWidth().clip(EuShapes.Small)
                         .clickable(role = Role.Button) { picked = emptySet(); addingOther = true }
                         .heightIn(min = 48.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,

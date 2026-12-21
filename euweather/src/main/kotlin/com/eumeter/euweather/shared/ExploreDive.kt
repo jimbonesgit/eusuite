@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +81,7 @@ import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.eumeter.look.EuShapes
 
 /*
  * GOING DOWN FROM A PICTURE (Jim, 2026-12-21: "the quick visuals like month circle etc can be interactive like tap
@@ -290,7 +290,7 @@ internal fun DivePanel(dive: Dive, onDive: (Dive?) -> Unit, at: DivePlace, besid
     val first = today.year - CLIMATE_YEARS; val last = today.year - 1
     val stop = dive.stops.last()
     BackHandler(enabled = live) { onDive(dive.up()) }
-    Column(modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceVariant.copy(alpha = 0.32f)).animateContentSize().padding(bottom = 10.dp)) {
+    Column(modifier.fillMaxWidth().padding(vertical = 6.dp).clip(EuShapes.Card).background(scheme.surfaceVariant.copy(alpha = 0.32f)).animateContentSize().padding(bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Glyph.BACK, if (dive.stops.size > 1) "Back one step" else "Close", { onDive(dive.up()) })
             // the stop one is at is the last word: the trail is kept scrolled to its end, the stops passed a swipe to the left
@@ -300,7 +300,7 @@ internal fun DivePanel(dive: Dive, onDive: (Dive?) -> Unit, at: DivePlace, besid
                 for ((i, s) in dive.stops.withIndex()) {
                     if (i > 0) Text("›", Modifier.padding(horizontal = 2.dp), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                     val here = i == dive.stops.lastIndex
-                    Text(s.word(locale), Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = !here, role = Role.Button) { onDive(dive.copy(stops = dive.stops.take(i + 1))) }.padding(horizontal = 6.dp, vertical = 10.dp),
+                    Text(s.word(locale), Modifier.clip(EuShapes.Small).clickable(enabled = !here, role = Role.Button) { onDive(dive.copy(stops = dive.stops.take(i + 1))) }.padding(horizontal = 6.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.labelLarge, color = if (here) scheme.onSurface else scheme.primary, maxLines = 1)
                 }
             }

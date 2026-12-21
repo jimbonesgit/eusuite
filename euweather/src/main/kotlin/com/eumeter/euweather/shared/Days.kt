@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +61,7 @@ import com.eumeter.euweather.core.rangeOf
 import com.eumeter.euweather.core.slot
 import java.time.LocalDate
 import kotlin.math.max
+import com.eumeter.look.EuShapes
 
 /**
  * THE DAYS (Jim, 2026-11-17). Today is always the first row. A tap opens
@@ -103,7 +103,7 @@ internal fun DayList(
 
     // ── What the columns are: the bars' own scale, and the units. A tap says it in full. ──
     var explain by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { explain = !explain }.padding(horizontal = 8.dp).semantics { contentDescription = "What the day bars show" }) {
+    Column(Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { explain = !explain }.padding(horizontal = 8.dp).semantics { contentDescription = "What the day bars show" }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
             val small = MaterialTheme.typography.labelSmall
             Box(Modifier.width(nameW + 28.dp)) { GlyphIcon(Glyph.INFO, scheme.onSurfaceVariant.copy(alpha = 0.8f), Modifier.size(15.dp)) }
@@ -141,7 +141,7 @@ internal fun DayList(
         val isToday = d.date == today
         val open = d.date in st.openDays
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(EuShapes.Card)
                 .background(if (open) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent),
         ) {
             Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close the day" else "Open the day's hours") { st.openDays = if (open) st.openDays - d.date else st.openDays + d.date }.padding(horizontal = 8.dp)) {

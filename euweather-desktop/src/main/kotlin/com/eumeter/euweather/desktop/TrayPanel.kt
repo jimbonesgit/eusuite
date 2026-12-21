@@ -39,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -63,6 +62,7 @@ import com.eumeter.euweather.IconBtn
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.rainAheadText
 import javax.swing.Timer
+import com.eumeter.look.EuShapes
 
 /** How wide the tray's panel is, and how many hours its graph shows. */
 private val PANEL_W = 440.dp
@@ -600,7 +600,7 @@ private fun PanelBody(
     // THE GRIP: the whole strip along the top is pulled to move the panel (its short bar says so, as a sheet's does).
     // Apart from the words under it, which a drag selects (everything shown can be copied).
     Box(grip.fillMaxWidth().height(16.dp).semantics { contentDescription = "Drag to move" }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(scheme.onSurfaceVariant.copy(alpha = 0.45f)))
+        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(EuShapes.Pill).background(scheme.onSurfaceVariant.copy(alpha = 0.45f)))
     }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         SelectionContainer {

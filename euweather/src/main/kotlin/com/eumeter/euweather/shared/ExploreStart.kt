@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import com.eumeter.euweather.core.Deep
@@ -66,6 +65,7 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
+import com.eumeter.look.EuShapes
 
 /**
  * WHERE EXPLORE BEGINS: pictures to press, not a list to read (Jim, 2026-12-20: "why does it only have one of my saved
@@ -155,7 +155,7 @@ internal fun ExploreStart(
                     if (table == null) return
                     if (d != null && !table.has(d.measure)) { if (preloaded == null) { wanted = d; extras = true } } else open(p, down)
                 }
-                Column(Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(RoundedCornerShape(14.dp)).clickable(enabled = table != null, role = Role.Button, onClickLabel = "Every year behind this picture") { if (dive != null) diveCode = null else goDown() }.padding(horizontal = 8.dp)) {
+                Column(Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(EuShapes.Card).clickable(enabled = table != null, role = Role.Button, onClickLabel = "Every year behind this picture") { if (dive != null) diveCode = null else goDown() }.padding(horizontal = 8.dp)) {
                     TopicPicture(subject.id, look, Modifier.fillMaxWidth())
                     if (table != null) DownLine(if (down is Stop.Years) "Every year behind this" else "Each month and its spread", dive != null)
                 }
@@ -181,7 +181,7 @@ internal fun ExploreStart(
                 if (l != null) {
                     YearDial(l.box, store.units, month, { month = it },
                         { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, locale) }, { Month.of(it).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(8.dp), sameScale = where.size > 1, onAgain = ::again)
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { again(month) }) { DownLine("${Month.of(month).getDisplayName(TextStyle.FULL_STANDALONE, locale)}, year by year", mine != null && mine.stops.first() == Stop.Month(month)) }
+                    Box(Modifier.clip(EuShapes.Card).clickable(role = Role.Button) { again(month) }) { DownLine("${Month.of(month).getDisplayName(TextStyle.FULL_STANDALONE, locale)}, year by year", mine != null && mine.stops.first() == Stop.Month(month)) }
                 }
                 else Box(Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                     if (failed) Note("The archive couldn't be reached.") else if (got == null) Note("Getting $CLIMATE_YEARS years of daily weather, once.") else Note("Reading the years…")

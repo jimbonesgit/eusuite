@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +106,7 @@ import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.eumeter.look.EuShapes
 
 /**
  * THE DATA COLOURS, one answer for every drawing in the app. Warm (the
@@ -230,7 +230,7 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
                     val p = r * 3 + c
                     val wet = a.rain[p].getOrElse(hr + 1) { Float.NaN }      // the hour starting now
                     Column(
-                        Modifier.weight(1f).padding(3.dp).clip(RoundedCornerShape(12.dp))
+                        Modifier.weight(1f).padding(3.dp).clip(EuShapes.Card)
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (p == 4) 0.9f else 0.45f))
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

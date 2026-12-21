@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
+import com.eumeter.look.EuShapes
 
 /** An icon that is a button, at the family's sizes (a 48 dp touch target, a 24 dp icon), and what it does said for a screen reader. */
 @Composable
@@ -44,8 +44,8 @@ fun IconBtn(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Mo
 fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Glyph? = null, filled: Boolean = false) {
     val accent = MaterialTheme.colorScheme.primary
     Row(
-        modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(16.dp))
-            .then(if (filled) Modifier.background(accent.copy(alpha = 0.18f)) else Modifier.border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp)))
+        modifier.heightIn(min = 32.dp).clip(EuShapes.Pill)
+            .then(if (filled) Modifier.background(accent.copy(alpha = 0.18f)) else Modifier.border(1.dp, accent.copy(alpha = 0.55f), EuShapes.Pill))
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

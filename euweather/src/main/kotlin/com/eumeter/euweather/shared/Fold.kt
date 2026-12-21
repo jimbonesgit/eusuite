@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
+import com.eumeter.look.EuShapes
 
 /**
  * A FOLD — euweather's one way of going deeper (Jim, 2026-11-13: "a lot
@@ -58,7 +58,7 @@ fun Fold(
     // a settings search that landed on this fold opens it (MoreScreen provides the title it landed on)
     val reveal = LocalFoldReveal.current
     androidx.compose.runtime.LaunchedEffect(reveal) { if (reveal != null && reveal == title) open = true }
-    val box = if (boxed) Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)) else Modifier
+    val box = if (boxed) Modifier.padding(vertical = 4.dp).clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)) else Modifier
     Column(Modifier.fillMaxWidth().then(box)) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = if (boxed) 56.dp else 44.dp)

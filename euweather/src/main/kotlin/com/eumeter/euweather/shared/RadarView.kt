@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +77,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.eumeter.look.EuShapes
 
 /**
  * RADAR FOR ANY PLACE (Jim, 2026-11-21: "every place you might want radar
@@ -315,7 +315,7 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
         // NEVER AN EMPTY SQUARE WITHOUT A WORD (Jim, 2026-12-04): no picture says why, in the picture's place, with
         // the way to ask again; on its way says so; and a picture with no rain on it says that this is the answer.
         if (pic == null) Column(
-            Modifier.align(Alignment.Center).padding(horizontal = 24.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surface.copy(alpha = 0.92f)).padding(14.dp),
+            Modifier.align(Alignment.Center).padding(horizontal = 24.dp).clip(EuShapes.Card).background(scheme.surface.copy(alpha = 0.92f)).padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (failed == null) Text("Getting the radar…", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
@@ -326,7 +326,7 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
             }
         } else if (read?.nearestKm?.isNaN() == true && pic.missing == 0) Text(
             "No rain on the radar within $RADAR_KM km",
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(RoundedCornerShape(8.dp)).background(scheme.surface.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(EuShapes.Small).background(scheme.surface.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
         )
         }

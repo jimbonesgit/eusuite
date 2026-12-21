@@ -27,7 +27,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.grid.arrangeOnHold
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
@@ -822,7 +822,7 @@ private fun TopBar(
     val narrow = statusW + (pages * 20).dp + 48.dp * 5 > maxWidth
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onPlaces).padding(horizontal = 8.dp, vertical = 4.dp)
+            Modifier.weight(1f).clip(EuShapes.Small).clickable(role = Role.Button, onClick = onPlaces).padding(horizontal = 8.dp, vertical = 4.dp)
                 .semantics { contentDescription = "$title. Page ${page + 1} of $pages. Places" },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1294,7 +1294,7 @@ private fun ElsewhereTile(
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { el.goTo(other) }.padding(horizontal = 4.dp, vertical = 2.dp)
+            Modifier.padding(horizontal = 4.dp).clip(EuShapes.Small).clickable(role = Role.Button) { el.goTo(other) }.padding(horizontal = 4.dp, vertical = 2.dp)
                 .semantics { contentDescription = "${placeName(other)}: open its page" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1379,7 +1379,7 @@ internal enum class ChipState { SHOWN, PICKED, HIDDEN }
 internal fun ModelChip(name: String, color: Color?, value: String, state: ChipState, warm: Brush? = null, onClick: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     val tint = color ?: scheme.onSurface
-    val shape = RoundedCornerShape(16.dp)
+    val shape = EuShapes.Card
     Row(
         Modifier.heightIn(min = 34.dp).clip(shape)
             .background(if (state == ChipState.PICKED) tint.copy(alpha = 0.2f) else scheme.surfaceVariant.copy(alpha = if (state == ChipState.HIDDEN) 0.2f else 0.5f))
