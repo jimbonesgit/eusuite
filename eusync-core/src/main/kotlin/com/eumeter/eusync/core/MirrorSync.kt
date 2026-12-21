@@ -238,11 +238,29 @@ class MirrorSync(
         /** Files a targeted pass could not settle on its own (moved on
          *  both sides, an unreachable folder) — owed to the next walk. */
         val declined: Int = 0,
+        /**
+         * SEEN IN THE FOLDER AND NOT TAKEN, each as "path: why" (Jim, 2026-12-21: a change made on the computer
+         * was not on the phone an hour and several quick syncs later). A download that failed, a journal folder
+         * that could not be listed, a file that had moved here too: the quick pull used to pass over each of
+         * these without a word, so the run read "nothing had changed here or in the folder" with the change
+         * sitting in the folder. A run with anything here has not finished its job, says so ([note]), and the
+         * caller asks again soon instead of waiting for the next timer.
+         */
+        val untaken: List<String> = emptyList(),
+        /** This run LISTED the folder for other devices' changes (the quick pull, or a walk that was not skipped). */
+        val looked: Boolean = false,
+        /** It tried to look and the folder could not be listed: nothing is known about other devices' changes. */
+        val lookFailed: Boolean = false,
+        /** Something in [untaken] (or the look itself) failed in a way that passes: ask again soon, not at the next timer. */
+        val retrySoon: Boolean = false,
     ) {
         fun note(): String = SyncNote.summarise(
             pulled = pulled, pushed = pushed, conflicts = conflicts, deleted = deleted,
-            skipped = skipped, declined = declined,
+            skipped = skipped, declined = declined, untaken = untaken.size, lookFailed = lookFailed,
         )
+
+        /** Everything that was in the folder when this run looked is here now (or was already). */
+        val tookAll: Boolean get() = looked && !lookFailed && untaken.isEmpty()
     }
 
     /**
@@ -740,6 +758,9 @@ class MirrorSync(
         var transferMs = 0L
         var pulled = 0
         val pulledPaths = mutableListOf<String>()
+        // What was seen moved in the folder and could not be taken, and why: never passed over in silence.
+        val untaken = mutableListOf<String>()
+        var retrySoon = false
         fun <T> listed(block: () -> T): T {
             val a = System.currentTimeMillis()
             val r = block()
@@ -755,9 +776,15 @@ class MirrorSync(
             // Unchanged since we last agreed — no download.
             if (known != null && f.sig != null && known.remoteSig == f.sig) return
             val a = System.currentTimeMillis()
-            val bytes = runCatching { endpoint.download(f.ref) }.getOrNull()
+            val fetched = runCatching { endpoint.download(f.ref) }
             transferMs += System.currentTimeMillis() - a
-            bytes ?: return
+            val bytes = fetched.getOrNull()
+            if (bytes == null) {
+                // It HAS moved and it is not here: said, so the run is not a quiet one and is asked again.
+                untaken += "$path: could not be downloaded" + (fetched.exceptionOrNull()?.message?.take(120)?.let { " ($it)" } ?: "")
+                retrySoon = true
+                return
+            }
             val md5 = Digest.md5(bytes)
             if (known != null && known.localMd5 == md5) {
                 // Same content, new signature: record it so we stop asking.
@@ -780,6 +807,7 @@ class MirrorSync(
                 }
                 if (known == null || mineMd5 != known.localMd5) {
                     onProgress("$path changed here and in the folder — left for the full check")
+                    untaken += "$path: changed here and in the folder, left for the full check"
                     return
                 }
             }
@@ -832,13 +860,16 @@ class MirrorSync(
         fun pullRooms(roomsRef: String, prefix: String, depth: Int) {
             if (depth > ROOM_DEPTH || requests > 48) return
             requests++
-            val rooms = listed { runCatching { endpoint.list(roomsRef) }.getOrNull() } ?: return
+            val rooms = listed { runCatching { endpoint.list(roomsRef) }.getOrNull() }
+                ?: run { untaken += "$prefix$ROOMS_DIR: the folder could not be listed"; retrySoon = true; return }
             for (room in rooms) {
                 if (!room.isDir) continue
                 if (requests > 48) return
                 requests++
-                val inside = listed { runCatching { endpoint.list(room.ref) }.getOrNull() } ?: continue
                 val rp = "$prefix$ROOMS_DIR/${room.name}/"
+                val inside = listed { runCatching { endpoint.list(room.ref) }.getOrNull() }
+                    ?: run { if (onScopePath(rp.trimEnd('/'))) { untaken += "${rp.trimEnd('/')}: the folder could not be listed"; retrySoon = true }; null }
+                    ?: continue
                 // Scoped: only rooms on the way to, or inside, the scope.
                 if (!onScopePath(rp.trimEnd('/'))) continue
                 inside.firstOrNull { it.isDir && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME }
@@ -846,6 +877,7 @@ class MirrorSync(
                         requests++
                         listed { runCatching { endpoint.list(jd.ref) }.getOrNull() }
                             ?.let { pullJournalDir(rp, it) }
+                            ?: run { untaken += "$rp${com.eumeter.app.domain.sync.Journal.DIR_NAME}: the folder could not be listed"; retrySoon = true }
                     }
                 inside.filter { !it.isDir && com.eumeter.app.domain.sync.BackgroundFormat.isBackgroundName(it.name) }
                     .forEach { pullIfMoved(it, rp + it.name) }
@@ -862,6 +894,9 @@ class MirrorSync(
             listMs = listMs + (System.currentTimeMillis() - t0 - listMs - transferMs).coerceAtLeast(0L),
             listRequests = requests,
             transferMs = transferMs,
+            untaken = untaken.toList(),
+            looked = true,
+            retrySoon = retrySoon,
         )
     }
 
@@ -905,7 +940,7 @@ class MirrorSync(
                 val known = state[ROOT_SIG_KEY]?.remoteSig
                 if (known != null && known == probe) {
                     onProgress("nothing changed")
-                    return Result(0, 0, 0, 0, emptyList(), skipped = true)
+                    return Result(0, 0, 0, 0, emptyList(), skipped = true, looked = true)
                 }
             }
         }
@@ -1438,6 +1473,7 @@ class MirrorSync(
             listMs = listMs,
             listRequests = listRequests,
             transferMs = transferMs,
+            looked = true,
         )
     }
 

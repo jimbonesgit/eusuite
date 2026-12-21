@@ -52,6 +52,16 @@ class RoomSync(
         const val VAULT_SUBJECT_ROW = "eusafe's vault"
         /** The vault is being carried now (for eusafe's own page, [VaultDoor]). */
         @Volatile var vaultRunning = false
+        /** The run holding the lock is eubooks' pass: it gives way ([giveWay]), so a run that finds it waits a
+         *  moment for it instead of going away (the timed pass) or queueing behind three minutes of books. */
+        @Volatile var booksRunning = false
+            private set
+        /** Runs waiting for the lock before they have asked for it (EusyncWorker's wait). */
+        val wanted = java.util.concurrent.atomic.AtomicInteger(0)
+        /** Someone is waiting for the record: what eubooks' pass asks before every piece (BooksPass.giveWay). */
+        fun giveWay(): Boolean = wanted.get() > 0 || LOCK.hasQueuedThreads()
+        /** What kind of run this is, for the run log (set by the worker at the start of its pass). */
+        @Volatile var runKind: String = "run"
         /** eusync's keeping for apps not on this phone (SuiteTree.elsewhere), under filesDir. */
         const val SUITE_ELSEWHERE_DIR = "eusuite-elsewhere"
 
@@ -232,11 +242,22 @@ class RoomSync(
                 digest = digest,
             )
             if (room.kind == "main" && changedPath == null) stampInPlaceRooms(result, scope, digest)
+            // LOOKED, TOOK, SENT: three times, kept apart (SyncNote.stampsLine), and one plain line in the run log.
+            store.stamp(room.key, looked = result.looked && !result.lookFailed, took = result.pulled > 0, sent = result.pushed > 0)
+            RunLog.note(context, com.eumeter.eusync.core.SyncNote.runLine(
+                runKind + (if (quick) " quick" else if (thorough) " full check" else "") + (scope?.let { " ($it)" } ?: ""),
+                if (room.kind == "main") "record" else "room ${room.name}", result, System.currentTimeMillis() - runningSince,
+            ))
             if (room.kind == "main") {
+                // WHAT THIS RUN BROUGHT, AND WHAT EARLIER RUNS BROUGHT THAT EUMETER HAS NOT SAID IT READ (store.owe).
+                store.owe(result.pulled)
+                val owed = store.owedToEumeter()
+                if (owed > result.pulled) RunLog.note(context, "telling eumeter again: $owed file(s) brought here that it has not said it read")
                 reportToEumeter(
-                    context, true, result.note(), pulled = result.pulled,
+                    context, true, result.note(), pulled = owed,
                     pushed = result.pushedPaths, startedAt = runningSince,
                 )
+                store.owedTold()
             } else if (result.pulled > 0) {
                 // A ROOM pulled something new. The status line belongs to
                 // the main record, so this is an INGEST NUDGE only — same
@@ -264,6 +285,7 @@ class RoomSync(
         } catch (e: Exception) {
             android.util.Log.e("eusync", "sync failed: ${room.name}", e)
             val why = Net.describeFailure(context, e, background)
+            RunLog.note(context, "$runKind | ${if (room.kind == "main") "record" else "room ${room.name}"} | FAILED: ${why.take(300)}")
             store.addSyncEvent(
                 room.name, ok = false, note = why,
                 tookMs = System.currentTimeMillis() - runningSince,
@@ -444,7 +466,12 @@ class RoomSync(
      * for a sync. [whole]: a full check, which gives a library more time. Null when there was nothing to do or a run was
      * in flight. Never throws for a failure of its own; a Stop is passed on.
      */
-    fun syncBooks(room: EusyncStore.Room, asked: Boolean, whole: Boolean): com.eumeter.eusync.core.BooksPass.Outcome? {
+    fun syncBooks(
+        room: EusyncStore.Room, asked: Boolean, whole: Boolean,
+        /** How long the pieces of books may take this time: a run that came for the record gives them
+         *  BooksPass.BUDGET_ALONGSIDE_MS, the books' own lane (EusyncWorker.booksSoon) BUDGET_MS. */
+        budgetMs: Long = if (whole) com.eumeter.eusync.core.BooksPass.BUDGET_FULL_MS else com.eumeter.eusync.core.BooksPass.BUDGET_MS,
+    ): com.eumeter.eusync.core.BooksPass.Outcome? {
         val pass = com.eumeter.eusync.core.BooksPass
         if (room.kind != "main" || !room.mirrored || store.revoked(room.key) != null) return null
         val tree = SeamCarryPort.books(context) ?: return null
@@ -455,11 +482,17 @@ class RoomSync(
         if (!LOCK.tryLock()) return null
         try {
             runningSince = System.currentTimeMillis()
+            booksRunning = true
             currentOp = "$BOOKS_SUBJECT \u2014 looking"
             lastOp = currentOp
             val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })
-            val outcome = pass.run(tree, elsewhere, endpoint, state, if (whole) pass.BUDGET_FULL_MS else pass.BUDGET_MS,
-                onProgress = { op -> currentOp = "$BOOKS_SUBJECT \u2014 $op"; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) })
+            val outcome = pass.run(tree, elsewhere, endpoint, state, budgetMs,
+                onProgress = { op -> currentOp = "$BOOKS_SUBJECT \u2014 $op"; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) },
+                // the record never waits for a library: asked before every piece
+                giveWay = { giveWay() })
+            RunLog.note(context, "$runKind | eubooks | sent ${outcome.sent}, brought ${outcome.brought}" +
+                (if (outcome.more) ", more to carry" else "") + (if (outcome.failed) ", stopped: ${outcome.pass.error?.message?.take(160)}" else "") +
+                " | ${(System.currentTimeMillis() - runningSince) / 1000} s of at most ${budgetMs / 1000} s")
             store.saveSyncState(key, state)
             store.setBooksAt(room.key, System.currentTimeMillis())
             outcome.pass.error?.let { android.util.Log.w("eusync", "eubooks' pass stopped", it) }
@@ -469,6 +502,7 @@ class RoomSync(
             }
             return outcome
         } finally {
+            booksRunning = false
             runningSince = 0L
             currentOp = ""
             LOCK.unlock()
@@ -744,6 +778,10 @@ class RoomSync(
             val got = mirror.pullRecentChanges(state, me)
             store.saveSyncState(room.key, state)
             if (ownDeclined) onProgress("this device's journal needs a full check")
+            // THE LOOK FAILED AND OURS WENT: NOT "nothing had changed". With `got` null (the folder's listing
+            // failed) and our own push fine, this returned a quiet success that read "nothing had changed here or
+            // in the folder" about a folder it had not been able to see. It says so now (Result.lookFailed), and
+            // the worker asks again in a minute instead of leaving it to the next timed pass.
             if (pushed != null || got != null) {
                 val pushedCount = (pushed?.pushed ?: 0) + roomPushes.sumOf { it.pushed } +
                     (localCarry?.pushed ?: 0)
@@ -781,6 +819,10 @@ class RoomSync(
                     transferMs = (got?.transferMs ?: 0L) + (pushed?.transferMs ?: 0L) +
                         roomPushes.sumOf { it.transferMs } + (localCarry?.transferMs ?: 0L),
                     declined = (localCarry?.declined ?: 0) + (if (ownDeclined) 1 else 0),
+                    untaken = got?.untaken ?: emptyList(),
+                    looked = got != null,
+                    lookFailed = got == null,
+                    retrySoon = got == null || got.retrySoon,
                 )
             }
             // ESCALATION IS RATIONED. The periodic tick may escalate a

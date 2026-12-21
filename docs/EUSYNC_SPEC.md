@@ -228,3 +228,31 @@ attempts. Hand-pressed Full check is never throttled. The daily cadence
 
 **The phone's conflict notice list** is rebuilt from the folder on every run,
 including when the folder holds no conflict copy at all.
+
+## 10. A run says what it did not take; books never hold the record (2026-12-21)
+
+Jim, 2026-12-21: entries made on the computer were not on the phone more than
+an hour and several quick syncs later. The diagnosis, every way a change can
+wait, and what to look at on the phone are in
+`docs/EUSYNC_LATE_ARRIVAL_2026-12-21.md`. The rules that came of it:
+
+- **After a run that says it is in step, nothing that was in the folder when
+  it looked is still untaken here.** A run that could not take something, or
+  could not look, names it (`MirrorSync.Result.untaken`, `lookFailed`), never
+  says "nothing had changed", and looks again within minutes (`retrySoon`:
+  the phone's catch-up lane, the computer's `lookAgainSoon`).
+  `LateArrivalTest` holds the engine to it.
+- **Every quick run looks.** It lists `journal/` (and each room's) and
+  compares checksums; no cheap check decides whether to look.
+- **eubooks' library has its own lane** on the phone (`EusyncWorker.booksSoon`)
+  and gives way before every piece to anything that asks (`RoomSync.giveWay`,
+  `BooksPass.giveWay`). A run that came for the record gives books
+  `BooksPass.BUDGET_ALONGSIDE_MS`.
+- **What eusync brings is owed to eumeter until eumeter says it read it**
+  (`EusyncStore.owe`, answered by eumeter's `BackupRunner`).
+- **Looked, took, sent** are three times under every record and room
+  (`SyncNote.stampsLine`), and every run is one plain line: `RunLog` on the
+  phone (Sync history, Every run), `eusync.log` on the computer.
+
+Not tried on a phone: the worker's lanes compile and were read through; only
+the engine (`eusync-core`) is under test.

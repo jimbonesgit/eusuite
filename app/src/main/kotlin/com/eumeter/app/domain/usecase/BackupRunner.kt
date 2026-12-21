@@ -94,7 +94,8 @@ class BackupRunner @Inject constructor(
             if (queueIfBusy) pending = trigger
             return
         }
-        _state.value = State.Running(System.currentTimeMillis())
+        val startedAt = System.currentTimeMillis()
+        _state.value = State.Running(startedAt)
         com.eumeter.app.FreezeWatch.note("backup start [$trigger]")
         keepProcessAlive()
         scope.launch {
@@ -116,6 +117,22 @@ class BackupRunner @Inject constructor(
                 State.Failed(plainBackupFailure(e))
             }
             com.eumeter.app.FreezeWatch.note("backup end [$trigger]: ${_state.value::class.simpleName}")
+            // TELL EUSYNC THE FOLDER HAS BEEN READ (2026-12-21). eusync says "new lines are in the folder" in the
+            // report of the run that brought them; if that one report found this app frozen, or this run was cut
+            // short, nothing said it again and the lines waited for the hourly pass. eusync now repeats it until
+            // it hears this (EusyncStore.owe): a run that began at [startedAt] and ended well has read everything
+            // that was in the folder by then. Not a request to sync; no network anywhere in it.
+            if (_state.value is State.Done) runCatching {
+                context.sendBroadcast(
+                    android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
+                        .setPackage("com.eumeter.eusync")
+                        .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                        // an eusync from before this word reads the broadcast as an ask: "quick" keeps that ask the
+                        // cheap one (journals only, one waiting at most), never a pass over the record
+                        .putExtra("quick", true)
+                        .putExtra("ingested_started_at", startedAt),
+                )
+            }
             // The run that was in flight may have started BEFORE the change
             // the queued request cares about — so it runs, rather than being
             // assumed redundant. Its own fast path makes that cheap.

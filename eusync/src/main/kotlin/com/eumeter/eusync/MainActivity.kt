@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -2479,6 +2480,17 @@ private fun HomeScreen(
                             ),
                         )
                     }
+                    // LOOKED, TOOK, SENT: three times, said apart (Jim, 2026-12-21). "Last synced" could not
+                    // say whether this phone had looked for what another device sent, or only sent its own.
+                    val stampCtx = LocalContext.current
+                    val stamps = remember(nowTick, room.lastSyncAt) {
+                        EusyncStore.get(stampCtx).let { st ->
+                            com.eumeter.eusync.core.SyncNote.stampsLine(st.lookedAt(room.key), st.tookAt(room.key), st.sentAt(room.key), nowTick)
+                        }
+                    }
+                    if (stamps.isNotBlank()) {
+                        androidx.compose.foundation.text.selection.SelectionContainer { Hint(stamps) }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -3064,6 +3076,7 @@ internal fun SyncHistoryDialogs(
     title: String = "Sync history",
 ) {
     var openEvent by remember { mutableStateOf<EusyncStore.SyncEvent?>(null) }
+    var showRunLog by remember { mutableStateOf(false) }
     run {
         AlertDialog(
             onDismissRequest = { onDismiss() },
@@ -3154,6 +3167,45 @@ internal fun SyncHistoryDialogs(
             },
             confirmButton = {
                 TextButton(onClick = { onDismiss() }) { EuLabel("Close") }
+            },
+            // EVERY RUN, ONE PLAIN LINE EACH (RunLog): also the runs that stepped aside or were held back, which
+            // the history above cannot show.
+            dismissButton = {
+                TextButton(onClick = { showRunLog = true }) { EuLabel("Every run") }
+            },
+        )
+    }
+
+    if (showRunLog) {
+        val logCtx = LocalContext.current
+        val text = remember { RunLog.text(logCtx).ifBlank { "No run has been logged yet. Every run from now on is written here." } }
+        AlertDialog(
+            onDismissRequest = { showRunLog = false },
+            title = { Text("Every run") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Hint("One line per run and per ask that did not become a run: its kind, whether it looked in the folder, what it took and sent, and why it stepped aside. File names and counts only. Newest last.")
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState(Int.MAX_VALUE))) {
+                            Text(text, style = MaterialTheme.typography.labelSmall, color = EuColors.OnSurfaceMuted)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showRunLog = false }) { EuLabel("Close") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    runCatching {
+                        logCtx.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "eusync: every run")
+                                    .putExtra(Intent.EXTRA_TEXT, RunLog.text(logCtx, lines = 1500)),
+                                "Send the list of runs",
+                            ),
+                        )
+                    }
+                }) { EuLabel("Send") }
             },
         )
     }

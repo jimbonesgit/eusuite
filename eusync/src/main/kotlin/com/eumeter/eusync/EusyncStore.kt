@@ -26,6 +26,8 @@ import java.io.FileNotFoundException
 class EusyncStore private constructor(private val context: Context) {
 
     companion object {
+        /** How many reports repeat what is owed to an eumeter that never answers (see [owe]). */
+        const val OWED_TELLS = 3
         @Volatile private var instance: EusyncStore? = null
 
         fun get(context: Context): EusyncStore =
@@ -616,6 +618,50 @@ class EusyncStore private constructor(private val context: Context) {
     fun setLastSuiteAt(key: String, at: Long) {
         edit { it.put("suiteat-${key.hashCode()}", at) }
     }
+
+    // WHEN THIS SURFACE LAST LOOKED IN THE FOLDER, LAST TOOK SOMETHING FROM IT, AND LAST SENT (SyncNote.stampsLine;
+    // Jim, 2026-12-21): three facts the one "last synced" time could not tell apart.
+    fun lookedAt(key: String): Long = load().optLong("lookedat-${key.hashCode()}", 0L)
+    fun tookAt(key: String): Long = load().optLong("tookat-${key.hashCode()}", 0L)
+    fun sentAt(key: String): Long = load().optLong("sentat-${key.hashCode()}", 0L)
+    fun stamp(key: String, looked: Boolean, took: Boolean, sent: Boolean) {
+        if (!looked && !took && !sent) return
+        val now = System.currentTimeMillis()
+        edit {
+            if (looked) it.put("lookedat-${key.hashCode()}", now)
+            if (took) it.put("tookat-${key.hashCode()}", now)
+            if (sent) it.put("sentat-${key.hashCode()}", now)
+        }
+    }
+
+    /**
+     * TAKEN INTO THE FOLDER, NOT YET KNOWN TO BE READ BY EUMETER. eusync told eumeter "new lines are in the folder"
+     * exactly once, in the report of the run that brought them. If that one broadcast found eumeter frozen, or its
+     * read was cut short, nothing ever said it again: every later run found the folder in step and reported
+     * "pulled 0", and the lines waited for eumeter's own hourly pass. So what was brought is OWED until eumeter says
+     * it has read the folder since ([ingested], from SyncRequestReceiver), and every report repeats it meanwhile. An
+     * eumeter that never answers (an older build) is told on [OWED_TELLS] runs and then left alone.
+     */
+    fun owedToEumeter(): Int = load().let { if (it.optInt("owed-tells", 0) > 0) it.optInt("owed-count", 0) else 0 }
+    fun owedSince(): Long = load().optLong("owed-since", 0L)
+    /** A run brought [n] files: owed from now. */
+    fun owe(n: Int) {
+        if (n <= 0) return
+        edit {
+            val standing = if (it.optInt("owed-tells", 0) > 0) it.optInt("owed-count", 0) else 0
+            it.put("owed-count", standing + n).put("owed-tells", OWED_TELLS).put("owed-since", System.currentTimeMillis())
+        }
+    }
+    /** One more report has carried the owed count. */
+    fun owedTold() { edit { val t = it.optInt("owed-tells", 0); if (t > 0) it.put("owed-tells", t - 1) } }
+    /** eumeter read the folder in a run that began at [startedAt]: what was brought before that is no longer owed. */
+    fun ingested(startedAt: Long) {
+        edit { if (startedAt >= it.optLong("owed-since", 0L)) it.put("owed-count", 0).put("owed-tells", 0) }
+    }
+
+    /** When the timed pass last ran at all, for the run log's "late" line. */
+    fun lastTickAt(): Long = load().optLong("last-tick", 0L)
+    fun setLastTickAt(at: Long) { edit { it.put("last-tick", at) } }
 
     /** When eubooks' pass (eusync-core BooksPass) last ran beside this record. */
     fun booksAt(key: String): Long = load().optLong("booksat-${key.hashCode()}", 0L)

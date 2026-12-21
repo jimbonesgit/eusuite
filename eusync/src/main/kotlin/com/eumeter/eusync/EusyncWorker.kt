@@ -94,6 +94,38 @@ class EusyncWorker(
         val scope = inputData.getString(KEY_SCOPE)?.takeIf { it.isNotBlank() }
         // EUSAFE'S VAULT AND NOTHING ELSE: eusafe asked ([vaultNow]), the person is looking at its page.
         val vaultOnly = inputData.getBoolean(KEY_VAULT, false)
+        // EUBOOKS' LIBRARY AND NOTHING ELSE: the books' own lane ([booksSoon]). The record is left alone.
+        val booksOnly = inputData.getBoolean(KEY_BOOKS, false)
+        val kind = when {
+            booksOnly -> "books lane"
+            vaultOnly -> "eusafe's ask"
+            isCatchUp() -> "catch-up ${inputData.getInt(KEY_CATCHUP, 0)}"
+            isPeriodic() -> if (inputData.getBoolean(KEY_QUICK, false)) "timed pass" else "six-hourly pass"
+            isFromEumeter() -> "eumeter's ask"
+            else -> "pressed"
+        }
+        fun log(line: String) = RunLog.note(applicationContext, "$kind | $line")
+        if (booksOnly) {
+            // Nobody is waiting on a library: it steps aside for a run in flight, an open screen and the pause, and
+            // comes round again by itself.
+            val busy = RoomSync.runningSince != 0L
+            if (busy || Looking.shown || store.paused) {
+                log("stepped aside: " + (if (busy) "a run is going" else if (Looking.shown) "the screen is up" else "paused"))
+                if (!store.paused) booksSoon(applicationContext, inputData.getString(KEY_ROOM).orEmpty(), again = true)
+                return Result.success()
+            }
+        }
+        // HOW LATE the timed pass is. Android may hold it back (Doze, battery saver, a low battery, the allowance of
+        // background time it gives an app that is not charging) and nothing in eusync runs to notice; the next pass
+        // that does run says how long it had been, so the run log shows a held-back hour as a held-back hour.
+        if (isPeriodic() && inputData.getBoolean(KEY_QUICK, false)) {
+            val last = store.lastTickAt()
+            val now = System.currentTimeMillis()
+            if (last > 0L && now - last > 25 * 60_000L) {
+                log("LATE: ${(now - last) / 60_000L} min since the last timed pass (every 15 min is asked for; Android held it back, or the phone was off)")
+            }
+            store.setLastTickAt(now)
+        }
         // "Stop" stops THIS PASS — every room of it. The flag is reset here,
         // once, and never per room: reset inside each room's sync let the
         // next room start fresh a moment after the press, so Stop looked
@@ -115,8 +147,19 @@ class EusyncWorker(
         if (RoomSync.runningSince != 0L) {
             // A catch-up that finds a run going has nothing to add: that run
             // is the carry it was waiting to make.
-            if (isUnattended()) return Result.success()
-            while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
+            // UNLESS THAT RUN IS EUBOOKS' PASS, which carries nothing of the record: stepping aside for it lost
+            // the record its turn for another fifteen minutes. It gives way within one piece to anyone who says
+            // they are waiting (RoomSync.wanted), so the timed pass waits that moment too.
+            if (isUnattended() && !RoomSync.booksRunning) {
+                log("stepped aside: a run is already going (${RoomSync.currentOp.take(80)})")
+                return Result.success()
+            }
+            RoomSync.wanted.incrementAndGet()
+            try {
+                while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
+            } finally {
+                RoomSync.wanted.decrementAndGet()
+            }
         }
         // THE SCREEN IS UP = nothing automatic starts (see Looking). A
         // periodic tick that fires while someone is reading the status
@@ -124,7 +167,7 @@ class EusyncWorker(
         // HOLDS here — before touching the record, the network or the
         // live line — until the screen is left, then goes ahead as asked.
         // Hand-asked runs are the person asking and go straight through.
-        if (Looking.shown && isPeriodic()) return Result.success()
+        if (Looking.shown && isPeriodic()) { log("stepped aside: the eusync screen is up"); return Result.success() }
         if (Looking.shown && (isFromEumeter() || isCatchUp())) {
             val until = System.currentTimeMillis() + LOOK_HOLD_MAX_MS
             while (Looking.shown && System.currentTimeMillis() < until) kotlinx.coroutines.delay(1_000)
@@ -138,13 +181,14 @@ class EusyncWorker(
             // already waiting" (quickSyncNow). A desktop edit sat
             // uncarried through "multiple sync rounds" that way
             // (Jim, 2026-10-12).
-            if (Looking.shown) { queueCatchUp(); return Result.success() }
+            if (Looking.shown) { log("held for the open screen for 8 min, a catch-up follows"); queueCatchUp(); return Result.success() }
         }
         com.eumeter.eusync.core.SyncInterrupt.reset()
+        RoomSync.runKind = kind
         // PAUSED = the timers return at once. Only the unattended runs:
         // a hand-pressed button is the person asking, and they can see
         // the switch on the same screen.
-        if (isUnattended() && store.paused) return Result.success()
+        if (isUnattended() && store.paused) { log("stepped aside: paused"); return Result.success() }
         // THE SIX-HOURLY PASS IS QUICK TOO, unless a proper walk is due.
         // It used to be the one unattended run that was NOT quick, so it
         // walked the whole record whenever the fingerprint had been
@@ -172,6 +216,11 @@ class EusyncWorker(
         // waiting instead: the OS re-runs this work the moment a usable
         // network appears, and costs nothing at all until it does.
         Net.problem(applicationContext, background = true)?.let { why ->
+            if (booksOnly) {
+                log("no run: waiting for the network ($why)")
+                booksSoon(applicationContext, inputData.getString(KEY_ROOM).orEmpty(), again = true)
+                return Result.success()
+            }
             store.rooms().firstOrNull { it.mirrored && it.kind == "main" }?.let { main ->
                 // SAID IN BOTH PLACES. This told eumeter and wrote nothing
                 // here, so eumeter's settings read "couldn't carry it — no
@@ -189,6 +238,7 @@ class EusyncWorker(
                     waiting = true,
                 )
             }
+            log("no run: waiting for the network ($why), a catch-up follows")
             // "Carries itself when the network is back" has to be TRUE: the
             // network this run saw already satisfied the constraint, so
             // ending here left nothing queued for the moment it works.
@@ -209,7 +259,7 @@ class EusyncWorker(
         // carries KEY_THOROUGH or a changed path or is the quick one-shot):
         // it has just written, so asking it to write again is a wakeup for
         // nothing. Only the periodic passes go through here.
-        if (isUnattended()) {
+        if (isUnattended() && !booksOnly) {
             runCatching {
                 applicationContext.sendBroadcast(
                     android.content.Intent("com.eumeter.app.action.EUSYNC_FLUSH")
@@ -252,6 +302,10 @@ class EusyncWorker(
             .filter { onlyRoom == null || it.key == onlyRoom }
         var anySucceeded = false
         var stopped = false
+        // Something was SEEN in the folder and not taken, or the folder could not be looked into at all, for a
+        // reason that passes (MirrorSync.Result.retrySoon): asked again in a minute, on the catch-up lane, not
+        // left to the next timed pass.
+        var owesAnotherLook = false
         // THE WATCHDOG: two jobs, one coroutine, alive for the whole pass.
         //
         // 1. A run that lives past a few seconds is promoted to a foreground
@@ -290,6 +344,10 @@ class EusyncWorker(
                 }
             } finally {
                 if (isStopped) {
+                    // WHY Android stopped it, where it says (Android 12+): the allowance ran out, a constraint
+                    // was lost, the ten-minute limit, a newer ask replaced it.
+                    val reason = if (Build.VERSION.SDK_INT >= 31) runCatching { stopReason }.getOrNull() else null
+                    log("STOPPED by the system or a newer ask" + (reason?.let { " (stop reason $it)" } ?: "") + " at: ${RoomSync.currentOp.take(80)}")
                     com.eumeter.eusync.core.SyncInterrupt.request(
                         "interrupted by the system",
                     )
@@ -326,6 +384,7 @@ class EusyncWorker(
             // said "up to date". The network path above already reports its
             // reason; this one must too.
             if (room.recipe != "webdav" && account == null) {
+                log("no run for ${room.name}: not signed in")
                 if (room.kind == "main") {
                     reportToEumeter(
                         applicationContext, false,
@@ -359,7 +418,7 @@ class EusyncWorker(
             var recordCarried = false
             var quickDeclined = false
             // eusafe asked for its vault alone: the record is left as it is.
-            if (vaultOnly) recordCarried = true
+            if (vaultOnly || booksOnly) recordCarried = true
             else runCatching {
                 // A FULL CHECK EXCHANGES JOURNALS FIRST. The walk over a big
                 // record (thousands of cabinet files) can take minutes, and
@@ -394,6 +453,7 @@ class EusyncWorker(
                 )
                 // The in-place rooms this run covered are stamped by RoomSync itself (stampInPlaceRooms): every
                 // record run that covers a room is that room's run, not only one narrowed to it.
+                if (result.retrySoon) owesAnotherLook = true
                 anySucceeded = true
                 recordCarried = true
             }.onFailure { e ->
@@ -456,7 +516,7 @@ class EusyncWorker(
             // rule, and nothing this phone has to know first: eusafe's folder beside the record is listed each time.
             // Also when the record's own quick exchange was declined (the vault has no part in that). A vault that
             // could not go is SAID: on the card, in eumeter's line and the history, never under a plain success.
-            if ((recordCarried || quickDeclined) && room.kind == "main" && scope == null && !stopped) {
+            if ((recordCarried || quickDeclined) && room.kind == "main" && scope == null && !stopped && !booksOnly) {
                 try {
                     val v = RoomSync(applicationContext, endpoint, store, background = true).syncVault(room)
                     val why = v?.let { com.eumeter.eusync.core.VaultPass.problem(it) }
@@ -486,7 +546,7 @@ class EusyncWorker(
             // eumeter-asked quick sync leaves it (other apps' places and
             // settings, sealed backups) — it stays seconds. Its own
             // failure never fails the run: the record already counted.
-            if (recordCarried && room.kind == "main" && scope == null && !stopped && !vaultOnly) {
+            if (recordCarried && room.kind == "main" && scope == null && !stopped && !vaultOnly && !booksOnly) {
                 val due = System.currentTimeMillis() - store.lastSuiteAt(room.key) >=
                     com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
                 if (thorough || ((!quick || isPeriodic()) && due)) {
@@ -503,7 +563,21 @@ class EusyncWorker(
             // library of books must never hold up the record: a pass of its own, with a limit on its time.
             if (recordCarried && room.kind == "main" && scope == null && !stopped && !vaultOnly) {
                 try {
-                    RoomSync(applicationContext, endpoint, store, background = true).syncBooks(room, asked = !isPeriodic(), whole = thorough)
+                    // A RUN THAT CAME FOR THE RECORD GIVES BOOKS A MOMENT, NOT THREE MINUTES (BooksPass
+                    // .BUDGET_ALONGSIDE_MS): the places and highlights go (they are first), and a library that is
+                    // still crossing gets its own lane ([booksSoon]), where it gives way to the record. A Full
+                    // check by hand is the person asking for everything and keeps its long turn.
+                    val pass = com.eumeter.eusync.core.BooksPass
+                    val charging = isCharging(applicationContext)
+                    val o = RoomSync(applicationContext, endpoint, store, background = true).syncBooks(
+                        room, asked = !isPeriodic() || booksOnly, whole = thorough,
+                        budgetMs = when {
+                            thorough -> pass.BUDGET_FULL_MS
+                            booksOnly -> if (charging) pass.BUDGET_MS else BOOKS_OFF_CHARGER_MS
+                            else -> pass.BUDGET_ALONGSIDE_MS
+                        },
+                    )
+                    if (o?.more == true) booksSoon(applicationContext, room.key, again = booksOnly)
                 } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
                     stopped = true
                 } catch (e: Exception) {
@@ -558,6 +632,14 @@ class EusyncWorker(
         // fires the moment the phone is properly online — its own delay is
         // capped at 15 minutes and has long elapsed after any real outage.
         if (networkFailed) {
+            log("the network failed mid-run, a catch-up follows")
+            queueCatchUp()
+            return Result.success()
+        }
+        // SEEN AND NOT TAKEN: look again in a minute (and another after that, 1, 2, 4, 8, then every 15), until a
+        // run takes everything that was there when it looked.
+        if (owesAnotherLook && !stopped) {
+            log("something in the folder was not taken (or the folder could not be looked into): looking again soon")
             queueCatchUp()
             return Result.success()
         }
@@ -797,6 +879,47 @@ class EusyncWorker(
         const val KEY_ROOM = "room"
         const val KEY_SCOPE = "scope"
         const val KEY_VAULT = "vault"
+        /** eubooks' library alone, on its own lane ([booksSoon]). */
+        const val KEY_BOOKS = "books"
+        private const val BOOKS_WORK = "eusync-books"
+        /** Off the charger the library's lane takes a short turn and a long rest: Android gives an app that is not
+         *  charging about ten minutes of background work in two hours, and the record's passes come first. */
+        const val BOOKS_OFF_CHARGER_MS = 2 * 60_000L
+        private const val BOOKS_REST_OFF_CHARGER_MIN = 60L
+
+        fun isCharging(context: Context): Boolean = runCatching {
+            context.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+        }.getOrDefault(false)
+
+        /**
+         * THE LIBRARY'S OWN LANE (Jim, 2026-12-20: "of course want my books across devices!"; 2026-12-21: a change
+         * made on the computer was an hour late on the phone). A library is hundreds of pieces of half a megabyte;
+         * carried inside every run that came for the record it held the one sync lock for three minutes at a time,
+         * on every timed pass and every press, for as long as it took to cross. Here it waits its turn instead:
+         * a run of its own that carries pieces for a few minutes, gives way the moment anything else asks
+         * (RoomSync.giveWay), and comes round again: half a minute later on the charger, an hour later off it.
+         * One waiting at most. Not expedited, low-battery-shy like the timers: nobody is waiting on it.
+         */
+        fun booksSoon(context: Context, recordKey: String, again: Boolean = false) {
+            if (recordKey.isBlank()) return
+            runCatching {
+                val delayMin = if (isCharging(context)) 0L else BOOKS_REST_OFF_CHARGER_MIN
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    BOOKS_WORK,
+                    // from inside its own run the next turn is chained behind it; from anywhere else one is enough
+                    if (again) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+                    OneTimeWorkRequestBuilder<EusyncWorker>()
+                        .addTag(ONESHOT_TAG).setConstraints(NET_IDLE)
+                        .setInitialDelay(if (delayMin == 0L) 30L else delayMin * 60L, TimeUnit.SECONDS)
+                        .setInputData(
+                            androidx.work.Data.Builder().putString(KEY_ROOM, recordKey)
+                                .putBoolean(KEY_QUICK, true).putBoolean(KEY_BOOKS, true).build(),
+                        )
+                        .build(),
+                )
+                RunLog.note(context, "books lane | asked for a turn in " + (if (delayMin == 0L) "30 s (charging)" else "$delayMin min (not charging)"))
+            }
+        }
         private const val VAULT_WORK = "eusync-vault"
 
         /**
@@ -965,7 +1088,7 @@ class EusyncWorker(
             // queued behind it can only repeat it. Appending without this
             // built a chain of 13+ runs overnight that played out back to
             // back when the network returned (2026-09-26).
-            if (hasWaiting(context, "eusync-requested")) return
+            if (hasWaiting(context, "eusync-requested")) { RunLog.note(context, "ask (after a backup) not queued: one is already waiting to start"); return }
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "eusync-requested",
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
@@ -1073,7 +1196,11 @@ class EusyncWorker(
             // them); a run carrying = the press queues behind it, and a
             // second press while one already waits is dropped as before.
             val carrying = RoomSync.runningSince != 0L
-            if ((fromEumeter || carrying) && hasWaiting(context, QUICK_WORK)) return
+            if ((fromEumeter || carrying) && hasWaiting(context, QUICK_WORK)) {
+                RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | not queued: a quick sync is already waiting to start" + (if (carrying) " behind the run that is going" else ""))
+                return
+            }
+            RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | quick sync queued" + (if (carrying) " behind the run that is going (${RoomSync.currentOp.take(60)})" else if (fromEumeter) ", starts in 12 s" else ", starts now"))
             WorkManager.getInstance(context).enqueueUniqueWork(
                 QUICK_WORK,
                 if (!fromEumeter && !carrying) ExistingWorkPolicy.REPLACE
@@ -1121,7 +1248,8 @@ class EusyncWorker(
             scope: String? = null,
         ) {
             val roomWork = "eusync-room-$roomKey" + (scope?.let { ":$it" } ?: "")
-            if (!thorough && hasWaiting(context, roomWork)) return
+            if (!thorough && hasWaiting(context, roomWork)) { RunLog.note(context, "press | not queued: one for this surface is already waiting to start"); return }
+            RunLog.note(context, "press | " + (if (thorough) "full check" else "quick sync") + " of one surface queued" + (scope?.let { " ($it)" } ?: ""))
             WorkManager.getInstance(context).enqueueUniqueWork(
                 roomWork,
                 // A press queues behind one still going rather than
@@ -1146,6 +1274,7 @@ class EusyncWorker(
         }
 
         fun syncNow(context: Context) {
+            RunLog.note(context, "press | full check queued")
             WorkManager.getInstance(context).enqueueUniqueWork(
                 MANUAL_WORK,
                 ExistingWorkPolicy.REPLACE,

@@ -577,6 +577,18 @@ object DeskPrefs {
     fun setLastSuiteAt(key: String, at: Long) =
         set("suiteat-${key.hashCode()}", at.toString())
 
+    // WHEN THIS SURFACE LAST LOOKED IN THE FOLDER, LAST TOOK SOMETHING FROM IT, AND LAST SENT (SyncNote.stampsLine;
+    // Jim, 2026-12-21): three facts the one "last synced" time could not tell apart.
+    fun lookedAt(key: String): Long = get("lookedat-${key.hashCode()}")?.toLongOrNull() ?: 0L
+    fun tookAt(key: String): Long = get("tookat-${key.hashCode()}")?.toLongOrNull() ?: 0L
+    fun sentAt(key: String): Long = get("sentat-${key.hashCode()}")?.toLongOrNull() ?: 0L
+    fun stamp(key: String, looked: Boolean, took: Boolean, sent: Boolean) {
+        val now = System.currentTimeMillis().toString()
+        if (looked) set("lookedat-${key.hashCode()}", now)
+        if (took) set("tookat-${key.hashCode()}", now)
+        if (sent) set("sentat-${key.hashCode()}", now)
+    }
+
     /** When eubooks' pass (eusync-core BooksPass) last ran beside this record. */
     fun booksAt(key: String): Long = get("booksat-${key.hashCode()}")?.toLongOrNull() ?: 0L
     fun setBooksAt(key: String, at: Long) = set("booksat-${key.hashCode()}", at.toString())

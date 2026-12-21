@@ -19,6 +19,16 @@ class SyncRequestReceiver : BroadcastReceiver() {
         intent.getStringExtra("writer_id")?.takeIf { it.isNotBlank() }?.let {
             EusyncStore.get(context).writerId = it
         }
+        // EUMETER HAS READ THE FOLDER (its run began at this time): what eusync brought before then is no longer
+        // owed to it (EusyncStore.owe). Not a request to sync: nothing starts.
+        intent.getLongExtra("ingested_started_at", 0L).takeIf { it > 0L }?.let { startedAt ->
+            runCatching {
+                val store = EusyncStore.get(context)
+                if (store.owedToEumeter() > 0) RunLog.note(context, "eumeter | read the folder (its run began ${(System.currentTimeMillis() - startedAt) / 1000} s ago): nothing owed to it now")
+                store.ingested(startedAt)
+            }
+            return
+        }
         // RE-ASSERT THE BACKGROUND SCHEDULE while we are awake — and ASK
         // WORKMANAGER whether it needs it, rather than consulting a note
         // about the past.

@@ -38,8 +38,20 @@ object SyncNote {
          *  three files and moved nothing else used to read as if nothing
          *  had changed, which is not what happened. */
         declined: Int = 0,
+        /** Files SEEN moved in the folder that this run could not take (MirrorSync.Result.untaken). Never a quiet
+         *  "nothing had changed": the change is there, it is only not here yet. */
+        untaken: Int = 0,
+        /** The folder could not be listed at all: what other devices sent is unknown, which is not "nothing". */
+        lookFailed: Boolean = false,
     ): String {
-        val left = if (declined > 0) "$declined left for the full check" else null
+        val waits = when {
+            lookFailed -> "could not look in the folder for other devices' changes, trying again soon"
+            untaken > 0 -> "$untaken in the folder not taken yet"
+            else -> null
+        }
+        val left = listOfNotNull(
+            if (declined > 0) "$declined left for the full check" else null, waits,
+        ).joinToString(", ").ifEmpty { null }
         if (isQuiet(pulled, pushed, conflicts, deleted)) {
             if (left != null) return left
             return if (skipped) "nothing had changed here or in the folder"
@@ -104,6 +116,32 @@ object SyncNote {
         if (h < 24) return "$h h ago"
         val days = h / 24
         return "$days day${if (days == 1L) "" else "s"} ago"
+    }
+
+    /**
+     * WHEN IT LAST LOOKED, TOOK AND SENT, as three separate facts (Jim, 2026-12-21). "Last synced 4 min ago" was one
+     * time for three different things: a run that only sent, a run that looked in the folder and found nothing, and
+     * a run that brought something here all read the same, so "has this device looked for what the other one
+     * sent?" had no answer on the screen. 0 = never (since this was first recorded), and is left out.
+     */
+    fun stampsLine(lookedAt: Long, tookAt: Long, sentAt: Long, now: Long): String = listOfNotNull(
+        if (lookedAt > 0L) "Looked in the folder ${ago(lookedAt, now)}" else null,
+        if (tookAt > 0L) "took something ${ago(tookAt, now)}" else null,
+        if (sentAt > 0L) "sent something ${ago(sentAt, now)}" else null,
+    ).joinToString(" \u00b7 ").replaceFirstChar { it.uppercase() }
+
+    /** One plain line of a run for the run log both devices keep: what it looked at, what it decided, why. */
+    fun runLine(kind: String, surface: String, r: MirrorSync.Result, tookMs: Long): String = buildString {
+        append(kind).append(" | ").append(surface).append(" | ")
+        append(when { r.lookFailed -> "could NOT look in the folder"; r.looked -> "looked in the folder"; else -> "did not look in the folder" })
+        append(" | took ").append(r.pulled)
+        if (r.pulledPaths.isNotEmpty()) append(" (").append(r.pulledPaths.take(4).joinToString(", ")).append(if (r.pulledPaths.size > 4) ", ..." else "").append(")")
+        append(" | sent ").append(r.pushed)
+        if (r.pushedPaths.isNotEmpty()) append(" (").append(r.pushedPaths.take(4).joinToString(", ")).append(if (r.pushedPaths.size > 4) ", ..." else "").append(")")
+        if (r.declined > 0) append(" | ").append(r.declined).append(" left for the full check")
+        if (r.untaken.isNotEmpty()) append(" | NOT TAKEN: ").append(r.untaken.take(6).joinToString("; "))
+        append(" | ").append(r.listRequests).append(" listings, ").append(tookMs / 100 / 10.0).append(" s")
+        append(" | ").append(r.note())
     }
 
     /** A surface's standing note that says the last run did NOT carry —

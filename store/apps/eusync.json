@@ -186,6 +186,16 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "Under each record and room: when it last looked in the folder, when it last took something and when it last sent, as three separate times.",
+    "A sync that saw a change in the folder and could not fetch it now says so and looks again within a minute. It used to say nothing had changed.",
+    "Your books no longer hold your record up. A library crosses in its own turns and steps aside the moment anything else is asked.",
+    "On the phone, Sync history has Every run: one plain line for each run, also the ones Android held back or that stepped aside, which you can copy or send.",
+    "What eusync brings to the phone is told to eumeter until eumeter has read it, not once."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "Every Quick sync now carries your eusafe vault too, both ways. If it could not, Quick sync says so.",

@@ -23,6 +23,16 @@ object BooksPass {
     val DIR = "${MirrorSync.SUITE_DIR}/$APP"
     const val EVERY_MS = 14 * 60_000L
     const val BUDGET_MS = 3 * 60_000L
+    /**
+     * What a run that was NOT asked to carry books gives them (the timed pass, eumeter's asks, a Quick sync): the lines
+     * (places, highlights: they go first) and whatever pieces fit. Until 2026-12-21 every such run gave a waiting
+     * library the whole [BUDGET_MS]: three minutes holding the one sync lock, on every fifteen-minute pass and every
+     * press, for as long as a library took to cross. The record's next pass was skipped as "a run is going", a press
+     * queued behind it, and a phone's allowance of background time (Android gives an app about ten minutes of jobs in
+     * two hours when it is not charging) went to books, after which Android held every pass back. The library has a
+     * lane of its own on the phone (EusyncWorker.booksSoon) and the computer's quiet minutes.
+     */
+    const val BUDGET_ALONGSIDE_MS = 10_000L
     const val BUDGET_FULL_MS = 20 * 60_000L
 
     /** What the family's pass leaves to this one. */
@@ -42,6 +52,9 @@ object BooksPass {
     fun run(
         eubooks: LocalTree?, elsewhere: LocalTree, endpoint: Endpoint, state: MutableMap<String, FileState>, budgetMs: Long = BUDGET_MS,
         now: () -> Long = System::currentTimeMillis, onProgress: (String) -> Unit = {}, onCheckpoint: (Map<String, FileState>) -> Unit = {},
+        /** Someone is waiting for the record (a press, eumeter's ask, the timed pass): asked before every piece, and
+         *  true ends this pass where it is, as the time limit does. A library never keeps the record waiting. */
+        giveWay: () -> Boolean = { false },
     ): Outcome {
         // a device without eubooks does not fill up with a library nobody reads there
         if (eubooks == null) return Outcome(SuitePass.Outcome(null, 0), false)
@@ -50,7 +63,7 @@ object BooksPass {
             override fun download(ref: String): ByteArray { enough(); return endpoint.download(ref) }
             override fun uploadNew(dirRef: String, name: String, bytes: ByteArray): Pair<String, String?> { enough(); return endpoint.uploadNew(dirRef, name, bytes) }
             override fun uploadUpdate(ref: String, bytes: ByteArray): String? { enough(); return endpoint.uploadUpdate(ref, bytes) }
-            private fun enough() { if (now() > until) throw Enough() }
+            private fun enough() { if (now() > until || giveWay()) throw Enough() }
         }
         val o = SuitePass(SuiteTree(mapOf(APP to eubooks), elsewhere), limited, onProgress, onCheckpoint, scope = DIR,
             turn = { if (CarryLent.piece(it) != null) 1 else 0 }).run(state)

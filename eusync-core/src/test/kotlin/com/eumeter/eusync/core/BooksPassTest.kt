@@ -21,14 +21,14 @@ class BooksPassTest {
         val carry = tmp.newFolder(name); val elsewhere = FileTree(tmp.newFolder("$name-elsewhere")); val state = HashMap<String, FileState>()
         val tree = CarryFolderTree(carry)
         var up = 0; var down = 0
-        fun run(budget: Long = 60_000, now: () -> Long = System::currentTimeMillis): BooksPass.Outcome {
+        fun run(budget: Long = 60_000, giveWay: () -> Boolean = { false }, now: () -> Long = System::currentTimeMillis): BooksPass.Outcome {
             val real = FolderEndpoint(remote)
             val counted = object : Endpoint by real {
                 override fun download(ref: String) = real.download(ref).also { down += it.size }
                 override fun uploadNew(dirRef: String, name: String, bytes: ByteArray) = real.uploadNew(dirRef, name, bytes).also { up += bytes.size }
                 override fun uploadUpdate(ref: String, bytes: ByteArray) = real.uploadUpdate(ref, bytes).also { up += bytes.size }
             }
-            return BooksPass.run(tree, elsewhere, counted, state, budget, now).also { o -> o.pass.error?.let { throw it } }
+            return BooksPass.run(tree, elsewhere, counted, state, budget, now, giveWay = giveWay).also { o -> o.pass.error?.let { throw it } }
         }
     }
 
@@ -69,6 +69,24 @@ class BooksPassTest {
         assertTrue(BooksPass.note(first)!!.contains("part of your books"))
         assertTrue(BooksPass.waiting(a.tree, a.state)); val sent = a.up
         a.run(); assertFalse(BooksPass.waiting(a.tree, a.state)); assertTrue("what went is not sent again", a.up - sent < book.size + 10 && a.up <= book.size + 10)
+    }
+
+    /** The record never waits for a library (2026-12-21): asked before every piece, it stops where it is. */
+    @Test fun aLibraryGivesWayToTheRecordAndGoesOnLater() {
+        val remote = tmp.newFolder("remote"); val a = Device("a", remote)
+        val file = File(tmp.newFolder("library"), "x.pdf").apply { writeBytes(book) }
+        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)))
+        var asked = 0
+        // someone asks for the record after the first piece has gone
+        val first = a.run(giveWay = { ++asked > 1 })
+        assertTrue(first.more); assertFalse(first.failed)
+        assertTrue(BooksPass.waiting(a.tree, a.state))
+        val sent = a.up
+        assertTrue("something went, not all of it", sent in 1 until book.size)
+        a.run(); assertFalse(BooksPass.waiting(a.tree, a.state))
+        assertEquals(3, File(remote, "eusuite/eubooks/files").list()!!.size)
+        assertTrue("what went is not sent again", a.up <= book.size + 4096)
+        assertTrue(BooksPass.BUDGET_ALONGSIDE_MS < BooksPass.BUDGET_MS)
     }
 
     @Test fun aDeviceWithoutEubooksKeepsNone() {

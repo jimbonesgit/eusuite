@@ -389,6 +389,8 @@ class SyncManager {
             listRequests = lists + got.listRequests,
             listMs = listMs + got.listMs,
             transferMs = transferMs + got.transferMs,
+            // what was seen in the folder and not taken is said, never a quiet run (MirrorSync.Result.untaken)
+            untaken = got.untaken, looked = true, retrySoon = got.retrySoon,
         )
         // Only a folder that actually moved invalidates the fingerprint —
         // the quiet quick pass must leave it standing (the phone's rule).
@@ -643,6 +645,15 @@ class SyncManager {
                 "other devices will be slow until it finishes"
         } else result.note()
         DeskPrefs.putRoom(room.copy(lastSyncNote = note, lastSyncAt = System.currentTimeMillis()))
+        // LOOKED, TOOK, SENT: three times kept apart (SyncNote.stampsLine), and one plain line per run in eusync.log
+        // (file names and counts only), so "did this machine look in the folder, and when" has an answer afterwards.
+        DeskPrefs.stamp(room.key, looked = result.looked && !result.lookFailed, took = result.pulled > 0, sent = result.pushed > 0)
+        Forensics.note("run | " + com.eumeter.eusync.core.SyncNote.runLine(
+            (if (unattended) "timed" else "asked") + (if (quickResult != null) " quick" else if (thorough) " full check" else " walk") + (scope?.let { " ($it)" } ?: ""),
+            if (room.kind == "main") "record" else "room ${room.name}", result, System.currentTimeMillis() - startedAt,
+        ))
+        // SEEN AND NOT TAKEN for a reason that passes: looked for again in a minute, not at the next timed pass.
+        lookAgainSoon(result.retrySoon)
         var said = note
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
@@ -788,6 +799,11 @@ class SyncManager {
      * library never holds the record up. Called under [syncLock] from [syncRoom]; a Stop is passed on.
      */
     private fun syncBooks(room: DeskPrefs.Room, asked: Boolean, whole: Boolean) {
+        // A RUN SOMEONE ASKED FOR GIVES BOOKS A MOMENT (BooksPass.BUDGET_ALONGSIDE_MS), the timed pass a few minutes,
+        // and either gives way before every piece once anything else is asked: under the one sync lock, three
+        // minutes of a library was three minutes in which nothing of the record could leave or arrive (2026-12-21).
+        val asks = syncRequests.value.first to (recordSyncRequests.value.first to roomSyncRequests.value.first)
+        val giveWay = { asks != (syncRequests.value.first to (recordSyncRequests.value.first to roomSyncRequests.value.first)) }
         val pass = com.eumeter.eusync.core.BooksPass
         val data = com.eumeter.desk.XdgPaths.data
         val tree = DeskSuite.books(data) ?: return
@@ -796,8 +812,10 @@ class SyncManager {
         val startedAt = System.currentTimeMillis()
         if (!pass.due(asked || whole, runCatching { pass.waiting(tree, state) }.getOrDefault(false), DeskPrefs.booksAt(room.key), startedAt)) return
         val outcome = runCatching {
-            pass.run(tree, FileTree(DeskSuite.elsewhereDir(data).apply { mkdirs() }), endpointFor(room), state, if (whole) pass.BUDGET_FULL_MS else pass.BUDGET_MS,
-                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("eubooks", op) }, onCheckpoint = { DeskPrefs.saveSyncState(key, it) })
+            pass.run(tree, FileTree(DeskSuite.elsewhereDir(data).apply { mkdirs() }), endpointFor(room), state,
+                if (whole) pass.BUDGET_FULL_MS else if (asked) pass.BUDGET_ALONGSIDE_MS else pass.BUDGET_MS,
+                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("eubooks", op) }, onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+                giveWay = giveWay)
         }.getOrElse { e ->
             if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
             com.eumeter.eusync.core.BooksPass.Outcome(com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e), false)
@@ -1283,6 +1301,21 @@ internal val vaultRequests = MutableStateFlow(0L)
  *  conflation behind a later quick ask — remembered here until a run
  *  honours it. */
 private val fullWanted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+/**
+ * SEEN IN THE FOLDER AND NOT TAKEN (MirrorSync.Result.retrySoon): one more quick look in a minute, then two, then
+ * four, and after that the timed pass has it. A run that took everything ends the count.
+ */
+private val lookAgainTries = java.util.concurrent.atomic.AtomicInteger(0)
+private val lookAgainTimer by lazy { java.util.Timer("eusync-look-again", true) }
+internal fun lookAgainSoon(owed: Boolean) {
+    if (!owed) { lookAgainTries.set(0); return }
+    val n = lookAgainTries.incrementAndGet()
+    if (n > 3) return
+    val wait = 60_000L shl (n - 1)
+    Forensics.note("run | something in the folder was not taken: looking again in ${wait / 60_000} min (try $n of 3)")
+    lookAgainTimer.schedule(object : java.util.TimerTask() { override fun run() { askSync(quick = true) } }, wait)
+}
 
 private fun askSync(quick: Boolean) {
     if (!quick) fullWanted.set(true)
@@ -3248,6 +3281,13 @@ private fun RoomCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = Eu.OnSurfaceMuted,
                     )
+                }
+                // LOOKED, TOOK, SENT: three times, said apart (the phone's line; Jim, 2026-12-21).
+                val stamps = remember(nowTick, room.lastSyncAt) {
+                    com.eumeter.eusync.core.SyncNote.stampsLine(DeskPrefs.lookedAt(room.key), DeskPrefs.tookAt(room.key), DeskPrefs.sentAt(room.key), nowTick)
+                }
+                if (stamps.isNotBlank()) SelectionContainer {
+                    Text(stamps, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
                 }
             }
             if (room.localDir.isNotBlank()) {
