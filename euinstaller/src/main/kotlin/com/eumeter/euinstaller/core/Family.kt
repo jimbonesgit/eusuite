@@ -142,6 +142,8 @@ data class Installed(
     val fromList: Boolean = false,
     /** The list's file this install was once found to be the same as, by its source: from then on the list is followed. */
     val sameAs: String? = null,
+    /** Android's version number of the install (a phone); null where there is none to compare. */
+    val versionCode: Long? = null,
 )
 
 enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
@@ -159,9 +161,28 @@ enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
  *     published in the evening);
  *   - a build made after this phone last installed the app is an update;
  *   - otherwise this phone's own build is the newer (a developer's phone), and nothing is offered over it.
+ * And before any of that on a phone: a listed build with a LOWER version number than the one here is never an update,
+ * whatever its dates say ([olderThanHere]).
  */
-fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind =
-    if (sdk < b.minSdk) Kind.NEEDS_ANDROID else decide(b.sha256, b.built, i, commit)
+fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind = when {
+    sdk < b.minSdk -> Kind.NEEDS_ANDROID
+    i?.versionCode != null && b.versionCode < i.versionCode && i.sha256 != b.sha256 -> Kind.NEWER_HERE
+    else -> decide(b.sha256, b.built, i, commit)
+}
+
+/**
+ * AN OLDER BUILD IS NEVER PUT OVER A NEWER ONE (Jim, 2026-12-21). Every phone app of the family carries one version
+ * number that rises with each release (gradle/eu-version.properties), so Android itself refuses a lower one; this
+ * says no first, before a session is made, and in words. [listed]: the number the signed list gives; [archive]: the
+ * number inside the download, which the family's key signed; [here]: the installed app's, null for a new app.
+ * Null: it may go on. With updates going on unasked, a list that named an old build (a mistake, or a list key in the
+ * wrong hands) would otherwise take an app back to a build with a fault since mended.
+ */
+fun olderThanHere(listed: Long, archive: Long, here: Long?): String? = when {
+    archive != listed -> "the download's version number ($archive) is not the one the list names ($listed)"
+    here != null && archive < here -> "the list names an older build (number $archive) than the one here (number $here). An older build is never put over a newer one."
+    else -> null
+}
 
 /** The same on any device: the list's file [sum], built at [built]. */
 fun decide(sum: String, built: Long, i: Installed?, commit: String): Kind = when {

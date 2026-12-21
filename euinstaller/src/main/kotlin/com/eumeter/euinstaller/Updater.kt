@@ -30,6 +30,7 @@ import com.eumeter.euinstaller.core.asks
 import com.eumeter.euinstaller.core.decide
 import com.eumeter.euinstaller.core.everyTimeWhy
 import com.eumeter.euinstaller.core.newPermissions
+import com.eumeter.euinstaller.core.olderThanHere
 import com.eumeter.euinstaller.core.signedByFamily
 import java.io.File
 import java.io.IOException
@@ -201,7 +202,7 @@ object Updater {
         }
         val from = store.builtFrom(pkg)
         return Installed(info.versionName, info.lastUpdateTime, sum, from?.first, from?.second,
-            fromList = sum != null && sum == store.publicFile(pkg), sameAs = store.sameAs(pkg, info.lastUpdateTime))
+            fromList = sum != null && sum == store.publicFile(pkg), sameAs = store.sameAs(pkg, info.lastUpdateTime), versionCode = code(info))
     }
 
     // ------------------------------------------------------------------------------------------------- installing
@@ -256,10 +257,12 @@ object Updater {
                 ui.update { it.copy(canStop = false, doing = "Checking", progress = null) }
                 if (file.length() != b.size || fileSha(file) != b.sha256) throw IOException("the download is not the file the list names")
                 val archive = checkArchive(ctx, file, b.pkg)
+                val here = runCatching { ctx.packageManager.getPackageInfo(b.pkg, PackageManager.GET_PERMISSIONS) }.getOrNull()
+                // never an older build over a newer one: said here, before Android is handed anything
+                olderThanHere(b.versionCode, code(archive), here?.let(::code))?.let { throw IOException(it) }
                 ui.update { it.copy(doing = "Installing") }
                 // (written before: an install the person confirms later is this file too; it counts only while the app IS this file)
                 Store(ctx).setPublicFile(b.pkg, b.sha256)
-                val here = runCatching { ctx.packageManager.getPackageInfo(b.pkg, PackageManager.GET_PERMISSIONS) }.getOrNull()
                 val (installer, owner) = cameBy(ctx, b.pkg)
                 val what = Done(b.pkg, name, System.currentTimeMillis(), archive.versionName ?: b.versionName, byItself = quiet, fresh = here == null,
                     newPermissions = if (here == null) emptyList() else newPermissions(here.requestedPermissions.orEmpty().toList(), archive.requestedPermissions.orEmpty().toList()))
@@ -288,6 +291,9 @@ object Updater {
                 ui.update { it.copy(now = null, canStop = false, doing = null, progress = null) }
             }
         }
+
+    /** Android's version number of an app, installed or in a file. */
+    private fun code(info: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
 
     /** The app's installer of record and, from Android 14, the app that owns its updates. */
     private fun cameBy(ctx: Context, pkg: String): Pair<String?, String?> = runCatching {

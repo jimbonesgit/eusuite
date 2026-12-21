@@ -103,7 +103,8 @@ DER, as `openssl dgst -sha256 -sign` writes it.
 
 ## Newer, without version numbers
 
-The family's version numbers do not move with every build, so "newer" is decided by time and source
+The family's version number moves with every release ("One number", below), not with every build, and until
+2026-12-21 it did not move at all, so "newer" is decided by time and source
 (`core/Family.kt` `decide`, `cmd_fetch` on the computer):
 1. the same file (SHA-256) as installed or waiting: up to date;
 2. the install was built from the very commit the list was built from: up to date (`install-phone.sh` tells the phone
@@ -116,6 +117,40 @@ The family's version numbers do not move with every build, so "newer" is decided
 4. the list's build is later than this device's install of the app: an update;
 5. otherwise the device's own build is the newer (a developer's): it reads "Up to date" and nothing is offered over it
    unasked. Updates has "Your own builds" with "Take the public builds", which exchanges them.
+
+## One number
+
+Jim, 2026-12-21, yes to: every phone app's version number rises with each release, so Android itself refuses an older
+build of the family, whoever offers it and whether or not anybody presses a button.
+
+- **The number** is `gradle/eu-version.properties`, the one place: `code` is Android's versionCode, the day and that
+  day's count, YYYYMMDDNN (2026122101 is the first of 21 Dec 2026); `name` is the versionName people read, the day
+  ("2026-12-21", the day's second "2026-12-21.2"). It is under Android's ceiling (2,100,000,000) until the year 2100
+  and above everything shipped before it: the Gradle apps' 1 to 3, eumail's 34, eutube's 2477, eubrowser's 2016203026.
+- **Who moves it**: `scripts/publish-release.sh build`, before it builds (`scripts/release/eu-version.py next`; a
+  clock set back still gives a higher number; `scripts/release/test-eu-version.sh`, 13). The file is committed with
+  the release. Nothing else writes it.
+- **Who reads it**: the root `build.gradle.kts` (`euVersionCode`, `euVersionName`), from which all 16 Gradle phone
+  modules take both and write none of their own; and the four layer apps, each the way its upstream takes a number:
+  eubrowser, eumail and eutube through `android/apply.py` (the one versionCode line of Fenix's, Thunderbird's and
+  SmartTube's build file), euoffice through Collabora's own `--with-android-package-versioncode` in `android/build.sh`.
+  Their names stay upstream's (160.0, 25.0, 32.87, 26.04.5.3): they say which engine is inside. Each takes the number
+  at its next build; none was built for this (hours). eukeyboard is not wired (it arrived the same day, another's work).
+- **A build of one's own** (`install-phone.sh`, any debug build) carries the number as the file stands: the last
+  release's, or the next one's once `build` has moved it. So it is never lower than a release made from this checkout
+  (the phone does not refuse Jim's own install), and never higher than the next release (the public build goes over
+  it). An older checkout does make a lower number: the phone then refuses it, and `install-phone.sh` says that is why.
+  A number of the clock was not chosen for these builds: every own build would then be above the newest release, and
+  "Take the public builds" could never go back to it.
+- **The list** carries each app's number as before (`versionCode`, read from the file by `make-index.py`).
+- **euinstaller** says no before Android has to (`core/Family.kt`): a listed build with a lower number than the one
+  installed is never an update (`decide`), so the daily check does not even fetch it; and a download whose number is
+  lower than the installed one, or is not the number the list gives, is refused before a session is made, in words
+  ("the list names an older build (number …) than the one here (number …)"). A build of one's own with a higher number
+  than the public one is not offered for exchange.
+- **Not covered**: two builds of an app made between two releases share a number (a layer app built twice before the
+  next `build`), so one can go over the other either way, as before. Apps not built since 2026-12-21 keep their old
+  number until they are; the first release after that goes over them as an ordinary update.
 
 ## One key
 
@@ -150,7 +185,7 @@ sources, android-36.1; in the app as `core/Asking.kt`, tested):
 | An update, Android 12 and newer, euinstaller is the app's installer of record | **no** |
 | An update of an app that came another way (adb without `-i`, a file opened by hand, an euinstaller before 2026-12-18) | once; that install makes euinstaller its installer of record, and the next ones are not asked about. The page says why, once on the phone (`ONCE_WORDS`), not at every update |
 | euinstaller's own update | no (an installer updating itself needs no record) |
-| An update of an app made for too old an Android | **every time**. The floor rises with each Android: target level 29 on Android 12, 30 on 13, 31 on 14, 33 on 15, 34 on 16. **euhome targets 32 on purpose** (its Bluetooth switch, `euhome/build.gradle.kts`), so on Android 15 and newer every euhome update is asked about; its page in euinstaller says so. eutube targets 34: the next Android after 16 may ask for it. Everything else targets 35 or more |
+| An update of an app made for too old an Android | **every time**. The floor rises with each Android: target level 29 on Android 12, 30 on 13, 31 on 14, 33 on 15, 34 on 16. **euhome targets 32 on purpose** (its Bluetooth switch, `euhome/build.gradle.kts`), so on Android 15 and newer every euhome update is asked about; its page in euinstaller says so (Jim, 2026-12-21: left as it is). eutube targets 34: the next Android after 16 may ask for it. Everything else targets 35 or more |
 | Any update, Android 8 to 11 | every time |
 
 What makes the "no": a session of euinstaller's own (it has been one since the first version) with
@@ -163,7 +198,7 @@ update asks (but euhome's, above). A public user's phone gets there after the fi
 `ENFORCE_UPDATE_OWNERSHIP`, and only takes at an app's FIRST install. It would make any other installer (Play, Galaxy
 Store, both of which may otherwise update unasked) ask "update from here instead?" before taking a family app over.
 Today no other store carries the family's apps, and none could update them without the family's key, so it guards
-nothing yet; it is Jim's to say if the family goes on Play. adb is exempt from that question either way, so
+nothing yet. Jim, 2026-12-21: not now; again if the family goes on Play. adb is exempt from that question either way, so
 `install-phone.sh` would keep working as it does.
 
 **What Play Protect asks**, as Google writes it (developers.google.com/android/play-protect/warning-dev-guidance and
@@ -191,8 +226,8 @@ install that is not from Play or the Galaxy Store, euinstaller's too; euinstalle
 - a hostile list needs the list key, and even then can only name files signed with the family's key, of the family's
   packages. What it could do is name an OLDER family-signed build of an app: Android refuses a lower version number,
   but the family's version numbers do not move with every build, so an older build with the same number would go on,
-  now with nobody pressing a button. Closing that for good means a version number that rises with every release
-  (Android then refuses it itself); that is a change to every app's build and is put to Jim;
+  now with nobody pressing a button. Closed 2026-12-21 ("One number", above): the number rises with every release,
+  euinstaller refuses a lower one before making a session, and Android refuses it itself;
 - an update ends the app it replaces. From Android 14 the daily check asks Android first whether the app is being used
   (`checkInstallConstraints`, `GENTLE_UPDATE`) and leaves it for the next day if so: a ringing alarm is not cut off by
   an update. On Android 12 and 13 there is no such question to ask, and the update goes on;
@@ -233,7 +268,13 @@ across restarts), POST_NOTIFICATIONS (asked only when switched on).
   put on with `adb install -i com.eumeter.euinstaller` (install-phone.sh's way); none when adb installs over an app
   euinstaller put on. Also seen: Android keeps the install as a store's (package source 2), the line said once is
   said after the first question and not again, and Lately says "updated" and "updated by itself" with the time.
-  **Not tried, 2026-12-21:** any real phone, Jim's Samsung among them (One UI has its own installer screens and
+  27 of 27 later the same day, with every app built on the family's one number (2026122100): the same, and a newer
+  list naming an earlier release's eumusic (number 1) over the one on the phone was neither put on by the daily
+  check nor offered as an update. The refusal before a session is made (`olderThanHere`) is in `VersionTest` (7): the
+  page cannot reach it, because such a build is never offered.
+  **Not tried, 2026-12-21:** the four layer apps built with the number (their edits were checked against upstream's
+  own text, each finds its one line; the builds take hours and were not run); a release made with
+  `publish-release.sh build` since; any real phone, Jim's Samsung among them (One UI has its own installer screens and
   Auto Blocker); Play Protect's question in any form; Android 12 to 16 (only this one image is on the computer: the
   floors for those are Android's written ones, not seen); an Android before 12; a TV; an app held back because it was
   in use; euhome's question at every update on Android 15 and newer (the rule is Android's text, the case was not run).

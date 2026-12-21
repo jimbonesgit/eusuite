@@ -138,7 +138,7 @@
   "On Android 15 and newer every euhome update is asked about: euhome is made for an older Android on purpose, to keep its Bluetooth switch.",
   "Android 8 to 11 ask at every update.",
   "The store pages and the computer's window are brand new.",
-  "You cannot go back to an older version from here."
+  "You cannot go back to an older version from here: an older build is refused, by euinstaller and by Android."
  ],
  "source": "euinstaller",
  "builton": "",
@@ -178,7 +178,8 @@
     "Updates ends with Lately: what was put on or updated, and when.",
     "An app you are using is not updated under you (Android 14 and newer).",
     "Android is told that the files come from a store, which Play Protect treats better than a file opened from a browser.",
-    "Settings says what is still asked, and by whom."
+    "Settings says what is still asked, and by whom.",
+    "An older build is never put over a newer one: every app's version number now rises with each release, shown as the day it was made."
    ]
   },
   {

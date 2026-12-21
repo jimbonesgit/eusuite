@@ -16,6 +16,8 @@
 #   4. Get: a new app goes on after Android's question;
 #   6. an app the computer put on naming euinstaller (install-phone.sh's way, `adb install -i`): its first update
 #      through euinstaller already goes on with no question, and adb still installs over euinstaller's with none.
+#   7. a newer list naming a build with a LOWER version number (an earlier release's eumusic, from ~/eusuite-release or
+#      $EU_E2E_OLD_APK) is not offered and not put on. The builds above must carry one number (build them together).
 # Every question Android puts is printed with its words, and the Android it ran on. Play Protect is switched off for
 # the run (below): what Google asks is NOT seen here.
 # The emulator is ended at the end, however the script ends.
@@ -38,6 +40,10 @@ for f in euinstaller/build/outputs/apk/debug/euinstaller-debug.apk eumusic/build
   [ -f "$f" ] || { echo "NOT RUN: no $f"; exit 1; }
 done
 
+AAPT=$(ls -d "$SDK"/build-tools/*/aapt2 | sort -V | tail -1)
+code_of() { "$AAPT" dump badging "$1" 2>/dev/null | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p" | head -1; }
+[ "$(code_of eumusic/build/outputs/apk/release/eumusic-release.apk)" -ge "$(code_of eumusic/build/outputs/apk/debug/eumusic-debug.apk)" ] \
+  || { echo "NOT RUN: eumusic's release build has a lower version number than its debug build; build both again"; exit 1; }
 # ---- the release, as publish-release.sh makes one
 DAY=$(date +%F)
 scripts/release/family-sign.sh eumusic/build/outputs/apk/debug/eumusic-debug.apk "$REL/eumusic-$DAY.apk"
@@ -161,6 +167,26 @@ n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $
 [ "$(updated com.eumeter.eumusic)" != "$before" ] && ok "its first update through euinstaller went on with no question" || bad "its first update through euinstaller went on with no question"
 [ "$(sum_on_phone com.eumeter.eumusic)" = "$(sha256sum "$REL/eumusic-$DAY.apk" | cut -d' ' -f1)" ] && ok "  the list's file" || bad "  the list's file"
 "$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto false >/dev/null
+
+echo "== 7. a list naming a build with a lower version number"
+OLD=${EU_E2E_OLD_APK:-$(ls ~/eusuite-release/*/eumusic-*.apk 2>/dev/null | head -1)}
+if [ -z "$OLD" ] || [ ! -f "$OLD" ] || [ "$(code_of "$OLD")" -ge "$(code_of eumusic/build/outputs/apk/release/eumusic-release.apk)" ]; then
+  echo "  NOT RUN: no eumusic with a lower version number (an earlier release's, or EU_E2E_OLD_APK)"
+else
+  echo "       on the phone: number $(code_of eumusic/build/outputs/apk/release/eumusic-release.apk); the list will name number $(code_of "$OLD")"
+  cp "$OLD" "$REL/eumusic-$DAY.apk"; touch -d '+90 minutes' "$REL/eumusic-$DAY.apk"; sleep 1
+  scripts/release/make-index.py "$REL" test --base "http://10.0.2.2:$PORT/" >/dev/null
+  "$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto true >/dev/null
+  before=$(updated com.eumeter.eumusic); sum=$(sum_on_phone com.eumeter.eumusic)
+  "$ADB" shell cmd jobscheduler run -f com.eumeter.euinstaller 1 >/dev/null
+  sleep 40
+  [ "$(updated com.eumeter.eumusic)" = "$before" ] && [ "$(sum_on_phone com.eumeter.eumusic)" = "$sum" ] && ok "the daily check left the newer build alone" || bad "the older-numbered build went on"
+  "$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto false >/dev/null
+  "$ADB" shell am force-stop com.eumeter.euinstaller
+  "$ADB" shell am start -n com.eumeter.euinstaller/.MainActivity >/dev/null
+  wait_text 'text="eumusic"' 40; sleep 3
+  ui | grep -q 'text="Update of ' && bad "  it is offered as an update" || ok "  and it is not offered as an update"
+fi
 
 echo "== 5. a list with a changed byte is refused"
 sed -i 's/"test"/"tEst"/' "$REL/eu-index.json"
