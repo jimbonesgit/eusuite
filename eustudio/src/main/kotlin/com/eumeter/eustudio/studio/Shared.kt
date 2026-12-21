@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,6 +58,7 @@ import com.eumeter.look.EuSection
 import com.eumeter.look.EuSetting
 import com.eumeter.look.EuSettingAnchor
 import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuThemeRow
 import com.eumeter.look.EuTones
 import com.eumeter.look.EuTonesRow
@@ -112,7 +112,7 @@ fun <T> Pick(shown: String, options: List<Pair<T, String>>, modifier: Modifier =
 fun ChoiceRow(icon: ImageVector?, name: String, about: String, onClick: () -> Unit, chosen: Boolean = false, enabled: Boolean = true, end: (@Composable () -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
     val faint = if (enabled) 1f else 0.38f
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (chosen) c.secondaryContainer else c.surfaceContainer)
+    Row(Modifier.fillMaxWidth().clip(EuShapes.Card).background(if (chosen) c.secondaryContainer else c.surfaceContainer)
         .clickable(enabled = enabled, onClick = onClick).padding(start = 12.dp, end = if (end == null) 12.dp else 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, Modifier.size(22.dp), tint = c.primary.copy(alpha = faint)); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {

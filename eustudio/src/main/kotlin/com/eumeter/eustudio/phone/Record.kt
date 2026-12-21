@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +58,7 @@ import com.eumeter.eustudio.Pitch
 import com.eumeter.eustudio.studio.Studio
 import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import kotlinx.coroutines.delay
 
@@ -159,7 +159,7 @@ private fun RecordStrip(s: Studio) {
         var sofar by remember { mutableStateOf(emptyList<com.eumeter.eustudio.Note>()) }
         LaunchedEffect(on) { while (on) { androidx.compose.runtime.withFrameNanos { }; sofar = s.recordedSoFar() } }
         val all = pat.notes + sofar
-        Canvas(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceContainerHigh)) {
+        Canvas(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp).clip(EuShapes.Small).background(colors.surfaceContainerHigh)) {
             val len = pat.length.coerceAtLeast(0.25)
             val lo = (all.minOfOrNull { it.pitch } ?: 60) - 1; val hi = (all.maxOfOrNull { it.pitch } ?: 72) + 1
             fun y(pitch: Int) = size.height * (1f - (pitch - lo).toFloat() / (hi - lo))
@@ -180,7 +180,7 @@ private fun Taps(s: Studio, modifier: Modifier, toNotes: () -> Unit) {
     val piece = (s.instrument as? DrumInstrument)?.pieces?.minByOrNull { it.pitch }?.pitch ?: 60
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Tap a rhythm on the pad and it becomes notes for ${s.track?.name ?: "the chosen track"}.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
+        Box(Modifier.fillMaxWidth().height(220.dp).clip(EuShapes.Card).background(colors.surfaceVariant)
             .pointerInput(piece) {
                 awaitPointerEventScope {
                     while (true) {
@@ -259,7 +259,7 @@ private fun RecordButton(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     androidx.compose.material3.FilledTonalIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(56.dp).semantics { contentDescription = if (on) "Stop recording" else "Record" },
         colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(containerColor = if (on) colors.error else colors.secondaryContainer)) {
-        if (on) Box(Modifier.size(16.dp).background(colors.onError, RoundedCornerShape(3.dp)))
+        if (on) Box(Modifier.size(16.dp).background(colors.onError, EuShapes.Badge))
         else Box(Modifier.size(22.dp).background(colors.error.copy(alpha = if (enabled) 1f else 0.38f), androidx.compose.foundation.shape.CircleShape))
     }
 }

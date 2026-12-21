@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +46,7 @@ import com.eumeter.eustudio.studio.HearIt
 import com.eumeter.eustudio.studio.Studio
 import com.eumeter.look.EuFitLabel
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 
 /**
@@ -152,7 +152,7 @@ private fun WaveDrawing(s: Studio, inst: WaveInstrument) {
     val instNow by rememberUpdatedState(inst)
     val line = MaterialTheme.colorScheme.primary
     val mid = MaterialTheme.colorScheme.outlineVariant
-    Canvas(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+    Canvas(Modifier.fillMaxWidth().height(180.dp).clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant)
         .pointerInput(Unit) {
             var last: Offset? = null
             fun put(a: Offset, b: Offset) {

@@ -90,6 +90,7 @@ import com.eumeter.look.EuSetting
 import com.eumeter.look.EuSettingAnchor
 import com.eumeter.look.EuSettingsGroup
 import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTheme
 import com.eumeter.look.EuThemeChoice
 import com.eumeter.look.EuTopBar
@@ -356,7 +357,7 @@ private fun Desk(s: Studio, act: PhoneDoor, onSettings: () -> Unit) {
 @Composable
 internal fun WordButton(icon: ImageVector, word: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface, main: Boolean = false, says: String = word) {
     val c = if (main) MaterialTheme.colorScheme.onSecondaryContainer else tint
-    androidx.compose.material3.Surface(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 52.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    androidx.compose.material3.Surface(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 52.dp), shape = EuShapes.Card,
         color = if (main) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, contentColor = if (enabled) c else c.copy(alpha = 0.38f)) {
         Column(Modifier.padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon, if (says != word) says else null)

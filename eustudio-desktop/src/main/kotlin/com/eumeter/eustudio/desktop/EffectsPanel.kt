@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +40,7 @@ import com.eumeter.eustudio.UnknownEffect
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 
 /**
@@ -144,7 +144,7 @@ private fun EffectList(
         }
         list.forEachIndexed { k, e ->
             fun set(n: Effect, save: Boolean = false) = onChange(list.toMutableList().also { it[k] = n }, save)
-            Surface(color = colors.surface, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = colors.surface, shape = EuShapes.Small, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(36.dp)) {
                         if (e !is UnknownEffect) {

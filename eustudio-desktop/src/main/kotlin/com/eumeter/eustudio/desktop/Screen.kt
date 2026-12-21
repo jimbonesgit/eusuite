@@ -26,6 +26,7 @@ import com.eumeter.look.EuSetting
 import com.eumeter.look.EuSettingAnchor
 import com.eumeter.look.EuSettingsGroup
 import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTheme
 import com.eumeter.look.EuThemeChoice
@@ -45,7 +46,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -379,7 +379,7 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
                 } else {
                     FilledTonalButton({ s.stopRecording() }) { Icon(Icons.Outlined.Stop, null, Modifier.size(18.dp), tint = colors.error); Gap(6.dp); EuLabel("Stop") }
                     // how loud it is hearing
-                    Box(Modifier.width(160.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceContainerHigh)) {
+                    Box(Modifier.width(160.dp).height(8.dp).clip(EuShapes.Badge).background(colors.surfaceContainerHigh)) {
                         Box(Modifier.fillMaxHeight().width((160 * Math.sqrt(level.toDouble()).coerceIn(0.0, 1.0)).dp).background(if (level > 0.95f) colors.error else colors.primary))
                     }
                     Text("${num(seconds)} s", style = MaterialTheme.typography.bodyMedium)

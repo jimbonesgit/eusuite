@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,6 +54,7 @@ import com.eumeter.eustudio.Starter
 import com.eumeter.eustudio.WaveInstrument
 import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 
 /** The chosen track and the instrument that plays it: everything about how it sounds. */
@@ -142,7 +142,7 @@ private fun DrawBox(values: List<Double>, low: Double, width: Dp, height: Dp, on
         last = k
         onDraw(work.toList())
     }
-    Canvas(Modifier.size(width, height).clip(RoundedCornerShape(8.dp)).background(colors.surface).press(
+    Canvas(Modifier.size(width, height).clip(EuShapes.Small).background(colors.surface).press(
         onDown = { at, _ -> last = -1; work.clear(); work.addAll(values); put(at); true }, onMove = { put(it) }, onUp = { last = -1; onDone() },
     )) {
         val zero = if (low < 0) h / 2 else h
@@ -230,7 +230,7 @@ private fun SamplerEditor(s: Studio, i: SamplerInstrument) {
         if (data == null) return@Column
         val total = data.seconds
         val end = i.end ?: total
-        Canvas(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)).background(colors.surface)) {
+        Canvas(Modifier.fillMaxWidth().height(110.dp).clip(EuShapes.Small).background(colors.surface)) {
             // the recording's outline: the loudest sample under each pixel
             val cols = size.width.toInt().coerceAtLeast(1)
             val per = maxOf(1, data.mono.size / cols)

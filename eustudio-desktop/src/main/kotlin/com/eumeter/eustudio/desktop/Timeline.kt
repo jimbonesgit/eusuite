@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -58,6 +57,7 @@ import com.eumeter.eustudio.Track
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuMouseTooltip
+import com.eumeter.look.EuShapes
 
 private val HEAD = 176.dp
 private val RULER = 22.dp
@@ -177,7 +177,7 @@ private fun TrackHead(s: Studio, t: Track) {
 internal fun Letter(letter: String, label: String, on: Boolean, onClick: () -> Unit) {
     EuMouseTooltip(label) {
         Box(
-            Modifier.padding(horizontal = 2.dp).size(22.dp).clip(RoundedCornerShape(4.dp))
+            Modifier.padding(horizontal = 2.dp).size(22.dp).clip(EuShapes.Badge)
                 .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { Text(letter, style = MaterialTheme.typography.labelSmall, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
