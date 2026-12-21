@@ -629,17 +629,13 @@ private fun Inbox(
         if (selection.active && e.type == KeyEventType.KeyDown && e.key == Key.Escape) { selection.clear(); true } else false
     }) {
         if (selection.active) Box(Modifier.padding(top = 6.dp, bottom = 0.dp)) { InboxSelectionBar(store, bus, link, selection, hits.map { it.conv }, if (wantsMail) threads else emptyList(), mail, delete) }
-        else if (arranging) Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            EuMark(30.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("eumessages", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // THE FAMILY'S BAR (eu-look EuTopBar; A2, 2026-12-21), the phone's: the mark, the name, this page's acts, the gear last.
+        // No rule under it: the search box follows.
+        else if (arranging) com.eumeter.look.EuTopBar("eumessages", onBack = null, divider = false, start = { EuMark(28.dp) }) {
             if (grid) EuIconAction(Icons.Outlined.Add, "Add to the grid", { gridState.adding = true }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
-            com.eumeter.ui.grid.EditDoneButton(onDone = { arrangingApps = false; gridState.arranging = false })
+            com.eumeter.ui.grid.EditDoneButton(onDone = { arrangingApps = false; gridState.arranging = false }, modifier = Modifier.padding(end = 8.dp))
         }
-        else Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            EuMark(30.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("eumessages", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        else com.eumeter.look.EuTopBar("eumessages", onBack = null, divider = false, start = { EuMark(28.dp) }) {
             // NEW: start a conversation (NewChat.kt): the phone's plus, its name on demand
             EuIconAction(Icons.Outlined.Add, "New conversation (Ctrl+N)", new, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
             // writing mail is eumail's: its own composer, by a link
