@@ -71,6 +71,6 @@ internal fun OnTheOtherDevice(model: LockModel) {
     Text("On your $other", style = MaterialTheme.typography.titleMedium)
     Hint("1. eusync there must already sync your eumeter record, as it does here.\n" +
         "2. Open eusafe. It says your vault is in eusync: choose “Open your vault on this $other” (or “I already have a vault”). It is fetched while you watch.\n" +
-        "3. Choose how eusafe opens there (${if (other == "computer") "a passphrase" else "a PIN, and the fingerprint"}), then type your 24 words, once: it opens by itself.")
+        "3. Choose how eusafe opens there (${if (other == "computer") "a passphrase" else "a PIN, and the fingerprint"}), then type your 24 words, once: it opens by itself. No words to hand? Choose Get in from your other device there, and use Let another device in below.")
     Hint("From then on, a password changed on one is on the other after a Quick sync on each.")
 }

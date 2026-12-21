@@ -134,6 +134,13 @@ interface LockPlatform {
     fun roomsDir(): java.io.File? = null
 
     /**
+     * `handover/` in eusafe's own carry folder, which eusync takes between the person's devices with the vault
+     * ([com.eumeter.keys.core.Handover]); null without eusync. Asking for it lets eusync carry the folder, as
+     * opening [LockModel.EUSYNC_REF] does: a device with no vault yet asks through it.
+     */
+    fun handoverDir(): java.io.File? = null
+
+    /**
      * WHETHER EUSYNC MAY CARRY WHAT IS SHARED WITH PEOPLE (Jim, 2026-12-15: people are informed first). Null:
      * never asked on this device; the person answers a plain question once, and can change it under Sharing.
      * Until it is true nothing of `with/` is there for eusync, and [roomsDir] is null.
@@ -1556,6 +1563,194 @@ class LockModel(
         }
     }
 
+    // ---- the way in, handed from one device to another (docs/EUSAFE.md §14.24) -------------------------
+
+    /** The new device's side, as its page shows it. */
+    sealed interface HandNew {
+        data object Off : HandNew
+        /** Asked; nothing came back yet. */
+        data object Waiting : HandNew
+        /** The six figures to type into the other device. */
+        data class Figures(val figures: String) : HandNew
+        data class Failed(val why: String) : HandNew
+    }
+    var handNew by mutableStateOf<HandNew>(HandNew.Off); private set
+    private var handNewJob: kotlinx.coroutines.Job? = null
+
+    /** The side that has the vault. */
+    sealed interface HandHave {
+        data object Off : HandHave
+        data object Waiting : HandHave
+        /** The other device has shown its figures: they are typed here. */
+        data object Typing : HandHave
+        data object Done : HandHave
+        data class Failed(val why: String) : HandHave
+    }
+    var handHave by mutableStateOf<HandHave>(HandHave.Off); private set
+    private var handHaveJob: kotlinx.coroutines.Job? = null
+    @Volatile private var handTyped: String? = null
+    internal var handPollMs = 2_000L
+    internal var handCarryMs = 10_000L
+    internal var handSessionMs = com.eumeter.keys.core.Handover.SESSION_MS
+    internal var handFiguresMs = com.eumeter.keys.core.Handover.FIGURES_MS
+
+    private fun handRead(dir: java.io.File, name: String): JSONObject? = runCatching {
+        val f = java.io.File(dir, name)
+        if (!f.isFile || f.length() > com.eumeter.keys.core.Handover.MAX_FILE) null else com.eumeter.keys.core.Handover.parse(f.readText())
+    }.getOrNull()
+    private fun handWrite(dir: java.io.File, name: String, text: String) { dir.mkdirs(); com.eumeter.common.SafeFile.writeText(java.io.File(dir, name), text) }
+    /** eusync is asked to carry now, unless it is already at it. Its answer is shown by the pages that follow it. */
+    private suspend fun handCarry() { if (!eusyncAsking && eusync?.running != true) askEusync(carry = true) }
+
+    /**
+     * THE NEW DEVICE asks the one that has the vault for its way in. [keyIds]: the vault eusync brought here; what
+     * arrives must be that vault's. [then] gets the words' bytes as a phrase (the caller opens the vault with it, with
+     * the PIN it chose before). Runs until it has them, fails, or [stopBringing].
+     */
+    fun bringFromOtherDevice(keyIds: () -> Set<String>, then: (Phrase) -> Unit) {
+        handNewJob?.cancel()
+        val dir = platform.handoverDir()
+        if (dir == null) { handNew = HandNew.Failed("This works where eusync carries your vault, and eusync is not on this ${platform.deviceWord}. Type your 24 words instead."); return }
+        handNew = HandNew.Waiting
+        handNewJob = scope.launch {
+            val h = com.eumeter.keys.core.Handover
+            val mine = h.begin(System.currentTimeMillis())
+            var leftWhy: String? = "left"
+            try {
+                withContext(Dispatchers.IO) { handWrite(dir, h.NEW, mine.ask) }
+                handCarry()
+                val start = clock(); var carried = clock(); var revealed = false
+                while (true) {
+                    if (clock() - start > handSessionMs) { leftWhy = "late"; handNew = HandNew.Failed("Your other device did not answer in time. Nothing was handed over. Check that eusync runs on both, then try again."); return@launch }
+                    val m = withContext(Dispatchers.IO) { handRead(dir, h.HAVE) }
+                    mine.ended(m)?.let { why ->
+                        leftWhy = null
+                        handNew = HandNew.Failed(when (why) {
+                            "wrong" -> "The figures typed on your other device were not these. Nothing was handed over. Start again on both devices."
+                            "late" -> "The figures were not typed in time. Nothing was handed over. Start again on both devices."
+                            "other" -> "Another device asked at the same time, so your other device stopped. Nothing was handed over. Start again on both devices."
+                            else -> "Your other device stopped. Nothing was handed over."
+                        }); return@launch
+                    }
+                    val figures = mine.keyArrived(m)
+                    if (figures != null && !revealed) {
+                        withContext(Dispatchers.IO) { handWrite(dir, h.NEW, mine.reveal) }
+                        revealed = true; handNew = HandNew.Figures(figures); carried = 0
+                    }
+                    val e = if (revealed) mine.sealedArrived(m) else null
+                    if (e != null) {
+                        // the same check the typed words get: it must be the vault that is here
+                        val ok = try { VaultKeys.keyIdOf(e) in keyIds() } catch (t: Exception) { false }
+                        if (!ok) { e.fill(0); leftWhy = "other"; handNew = HandNew.Failed("What your other device sent opens a different vault than the one eusync brought here. Nothing was changed."); return@launch }
+                        leftWhy = null
+                        withContext(Dispatchers.IO) { handWrite(dir, h.NEW, "{}") }
+                        handNew = HandNew.Off
+                        val p = try { Phrase(e) } finally { e.fill(0) }
+                        then(p)
+                        return@launch
+                    }
+                    if (clock() - carried >= handCarryMs) { carried = clock(); handCarry() }
+                    kotlinx.coroutines.delay(handPollMs)
+                }
+            } finally {
+                mine.wipe()
+                // what was asked is taken back, so nothing answers it later (the keys are gone with this in any case)
+                leftWhy?.let { why -> runCatching { handWrite(dir, com.eumeter.keys.core.Handover.NEW, com.eumeter.keys.core.Handover.end(mine.id, why)) }; if (handNew !is HandNew.Failed) handNew = HandNew.Off }
+            }
+        }
+    }
+    fun stopBringing() { handNewJob?.cancel(); handNewJob = null; if (handNew !is HandNew.Failed) handNew = HandNew.Off }
+    fun clearBringing() { handNewJob?.cancel(); handNewJob = null; handNew = HandNew.Off }
+
+    /** Why a hand-over cannot start from this device; null: it can. */
+    fun handHaveRefusal(): String? = when {
+        !isOpen -> "eusafe is locked."
+        !withEusync -> "This works where eusync carries your vault to your other devices. Here it is kept ${if (record?.folderRef.isNullOrEmpty()) "on this ${platform.deviceWord} only" else "in a folder of your choosing"}: on the other device, type your 24 words."
+        platform.handoverDir() == null -> "eusync is not on this ${platform.deviceWord}."
+        else -> null
+    }
+
+    /**
+     * THE DEVICE THAT HAS THE VAULT waits for a new device to ask, then for the six figures. [entropy]: a fresh proof
+     * ([fresh]); kept only until this ends, and wiped then, however it ends.
+     */
+    fun giveToOtherDevice(entropy: ByteArray) {
+        handHaveJob?.cancel()
+        val dir = platform.handoverDir()
+        val no = handHaveRefusal()
+        if (no != null || dir == null) { entropy.fill(0); handHave = HandHave.Failed(no ?: "eusync is not on this ${platform.deviceWord}."); return }
+        handHave = HandHave.Waiting; handTyped = null
+        handHaveJob = scope.launch {
+            val h = com.eumeter.keys.core.Handover
+            var mine: com.eumeter.keys.core.Handover.Have? = null
+            var leftWhy: String? = "left"
+            // an ask or an ending already lying there was not made for this: only one that comes, or one fresh enough
+            val before = withContext(Dispatchers.IO) { handRead(dir, h.NEW) }?.takeIf { it.optString("t") != "ask" }?.optString("id")
+            try {
+                handCarry()
+                val start = clock(); var carried = clock(); var figuresAt = 0L
+                while (true) {
+                    if (!isOpen) { handHave = HandHave.Off; return@launch }
+                    if (clock() - start > handSessionMs) { leftWhy = "late"; handHave = HandHave.Failed("No device asked in time. Nothing was handed over."); return@launch }
+                    val m = withContext(Dispatchers.IO) { handRead(dir, h.NEW) }
+                    val cur = mine
+                    if (cur == null) {
+                        if (m != null && m.optString("id") != before) h.answer(m, System.currentTimeMillis())?.let { a ->
+                            mine = a
+                            withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, a.key) }
+                            carried = 0
+                        }
+                    } else {
+                        // Before any figures are on a screen, a newer ask simply takes the place of the one answered (the
+                        // person started again on the new device; answering is always safe: fresh keys, nothing given).
+                        if (m != null && m.optString("id") != cur.id && m.optString("t") == "ask" && figuresAt == 0L) {
+                            h.answer(m, System.currentTimeMillis())?.let { a ->
+                                cur.wipe(); mine = a
+                                withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, a.key) }
+                                carried = 0
+                            }
+                        } else if (m != null && m.optString("id") != cur.id && m.optString("t") == "ask") {
+                            leftWhy = "other"; handHave = HandHave.Failed("Another device asked at the same time. Nothing was handed over. Start again, with only the one device asking."); return@launch
+                        }
+                        if (m != null && m.optString("id") == cur.id && m.optString("t") == "end") {
+                            leftWhy = null; handHave = HandHave.Failed("The other device stopped. Nothing was handed over."); return@launch
+                        }
+                        if (cur.revealIsFalse(m)) {
+                            leftWhy = "other"; handHave = HandHave.Failed("What arrived from the other device had been changed on the way. Nothing was handed over. Start again on both devices."); return@launch
+                        }
+                        if (figuresAt == 0L && cur.revealArrived(m)) { figuresAt = clock(); handHave = HandHave.Typing }
+                        if (figuresAt != 0L) {
+                            if (clock() - figuresAt > handFiguresMs) { leftWhy = "late"; handHave = HandHave.Failed("The figures were not typed in time. Nothing was handed over. Start again on both devices."); return@launch }
+                            val typed = handTyped
+                            if (typed != null) {
+                                handTyped = null
+                                val sealed = if (isOpen) cur.seal(typed, entropy) else null
+                                if (sealed == null) { leftWhy = "wrong"; handHave = HandHave.Failed("Those are not the figures your other device shows. Nothing was handed over. Start again on both devices."); return@launch }
+                                leftWhy = null
+                                withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, sealed) }
+                                handHave = HandHave.Done
+                                askEusync(carry = true)
+                                return@launch
+                            }
+                        }
+                    }
+                    if (clock() - carried >= handCarryMs) { carried = clock(); handCarry() }
+                    kotlinx.coroutines.delay(if (figuresAt != 0L) 200 else handPollMs)
+                }
+            } finally {
+                entropy.fill(0); handTyped = null
+                val a = mine
+                a?.wipe()
+                if (leftWhy != null && a != null) { runCatching { handWrite(dir, com.eumeter.keys.core.Handover.HAVE, com.eumeter.keys.core.Handover.end(a.id, leftWhy!!)) }; scope.launch { handCarry() } }
+                if (leftWhy == "left" && handHave !is HandHave.Failed) handHave = HandHave.Off
+            }
+        }
+    }
+    /** The six figures, typed: one try. */
+    fun handFigures(text: String): Boolean { val f = com.eumeter.keys.core.Handover.typed(text) ?: return false; if (handHave != HandHave.Typing) return false; handTyped = f; return true }
+    fun stopGiving() { handHaveJob?.cancel(); handHaveJob = null; if (handHave !is HandHave.Failed && handHave != HandHave.Done) handHave = HandHave.Off }
+    fun clearGiving() { handHaveJob?.cancel(); handHaveJob = null; handHave = HandHave.Off }
+
     /** The carry folder as it was last read ([com.eumeter.keys.core.CarryFolder.stamp]). */
     @Volatile private var carrySeen: String? = null
     private fun carryNow(r: DeviceRecord): String? = if (r.folderRef != EUSYNC_REF) null
@@ -1906,6 +2101,7 @@ class LockModel(
         pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false); sshAsk?.answer?.complete(false)
         pairAsk = null; passkeyAsk = null; fillAsk = null; sshAsk = null
         locks++
+        clearGiving()   // a hand-over to another device ends with the lock: the proof it held is wiped
     }
 
     /** Why it locked, in the person's words; null when they locked it themselves or eusafe has only just started. */

@@ -206,6 +206,7 @@ class DesktopPlatform(
     }
 
     override fun roomsDir(): File? = if (eusyncHere && peopleCarry == true) File(dataDir, "carry/with") else null
+    override fun handoverDir(): File? = if (eusyncHere) File(dataDir, "carry/" + com.eumeter.keys.core.Handover.DIR).also { privateDir(File(dataDir, "carry")); privateDir(it) } else null
 
     override fun vaultBroughtHere(): Boolean = File(dataDir, "carry/" + com.eumeter.keys.core.Layout.HEADER).let { it.isFile && it.length() > 0 }
 

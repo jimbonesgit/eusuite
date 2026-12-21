@@ -346,7 +346,7 @@ fun WelcomeScreen(model: LockModel) {
             Hint("Everything you keep in eusafe is in that vault. Don't set up a new one here: it would be a second, separate vault.")
             Door(Icons.Outlined.Lock, "Start a separate new vault instead", "Only if you really want a second vault, with its own 24 words.") { newVault(null) }
         } else {
-            Door(Icons.Outlined.Devices, "I already have a vault", "You have used eusafe before: on another device, on this $d before it was reset, or with a backup folder. Bring what you kept here with your 24 words.", onClick = model::beginRecover)
+            Door(Icons.Outlined.Devices, "I already have a vault", "You have used eusafe before: on another device, on this $d before it was reset, or with a backup folder. Bring what you kept here with your 24 words, or straight from your other device.", onClick = model::beginRecover)
             Door(Icons.Outlined.Lock, "Set up eusafe", "New to eusafe: how it opens on this $d, then 24 recovery words on paper. Have a pen ready.") { newVault(null) }
             when (state) {
                 LockModel.Elsewhere.LOOKING -> if (model.platform.eusyncHere) Hint("Looking in eusync for a vault of yours…")
@@ -558,6 +558,7 @@ fun BackupFolderScreen(model: LockModel, afterWords: Boolean = false, back: () -
                 Hint("eusync takes a locked copy of your vault to your other devices. It cannot open it: only your 24 words do.")
                 EusyncStanding(model)
                 OnTheOtherDevice(model)
+                HandoverGive(model)
             } else {
                 Hint("A locked copy of your vault is kept in ${r!!.folderLabel}. With that folder and your 24 words, everything comes back on a new $d.")
                 Text("On your $other", style = MaterialTheme.typography.titleMedium)
@@ -784,7 +785,20 @@ fun RecoverScreen(model: LockModel) {
             if (canFinger) SwitchRow("Also open with fingerprint", finger, detail = pl.quickNote.ifEmpty { null }) { finger = it }
         }
 
+        val vaultReady = !keyIds.isNullOrEmpty() && (!viaEusync || headerHere)
         Text(if (asksSecret) "3. Your 24 words" else "2. Your 24 words", style = MaterialTheme.typography.titleMedium)
+        // WITHOUT THE WORDS (docs/EUSAFE.md §14.24): a device of theirs that has eusafe open lets this one in. Only with
+        // eusync, which carries it; after the PIN, as the words are (Jim, 2026-12-21: the way in before the words).
+        var handed by remember { mutableStateOf<Phrase?>(null) }
+        if (viaEusync) {
+            HandoverBring(model, ready = vaultReady && pinOk && handed == null,
+                notReady = if (handed != null) "Opening…" else if (!vaultReady) "Once eusync has brought your vault here, your other device can let this one in without the words."
+                    else if (pl.quickNeedsSecret) "Choose the passphrase above first: then your other device can let this one in without the words." else "Choose the PIN or passphrase above first: then your other device can let this one in without the words.",
+                keyIds = { keyIds.orEmpty() }) { p -> handed = p }
+            // (a refusal leaves the page as it was: the words, or another hand-over, can follow)
+            LaunchedEffect(handed, pinOk) { val p = handed; if (p != null && pinOk) { go(p); kotlinx.coroutines.delay(300); while (model.busy) kotlinx.coroutines.delay(200); handed = null } }
+            Hint("Or type them:")
+        }
         Hint("Numbers, commas and capitals don't matter, and the first four letters of a word are enough. " +
             "If you can't read one word, type ? in its place: eusafe can work out one.")
         WordsField(words, { words = it; verdict = null }, "Recovery phrase")
@@ -813,7 +827,6 @@ fun RecoverScreen(model: LockModel) {
         // who closed the app then had nothing kept and found the first page again the next day.
         // whole, or 24 places with one word unknown ("?") or one slip: the repair is tried too
         val whole = remember(words) { PhraseReader.read(words).let { it.phrase != null || it.slots.size + unknownWords(words) == 24 } }
-        val vaultReady = !keyIds.isNullOrEmpty() && (!viaEusync || headerHere)
         var autoTried by remember { mutableStateOf("") }
         // after a pause in the typing (a three-letter word may be the start of a longer one), and again whenever
         // anything changed after a failure: a corrected PIN or word goes on by itself too

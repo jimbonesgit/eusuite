@@ -3745,3 +3745,76 @@ the person in front of it. Changed:
 - "I already have a vault" now says who it is for before where the vault may be: "You have used eusafe before: on
   another device, on this phone before it was reset, or with a backup folder."
 Nothing else was changed: the doors' names stay as the set-up notes written for Jim the same day quote them.
+
+
+### 14.24 The way in, handed from a device that has it, 2026-12-21
+
+Jim, 2026-12-21, on docs/EUSAFE_HANDOVER.md: "agree with all recs". So: way C (six figures, no camera), no QR code
+now, and the messages may travel through eusync's folder. Built as that proposal says, with one change the hostile
+read of the protocol forced (below).
+
+**What a person does.** On the new device: first page › I already have a vault. eusync brings the locked vault; the
+person chooses the PIN or passphrase for this device (the way in still comes before anything else, Jim's rule of
+the same day); then, where the 24 words would be typed, there is "No words to hand? Get in from your other device".
+On the device that has eusafe open: home › Your other devices › Let another device in, its PIN or passphrase once
+more (as for showing the words). The new device then shows six figures; the person types them into the other
+device and presses "Let it in". The new device opens by itself. Nobody is asked to make a vault or to write down
+new words anywhere on this path, and the 24 words stay what they were: the way back when every device is gone.
+
+**The protocol** (`Handover`, eusafe-core; the comment at its head is the reference). Two small files in
+`handover/` of eusafe's carry folder, each written by one side only: `new.json` by the new device, `have.json` by
+the one that has the vault. (1) new: an id and a commitment, sha256 over its one-time X25519 public key and 32
+random bytes. (2) have: its own one-time public key and 32 random bytes. (3) new: the key and bytes it committed
+to. Both work out six figures from a hash of everything said. (4) have: only when the figures typed into it are
+its own, the 32 bytes under AES-256-GCM, the key by HKDF-SHA256 from the X25519 secret, salted with the same hash.
+One try; ten minutes for the whole; two minutes from the figures to their typing; the one-time keys are in memory
+only and wiped however it ends. The new device then checks what it opened against the vault eusync brought (the
+check typed words get) and wraps it under the PIN chosen before.
+
+**The change from the proposal: the figures are typed into the device that HAS the vault**, and that device shows
+none. The proposal had the computer's figures typed into the phone. Read as an attacker: the device that gives the
+secret away is then never told by the person that the figures matched; it would have to believe the new device's
+"they matched", and a device in the middle can send that as well as the real one. Typed into the giver, the giver
+itself compares. Showing nothing on the giver also means the figures cannot be typed from its own screen.
+
+**How it travels.** Through eusync's vault pass, which already carries eusafe's folder both ways on every Quick
+sync: each side asks eusync to carry when it has written (and every ten seconds while it waits), so a step takes
+one sync on each device. eusafe opens no connection. **Not built: the Bluetooth link as a quicker road** (it is
+eusync's, and this job's leave in eusync was the vault carrying only); **not built: a folder of the person's own
+choosing** (both devices would have to see it at once; with such a folder the words are typed).
+
+**Hostile pass, the protocol.** *Whoever holds the storage* reads and may rewrite every message. Its own keys in
+the middle give each side different figures (test: 200 runs, never equal; one blind try in a million by
+construction, since the commitment is fixed before the answer's random bytes exist and the answer's before the
+reveal). A reveal that is not what was committed to ends it and is said as "changed on the way". A second,
+different key for the same hand-over is not taken by the new device; a sealed message changed in any byte, from
+another key, for another hand-over, or replayed to a later one does not open. A public key chosen to give the
+all-zero secret is refused. *An abandoned hand-over* cannot be finished by anybody: the keys were never on a disk.
+An ask older than 15 minutes is not answered. *A second device asking* while the figures wait ends it (before any
+figures, a newer ask replaces the older: that is the person starting again). *The lock*: the giver locking ends
+it, wipes the proof it held, and tells the other side. *Files that lie*: over 4 KB or not ours, not read. *What is
+on disk afterwards*: an ask taken back (`{}` or an ending) and a sealed message nobody else can open; neither the
+figures nor the secret. *Not protected against*: a giver already taken over while unlocked (it has the secret
+anyway); a person who types figures read to them over the phone into their own unlocked eusafe after starting
+"Let another device in" themselves. The page says before the proof: "Only go on if the other device is in your
+hands. Nobody else ever needs this", and the new device says never to read the figures to anybody.
+*Honest limit, said on the page:* a way in given cannot be taken back from a device; the remedy is a new vault.
+
+**Hostile pass, the path as a tired person meets it.** New device, each screen: the first page leads with "Open
+your vault on this phone" when eusync knows of one; the page that brings it says where the vault is, then asks for
+the PIN, then offers the hand-over before the words field, greyed with the reason while the vault has not arrived
+or the PIN is not chosen ("Choose the PIN or passphrase above first…"). While waiting it lists the three things to
+do on the other device by the names on its screens. Every ending says what happened and that nothing was handed
+over, and offers "Try again"; the typed PIN stays in its fields throughout. The giver: its button sits on the page
+that already says how the vault stands with eusync; where the vault is not kept with eusync the page says so and
+that the words are typed instead, rather than offering a button that cannot work. Found and changed in this pass:
+a second start on the new device used to end the giver with "Another device asked" (now the newer ask is simply
+answered); the first page's "I already have a vault" said only "with your 24 words" (now also "or straight from
+your other device").
+
+**Run:** `HandoverTest` (5: the whole exchange; one try; a middle with its own keys; changed, replayed and swapped
+messages; stale, huge and foreign files) and `HandoverFlowTest` (4: a computer and a phone that has nothing, both
+real eusafes with eusync's real vault pass between them over a record held in memory: let in with six figures and
+the vault opens; wrong figures end both; a second device, a lock and no answer each end it; refused where eusync
+does not carry the vault). **Never tried:** on two real devices, with real eusync and its real timing (the "minute
+or two" on the pages is an estimate); no screen of it was seen; the phone is compiled only.

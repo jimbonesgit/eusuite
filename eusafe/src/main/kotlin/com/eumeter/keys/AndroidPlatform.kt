@@ -203,6 +203,12 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     /** Shared rooms: eusync writes and reads `files/carry/with/` over the family's door, which is open while a person has a room chosen ([CarryWants]). */
     override fun roomsDir(): java.io.File? = if (eusyncHere && peopleCarry == true) java.io.File(com.eumeter.seam.EuCarry.root(ctx), "with").also { it.mkdirs() } else null
 
+    /** The hand-over's two small files ride with the vault: asking for the folder opens the door for it, as bringing the vault does. */
+    override fun handoverDir(): java.io.File? = if (!eusyncHere) null else {
+        CarryWants.set(ctx, CarryWants.VAULT, true)
+        java.io.File(com.eumeter.seam.EuCarry.root(ctx), com.eumeter.keys.core.Handover.DIR).also { it.mkdirs() }
+    }
+
     override val peopleCarry: Boolean? get() = CarryWants.said(ctx, CarryWants.PEOPLE)
     override fun setPeopleCarry(on: Boolean) = CarryWants.set(ctx, CarryWants.PEOPLE, on)
 

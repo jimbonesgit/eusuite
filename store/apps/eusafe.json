@@ -118,6 +118,10 @@
      "text": "A daily copy of eumeter, eumessages and euweather, older ones kept by day, week and month."
     },
     {
+     "title": "A new device without the words",
+     "text": "A device of yours that has eusafe open can let another one in: six figures shown on the new one, typed into the old one. The 24 words stay the way back when every device is gone."
+    },
+    {
      "title": "A copy of the vault",
      "text": "Carried by eusync with every Quick sync, or in a folder you choose."
     }
@@ -249,6 +253,7 @@
   {
    "date": "2026-12-21",
    "items": [
+    "A new phone or computer can be let in by a device that already has eusafe open: it shows six figures, you type them into the other device, and it opens. No 24 words to type. Under Your other devices; needs eusync on both.",
     "One-time codes can come over from another authenticator app: choose its backup file (Aegis, 2FAS, andOTP, Proton Authenticator, or a list of links) under Bring in passwords. Each code goes into the login it belongs to where eusafe can tell, shown before you say yes.",
     "Travel, in Settings: choose the entries to keep on this device for a trip. The others leave it and come back when you choose your backup folder again.",
     "On the computer, quick find: Ctrl+Shift+Space from any program opens a small window to find an entry and copy its password, user name or code. Set the key in Settings.",
