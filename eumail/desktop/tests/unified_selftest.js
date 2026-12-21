@@ -143,10 +143,16 @@
         var NM = out.names = {};
         var sent = server3.rootFolder.getFolderWithFlags(F.SentMail);
         NM.sentFolder = !!sent;
-        // the person looks into Sent (or Thunderbird reads it by itself, some minutes after the account is added)
-        if (sent) about.displayFolder(sent.URI);
+        // an account just added: the list of its Sent is read at once, unasked (what the accounts' change starts; the
+        // account here was there from the start, so the test says "added" itself). Switched off, nothing is read.
+        Services.prefs.setBoolPref("eumail.names.readSent", false);
+        N.added(true); await wait(win, 4000);
+        NM.readOff = [id3.fullName, sent ? sent.getTotalMessages(false) : -1];
+        Services.prefs.setBoolPref("eumail.names.readSent", true);
+        N.added(true);
         NM.applied = !!(await until(win, function () { return id3.fullName == "Jim B"; }, 80));
         await until(win, bar, 20);
+        NM.shown = about.gFolder && about.gFolder.URI == one.URI;   // Sent was never opened by hand
         NM.name = id3.fullName;
         NM.bar = bar() ? bar().querySelector(".eumail-undo-text").textContent : null;
         NM.barButtons = bar() ? Array.from(bar().querySelectorAll("button")).map(function (b) { return b.textContent; }) : null;

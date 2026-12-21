@@ -2056,8 +2056,14 @@ eumail for weeks: the mails sent from here do not count, the last one from Gmail
 - After that once nothing changes by itself: the choice made, either way, or a name typed by hand in Thunderbird's
   settings, stays (kept with the identity: `eumail_name_sent`, `eumail_name_typed`, `eumail_name_choice`).
 - Sent not on this computer yet (a new account): the typed name is used and the line says so; it is looked at again
-  whenever a Sent folder has been read or gains a mail. eumail does not fetch Sent for this: Thunderbird reads it when
-  the person opens it, or by itself within some minutes for an account kept for offline use (Gmail's default).
+  whenever a Sent folder has been read or gains a mail. So that no mail leaves under the typed name meanwhile (Jim,
+  2026-12-21: yes), an account just added has the LIST of its Sent read at once: Thunderbird's own reading of a folder,
+  as a click on it does, the mails' headers and no mail's text or files (`readSent`; asked again at 1.5, 8, 30 and 90 s
+  until the account's folders are listed). Pref `eumail.names.readSent`, settings' "Read a new account's sent mail list
+  for it"; off, it waits until Thunderbird reads Sent by itself or the person opens it. An account that was there
+  before is not asked at a start. The test (28 checks now) says "added" itself for an account present from the
+  start and sees the stand-in asked for Sent's headers only, Sent never opened by hand; an account really added in the
+  account dialog while eumail runs was not driven.
 - An address whose Sent holds only mails written by Thunderbird (a POP account, a long-time Thunderbird user): nothing
   to go by, the typed name stands.
 - A send-as address added from Sent takes the same name (the newest not written by Thunderbird, else the last used).

@@ -25,6 +25,7 @@ class Store:
         self.log = []
         self.appended = []   # (mailbox, the mail's number there, the flags it was uploaded with), in order
         self.marked = set()  # (mailbox, number) of every mail the program then told the server was read
+        self.fetched = []    # (mailbox, what was asked of its mails), for each FETCH
         self.slow = {}   # mailbox → seconds an APPEND to it waits first (a slow server, for the tests that race it)
         for n in ("INBOX", "Drafts", "Sent", "Trash"):
             self.box(n)
@@ -195,6 +196,7 @@ class Imap(socketserver.StreamRequestHandler):
                         self.sync(); self.say(f"{tag} OK done")
                     elif cmd == "FETCH":
                         if uid: self.sync()
+                        S.fetched.append((self.selname, a[1]))
                         for n in self.numbers(a[0], uid): self.fetch(n, a[1], uid)
                         self.say(f"{tag} OK done")
                     elif cmd == "STORE":

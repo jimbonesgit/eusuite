@@ -12,7 +12,9 @@
  * foot of the main window with one click to keep the typed name, a line on eumail's settings page, a line under the
  * name in Thunderbird's account settings. After that once, nothing is changed again by itself: the choice made (either
  * way, here or by hand in Thunderbird's settings) stays. Sent not read yet (a new account): it is said so, and looked at
- * again whenever a Sent folder is read or gains a mail.
+ * again whenever a Sent folder is read or gains a mail. So that no mail leaves under the typed name meanwhile, an account
+ * just added has the LIST of its Sent read at once (Jim, 2026-12-21: yes): Thunderbird's own reading of a folder, as when
+ * it is clicked: the mails' headers, no mail's text or files (`readSent`, pref `eumail.names.readSent`).
  *
  * Kept with the identity, as Thunderbird keeps its own (mail.identity.<key>.…): eumail_name_sent (the name found),
  * eumail_name_typed (what was typed, when another was put in its place), eumail_name_choice ("sent" | "typed": decided),
@@ -24,6 +26,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, { MailServices: "resource:///modules/MailServices.sys.mjs" });
 
 const PREF = "eumail.names.fromSent";    // false: the typed name stands, nothing is looked for
+const READ = "eumail.names.readSent";    // false: a new account's Sent is not read for this; it waits until Thunderbird reads it
 let H = null;                            // { report, strip, openSettings }
 
 const on = () => Services.prefs.getBoolPref(PREF, true);
@@ -129,11 +132,62 @@ export async function sweep() {
   return out;
 }
 
+/**
+ * Asks Thunderbird to read the list of [account]'s Sent folders on its server (headers; what a click on the folder does),
+ * where an address of it is not decided and no sent mail of it is here yet. true when a Sent folder was there to ask.
+ * What it brings is seen by the watch below (FolderLoaded), which then takes the name.
+ */
+export function readSent(account) {
+  if (!on() || !Services.prefs.getBoolPref(READ, true) || !mailAccount(account)) return false;
+  const server = account.incomingServer;
+  if (server.type != "imap") return false;          // any other kind keeps its Sent on this computer already
+  if (!account.identities.some(i => i.email && !chr(i, "eumail_name_choice") && chr(i, "eumail_name_read") != "1")) return false;
+  let folders = [];
+  try { folders = server.rootFolder.getFoldersWithFlags(Ci.nsMsgFolderFlags.SentMail); } catch (e) {}
+  const main = Services.wm.getMostRecentWindow("mail:3pane");
+  let asked = false;
+  for (const f of folders) {
+    try { if (f.server.type == "imap" && !f.getFlag(Ci.nsMsgFolderFlags.Virtual)) { f.updateFolder(main ? main.msgWindow : null); asked = true; } } catch (e) { H?.report("sent list", e); }
+  }
+  return asked;
+}
+
+// an account just added: its folders are listed some seconds after it, so it is asked a few times until a Sent is there
+const waits = [1500, 8000, 30000, 90000];
+const askedFor = new Set();   // accounts whose Sent was asked for in this run
+let known = null;             // the accounts there were when last looked
+/** The accounts changed (or [all]: every account is looked at, for the tests): those new since last time are asked. */
+export function added(all = false) {
+  const now = lazy.MailServices.accounts.accounts.filter(mailAccount);
+  const fresh = now.filter(a => all || (known && !known.has(a.key)));
+  known = new Set(now.map(a => a.key));
+  for (const a of fresh) {
+    if (all) askedFor.delete(a.key);
+    let n = 0;
+    const go = () => {
+      if (askedFor.has(a.key)) return;
+      let ok = false;
+      try { ok = readSent(a); } catch (e) { H?.report("sent list", e); }
+      if (ok) { askedFor.add(a.key); return; }
+      if (n < waits.length) later(go, waits[n++]);
+    };
+    go();
+  }
+}
+const timers = new Set();     // (a timer nobody holds may be dropped before it fires)
+function later(fn, ms) {
+  const t = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+  timers.add(t);
+  t.initWithCallback(() => { timers.delete(t); fn(); }, ms, Ci.nsITimer.TYPE_ONE_SHOT);
+}
+
 /** From the start of mail on: at once, then whenever a Sent folder was read or gained a mail (a new account's Sent
  *  arrives some minutes after the account), and when an account or address is added. */
 export function watch(helpers) {
   H = helpers;
   Services.prefs.getDefaultBranch("").setBoolPref(PREF, true);
+  Services.prefs.getDefaultBranch("").setBoolPref(READ, true);
+  known = new Set(lazy.MailServices.accounts.accounts.filter(mailAccount).map(a => a.key));
   let timer = null;
   const soon = (ms = 2500) => {
     if (timer) return;
@@ -148,7 +202,7 @@ export function watch(helpers) {
     onFolderEvent(f, ev) { if (ev == "FolderLoaded" && sentish(f)) soon(); },
     onFolderAdded() {}, onMessageAdded() {}, onFolderRemoved() {}, onMessageRemoved() {}, onFolderPropertyChanged() {}, onFolderIntPropertyChanged() {}, onFolderBoolPropertyChanged() {}, onFolderUnicharPropertyChanged() {}, onFolderPropertyFlagChanged() {},
   }, Ci.nsIFolderListener.event);
-  Services.prefs.addObserver("mail.accountmanager.accounts", () => soon(5000));
+  Services.prefs.addObserver("mail.accountmanager.accounts", () => { soon(5000); try { added(); } catch (e) { H.report("sent list", e); } });
   Services.prefs.addObserver(PREF, () => soon(200));
   soon(3000);
 }

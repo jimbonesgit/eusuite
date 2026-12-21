@@ -71,6 +71,7 @@ const GROUPS = [
   ]],
   ["New mail and accounts", () => [
     flip("Your name on mail is the one your sent mail carries", "eumail.names.fromSent", "Off: the name typed when the account was set up, whatever your earlier mails said. Each address's line below says which name people see."),
+    flip("Read a new account's sent mail list for it", "eumail.names.readSent", "Right after an account is added, the list of its sent mail is read (no mail's text), so no mail leaves under the typed name first. Off: when Thunderbird reads it by itself.", { under: true, needs: () => bool("eumail.names.fromSent") }),
     ...UI.checked().flatMap(accountLines),
     act("Account settings", "Servers, addresses, signatures, folders: Thunderbird's page for every account.", "Open", () => UI.accountSettings(main())),
   ]],

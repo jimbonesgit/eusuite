@@ -267,7 +267,8 @@
     "On the computer, Attach opens eufiles to choose the files when eufiles stands in for GNOME Files. Settings, Writing and sending: Attach with eufiles.",
     "On the computer, more kinds of drag are taken as files when dropped on a mail being written, and what a drop carried is noted (its kinds only, never names) in eumail's folder, to find out why one was not taken.",
     "On the computer, with two or more accounts, one inbox holds every account's mail by date and is the first thing shown. Each account's own folders stay below it. Settings, Reading: One inbox for every account.",
-    "On the computer, the name people see on your mail is the one your own sent mail already carried, not whatever was typed when the account was added. eumail says so when they differ, with one click to keep the typed name. Settings, New mail and accounts, shows it for each address."
+    "On the computer, the name people see on your mail is the one your own sent mail already carried, not whatever was typed when the account was added. eumail says so when they differ, with one click to keep the typed name. Settings, New mail and accounts, shows it for each address.",
+    "When you add an account on the computer, eumail reads the list of its sent mail at once (not the mails themselves), so your first mail already goes out under the name people know."
    ]
   },
   {

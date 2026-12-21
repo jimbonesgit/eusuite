@@ -413,7 +413,8 @@ change is Jim's call).
   here, never fetched) that Thunderbird did not write (`EumailAddresses.byThunderbird`: Message-ID 8-4-4-4-12@), when it
   differs from the typed one; said at the foot of the window (Keep “typed”), on the settings page per address, and under
   Your Name in Thunderbird's am-main. Kept with the identity (`eumail_name_sent` / `_typed` / `_choice` / `_read`). Pref
-  `eumail.names.fromSent`. **Never change an identity's name any other way.** `tests/unified_test.py` covers both.
+  `eumail.names.fromSent`. An account just added has its Sent LIST read at once for this (`readSent`: `updateFolder`,
+  headers only; pref `eumail.names.readSent`). **Never change an identity's name any other way.** `tests/unified_test.py` covers both.
 - **Tests:** `python3 eumail/desktop/tests/compose_test.py <unpacked thunderbird>` (the composer's keys, suggestions, From; ~1 min), `python3 eumail/desktop/tests/search_test.py <unpacked thunderbird>` (search ranking against Thunderbird's
   own, suggestions' speed, in-place opening and Back; ~3 min), `python3 eumail/desktop/tests/ui_test.py <unpacked
   thunderbird>` (the module's touches; three starts, the third lent to a stand-in host with Drafts and Sent on

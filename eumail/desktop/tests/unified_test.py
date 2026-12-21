@@ -135,6 +135,11 @@ def main():
         check("before Sent is on this computer: the typed name, and it is said that the sent mail's name will be used",
               b.get("name") == TYPED and b.get("label") == f"People see you as: {TYPED} <{jim}>" and "No sent mail of this address is on this computer yet" in (b.get("note") or "") and b.get("button") is None, b)
         n = r.get("names") or {}
+        sent_asked = [what for box, what in store.fetched if box == "Sent"]
+        whole = [w for w in sent_asked if "[]" in w or "[TEXT" in w.upper() or "RFC822)" in w.upper() or "RFC822 " in w.upper()]
+        check("a new account's Sent list is read at once, unasked (its headers only), and not when that is switched off",
+              n.get("readOff") == [TYPED, 0] and n.get("applied") is True and n.get("shown") is True
+              and any(x[1] == "SELECT" and x[2] == "Sent" for x in store.log) and bool(sent_asked) and not whole, [n.get("readOff"), n.get("shown"), sent_asked])
         check("once Sent is read: the name its mails carried (the newest not written by Thunderbird), not the typed one",
               n.get("applied") is True and n.get("name") == SENT and n.get("kept") == [TYPED, SENT, "sent"], n)
         check("…said at once at the foot of the window, with one click to keep the typed name",
