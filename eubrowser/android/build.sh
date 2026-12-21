@@ -54,7 +54,10 @@ fi
 [ -f "$STORE" ] || { echo "keystore not found: $STORE" >&2; exit 1; }
 BT="$(ls -d "$MOZBUILD_STATE_PATH"/android-sdk-linux/build-tools/* | sort -V | tail -1)"
 mkdir -p "$HERE/out"
-"$BT/zipalign" -f -p 4 "$UNSIGNED" "$HERE/out/eubrowser-aligned.apk"
+# no path of this machine goes out inside the APK (scripts/release/neutral-apk.py; Jim, 2026-12-21)
+python3 -I "$REPO/scripts/release/neutral-apk.py" "$UNSIGNED" "$HERE/out/eubrowser-neutral.apk"
+"$BT/zipalign" -f -p 4 "$HERE/out/eubrowser-neutral.apk" "$HERE/out/eubrowser-aligned.apk"
+rm -f "$HERE/out/eubrowser-neutral.apk"
 # THE KEY CHANGE CARRIES ITS PROOF (2026-11-22). Until 2026-11-18 this script signed with the
 # release key; a phone that got eubrowser then refuses a build signed only with the family's
 # debug key ("signatures do not match"), and the only way round that was to uninstall, which

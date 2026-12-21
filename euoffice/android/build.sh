@@ -148,7 +148,10 @@ fi
 [ -f "$STORE" ] || { echo "keystore not found: $STORE" >&2; exit 1; }
 BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
 mkdir -p "$HERE/out"
-"$BT/zipalign" -f -p 4 "$UNSIGNED" "$HERE/out/euoffice-aligned.apk"
+# no path of this machine goes out inside the APK (scripts/release/neutral-apk.py; Jim, 2026-12-21)
+python3 -I "$REPO/scripts/release/neutral-apk.py" "$UNSIGNED" "$HERE/out/euoffice-neutral.apk"
+"$BT/zipalign" -f -p 4 "$HERE/out/euoffice-neutral.apk" "$HERE/out/euoffice-aligned.apk"
+rm -f "$HERE/out/euoffice-neutral.apk"
 "$BT/apksigner" sign --ks "$STORE" --ks-key-alias "$ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
   --out "$HERE/out/euoffice.apk" "$HERE/out/euoffice-aligned.apk"
 rm -f "$HERE/out/euoffice-aligned.apk"
