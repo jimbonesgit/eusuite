@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.eumeter.eukeyboard.swipe
+
+import android.content.Context
+import android.os.Build
+import android.os.UserManager
+import com.android.inputmethod.latin.BinaryDictionary
+import helium314.keyboard.keyboard.Keyboard
+import helium314.keyboard.latin.App
+import helium314.keyboard.latin.NgramContext
+import helium314.keyboard.latin.SuggestedWords
+import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
+import helium314.keyboard.latin.common.ComposedData
+import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.dictionary.DictionaryFactory
+import helium314.keyboard.latin.utils.DictionaryInfoUtils
+import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.SuggestionResults
+import helium314.keyboard.latin.utils.getSecondaryLocales
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * Swipe typing in eukeyboard (docs/EUKEYBOARD.md §6): a finished or passing swipe goes to the open engine in
+ * libeuswipe.so, never to a closed library. HeliBoard's own code asks here first for every swipe
+ * (DictionaryFacilitatorImpl.getSuggestionResults, laid by apply.py).
+ *
+ * What the engine is given: the letter keys of the keyboard on screen, as rectangles; the words of the main
+ * dictionaries of every language typed on this keyboard (so English and French swipe together when both are on one
+ * layout); the person's own kept and learnt words ([personal]); and, for the languages it was trained on, the model.
+ * Without the model, or for any other language, it matches by the shape of the path.
+ *
+ * Reading a main dictionary word by word takes seconds, so each language's list is kept in a file the system does
+ * not back up, and read again only when the app or a dictionary file is newer. The first swipe after a fresh
+ * install can therefore find the engine still being made: it then gives nothing, and the next ones work.
+ */
+object EuSwipe {
+    private const val TAG = "EuSwipe"
+    private const val MODEL_ASSET = "euswipe/swipe-model.bin"
+    /** The languages the model was trained on (its card, docs/models/swipe-typing in OpenSwipe). */
+    private val TRAINED = setOf("en", "fr", "de", "es")
+
+    @JvmStatic fun available(): Boolean = EuSwipeJni.loaded
+
+    /** The person's own words, "word" to a 0..255 weight, asked at every build of the engine (set by the words store). */
+    @Volatile @JvmStatic var personal: ((List<Locale>) -> List<Pair<String, Int>>)? = null
+
+    /** The letter keys on screen and the rectangle around them: the engine counts 0..1 across that rectangle. */
+    private class Board(keyboard: Keyboard) {
+        val keys = keyboard.sortedKeys.filter { it.code > 0 && Character.isLetter(it.code) }
+        val left = keys.minOfOrNull { it.x } ?: 0
+        val top = keys.minOfOrNull { it.y } ?: 0
+        val width = (keys.maxOfOrNull { it.x + it.width } ?: 0) - left
+        val height = (keys.maxOfOrNull { it.y + it.height } ?: 0) - top
+        val ok = keys.size >= 10 && width > 0 && height > 0
+        val labels = IntArray(keys.size) { Character.toLowerCase(keys[it].code) }
+        val boxes = FloatArray(keys.size * 4) {
+            val key = keys[it / 4]
+            when (it % 4) {
+                0 -> (key.x + key.width / 2f - left) / width
+                1 -> (key.y + key.height / 2f - top) / height
+                2 -> key.width / 2f / width
+                else -> key.height / 2f / height
+            }
+        }
+        val locales: List<Locale> = (listOf(keyboard.mId.locale) +
+            runCatching { getSecondaryLocales(keyboard.mId.subtype.rawSubtype.extraValue) }.getOrDefault(emptyList())).distinct()
+        val id = "$locales ${labels.contentToString()} ${boxes.contentToString()}"
+    }
+
+    private class Engine(val id: String, val handle: Long, val withModel: Boolean, val words: Int)
+
+    private val lock = Any()
+    private var engine: Engine? = null          // guarded by lock
+    private var wanted: String? = null          // guarded by lock: the keyboard last asked for
+    private var making: String? = null          // guarded by lock
+    private var failed: String? = null          // guarded by lock: not tried again on every swipe
+    private val maker by lazy { Executors.newSingleThreadExecutor { Thread(it, "euswipe-make").apply { priority = Thread.MIN_PRIORITY + 1 } } }
+
+    /** What the settings page says of the engine: null when none is made yet. */
+    @JvmStatic fun state(): String? = synchronized(lock) {
+        engine?.let { "${it.words} words, " + if (it.withModel) "with the model" else "by shape alone" }
+    }
+    @JvmStatic fun hasModel(context: Context): Boolean =
+        runCatching { context.assets.open(MODEL_ASSET).use { true } }.getOrDefault(false)
+
+    /** Makes the engine for this keyboard in the background, unless it is made or being made. Cheap to call often. */
+    @JvmStatic fun prepare(context: Context?, keyboard: Keyboard?) {
+        if (!available() || context == null || keyboard == null) return
+        val board = Board(keyboard)
+        if (!board.ok) return
+        start(context.applicationContext, board, false)
+    }
+
+    /** The person kept, learnt or forgot a word: the engine is made again with the words as they now stand. */
+    @JvmStatic fun wordsChanged(context: Context?, keyboard: Keyboard?) {
+        if (!available() || context == null || keyboard == null) return
+        val board = Board(keyboard)
+        if (board.ok) start(context.applicationContext, board, true)
+    }
+
+    /** The same, for whoever does not hold the keyboard (the words store): the keyboard last shown is made again. */
+    @JvmStatic fun wordsChanged() {
+        val (context, board) = synchronized(lock) { last } ?: return
+        start(context, board, true)
+    }
+    private var last: Pair<Context, Board>? = null   // guarded by lock: the application's context, never a view's
+
+    private fun start(context: Context, board: Board, again: Boolean) {
+        synchronized(lock) {
+            last = context to board
+            wanted = board.id
+            if (making == board.id) return
+            if (!again && (engine?.id == board.id || failed == board.id)) return
+            making = board.id
+        }
+        maker.execute {
+            try {
+                make(context, board)
+            } catch (e: Throwable) {
+                Log.e(TAG, "the swipe engine could not be made", e)
+                synchronized(lock) { failed = board.id }
+            } finally {
+                synchronized(lock) { if (making == board.id) making = null }
+            }
+        }
+    }
+
+    private fun make(context: Context, board: Board) {
+        val unlocked = Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
+            (context.getSystemService(Context.USER_SERVICE) as? UserManager)?.isUserUnlocked == true
+        val words = ByteArrayOutputStream()
+        var count = 0
+        for (locale in board.locales) {
+            val list = mainWords(context, locale)
+            words.write(list); count += list.count { it == '\n'.code.toByte() }
+        }
+        // the person's own words are few, asked every time, and never copied into the kept lists
+        if (unlocked) personal?.invoke(board.locales)?.forEach { (word, weight) ->
+            if (word.isNotBlank() && '\t' !in word && '\n' !in word) {
+                words.write("$word\t${weight.coerceIn(1, 255)}\n".toByteArray()); count++
+            }
+        }
+        if (count == 0) { synchronized(lock) { failed = board.id }; return }
+        val model = if (board.locales.first().language in TRAINED) modelFile(context)?.absolutePath.orEmpty() else ""
+        val out = IntArray(1)
+        val started = System.currentTimeMillis()
+        val handle = EuSwipeJni.nativeCreate(model.toByteArray(), board.labels, board.boxes, words.toByteArray(), out)
+        Log.i(TAG, "engine for ${board.locales}: $count words, model ${out[0] == 1}, ${System.currentTimeMillis() - started} ms, ok ${handle != 0L}")
+        synchronized(lock) {
+            if (handle == 0L) { failed = board.id; return }
+            if (wanted != board.id) { EuSwipeJni.nativeDestroy(handle); return }   // another keyboard meanwhile
+            val old = engine
+            engine = Engine(board.id, handle, out[0] == 1, count)
+            failed = null
+            old?.let { EuSwipeJni.nativeDestroy(it.handle) }   // under the lock: no swipe is inside it
+        }
+    }
+
+    /** The model, copied out of the APK once per installed build (the engine reads a file). Null when this build has none. */
+    private fun modelFile(context: Context): File? {
+        val out = File(context.noBackupFilesDir, "euswipe-model.bin")
+        return try {
+            val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            if (!out.isFile || out.lastModified() < updated) {
+                val part = File(out.parentFile, out.name + ".part")
+                context.assets.open(MODEL_ASSET).use { src -> part.outputStream().use { src.copyTo(it) } }
+                if (!part.renameTo(out)) { part.delete(); return null }
+            }
+            out
+        } catch (e: java.io.IOException) {
+            null   // no model in this build: shape matching
+        }
+    }
+
+    /** "word<TAB>frequency" lines of the main dictionaries of [locale], from the kept list when it is still true. */
+    private fun mainWords(context: Context, locale: Locale): ByteArray {
+        val cache = File(context.noBackupFilesDir, "euswipe-words-${locale.toLanguageTag()}.tsv")
+        val (extracted, inApk) = DictionaryFactory.getAvailableDictsForLocale(locale, context, false)
+        val files = extracted.toMutableList()
+        inApk.forEach { name -> DictionaryInfoUtils.extractAssetsDictionary(name, locale, context)?.let { files.add(it) } }
+        val updated = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        val newest = maxOf(updated, files.maxOfOrNull { maxOf(it.lastModified(), it.parentFile?.lastModified() ?: 0L) } ?: 0L)
+        if (cache.isFile && cache.lastModified() > newest) return cache.readBytes()
+        val started = System.currentTimeMillis()
+        val out = ByteArrayOutputStream()
+        for (file in files) {
+            val header = DictionaryInfoUtils.getDictionaryFileHeaderOrNull(file) ?: continue
+            if (header.mIdString.split(":").first() != Dictionary.TYPE_MAIN) continue
+            val dict = BinaryDictionary(file.absolutePath, 0, file.length(), false, locale, Dictionary.TYPE_MAIN, false)
+            try {
+                if (!dict.isValidDictionary) continue
+                var token = 0
+                do {
+                    val next = dict.getNextWordProperty(token)
+                    token = next.mNextToken
+                    val p = next.mWordProperty ?: continue
+                    val f = p.mProbabilityInfo?.mProbability ?: 0
+                    // 0 marks what a dictionary must not offer (the offensive words among them); not-a-word entries are shortcuts
+                    if (f <= 0 || p.mIsNotAWord || p.mIsPossiblyOffensive || p.mWord.isNullOrEmpty() || '\t' in p.mWord || '\n' in p.mWord) continue
+                    out.write("${p.mWord}\t$f\n".toByteArray())
+                } while (token != 0)
+            } finally {
+                dict.close()
+            }
+        }
+        val bytes = out.toByteArray()
+        Log.i(TAG, "read the words of $locale: ${bytes.size / 1024} KB in ${System.currentTimeMillis() - started} ms")
+        if (bytes.isNotEmpty()) runCatching {
+            val part = File(cache.parentFile, cache.name + ".part")
+            part.writeBytes(bytes)
+            if (!part.renameTo(cache)) part.delete()
+        }
+        return bytes
+    }
+
+    /**
+     * The words for a swipe, best first, as HeliBoard's suggestion code expects them. Null when there is no engine
+     * for this keyboard yet (it is then being made); an empty answer when the engine found nothing.
+     */
+    @JvmStatic fun results(
+        composed: ComposedData, ngram: NgramContext, keyboard: Keyboard, source: Dictionary?, blocked: (String) -> Boolean
+    ): SuggestionResults? {
+        if (!available()) return null
+        val board = Board(keyboard)
+        if (!board.ok) return null
+        val pointers = composed.mInputPointers
+        val n = pointers.pointerSize
+        val x = pointers.xCoordinates; val y = pointers.yCoordinates; val t = pointers.times
+        val points = FloatArray(n * 3) {
+            val i = it / 3
+            when (it % 3) {
+                0 -> (x[i] - board.left).toFloat() / board.width
+                1 -> (y[i] - board.top).toFloat() / board.height
+                else -> (t[i] - t[0]).toFloat()
+            }
+        }
+        val answer: String
+        synchronized(lock) {
+            val e = engine?.takeIf { it.id == board.id }
+            if (e == null) {
+                App.getApp()?.let { prepare(it, keyboard) }
+                return null
+            }
+            answer = if (n < 2) "" else String(EuSwipeJni.nativeDecode(e.handle, points, board.height.toFloat() / board.width, SuggestedWords.MAX_SUGGESTIONS))
+        }
+        val results = SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngram.isBeginningOfSentenceContext, false)
+        val from = source ?: Dictionary.DICTIONARY_HARDCODED
+        for (line in answer.split('\n')) {
+            val tab = line.indexOf('\t')
+            if (tab <= 0) continue
+            val word = line.substring(0, tab)
+            if (blocked(word)) continue
+            val nats = line.substring(tab + 1).toFloatOrNull() ?: continue
+            // the engine's scores are relative to its best word, in nats, 0 or less: kept in that order, well above
+            // the mark below which HeliBoard drops a suggestion
+            val score = (1_000_000 + (nats.coerceIn(-90f, 0f) * 10_000f).toInt()).coerceAtLeast(1)
+            val info = SuggestedWordInfo(word, "", score, SuggestedWordInfo.KIND_CORRECTION, from,
+                SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE)
+            results.add(info)
+            results.mRawSuggestions?.add(info)
+        }
+        return results
+    }
+}

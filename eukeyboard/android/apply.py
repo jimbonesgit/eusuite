@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""Lays eukeyboard's layer over HeliBoard's source.
+
+    python3 apply.py [<HeliBoard source tree>]     (default: ../../../eukeyboard-heliboard)
+
+eukeyboard is HeliBoard (github.com/HeliBorg/HeliBoard, GPL-3.0) with a thin layer of ours (Jim, 2026-12-21:
+"go ahead with all recs"; docs/EUKEYBOARD.md). This script IS that layer: it first returns the HeliBoard tree to
+exactly the pinned upstream commit, then makes each change below and lays the files of android/layer/. Moving to a
+new HeliBoard release is therefore: change the pin, run this again, mend whatever edit says HeliBoard moved, build.
+
+Every edit names the exact text it expects and fails loudly if that text is missing or ambiguous, so a release that
+moved something stops the build here with the name of the edit to look at.
+
+What the layer is (eukeyboard/CLAUDE.md has the rules):
+  - its own app id (com.eumeter.eukeyboard) and the name "eukeyboard"; HeliBoard is credited in About
+  - NO INTERNET, checked here and again on the built APK; the Contacts permission taken out with its setting
+  - no closed library, ever: HeliBoard's door for a person-supplied (Google) glide library is shut in every build
+  - swipe typing by the open engine (OpenSwipe, MIT, with LeanBitLab's changes), compiled into the app's own
+    native build as libeuswipe.so; its model laid as an asset when eukeyboard/fetch.sh --model has fetched it
+  - the family's look: one more colour scheme, "eumeter", the default by day and by night; HeliBoard's stay
+  - the person's words as plain files (layer/.../words), Keep in one press, Forget, the page "Your words"
+  - Japanese by a converter of our own, in both ways of typing it (layer/.../japanese)
+"""
+import hashlib, io, os, re, shutil, subprocess, sys, tarfile
+
+# THE PINS. HeliBoard 4.2 (the newest release marked Latest when eukeyboard started, 2026-12-21; 4.3 was in beta).
+PIN_TAG = "v4.2"
+PIN = "0c60dffb03a4e2e7a37cb82210f5299f93c03979"
+# The swipe engine: LeanBitLab/LeanType-Swipe-Plugin (MIT), whose plugin/app/src/main/cpp/engine is OpenSwipe's
+# engine (github.com/itsdestin/openswipe at e70d642a, MIT, (c) 2026 Destin Moss) with LeanBitLab's changes.
+SWIPE_PIN = "5d77eb7bc7708306ca0a28dfb366b7fc6c0c448d"
+SWIPE_ENGINE = "plugin/app/src/main/cpp/engine"
+# The engine's model (huggingface.co/youcoded/swipe-typing, MIT, trained on FUTO's MIT swipe data): laid only when
+# fetch.sh --model put it beside the repo and it is this very file.
+MODEL_SHA256 = "941272a7017229a73e07d1c0bd766757e739174db3a42fb622c26256b8c46110"
+
+APP_ID = "com.eumeter.eukeyboard"
+NAME = "eukeyboard"
+MARK = "mark-Q1.xml"     # eukeyboard/art: Q1 STANDS IN until Jim picks from docs/marks/eukeyboard-candidates.png
+
+here = os.path.dirname(os.path.abspath(__file__))
+repo = os.path.abspath(os.path.join(here, "..", ".."))
+beside = os.path.abspath(os.path.join(repo, ".."))
+layer = os.path.join(here, "layer")
+PALETTE = os.path.join(repo, "eu-look", "kotlin", "com", "eumeter", "look", "EuPalette.kt")
+COMMON = os.path.join(repo, "eu-common", "src", "main", "kotlin", "com", "eumeter", "common")
+# plain Kotlin of the family's, compiled into the app as source (never a copy kept in the layer)
+COMMON_FILES = ("SafeFile.kt", "CarryJournal.kt")
+
+
+def stop(msg):
+    sys.exit(f"eukeyboard layer: {msg}")
+
+
+def git(src, *args, capture=False, binary=False):
+    r = subprocess.run(["git", "-C", src, *args], check=True, text=not binary, capture_output=capture or binary)
+    return r.stdout if binary else (r.stdout.strip() if capture else None)
+
+
+def reset(src):
+    """Back to what HeliBoard shipped at the pin: tracked files restored, files we added removed. Ignored files
+    (build output, Gradle's caches) are left, so a rebuild stays incremental."""
+    try:
+        git(src, "cat-file", "-e", PIN + "^{commit}")
+    except subprocess.CalledProcessError:
+        stop(f"the pinned commit {PIN} ({PIN_TAG}) is not in {src}. Run eukeyboard/fetch.sh.")
+    git(src, "checkout", "-q", "--force", "--detach", PIN)
+    git(src, "clean", "-fdq")
+    if git(src, "status", "--porcelain", capture=True):
+        stop("the HeliBoard tree is not clean after the reset.")
+
+
+def palette():
+    """The family's tones, from the one place they are written (eu-look EuPalette.kt)."""
+    text = open(PALETTE, encoding="utf-8").read()
+    tones = {m.group(1): m.group(2).upper() for m in re.finditer(r"val (\w+) = Color\(0x([0-9A-Fa-f]{8})\)", text)}
+    if len(tones) < 10: stop(f"could not read the family palette from {PALETTE}.")
+    return tones
+
+
+def main(src, swipe, model_dir):
+    src = os.path.abspath(src)
+    if not os.path.isfile(os.path.join(src, "app", "build.gradle.kts")) or not os.path.isdir(os.path.join(src, ".git")):
+        stop(f"not a HeliBoard source tree: {src} (run eukeyboard/fetch.sh)")
+    if not os.path.isdir(os.path.join(swipe, ".git")):
+        stop(f"no swipe engine source at {swipe} (run eukeyboard/fetch.sh)")
+    reset(src)
+    print(f"eukeyboard layer over HeliBoard {PIN_TAG} ({PIN[:10]}) at {src}")
+    tones = palette()
+
+    def read(rel): return open(os.path.join(src, rel), encoding="utf-8").read()
+
+    def write(rel, text):
+        path = os.path.join(src, rel); os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w", encoding="utf-8").write(text)
+
+    def edit(rel, name, old, new, count=1):
+        """Replace `old`, which must occur exactly `count` times in `rel`."""
+        text = read(rel); n = text.count(old)
+        if n != count: stop(f"edit '{name}' expected its text {count}× in {rel}, found {n}. HeliBoard changed here.")
+        write(rel, text.replace(old, new))
+        print("  ·", name)
+
+    def must(rel, name, text, present=True):
+        if (text in read(rel)) != present:
+            stop(f"check '{name}': {rel} {'lacks' if present else 'holds'} {text!r}. HeliBoard changed here.")
+
+    # ── the licences this stands on ──
+    if "GNU GENERAL PUBLIC LICENSE" not in read("LICENSE")[:200] or "Version 3" not in read("LICENSE")[:200]:
+        stop("HeliBoard's LICENSE is no longer the GPL version 3. Read it, and record the change in docs/EUKEYBOARD.md.")
+    try:
+        git(swipe, "cat-file", "-e", SWIPE_PIN + "^{commit}")
+    except subprocess.CalledProcessError:
+        stop(f"the swipe engine's pinned commit {SWIPE_PIN} is not in {swipe}. Run eukeyboard/fetch.sh.")
+    if not git(swipe, "show", f"{SWIPE_PIN}:LICENSE", capture=True).startswith("MIT License"):
+        stop("the swipe engine's LICENSE is no longer MIT. Read it, and record the change in docs/EUKEYBOARD.md.")
+
+    G = "app/build.gradle.kts"
+    M = "app/src/main/AndroidManifest.xml"
+    J = "app/src/main/java/helium314/keyboard/"
+    R = "app/src/main/res/"
+
+    # ── identity: its own app, beside a real HeliBoard ──
+    edit(G, "app id", 'applicationId = "helium314.keyboard"', f'applicationId = "{APP_ID}"')
+    # one id in every build type: a debug build is the same app, as the family's debug builds are
+    edit(G, "no .debug id", '            applicationIdSuffix = ".debug"\n', "", count=2)
+    edit(G, "the APK's name", 'output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
+         'output.outputFileName = "eukeyboard-${variant.buildType}.apk"')
+    edit(G, "version says what it is built on", 'versionName = "4.2"', 'versionName = "4.2-eu"')
+    # HeliBoard names an NDK; the one on this machine is used when that one is not installed (EUKEYBOARD_NDK names another)
+    ndk_root = os.path.join(os.environ.get("ANDROID_HOME", os.path.expanduser("~/Android/Sdk")), "ndk")
+    want = "28.0.13004108"; must(G, "the NDK HeliBoard names", f'ndkVersion = "{want}"')
+    have = sorted(os.listdir(ndk_root), key=lambda v: [int(x) if x.isdigit() else 0 for x in v.split(".")]) if os.path.isdir(ndk_root) else []
+    ndk = os.environ.get("EUKEYBOARD_NDK") or (want if want in have else (have[-1] if have else want))
+    if ndk != want:
+        edit(G, f"NDK {ndk} (HeliBoard names {want}, not installed here)", f'ndkVersion = "{want}"', f'ndkVersion = "{ndk}"')
+
+    edit(R + "values/donottranslate.xml", "name", '<string name="english_ime_name" translatable="false">HeliBoard</string>',
+         f'<string name="english_ime_name" translatable="false">{NAME}</string>')
+    edit(R + "values/donottranslate.xml", "About says what it is built on",
+         '<string name="app_slogan" translatable="false">100% FOSS keyboard, based on AOSP.</string>',
+         '<string name="app_slogan" translatable="false">The keyboard of the eu family. Built on HeliBoard (GPL-3.0), itself built on the open keyboard of Android. No internet.</string>')
+    for kind in ("debug", "debugNoMinify"):
+        write(f"app/src/{kind}/res/values/strings.xml", '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n')
+    print("  · no \"HeliBoard debug\" names")
+    # every text the app shows under its own name, in every language; the texts of HeliBoard's gesture-data project
+    # (never shown here: they need the closed library) speak truly of HeliBoard and keep it
+    renamed = 0
+    res = os.path.join(src, "app", "src", "main", "res")
+    for d in sorted(os.listdir(res)):
+        f = os.path.join(res, d, "strings.xml")
+        if not d.startswith("values") or not os.path.isfile(f): continue
+        text = open(f, encoding="utf-8").read()
+
+        def one(m):
+            nonlocal renamed
+            if m.group(1).startswith("gesture_data") or "HeliBoard" not in m.group(0): return m.group(0)
+            renamed += 1
+            return m.group(0).replace("HeliBoard", NAME)
+        new = re.sub(r'<string name="([^"]+)"[^>]*>.*?</string>', one, text, flags=re.S)
+        if new != text: open(f, "w", encoding="utf-8").write(new)
+    if renamed < 10: stop(f"only {renamed} texts named HeliBoard. HeliBoard changed here.")
+    print(f"  · {renamed} texts say {NAME}")
+    for f, key in (("clip_provider.xml", "clipboard_provider_authority"), ("gesture_data.xml", "gesture_data_provider_authority")):
+        for kind in ("main", "debug", "debugNoMinify"):
+            rel = f"app/src/{kind}/res/values/{f}"
+            text = read(rel); new, n = re.subn(r'(<string name="%s"[^>]*>)helium314\.keyboard(\.debug)?\.' % key, r"\g<1>%s." % APP_ID, text)
+            if n != 1: stop(f"provider name {key} in {rel}. HeliBoard changed here.")
+            write(rel, new)
+    print("  · its own provider names")
+
+    # ── no internet, no contacts (Jim, 2026-12-21, decision 5: names come by Keep, not from the address book) ──
+    must(M, "no INTERNET upstream", "android.permission.INTERNET", present=False)
+    edit(M, "no Contacts permission", '    <uses-permission android:name="android.permission.READ_CONTACTS" />\n', "")
+    edit(J + "settings/screens/TextCorrectionScreen.kt", "no contacts setting",
+         "        Settings.PREF_USE_CONTACTS,\n        Settings.PREF_USE_APPS,\n", "        Settings.PREF_USE_APPS,\n")
+    edit(J + "settings/SettingsActivity.kt", "no contacts setting for the spell checker",
+         "                                settingsContainer[Settings.PREF_USE_CONTACTS]!!.Preference()\n", "")
+
+    # ── no closed library, in any build (docs/EUKEYBOARD.md §3.2) ──
+    U = J + "latin/utils/JniUtils.java"
+    edit(U, "no person-supplied library",
+         'if (!BuildConfig.BUILD_TYPE.equals("nouserlib") && userSuppliedLibrary != null) {',
+         'if (false) { // eukeyboard: no library from outside the APK is ever loaded')
+    edit(U, "no Google library from the system",
+         "        if (!sHaveGestureLib) {\n            // try loading google library, will fail unless the library is in system and this is a system app\n",
+         "        if (false) { // eukeyboard: never Google's closed glide library\n")
+    edit(J + "settings/screens/AdvancedScreen.kt", "no 'load gesture library' setting",
+         'if (BuildConfig.BUILD_TYPE != "nouserlib") SettingsWithoutKey.LOAD_GESTURE_LIB else null', "null")
+
+    # ── swipe by the open engine (layer/.../swipe, jni/euswipe) ──
+    SW = "com.eumeter.eukeyboard.swipe.EuSwipe"
+    edit(J + "latin/settings/SettingsValues.java", "glide is on with our engine",
+         "mGestureInputEnabled = JniUtils.sHaveGestureLib && ", f"mGestureInputEnabled = (JniUtils.sHaveGestureLib || {SW}.available()) && ")
+    edit(J + "settings/SettingsContainer.kt", "glide settings exist",
+         "if (JniUtils.sHaveGestureLib) createGestureTypingSettings(context)", f"if (JniUtils.sHaveGestureLib || {SW}.available()) createGestureTypingSettings(context)")
+    edit(J + "settings/screens/MainSettingsScreen.kt", "glide settings are listed",
+         "                if (JniUtils.sHaveGestureLib)\n                    Preference(\n                        name = stringResource(R.string.settings_screen_gesture),",
+         f"                if (JniUtils.sHaveGestureLib || {SW}.available())\n                    Preference(\n                        name = stringResource(R.string.settings_screen_gesture),")
+    edit(J + "settings/screens/TextCorrectionScreen.kt", "glide counts as on in text correction",
+         "val gestureEnabled = JniUtils.sHaveGestureLib && ", f"val gestureEnabled = (JniUtils.sHaveGestureLib || {SW}.available()) && ")
+    edit(J + "settings/WelcomeWizard.kt", "the welcome says glide",
+         "            if (JniUtils.sHaveGestureLib)\n                Text(\n                    stringResource(R.string.setup_welcome_additional_description),",
+         f"            if (JniUtils.sHaveGestureLib || {SW}.available())\n                Text(\n                    stringResource(R.string.setup_welcome_additional_description),")
+    F = J + "latin/DictionaryFacilitatorImpl.kt"
+    edit(F, "a swipe goes to the open engine",
+         "        val proximityInfoHandle = keyboard.proximityInfo.nativeProximityInfo\n        val weightOfLangModelVsSpatialModel = floatArrayOf(Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL)\n",
+         "        if (composedData.mIsBatchMode) // eukeyboard: the open swipe engine answers; null only while it is being made\n"
+         f"            {SW}.results(composedData, ngramContext, keyboard, dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN), ::isBlacklisted)?.let {{ return it }}\n"
+         "        val proximityInfoHandle = keyboard.proximityInfo.nativeProximityInfo\n        val weightOfLangModelVsSpatialModel = floatArrayOf(Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL)\n")
+    edit(J + "keyboard/KeyboardSwitcher.java", "the engine is made when a keyboard is shown",
+         "            keyboardView.setKeyboard(newKeyboard);\n            mCurrentInputView.setKeyboardTopPadding(newKeyboard.mTopPadding);\n",
+         "            keyboardView.setKeyboard(newKeyboard);\n"
+         f"            if (currentSettingsValues.mGestureInputEnabled) {SW}.prepare(mLatinIME, newKeyboard); // eukeyboard\n"
+         "            mCurrentInputView.setKeyboardTopPadding(newKeyboard.mTopPadding);\n")
+    edit("app/src/main/jni/Android.mk", "the swipe engine in the native build",
+         "include $(LOCAL_PATH)/CleanupNativeFileList.mk\n",
+         "include $(LOCAL_PATH)/CleanupNativeFileList.mk\n\n# eukeyboard: the open swipe engine, a second library\ninclude $(LOCAL_PATH)/euswipe/Android.mk\n")
+
+    # ── the person's words: plain files they own (com.eumeter.eukeyboard.words; docs/EUKEYBOARD.md §7) ──
+    W = "com.eumeter.eukeyboard.words"
+    edit(J + "keyboard/KeyboardSwitcher.java", "the words are read when the keyboard starts",
+         f"            if (currentSettingsValues.mGestureInputEnabled) {SW}.prepare(mLatinIME, newKeyboard); // eukeyboard\n",
+         f"            {W}.EuWords.start(mLatinIME); // eukeyboard\n"
+         f"            if (currentSettingsValues.mGestureInputEnabled) {SW}.prepare(mLatinIME, newKeyboard); // eukeyboard\n")
+    edit(F, "a word typed and left standing is counted",
+         "        if (words.size == 1) // ignore if more than a single word, which only happens with (badly working) spaceAwareGesture\n"
+         "            adjustConfidences(suggestion, wasAutoCapitalized)\n",
+         "        if (words.size == 1) // ignore if more than a single word, which only happens with (badly working) spaceAwareGesture\n"
+         "            adjustConfidences(suggestion, wasAutoCapitalized)\n"
+         "        // eukeyboard: the person's own words, in plain files. Only where the keyboard learns at all (this is not\n"
+         "        // reached for a password or incognito field, and personalised suggestions must be on).\n"
+         "        if (words.size == 1) currentlyPreferredDictionaryGroup.let { g ->\n"
+         "            val history = g.getSubDict(Dictionary.TYPE_USER_HISTORY) ?: return@let\n"
+         "            val main = g.getDict(Dictionary.TYPE_MAIN)\n"
+         f"            {W}.EuWords.used(history.mContext, suggestion, g.locale,\n"
+         "                main == null || main.isValidWord(suggestion) || main.isValidWord(suggestion.lowercase(g.locale)), wasAutoCapitalized)\n"
+         "        }\n")
+    edit(F, "a word taken back counts against it",
+         "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n",
+         f"        {W}.EuWords.undone(currentlyPreferredDictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)?.mContext, word, currentlyPreferredDictionaryGroup.locale) // eukeyboard\n"
+         "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n")
+    edit(J + "latin/LatinIME.java", "the strip's bin forgets the word in the files too",
+         "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n",
+         "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n"
+         f"        {W}.EuWords.forget(this, word); // eukeyboard\n")
+    S = J + "latin/suggestions/SuggestionStripView.kt"
+    edit(S, "keep this word for good, in one press",
+         "            context, suggestedWords, suggestionsStrip, this\n        )\n        isExternalSuggestionVisible = false\n",
+         "            context, suggestedWords, suggestionsStrip, this\n        )\n"
+         f"        {W}.EuStrip.mark(this, wordViews, suggestedWords, if (::listener.isInitialized) listener else null) // eukeyboard\n"
+         "        isExternalSuggestionVisible = false\n")
+    N = J + "settings/SettingsNavHost.kt"
+    edit(N, "Your words has a page",
+         "        composable(SettingsDestination.About) {\n            AboutScreen(onClickBack = ::goBack)\n        }\n",
+         "        composable(SettingsDestination.About) {\n            AboutScreen(onClickBack = ::goBack)\n        }\n"
+         f"        composable(\"eu_words\") {{ {W}.WordsScreen(onClickBack = ::goBack) }} // eukeyboard\n")
+    edit(J + "settings/screens/MainSettingsScreen.kt", "Your words is listed, after the languages",
+         "                Preference(\n                    name = stringResource(R.string.settings_screen_preferences),\n",
+         "                Preference( // eukeyboard\n                    name = stringResource(R.string.eu_words_title),\n"
+         "                    description = stringResource(R.string.eu_words_title_summary),\n"
+         "                    onClick = { helium314.keyboard.settings.SettingsDestination.navigateTo(\"eu_words\") },\n"
+         "                    icon = R.drawable.ic_dictionary\n                ) { NextScreenIcon() }\n"
+         "                Preference(\n                    name = stringResource(R.string.settings_screen_preferences),\n")
+    # the family's door: eusync, and only eusync, may carry the words folder, and only while the person has it on
+    edit(M, "the family's permission is named", '    <uses-permission android:name="android.permission.VIBRATE" />\n',
+         '    <uses-permission android:name="android.permission.VIBRATE" />\n'
+         '    <!-- eukeyboard: the family\'s signature permission, defined here too so the door is guarded whichever\n'
+         '         family app is installed first. Not a permission the person is asked for. -->\n'
+         '    <permission android:name="com.eumeter.permission.FAMILY_SEAM" android:protectionLevel="signature" />\n')
+    edit(M, "the family's door", '        <provider android:name="helium314.keyboard.latin.database.ClipboardContentProvider"\n',
+         f'        <provider android:name="{W}.EuKeyboardFamilyProvider"\n'
+         f'            android:authorities="{APP_ID}.family"\n'
+         '            android:exported="true"\n'
+         '            android:permission="com.eumeter.permission.FAMILY_SEAM" />\n'
+         '        <provider android:name="helium314.keyboard.latin.database.ClipboardContentProvider"\n')
+    edit(G, "the tests read real JSON", '    testImplementation("junit:junit:4.13.2")\n',
+         '    testImplementation("junit:junit:4.13.2")\n    testImplementation("org.json:json:20240303") // eukeyboard: the words store\'s tests\n')
+
+    # ── the family's look: one more colour scheme, the default; HeliBoard's stay beside it ──
+    K = J + "keyboard/KeyboardTheme.kt"
+    edit(K, "scheme name", '        const val THEME_VIOLETTE = "violette"\n',
+         '        const val THEME_VIOLETTE = "violette"\n        const val THEME_EUMETER = "eumeter" // eukeyboard: the family\'s tones\n')
+    edit(K, "scheme listed first, by day and by night",
+         "        fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(\n",
+         "        fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(\n            THEME_EUMETER,\n")
+    c = lambda t: f'"#{tones[t][2:]}".toColorInt()'
+    edit(K, "scheme colours",
+         "                THEME_VIOLETTE -> DefaultColors(\n",
+         "                THEME_EUMETER -> DefaultColors( // eukeyboard: eu-look EuPalette, read when the layer is laid\n"
+         "                    themeStyle,\n                    hasBorders,\n"
+         f"                    {c('AmberGlow')},\n"            # accent: what can be pressed, and the swipe's trail
+         f"                    {c('BackgroundDeep')},\n"       # background
+         f"                    {c('SurfaceElevated')},\n"      # a key
+         f"                    {c('SurfaceDark')},\n"          # a functional key
+         f"                    {c('SurfaceElevated')},\n"      # the space bar
+         f"                    {c('OnSurfaceWarm')},\n"        # key text
+         f"                    {c('OnSurfaceMuted')},\n"       # hint text
+         "                    keyboardBackground = backgroundImage\n                )\n"
+         "                THEME_VIOLETTE -> DefaultColors(\n")
+    D = J + "latin/settings/Defaults.kt"
+    edit(D, "dark by default, by day", "const val PREF_THEME_COLORS = KeyboardTheme.THEME_LIGHT", "const val PREF_THEME_COLORS = KeyboardTheme.THEME_EUMETER")
+    edit(D, "and by night", "const val PREF_THEME_COLORS_NIGHT = KeyboardTheme.THEME_DARK", "const val PREF_THEME_COLORS_NIGHT = KeyboardTheme.THEME_EUMETER")
+    edit(R + "values/strings.xml", "scheme's name",
+         '    <string name="theme_name_light" tools:keep="@string/theme_name_light">Light</string>\n',
+         '    <string name="theme_name_light" tools:keep="@string/theme_name_light">Light</string>\n'
+         '    <string name="theme_name_eumeter" tools:keep="@string/theme_name_eumeter" translatable="false">eumeter</string>\n')
+    T = J + "latin/utils/Theme.kt"
+    edit(T, "settings in the family's tones", "    val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {",
+         "    val colorScheme = if (com.eumeter.eukeyboard.look.EuScheme.OURS) com.eumeter.eukeyboard.look.EuScheme.of(dark)\n    else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {")
+    edit(T, "settings dark by default", "fun Theme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {",
+         "fun Theme(dark: Boolean = true, content: @Composable () -> Unit) { // eukeyboard: dark by default, always")
+    for rel in (R + "values/platform-theme.xml", R + "values-v31/platform-theme.xml"):
+        must(rel, "the settings window's theme", '<style name="platformActivityTheme"')
+
+    # ── the layer's own files, at the path they take in HeliBoard's tree; {{Tone}} is filled in .xml and .kt ──
+    laid = 0
+    for root, dirs, fs in os.walk(layer):
+        dirs.sort()
+        for f in sorted(fs):
+            if f.endswith((".pyc", ".swp")) or "__pycache__" in root: continue
+            rel = os.path.relpath(os.path.join(root, f), layer); dst = os.path.join(src, rel)
+            if os.path.exists(dst): stop(f"layer file {rel} would overwrite a HeliBoard file. HeliBoard changed here.")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if f.endswith((".xml", ".kt")):
+                text = open(os.path.join(root, f), encoding="utf-8").read()
+
+                def tone(m):
+                    if m.group(1) not in tones: stop(f"{rel} asks for tone {m.group(1)}, which eu-look does not have.")
+                    return tones[m.group(1)]
+                open(dst, "w", encoding="utf-8").write(re.sub(r"\{\{(\w+)\}\}", tone, text))
+            else:
+                shutil.copyfile(os.path.join(root, f), dst)
+            laid += 1
+    print(f"  · {laid} layer files laid (tones from eu-look: ground #{tones['BackgroundDeep'][2:]}, amber #{tones['AmberGlow'][2:]})")
+
+    # ── the family's plain Kotlin, as source ──
+    for f in COMMON_FILES:
+        dst = os.path.join(src, "app", "src", "main", "java", "com", "eumeter", "common", f)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.exists(dst): stop(f"{f} is already in the tree.")
+        shutil.copyfile(os.path.join(COMMON, f), dst)
+    print(f"  · eu-common as source: {', '.join(COMMON_FILES)}")
+
+    # ── the swipe engine's source, exactly as its pin has it ──
+    eng = os.path.join(src, "app", "src", "main", "jni", "euswipe", "engine")
+    tar = tarfile.open(fileobj=io.BytesIO(git(swipe, "archive", SWIPE_PIN, SWIPE_ENGINE, binary=True)))
+    n = 0
+    for m in tar.getmembers():
+        if not m.isfile(): continue
+        relm = os.path.relpath(m.name, SWIPE_ENGINE)
+        if relm.startswith("..") or os.path.isabs(relm): stop(f"the swipe engine's archive holds {m.name}.")
+        dst = os.path.join(eng, relm); os.makedirs(os.path.dirname(dst), exist_ok=True)
+        open(dst, "wb").write(tar.extractfile(m).read()); n += 1
+    for need in ("src/swipe_engine.cpp", "include/swipekb/swipe_engine.hpp", "LICENSE", "FUTO-SWIPE-DATA-LICENSE.txt"):
+        if not os.path.isfile(os.path.join(eng, need)): stop(f"the swipe engine at its pin lacks {need}.")
+    # the licences travel with the app (MIT asks for its notice with every copy; the model's data licence with the model)
+    notices = os.path.join(src, "app", "src", "main", "assets", "euswipe")
+    os.makedirs(notices, exist_ok=True)
+    open(os.path.join(notices, "LICENSE-swipe-engine.txt"), "w", encoding="utf-8").write(
+        git(swipe, "show", f"{SWIPE_PIN}:LICENSE", capture=True) + "\n\n" + open(os.path.join(eng, "LICENSE"), encoding="utf-8").read())
+    shutil.copyfile(os.path.join(eng, "FUTO-SWIPE-DATA-LICENSE.txt"), os.path.join(notices, "FUTO-SWIPE-DATA-LICENSE.txt"))
+    model = os.path.join(model_dir, "swipe-model.bin")
+    if os.path.isfile(model):
+        if hashlib.sha256(open(model, "rb").read()).hexdigest() != MODEL_SHA256:
+            stop(f"{model} is not the pinned swipe model (its SHA-256 differs). Remove it, or run eukeyboard/fetch.sh --model.")
+        shutil.copyfile(model, os.path.join(notices, "swipe-model.bin"))
+        print(f"  · swipe engine laid ({n} files at {SWIPE_PIN[:10]}) WITH its model")
+    else:
+        print(f"  · swipe engine laid ({n} files at {SWIPE_PIN[:10]}), NO MODEL: this build swipes by shape alone (eukeyboard/fetch.sh --model)")
+
+    # ── the mark: Q1 stands in (eukeyboard/CLAUDE.md); the pictures are made by make_icon.py ──
+    mark = open(os.path.join(here, "..", "art", MARK), encoding="utf-8").read()
+    for rel in ("drawable/ic_launcher_foreground.xml", "drawable-v24/ic_launcher_background.xml"):
+        if not os.path.isfile(os.path.join(src, R + rel)): stop(f"{rel} is gone. HeliBoard changed here.")
+    write(R + "drawable/ic_launcher_foreground.xml", mark)
+    write(R + "drawable-v24/ic_launcher_background.xml",
+          '<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
+          '    <solid android:color="#0D0A08" />\n</shape>\n')
+    for which in ("ic_launcher.xml", "ic_launcher_round.xml"):
+        edit(R + "mipmap-anydpi-v26/" + which, f"{which}: no one-colour version of a mark that is not chosen",
+             '    <monochrome android:drawable="@drawable/ic_launcher_foreground"/>\n', "")
+    pics = 0
+    for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+        for which in ("ic_launcher.png", "ic_launcher_round.png"):
+            dst = os.path.join(src, R + f"mipmap-{d}", which); ours = os.path.join(here, "icon", f"{d}-{which}")
+            if not os.path.isfile(dst): stop(f"mipmap-{d}/{which} is gone. HeliBoard changed here.")
+            if not os.path.isfile(ours): stop(f"no {ours}: run eukeyboard/android/make_icon.py")
+            shutil.copyfile(ours, dst); pics += 1
+    left = [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(src, "app", "src", "main", "res")) for f in fs
+            if "launcher" in f and not f.startswith("ic_launcher")]
+    if left: stop(f"a launcher picture the layer does not know: {left}. HeliBoard changed here.")
+    print(f"  · the stand-in mark ({MARK}) as the launcher icon, {pics} pictures")
+
+    # ── last: what must never ship ──
+    must(M, "no INTERNET", "android.permission.INTERNET", present=False)
+    must(M, "no Contacts", "READ_CONTACTS", present=False)
+    for rel in ("app/src/main/jni/euswipe/jni_euswipe.cpp", J.replace("helium314/keyboard/", "com/eumeter/eukeyboard/swipe/EuSwipe.kt")):
+        if not os.path.isfile(os.path.join(src, rel)): stop(f"{rel} was not laid.")
+    print("eukeyboard layer laid.")
+
+
+if __name__ == "__main__":
+    a = [x for x in sys.argv[1:] if not x.startswith("-")]
+    main(a[0] if a else os.environ.get("EUKEYBOARD_HELIBOARD", os.path.join(beside, "eukeyboard-heliboard")),
+         os.environ.get("EUKEYBOARD_SWIPE", os.path.join(beside, "eukeyboard-swipe")),
+         os.environ.get("EUKEYBOARD_SWIPE_MODEL", os.path.join(beside, "eukeyboard-swipe-model")))

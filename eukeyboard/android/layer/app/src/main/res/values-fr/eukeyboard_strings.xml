@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eu_words_title">Vos mots</string>
+    <string name="eu_words_title_summary">Ce que le clavier a appris de vous : le voir, le garder, l\'oublier</string>
+    <string name="eu_words_about">Les mots que les dictionnaires ne connaissent pas. Un mot tapé et laissé tel quel assez de fois est appris. Un mot que vous gardez est gardé pour de bon, tout de suite : appuyez sur le + à côté de lui au-dessus des touches, ou ajoutez-le ici. Un mot oublié n\'est plus proposé. Tout cela est du texte simple dans le stockage du clavier, et le clavier n\'a aucun accès à internet.</string>
+    <string name="eu_words_field">Chercher, ou ajouter un mot</string>
+    <string name="eu_words_keep">Garder</string>
+    <string name="eu_words_forget">Oublier</string>
+    <string name="eu_words_kept">Gardés par vous</string>
+    <string name="eu_words_learnt">Appris</string>
+    <string name="eu_words_seen">Vus, pas encore appris</string>
+    <string name="eu_words_forgotten">Oubliés</string>
+    <string name="eu_words_reading">Lecture de vos mots</string>
+    <string name="eu_words_none">Rien encore. Les mots que vous tapez et qu\'aucun dictionnaire ne connaît seront listés ici.</string>
+    <string name="eu_words_no_match">Aucun de vos mots ne correspond. Appuyez sur Garder pour l\'ajouter.</string>
+    <string name="eu_words_every_language">toutes les langues</string>
+    <string name="eu_words_learn_after">Apprendre un mot après</string>
+    <string name="eu_words_carry">Transporter avec eusync</string>
+    <string name="eu_words_carry_about">Permet à eusync, et à lui seul, de porter ces fichiers vers vos autres appareils et d\'apporter les leurs ici. Désactivé : ils ne quittent jamais ce téléphone.</string>
+    <string name="eu_words_where">Ce téléphone écrit %1$s</string>
+    <string name="eu_words_kept_toast">Gardé : %1$s</string>
+    <string name="eu_words_keep_spoken">Garder ce mot pour de bon</string>
+    <string name="eu_swipe_state">Saisie par glissement : %1$s</string>
+    <string name="eu_swipe_not_yet">Saisie par glissement : préparée au premier glissement</string>
+    <string name="eu_swipe_absent">Saisie par glissement : absente de cette version</string>
+    <plurals name="eu_words_times">
+        <item quantity="one">%d fois tapé et laissé tel quel</item>
+        <item quantity="many">%d fois tapé et laissé tel quel</item>
+        <item quantity="other">%d fois tapé et laissé tel quel</item>
+    </plurals>
+    <plurals name="eu_words_typed">
+        <item quantity="one">tapé %d fois</item>
+        <item quantity="many">tapé %d fois</item>
+        <item quantity="other">tapé %d fois</item>
+    </plurals>
+</resources>

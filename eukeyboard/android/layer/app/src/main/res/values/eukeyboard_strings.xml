@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard's own texts (eukeyboard/android/layer). No em dashes; app names lowercase. -->
+<resources>
+    <string name="eu_words_title">Your words</string>
+    <string name="eu_words_title_summary">What the keyboard has learnt from you: see it, keep it, forget it</string>
+    <string name="eu_words_about">Words the dictionaries do not know. A word typed and left standing enough times is learnt. A word you keep is kept for good at once: press the + beside it above the keys, or add it here. A forgotten word is not offered again. All of it is plain text in the keyboard\'s own storage, and the keyboard has no internet access.</string>
+    <string name="eu_words_field">Search, or add a word</string>
+    <string name="eu_words_keep">Keep</string>
+    <string name="eu_words_forget">Forget</string>
+    <string name="eu_words_kept">Kept by you</string>
+    <string name="eu_words_learnt">Learnt</string>
+    <string name="eu_words_seen">Seen, not yet learnt</string>
+    <string name="eu_words_forgotten">Forgotten</string>
+    <string name="eu_words_reading">Reading your words</string>
+    <string name="eu_words_none">Nothing yet. Words you type that no dictionary knows will be listed here.</string>
+    <string name="eu_words_no_match">No word of yours matches. Press Keep to add it.</string>
+    <string name="eu_words_every_language">every language</string>
+    <string name="eu_words_learn_after">Learn a word after</string>
+    <string name="eu_words_carry">Carry with eusync</string>
+    <string name="eu_words_carry_about">Lets eusync, and only eusync, take these files to your other devices and bring theirs here. Off: they never leave this phone.</string>
+    <string name="eu_words_where">This phone writes %1$s</string>
+    <string name="eu_words_kept_toast">Kept: %1$s</string>
+    <string name="eu_words_keep_spoken">Keep this word for good</string>
+    <string name="eu_swipe_state">Swipe typing: %1$s</string>
+    <string name="eu_swipe_not_yet">Swipe typing: made at the first swipe</string>
+    <string name="eu_swipe_absent">Swipe typing: not in this build</string>
+    <plurals name="eu_words_times">
+        <item quantity="one">%d time typed and left standing</item>
+        <item quantity="other">%d times typed and left standing</item>
+    </plurals>
+    <plurals name="eu_words_typed">
+        <item quantity="one">typed %d time</item>
+        <item quantity="other">typed %d times</item>
+    </plurals>
+</resources>
