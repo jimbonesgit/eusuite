@@ -133,15 +133,78 @@ A checkout without `keystore.properties` installs as built.
 
 ## Android's questions
 
-- Installing anything needs "Install unknown apps" for euinstaller, which Android asks once, in its settings.
-- A new app (Get) always asks.
-- An update asks until euinstaller is the app's installer of record. From Android 12, an update of an app euinstaller
-  installed goes on with no question (`USER_ACTION_NOT_REQUIRED`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
-  `install-phone.sh` installs with `-i com.eumeter.euinstaller` once euinstaller is on the phone, so Jim's phone gets
-  there at once; a public user's phone gets there after the first update of each app.
-- An update that needs a question while the page is not open waits on the page ("Allow"), and is told in a
-  notification only if "Tell me when an update needs me" is switched on (which is when Android asks for that
-  permission).
+Jim, 2026-12-21: "if its at all possible to make it so euinstaller doesnt need to get permission to install unknown app
+without scanning every time would be nice, on first time ofc makes sense but with each app each update its a lot of
+repetition it would be nice to cut out if theres a way to."
+
+Two parties ask, and they are not the same. **Android** asks whether to install. **Play Protect** (Google's, in Google
+Play services) asks whether to scan. euinstaller can settle the first for updates; nothing an app may do settles the second.
+
+**What Android asks** (the rules are `PackageInstaller.SessionParams.setRequireUserAction`'s own text in the SDK's
+sources, android-36.1; in the app as `core/Asking.kt`, tested):
+
+| | Asked? |
+|---|---|
+| "Install unknown apps" for euinstaller | once, in Android's settings |
+| A new app (Get) | always. No app without a system's privilege can put a new app on unasked |
+| An update, Android 12 and newer, euinstaller is the app's installer of record | **no** |
+| An update of an app that came another way (adb without `-i`, a file opened by hand, an euinstaller before 2026-12-18) | once; that install makes euinstaller its installer of record, and the next ones are not asked about. The page says why, once on the phone (`ONCE_WORDS`), not at every update |
+| euinstaller's own update | no (an installer updating itself needs no record) |
+| An update of an app made for too old an Android | **every time**. The floor rises with each Android: target level 29 on Android 12, 30 on 13, 31 on 14, 33 on 15, 34 on 16. **euhome targets 32 on purpose** (its Bluetooth switch, `euhome/build.gradle.kts`), so on Android 15 and newer every euhome update is asked about; its page in euinstaller says so. eutube targets 34: the next Android after 16 may ask for it. Everything else targets 35 or more |
+| Any update, Android 8 to 11 | every time |
+
+What makes the "no": a session of euinstaller's own (it has been one since the first version) with
+`USER_ACTION_NOT_REQUIRED`, the manifest's `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (a normal permission: nothing is asked for it),
+and euinstaller as installer of record. `install-phone.sh` installs with `-i com.eumeter.euinstaller` once euinstaller is
+on the phone, which writes that record over adb: after one run of it every app on Jim's phone is euinstaller's and no
+update asks (but euhome's, above). A public user's phone gets there after the first update of each app.
+
+**Update ownership (Android 14) is not asked for.** `setRequestUpdateOwnership(true)` needs one more permission,
+`ENFORCE_UPDATE_OWNERSHIP`, and only takes at an app's FIRST install. It would make any other installer (Play, Galaxy
+Store, both of which may otherwise update unasked) ask "update from here instead?" before taking a family app over.
+Today no other store carries the family's apps, and none could update them without the family's key, so it guards
+nothing yet; it is Jim's to say if the family goes on Play. adb is exempt from that question either way, so
+`install-phone.sh` would keep working as it does.
+
+**What Play Protect asks**, as Google writes it (developers.google.com/android/play-protect/warning-dev-guidance and
+support.google.com/android/answer/2812853, read 2026-12-21): when an app from outside Play is installed and Google has
+never seen that exact file, it asks to send it for a scan ("Play Protect hasn't seen this app before"), and "if you're
+an app developer, you may be asked to send each new version of your app to Google". Appeals "won't remove this
+message". So what decides it is whether Google already knows the file, not who installs it: the first phone to take a
+new build is asked, and Jim's is that phone for every build. What is ours to set is set:
+- the session says the file comes from a store (`PACKAGE_SOURCE_STORE`, Android 13 on). Google blocks outright, with no
+  question, some apps that come from "internet-sideloading sources" (a browser, a chat, a file manager) and ask for SMS,
+  notification or accessibility access; eumessages asks for the first two. A store is not such a source;
+- euinstaller is the installer of record, and the reason kept is "the person asked" (`INSTALL_REASON_USER`);
+- an update carries the same signer as the app it replaces (it always did).
+Not known, and not seen: whether the scan question is put when an update goes on in the background with nobody at the
+phone. euinstaller never switches Play Protect off and never tells anyone to. Play Protect has a setting of its own,
+"Improve harmful app detection", which sends unknown apps to Google without asking each time; whether that removes the
+question is not known here, and it is the person's to choose. Samsung's Auto Blocker, where it is on, refuses every
+install that is not from Play or the Galaxy Store, euinstaller's too; euinstaller says what Android said.
+
+**What still protects, asked or not** (the hostile pass, 2026-12-21):
+- nothing changed in what is checked: the list's signature, then size and SHA-256 of the download, then its package and
+  its signer, all BEFORE the session is made; the session is written from that same private file;
+- a new app is never put on unasked: the daily check only updates what is installed, and Android asks for a new one anyway;
+- a signer that changed is refused twice, by euinstaller (`signedByFamily`) and by Android;
+- a hostile list needs the list key, and even then can only name files signed with the family's key, of the family's
+  packages. What it could do is name an OLDER family-signed build of an app: Android refuses a lower version number,
+  but the family's version numbers do not move with every build, so an older build with the same number would go on,
+  now with nobody pressing a button. Closing that for good means a version number that rises with every release
+  (Android then refuses it itself); that is a change to every app's build and is put to Jim;
+- an update ends the app it replaces. From Android 14 the daily check asks Android first whether the app is being used
+  (`checkInstallConstraints`, `GENTLE_UPDATE`) and leaves it for the next day if so: a ringing alarm is not cut off by
+  an update. On Android 12 and 13 there is no such question to ask, and the update goes on;
+- an update that asks Android for something the build before did not says so in its line under Lately (ordinary
+  permissions are given at install with no question; the ones Android asks the person for are still asked by the app);
+- a TV: the same rules, Android TV 12 or newer for "no"; it shows only eutube, itself and what the TV has.
+
+**How an update is told** (no standing notification, no amber mark): Updates ends with **Lately**, one quiet line for
+each app put on or updated, the newest first, thirty at most: "eumusic updated by itself, 2026/12/21 03:12". An update
+that needs a question while the page is not open waits on the page ("Allow"), and is told in a notification only if
+"Tell me when an update needs me" is switched on (which is when Android asks for that permission). Settings says in
+four lines what is still asked and by whom.
 
 Permissions: INTERNET, REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION, ACCESS_NETWORK_STATE (the daily
 check waits for an unmetered network; Android requires it for that), RECEIVE_BOOT_COMPLETED (the daily check kept
@@ -150,7 +213,8 @@ across restarts), POST_NOTIFICATIONS (asked only when switched on).
 ## Tests
 
 - `scripts/gb :euinstaller:testDebugUnitTest`: the list's signature (made with openssl, as a release's), a changed
-  list, another key, an older list, other packages, plain http; what is offered; the signer rule.
+  list, another key, an older list, other packages, plain http; what is offered; the signer rule; what Android will
+  ask (`AskingTest`: the floors, another installer, itself, euhome's level 32, the quiet line, new permissions).
 - `scripts/gb :euinstaller-desktop:test`: the window's side on a throwaway folder: what this computer has, a list not signed,
   opening on what was known, the helper's words. `StoreShotsTest` draws the store for its own page.
 - `scripts/desktop-updates/test_fetch.sh`: the computer's fetch on a throwaway tree with a key of its own and file://
@@ -162,6 +226,17 @@ across restarts), POST_NOTIFICATIONS (asked only when switched on).
   daily job with no question, Get for eutime (holding the family door permission), a changed list refused. It found
   a crash first: Android 15 refuses a job that waits for Wi-Fi from an app without ACCESS_NETWORK_STATE, which
   ended euinstaller as it started; added, and a failed schedule can no longer end the app.
+  25 of 25 on 2026-12-21 (the same emulator, which reports Android 17, level 37, Google's own image with no maker's
+  layer; Play Protect switched off for the run, as before). The questions Android put, with their words:
+  "Update this app? eumusic, Cancel / Update" at the first update of an app adb had put on (once); none at the next
+  update by the daily check; "Install this app? eutime, Cancel / Install" at Get; none at the first update of an app
+  put on with `adb install -i com.eumeter.euinstaller` (install-phone.sh's way); none when adb installs over an app
+  euinstaller put on. Also seen: Android keeps the install as a store's (package source 2), the line said once is
+  said after the first question and not again, and Lately says "updated" and "updated by itself" with the time.
+  **Not tried, 2026-12-21:** any real phone, Jim's Samsung among them (One UI has its own installer screens and
+  Auto Blocker); Play Protect's question in any form; Android 12 to 16 (only this one image is on the computer: the
+  floors for those are Android's written ones, not seen); an Android before 12; a TV; an app held back because it was
+  in use; euhome's question at every update on Android 15 and newer (the rule is Android's text, the case was not run).
 
 ## Mark
 
