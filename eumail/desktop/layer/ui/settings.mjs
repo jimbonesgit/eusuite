@@ -12,6 +12,8 @@ const UI = ChromeUtils.importESModule("resource://eumail-ui/EumailUi.sys.mjs");
 const Addresses = ChromeUtils.importESModule("resource://eumail-ui/EumailAddresses.sys.mjs");
 const Threads = ChromeUtils.importESModule("resource://eumail-ui/EumailThreads.sys.mjs");
 const Translate = ChromeUtils.importESModule("resource://eumail-ui/EumailTranslate.sys.mjs");
+const Unified = ChromeUtils.importESModule("resource://eumail-ui/EumailUnified.sys.mjs");
+const Names = ChromeUtils.importESModule("resource://eumail-ui/EumailNames.sys.mjs");
 const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
 
 const prefs = Services.prefs;
@@ -40,6 +42,7 @@ const GROUPS = [
     flip("Tiles where no mail is open", "eumail.grid", "The empty mail area can hold tiles: unread mail, people, a folder, a search. Arrange tiles is in the gear."),
   ]],
   ["Reading", () => [
+    { kind: "switch", label: "One inbox for every account", note: "With two or more accounts: every inbox's mails in one list by date, at the head of the folders. Each account's own folders stay below.", get: Unified.on, set: Unified.set },
     flip("Conversation view", "eumail.conversation", "A conversation is one page that scrolls, your own answers in it.", { set: v => UI.setConversation(v) }),
     flip("Show empty folders", "eumail.folders.show_empty", "Off: folders with no mail in them are left out of the list.", { fallback: false }),
     flip("eumeter on a mail's menu", "eumail.family.menu", "Right click a mail: copy its link, remind me of it, put it on eumeter's home."),
@@ -67,6 +70,7 @@ const GROUPS = [
     pick("Mails in another language", [["Translate them, on this computer", "auto"], ["Offer to translate", "ask"], ["Leave them as they are", "off"]], Translate.mode, Translate.setMode),
   ]],
   ["New mail and accounts", () => [
+    flip("Your name on mail is the one your sent mail carries", "eumail.names.fromSent", "Off: the name typed when the account was set up, whatever your earlier mails said. Each address's line below says which name people see."),
     ...UI.checked().flatMap(accountLines),
     act("Account settings", "Servers, addresses, signatures, folders: Thunderbird's page for every account.", "Open", () => UI.accountSettings(main())),
   ]],
@@ -94,6 +98,8 @@ function accountLines(s) {
     const imap = server.QueryInterface(Ci.nsIImapIncomingServer);
     out.push({ kind: "switch", under: true, label: "At once, pushed by the server", note: "For the folder that is open.", get: () => imap.useIdle, set: v => { imap.useIdle = v; } });
   }
+  const account = MailServices.accounts.findAccountForServer(server);
+  for (const id of account ? account.identities : []) if (id.email) out.push({ kind: "name", under: true, label: "People see you as", note: id.email, says: () => Names.says(id) });
   out.push({ ...act("Your other addresses (send as)", "Those your sent mail shows, with the signatures on them.", "Look", (line, button) => addresses(line, button, s)), under: true, id: "addresses-" + server.key });
   out.push({ ...act("All of this account's server settings", "", "Open", () => UI.serverSettings(main(), server)), under: true });
   return out.map(l => ({ ...l, words: s.name }));
@@ -140,6 +146,13 @@ function draw(card, l, group) {
       box.addEventListener("change", () => { if (box.checked) doing(() => l.set(value)); soon(); });
       put(card, { el: el("label", { class: "row" }, words(label), box), read: () => { box.checked = l.get() == value; } }, group, all);
     }
+  } else if (l.kind == "name") {
+    // the name receivers see for one address: what is so is read each time, the button only when there is a choice
+    const label = el("div"), note = el("div", { class: "note" }), b = el("button", { type: "button" });
+    const row = el("div", { class: "row under name" }, el("div", { class: "words" }, label, note), b);
+    let run = null;
+    b.addEventListener("click", () => { doing(() => run && run()); soon(); });
+    put(card, { el: row, read: () => { const s = l.says(); label.textContent = s.label; note.textContent = s.note; b.hidden = !s.button; b.textContent = s.button || ""; b.ariaLabel = s.button ? `${s.button}: ${s.label}` : ""; run = s.run; } }, group, text);
   } else {
     const b = el("button", { type: "button", textContent: l.button, ariaLabel: `${l.button}: ${l.label}` });
     const row = el("div", { class: "row" + (l.under ? " under" : "") }, words(l.label, l.note), b);
@@ -150,7 +163,7 @@ function draw(card, l, group) {
 }
 
 let shape = "";        // the accounts as drawn: only a change of these draws the page afresh
-const shapeNow = () => JSON.stringify(UI.checked().map(s => [s.server.key, s.name, s.says]));
+const shapeNow = () => JSON.stringify(UI.checked().map(s => [s.server.key, s.name, s.says, (MailServices.accounts.findAccountForServer(s.server)?.identities || []).map(i => i.key + i.email)]));
 function build() {
   const at = document.scrollingElement.scrollTop, had = document.activeElement?.closest?.(".row"), place = had ? lines.findIndex(l => l.el == had) : -1;
   shape = shapeNow(); lines = []; groupNo = 0;
@@ -170,7 +183,7 @@ function read() { for (const l of lines) doing(l.read); }
 // ── following what changes elsewhere ──────────────────────────────────────
 let timer = 0;
 function soon() { if (!timer) timer = setTimeout(() => { timer = 0; if (shapeNow() != shape) build(); else read(); }, 60); }
-const watched = ["eumail.", "eu.tones", "extensions.activeThemeID", "mail.server.", "mail.accountmanager.", "mail.account."];
+const watched = ["eumail.", "eu.tones", "extensions.activeThemeID", "mail.server.", "mail.accountmanager.", "mail.account.", "mail.identity."];
 const observer = { observe: soon };
 for (const p of watched) prefs.addObserver(p, observer);
 const bar = main().document.getElementById("spacesToolbar");
@@ -227,3 +240,5 @@ async function addresses(row, button, s) {
 }
 
 build();
+// what each account's sent mail says of its names, looked at once the page is open (changes nothing; the lines follow)
+(async () => { for (const s of UI.checked()) { try { await Names.look(MailServices.accounts.findAccountForServer(s.server), true); } catch (e) { report(e); } } soon(); })();

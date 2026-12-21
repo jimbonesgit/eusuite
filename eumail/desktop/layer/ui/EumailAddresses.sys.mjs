@@ -22,14 +22,21 @@ const LOOKED = 3;          // …of the newest this many mails that could be rea
 const breathe = () => new Promise(r => Services.tm.dispatchToMainThread(r));
 const mine = () => new Set(lazy.MailServices.accounts.allIdentities.map(i => (i.email || "").trim().toLowerCase()).filter(Boolean));
 
-/** Every address mails in [account]'s Sent were sent from: Map(lowercase address → { email, name, count, last, newest }),
- *  newest = [{ folder, key, date }] of its newest mails. Kept a little while: a menu asks twice as it opens. */
+/** A mail Thunderbird wrote (this program, or another Thunderbird, the phone's among them): its Message-ID is a random
+ *  number in the form 8-4-4-4-12 before the @. The name on such a mail is the one typed into that program, so it says
+ *  nothing about the name the address went by before (EumailNames.sys.mjs). Gmail's own pages write …@mail.gmail.com. */
+export const byThunderbird = id => /^<?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@/i.test(String(id || ""));
+
+/** Every address mails in [account]'s Sent were sent from: Map(lowercase address → { email, name, count, last, newest,
+ *  own, ownAt }), newest = [{ folder, key, date }] of its newest mails, own = the name on the newest mail from it that
+ *  Thunderbird did not write. The map's `total` is how many mails were looked at. Kept a little while: a menu asks
+ *  twice as it opens ([fresh]: looked at again now). */
 const scans = new Map();
-async function scan(account) {
+export async function scan(account, fresh = false) {
   const server = account && account.incomingServer;
   if (!server || server.type == "none" || server.type == "im" || server.type == "rss") return new Map();
   const kept = scans.get(account.key);
-  if (kept && Date.now() - kept.at < 30000) return kept.by;
+  if (!fresh && kept && Date.now() - kept.at < 30000) return kept.by;
   let folders = [];
   try { folders = server.rootFolder.getFoldersWithFlags(Ci.nsMsgFolderFlags.SentMail); } catch (e) {}
   const by = new Map();
@@ -44,11 +51,13 @@ async function scan(account) {
         const email = ((p && p.email) || "").trim(), key = email.toLowerCase();
         if (!/^[^\s@]+@[^\s@]+$/.test(key)) continue;
         let e = by.get(key);
-        if (!e) by.set(key, (e = { email, name: "", count: 0, last: 0, named: 0, newest: [] }));
+        if (!e) by.set(key, (e = { email, name: "", count: 0, last: 0, named: 0, newest: [], own: "", ownAt: 0 }));
         e.count++;
         if (h.date > e.last) { e.last = h.date; e.email = email; }
         // the name last used with it; a mail without one does not take it away
         if (p.name && p.name.toLowerCase() != key && h.date >= e.named) { e.name = p.name; e.named = h.date; }
+        // the name its mails went out under before this program wrote any: the newest such mail's
+        if (p.name && p.name.toLowerCase() != key && h.date >= e.ownAt && !byThunderbird(h.messageId)) { e.own = p.name.trim(); e.ownAt = h.date; }
         if (e.newest.length < NEWEST || h.date > e.newest[e.newest.length - 1].date) {
           e.newest.push({ folder, key: h.messageKey, date: h.date });
           e.newest.sort((a, b) => b.date - a.date);
@@ -58,6 +67,7 @@ async function scan(account) {
     } catch (e) {}   // a summary not built yet: what the other folders hold is still said
     if (!wasOpen) try { folder.msgDatabase = null; } catch (e) {}
   }
+  by.total = Math.min(n, MOST);
   scans.set(account.key, { at: Date.now(), by });
   return by;
 }
@@ -218,7 +228,9 @@ export function add(account, who) {
   const id = accounts.createIdentity();
   if (own) id.copy(own);
   id.email = who.email;
-  id.fullName = who.name || (own && own.fullName) || "";
+  // the name its own mails went out under (EumailNames.sys.mjs), else the one last used with it
+  id.fullName = who.own || who.name || (own && own.fullName) || "";
+  if (who.own) { try { id.setUnicharAttribute("eumail_name_sent", who.own); id.setCharAttribute("eumail_name_choice", "sent"); } catch (e) {} }
   // what belonged to the other address and was never written under this one
   id.label = ""; id.replyTo = ""; id.organization = ""; id.catchAll = false;
   // its own signature, found in the mails sent from it (Gmail put it on them); none found, none

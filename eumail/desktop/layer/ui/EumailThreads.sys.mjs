@@ -56,7 +56,9 @@ function about3Panes() {
  *  All), which keep it with the folder as the person's own choice there would be. */
 function apply(about, now = false) {
   const f = about.gFolder, w = about.gViewWrapper;
-  if (!f || !w?.dbView || w.displayedFolder != f || w.isFolderLoading?.()) return;
+  // (the one inbox, a folder over several accounts' folders, shows its mails at once and may stay "loading" until
+  // every account has answered, an account that is offline never: its view is there, so it is not waited for)
+  if (!f || !w?.dbView || w.displayedFolder != f || (w.isFolderLoading?.() && !w.isMultiFolder)) return;
   const m = mode();
   if (!now && f.getStringProperty("eumail.threadsMode") == m) return;
   f.setStringProperty("eumail.threadsMode", m);
@@ -239,12 +241,13 @@ export function attach(about) {
     C.prototype.fillRow = function () { fill.call(this); try { dress(this); } catch (e) { H.report("conversation row", e); } };
     C.prototype.__eumailThreads = true;
   }
-  const check = (tries = 0) => {
+  // (a folder over several accounts, the one inbox, is loaded only when every inbox under it is: a minute is waited)
+  const check = (tries = 0, of = about.gFolder) => {
     const w = about.gViewWrapper;
-    if (!about.gFolder) return;
-    if (!w?.dbView || w.displayedFolder != about.gFolder || w.isFolderLoading?.()) { if (tries < 30) about.setTimeout(() => check(tries + 1), 100); return; }
+    if (!about.gFolder || about.gFolder != of) return;
+    if (!w?.dbView || w.displayedFolder != about.gFolder || (w.isFolderLoading?.() && !w.isMultiFolder)) { if (tries < 90) about.setTimeout(() => check(tries + 1, of), tries < 30 ? 100 : 1000); return; }
     try { apply(about); } catch (e) { H.report("threads", e); }
   };
-  about.addEventListener("folderURIChanged", () => about.setTimeout(check, 0));
+  about.addEventListener("folderURIChanged", () => about.setTimeout(() => check(), 0));
   check();
 }

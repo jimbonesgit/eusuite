@@ -145,6 +145,14 @@
    "text": "At once, every so many minutes, or only when you ask, per account."
   },
   {
+   "title": "The name people see",
+   "text": "For each address: the name your sent mail already carried, or the one you typed (computer)."
+  },
+  {
+   "title": "One inbox or each account's",
+   "text": "With several accounts, one inbox for all at the head of the folders, or only each account's own (computer)."
+  },
+  {
    "title": "Swipes and actions on the phone",
    "text": "What a swipe to each side does, in Settings."
   },
@@ -257,7 +265,9 @@
    "items": [
     "On the phone, translating a mail is much quicker: the translator keeps running at full speed while you read, takes the mail's paragraphs together, and stays ready for the next mail. A mail opened again shows its translation at once.",
     "On the computer, Attach opens eufiles to choose the files when eufiles stands in for GNOME Files. Settings, Writing and sending: Attach with eufiles.",
-    "On the computer, more kinds of drag are taken as files when dropped on a mail being written, and what a drop carried is noted (its kinds only, never names) in eumail's folder, to find out why one was not taken."
+    "On the computer, more kinds of drag are taken as files when dropped on a mail being written, and what a drop carried is noted (its kinds only, never names) in eumail's folder, to find out why one was not taken.",
+    "On the computer, with two or more accounts, one inbox holds every account's mail by date and is the first thing shown. Each account's own folders stay below it. Settings, Reading: One inbox for every account.",
+    "On the computer, the name people see on your mail is the one your own sent mail already carried, not whatever was typed when the account was added. eumail says so when they differ, with one click to keep the typed name. Settings, New mail and accounts, shows it for each address."
    ]
   },
   {

@@ -51,6 +51,8 @@ import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
 import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
 import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
 import * as Grid from "resource://eumail-ui/EumailGrid.sys.mjs";
+import * as Unified from "resource://eumail-ui/EumailUnified.sys.mjs";
+import * as Names from "resource://eumail-ui/EumailNames.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const P = {
@@ -141,6 +143,8 @@ export function init(dir) {
   try { Compose.setup({ el, pref, intPref, report, strip }); } catch (e) { report("compose", e); }
   try { Conversation.setup({ el, pref, report, strip }); } catch (e) { report("conversation", e); }
   try { Threads.setup({ report }); } catch (e) { report("threads", e); }
+  // one inbox for every account: Thunderbird's Unified Folders, laid once (EumailUnified.sys.mjs; docs/EUMAIL.md §21)
+  try { Unified.setup({ report }); } catch (e) { report("unified", e); }
   // search: people, suggestions, results in this tab; mails and searches in place, a tab only when asked (EumailSearch.sys.mjs)
   try { Search.setup({ el, pref, report }); } catch (e) { report("search", e); }
   // the folders, the mail list and the mail always fit the window or tab, whatever widths were kept (EumailPanes.sys.mjs)
@@ -170,6 +174,8 @@ export function init(dir) {
     Services.obs.removeObserver(mailReady, "mail-startup-done");
     try { watchGmail(); } catch (e) { report("gmail", e); }
     try { snoozeClock(); } catch (e) { report("snooze", e); }
+    // the name on outgoing mail is the one the person's own sent mail carries (EumailNames.sys.mjs; docs/EUMAIL.md §21)
+    try { Names.watch({ report, strip, openSettings }); } catch (e) { report("names", e); }
   };
   Services.obs.addObserver(mailReady, "mail-startup-done");
   Services.obs.addObserver(doc => {
@@ -308,12 +314,14 @@ function onDocument(doc) {
   } else if (url.startsWith("chrome://messenger/content/messageWindow.xhtml")) {
     whenReady(win, () => { each("keys", () => keys(win)); each("compose", () => Compose.attachMessageWindow(win)); });
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
-    whenReady(win, () => { each("panes", () => Panes.attach(win)); closeMail(win); each("grid", () => Grid.attach(win)); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
+    whenReady(win, () => { each("panes", () => Panes.attach(win)); each("unified", () => Unified.attach(win)); closeMail(win); each("grid", () => Grid.attach(win)); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
   } else if (url.startsWith("chrome://messenger/content/aboutMessage.xhtml") || url == "about:message") {
     whenReady(win, () => { each("labels", () => labels(win)); each("translate", () => Translate.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {
     each("undo send", () => undoSend(win));
     win.addEventListener("load", () => { try { corner(win); } catch (e) { report("compose", e); } }, { once: true });
+  } else if (url.startsWith("chrome://messenger/content/am-main.xhtml")) {
+    whenReady(win, () => each("name note", () => Names.attachAccountPage(win)));
   } else if (url.startsWith("about:preferences") || url.startsWith("chrome://messenger/content/preferences/preferences.xhtml")) {
     whenReady(win, () => each("export for mobile", () => exportNote(win)));
   }
@@ -362,19 +370,20 @@ function exportNote(win) {
 // whatever order the person picks there is theirs and stays.
 function newestFirst(win) {
   const T = Ci.nsMsgViewSortType, O = Ci.nsMsgViewSortOrder;
-  const check = (tries = 0) => {
+  const check = (tries = 0, of = win.gFolder) => {
     try {
       const f = win.gFolder, w = win.gViewWrapper;
-      if (!f) return;
-      // (the folder's own view, once it is loaded: right after a change the wrapper may still be the last folder's)
-      if (!w?.dbView || w.displayedFolder != f || w.isFolderLoading?.()) { if (tries < 30) win.setTimeout(() => check(tries + 1), 100); return; }
+      if (!f || f != of) return;
+      // (the folder's own view, once it is loaded: right after a change the wrapper may still be the last folder's; a
+      // folder over several accounts, the one inbox, is loaded only when every inbox under it is: a minute is waited)
+      if (!w?.dbView || w.displayedFolder != f || (w.isFolderLoading?.() && !w.isMultiFolder)) { if (tries < 90) win.setTimeout(() => check(tries + 1, of), tries < 30 ? 100 : 1000); return; }
       if (f.getStringProperty("eumail.newestFirst") == "1") return;
       f.setStringProperty("eumail.newestFirst", "1");
       const type = w.primarySortType, order = w.primarySortOrder;
       if (order == O.ascending && [T.byDate, T.byReceived, T.byId, T.byNone].includes(type)) w.sort("dateCol", O.descending);   // (sort() takes the column's id)
     } catch (e) { report("newest first", e); }
   };
-  win.addEventListener("folderURIChanged", () => win.setTimeout(check, 0));
+  win.addEventListener("folderURIChanged", () => win.setTimeout(() => check(), 0));
   check();
 }
 

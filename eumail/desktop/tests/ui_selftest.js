@@ -34,6 +34,9 @@
     var doc = win.document, root = doc.documentElement;
     var C = ChromeUtils.importESModule("resource://eumail-ui/EumailCompose.sys.mjs");
     var { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+    // TEST ONLY: the stand-in server lets any password in. Given at once: with two accounts the one inbox is the first
+    // thing shown (EumailUnified), which looks into the server's Inbox, and a headless run cannot answer a password question
+    try { MailServices.accounts.accounts.find(function (a) { return a.identities.some(function (i) { return i.email == "server@example.invalid"; }); }).incomingServer.password = "x"; } catch (e) { out.errors.push("password: " + e); }
     Services.prefs.setIntPref("eumail.compose.autosave_seconds", 0);
     Services.prefs.setIntPref("eumail.send.undo_seconds", 1);
     var write = async function (subject, identity) {

@@ -1988,3 +1988,87 @@ a new intent on the same screen, which threw the search away; the panel keeps th
 Seen on an emulator (stand-in server, Wanda's 40 mails all older than the newest 25): "W" in To suggests Wanda
 Lindqvist; "Wa" in search shows her under People (40 mails) and her mails from the server; tapping her lists them all;
 one opens with its text. The Back fix was compiled but not yet seen. `tests/people_test.sh` passes.
+
+## 21. Round 2026-12-21 (desktop): one inbox for every account; the name receivers see
+
+Jim: "desktop eumail should have shared inbox view like mobile does, all the accounts in sorted list. and for name
+the receivers see from sent email should just trust what gmail had it not force its own, it asked name and im scared its
+using that in a weird way, dont want people im in contact with to see changes suddenly."
+
+### 21.1 One inbox (`layer/ui/EumailUnified.sys.mjs`, pref `eumail.unified`)
+
+Thunderbird's own mechanism, nothing of ours in the mail store: the folder pane's "Unified Folders" mode (its hidden
+"smart mailboxes" account: one saved search per kind over every account's folder of that kind). With two or more mail
+accounts eumail lays that mode above "All Folders" once per profile (noted in Thunderbird's xulstore beside its own note
+of the modes: `folderTree` `eumail-unified`), also when the second account is added while eumail runs. So the one Inbox,
+by date as every folder, heads the folder list, each account's inbox is a row under it, and every account's own folders
+stay below. After that once, the folder pane's own menu (⋯ › Folder Modes) is the person's.
+
+First thing shown: at a start, where the first tab would open on an account's own Inbox (Thunderbird's start folder) or
+on no folder, it opens on the one Inbox. A tab restored on any other folder stays there.
+
+eumail's settings, Reading: "One inbox for every account". Off takes the mode out of the folder list and lays nothing;
+on puts it back and shows it. With one account the setting alone is kept, for when a second comes.
+
+What eumail adds works there because all of it goes by a mail's own folder: conversations in the list (one row a
+conversation, everyone named), newest first, the tiles, the unread counts (amber for the inboxes alone: the one inbox
+and each account's; eumail-chrome.css already said so), and the composer: a reply is written from the address the mail
+came to (Thunderbird's `getIdentityForHeader` reads the mail's real folder). A NEW mail written while the one inbox is
+shown starts from the default account, as Thunderbird's does, with every address under From. Search asks Thunderbird's
+index, not the folder shown, so it is the same from there; it was not run again in this view.
+
+Two things found by the test and put right: Thunderbird's own start folder is laid over the first tab until its start
+is over, so the one inbox is shown only after `mail-startup-done`; and a folder over several accounts stays "loading"
+until every account has answered (an account offline: never) though its mails are listed at once, so newest-first and
+the conversations' choice, which waited for the loading to end, never reached it. They no longer wait for such a folder.
+
+### 21.2 The name receivers see (`layer/ui/EumailNames.sys.mjs`, pref `eumail.names.fromSent`)
+
+**What happened before.** Thunderbird's account setup asks "Your full name" and keeps it as the identity's name; its
+help says of that field: "the name that will appear in messages you send in the From field"
+(support.mozilla.org/kb/configuration-options-accounts). eumail's own composer wrote From from the same field
+(`deliver`: `makeMimeAddress(identity.fullName, identity.email)`). So (a) a Gmail account's main address went out under
+whatever was typed at setup, from the first mail on, whatever name Gmail's own pages had been sending; (b) a send-as
+address added from Sent (§10.11) already took the name last used with it in Sent, and one added by hand in
+Thunderbird's identities took what was typed there.
+
+**What Gmail's server does with it.** Sent through smtp.gmail.com, a From ADDRESS that is neither the account's nor one
+of its "Send mail as" addresses is replaced by the account's own (Google's people on its forums: so that no one can
+write as an address they have not proved; the address asked for is kept in `X-Google-Original-From`). Google's help for
+its own pages says the name people see is the one in Settings › Accounts › "Send mail as"
+(support.google.com/mail/answer/22370, support.google.com/a/answer/13339889), and its API says an alias without a name
+takes the primary address's. None of Google's pages says what its server does with the NAME a mail program sends; what
+is reported everywhere, and what Thunderbird's help assumes, is that the program's name goes out as written. That is
+the case eumail guards against. **Not checked by us**: no test may contact Google.
+
+**What eumail does now.** The name an address's mails already went out under is read from the person's own Sent as
+kept on this computer (the folders' lists of mails; nothing is fetched for it): the name on the newest mail from that
+address that Thunderbird did not write. A mail written by this program, another Thunderbird or the phone's has a
+Message-ID that is a random number in the form 8-4-4-4-12 before the @ (`byThunderbird`), and carries the typed name, so
+it says nothing; Gmail's own pages write `…@mail.gmail.com`. That is what makes it work for an account that has been in
+eumail for weeks: the mails sent from here do not count, the last one from Gmail's own page does.
+
+- The two names differ: the sent mail's name is used, ONCE per address, and said at once at the foot of the window:
+  "People see you as: Jim B <…> (as your mails from Gmail did)." with "Keep “<typed name>”" (one click) and "Settings".
+- eumail's settings, New mail and accounts: each address has the line "People see you as: …" with why, and the one
+  click the other way ("Use the typed name" / "Use “Jim B”"). The same words stand under Your Name in Thunderbird's own
+  account settings. "Your name on mail is the one your sent mail carries" off: nothing is looked for.
+- After that once nothing changes by itself: the choice made, either way, or a name typed by hand in Thunderbird's
+  settings, stays (kept with the identity: `eumail_name_sent`, `eumail_name_typed`, `eumail_name_choice`).
+- Sent not on this computer yet (a new account): the typed name is used and the line says so; it is looked at again
+  whenever a Sent folder has been read or gains a mail. eumail does not fetch Sent for this: Thunderbird reads it when
+  the person opens it, or by itself within some minutes for an account kept for offline use (Gmail's default).
+- An address whose Sent holds only mails written by Thunderbird (a POP account, a long-time Thunderbird user): nothing
+  to go by, the typed name stands.
+- A send-as address added from Sent takes the same name (the newest not written by Thunderbird, else the last used).
+- Nothing of this is in a mail: the From line carries a name and an address, as before.
+
+**Tests** (`tests/unified_test.py` + `unified_selftest.js`, headless on a copy of the engine, ~1 min, 27 checks, for
+§21.1 and §21.2 both): a POP account on
+a .invalid host and one on the stand-in server (`imap_standin.py`), sending through ui_test.py's stand-in SMTP. The
+server's Sent says "Jim B" (and, newer, one mail in Thunderbird's form under the typed name) while setup typed "Robin
+Something Else": the next mail leaves as "Jim B"; Keep sends the one after as typed; the settings page takes it back.
+
+**Not tried:** a real Gmail account (the Sent of a real one, Gmail's own Message-IDs, what Gmail's server does with
+the name), a real window. A provider whose own pages write Message-IDs in Thunderbird's form would be read as
+"nothing to go by" (none is known).

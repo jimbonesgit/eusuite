@@ -403,6 +403,17 @@ change is Jim's call).
   (eufiles-desktop `PickMode`: a window of its own, the paths written NUL-separated, exit 4 = closed without a choice);
   it cannot start → the system's chooser. Pref `eumail.attach.eufiles`, settings' "Attach with eufiles". Never forced:
   it follows the person's own eufiles switch.
+- **One inbox for every account** (2026-12-21, Jim: "desktop eumail should have shared inbox view like mobile does";
+  docs/EUMAIL.md §21.1): `layer/ui/EumailUnified.sys.mjs`. Thunderbird's own Unified Folders mode, laid above All Folders
+  ONCE per profile when there are two mail accounts or more (noted in xulstore, `folderTree` `eumail-unified`; the folder
+  pane's own menu is the person's after), and the first tab of a start opens on the unified Inbox where Thunderbird would
+  open an account's Inbox or nothing. Pref `eumail.unified`, settings' "One inbox for every account" (`Unified.set`).
+- **The name receivers see** (2026-12-21, Jim: "should just trust what gmail had it not force its own"; §21.2):
+  `layer/ui/EumailNames.sys.mjs`. An identity's name is taken ONCE from the newest mail in the account's Sent (the copy
+  here, never fetched) that Thunderbird did not write (`EumailAddresses.byThunderbird`: Message-ID 8-4-4-4-12@), when it
+  differs from the typed one; said at the foot of the window (Keep “typed”), on the settings page per address, and under
+  Your Name in Thunderbird's am-main. Kept with the identity (`eumail_name_sent` / `_typed` / `_choice` / `_read`). Pref
+  `eumail.names.fromSent`. **Never change an identity's name any other way.** `tests/unified_test.py` covers both.
 - **Tests:** `python3 eumail/desktop/tests/compose_test.py <unpacked thunderbird>` (the composer's keys, suggestions, From; ~1 min), `python3 eumail/desktop/tests/search_test.py <unpacked thunderbird>` (search ranking against Thunderbird's
   own, suggestions' speed, in-place opening and Back; ~3 min), `python3 eumail/desktop/tests/ui_test.py <unpacked
   thunderbird>` (the module's touches; three starts, the third lent to a stand-in host with Drafts and Sent on

@@ -267,7 +267,8 @@ def main():
              "Attachments open by what the file is": "eumail.attachments.kind_by_file", "Write in the main window": "eumail.compose.pane", "Replies and forwards there too": "eumail.compose.pane_replies",
              "Send later": "eumail.compose.send_later", "Pasted text drops the page's colours and typefaces": "eumail.compose.cleanPaste", "Sent mail is always read": "eumail.sent.read",
              "People, suggestions, best results": "eumail.search", "Searches and opened mails in the same tab": "eumail.inPlace", "Gmail's keys": "eumail.keys.gmail", "Gmail labels under a mail": "eumail.labels.show",
-             "Edit Gmail labels from a mail": "eumail.labels.edit", "Thunderbird's calendar, tasks, chat and address book": "eumail.mailOnly"}
+             "Edit Gmail labels from a mail": "eumail.labels.edit", "One inbox for every account": "eumail.unified", "Attach with eufiles": "eumail.attach.eufiles",
+             "Your name on mail is the one your sent mail carries": "eumail.names.fromSent", "Thunderbird's calendar, tasks, chat and address book": "eumail.mailOnly"}
     check("settings page: each switch turns its own setting, only that, and back", sp.get("flips") == {k: [v] for k, v in flips.items()}, sp.get("flips"))
     check("settings page: replies there too waits for writing in the main window", sp.get("needs") == [True, False], sp.get("needs"))
     check("settings page: undo send, conversations in the list, other languages, the colours", sp.get("undo") == [0, 10] and sp.get("threads") == ["separate", "conversation"] and sp.get("translate") == "ask" and sp.get("light") and sp.get("dark"), [sp.get(k) for k in ("undo", "threads", "translate", "light", "dark")])
