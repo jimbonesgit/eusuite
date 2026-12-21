@@ -65,9 +65,16 @@ internal object EumailTranslateLine {
     private val fetching: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-translate-files").apply { isDaemon = true } }
     private val lines = WeakHashMap<MessageContainerView, Line>()
 
-    /** The last mail translated: shown again at once when the same mail comes back (turned phone, back from another screen). */
+    /**
+     * The mails translated lately: shown again at once when one comes back (turned phone, back from another screen,
+     * opened again from the list). Was only the last one (2026-12-21, Jim: "insanely slow and inconsistent"):
+     * going back to the list and into the mail again translated it from the start.
+     */
     private class Kept(val original: String, val translated: String, val from: String, val to: String)
-    private var last: Kept? = null
+    private const val KEEP = 16
+    private val kept = object : LinkedHashMap<String, Kept>(KEEP, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept>?) = size > KEEP
+    }
 
     @Volatile
     private var source: EumailTranslateCore.Source? = null
@@ -215,7 +222,7 @@ internal object EumailTranslateLine {
             box.visibility = View.GONE
             val mode = mode(context)
             if (html.isNullOrEmpty() || mode == EumailTranslateCore.OFF) return
-            last?.let { kept ->
+            kept[html]?.let { kept ->
                 if (kept.original == html && EumailTranslateCore.decide(kept.from, own(), never(context)) != null) {
                     val s = State(html, resolver, kept.from, kept.to).also { it.translated = kept.translated }
                     state = s
@@ -287,6 +294,8 @@ internal object EumailTranslateLine {
          * when false and it turns out files must come over a metered connection, the line says so and waits.
          */
         private fun translate(s: State, told: Boolean) {
+            // already translated (kept from before): shown at once
+            if (s.translated != null) { showTranslation(s); return }
             val mine = turn
             s.shown = "busy"
             say(context.getString(R.string.eumail_translate_busy, nameOf(s.from)), null, null)
@@ -357,7 +366,7 @@ internal object EumailTranslateLine {
                                 override fun done(html: String) {
                                     if (mine != turn) return
                                     s.translated = html
-                                    last = Kept(s.html, html, s.from, s.to)
+                                    kept[s.html] = Kept(s.html, html, s.from, s.to)
                                     showTranslation(s)
                                 }
                                 override fun failed(message: String) {

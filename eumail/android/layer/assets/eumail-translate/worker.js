@@ -101,6 +101,24 @@ addEventListener("message", async ({ data }) => {
     }
     return;
   }
+  if (data.type === "translateMany") {
+    // eumail (2026-12-21, "insanely slow"): a whole mail's pieces in ONE call, so Bergamot batches them itself
+    try {
+      if (!engine) {
+        throw new Error("The translator was asked before it was ready.");
+      }
+      const cleaned = data.texts.map(t => cleanText(engine.sourceLanguage, t));
+      const out = engine.translateMany(cleaned.map(c => c.cleanedSourceText), !!data.html);
+      postMessage({
+        type: "translated",
+        id: data.id,
+        texts: cleaned.map((c, i) => c.whitespaceBefore + (out[i] || "") + c.whitespaceAfter),
+      });
+    } catch (error) {
+      postMessage({ type: "untranslated", id: data.id, error: String(error?.message || error) });
+    }
+    return;
+  }
   if (data.type === "translate") {
     try {
       if (!engine) {
@@ -149,6 +167,47 @@ class Engine {
       // Caching is disabled (see https://github.com/mozilla/firefox-translations/issues/288)
       cacheSize: 0,
     });
+  }
+
+  /**
+   * eumail: many texts in one call (empty ones answered empty, never sent: they break the translation).
+   *
+   * @param {string[]} texts
+   * @param {boolean} isHTML
+   * @returns {string[]}
+   */
+  translateMany(texts, isHTML) {
+    const messages = new this.bergamot.VectorString();
+    const options = new this.bergamot.VectorResponseOptions();
+    const where = [];
+    texts.forEach((t, i) => {
+      if (t) {
+        messages.push_back(t);
+        options.push_back({ qualityScores: false, alignment: true, html: isHTML });
+        where.push(i);
+      }
+    });
+    let responses;
+    try {
+      const out = texts.map(() => "");
+      if (messages.size() === 0) {
+        return out;
+      }
+      if (this.languageTranslationModels.length === 1) {
+        responses = this.translationService.translate(this.languageTranslationModels[0], messages, options);
+      } else if (this.languageTranslationModels.length === 2) {
+        responses = this.translationService.translateViaPivoting(
+          this.languageTranslationModels[0], this.languageTranslationModels[1], messages, options);
+      } else {
+        throw new Error("Too many models were provided to the translation worker.");
+      }
+      where.forEach((i, k) => { out[i] = responses.get(k).getTranslatedText(); });
+      return out;
+    } finally {
+      messages?.delete();
+      options?.delete();
+      responses?.delete();
+    }
   }
 
   /**

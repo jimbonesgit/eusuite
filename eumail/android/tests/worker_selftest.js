@@ -52,6 +52,9 @@ const file = (n, name) => ({ buffer: new Uint8Array(n).fill(7).buffer, name });
   check("only spaces: given back as it is, the translator not asked", w.out[3].text == "   " && w.made.calls.length == 1);
   await w.send({ type: "initialize", wasm: new ArrayBuffer(8), models: [] });
   check("started twice: refused", w.out[4].type == "failed");
+  await w.send({ type: "translateMany", id: 5, texts: ["Hallo", "  ", "<i>Welt</i>"], html: true });
+  const many = w.out[5];
+  check("many pieces in ONE call, the empty one answered empty and not sent", many.type == "translated" && many.id == 5 && many.texts.length == 3 && many.texts[1] == "  " && many.texts[2] == "1H:<I>WELT</I>" && w.made.calls.length == 2, JSON.stringify(many));
 
   w = world();
   await w.send({ type: "initialize", wasm: new ArrayBuffer(8), models: [

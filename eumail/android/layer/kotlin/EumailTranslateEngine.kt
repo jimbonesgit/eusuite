@@ -36,7 +36,7 @@ internal object EumailTranslateEngine {
     private const val HOST = "eumail-translate.invalid" // made up; ".invalid" is no real address by its own rules (RFC 2606)
     private const val ORIGIN = "https://$HOST/"
     private const val ASSETS = "eumail-translate/"
-    private const val IDLE_MS = 3 * 60_000L
+    private const val IDLE_MS = 10 * 60_000L // kept loaded a while: starting it again costs seconds of loading tens of MB
     private const val SILENT_MS = 120_000L
     private val PAGE = mapOf(
         "engine.html" to "text/html",
@@ -173,6 +173,10 @@ internal object EumailTranslateEngine {
             mediaPlaybackRequiresUserGesture = true
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = false // nothing is browsed; no address is sent to be checked
         }
+        // a view no window holds is "not visible", and Android runs its page at background priority: the translation
+        // crawled, sometimes minutes, sometimes not (2026-12-21, "insanely slow and inconsistent"). Asked to run as
+        // an important one, visible or not, while eumail uses it; let go after IDLE_MS like the rest.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         v.webViewClient = Client(context)
         v.addJavascriptInterface(Host, "eumailHost")
         ready = false

@@ -95,7 +95,7 @@
       }
       waiting.delete(d.id);
       if (d.type == "translated") {
-        asked.resolve(d.text);
+        asked.resolve(d.texts || d.text);
       } else {
         asked.reject(new Error(d.error || "a piece could not be translated"));
       }
@@ -126,6 +126,22 @@
       w.postMessage({ type: "translate", id, text, html });
     });
   }
+
+  /** Many texts in one call: the worker hands them to Bergamot together, which batches them (far faster than one by one). */
+  function translateMany(texts, html) {
+    const w = worker;
+    if (!w) {
+      return Promise.reject(new Error("the translator is not running"));
+    }
+    return new Promise((resolve, reject) => {
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      w.postMessage({ type: "translateMany", id, texts, html });
+    });
+  }
+
+  /** How many pieces go in one call: enough for Bergamot to batch, small enough that the line shows progress. */
+  const BATCH = 24;
 
   const SKIP = new Set(["SCRIPT", "STYLE", "CODE", "TEXTAREA", "NOSCRIPT", "TITLE", "HEAD"]);
   const ownWords = node => Array.from(node.childNodes).some(n => n.nodeType == 3 && n.nodeValue.trim().length > 1);
@@ -168,21 +184,6 @@
   const BLANK_LINE = /((?:[ \t]*<br\s*\/?>[ \t]*\r?\n?){2,}|\r?\n[ \t]*\r?\n\s*)/i;
   const LINE_BREAK = /\s*(?:<br\s*\/?>|\r?\n)\s*/gi;
 
-  async function translatePiece(piece) {
-    if (!plainBlock(piece)) {
-      return translate(piece.innerHTML, true);
-    }
-    // a plain-text mail: paragraph by paragraph, the blank lines between them kept as they were
-    const parts = piece.innerHTML.split(BLANK_LINE);
-    for (let i = 0; i < parts.length; i += 2) {
-      if (parts[i].replace(/<[^>]*>/g, "").trim().length < 2) {
-        continue;
-      }
-      parts[i] = await translate(parts[i].replace(LINE_BREAK, " "), true);
-    }
-    return parts.join("");
-  }
-
   async function run(job) {
     const mine = ++turn;
     try {
@@ -193,18 +194,47 @@
       const html = await load(job.mail, "text");
       const doc = new DOMParser().parseFromString(html, "text/html");
       const list = doc.body ? pieces(doc.body) : [];
-      let done = 0;
-      let changed = 0;
+      // every text to translate, in order: a piece's HTML, or each paragraph of a plain-text mail
+      const jobs = []; // { piece, parts, at } — at = index into parts, or -1 for the whole piece
       for (const piece of list) {
-        const translated = await translatePiece(piece);
+        if (!plainBlock(piece)) {
+          jobs.push({ piece, parts: null, at: -1, text: piece.innerHTML });
+          continue;
+        }
+        const parts = piece.innerHTML.split(BLANK_LINE);
+        for (let i = 0; i < parts.length; i += 2) {
+          if (parts[i].replace(/<[^>]*>/g, "").trim().length < 2) {
+            continue;
+          }
+          jobs.push({ piece, parts, at: i, text: parts[i].replace(LINE_BREAK, " ") });
+        }
+      }
+      let changed = 0;
+      const touched = new Set();
+      for (let k = 0; k < jobs.length; k += BATCH) {
+        const some = jobs.slice(k, k + BATCH);
+        const out = await translateMany(some.map(j => j.text), true);
         if (mine != turn) {
           return;
         }
-        if (typeof translated == "string" && translated.trim()) {
-          piece.innerHTML = translated;
+        some.forEach((j, n) => {
+          const t = out[n];
+          if (typeof t != "string" || !t.trim()) {
+            return;
+          }
+          if (j.at < 0) {
+            j.piece.innerHTML = t;
+          } else {
+            j.parts[j.at] = t;
+            touched.add(j);
+          }
           changed++;
-        }
-        host.progress(job.id, ++done, list.length);
+        });
+        host.progress(job.id, Math.min(k + BATCH, jobs.length), jobs.length);
+      }
+      // plain-text pieces put back whole, their blank lines as they were
+      for (const j of touched) {
+        j.piece.innerHTML = j.parts.join("");
       }
       if (!changed) {
         throw new Error("the mail has no words to translate");
