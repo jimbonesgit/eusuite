@@ -99,6 +99,38 @@ object World {
         "${Math.round(kotlin.math.abs(lat))}° ${if (lat < 0) "S" else "N"}, ${Math.round(kotlin.math.abs(lon))}° ${if (lon < 0) "W" else "E"}"
 }
 
+/**
+ * WHERE THE MAP IS LOOKED AT FROM (2026-12-21: "the map can be more interactive"): how far in ([zoom], 1 = the whole
+ * world) and what is in the middle ([x], [y]: shares of the map from its left and its top). Plain arithmetic, so the
+ * gestures can be tested without a screen.
+ */
+data class WorldView(val zoom: Float = 1f, val x: Float = 0.5f, val y: Float = 0.5f) {
+    /** Never past the map's edge, never closer than [MAX_ZOOM]. */
+    fun clamped(): WorldView {
+        val z = zoom.coerceIn(1f, MAX_ZOOM); val half = 0.5f / z
+        return WorldView(z, x.coerceIn(half, 1f - half), y.coerceIn(half, 1f - half))
+    }
+    /** Where the map's point ([fx], [fy]) is drawn on a canvas [w] by [h]. */
+    fun sx(fx: Float, w: Float): Float = (fx - x) * zoom * w + w / 2
+    fun sy(fy: Float, h: Float): Float = (fy - y) * zoom * h + h / 2
+    /** The map's point under the canvas point. */
+    fun fx(sx: Float, w: Float): Float = (sx - w / 2) / (zoom * w) + x
+    fun fy(sy: Float, h: Float): Float = (sy - h / 2) / (zoom * h) + y
+    /** The spot on Earth under a canvas point. */
+    fun lat(sy: Float, h: Float): Double = (World.TOP - fy(sy, h) * (World.TOP - World.bottom)).coerceIn(World.bottom, World.TOP)
+    fun lon(sx: Float, w: Float): Double = (fx(sx, w) * 360.0 - 180).coerceIn(-179.9, 179.9)
+    /** [by] times closer (or further), the point under ([px], [py]) staying where it is. */
+    fun zoomedAbout(by: Float, px: Float, py: Float, w: Float, h: Float): WorldView {
+        val z = (zoom * by).coerceIn(1f, MAX_ZOOM)
+        val ax = fx(px, w); val ay = fy(py, h)
+        return WorldView(z, ax - (px - w / 2) / (z * w), ay - (py - h / 2) / (z * h)).clamped()
+    }
+    /** Dragged by ([dx], [dy]) canvas pixels: the map follows the finger. */
+    fun panned(dx: Float, dy: Float, w: Float, h: Float): WorldView = copy(x = x - dx / (zoom * w), y = y - dy / (zoom * h)).clamped()
+
+    companion object { const val MAX_ZOOM = 8f }
+}
+
 /** A PLACE WITH A WEATHER OF ITS OWN, to look at for the difference: what it is known for, in a few words, and its mark. */
 class Elsewhere(val place: Place, val like: String, val sky: Sky)
 
