@@ -82,6 +82,12 @@ object FamilyCalendar {
         if (to < from || to.toEpochDay() - from.toEpochDay() > MAX_DAYS) null else from to to
     }.getOrNull()
 
+    /**
+     * THE MARK A CLOCK TIME WEARS when it is on another calendar date than the day it is shown under: that date's
+     * short weekday ("Sun" in "Sun 01:00"). One wording, in eucalendar's own rows and in eumeter's glance.
+     */
+    fun dayMark(date: LocalDate): String = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+
     /** True when [callerPackage] (as Android names it) may read the days: eumeter alone. */
     fun mayAsk(callerPackage: String?): Boolean = callerPackage != null && callerPackage == EuApps.EUMETER.androidPackage
 
@@ -96,9 +102,20 @@ object FamilyCalendar {
         val color: String = "",
         /** The event's own page in eucalendar ([eventLink]); "" when it cannot be named. */
         val link: String = "",
+        /**
+         * THE REAL CALENDAR DATE of [start] ("2026-12-27") when it is not the day the row stands under: a person's
+         * day may end after midnight (eu-common FamilyDay), so 01:00 on Sunday stands under Saturday. The time is
+         * then never written bare ([span]: "Sun 01:00"). "" = the day itself.
+         */
+        val startOn: String = "",
+        /** The same for [end]. */
+        val endOn: String = "",
     ) {
-        /** "09:30", "09:30–10:15", or "" for an all-day event: the row's time as a glance writes it. */
-        val span: String get() = if (allDay || start.isBlank()) "" else if (end.isBlank()) start else "$start–$end"
+        /**
+         * "09:30", "09:30–10:15", or "" for an all-day event: the row's time as a glance writes it. A time on
+         * another calendar date than the day it stands under carries that date's weekday: "Sun 01:00", "22:00–Sun 03:00".
+         */
+        val span: String get() = if (allDay || start.isBlank()) "" else if (end.isBlank()) marked(start, startOn) else marked(start, startOn) + "–" + marked(end, endOn)
 
         /** [color] as 0xRRGGBB, or null when the row carries none. */
         val rgb: Int? get() = color.removePrefix("#").takeIf { it.length == 6 }?.toIntOrNull(16)
@@ -107,6 +124,8 @@ object FamilyCalendar {
             if (allDay) put("allDay", true)
             if (start.isNotBlank()) put("start", start)
             if (end.isNotBlank()) put("end", end)
+            if (startOn.isNotBlank()) put("startOn", startOn)
+            if (endOn.isNotBlank()) put("endOn", endOn)
             if (calendar.isNotBlank()) put("calendar", calendar.take(TITLE_MAX))
             if (color.isNotBlank()) put("color", color)
             if (link.isNotBlank() && link.length <= LINK_MAX) put("link", link)
@@ -119,7 +138,11 @@ object FamilyCalendar {
                 calendar = o.optString("calendar").take(TITLE_MAX),
                 color = o.optString("color").takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }.orEmpty(),
                 link = o.optString("link").takeIf { eventOf(EuLink.parse(it)) != null }.orEmpty(),
+                startOn = o.optString("startOn").takeIf(::isDate).orEmpty(), endOn = o.optString("endOn").takeIf(::isDate).orEmpty(),
             )
+            private fun isDate(s: String) = runCatching { LocalDate.parse(s) }.isSuccess
+            private fun marked(clock: String, on: String): String =
+                runCatching { LocalDate.parse(on) }.getOrNull()?.let { dayMark(it) + " " + clock } ?: clock
             private fun isClock(s: String) = Regex("^\\d{2}:\\d{2}$").matches(s)
         }
     }

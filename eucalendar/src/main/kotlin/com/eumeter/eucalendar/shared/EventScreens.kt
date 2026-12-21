@@ -98,13 +98,19 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text(row.title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(10.dp))
-                val days = if (row.firstDay == row.lastDay) dayWords(row.firstDay) else dayWords(row.firstDay) + " – " + dayWords(row.lastDay)
+                // THE REAL DATES, as the clock and the file have them: never the day it is shown under
+                val (from, to) = com.eumeter.eucalendar.core.Agenda.clockDays(row, store.zone)
+                val days = if (from == to) dayWords(from) else dayWords(from) + " – " + dayWords(to)
                 Text(days, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     if (row.allDay) "All day" else if (row.startMs == row.endMs) EuClock.time(com.eumeter.eucalendar.core.Agenda.clock(row.startMs, store.zone))
                     else EuClock.time(com.eumeter.eucalendar.core.Agenda.clock(row.startMs, store.zone) + " – " + com.eumeter.eucalendar.core.Agenda.clock(row.endMs, store.zone)),
                     style = MaterialTheme.typography.bodyLarge,
                 )
+                // a late night's: said where it is shown, and why
+                if (!row.allDay && row.firstDay != from) Text(
+                    "Shown under ${dayWords(row.firstDay)}: " + EuClock.pattern("your day ends at ${dayEndWords(store.dayEnd)}.", "your day ends after midnight."),
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 // the event's own clock, when it is not this device's
                 if (row.zoneNote.isNotBlank() && !EuClock.hidden) Text(row.zoneNote, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 if (e != null) {
@@ -164,7 +170,7 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
         if (master.repeats && occurrence != null) AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text("Delete") },
-            text = { Text("“${row.title}” repeats. Delete only ${dayWords(row.firstDay)}, or every day of it?") },
+            text = { Text("“${row.title}” repeats. Delete only ${dayWords(com.eumeter.eucalendar.core.Agenda.clockDays(row, store.zone).first)}, or every day of it?") },
             confirmButton = {
                 Row {
                     TextButton(onClick = { asking = false; store.deleteOccurrence(row.calendarId, occurrence); back() }) { EuLabel("This day") }
@@ -239,10 +245,16 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
     var title by remember { mutableStateOf(event?.summary.orEmpty()) }
     var allDay by remember { mutableStateOf(event?.allDay ?: false) }
     val nextHour = remember { LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0) }
-    var startDate by remember { mutableStateOf(iso(startOf?.date ?: day)) }
+    // A NEW EVENT IS ADDED TO THE PERSON'S DAY [day]: a time before that day ends is on the next calendar date
+    // (01:00 added to Saturday is written Sunday 01:00), and the fields show that real date. The date follows
+    // the time this way until the person picks a date by hand.
+    val dayEnd = store.dayEnd
+    fun clockDate(t: LocalTime) = com.eumeter.eucalendar.core.Agenda.clockDate(day, t, dayEnd)
+    var dateFollows by remember { mutableStateOf(event == null) }
+    var startDate by remember { mutableStateOf(iso(startOf?.date ?: clockDate(nextHour))) }
     var startTime by remember { mutableStateOf(hhmm(startOf?.time ?: nextHour)) }
     // an all-day event's kept end is the day AFTER its last day: the field shows the last day
-    var endDate by remember { mutableStateOf(iso(if (event?.allDay == true) endOf!!.date.minusDays(1) else endOf?.date ?: (if (nextHour.hour == 23) day.plusDays(1) else day))) }
+    var endDate by remember { mutableStateOf(iso(if (event?.allDay == true) endOf!!.date.minusDays(1) else endOf?.date ?: clockDate(nextHour).let { if (nextHour.hour == 23) it.plusDays(1) else it })) }
     var endTime by remember { mutableStateOf(hhmm(endOf?.time ?: nextHour.plusHours(1))) }
     var place by remember { mutableStateOf(event?.location.orEmpty()) }
     var note by remember { mutableStateOf(event?.description.orEmpty()) }
@@ -319,8 +331,13 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
                 // the end keeps its distance from the start
                 val was = dateOf(startDate); val now = dateOf(d); val end = dateOf(endDate)
                 if (was != null && now != null && end != null) endDate = iso(end.plusDays(java.time.temporal.ChronoUnit.DAYS.between(was, now)))
-                startDate = d
+                startDate = d; dateFollows = false
             }, onTime = { t ->
+                // still on the day it was added to: a time after midnight takes the next calendar date, and the end goes with it
+                val wasDate = dateOf(startDate); val picked = timeOf(t)
+                if (dateFollows && !allDay && wasDate != null && picked != null) clockDate(picked).let { d ->
+                    if (d != wasDate) { dateOf(endDate)?.let { e -> endDate = iso(e.plusDays(java.time.temporal.ChronoUnit.DAYS.between(wasDate, d))) }; startDate = iso(d) }
+                }
                 val was = timeOf(startTime); val now = timeOf(t); val end = timeOf(endTime)
                 if (was != null && now != null && end != null && startDate == endDate) {
                     val moved = end.plusMinutes(java.time.Duration.between(was, now).toMinutes())
@@ -329,7 +346,18 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
                 }
                 startTime = t
             })
-            WhenRow("Ends", endDate, endTime.takeIf { !allDay }, onDate = { endDate = it }, onTime = { endTime = it })
+            WhenRow("Ends", endDate, endTime.takeIf { !allDay }, onDate = { endDate = it; dateFollows = false }, onTime = { endTime = it })
+            // SAID BEFORE SAVING: a start after midnight is on that calendar date, and stands in the night before
+            if (!allDay) {
+                val sd = dateOf(startDate); val st = timeOf(startTime)
+                if (sd != null && st != null) {
+                    val under = com.eumeter.common.FamilyDay.dateOf(java.time.LocalDateTime.of(sd, st), dayEnd)
+                    if (under != sd) Text(
+                        "This is ${dayWords(sd)} at $startTime on the clock, and is written so. It is shown in ${under.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}'s night, because your day ends at ${dayEndWords(dayEnd)}.",
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurface, modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            }
             if (!allDay) Text(
                 if (zoneId == null) "A floating time: read on whatever clock the ${host.device} shows."
                 else if (zoneId == deviceZone.id) "Times are this ${host.device}'s (${deviceZone.id})." else "Times are in $zoneId, the zone this event was made in.",

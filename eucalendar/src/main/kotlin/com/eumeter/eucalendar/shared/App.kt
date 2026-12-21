@@ -102,6 +102,12 @@ fun CalendarApp(store: Store) {
     val stack = remember { mutableStateListOf<Page>() }
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
+    // it opens on the person's today: at 01:00 with a day that ends at 04:00 that is still yesterday's date, known
+    // once the settings are read (and once more when eumeter says its own day change for the first time)
+    var movedByHand by remember { mutableStateOf(false) }
+    LaunchedEffect(store.ready, store.dayEnd) {
+        if (store.ready && !movedByHand && store.wantedDay == null && store.wantedEvent == null) store.today().let { selected = it; month = YearMonth.from(it) }
+    }
     val settingsPages = com.eumeter.look.rememberEuSettingsState()
     // an event a link opened (a reminder of eumeter's) is a visit: left, the app it was tapped in is back
     var visit by remember { mutableStateOf(false) }
@@ -116,7 +122,7 @@ fun CalendarApp(store: Store) {
 
     // a family link: eu://eucalendar/day/<date> (eumeter's "Open eucalendar"), eu://eucalendar/event/<calendar>/<uid> (a reminder's link)
     LaunchedEffect(store.wantedDay) {
-        store.wantedDay?.let { selected = it; month = YearMonth.from(it); stack.clear(); visit = true; dayVisit = host.device == "phone"; store.wantedDay = null }
+        store.wantedDay?.let { movedByHand = true; selected = it; month = YearMonth.from(it); stack.clear(); visit = true; dayVisit = host.device == "phone"; store.wantedDay = null }
     }
     LaunchedEffect(store.handed) { if (store.handed != null && stack.lastOrNull() != Page.Calendars) { stack.clear(); visit = false; dayVisit = false; stack.add(Page.Calendars) } }
     LaunchedEffect(store.wantedEvent, store.ready) {
@@ -124,7 +130,7 @@ fun CalendarApp(store: Store) {
         val (calId, uid) = com.eumeter.common.FamilyCalendar.eventOf(link) ?: run { store.wantedEvent = null; return@LaunchedEffect }
         val on = com.eumeter.common.FamilyCalendar.eventDay(link)
         if (!store.ready) return@LaunchedEffect
-        store.wantedEvent = null; dayVisit = false
+        store.wantedEvent = null; dayVisit = false; movedByHand = true
         // the day the link was tapped on, as it stands there now (the only way to one of the phone's own events)
         if (on != null) store.rows(on, on).firstOrNull { it.calendarId == calId && Agenda.eventId(it) == uid }?.let {
             selected = on; month = YearMonth.from(on); stack.clear(); stack.add(Page.Detail(it, on)); visit = true
@@ -132,15 +138,18 @@ fun CalendarApp(store: Store) {
         }
         val e = store.eventsOf(calId).firstOrNull { it.uid == uid && it.recurrenceId == null } ?: store.eventsOf(calId).firstOrNull { it.uid == uid }
         if (e == null) { store.chips.say("That event is not in eucalendar any more."); return@LaunchedEffect }
-        val next = com.eumeter.eucalendar.core.Occurrences.nextStart(store.eventsOf(calId), e, System.currentTimeMillis() - 3_600_000L, store.zone)
-        val day = next?.firstDay ?: e.start.date
+        val next = com.eumeter.eucalendar.core.Occurrences.nextStart(store.eventsOf(calId), e, System.currentTimeMillis() - 3_600_000L, store.zone, dayEnd = store.dayEnd)
+        // the person's day it stands under (a 01:00 start under the day before, while the day ends later)
+        val day = next?.firstDay ?: if (e.allDay) e.start.date else Agenda.dayOf(e.start.instant(store.zone).toEpochMilli(), store.zone, store.dayEnd)
         selected = day; month = YearMonth.from(day); stack.clear()
         store.rows(day, day).firstOrNull { it.calendarId == calId && it.occurrence?.event?.uid == uid }?.let { stack.add(Page.Detail(it, day)); visit = true }
     }
 
     Box(Modifier.fillMaxSize()) {
         com.eumeter.look.EuPageMotion(stack.lastOrNull(), stack.size) { p -> when (p) {
-            null -> MonthScreen(store, month, { month = it }, selected, { selected = it; if (YearMonth.from(it) != month) month = YearMonth.from(it) }, open = { stack.add(it) })
+            null -> MonthScreen(store, month, { movedByHand = true; month = it }, selected, { movedByHand = true; selected = it; if (YearMonth.from(it) != month) month = YearMonth.from(it) }, open = { stack.add(it) },
+                // the day's end, from the day itself: Settings › The calendar › My day ends at
+                toDayEnd = { settingsPages.go("calendar", DAY_END_SETTING); stack.add(Page.Settings) })
             is Page.Detail -> DetailScreen(store, p.row, p.day, back = ::back, edit = { calId, e -> stack.add(Page.Edit(calId, e, p.day)) })
             is Page.Eumeter -> EumeterScreen(store, p.row, back = ::back)
             is Page.Edit -> EditorScreen(store, p.calId, p.event, p.day, done = { saved ->
@@ -172,21 +181,28 @@ internal fun spanWords(store: Store, s: Shown, day: LocalDate): String {
     return if (words == "All day") words else EuClock.time(words)
 }
 
-/** Today, kept true while the window stays open over midnight. */
+/** Today as the person's day (it turns when their day ends, not at midnight), kept true while the window stays open over that moment. */
 @Composable
-internal fun today(): LocalDate {
-    val t by produceState(LocalDate.now()) { while (true) { delay(30_000); value = LocalDate.now() } }
+internal fun today(store: Store): LocalDate {
+    val t by produceState(store.today(), store.dayEnd) { while (true) { value = store.today(); delay(30_000) } }
     return t
 }
+
+/** The setting's one name, wherever it is said. */
+internal const val DAY_END_SETTING = "My day ends at"
+
+/** "04:00", or "midnight": a day's end as the setting and the day say it. */
+internal fun dayEndWords(minute: Int): String = if (minute == 0) "midnight" else "%02d:%02d".format(minute / 60, minute % 60)
 
 // ── the month ────────────────────────────────────────────────────────────
 
 @Composable
 private fun MonthScreen(
     store: Store, month: YearMonth, onMonth: (YearMonth) -> Unit, selected: LocalDate, onSelect: (LocalDate) -> Unit, open: (Page) -> Unit,
+    toDayEnd: () -> Unit,
 ) {
     val host = LocalCalHost.current
-    val today = today()
+    val today = today(store)
     val away = month != YearMonth.from(today)
     var jumping by remember { mutableStateOf(false) }
     if (jumping) MonthJump(month, YearMonth.from(today), onPick = { jumping = false; onMonth(it) }, onDismiss = { jumping = false })
@@ -216,7 +232,7 @@ private fun MonthScreen(
             ) { shown -> MonthGrid(store, shown, today, selected, onSelect, addOn = { onSelect(it); open(Page.Edit(null, null, it)) }) } }
             val pane: @Composable (Modifier) -> Unit = { m -> com.eumeter.look.EuEndlessPager(
                 selected, index = { it.toEpochDay().toInt() }, at = { LocalDate.ofEpochDay(it.toLong()) }, onValue = onSelect, modifier = m,
-            ) { shown -> DayPane(store, shown, today, open, Modifier.fillMaxSize()) } }
+            ) { shown -> DayPane(store, shown, today, open, toDayEnd, Modifier.fillMaxSize()) } }
             // a wide window (the computer, a tablet, a phone on its side): the day beside the month
             if (maxWidth >= 720.dp) Row(Modifier.fillMaxSize()) {
                 grid(Modifier.weight(1f).fillMaxHeight())
@@ -316,6 +332,7 @@ private fun MonthGrid(
 ) {
     val first = month.atDay(1); val last = month.atEndOfMonth()
     val rows by produceState<List<Shown>?>(null, month, store.changes) { value = store.rows(first, last) }
+    val zone = store.zone
     val byDay = remember(rows) { Agenda.byDay(rows.orEmpty(), first, last) }
     val weekStart = weekStartOf(store.settings.weekStart)
     val weeks = remember(month, weekStart) { com.eumeter.ui.time.monthGrid(month.year, month.monthValue - 1, calendarConst(weekStart)) }
@@ -333,17 +350,24 @@ private fun MonthGrid(
                 val n = weeks.getOrNull(w)?.getOrNull(d)
                 if (n == null) Spacer(Modifier.weight(1f)) else {
                     val date = month.atDay(n)
-                    DayCell(n, date == today, date == selected, byDay[date].orEmpty(), Modifier.weight(1f).fillMaxHeight(), onHold = { addOn(date) }) { onSelect(date) }
+                    val on = byDay[date].orEmpty()
+                    // a row that starts after midnight, on the next calendar date, never looks like one of this date's own
+                    val late = remember(on, date) { on.map { Agenda.lateMark(it, date, zone) } }
+                    DayCell(n, date == today, date == selected, on, late, Modifier.weight(1f).fillMaxHeight(), onHold = { addOn(date) }) { onSelect(date) }
                 }
             }
         }
     }
 }
 
-/** One press looks at the day; holding it adds an event there. */
+/**
+ * One press looks at the day; holding it adds an event there. [late] is, row by row, the weekday of the real date
+ * of a row that starts after midnight ("Sun" under Saturday, "" otherwise): its dot is a ring, and where the cell is
+ * wide enough the weekday stands before its title.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Shown>, modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
+private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Shown>, late: List<String>, modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(
         modifier.padding(1.dp).clip(EuShapes.Small)
@@ -358,15 +382,20 @@ private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Sh
         if (rows.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxSize()) {
             // as many lines as the cell has room for; a low cell (a phone on its side) shows dots instead
             val lines = ((maxHeight - 2.dp) / 15.dp).toInt().coerceIn(0, 4)
+            val wide = maxWidth >= 84.dp
             if (lines == 0 || maxWidth < 34.dp) Row(Modifier.fillMaxWidth().padding(top = 1.dp), horizontalArrangement = Arrangement.Center) {
-                for (s in rows.take(4)) Box(Modifier.padding(horizontal = 1.dp).size(5.dp).background(Color(0xFF000000 or s.colour.toLong()), CircleShape))
+                rows.take(4).forEachIndexed { i, s -> Box(Modifier.padding(horizontal = 1.dp).size(5.dp).dot(s.colour, late.getOrNull(i).orEmpty().isNotEmpty())) }
             } else Column(Modifier.fillMaxWidth()) {
                 val shown = if (rows.size > lines) lines - 1 else lines
-                for (s in rows.take(shown)) Row(Modifier.fillMaxWidth().height(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(5.dp).background(Color(0xFF000000 or s.colour.toLong()), CircleShape))
-                    Spacer(Modifier.width(3.dp))
-                    Text(s.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-                        color = if (s.layer == Layer.EUMETER) c.onSurfaceVariant else c.onSurface)
+                rows.take(shown).forEachIndexed { i, s ->
+                    val mark = late.getOrNull(i).orEmpty()
+                    Row(Modifier.fillMaxWidth().height(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(5.dp).dot(s.colour, mark.isNotEmpty()))
+                        Spacer(Modifier.width(3.dp))
+                        if (mark.isNotEmpty() && wide) Text("$mark ", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, color = c.onSurfaceVariant)
+                        Text(s.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                            color = if (s.layer == Layer.EUMETER) c.onSurfaceVariant else c.onSurface)
+                    }
                 }
                 if (rows.size > shown) Text("+${rows.size - shown}", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1,
                     modifier = Modifier.height(15.dp).padding(start = 8.dp))
@@ -375,11 +404,16 @@ private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Sh
     }
 }
 
+/** A calendar's dot; a ring for a row that starts after midnight, on the next calendar date (a late night's). */
+private fun Modifier.dot(colour: Int, ring: Boolean): Modifier = Color(0xFF000000 or colour.toLong()).let { if (ring) border(1.dp, it, CircleShape) else background(it, CircleShape) }
+
 // ── the day ──────────────────────────────────────────────────────────────
 
 /** The day looked at (it stays the day looked at while the month above is turned): its name, "Add", and its rows in the day's order. */
 @Composable
-private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page) -> Unit, modifier: Modifier) {
+private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page) -> Unit, toDayEnd: () -> Unit, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    val end = store.dayEnd
     // null while they are being read: never an empty day shown as if it were true
     val read by produceState<List<Shown>?>(null, day, store.changes, store.ready) { value = if (store.ready) Agenda.day(store.rows(day, day), day) else null }
     val rows = read
@@ -387,10 +421,28 @@ private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page)
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(dayWords(day), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (day == today) Text("Today", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (day == today) Text("Today", style = MaterialTheme.typography.labelSmall, color = c.primary)
+                    // a day that ends after midnight says so, and its end is one press from here
+                    val ends = if (end > 0) EuClock.phrase("Ends " + com.eumeter.common.FamilyCalendar.dayMark(day.plusDays(1)) + " " + dayEndWords(end)) else ""
+                    if (ends.isNotEmpty()) {
+                        if (day == today) Text(" · ", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                        Text(ends, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1,
+                            modifier = Modifier.clip(EuShapes.Small).clickable(onClickLabel = DAY_END_SETTING, onClick = toDayEnd))
+                    }
+                }
             }
             FilledTonalButton(onClick = { open(Page.Edit(null, null, day)) }) {
                 Icon(EuIcons.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Add")
+            }
+        }
+        // offered plainly, once: alone (no eumeter to follow) and never chosen, the day ends at midnight until the person says
+        if (store.ready && store.alone && store.settings.dayEnd == null && !store.settings.dayFollowsEumeter && !store.settings.dayOffered) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp)) {
+            Text("Up after midnight? A late night can stay with its day: 01:00 shown as part of the night before, with its real date beside it.",
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Row {
+                TextButton(onClick = { store.set { copy(dayOffered = true) }; toDayEnd() }) { EuLabel("$DAY_END_SETTING…") }
+                TextButton(onClick = { store.set { copy(dayOffered = true) } }) { EuLabel("Not for me") }
             }
         }
         when {

@@ -37,10 +37,13 @@ class FamilyOffers : EuOffers {
         val state = shelf.load()
         if (!state.settings.lendToEumeter) return null
         val zone = ZoneId.systemDefault()
-        val rows = ArrayList(Agenda.shelfRows(state.calendars, { shelf.read(it).events }, from, to, zone))
+        // THE DAYS ARE THE PERSON'S, and the asker is eumeter: its own day change, as it says it now (so the two
+        // agree even before eucalendar has ever been opened), else what was last heard, else eucalendar's own
+        val dayEnd = eumeterDayChange(ctx) ?: state.settings.dayEndMinute
+        val rows = ArrayList(Agenda.shelfRows(state.calendars, { shelf.read(it).events }, from, to, zone, dayEnd))
         if (state.settings.device) {
             val dev = PhoneCalendars(ctx.applicationContext, ask = null)
-            if (dev.granted()) runCatching { rows += dev.rows(from, to, zone, state.settings.deviceOff, state.calendars.size) }
+            if (dev.granted()) runCatching { rows += dev.rows(from, to, zone, state.settings.deviceOff, state.calendars.size, dayEnd) }
         }
         return Bundle().apply { putString(FamilyCalendar.KEY_JSON, FamilyCalendar.toJson(Agenda.glance(rows, from, to, zone))) }
     }

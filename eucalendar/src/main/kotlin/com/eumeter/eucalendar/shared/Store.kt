@@ -55,6 +55,9 @@ class Store(val host: CalHost) {
         private set
     var deviceList by mutableStateOf<List<DeviceCal>>(emptyList())
         private set
+    /** eumeter is not on this device at all (looked at, not assumed): the day's end is eucalendar's own to offer and set. */
+    var alone by mutableStateOf(false)
+        private set
     /** A day or an event another app asked to see (a family link): the app goes there and clears it. */
     var wantedDay by mutableStateOf<LocalDate?>(null)
     /** An event's link (FamilyCalendar.eventLink), waiting for the files to be read. */
@@ -67,6 +70,18 @@ class Store(val host: CalHost) {
 
     val zone: ZoneId get() = ZoneId.systemDefault()
     val settings: Shelf.Settings get() = state.settings
+
+    /**
+     * WHEN THE PERSON'S DAY ENDS, minutes after midnight (Jim, 2026-12-21: "eucalendar should use user-set days
+     * for where to show things … a 1am flight is really kind of part of the day before"). eumeter's "day change
+     * time" where eumeter is on the device (one setting, changed there: [refreshOthers] hears it); alone,
+     * eucalendar's own "My day ends at", midnight until the person chooses. Every row is placed by it
+     * (eu-common FamilyDay, core Occurrences); nothing written ever changes by it.
+     */
+    val dayEnd: Int get() = state.settings.dayEndMinute
+
+    /** Today, as the person's day: at 01:00 with a day that ends at 04:00 it is still yesterday's date. */
+    fun today(): LocalDate = Agenda.dayOf(System.currentTimeMillis(), zone, dayEnd)
     val calendars: List<Shelf.Cal> get() = state.calendars
     val ownCalendars: List<Shelf.Cal> get() = state.calendars.filter { it.kind == Shelf.Kind.OWN }
 
@@ -89,25 +104,42 @@ class Store(val host: CalHost) {
             val dev = host.deviceCalendars
             val list = if (dev != null && settings.device && runCatching { dev.granted() }.getOrDefault(false)) runCatching { dev.list() }.getOrDefault(emptyList()) else emptyList()
             eumeterHere = here; deviceList = list
+            if (ready) runCatching { followEumeterDay() }
+            alone = !here && !runCatching { host.eumeter.installed() }.getOrDefault(false)
             // what they hold may have changed while this window was away: the rows are read again, not only the list of who is here
             if (here || list.isNotEmpty() || wasHere) changes++
             wasHere = here
         }
     }
 
+    /**
+     * eumeter's day is the calendar's day. Heard: kept (so the days stand the same with no screen open, and while
+     * eumeter is not running). eumeter gone from the device: its last word becomes eucalendar's own setting, so
+     * nothing moves, and the person may now change it here.
+     */
+    private fun followEumeterDay() {
+        val heard = host.eumeter.dayChange()?.takeIf { it in 0 until 24 * 60 }
+        val s = state.settings
+        when {
+            heard != null && heard != s.eumeterDay -> keep(state.copy(settings = s.copy(eumeterDay = heard)))
+            heard == null && s.eumeterDay != null && !host.eumeter.installed() ->
+                keep(state.copy(settings = s.copy(eumeterDay = null, dayEnd = s.dayEnd ?: s.eumeterDay)))
+        }
+    }
+
     fun eventsOf(id: String): List<Event> = files[id]?.events.orEmpty()
     fun calendar(id: String): Shelf.Cal? = state.calendars.firstOrNull { it.id == id }
 
-    /** Every row from [from] to [to], from every layer that is switched on. */
+    /** Every row of the person's days [from] to [to], from every layer that is switched on. */
     suspend fun rows(from: LocalDate, to: LocalDate): List<Shown> = withContext(Dispatchers.IO) {
-        val s = state; val f = files; val z = zone
-        val out = ArrayList<Shown>(Agenda.shelfRows(s.calendars, { f[it]?.events.orEmpty() }, from, to, z))
+        val s = state; val f = files; val z = zone; val end = s.settings.dayEndMinute
+        val out = ArrayList<Shown>(Agenda.shelfRows(s.calendars, { f[it]?.events.orEmpty() }, from, to, z, end))
         val dev = host.deviceCalendars
         if (dev != null && s.settings.device && runCatching { dev.granted() }.getOrDefault(false))
-            runCatching { out += dev.rows(from, to, z, s.settings.deviceOff, s.calendars.size) }
+            runCatching { out += dev.rows(from, to, z, s.settings.deviceOff, s.calendars.size, end) }
         if (s.settings.eumeterLayer) runCatching {
-            val (a, b) = Agenda.window(from, to, z)
-            host.eumeter.list(a, b)?.let { out += Agenda.eumeter(it, z, s.calendars.size + 1) }
+            val (a, b) = Agenda.window(from, to, z, end)
+            host.eumeter.list(a, b)?.let { out += Agenda.eumeter(it, z, s.calendars.size + 1, end) }
         }
         out
     }

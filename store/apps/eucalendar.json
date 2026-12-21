@@ -23,6 +23,10 @@
      "text": "Yours, imported ones and the phone's, each with its dot and switch."
     },
     {
+     "title": "Your day, not midnight's",
+     "text": "Say when your day ends and a late night stays with its evening: with 04:00, a 01:00 Sunday flight stands under Saturday and reads “Sun 01:00”, so its real date is always in sight. Nothing in a calendar file changes."
+    },
+    {
      "title": "Alarms and reminders too",
      "text": "With eumeter, its alarms and reminders stand on their days."
     }
@@ -77,6 +81,10 @@
    "text": "The day you say."
   },
   {
+   "title": "My day ends at",
+   "text": "Midnight, or later: 04:00 keeps Saturday night on Saturday. With eumeter it is eumeter's day change time, set there."
+  },
+  {
    "title": "Room for the day",
    "text": "Drag the day under the month to the size you want; it stays."
   },
@@ -96,7 +104,7 @@
  "together": [
   {
    "app": "eumeter",
-   "text": "Shows your events in the calendar under its greeting, and takes an event's reminder when you tap Remind me in eumeter."
+   "text": "Shows your events in the calendar under its greeting, and takes an event's reminder when you tap Remind me in eumeter. Your day ends when eumeter's does, in both."
   },
   {
    "app": "eutime",
@@ -148,6 +156,9 @@
   {
    "date": "2026-12-21",
    "items": [
+    "The calendar's day is your day: set when it ends (with eumeter, its day change time) and anything before that hour is shown with the evening before, in the month, the day and eumeter's small calendar.",
+    "A time after midnight shown under the day before always carries its real weekday, as in “Sun 01:00”, and an event's page gives its real date first.",
+    "An event added to a late hour of a day is written on the next date, and the editor says so before you save.",
     "The theme choice reads the same in every eu app: Dark, Light, As the device."
    ]
   },

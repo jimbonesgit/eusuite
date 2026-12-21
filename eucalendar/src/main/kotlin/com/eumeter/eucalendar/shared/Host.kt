@@ -60,14 +60,21 @@ interface DeviceCalendars {
     fun ask(done: (Boolean) -> Unit)
     /** Blocking. */
     fun list(): List<DeviceCal>
-    /** Blocking: every row from [from] to [to] of the calendars not in [off]. */
-    fun rows(from: LocalDate, to: LocalDate, zone: ZoneId, off: Set<String>, order: Int): List<Shown>
+    /** Blocking: every row of the person's days [from] to [to] (a day ends [dayEnd] minutes after midnight) of the calendars not in [off]. */
+    fun rows(from: LocalDate, to: LocalDate, zone: ZoneId, off: Set<String>, order: Int, dayEnd: Int = 0): List<Shown>
 }
 
 /** eumeter's alarms and reminders, read through the family seam (phone) or its family socket (computer). All blocking but [open] and [remind]. */
 interface EumeterSide {
     /** eumeter is here and answers. */
     fun present(): Boolean
+    /** eumeter is on this device, running or not. */
+    fun installed(): Boolean
+    /**
+     * eumeter's "day change time", minutes after midnight (its context word, eu-common FamilyContext.dayChangeMinute):
+     * the calendar's day ends when eumeter's does. Null = eumeter is not saying now (absent, or not started).
+     */
+    fun dayChange(): Int?
     /** What rings between two moments (eu-common FamilyClock.OP_LIST); null = absent. */
     fun list(fromMs: Long, toMs: Long): FamilyClock.Listing?
     /** One reminder of eumeter's read whole, or an act on it (FamilyClock.OP_REMINDERS); null = eumeter is absent or too old. */

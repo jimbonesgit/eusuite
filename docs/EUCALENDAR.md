@@ -5,7 +5,7 @@ build from open source. reminders and managers and alarms and such already provi
 framework, flesh out more complexity but we want basic framework there. in eu style ideally can import gcal and outlook
 and any other narrow specific calendar service into a shared space, the eu way. i think already buildable?"
 
-Status in one line: **v1 is written, compiles on phone and desktop, and its core is tested (56 tests). Nothing has been
+Status in one line: **v1 is written, compiles on phone and desktop, and its core is tested (68 tests; the person's day of §11 added 2026-12-21). Nothing has been
 run on a phone or seen in a window yet.** Mark: **K2** (Jim, 2026-12-09).
 
 ## 1. What it is
@@ -130,7 +130,7 @@ manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskRem
   (the 2nd Tuesday) is kept as it is unless another kind is picked.
 - **Calendars**: the four sections of §1, each calendar with its dot and switch; tap one for its name, colour, order,
   export, update from a newer file, remove (asked first, with Undo). Import a calendar file; export everything.
-- **Settings**: Look (theme, tones); The calendar (week start, a note on when a day starts, the reminder a new event
+- **Settings**: Look (theme, tones); The calendar (week start, "My day ends at" (§11), the reminder a new event
   begins with); With eumeter (the two switches); About (no internet, where the files are).
 
 A calendar file opened with or shared to eucalendar from another app is read and put before the person on the
@@ -146,7 +146,8 @@ Calendars page; nothing is added unasked.
 - **VTIMEZONE** blocks are not written for own events: times carry an IANA zone name, which every current calendar
   reads. Imported files keep their own.
 - Attendees, invitations, free/busy, tasks (VTODO is kept in the file, not shown).
-- A week view; search; a home-screen widget; eusafe backup and eusync carrying of eucalendar's folder.
+- A week view, and a day drawn as a column of hours (so §11's "the day column runs 04:00 to 04:00" has nothing to
+  apply to yet: the day is a list, in the order of the person's day); search; a home-screen widget; eusafe backup and eusync carrying of eucalendar's folder.
 - Registering the app's icon with eumeter's and euhome's family icon lists (waits for the mark).
 
 ## 7. The mark: K2 (Jim, 2026-12-09)
@@ -205,3 +206,86 @@ Jim: "tapping an appointment or reminder from calendar then back button, is horr
 calendar, and eumeter's alarms and reminders, open in one tap on a page of their own; Back returns to the same day. From
 there "Edit in eumeter" and "Data in eumeter" go on, and Back comes back step by step. What eumeter lends is read again on
 the way back. A reminder for one day only stands on the day it will ring, not on the first day of the weeks shown.
+
+## 11. The calendar's day is the person's day (2026-12-21)
+
+Jim, 2026-12-21: "eucalendar should use user-set days for where to show things. this is part of the appeal. a 1am
+flight is really kind of part of the day before, can be misleading. 'saturday night' goes until 4am sunday by the
+average persons manner of speech. where/how things are shown should reflect this in calendars."
+
+**The rule is the family's one rule**, eu-common `FamilyDay` (2026-11-22: "follow eumeter custom times, default
+4:00-4:00, whenever possible"): a day is named after the date it starts on, and a clock time before the day's end
+belongs to the date before. eucalendar had been the exception (its settings said so in a note). It is not any more.
+
+**Which time.**
+
+- **With eumeter on the device: eumeter's "Day change time"**, the record's own setting (04:00 unless changed). One
+  setting, changed in eumeter. eucalendar asks eumeter's `context` word (phone: the seam, `Phone.kt eumeterDayChange`;
+  computer: eumeter's socket, else the `context.json` it writes for the family) at start, whenever its window comes
+  back, and on the phone each time eumeter asks for the days. What it heard is kept in `calendars.json`
+  (`eumeterDay`), so the days stand the same with no screen open and while eumeter is not running.
+- **Alone: eucalendar's own "My day ends at"** (`dayEnd`), set with the family's time dial. **Midnight until the
+  person chooses**, so nobody's calendar changes unasked. It is offered once, in the day's pane ("Up after midnight?
+  A late night can stay with its day…", with "My day ends at…" and "Not for me"), and never again.
+- eumeter removed from the device: its last word becomes eucalendar's own setting, so nothing moves.
+- Settings › The calendar › **My day ends at**: one wording. In the day's pane a day that ends after midnight says
+  "Ends Sun 04:00" under its name; a press there opens the setting.
+
+**Where it is applied** (`core/Recurrence.kt Occurrences.one`, `core/Agenda.kt`, `Phone.kt PhoneCalendars.rows`):
+every timed row's days, from every layer: own and imported calendars, the phone's calendars, eumeter's alarms and
+reminders; the month's cells, the day's list and its order, "Today" (the lit day, the "Today" button, the day the
+app opens on), a link's day, and the days lent to eumeter's glance. An event that crosses the person's day boundary
+is split there ("from 20:00" / "until 10:00"), not at midnight; one that ends as the day ends does not touch the next.
+Days are cut on the wall clock, so the two nights a year the clocks move are 23 and 25 hours long with no gap and no
+overlap. **All-day events are dates and do not move.**
+
+**What is written never changes.** No file is touched by the setting: DTSTART, UID and RRULE stay as they were (a
+weekly "Saturday night" event at 00:30 is every Sunday 00:30 in the file and sits on Saturdays here). A reminder
+handed to eumeter is for the real moment.
+
+**The real clock is always said** (the risk is a missed flight). A time on another calendar date than the day it is
+shown under is never written bare: it carries that date's short weekday (`FamilyCalendar.dayMark`, one wording here
+and in eumeter's glance).
+
+| Where | A 01:00–03:10 Sunday flight, day ending 04:00 |
+|---|---|
+| Day list, under "Saturday 2026/12/26 · Ends Sun 04:00" | `Sun 01:00 – 03:10` (a moment: `Sun 01:00`; a party: `22:00 – Sun 03:00`; a long night: `from Sun 01:00`) |
+| Month cell of the 26th | its dot is a ring, not a disc; in a wide cell `Sun` stands before the title |
+| The event's page | `Sunday 2026/12/27`, `01:00 – 03:10`, then "Shown under Saturday 2026/12/26: your day ends at 04:00." |
+| The editor | the fields hold Sunday's date; under them "This is Sunday 2026/12/27 at 01:00 on the clock, and is written so. It is shown in Saturday's night, because your day ends at 04:00." |
+| eumeter's glance, under the 26th | `Sun 01:00–03:10  Flight to Lisbon` |
+| "Delete only … ?" of a repeating one | names the real date |
+
+**Adding to a late hour.** A new event is added to the person's day looked at: a start time before the day's end
+takes the next calendar date (01:00 added on Saturday is written Sunday 01:00), the date field shows that date, and
+the line above says so before saving. Once the person picks a date by hand, the date is theirs and no longer follows.
+
+**eumeter's side.** `FamilyCalendar.Row` gained `startOn` / `endOn` (the real date, only when it is not the day
+the row stands under) and `span` writes the weekday from them; an eumeter built before this shows the bare time, so
+the two go out together. ui-core `CalendarGlance` lights the person's today (`dayLabelOf` with the record's day
+change) where it lit the clock's date: at 01:00 both apps now light the same day.
+
+**Checked.** Core: `PersonDayTest` (12 tests: the late night and its words, midnight unchanged, the split, all-day,
+the weekly repeat and its file, both clock-change nights and a year of days meeting, zones and floating times,
+eumeter's rows and window, the glance over the seam, a new event's date, today, the setting kept). Screens, drawn
+off screen with a stand-in for eumeter: `PersonDayScenesTest` (with eumeter and alone; month, day, the event's page,
+the editor, at a phone's size and a window's; eumeter changing its time; eumeter leaving). eu-common:
+`FamilyCalendarTest`.
+
+**Not tried.** Nothing of this was run on a phone or seen in a real window: not the seam's `context` ask from
+eucalendar's provider while eumeter asks for the days, not a real eumeter desktop's socket and `context.json`, not
+the dial. The clock's hiding (eumeter's "Hide the clock") covers the marked times as it covers the bare ones.
+
+**For Jim.**
+
+8. With eumeter installed the day's end can only be changed in eumeter (one setting). Should eucalendar's own
+   settings also be able to change eumeter's "Day change time" from here? Recommended: no, show it and say where it
+   is set, as now; a second place to set a record-wide setting is a second place to get it wrong.
+9. In a narrow month cell (a phone) a late-night row is told from the date's own only by its ring-shaped dot; the
+   weekday is written in wide cells. Enough, or a clearer mark on phones? Recommended: keep; the day's list under
+   the month always says "Sun 01:00".
+10. eumeter's glance now lights the person's today (before the day change it is still yesterday's date). Right for
+    eumeter's own greeting calendar too? Recommended: yes, it is what the rest of eumeter already does.
+11. Alone, after "Not for me", the day view shows nothing about the day's end (Settings still has it). Recommended: keep.
+12. A week page and a day drawn by the hour (04:00 to 04:00, a late night one unbroken block) are not built.
+    Wanted next? Recommended: yes, as its own piece; the placing it needs is done.

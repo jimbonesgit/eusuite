@@ -272,6 +272,38 @@ private fun CalDialog(store: Store, cal: Shelf.Cal, onDismiss: () -> Unit, expor
 
 // ── settings ─────────────────────────────────────────────────────────────
 
+/**
+ * "MY DAY ENDS AT" (Jim, 2026-12-21: "eucalendar should use user-set days for where to show things … 'saturday
+ * night' goes until 4am sunday by the average persons manner of speech"). One setting, one wording.
+ *
+ * With eumeter on the device it IS eumeter's "Day change time": shown here, changed there, followed at once
+ * (Store.dayEnd). Alone it is eucalendar's own, set with the family's time dial; midnight until chosen.
+ */
+@Composable
+private fun DayEndSetting(store: Store) {
+    val s = store.settings
+    val end = store.dayEnd
+    var picking by remember { mutableStateOf(false) }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(DAY_END_SETTING, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            // the setting's own field shows the time even while the clock is hidden elsewhere: it is the thing being set
+            if (s.dayFollowsEumeter) Text("%02d:%02d".format(end / 60, end % 60), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            else TextButton(onClick = { picking = true }) { Text("%02d:%02d".format(end / 60, end % 60), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false) }
+        }
+        Note(
+            (if (end == 0) "Midnight: a day here is the calendar's date. Set it later and a late night stays with its day."
+            else "Anything before ${dayEndWords(end)} is shown as part of the day before: a party from 22:00 to 03:00 is one evening, and “today” turns at ${dayEndWords(end)}.") +
+                " The real date and time are always shown beside it (a 01:00 Sunday flight under Saturday reads “" +
+                com.eumeter.common.FamilyCalendar.dayMark(java.time.LocalDate.of(2026, 12, 27)) + " 01:00”), and nothing written in a calendar file changes. All-day events stay on their dates." +
+                (if (s.dayFollowsEumeter) " This is eumeter's “Day change time”: change it in eumeter's settings and eucalendar follows." else ""),
+        )
+    }
+    if (picking) com.eumeter.ui.time.TimePickerDialog(value = "%02d:%02d".format(end / 60, end % 60), onPick = { t ->
+        com.eumeter.common.FamilyDay.minuteOf(t)?.let { m -> store.set { copy(dayEnd = m, dayOffered = true) } }
+    }, onDismiss = { picking = false })
+}
+
 internal val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 /** The family's settings pages (eu-look EuSettingsPages): groups on the first page, search over every setting's words. */
@@ -288,21 +320,15 @@ internal fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Un
             EuSettingAnchor("Tones") { EuTonesRow() }
         },
         EuSettingsGroup(
-            "calendar", "The calendar", "The day a week starts on, when a day starts, the reminder a new event begins with.", Icons.Outlined.CalendarMonth,
-            listOf(EuSetting("Week starts on", "monday sunday first day"), EuSetting("When a day starts", "midnight day change eumeter 04:00"), EuSetting("Reminder for a new event", "default before minutes eumeter")),
+            "calendar", "The calendar", "The day a week starts on, when your day ends, the reminder a new event begins with.", Icons.Outlined.CalendarMonth,
+            listOf(EuSetting("Week starts on", "monday sunday first day"), EuSetting(DAY_END_SETTING, "midnight day change starts late night after eumeter 04:00"), EuSetting("Reminder for a new event", "default before minutes eumeter")),
         ) {
             EuSettingAnchor("Week starts on") {
                 Pick("Week starts on", DAY_NAMES[Shelf.DAYS.indexOf(s.weekStart).coerceAtLeast(0)], Shelf.DAYS.mapIndexed { i, d -> d to DAY_NAMES[i] }) { d -> store.set { copy(weekStart = d) } }
                 Note("eucalendar's own setting. eumeter's week start is set in eumeter; the two are not tied together yet.")
             }
             Spacer(Modifier.height(10.dp))
-            EuSettingAnchor("When a day starts") {
-                Column {
-                    Text("When a day starts", style = MaterialTheme.typography.bodyMedium)
-                    Note("A calendar day here runs midnight to midnight, as every calendar file means it. eumeter's own day may turn later (04:00 unless you changed it): " +
-                        "an event at 01:00 is on the new date here, while eumeter still counts that hour as the day before.")
-                }
-            }
+            EuSettingAnchor(DAY_END_SETTING) { DayEndSetting(store) }
             Spacer(Modifier.height(10.dp))
             EuSettingAnchor("Reminder for a new event") {
                 Pick("Reminder for a new event", ReminderChoices.choiceWords(s.defaultReminder), (ReminderChoices.CHOICES + s.defaultReminder).distinct().map { it to ReminderChoices.choiceWords(it) }) { m -> store.set { copy(defaultReminder = m) } }

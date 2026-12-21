@@ -17,6 +17,8 @@ import com.eumeter.common.EuApps
 import com.eumeter.common.EuLink
 import com.eumeter.common.FamilyCapture
 import com.eumeter.common.FamilyClock
+import com.eumeter.common.FamilyContext
+import com.eumeter.common.FamilyDay
 import com.eumeter.eucalendar.core.Layer
 import com.eumeter.eucalendar.core.Shown
 import com.eumeter.eucalendar.shared.CalHost
@@ -104,6 +106,9 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
             return v
         }
 
+        override fun installed(): Boolean = EuSeam.installed(app, EuApps.EUMETER)
+        override fun dayChange(): Int? = eumeterDayChange(app)
+
         override fun list(fromMs: Long, toMs: Long): FamilyClock.Listing? =
             if (!present()) null
             else FamilyClock.Listing.parse(EuSeam.call(app, EuApps.EUMETER, FamilyClock.OP_LIST, FamilyClock.window(fromMs, toMs), timeoutMs = 4_000L)?.getString(FamilyClock.KEY_JSON))
@@ -134,6 +139,18 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
 }
 
 /**
+ * eumeter's "day change time" as it says it now (its `context` answer, the word every family app already
+ * follows: eu-seam ClockFollow), minutes after midnight; null when eumeter is not on the phone or does not answer.
+ * Blocking. The calendar's day ends when eumeter's does (docs/EUCALENDAR.md §11).
+ */
+internal fun eumeterDayChange(ctx: Context): Int? = runCatching {
+    val app = ctx.applicationContext ?: ctx
+    if (!EuSeam.installed(app, EuApps.EUMETER)) return null
+    val word = EuSeam.call(app, EuApps.EUMETER, "context", timeoutMs = 3_000L)?.getString(FamilyContext.EXTRA_JSON) ?: return null
+    FamilyContext.parse(word).dayChangeMinute
+}.getOrNull()
+
+/**
  * THE CALENDARS ALREADY ON THE PHONE (Android's Calendar Provider): what a
  * Google or Outlook account, or any other calendar app, syncs onto the
  * phone. READ ONLY: nothing here inserts, updates or deletes, and the
@@ -160,10 +177,11 @@ class PhoneCalendars(private val app: Context, private val ask: (((Boolean) -> U
         return out
     }
 
-    override fun rows(from: LocalDate, to: LocalDate, zone: ZoneId, off: Set<String>, order: Int): List<Shown> {
-        // a day either side: an all-day event is kept at UTC midnight, whatever the phone's zone
+    override fun rows(from: LocalDate, to: LocalDate, zone: ZoneId, off: Set<String>, order: Int, dayEnd: Int): List<Shown> {
+        // a day either side: an all-day event is kept at UTC midnight, whatever the phone's zone; and the last of
+        // the person's days runs on past midnight to its own end
         val a = from.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val b = to.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val b = to.plusDays(3).atStartOfDay(zone).toInstant().toEpochMilli()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, a); ContentUris.appendId(it, b) }.build()
         val out = ArrayList<Shown>()
         app.contentResolver.query(
@@ -188,9 +206,10 @@ class PhoneCalendars(private val app: Context, private val ask: (((Boolean) -> U
                     startMs = first.atStartOfDay(zone).toInstant().toEpochMilli()
                     endMs = last.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 } else {
-                    first = Instant.ofEpochMilli(begin).atZone(zone).toLocalDate()
-                    // an event that ends at midnight is not on the day that then begins
-                    last = Instant.ofEpochMilli(if (end > begin) end - 1 else end).atZone(zone).toLocalDate()
+                    // the person's days (eu-common FamilyDay): 01:00 belongs to the day before while the day ends later
+                    first = FamilyDay.dateOf(begin, zone, dayEnd)
+                    // an event that ends as a day ends is not on the day that then begins
+                    last = FamilyDay.dateOf(if (end > begin) end - 1 else end, zone, dayEnd)
                     startMs = begin; endMs = end
                 }
                 if (last < from || first > to) continue

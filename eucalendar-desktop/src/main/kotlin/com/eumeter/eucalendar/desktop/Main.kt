@@ -55,7 +55,7 @@ internal fun readCalendarFile(f: File): Pair<String, String>? =
  * dialogs, the clipboard, eumeter through its family socket. There is no store of other apps' calendars on a
  * computer, so [deviceCalendars] is null and that section is not shown.
  */
-class DeskHost(private val backs: DeskBack) : CalHost {
+class DeskHost(private val backs: DeskBack, /** A stand-in for eumeter (tests: never the person's running eumeter). */ eumeterSide: EumeterSide? = null) : CalHost {
     override val device = "computer"
     /** (-Deucalendar.data points it elsewhere: tests never touch the person's.) */
     override val dataDir: File = System.getProperty("eucalendar.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eucalendar")
@@ -89,7 +89,7 @@ class DeskHost(private val backs: DeskBack) : CalHost {
 
     override val deviceCalendars: DeviceCalendars? = null
 
-    override val eumeter: EumeterSide = object : EumeterSide {
+    override val eumeter: EumeterSide = eumeterSide ?: object : EumeterSide {
         @Volatile private var known: Pair<Long, Boolean>? = null
 
         /** eumeter is running on this computer and answers (its socket; cached for half a minute). */
@@ -102,6 +102,20 @@ class DeskHost(private val backs: DeskBack) : CalHost {
             known = now to v
             return v
         }
+
+        /** Its socket is there (it runs, or ran since the last sign-in), or the program is where its deb puts it. */
+        override fun installed(): Boolean = com.eumeter.desk.XdgPaths.socket(EuApps.EUMETER.name).exists() || File("/opt/eumeter").isDirectory
+
+        /**
+         * eumeter's "day change time": asked of the running eumeter (`context`), else read from the word it last
+         * wrote for the family (`$XDG_RUNTIME_DIR/eu/context.json`, the file eu-desk DeskClock follows).
+         */
+        override fun dayChange(): Int? = runCatching {
+            val live = if (com.eumeter.desk.XdgPaths.socket(EuApps.EUMETER.name).exists())
+                FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "context"), 800)?.optJSONObject("context")?.toString() else null
+            val word = live ?: File(com.eumeter.desk.XdgPaths.familyRuntime(), "context.json").takeIf { it.isFile }?.readText()
+            word?.let { com.eumeter.common.FamilyContext.parse(it).dayChangeMinute }
+        }.getOrNull()
 
         override fun list(fromMs: Long, toMs: Long): FamilyClock.Listing? =
             if (!present()) null
@@ -186,7 +200,8 @@ private val door = FamilySocket("eucalendar", offers = listOf("open", FamilyCale
                 window == null -> FamilySocket.err("window")
                 else -> {
                     val zone = ZoneId.systemDefault()
-                    val rows = Agenda.shelfRows(s.calendars, s::eventsOf, window.first, window.second, zone)
+                    // the person's days: eumeter's own day change where it has said, as every screen here (Store.dayEnd)
+                    val rows = Agenda.shelfRows(s.calendars, s::eventsOf, window.first, window.second, zone, s.dayEnd)
                     FamilySocket.ok().put(FamilyCalendar.KEY_JSON, FamilyCalendar.toJson(Agenda.glance(rows, window.first, window.second, zone)))
                 }
             }

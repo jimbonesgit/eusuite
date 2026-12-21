@@ -56,7 +56,25 @@ class Shelf(val dir: File) {
         val defaultReminder: Int? = null,
         /** How much of a phone's height the day under the month takes (dragged by its bar); 0 = only its name. */
         val dayShare: Float = 0.44f,
-    )
+        /**
+         * "MY DAY ENDS AT", eucalendar's own: minutes after midnight (0 = midnight); null = never chosen, which is
+         * midnight too, so nobody's calendar changes unasked. Used while eumeter has not said its own ([eumeterDay]).
+         */
+        val dayEnd: Int? = null,
+        /**
+         * eumeter's "day change time" as it was last heard (minutes after midnight): with eumeter on the device the
+         * calendar's day IS eumeter's day, one setting, changed there. Kept so the days stand the same with no
+         * screen open and while eumeter is not running; null = eumeter has never said (eucalendar alone).
+         */
+        val eumeterDay: Int? = null,
+        /** "Does your day end after midnight?" was put before the person once (alone, never chosen): not again. */
+        val dayOffered: Boolean = false,
+    ) {
+        /** WHEN THE PERSON'S DAY ENDS, minutes after midnight: eumeter's where it has said, else eucalendar's own, else midnight. */
+        val dayEndMinute: Int get() = (eumeterDay ?: dayEnd ?: 0).coerceIn(0, 24 * 60 - 1)
+        /** The day's end is eumeter's to set (it is on the device and has said). */
+        val dayFollowsEumeter: Boolean get() = eumeterDay != null
+    }
 
     data class State(val calendars: List<Cal>, val settings: Settings)
 
@@ -92,6 +110,9 @@ class Shelf(val dir: File) {
             deviceOff = s?.optJSONArray("deviceOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() }.orEmpty(),
             defaultReminder = s?.takeIf { it.has("defaultReminder") }?.optInt("defaultReminder")?.takeIf { it >= 0 },
             dayShare = (s?.optDouble("dayShare", 0.44) ?: 0.44).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, DAY_MOST) ?: 0.44f,
+            dayEnd = s?.takeIf { it.has("dayEnd") }?.optInt("dayEnd", -1)?.takeIf { it in 0 until 24 * 60 },
+            eumeterDay = s?.takeIf { it.has("eumeterDay") }?.optInt("eumeterDay", -1)?.takeIf { it in 0 until 24 * 60 },
+            dayOffered = s?.optBoolean("dayOffered", false) ?: false,
         )
         return State(cals, settings)
     }
@@ -105,7 +126,12 @@ class Shelf(val dir: File) {
         })
         val s = state.settings
         o.put("settings", JSONObject().put("weekStart", s.weekStart).put("eumeterLayer", s.eumeterLayer).put("lendToEumeter", s.lendToEumeter)
-            .put("device", s.device).put("deviceOff", JSONArray(s.deviceOff.sorted())).put("dayShare", s.dayShare.toDouble()).apply { s.defaultReminder?.let { put("defaultReminder", it) } })
+            .put("device", s.device).put("deviceOff", JSONArray(s.deviceOff.sorted())).put("dayShare", s.dayShare.toDouble()).apply {
+                s.defaultReminder?.let { put("defaultReminder", it) }
+                s.dayEnd?.let { put("dayEnd", it) }
+                s.eumeterDay?.let { put("eumeterDay", it) }
+                if (s.dayOffered) put("dayOffered", true)
+            })
         SafeFile.writeText(index, o.toString(2))
     }
 

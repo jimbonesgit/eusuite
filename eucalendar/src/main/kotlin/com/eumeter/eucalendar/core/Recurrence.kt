@@ -1,5 +1,6 @@
 package com.eumeter.eucalendar.core
 
+import com.eumeter.common.FamilyDay
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -159,8 +160,16 @@ object Recurrence {
  * ONE EVENT ON ONE DAY (or days), as a screen shows it: an occurrence of a
  * repeating event, or a single event. [startMs]/[endMs] are instants (for a
  * date: its first moment, and the first moment after its last day, on the
- * device's clock); [firstDay]..[lastDay] are the calendar days it touches on
- * the device's clock, both included.
+ * device's clock); [firstDay]..[lastDay] are the days it touches on the
+ * device's clock, both included.
+ *
+ * THE PERSON'S DAYS, NOT MIDNIGHT'S (Jim, 2026-12-21: "a 1am flight is
+ * really kind of part of the day before"): a timed occurrence's days are
+ * found by the family's one rule (eu-common FamilyDay) with the day end it
+ * was asked with, so with a day that ends at 04:00, 01:00 on Sunday has
+ * Saturday as its day, and a party from 22:00 to 03:00 is one day's, not
+ * two. [start], [end], [startMs] and [endMs] are the real clock's and never
+ * move. A DATE (all day) is a calendar date and stays where it is.
  */
 data class Occurrence(
     val event: Event,
@@ -182,14 +191,14 @@ object Occurrences {
      * touches a day from [from] to [to], both included, on a device in [zone]. In time order within the list's
      * own order: all-day first is the screen's business, not decided here.
      */
-    fun between(events: List<Event>, from: LocalDate, to: LocalDate, zone: ZoneId): List<Occurrence> {
+    fun between(events: List<Event>, from: LocalDate, to: LocalDate, zone: ZoneId, dayEnd: Int = 0): List<Occurrence> {
         val out = ArrayList<Occurrence>()
         val changed = events.filter { it.recurrenceId != null }.groupBy { it.uid }
         for (e in events) {
             if (e.cancelled) continue
             if (e.recurrenceId != null) {
                 // a changed occurrence stands where it now is
-                one(e, e.start, zone)?.takeIf { touches(it, from, to) }?.let { out += it }
+                one(e, e.start, zone, dayEnd)?.takeIf { touches(it, from, to) }?.let { out += it }
                 continue
             }
             val gone = HashSet<String>()
@@ -200,17 +209,18 @@ object Occurrences {
                 (e.exdates + changed[e.uid].orEmpty().mapNotNull { it.recurrenceId }).filter { it.allDay }.map { it.date }.toSet()
             for (s in starts(e, from, to, zone)) {
                 if (key(s, zone) in gone || s.date in goneDays) continue
-                one(e, s, zone)?.takeIf { touches(it, from, to) }?.let { out += it }
+                one(e, s, zone, dayEnd)?.takeIf { touches(it, from, to) }?.let { out += it }
             }
         }
         return out
     }
 
     /** The first occurrence of [e] that starts at or after [afterMs], or null when there is none within [horizonDays]. */
-    fun nextStart(events: List<Event>, e: Event, afterMs: Long, zone: ZoneId, horizonDays: Long = 400): Occurrence? {
-        val from = java.time.Instant.ofEpochMilli(afterMs).atZone(zone).toLocalDate()
+    fun nextStart(events: List<Event>, e: Event, afterMs: Long, zone: ZoneId, horizonDays: Long = 400, dayEnd: Int = 0): Occurrence? {
+        // a day early: with a day that ends after midnight, the next start may belong to the day before the clock's date
+        val from = java.time.Instant.ofEpochMilli(afterMs).atZone(zone).toLocalDate().minusDays(1)
         val same = events.filter { it.uid == e.uid }
-        return between(same, from, from.plusDays(horizonDays), zone).filter { it.startMs >= afterMs }.minByOrNull { it.startMs }
+        return between(same, from, from.plusDays(horizonDays + 1), zone, dayEnd).filter { it.startMs >= afterMs }.minByOrNull { it.startMs }
     }
 
     private fun touches(o: Occurrence, from: LocalDate, to: LocalDate) = o.firstDay <= to && o.lastDay >= from
@@ -220,9 +230,10 @@ object Occurrences {
     /** The starts of [e] that could touch [from]..[to]: its rule's days and its extra days (RDATE), each once, in order. */
     private fun starts(e: Event, from: LocalDate, to: LocalDate, zone: ZoneId): List<EvTime> {
         val lengthDays = ChronoUnit.DAYS.between(e.start.date, e.endOrDefault.date).coerceAtLeast(0)
-        // dates are the event's own clock's; the device's may be most of a day away either side
-        val first = from.minusDays(lengthDays + 2)
-        val lastDay = to.plusDays(2)
+        // dates are the event's own clock's; the device's may be most of a day away either side, and the
+        // person's day may end most of a day after midnight
+        val first = from.minusDays(lengthDays + 3)
+        val lastDay = to.plusDays(3)
         val found = LinkedHashMap<String, EvTime>()
         val rule = e.rrule
         if (rule == null) found[key(e.start, zone)] = e.start
@@ -245,8 +256,8 @@ object Occurrences {
     private fun after(s: EvTime, until: EvTime, zone: ZoneId): Boolean =
         if (until.allDay || s.allDay) s.date > until.date else s.instant(zone) > until.instant(zone)
 
-    /** [e] taking place from [s]: its length kept, placed on the device's days. */
-    private fun one(e: Event, s: EvTime, zone: ZoneId): Occurrence? = runCatching {
+    /** [e] taking place from [s]: its length kept, placed on the person's days on the device's clock ([dayEnd]: minutes after midnight). */
+    private fun one(e: Event, s: EvTime, zone: ZoneId, dayEnd: Int): Occurrence? = runCatching {
         if (e.allDay) {
             val days = ChronoUnit.DAYS.between(e.start.date, e.endOrDefault.date).coerceAtLeast(1)
             val end = s.copy(date = s.date.plusDays(days))
@@ -255,9 +266,9 @@ object Occurrences {
             val length = java.time.Duration.between(e.start.instant(zone), e.endOrDefault.instant(zone)).let { if (it.isNegative) java.time.Duration.ZERO else it }
             val end = s.plus(length)
             val a = s.instant(zone); val b = a.plus(length)
-            val firstDay = a.atZone(zone).toLocalDate()
-            // an event that ends exactly at midnight does not touch the day that begins there
-            val lastDay = (if (b > a) b.minusMillis(1) else b).atZone(zone).toLocalDate()
+            val firstDay = FamilyDay.dateOf(a.toEpochMilli(), zone, dayEnd)
+            // an event that ends exactly when a day ends does not touch the day that begins there
+            val lastDay = FamilyDay.dateOf((if (b > a) b.minusMillis(1) else b).toEpochMilli(), zone, dayEnd)
             Occurrence(e, s, end, a.toEpochMilli(), b.toEpochMilli(), firstDay, lastDay)
         }
     }.getOrNull()

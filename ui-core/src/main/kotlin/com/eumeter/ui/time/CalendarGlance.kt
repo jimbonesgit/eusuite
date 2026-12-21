@@ -85,7 +85,9 @@ fun CalendarGlance(
     /** After the calendar app was opened from here (the card puts itself away). */
     onOpened: () -> Unit = {},
 ) {
-    val today = remember(nowMs) { Calendar.getInstance().apply { timeInMillis = nowMs } }
+    // today is the person's day (the record's day change, as everywhere in eumeter: dayLabelOf), so at 01:00 the
+    // lit day is still yesterday's date, and it agrees with the days eucalendar lends (which end at the same time)
+    val today = remember(nowMs, DayStart.minuteOfDay) { dayLabelOf(Calendar.getInstance().apply { timeInMillis = nowMs }, DayStart.minuteOfDay) }
     val thisYear = today.get(Calendar.YEAR)
     val thisMonth = today.get(Calendar.MONTH)
     val thisDay = today.get(Calendar.DAY_OF_MONTH)

@@ -84,4 +84,23 @@ class FamilyCalendarTest {
         assertNull(FamilyCalendar.Row("Call", false).rgb)
         assertNull(FamilyCalendar.Row("Call", false, color = "amber").rgb)
     }
+
+    /** A person's day may end after midnight (FamilyDay): a time on the next calendar date is never written bare. */
+    @Test fun aTimeOnAnotherDateThanTheDayItStandsUnderCarriesItsWeekday() {
+        val was = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.UK)
+        try {
+            val sat = LocalDate.parse("2026-12-26")
+            val flight = FamilyCalendar.Row("Flight", false, "01:00", "03:10", startOn = "2026-12-27")
+            val party = FamilyCalendar.Row("Party", false, "22:00", "03:00", endOn = "2026-12-27")
+            val moment = FamilyCalendar.Row("Taxi", false, "03:59", startOn = "2026-12-27")
+            assertEquals("Sun 01:00–03:10", flight.span)
+            assertEquals("22:00–Sun 03:00", party.span)
+            assertEquals("Sun 03:59", moment.span)
+            assertEquals("09:30–10:15", FamilyCalendar.Row("Dentist", false, "09:30", "10:15").span)
+            val back = FamilyCalendar.parse(FamilyCalendar.toJson(listOf(FamilyCalendar.dayOf(sat, listOf(flight, party, moment)))))!!
+            assertEquals(listOf(flight, party, moment), back[sat]!!.rows)
+            assertEquals("Sun", FamilyCalendar.dayMark(LocalDate.parse("2026-12-27")))
+        } finally { java.util.Locale.setDefault(was) }
+    }
 }

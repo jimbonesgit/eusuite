@@ -2,6 +2,7 @@ package com.eumeter.eucalendar.core
 
 import com.eumeter.common.FamilyCalendar
 import com.eumeter.common.FamilyClock
+import com.eumeter.common.FamilyDay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -14,6 +15,11 @@ enum class Layer { OWN, FILE, DEVICE, EUMETER }
  * the day's list and eumeter's glance all show. Made from an [Occurrence]
  * (own and imported calendars), from the phone's calendar provider, or from
  * one ring of an eumeter alarm or reminder.
+ *
+ * [firstDay]..[lastDay] are THE PERSON'S DAYS (a day may end after midnight:
+ * eu-common FamilyDay, [Agenda.span]); [startMs] and [endMs] are the real
+ * clock's and are what is written beside the row, with the weekday of the
+ * real date whenever that is not the day the row stands under.
  */
 data class Shown(
     val title: String,
@@ -61,11 +67,11 @@ object Agenda {
      * eumeter's alarms and reminders, one row per ring inside the asked window (its timers are not days'
      * business). The quiet layer: every row is eumeter's own thing, opened in its home, never copied.
      */
-    fun eumeter(listing: FamilyClock.Listing, zone: ZoneId, order: Int): List<Shown> = listing.items
+    fun eumeter(listing: FamilyClock.Listing, zone: ZoneId, order: Int, dayEnd: Int = 0): List<Shown> = listing.items
         .filter { it.kind == FamilyClock.Kind.ALARM || it.kind == FamilyClock.Kind.REMINDER }
         .flatMap { item ->
             item.rings.distinct().flatMap { at ->
-                val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+                val day = FamilyDay.dateOf(at, zone, dayEnd)
                 // a set's ring is named by the reminder it is, never by the set (FamilyClock.Item.linesAt)
                 val lines = if (item.kind == FamilyClock.Kind.REMINDER) item.linesAt(at, java.util.TimeZone.getTimeZone(zone)) else emptyList()
                 val own = item.name.ifBlank { if (item.kind == FamilyClock.Kind.ALARM) "Alarm" else "Reminder" }
@@ -87,15 +93,54 @@ object Agenda {
      * The rows of the calendars that are switched on, own and imported, in the person's order: what the screens
      * read from memory and the phone's family door reads from disk ([eventsOf] is where the events come from).
      */
-    fun shelfRows(calendars: List<Shelf.Cal>, eventsOf: (String) -> List<Event>, from: LocalDate, to: LocalDate, zone: ZoneId): List<Shown> {
+    fun shelfRows(calendars: List<Shelf.Cal>, eventsOf: (String) -> List<Event>, from: LocalDate, to: LocalDate, zone: ZoneId, dayEnd: Int = 0): List<Shown> {
         val out = ArrayList<Shown>()
-        calendars.forEachIndexed { i, c -> if (c.on) out += of(c, i, Occurrences.between(eventsOf(c.id), from, to, zone), zone) }
+        calendars.forEachIndexed { i, c -> if (c.on) out += of(c, i, Occurrences.between(eventsOf(c.id), from, to, zone, dayEnd), zone) }
         return out
     }
 
-    /** The window of instants that covers every row of [from]..[to] on a device in [zone], for a layer asked by moments (eumeter). */
-    fun window(from: LocalDate, to: LocalDate, zone: ZoneId): Pair<Long, Long> =
-        from.atStartOfDay(zone).toInstant().toEpochMilli() to to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+    /**
+     * The window of instants that covers every row of the person's days [from]..[to] on a device in [zone], for a
+     * layer asked by moments (eumeter): from the first day's start to the moment before the day after the last starts.
+     */
+    fun window(from: LocalDate, to: LocalDate, zone: ZoneId, dayEnd: Int = 0): Pair<Long, Long> =
+        FamilyDay.startOf(from, zone, dayEnd) to FamilyDay.endOf(to, zone, dayEnd) - 1
+
+    /** The person's day [at] belongs to: today, when [at] is now. */
+    fun dayOf(at: Long, zone: ZoneId, dayEnd: Int): LocalDate = FamilyDay.dateOf(at, zone, dayEnd)
+
+    /**
+     * The calendar date a new event at [time] gets when it is added to the person's day [day]: the day itself, or
+     * the date after it for a time before the day ends (01:00 added to Saturday is Sunday 01:00 on the clock).
+     */
+    fun clockDate(day: LocalDate, time: java.time.LocalTime, dayEnd: Int): LocalDate =
+        if (time.hour * 60 + time.minute < dayEnd.coerceIn(0, 24 * 60 - 1)) day.plusDays(1) else day
+
+    /**
+     * The real calendar dates [s] starts and ends on, on the device's clock: what an event's own page names. For
+     * an all-day row its days as they are; an end exactly at midnight belongs to the date before.
+     */
+    fun clockDays(s: Shown, zone: ZoneId): Pair<LocalDate, LocalDate> =
+        if (s.allDay) s.firstDay to s.lastDay
+        else Instant.ofEpochMilli(s.startMs).atZone(zone).toLocalDate() to Instant.ofEpochMilli(if (s.endMs > s.startMs) s.endMs - 1 else s.endMs).atZone(zone).toLocalDate()
+
+    /**
+     * THE MARK OF A LATE NIGHT: the weekday of the real date [s] starts on ("Sun"), when [s] starts on [date] (a
+     * person's day) but on another calendar date; "" otherwise. A month's cell writes it before the title.
+     */
+    fun lateMark(s: Shown, date: LocalDate, zone: ZoneId): String =
+        if (s.allDay || s.firstDay != date) "" else mark(s.startMs, date, zone)
+
+    /** "Sun " when the moment [ms] is on another calendar date than [date], the day it is shown under; "" on the date itself. */
+    private fun mark(ms: Long, date: LocalDate, zone: ZoneId): String =
+        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().let { if (it == date) "" else FamilyCalendar.dayMark(it) }
+
+    /** A clock time as it is written under the day [date]: "09:30", and "Sun 01:00" when it is on another calendar date. */
+    private fun clockOn(ms: Long, date: LocalDate, zone: ZoneId, isEnd: Boolean = false): String {
+        // an end exactly at midnight closes the date before it: "22:00 – 00:00" stays as it always read
+        val m = mark(if (isEnd) ms - 1 else ms, date, zone)
+        return if (m.isEmpty()) clock(ms, zone) else m + " " + clock(ms, zone)
+    }
 
     /**
      * A day's rows in the order a day is read: all-day first, then by when they start, and rows that start
@@ -120,19 +165,26 @@ object Agenda {
     /**
      * When [s] is, said for [date] (one of its days): "All day", "09:30 – 10:15", a moment "07:00", and for an
      * event over several days "from 22:00", "until 06:00" or "All day" on the days in between.
+     *
+     * THE REAL CLOCK, ALWAYS (the risk of a day that ends after midnight is a missed flight): a time that is on
+     * another calendar date than [date] is never written bare. It carries that date's weekday: a 01:00 Sunday
+     * flight under Saturday reads "Sun 01:00" (with its end, "Sun 01:00 – 03:10"), a party "22:00 – Sun 03:00",
+     * a long night "from Sun 01:00".
      */
     fun span(s: Shown, date: LocalDate, zone: ZoneId): String = when {
         s.allDay -> "All day"
-        s.startMs == s.endMs -> clock(s.startMs, zone)
-        s.firstDay == s.lastDay -> clock(s.startMs, zone) + " – " + clock(s.endMs, zone)
-        date == s.firstDay -> "from " + clock(s.startMs, zone)
-        date == s.lastDay -> "until " + clock(s.endMs, zone)
+        s.startMs == s.endMs -> clockOn(s.startMs, date, zone)
+        // both on the same other date: the weekday is said once, before the start ("Sun 01:00 – 03:10")
+        s.firstDay == s.lastDay -> clockOn(s.startMs, date, zone) + " – " +
+            if (mark(s.startMs, date, zone).isNotEmpty()) clock(s.endMs, zone) else clockOn(s.endMs, date, zone, isEnd = true)
+        date == s.firstDay -> "from " + clockOn(s.startMs, date, zone)
+        date == s.lastDay -> "until " + clockOn(s.endMs, date, zone, isEnd = true)
         else -> "All day"
     }
 
-    /** The start as the clock reads it on [date], or "" where no time belongs (all day, a middle day). */
+    /** The start as the clock reads it on [date] (with its weekday when it is on another date), or "" where no time belongs (all day, a middle day). */
     fun startClock(s: Shown, date: LocalDate, zone: ZoneId): String =
-        if (s.allDay || (s.firstDay != date)) "" else clock(s.startMs, zone)
+        if (s.allDay || (s.firstDay != date)) "" else clockOn(s.startMs, date, zone)
 
     /** The event's own clock when it is not the device's at that moment: "10:00 in Asia/Tokyo". "" for a date, a floating time, or the same clock. */
     fun zoneNote(o: Occurrence, device: ZoneId): String {
@@ -153,9 +205,14 @@ object Agenda {
         byDay(all.filter { it.layer != Layer.EUMETER }, from, to).map { (date, rows) ->
             FamilyCalendar.dayOf(date, rows.map { s ->
                 val timed = !s.allDay && s.firstDay == date
+                val ends = timed && s.lastDay == date && s.endMs > s.startMs
+                val (startOn, endOn) = clockDays(s, zone)
                 FamilyCalendar.Row(
                     title = s.title, allDay = !timed, start = if (timed) clock(s.startMs, zone) else "",
-                    end = if (timed && s.lastDay == date && s.endMs > s.startMs) clock(s.endMs, zone) else "",
+                    end = if (ends) clock(s.endMs, zone) else "",
+                    // the real date, whenever it is not the day the row stands under: the glance writes its weekday ("Sun 01:00")
+                    startOn = if (timed && startOn != date) startOn.toString() else "",
+                    endOn = if (ends && endOn != date && !(timed && startOn != date)) endOn.toString() else "",
                     calendar = s.calendarName, color = Dots.hex(s.colour),
                     link = eventId(s)?.let { FamilyCalendar.eventLink(s.calendarId, it, on = s.firstDay).format() }.orEmpty(),
                 )
