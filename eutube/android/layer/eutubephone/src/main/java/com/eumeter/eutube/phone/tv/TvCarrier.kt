@@ -37,6 +37,10 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils
  * the carrier's (com.eumeter.eutube.carrier); nothing reaches this file that did not come sealed
  * from a paired remote and pass the carrier's checks.
  *
+ * "Away from this network" (remote.md §27; a second switch, off until the person turns it on):
+ * it then listens on every address this TV has, and a phone ALREADY PAIRED is answered from
+ * outside the local network too. Pairing is never answered from there, nor anything else.
+ *
  * What a remote can cause here is the closed list in [run] and nothing else: a video of YouTube's
  * handed to SmartTube's own player the way its remote control does (PlaybackPresenter), an http(s)
  * media address played by our plain player, and the transport keys.
@@ -46,6 +50,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils
 object TvCarrier : CarrierScreen.Host {
     private const val PREFS = "eutube_carrier"
     private const val KEY_ON = "on"
+    private const val KEY_AWAY = "away"
     private val main = Handler(Looper.getMainLooper())
     private lateinit var app: Context
     private var log: (String) -> Unit = {}
@@ -91,6 +96,30 @@ object TvCarrier : CarrierScreen.Host {
         onChange?.invoke()
     }
 
+    /** "Away from this network": paired phones are answered from outside the local network too. Off until the person turns it on. */
+    fun isAway(): Boolean = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AWAY, false)
+
+    fun setAway(on: Boolean) {
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AWAY, on).apply()
+        // What listens is closed and opened again the other way; the phones linked now are told and come back.
+        val was = server
+        if (was == null) { if (isOn()) start(); onChange?.invoke(); return }
+        halt()
+        Thread({ was.close(); main.post { if (isOn()) start(); onChange?.invoke() } }, "eutube-carrier-stop").start()
+        onChange?.invoke()
+    }
+
+    /** This TV's other addresses, as a paired phone is told them and as the screen shows them; empty when there are none or the switch is off. */
+    fun reach(): List<String> {
+        val made = server ?: return emptyList()
+        if (!isAway()) return emptyList()
+        val cards = CarrierSocket.cards()
+        return CarrierSocket.reach(cards, CarrierSocket.pick(cards), made.port)
+    }
+
+    /** The port it listens on, for the page that says which port a router would have to pass on. */
+    fun port(): Int = server?.port ?: CarrierWire.PORT
+
     fun name(): String = listOfNotNull("eutube", Build.MODEL?.takeIf { it.isNotBlank() }).joinToString(" · ").take(CarrierWire.MAX_NAME)
 
     private val identity by lazy { CarrierIdentity(store, "tv.me") }
@@ -111,24 +140,35 @@ object TvCarrier : CarrierScreen.Host {
     private fun start() {
         if (server != null) return
         val bind = CarrierSocket.localAddress()
-        if (bind == null) { address = null; log("not listening: no local network address"); return }
-        val made = try { CarrierSocket.serve(screen(), bind, CarrierWire.PORT) } catch (e: Exception) {
-            try { CarrierSocket.serve(screen(), bind, 0) } catch (e2: Exception) { log("not listening: ${e2.javaClass.simpleName}"); null }
+        val away = isAway()
+        if (bind == null && !away) { address = null; log("not listening: no local network address"); return }
+        // Away on: every address of this TV, and each connection is judged as it comes (the local address may have changed since).
+        fun serve(port: Int) = if (away) CarrierSocket.serveWide(screen(), port) { socket -> CarrierSocket.fromOutside(socket.inetAddress, socket.localAddress, CarrierSocket.localAddress()) }
+            else CarrierSocket.serve(screen(), bind!!, port)
+        val made = try { serve(CarrierWire.PORT) } catch (e: Exception) {
+            try { serve(0) } catch (e2: Exception) { log("not listening: ${e2.javaClass.simpleName}"); null }
         } ?: return
         server = made
-        address = bind.hostAddress.orEmpty() + (if (made.port == CarrierWire.PORT) "" else ":" + made.port)
-        log("listening on $address")
+        address = bind?.let { it.hostAddress.orEmpty() + (if (made.port == CarrierWire.PORT) "" else ":" + made.port) }
+        log(if (away) "listening, away from this network too" else "listening on the local network")
         announce(made.port)
         main.removeCallbacks(watch); main.postDelayed(watch, 1000)
     }
 
     private fun stop() {
+        val was = halt()
+        pairing = false
+        if (was != null) { Thread({ was.close() }, "eutube-carrier-stop").start(); log("stopped listening") }
+    }
+
+    /** Nothing is announced or held any more; the server that was, for the caller to close. */
+    private fun halt(): CarrierSocket.Server? {
         main.removeCallbacks(watch)
         registered?.let { try { (app.getSystemService(Context.NSD_SERVICE) as NsdManager).unregisterService(it) } catch (e: Exception) { } }
         registered = null
         val was = server
-        server = null; address = null; pairing = false; asking = null
-        if (was != null) { Thread({ was.close() }, "eutube-carrier-stop").start(); log("stopped listening") }
+        server = null; address = null; asking = null
+        return was
     }
 
     /** Said on the local network (mDNS) only while listening: a name, a port and this device's id, nothing else. */
@@ -165,7 +205,15 @@ object TvCarrier : CarrierScreen.Host {
     override fun joined(session: CarrierScreen.Session) {
         val who = session.remote ?: return
         log("session: ${who.id.take(8)} joined")
-        main.post { note(app.getString(R.string.eutubephone_tv_remote_joined, who.name)); session.report(now()); volume()?.let { session.report(CarrierReport.Volume(it)) } }
+        log(if (session.outside) "session: from outside the local network" else "session: from the local network")
+        main.post {
+            // Said on the screen, and said differently when the remote is not in the house.
+            note(app.getString(if (session.outside) R.string.eutubephone_tv_remote_joined_away else R.string.eutubephone_tv_remote_joined, who.name))
+            session.report(now()); volume()?.let { session.report(CarrierReport.Volume(it)) }
+            // Where else this TV is, or that it is nowhere else any more: only ever inside a paired phone's session.
+            val others = reach()
+            Thread({ session.report(CarrierReport.Reach(others)) }, "eutube-carrier-tell").start()
+        }
     }
 
     override fun left(session: CarrierScreen.Session) { log("session: ${session.remote?.id?.take(8) ?: "a stranger"} left") }

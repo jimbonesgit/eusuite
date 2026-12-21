@@ -187,6 +187,15 @@
     <string name="eutubephone_comparing">Compare the code with the TV\'s</string>
     <string name="eutubephone_carrier_no_answer">no eutube answered at that address. Is Remote control from eutube on, and are both on the same network?</string>
     <string name="eutubephone_carrier_ended">the link ended</string>
+    <string name="eutubephone_carrier_no_answer_away">the TV did not answer on this network or at its addresses outside it. Is it on, is Away from this network turned on there, and does the address still lead to it?</string>
+    <!-- A paired eutube reached from outside its network (remote.md §27) -->
+    <string name="eutubephone_away">Away</string>
+    <string name="eutubephone_away_title">%1$s, away from its network</string>
+    <string name="eutubephone_away_what">This phone can reach this TV when the two are not on one network, if you turned on Away from this network on the TV (Settings › Remote control › Remote control from eutube). It needs an address that leads to the TV from outside, which only your own network can give. eutube has no relay server and no account. Nothing is paired from outside: the TV is known by the key kept from pairing, and an address that cannot prove it is not spoken to.</string>
+    <string name="eutubephone_away_given">Addresses the TV gave for itself the last time it was linked, tried after its local one:\n%1$s</string>
+    <string name="eutubephone_away_none">The TV has given no other address for itself (the switch is off there, it has none, or it was not linked since).</string>
+    <string name="eutubephone_away_hint">Your own address for it, like home.example.org or 203.0.113.7:47216</string>
+    <string name="eutubephone_away_problem">That is not an address: a name with a dot, or numbers, with :port after it if the port is not eutube\'s own.</string>
     <string name="eutubephone_carrier_unknown">the TV does not know this phone any more. Link it again from the TV\'s screen.</string>
     <string name="eutubephone_carrier_refused">not linked. The TV\'s Remote control from eutube screen must be open, and Allow chosen there.</string>
     <string name="eutubephone_channel_link">Linked TV</string>
@@ -218,6 +227,18 @@
     <string name="eutubephone_tv_remote_joined">%1$s is linked as a remote</string>
     <string name="eutubephone_tv_remote_plays">%1$s: %2$s</string>
     <string name="eutubephone_tv_an_address">a media address</string>
+    <!-- "Away from this network", on the TV (remote.md §27) -->
+    <string name="eutubephone_tv_remote_joined_away">%1$s is linked as a remote, from outside this network</string>
+    <string name="eutubephone_tv_away">Away from this network</string>
+    <string name="eutubephone_tv_away_off">Off: this TV answers only on its own network.</string>
+    <string name="eutubephone_tv_away_on">On: a phone paired above is also answered from outside this network.</string>
+    <string name="eutubephone_tv_away_what">What it opens: this TV then listens on every address it has, not only its local one, so a phone you have already paired can reach it on mobile data, from another network, or when a VPN on the phone or on this TV keeps the two apart. Pairing stays here, on this network, with the code on this screen. From outside, nothing but a paired phone is answered at all, not even to say that eutube is here, and everything said is encrypted with the keys from pairing.</string>
+    <string name="eutubephone_tv_away_need">What you must have: an address that leads to this TV from outside, which only your own network can give out. One of: a private network of your own that this TV and the phone are both on; an IPv6 address your router lets through to this TV; or port %1$d on your router passed on to this TV, with your home\'s address (or a name for it) typed on the phone under Play on TV › More › your TV › Away.</string>
+    <string name="eutubephone_tv_away_not">What eutube does not do: there is no relay server of ours and no account, so eutube cannot make such an address for you, and without one this switch changes nothing. What to know: a paired phone that is lost or stolen can then use this TV from anywhere until you turn it away above.</string>
+    <string name="eutubephone_tv_away_turn_on">Turn on Away from this network</string>
+    <string name="eutubephone_tv_away_turn_off">Turn off Away from this network</string>
+    <string name="eutubephone_tv_away_addresses">This TV\'s other addresses now, told to your paired phones the next time they link here:\n%1$s\nWhether one of them leads here from where the phone is depends on your network.</string>
+    <string name="eutubephone_tv_away_none">This TV has no address but its local one. A phone outside can reach it only if your router passes port %1$d on to it, at the address you type on the phone.</string>
 
     <!-- Round 5 -->
     <string name="eutubephone_done">Done</string>

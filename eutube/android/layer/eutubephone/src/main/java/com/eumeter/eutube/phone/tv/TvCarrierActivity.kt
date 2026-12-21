@@ -19,7 +19,9 @@ import com.eumeter.eutube.phone.ui.Look.show
 /**
  * "Remote control from eutube", on the TV: the switch (off until the person turns it on; off,
  * nothing listens), where the TV is on the network, pairing a phone (the code to compare, Allow
- * or Refuse), the phones paired and "Turn away" for each, and the debug log's switch. Every button
+ * or Refuse), the phones paired and "Turn away" for each, "Away from this network" (a second
+ * switch, off until turned on: what it opens, what the person must have, what eutube does not
+ * do, remote.md §27), and the debug log's switch. Every button
  * takes the remote's focus; the family's dark tones, as the phone's screens.
  *
  * A phone never seen before is answered only while THIS screen is open with the switch on.
@@ -108,6 +110,19 @@ class TvCarrierActivity : Activity() {
                         .setNegativeButton(R.string.eutubephone_cancel, null).show()
                 }.apply { tag = "away:" + remote.id })
                 page.addView(row, below(8))
+            }
+
+            // Reaching this TV from outside its network: off until turned on, and said in full before it is.
+            val away = TvCarrier.isAway()
+            page.addView(heading(R.string.eutubephone_tv_away), below(28))
+            page.addView(words(getString(if (away) R.string.eutubephone_tv_away_on else R.string.eutubephone_tv_away_off), 16f), below(8))
+            page.addView(words(getString(R.string.eutubephone_tv_away_what), 15f, true), below(8))
+            page.addView(words(getString(R.string.eutubephone_tv_away_need, TvCarrier.port()), 15f, true), below(8))
+            page.addView(words(getString(R.string.eutubephone_tv_away_not), 15f, true), below(8))
+            page.addView(key(getString(if (away) R.string.eutubephone_tv_away_turn_off else R.string.eutubephone_tv_away_turn_on)) { TvCarrier.setAway(!away) }.apply { tag = "away" }, below(12))
+            if (away) {
+                val others = TvCarrier.reach()
+                page.addView(words(if (others.isEmpty()) getString(R.string.eutubephone_tv_away_none, TvCarrier.port()) else getString(R.string.eutubephone_tv_away_addresses, others.joinToString("\n")), 15f), below(12))
             }
         }
 

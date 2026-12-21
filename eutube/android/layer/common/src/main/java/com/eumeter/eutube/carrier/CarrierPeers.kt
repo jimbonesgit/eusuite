@@ -84,6 +84,11 @@ class PairGate(private val now: () -> Long) {
  * What a stranger learns from it: nothing. A connection that is not a known remote's gets the
  * same greeting back as a known one's and then silence and the end; pairing is answered only
  * while the person has the pairing screen open on the TV and the gate is open.
+ *
+ * A connection from OUTSIDE the local network (remote.md §27; there is none unless the person
+ * turned that on at the TV) is held to less: pairing is never answered, a greeting that names
+ * its sender is never answered, and the only thing that is, is the knock of a phone already
+ * paired ("hi2"), checked before a word goes back. Anything else ends without one.
  */
 class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook, now: () -> Long, private val name: () -> String, private val host: Host) {
     interface Host {
@@ -100,13 +105,30 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
 
     val gate = PairGate(now)
     private var pairing: Session? = null
+    private val knockKeys = HashMap<String, ByteArray>()          // per paired remote, worked out once
+    private val knocked = LinkedHashSet<String>()                 // the knocks answered: one recorded and sent again is not
 
-    fun session(out: (String) -> Unit, close: () -> Unit): Session = Session(out, close)
+    /** [outside]: the connection did not come from the local network. */
+    fun session(out: (String) -> Unit, close: () -> Unit, outside: Boolean = false): Session = Session(out, close, outside)
+
+    /** Which paired remote made this knock, if any did, and only the first time it is heard. */
+    private fun knocker(eph: ByteArray, nonce: ByteArray, tag: ByteArray): Paired? = synchronized(knocked) {
+        val paired = book.list.take(MAX_KNOCKERS)
+        knockKeys.keys.retainAll(paired.map { it.id }.toSet())
+        val who = paired.firstOrNull { device ->
+            val key = knockKeys[device.id] ?: (try { CarrierCrypto.knockKey(identity.private, device.pub) } catch (e: Exception) { null })?.also { knockKeys[device.id] = it }
+            key != null && CarrierCrypto.same(CarrierCrypto.knock(key, eph, nonce), tag)
+        } ?: return null
+        if (!knocked.add(CarrierCrypto.hex(nonce))) return null
+        if (knocked.size > MAX_KNOCKS) knocked.iterator().let { it.next(); it.remove() }
+        who
+    }
 
     private enum class Step { START, PAIR_SENT, CODE_SHOWN, GREETED, OPEN, OVER }
 
-    inner class Session(private val out: (String) -> Unit, private val close: () -> Unit) {
+    inner class Session(private val out: (String) -> Unit, private val close: () -> Unit, /** Not from the local network. */ val outside: Boolean = false) {
         private var step = Step.START
+        private var newer = false                     // the remote said it knows the words added since the first version
         private var commit: ByteArray? = null
         private var myR: ByteArray? = null
         private var tentative: ByteArray? = null      // the key of a remote pairing on this connection
@@ -133,7 +155,8 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
             return when (step) {
                 Step.START -> when (parts[0]) {
                     "pair1" -> {
-                        if (parts.size != 3 || !host.pairingOpen() || !gate.open()) return false
+                        // Pairing is consent at the screen, on the screen's own network: never from outside it.
+                        if (outside || parts.size != 3 || !host.pairingOpen() || !gate.open()) return false
                         synchronized(this@CarrierScreen) { if (pairing != null) return false; pairing = this }
                         commit = CarrierCrypto.unhex(parts[1])?.takeIf { it.size == 32 } ?: return false
                         tentativeName = CarrierWire.words(CarrierWire.dec(parts[2]), CarrierWire.MAX_NAME)
@@ -142,7 +165,8 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
                         step = Step.PAIR_SENT
                         true
                     }
-                    "hi" -> greet(parts)
+                    "hi" -> if (outside) false else greet(parts)
+                    "hi2" -> knock(parts)
                     else -> false
                 }
                 Step.PAIR_SENT -> {
@@ -164,11 +188,13 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
                     val pub = tentative
                     if (pub != null) {
                         if (f["t"] != "paired") return false
+                        newer = f["v"] == CarrierWire.VERSION
                         asked = CarrierWire.words(f["name"], CarrierWire.MAX_NAME).ifEmpty { "?" }
                         finishPairing()
                         true
                     } else {
                         if (f["t"] != "hello") return false
+                        newer = f["v"] == CarrierWire.VERSION
                         open(candidate ?: return false)
                         true
                     }
@@ -203,6 +229,26 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
             return true
         }
 
+        /**
+         * A paired remote that does not name itself: "hi2 <fresh key> <nonce> <knock>". Answered, as a
+         * greeting is, only when the knock is one a paired remote alone could have made and it was
+         * not heard before; otherwise not a word, whoever asks and from wherever.
+         */
+        private fun knock(parts: List<String>): Boolean {
+            if (parts.size != 4) return false
+            val eph = CarrierCrypto.unhex(parts[1])?.takeIf { it.size in 1..200 } ?: return false
+            val nonce = CarrierCrypto.unhex(parts[2])?.takeIf { it.size == 16 } ?: return false
+            val tag = CarrierCrypto.unhex(parts[3])?.takeIf { it.size == 32 } ?: return false
+            val who = knocker(eph, nonce, tag) ?: return false
+            val mine = CarrierCrypto.newPair()
+            val myNonce = CarrierCrypto.randomBytes(16)
+            box = try { CarrierCrypto.session(false, mine.private, eph, identity.private, who.pub, nonce, myNonce) } catch (e: Exception) { return false }
+            candidate = who
+            out("hi ${CarrierCrypto.hex(mine.public.encoded)} ${CarrierCrypto.hex(myNonce)}")
+            step = Step.GREETED
+            return true
+        }
+
         private fun decided(yes: Boolean) {
             val over = synchronized(this) {
                 if (step == Step.OVER || tentative == null || remote != null) return
@@ -227,12 +273,13 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
         private fun open(device: Paired) {
             remote = device
             step = Step.OPEN
-            out("s " + box!!.seal(CarrierWire.form(linkedMapOf("t" to "welcome", "name" to CarrierWire.words(name(), CarrierWire.MAX_NAME)))))
+            out("s " + box!!.seal(CarrierWire.form(linkedMapOf("t" to "welcome", "name" to CarrierWire.words(name(), CarrierWire.MAX_NAME), "v" to CarrierWire.VERSION))))
             host.joined(this)
         }
 
         /** To the remote; nothing before the session is open. */
         @Synchronized fun report(report: CarrierReport) {
+            if (report is CarrierReport.Reach && !newer) return      // a remote of the first version would take the word for the end
             if (step == Step.OPEN) out("s " + box!!.seal(CarrierWire.encode(report)))
         }
 
@@ -248,6 +295,12 @@ class CarrierScreen(private val identity: CarrierIdentity, val book: CarrierBook
 
         /** Said to a remote being turned away or a screen being switched off, then the end. */
         fun dismiss() { report(CarrierReport.Bye); end() }
+    }
+
+    companion object {
+        /** So many paired remotes are tried for a knock (the newest), and so many knocks remembered. */
+        const val MAX_KNOCKERS = 32
+        const val MAX_KNOCKS = 4096
     }
 }
 
@@ -286,18 +339,21 @@ class CarrierRemote(private val identity: CarrierIdentity, private val name: () 
             step = Step.PAIR_SENT
         }
 
-        @Synchronized fun open(screen: Paired) {
+        /** [hidden]: for a way that leaves the local network: this phone's name is not said, it knocks (the screen must know the knock: [CarrierWire.VERSION]). */
+        @Synchronized fun open(screen: Paired, hidden: Boolean = false) {
             check(step == Step.NEW)
             screenPub = screen.pub
-            greet()
+            greet(hidden)
         }
 
         /** The person says the code here and the code on the TV are the same. */
         @Synchronized fun confirm() { if (step == Step.CODE_SHOWN) greet() }
 
-        private fun greet() {
+        private fun greet(hidden: Boolean = false) {
             eph = CarrierCrypto.newPair(); nonce = CarrierCrypto.randomBytes(16)
-            out("hi ${CarrierCrypto.fingerprint(identity.pub)} ${CarrierCrypto.hex(eph!!.public.encoded)} ${CarrierCrypto.hex(nonce!!)}")
+            val fresh = eph!!.public.encoded
+            if (hidden) out("hi2 ${CarrierCrypto.hex(fresh)} ${CarrierCrypto.hex(nonce!!)} ${CarrierCrypto.hex(CarrierCrypto.knock(CarrierCrypto.knockKey(identity.private, screenPub!!), fresh, nonce!!))}")
+            else out("hi ${CarrierCrypto.fingerprint(identity.pub)} ${CarrierCrypto.hex(fresh)} ${CarrierCrypto.hex(nonce!!)}")
             step = Step.GREETED
         }
 
@@ -328,7 +384,7 @@ class CarrierRemote(private val identity: CarrierIdentity, private val name: () 
                     val theirEph = CarrierCrypto.unhex(parts[1])?.takeIf { it.size <= 200 } ?: return false
                     val theirNonce = CarrierCrypto.unhex(parts[2])?.takeIf { it.size == 16 } ?: return false
                     box = CarrierCrypto.session(true, eph!!.private, theirEph, identity.private, screenPub!!, nonce!!, theirNonce)
-                    val hello = if (pairing) linkedMapOf("t" to "paired", "name" to CarrierWire.words(name(), CarrierWire.MAX_NAME)) else linkedMapOf("t" to "hello")
+                    val hello = if (pairing) linkedMapOf("t" to "paired", "name" to CarrierWire.words(name(), CarrierWire.MAX_NAME), "v" to CarrierWire.VERSION) else linkedMapOf("t" to "hello", "v" to CarrierWire.VERSION)
                     out("s " + box!!.seal(CarrierWire.form(hello)))
                     step = Step.SAID
                     true

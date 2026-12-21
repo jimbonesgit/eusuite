@@ -405,8 +405,32 @@ class PhoneRemoteActivity : Activity() {
         row.addView(Look.text(this, 16f, if (current) R.color.eutubephone_amber else R.color.eutubephone_text).apply { text = device.name; setTextIsSelectable(true) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         row.addView(Look.button(this, getString(R.string.eutubephone_rename)) { rename(device) }, beside())
+        // A eutube linked over our own carrier can also be reached away from this network, where the TV allows it.
+        if (device.id.startsWith(com.eumeter.eutube.phone.core.Transports.CARRIER)) row.addView(Look.button(this, getString(R.string.eutubephone_away)) { away(device) }, beside())
         row.addView(Look.button(this, getString(R.string.eutubephone_forget)) { forget(device) })
         return android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(row) }
+    }
+
+    /** Reaching a paired eutube from outside its network (remote.md §27): what it takes, the addresses the TV gave for itself, and one the person may type. */
+    private fun away(device: RemoteDevice) {
+        val carrier = RemoteHub.carrier() ?: return
+        val id = device.id.removePrefix(com.eumeter.eutube.phone.core.Transports.CARRIER)
+        val kept = carrier.awayOf(id)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        box.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_away_what); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) })
+        box.addView(Look.text(this, 14f, R.color.eutubephone_text).apply {
+            text = if (kept.reported.isEmpty()) getString(R.string.eutubephone_away_none) else getString(R.string.eutubephone_away_given, kept.reported.joinToString("\n"))
+            setTextIsSelectable(true); setLineSpacing(0f, 1.15f)
+        }, below(12))
+        val field = Look.field(this, getString(R.string.eutubephone_away_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI).apply { setText(kept.typed); setSelection(kept.typed.length) }
+        box.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        val problem = Look.text(this, 14f, R.color.eutubephone_error).apply { setText(R.string.eutubephone_away_problem); show(false) }
+        box.addView(problem, below(4))
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.eutubephone_away_title, device.name)).setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(R.string.eutubephone_save, null)
+            .setNegativeButton(R.string.eutubephone_cancel, null).show()
+        // Save stays on the page when what was typed is not an address, and says so.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { if (carrier.typeAway(id, field.text.toString())) dialog.dismiss() else problem.show(true) }
     }
 
     private fun rename(device: RemoteDevice) {

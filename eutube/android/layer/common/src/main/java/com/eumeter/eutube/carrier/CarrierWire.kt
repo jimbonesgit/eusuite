@@ -33,6 +33,13 @@ sealed class CarrierReport {
     data class Volume(val percent: Int) : CarrierReport()
     /** The screen is ending the session on purpose (switched off, or this remote was turned away). */
     object Bye : CarrierReport()
+    /**
+     * The screen's own other addresses (remote.md §27): where a phone already paired may also
+     * find it when the two are not on one network. Said only inside an open session, so only to a
+     * paired phone, and only to one that said it knows the word. Empty: there are none (any kept
+     * are dropped). Each is a number address with a port, never a name: nothing is looked up.
+     */
+    data class Reach(val addresses: List<String>) : CarrierReport()
 }
 
 object CarrierWire {
@@ -44,6 +51,40 @@ object CarrierWire {
     const val MAX_POSITION_MS = 7L * 24 * 3600 * 1000
     const val PORT = 47216
     const val SERVICE_TYPE = "_eutube._tcp"
+    /** How many other addresses a screen may give for itself. */
+    const val MAX_REACH = 6
+    /** What both ends say in their first sealed line when they know [CarrierReport.Reach]; an end that does not say it is never sent one. */
+    const val VERSION = "2"
+
+    /**
+     * An address a screen gives for itself: "192.0.2.7:47216" or "[2001:db8::7]:47216". Numbers
+     * only (a name would have to be looked up, and a screen cannot make a phone look anything
+     * up), a port that exists, and not an address that leads nowhere or back to the phone itself.
+     * The host and the port, or null.
+     */
+    fun hostPort(text: String?): Pair<String, Int>? {
+        if (text == null || text.length > 60) return null
+        val host: String; val rest: String
+        if (text.startsWith("[")) { val end = text.indexOf(']'); if (end < 0) return null; host = text.substring(1, end); rest = text.substring(end + 1); if (!v6(host)) return null }
+        else { host = text.substringBefore(':'); rest = text.substring(host.length); if (!v4(host)) return null }
+        if (!rest.startsWith(":")) return null
+        val port = rest.substring(1).takeIf { it.length in 1..5 && it.all { c -> c in '0'..'9' } }?.toInt()?.takeIf { it in 1..65535 } ?: return null
+        val address = try { java.net.InetAddress.getByName(host) } catch (e: Exception) { return null }   // a number address: read, never looked up
+        if (address.isLoopbackAddress || address.isAnyLocalAddress || address.isMulticastAddress || address.isLinkLocalAddress) return null
+        return host to port
+    }
+
+    private fun v4(text: String): Boolean = text.split('.').let { p -> p.size == 4 && p.all { it.length in 1..3 && it.all { c -> c in '0'..'9' } && it.toInt() <= 255 } }
+
+    /** An IPv6 address written in full or with one "::"; no zone, no IPv4 tail. */
+    private fun v6(text: String): Boolean {
+        if (text.length > 39 || text.any { !(it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':') }) return false
+        val halves = text.split("::")
+        if (halves.size > 2) return false
+        val groups = halves.flatMap { if (it.isEmpty()) emptyList() else it.split(':') }
+        if (groups.any { it.isEmpty() || it.length > 4 }) return false
+        return if (halves.size == 2) groups.size <= 7 else groups.size == 8
+    }
 
     private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{6,20}$")
 
@@ -113,6 +154,7 @@ object CarrierWire {
         }
         is CarrierReport.Volume -> mapOf("t" to "vol", "v" to report.percent.toString())
         CarrierReport.Bye -> mapOf("t" to "bye")
+        is CarrierReport.Reach -> mapOf("t" to "reach", "a" to report.addresses.joinToString(","))
     })
 
     fun report(text: String): CarrierReport? {
@@ -127,6 +169,12 @@ object CarrierWire {
             }
             "vol" -> f["v"]?.toIntOrNull()?.takeIf { it in 0..100 }?.let { CarrierReport.Volume(it) }
             "bye" -> CarrierReport.Bye
+            "reach" -> {
+                if (f.keys.any { it != "t" && it != "a" }) return null
+                val all = (f["a"] ?: return null).split(',').filter { it.isNotEmpty() }
+                if (all.size > MAX_REACH || all.any { hostPort(it) == null } || all.toSet().size != all.size) return null
+                CarrierReport.Reach(all)
+            }
             else -> null
         }
     }

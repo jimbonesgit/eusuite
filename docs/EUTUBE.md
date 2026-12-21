@@ -665,6 +665,26 @@ Jim, 2026-12-20 (docs/SWEEP_2026-12-20.md J33 to J35). Built, tests pass on the 
 - **The phone is the remote of the whole TV** (Android TV, Google TV): arrows, OK, back, home, volume, power, typing, any app,
   with nothing installed on the TV and no new permission. What other TVs would need: `remote.md` §24.
 - **VPNs**: the phone's links to a TV in the room go by the Wi-Fi itself, past a VPN on the phone; a TV with a VPN no longer
-  listens inside its tunnel. Reaching a TV from another network is designed, not built, and is Jim's to decide:
-  `remote.md` §25 and §26.
+  listens inside its tunnel. Reaching a TV from another network was designed that day and put to Jim: `remote.md` §25, §26.
+
+## A paired TV reached from outside its network (2026-12-21, later)
+
+Jim, 2026-12-21, to the first question of `eutube/docs/remote.md` §26: "eutube definitely trusted tv/phone fine to reach
+from out of network". Built as §25.1 recommended; all of it in `remote.md` §27.
+
+- **On the TV**, under Remote control from eutube: **Away from this network**, off until turned on. Its page says what it
+  opens, what the person must have (an address their own network gives out: a private network of their own, an IPv6
+  address the router lets through, or the port passed on by the router) and what eutube does not do (no relay server of
+  ours, no account).
+- **On the phone**, Play on TV › More › the TV › **Away**: the addresses the TV gave for itself, and one's own.
+- **Pairing stays consent at the TV's screen, on its own network.** From outside nothing unpaired is answered, not even to
+  say eutube is there: a paired phone knocks with a proof only the two devices can make, and does not name itself.
+- **A hostile pass** (an outsider who finds the port, replay, a stolen phone, a TV whose address changes, a TV that lies,
+  a router that hides the sender) is written into §27 with what each gets; four things it found were fixed before this
+  was committed (the greeting that would have named the program to a scanner, the phone's id in the clear, outside
+  connections taking the room's places, an old phone ended by the new word).
+- **eubrowser's remote on the computer** has "one TV, one row" too (`eubrowser/desktop/layer/tabs/eu-tv-wire.mjs`).
+
+**Never tried on a TV, a phone, a router or a real private network.** Tests: the JVM and real sockets on 127.0.0.1 only.
+Not built, and still Jim's to decide (§26, 2 to 4): Fire TV, a list of the TV's apps, the carrier on by default.
 

@@ -23,6 +23,12 @@ import java.util.concurrent.TimeUnit
  *
  * Kept in the store: this phone's identity key ([KEY_ME]), and per screen its key and the address
  * it was last reached at ([KEY_SCREENS], [KEY_WHERE]). None of it is in the export of settings.
+ *
+ * Away from the local network (remote.md §27): a screen ALREADY PAIRED may also be reached at
+ * the other addresses it gave for itself inside a session ([KEY_AWAY]) and at one the person
+ * typed for it ([KEY_TYPED]). They are tried after the local address, by an ordinary socket
+ * (whatever carries the phone's traffic), and the phone does not name itself there: it knocks.
+ * An address only has to lead somewhere; the key kept from pairing is what proves the TV.
  * [post] runs a block on the caller's thread; [words] are the few sentences it can fail with.
  */
 class CarrierTransport(
@@ -33,9 +39,15 @@ class CarrierTransport(
     private val log: (String) -> Unit = {},
     /** A socket not yet connected, for the way to a TV: on the phone, one bound to the Wi-Fi itself (a VPN is then not in between). */
     private val sockets: () -> java.net.Socket = { java.net.Socket() },
+    /** A socket not yet connected for a way that leaves the local network: an ordinary one. */
+    private val plain: () -> java.net.Socket = { java.net.Socket() },
 ) : RemoteTransport {
     class Words(val noAnswer: String = "no answer at this address", val ended: String = "the link ended", val unknown: String = "this TV is not linked any more", val refused: String = "not linked: the TV did not allow it",
-        val notSame: String = "what answered at the new address did not prove it is the TV this phone is linked to; nothing was changed")
+        val notSame: String = "what answered at the new address did not prove it is the TV this phone is linked to; nothing was changed",
+        val noAnswerAway: String = "no answer on this network or at the TV's addresses outside it")
+
+    /** One way to a screen: an address, and whether it leaves the local network. */
+    private class Way(val host: String, val port: Int, val away: Boolean)
 
     private val keys = object : CarrierStore {
         override fun read(key: String) = store.read(key)
@@ -51,8 +63,8 @@ class CarrierTransport(
 
     @Volatile private var live: Live? = null
 
-    private fun dial(host: String, port: Int, events: CarrierRemote.Events, drive: (CarrierRemote.Link, Closeable) -> Unit) =
-        CarrierSocket.dial(remote, host, port, events, open = sockets, drive = drive)
+    private fun dial(host: String, port: Int, events: CarrierRemote.Events, connectMs: Int = 8_000, away: Boolean = false, drive: (CarrierRemote.Link, Closeable) -> Unit) =
+        CarrierSocket.dial(remote, host, port, events, connectMs, if (away) plain else sockets, away, drive)
 
     override fun pair(code: String, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit): Cancel { onError(""); return Cancel.NONE }
 
@@ -93,21 +105,29 @@ class CarrierTransport(
         // A screen that said it moved is tried where it says it is; the address is kept only once it has proven its key there.
         val trial = screen?.let { seen[it.id] }
         val at = trial ?: screen?.let { where(it.id) }
-        if (screen == null || at == null) { post { onEvent(RemoteEvent.Lost(words.unknown)) }; return Cancel.NONE }
+        // Then, for a screen that gave them or was given one, its addresses outside the local network.
+        val ways = listOfNotNull(at?.let { Way(it.first, it.second, false) }) +
+            (screen?.let { s -> (awayOf(s.id).let { it.reported + listOfNotNull(typed(it.typed)) }).distinct().mapNotNull { text -> split(text).let { (host, port) -> Way(host, port, true) } } } ?: emptyList())
+        if (screen == null || ways.isEmpty()) { post { onEvent(RemoteEvent.Lost(words.unknown)) }; return Cancel.NONE }
         var cancelled = false
         var over = false
         var mine: Live? = null
         fun end(event: RemoteEvent) { if (!over) { over = true; post { if (!cancelled) onEvent(event) } } }
         thread("eutube-carrier-link") {
             var opened = false
-            try {
-                dial(at.first, at.second, object : CarrierRemote.Events {
+            var last: RemoteEvent = RemoteEvent.Lost(words.unknown)
+            // One way after the other until a session opens; what is said when none does is what the local way said, or that none answered.
+            for (way in ways) {
+              if (cancelled || opened) break
+              val local = !way.away
+              try {
+                dial(way.host, way.port, object : CarrierRemote.Events {
                     override fun code(code: String) {}
                     override fun opened(screen: Paired) {
                         opened = true
                         live = mine
-                        if (trial != null) { seen.remove(screen.id, trial); where(screen.id, trial.first, trial.second); log("session: followed ${screen.id.take(8)} to its new address") }
-                        log("session: open with ${screen.id.take(8)}")
+                        if (local && trial != null) { seen.remove(screen.id, trial); where(screen.id, trial.first, trial.second); log("session: followed ${screen.id.take(8)} to its new address") }
+                        log("session: open with ${screen.id.take(8)}" + if (local) "" else ", outside the local network")
                         post { if (!cancelled) onEvent(RemoteEvent.Connected) }
                         val now = mine
                         sender.execute { quiet { now?.link?.send(CarrierCommand.Ask) } }
@@ -117,19 +137,24 @@ class CarrierTransport(
                             is CarrierReport.Now -> post { if (!cancelled && !over) onEvent(RemoteEvent.NowPlaying(report.videoId ?: report.address, phase(report.state), report.positionMs, report.durationMs, report.title.takeIf { it.isNotEmpty() })) }
                             is CarrierReport.Volume -> post { if (!cancelled && !over) onEvent(RemoteEvent.Volume(report.percent)) }
                             CarrierReport.Bye -> { log("session: the screen ended it"); end(RemoteEvent.ScreenGone) }
+                            // Where else the TV is: believed because it came sealed from the TV itself, and replaced whole each time.
+                            is CarrierReport.Reach -> { reported(screen.id, report.addresses); log("session: the TV gave ${report.addresses.size} other addresses") }
                         }
                     }
-                }) { link, socket -> mine = Live(link, socket); if (cancelled) socket.close() else link.open(screen) }
+                }, if (local && ways.size > 1) 4_000 else if (local) 8_000 else 6_000, way.away) { link, socket -> mine = Live(link, socket); if (cancelled) socket.close() else link.open(screen, hidden = way.away) }
                 log("session: closed")
-                if (!opened && trial != null) { seen.remove(screen.id, trial); log("session: the new address did not prove the key; refused") }
-                end(RemoteEvent.Lost(if (opened) words.ended else if (trial != null) words.notSame else words.unknown))
-            } catch (e: Exception) {
+                if (local && !opened && trial != null) { seen.remove(screen.id, trial); log("session: the new address did not prove the key; refused") }
+                if (opened) last = RemoteEvent.Lost(words.ended) else if (local) last = RemoteEvent.Lost(if (trial != null) words.notSame else words.unknown)
+              } catch (e: Exception) {
                 log("session: failed (${e.javaClass.simpleName})")
-                if (!opened && trial != null) seen.remove(screen.id, trial)
-                end(RemoteEvent.Lost(if (opened) words.ended else words.noAnswer))
-            } finally {
+                if (local && !opened && trial != null) seen.remove(screen.id, trial)
+                if (opened) last = RemoteEvent.Lost(words.ended) else if (local) last = RemoteEvent.Lost(if (ways.size > 1) words.noAnswerAway else words.noAnswer)
+              } finally {
                 if (live === mine) live = null
+              }
             }
+            if (!opened && ways.none { !it.away }) last = RemoteEvent.Lost(words.noAnswerAway)
+            end(last)
         }
         // The screen ends a session that says nothing for a while: a question every so often keeps it, and brings the state back.
         val asking = sender.scheduleWithFixedDelay({ quiet { mine?.takeIf { it === live }?.link?.send(CarrierCommand.Ask) } }, ASK_EVERY_S, ASK_EVERY_S, TimeUnit.SECONDS)
@@ -153,7 +178,9 @@ class CarrierTransport(
         val screen = book.remove(id) ?: return null
         val at = where(id)
         store.write(KEY_WHERE, Rows.encode(Rows.decode(store.read(KEY_WHERE)).filter { it.getOrNull(0) != id }))
-        return listOf(CarrierCrypto.hex(screen.pub), screen.name, at?.first.orEmpty(), (at?.second ?: CarrierWire.PORT).toString()).joinToString("\t")
+        val away = awayOf(id)
+        for (key in listOf(KEY_AWAY, KEY_TYPED)) store.write(key, Rows.encode(Rows.decode(store.read(key)).filter { it.getOrNull(0) != id }))
+        return listOf(CarrierCrypto.hex(screen.pub), screen.name, at?.first.orEmpty(), (at?.second ?: CarrierWire.PORT).toString(), away.typed, away.reported.joinToString(" ")).joinToString("\t")
     }
 
     override fun recalled(device: RemoteDevice, kept: String) {
@@ -163,6 +190,33 @@ class CarrierTransport(
         if (CarrierCrypto.fingerprint(pub) != id) return
         book.add(Paired(id, parts.getOrNull(1).orEmpty(), pub))
         parts.getOrNull(2)?.takeIf { it.isNotEmpty() }?.let { where(id, it, parts.getOrNull(3)?.toIntOrNull() ?: CarrierWire.PORT) }
+        parts.getOrNull(4)?.let { typeAway(id, it) }
+        parts.getOrNull(5)?.split(' ')?.filter { CarrierWire.hostPort(it) != null }?.take(CarrierWire.MAX_REACH)?.let { reported(id, it) }
+    }
+
+    /** What is kept to reach a paired screen away from the local network: what the TV gave for itself, and what the person typed. */
+    class Away(val reported: List<String>, val typed: String)
+
+    fun awayOf(id: String): Away = Away(
+        Rows.decode(store.read(KEY_AWAY)).firstOrNull { it.getOrNull(0) == id }?.drop(1)?.filter { CarrierWire.hostPort(it) != null }?.take(CarrierWire.MAX_REACH) ?: emptyList(),
+        Rows.decode(store.read(KEY_TYPED)).firstOrNull { it.getOrNull(0) == id }?.getOrNull(1).orEmpty())
+
+    /**
+     * The person's own address for a paired screen (their home's address or a name for it, where
+     * the router passes the port on). Empty takes it away. False when it is not an address or a
+     * name, or the screen is not paired; nothing is asked of the network here.
+     */
+    @Synchronized fun typeAway(id: String, text: String): Boolean {
+        val wanted = text.trim()
+        if (book.find(id) == null || (wanted.isNotEmpty() && typed(wanted) == null)) return false
+        val rest = Rows.decode(store.read(KEY_TYPED)).filter { it.getOrNull(0) != id }
+        store.write(KEY_TYPED, Rows.encode(if (wanted.isEmpty()) rest else listOf(listOf(id, wanted)) + rest))
+        return true
+    }
+
+    @Synchronized private fun reported(id: String, addresses: List<String>) {
+        val rest = Rows.decode(store.read(KEY_AWAY)).filter { it.getOrNull(0) != id }
+        store.write(KEY_AWAY, Rows.encode(if (addresses.isEmpty()) rest else listOf(listOf(id) + addresses) + rest))
     }
 
     /**
@@ -194,9 +248,34 @@ class CarrierTransport(
         const val KEY_ME = "carrier.me"
         const val KEY_SCREENS = "carrier.screens"
         const val KEY_WHERE = "carrier.where"
+        const val KEY_AWAY = "carrier.away"
+        const val KEY_TYPED = "carrier.typed"
         const val ASK_EVERY_S = 25L
 
-        fun split(address: String): Pair<String, Int> = address.substringBefore(':') to (address.substringAfter(':', "").toIntOrNull() ?: CarrierWire.PORT)
+        /** "host", "host:port", "[v6]" or "[v6]:port" as its two parts; the carrier's own port when none is written. */
+        fun split(address: String): Pair<String, Int> =
+            if (address.startsWith("[")) address.substring(1).substringBefore(']') to (address.substringAfter("]:", "").toIntOrNull() ?: CarrierWire.PORT)
+            else address.substringBefore(':') to (address.substringAfter(':', "").toIntOrNull() ?: CarrierWire.PORT)
+
+        private val NAME = Regex("^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))+$")
+
+        /**
+         * What the person may type as a paired TV's address outside the local network: a number
+         * address (IPv4, or IPv6 in square brackets) or a name with a dot in it, with or without
+         * ":port". Never a scheme, a path, a space or a name of one word. As it is to be kept, or null.
+         */
+        fun typed(text: String): String? {
+            val wanted = text.trim()
+            if (wanted.isEmpty() || wanted.length > 270) return null
+            val bare = if (wanted.startsWith("[")) wanted.endsWith("]") else !wanted.contains(':')
+            val full = if (bare) wanted + ":" + CarrierWire.PORT else wanted
+            if (CarrierWire.hostPort(full) != null) return wanted
+            if (wanted.startsWith("[")) return null
+            val host = full.substringBeforeLast(':')
+            val port = full.substringAfterLast(':').takeIf { it.length in 1..5 && it.all { c -> c in '0'..'9' } }?.toInt() ?: return null
+            if (port !in 1..65535 || !NAME.matches(host) || host.substringAfterLast('.').all { it in '0'..'9' }) return null
+            return wanted
+        }
 
         fun phase(state: Int): TvPhase = when (state) { 1 -> TvPhase.PLAYING; 2 -> TvPhase.PAUSED; 3 -> TvPhase.BUFFERING; else -> TvPhase.IDLE }
 

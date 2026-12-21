@@ -269,7 +269,10 @@ for the rest, behind the one "Play on TV" screen (`core/Transports`).
   (`CarrierSocket.localAddress()`), never to every interface; a connection
   from an address that is not private, link-local or loopback is closed
   unread; the phone refuses to dial anything else; a typed address must be
-  a private IPv4 address (no names: nothing is looked up).
+  a private IPv4 address (no names: nothing is looked up). Since 2026-12-21
+  there is one exception, behind a second switch on the TV that is off until
+  turned on: a phone **already paired** may be answered from outside the
+  local network (§27). Pairing is not part of it.
 - **Pairing with the person at both screens, once.** A phone never seen is
   answered only while the TV's "Remote control from eutube" screen is open.
   Both screens then show the same six digits; the person says "The same"
@@ -958,7 +961,9 @@ on from the first start and it names its screen, §22), or the TV's own remote (
 
 **Not proven.** That this is what happened on his TV: it is the cause that fits the words and the code, read, not seen.
 Whether his TV's receiver answers the look at all, and with 201, is for the first try to show. The eubrowser remote on the
-computer (§5) speaks the same words in JavaScript and has **not** had this change: it is another app's file.
+computer (§5) speaks the same words in JavaScript and **has the same change since 2026-12-21** (`eu-tv-wire.mjs` `oneEach`,
+`sure`; `EubrowserTv.sys.mjs` asks a TV's programs one after the other): its stand-in TV answers twice, is one row, and its
+receiver is never started (`tests/tv_wire_test.mjs`, `tests/tv_test.py`). It has no "Use the TV's own remote": that is the phone's.
 
 Tests: `DialTest`, five new (a TV that answers twice is one row and SmartTube is asked, the receiver left alone; the receiver
 alone fails after the whole wait; an app that does not link gives way to the other with a code of its own; the failure said
@@ -1036,8 +1041,9 @@ So a link that does not depend on YouTube's pairing exists twice over. What was 
   Whether the TV's **answers** then leave by the Wi-Fi is the VPN app's choice ("allow local network", "LAN access", split
   tunnelling: most have it, some default it off). An app cannot override that for a socket it accepts.
 
-**Not built: reaching the TV when the two are not on one network** (phone on mobile data, or the VPN on either end forbids
-the local network). What would do it, in the order recommended:
+**Reaching the TV when the two are not on one network** (phone on mobile data, or the VPN on either end forbids
+the local network). The first of the three below is **built since 2026-12-21, by Jim's word: §27**; the other two are not,
+and are not recommended. As it was written before his answer:
 
 1. **Pair once at home, then reach the TV wherever a path exists.** After pairing, each end holds the other's key, and every
    session proves it (§8). So the address need not be trusted: it only has to lead somewhere. The phone would keep, beside
@@ -1059,10 +1065,94 @@ what YouTube's own app relies on. The gap is only our own sources and the whole-
 ## 26. For Jim
 
 1. **§25.1**: may a TV that is already paired be reached at an address outside the home network (behind a switch on the TV,
-   off to begin with)? Recommended: yes.
-2. **Fire TV**: wanted? It needs the TV's developer switch (ADB). Recommended: only if you have one.
+   off to begin with)? Recommended: yes. **Answered, Jim, 2026-12-21: "eutube definitely trusted tv/phone fine to reach from
+   out of network". Built: §27.**
+2. **Fire TV**: wanted? It needs the TV's developer switch (ADB). Recommended: only if you have one. **Still open; not built.**
 3. **A list of the TV's apps** instead of a list you keep: needs eutube on the TV and a new word in our carrier's closed
-   vocabulary ("which apps have you"). Recommended: not yet; the app in front can be added by a tap.
+   vocabulary ("which apps have you"). Recommended: not yet; the app in front can be added by a tap. **Still open; not built.**
 4. **eutube's own carrier on by default on a TV**: today the person turns it on (§8), so a eutube TV is found for YouTube
    videos at once but for your own sources only after a visit to the TV's settings. Recommended: leave off; pairing is
-   consent at the screen.
+   consent at the screen. **Still open; it stays off.**
+
+## 27. A paired TV reached from outside its network (built 2026-12-21)
+
+Jim, 2026-12-21: "eutube definitely trusted tv/phone fine to reach from out of network". §25.1 as designed, for eutube's own
+carrier (§8): what plays, on a eutube TV. **Never tried on a TV, a phone, a router or a real overlay network.** The rules
+run on the JVM and over real sockets on 127.0.0.1.
+
+**What the person sees.** On the TV, under Settings › Remote control › Remote control from eutube, below the paired
+phones: **Away from this network**, off. The page says, before the switch, what it opens (the TV then listens on every
+address it has, and a phone already paired is answered from outside), what the person must have (an address that leads to
+the TV from outside, which only their own network can give: a private network of their own that both devices are on, an
+IPv6 address the router lets through, or the carrier's port passed on by the router), what eutube does not do (no relay
+server of ours, no account: without such an address the switch changes nothing), and that a lost paired phone can then use
+the TV from anywhere until it is turned away. On, it lists the TV's other addresses. On the phone, Play on TV › More › the
+TV's row › **Away**: the addresses the TV gave, and a field for one's own (a home's address or a name for it).
+A remote that links from outside is said so on the TV's screen ("… is linked as a remote, from outside this network").
+
+**How.**
+
+- **The TV** (`TvCarrier`, `CarrierSocket.serveWide`): with the switch on, the one port is bound on every address, and each
+  connection is judged as it comes (`CarrierSocket.fromOutside`): it is the room's only when it came from a local address
+  to the TV's own local address; every other is from outside, a tunnel's private address and another program on the TV
+  included. With the switch off nothing changed: one address, the local one, and anything not local closed unread.
+- **A connection from outside** gets a stricter session (`CarrierScreen.session(…, outside = true)`): **pairing is never
+  answered**, whether or not the pairing screen is open; the greeting that names its sender (§8, "hi <id> …") is never
+  answered; the only thing that is, is a **knock**.
+- **The knock** (`CarrierCrypto.knock`): "hi2 <fresh key> <nonce> <mac>", the MAC keyed from DH(the phone's identity key,
+  the TV's identity key), which only the two paired devices can work out. The TV tries its paired phones' knock keys
+  (the newest 32) and answers, as it answers a greeting, only when one fits and that knock was not heard before; otherwise
+  **not a byte**, and the connection ends. The session then runs exactly as in §8 (fresh keys both ways, DH of the fresh
+  keys and of the identity keys, every line sealed and counted). The phone's id is not on the wire, and nothing in one
+  knock is in the next.
+- **How the phone knows where** (`CarrierReport.Reach`, the one word added to the closed vocabulary): when a phone
+  links, the TV tells it, sealed, its other addresses (`CarrierSocket.reach`: at most six, numbers only, never its local
+  one, never one that means "this cable only"), or an empty list when the switch is off, which drops the ones kept. Only a
+  phone that said in its first sealed line that it knows the word is sent it (an end of the first version would take an
+  unknown word for the end of the session). The phone checks every one (`CarrierWire.hostPort`: a number address with a
+  port; no name, nothing looked up, not the phone itself) or drops the whole report. It is a report, not a command: a
+  phone cannot say it.
+- **The phone** (`CarrierTransport.connect`): the local address first, by the Wi-Fi itself as before (4 s when there is
+  more to try); then the addresses the TV gave, then the one the person typed (`typed`: numbers, or a name with a dot;
+  no scheme, no path), each by an ordinary socket (so a private network's tunnel carries it), each with the knock, 6 s to
+  connect and 15 s to open. The first that opens is the session. The address kept for home is not changed by it.
+  A typed name is looked up when the person links, not before.
+
+**Hostile pass (2026-12-21).** What was asked, what was found, what was done.
+
+| Who, and what they try | What they get | Done |
+|---|---|---|
+| Someone who finds the port from outside and sends anything: HTTP, a pairing, a greeting under an id they saw on the home network, a knock they made up, an over-long line | The port accepts and closes. Not a byte comes back, so nothing says eutube is there | Found in the design as first built (the greeting of §8 is answered alike to everyone, which from outside would have named the program to any scanner): the knock replaced it for outside. Tests `aStrangerFromOutsideGetsNotAWordWhateverItSends`, `fromOutsideAStrangerOnTheSocketGetsNothing…` |
+| The same, to pair while someone at home has the pairing screen open | Nothing: pairing from outside is refused before the gate is asked, and does not count against it | Test `pairingIsNeverAnsweredFromOutsideEvenWithThePairingScreenOpen` |
+| Someone who records a paired phone's connection from outside and sends the knock again | Nothing, while the TV has run since (it remembers the last 4096 knocks it answered). **After the TV's app restarted** the old knock gets one line back (a fresh key and nonce) and then nothing for 15 s: they learn that the TV is running at that address, which the recording already told them. They cannot go on: the session needs the identity key | Kept in memory only, on purpose (a TV's clock is not to be trusted for a time window). Test `aRecordedKnockSentAgainIsNotAnswered` |
+| Someone who watches the network the phone is on, to follow the phone by its id | From outside there is no id on the wire; two knocks share nothing | Found: §8's greeting carries the id in the clear, fine in the room, a tracker on mobile data. Test `theKnockDoesNotNameThePhone` |
+| Someone who changes a recorded knock (the key, the nonce, the MAC) | Nothing | Test `aChangedKnockIsNotAnswered` |
+| Someone outside who opens connections and says nothing | Two are held for 15 s each, the third is closed at once. **The room's four places are not theirs to fill** | Found: outside connections first shared the four places and the two minutes a pairing may take, so one outsider could have kept the room's phones out. A count and a time of their own. Test `connectionsFromOutsideCannotTakeTheRoomsPlaces`. Not fixed: by holding both they keep a paired phone **outside** out for as long as they keep at it |
+| A stolen or lost paired phone | The TV from anywhere, as the phone had it at home: the closed vocabulary of §8, until the person turns it away at the TV (at once, and for good). The TV says on screen that a remote linked from outside | Not fixable in the carrier: the phone's key is in the app's private storage, not in hardware, and is not behind the phone's lock. Said on the switch's page. A paired phone can make the TV fetch an http(s) address as media, **now also one inside the home, without seeing the answer** (it learns only whether it plays) |
+| A phone turned away | Its knock is not answered | Test `aPhoneTurnedAwayKnocksInVain` |
+| The TV's address outside changes (a new IPv6 prefix, a new public address) | The phone asks the old one and then the others; the TV gives its list again, whole, every time the phone links, at home or away. A name the person typed follows whatever they point it at | Stale until the next link at home: then said ("did not answer on this network or at its addresses outside it"). Tests `aPairedTvIsReachedAtTheAddressItGave…`, `aTvThatTurnedTheSwitchOffTakesItsAddressesBack` |
+| Someone else now has the address the TV had, or controls the name | They get one knock: a fresh key, a nonce and a MAC they cannot check. They can answer in the right shape; the phone's next line is sealed with keys they cannot make, their answer to it does not open, and nothing that waits to play is sent. They learn that a eutube phone asked | Test `whatAnswersAtAnAddressOutsideWithoutTheTvsKeyIsToldNothingAndGetsNoCommand` |
+| A paired TV that lies about its addresses (a TV someone else controls) | It can make the phone open up to six connections to number addresses of its choosing and send one knock line to each. No name is looked up for it, the phone itself is never one, and nothing but that line is sent | Bounded in `CarrierWire.hostPort` and the report's check; test `aReportOfAddressesIsCheckedWholeOrIsNothing` |
+| A router that passes the port on and writes its own local address as the sender | Such a connection looks like the room's. It can ask to pair, and gets what anyone in the room gets: a code, only while the pairing screen is open, and nothing kept unless someone at the TV presses Allow on a code that matches a phone in their hand | Not fixed: the TV cannot tell. Pairing is consent at the screen |
+
+Found on the way, and older than this: the TV's list of live connections was copied without its lock, so a connection that
+ended at the moment the TV told its remotes something, or was switched off, could throw; on a TV that thread's fall would
+have ended the app. Anyone who can connect could have tried for it, more easily once the port is open wider. Copied under
+the lock now (`CarrierSocket.Server.now`); the test that caught it is `connectionsFromOutsideCannotTakeTheRoomsPlaces`.
+
+Also checked: a session from outside is held to the same vocabulary and cannot start a pairing; nothing sealed is said before
+a session is open; an end of the first version is not sent the new word (`aPhoneOfTheFirstVersionIsNotToldTheNewWord`).
+
+**What it does not do.** It makes no path: no relay, no hole-punching, no asking a server for the home's public address,
+no opening of the router by UPnP. The whole-TV remote (§24) is not part of it: that is Google's service on the TV, which
+listens where it listens. For YouTube's videos the lounge already reaches a linked TV from anywhere (§25).
+
+**Not proven** (no device): that Android lets the port be bound on every address on a TV and gives the address a
+connection arrived at as §27 reads it (`Socket.getLocalAddress`); what a given VPN app on a TV does with a connection that
+comes in by the Wi-Fi while its tunnel is up; that a phone's ordinary socket reaches a private network's address while
+another VPN is the active one; IPv6 through a real router. Compiled only: the switch and its page on the TV, the phone's
+Away dialog.
+
+Tests: `CarrierAwayTest` (14), `CarrierSocketTest` (three more, over 127.0.0.1), `CarrierTransportTest` (five more: the
+phone's whole end against a stand-in TV on 127.0.0.1 that judges every connection to be from outside; the addresses asked
+for are made-up ones, led to the stand-in by the test's socket).

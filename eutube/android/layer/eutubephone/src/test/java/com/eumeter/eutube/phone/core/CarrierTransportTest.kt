@@ -22,7 +22,19 @@ class CarrierTransportTest {
         val lounge = FakeTransport()
         /** The sockets the phone opened to the TV: each must be the one it was given (on a phone, one bound to the Wi-Fi, past a VPN). */
         val given = java.util.concurrent.atomic.AtomicInteger()
-        val carrier = CarrierTransport(store, { "phone" }, { posts.put(it) }, sockets = { given.incrementAndGet(); java.net.Socket() })
+        /** Where a way that leaves the local network really goes in this test: the stand-in on 127.0.0.1 at this port (0: nowhere). The address asked for is kept. */
+        @Volatile var awayPort = 0
+        val awayAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val carrier = CarrierTransport(store, { "phone" }, { posts.put(it) }, sockets = { given.incrementAndGet(); java.net.Socket() }, plain = {
+            object : java.net.Socket() {
+                override fun connect(endpoint: java.net.SocketAddress, timeout: Int) {
+                    val to = endpoint as java.net.InetSocketAddress
+                    awayAsked += to.address.hostAddress + ":" + to.port
+                    if (awayPort == 0) throw java.net.ConnectException("nothing there")
+                    super.connect(java.net.InetSocketAddress("127.0.0.1", awayPort), timeout)
+                }
+            }
+        })
         val model = RemoteModel(Transports(lounge, carrier), store, { 0L }) { }
         val address get() = "127.0.0.1:${server.port}"
 
@@ -179,6 +191,108 @@ class CarrierTransportTest {
         assertNull(CarrierTransport.carried(RemoteCommand.PlayNow("x", 0, "intent://foo")))
         assertEquals(CarrierCommand.Volume(100), CarrierTransport.carried(RemoteCommand.SetVolume(400)))
         assertEquals(CarrierCommand.Seek(0), CarrierTransport.carried(RemoteCommand.SeekTo(-5)))
+    }
+
+    // ── away from the local network (remote.md §27) ──
+
+    /** The TV as it listens with "Away from this network" on, every connection to it judged to be from outside. */
+    private fun wide(bench: Bench) = CarrierSocket.serveWide(bench.screen, 0, java.net.InetAddress.getByName("127.0.0.1")) { true }
+
+    @Test fun aPairedTvIsReachedAtTheAddressItGaveWhenTheLocalOneDoesNotAnswer() {
+        val rig = Rig(Bench().apply { reach = listOf("100.64.0.7:47216") })
+        var outside: CarrierSocket.Server? = null
+        try {
+            rig.link()
+            val device = rig.model.ui.devices.single()
+            val id = device.id.removePrefix(Transports.CARRIER)
+            rig.until("the TV's other address kept") { rig.carrier.awayOf(id).reported == listOf("100.64.0.7:47216") }
+            assertTrue("at home the local address was enough", rig.awayAsked.isEmpty())
+            rig.model.disconnect()
+            rig.server.close()                                            // the phone left the house: nothing at the local address
+            outside = wide(rig.bench)
+            rig.awayPort = outside.port
+            rig.bench.pairingOpen = false
+            rig.model.playOn(mine())
+            rig.model.connect(device)
+            rig.until("linked from outside") { rig.model.ui.link == Link.ON }
+            assertEquals(listOf("100.64.0.7:47216"), rig.awayAsked.toList())
+            rig.until("played") { rig.bench.commands.any { it is CarrierCommand.Play } }
+            assertEquals("joined phone from outside", rig.bench.events.last { it.startsWith("joined") })
+            assertEquals("the local address is still the one kept for home", 1, rig.model.ui.devices.size)
+        } finally { outside?.close(); rig.close() }
+    }
+
+    @Test fun anAddressThePersonTypedIsTriedAfterTheOnesTheTvGave() {
+        val rig = Rig(Bench().apply { reach = listOf("100.64.0.7:47216") })
+        try {
+            rig.link()
+            val id = rig.model.ui.devices.single().id.removePrefix(Transports.CARRIER)
+            rig.until("kept") { rig.carrier.awayOf(id).reported.isNotEmpty() }
+            assertFalse(rig.carrier.typeAway(id, "not an address"))
+            assertFalse("a TV never paired has no address", rig.carrier.typeAway("0".repeat(32), "203.0.113.7"))
+            assertTrue(rig.carrier.typeAway(id, " 203.0.113.7:4000 "))
+            assertEquals("203.0.113.7:4000", rig.carrier.awayOf(id).typed)
+            rig.model.disconnect()
+            rig.server.close()
+            rig.model.connect(rig.model.ui.devices.single())              // nothing answers anywhere
+            rig.until("failed") { rig.model.ui.link == Link.FAILED }
+            assertEquals(listOf("100.64.0.7:47216", "203.0.113.7:4000"), rig.awayAsked.toList())
+            assertEquals(CarrierTransport.Words().noAnswerAway, rig.model.ui.error)
+            assertTrue(rig.carrier.typeAway(id, ""))
+            assertEquals("", rig.carrier.awayOf(id).typed)
+        } finally { rig.close() }
+    }
+
+    @Test fun whatAnswersAtAnAddressOutsideWithoutTheTvsKeyIsToldNothingAndGetsNoCommand() {
+        val rig = Rig(Bench().apply { reach = listOf("100.64.0.7:47216") })
+        val other = Bench()                                               // whoever now has the address the TV once had
+        val taker = wide(other)
+        try {
+            rig.link()
+            val device = rig.model.ui.devices.single()
+            val id = device.id.removePrefix(Transports.CARRIER)
+            rig.until("kept") { rig.carrier.awayOf(id).reported.isNotEmpty() }
+            rig.model.disconnect()
+            rig.server.close()
+            rig.awayPort = taker.port
+            other.pairingOpen = true                                      // it would even pair: the phone never asks to
+            rig.model.playOn(mine())
+            rig.model.connect(device)
+            rig.until("failed") { rig.model.ui.link == Link.FAILED }
+            assertTrue(other.commands.isEmpty() && other.screen.book.list.isEmpty() && other.tvCodes.isEmpty())
+            assertEquals("the TV is still the one linked, at the addresses kept", listOf("100.64.0.7:47216"), rig.carrier.awayOf(id).reported)
+        } finally { taker.close(); rig.close() }
+    }
+
+    @Test fun aTvThatTurnedTheSwitchOffTakesItsAddressesBack() {
+        val rig = Rig(Bench().apply { reach = listOf("100.64.0.7:47216") })
+        try {
+            rig.link()
+            val device = rig.model.ui.devices.single()
+            val id = device.id.removePrefix(Transports.CARRIER)
+            rig.until("kept") { rig.carrier.awayOf(id).reported.isNotEmpty() }
+            rig.model.disconnect()
+            rig.bench.reach = emptyList()
+            rig.model.connect(device)
+            rig.until("dropped") { rig.carrier.awayOf(id).reported.isEmpty() }
+            // Forgetting the TV takes what was typed with it; Undo brings it back.
+            assertTrue(rig.carrier.typeAway(id, "home.example.org"))
+            rig.model.forget(device)
+            assertEquals("", rig.carrier.awayOf(id).typed)
+            assertNull(rig.store.held[CarrierTransport.KEY_TYPED]?.takeIf { it.isNotEmpty() })
+        } finally { rig.close() }
+    }
+
+    @Test fun whatMayBeTypedAsATvsAddressOutside() {
+        for (good in listOf("203.0.113.7", "203.0.113.7:4000", "home.example.org", "home.example.org:4000", "[2001:db8::7]", "[2001:db8::7]:4000", "a-b.c1.example"))
+            assertEquals(good, CarrierTransport.typed(" $good "))
+        for (bad in listOf("", "home", "localhost", "127.0.0.1", "http://home.example.org", "home.example.org/x", "home.example.org:0", "home.example.org:99999", "home..org", "-a.example", "a b.example",
+            "1.2.3", "1.2.3.999", "home.123", "[::1]", "[2001:db8::7", "2001:db8::7", "user@home.example.org", "home.example.org:"))
+            assertNull(bad, CarrierTransport.typed(bad))
+        assertEquals("203.0.113.7" to 4000, CarrierTransport.split("203.0.113.7:4000"))
+        assertEquals("2001:db8::7" to 4000, CarrierTransport.split("[2001:db8::7]:4000"))
+        assertEquals("2001:db8::7" to com.eumeter.eutube.carrier.CarrierWire.PORT, CarrierTransport.split("[2001:db8::7]"))
+        assertEquals("home.example.org" to com.eumeter.eutube.carrier.CarrierWire.PORT, CarrierTransport.split("home.example.org"))
     }
 
     @Test fun aLinkedTvThatMovedIsFollowedWithItsKeyAndNoPairing() {

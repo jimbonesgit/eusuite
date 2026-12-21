@@ -49,7 +49,7 @@ object RemoteHub {
                 }) + if (failed.said.isEmpty()) "" else " (" + failed.said + ")"
             },
             CarrierTransport(store, { name }, { block -> main.post(block) },
-                CarrierTransport.Words(app.getString(R.string.eutubephone_carrier_no_answer), app.getString(R.string.eutubephone_carrier_ended), app.getString(R.string.eutubephone_carrier_unknown), app.getString(R.string.eutubephone_carrier_refused), app.getString(R.string.eutubephone_carrier_not_same)),
+                CarrierTransport.Words(app.getString(R.string.eutubephone_carrier_no_answer), app.getString(R.string.eutubephone_carrier_ended), app.getString(R.string.eutubephone_carrier_unknown), app.getString(R.string.eutubephone_carrier_refused), app.getString(R.string.eutubephone_carrier_not_same), app.getString(R.string.eutubephone_carrier_no_answer_away)),
                 CarrierLog.of(app, "phone"), { LocalNetwork.socket(app) }).also { carrier = it })
         RemoteModel(transport, store, SystemClock::elapsedRealtime) { ui ->
             // The link in the background: there from the moment a TV is being reached to the moment the link is over.

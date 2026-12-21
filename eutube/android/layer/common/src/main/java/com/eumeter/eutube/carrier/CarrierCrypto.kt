@@ -90,6 +90,21 @@ object CarrierCrypto {
         return if (phone) Box(toTv, toPhone, "p>t", "t>p") else Box(toPhone, toTv, "t>p", "p>t")
     }
 
+    /**
+     * AWAY FROM THE LOCAL NETWORK (remote.md §27) a paired phone does not say who it is in the
+     * clear: it KNOCKS. The knock key is made from DH(identity, identity), so only the two paired
+     * devices have it; the knock is a MAC over the phone's fresh key and nonce. A screen answers a
+     * knock it can check and nothing else, so a stranger who finds the port learns nothing from
+     * it, and no fixed name of the phone crosses the open network.
+     */
+    fun knockKey(myIdentity: PrivateKey, theirIdentity: ByteArray): ByteArray = hkdf(ByteArray(0), dh(myIdentity, theirIdentity), "eutube carrier v1 knock", 32)
+
+    fun knock(key: ByteArray, ephemeral: ByteArray, nonce: ByteArray): ByteArray =
+        Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); update("eutube carrier knock".toByteArray()); update(ephemeral); doFinal(nonce) }
+
+    /** Compared without telling, by the time it takes, how much was right. */
+    fun same(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
+
     /** Sealing and opening frames, one key and one counter per direction. */
     class Box(send: ByteArray, receive: ByteArray, private val sendLabel: String, private val receiveLabel: String) {
         private val sendKey = SecretKeySpec(send, "AES")

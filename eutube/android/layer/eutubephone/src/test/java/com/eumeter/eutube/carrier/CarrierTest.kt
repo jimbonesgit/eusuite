@@ -22,18 +22,20 @@ class Bench(val tvStore: MapStore = MapStore(), val phoneStore: MapStore = MapSt
     val tvCodes = ArrayList<String>()
     val commands = java.util.concurrent.CopyOnWriteArrayList<CarrierCommand>()   // read by a test while the socket's thread adds (CarrierTransportTest)
     val events = ArrayList<String>()
+    /** What the TV gives as its other addresses when a remote joins; null = it says nothing (the first version did not). */
+    var reach: List<String>? = null
     val host = object : CarrierScreen.Host {
         override fun pairingOpen() = pairingOpen
         override fun showCode(code: String, remoteName: String, decide: (Boolean) -> Unit) { tvCodes += code; events += "code for $remoteName"; this@Bench.decide = decide; answer?.let { decide(it) } }
         override fun codeDone(paired: Paired?) { events += if (paired != null) "paired ${paired.name}" else "pairing over" }
-        override fun joined(session: CarrierScreen.Session) { events += "joined ${session.remote!!.name}" }
+        override fun joined(session: CarrierScreen.Session) { events += "joined ${session.remote!!.name}" + if (session.outside) " from outside" else ""; reach?.let { session.report(CarrierReport.Reach(it)) } }
         override fun left(session: CarrierScreen.Session) { events += "left" }
         override fun command(session: CarrierScreen.Session, command: CarrierCommand) { commands += command }
     }
     val screen = CarrierScreen(CarrierIdentity(tvStore, "id"), CarrierBook(tvStore, "remotes"), { clock }, { "Living room" }, host)
     val remote = CarrierRemote(CarrierIdentity(phoneStore, "id"), { "Pixel" })
 
-    inner class Wire {
+    inner class Wire(outside: Boolean = false) {
         val toTv = ArrayList<String>()
         val toPhone = ArrayList<String>()
         var tvClosed = false
@@ -41,7 +43,7 @@ class Bench(val tvStore: MapStore = MapStore(), val phoneStore: MapStore = MapSt
         val phoneCodes = ArrayList<String>()
         var opened: Paired? = null
         val reports = ArrayList<CarrierReport>()
-        val session = screen.session({ toPhone += it }, { tvClosed = true })
+        val session = screen.session({ toPhone += it }, { tvClosed = true }, outside)
         val link = remote.link({ toTv += it }, object : CarrierRemote.Events {
             override fun code(code: String) { phoneCodes += code }
             override fun opened(screen: Paired) { opened = screen }
@@ -60,6 +62,190 @@ class Bench(val tvStore: MapStore = MapStore(), val phoneStore: MapStore = MapSt
     fun paired(): Wire = Wire().also { w -> w.link.pair(); w.pump(); w.link.confirm(); w.pump() }
     /** A later session with the screen paired before. */
     fun session(tv: Paired): Wire = Wire().also { w -> w.link.open(tv); w.pump() }
+    /** A later session from outside the local network: the phone knocks. */
+    fun away(tv: Paired): Wire = Wire(true).also { w -> w.link.open(tv, hidden = true); w.pump() }
+}
+
+/** "Away from this network" (remote.md §27): what a connection from outside the local network is and is not answered. */
+class CarrierAwayTest {
+    private val play = CarrierCommand.Play(null, "https://media.example/a.mp4", "Mine")
+
+    @Test fun aPairedPhoneKnocksFromOutsideAndIsHeard() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        val w = b.away(tv)
+        assertEquals(tv, w.opened)
+        assertTrue(w.link.send(play)); w.pump()
+        assertEquals(listOf<CarrierCommand>(play), b.commands.toList())
+        assertEquals("joined Pixel from outside", b.events.last())
+    }
+
+    @Test fun theKnockDoesNotNameThePhone() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        val id = b.screen.book.list.single().id
+        val first = b.Wire(true).also { it.link.open(tv, hidden = true) }.toTv.single()
+        val second = b.Wire(true).also { it.link.open(tv, hidden = true) }.toTv.single()
+        assertEquals("hi2", first.split(' ')[0])
+        assertFalse("the phone's id is not on the wire", first.contains(id))
+        // Nothing in one knock is in the next: two of them cannot be told to be the same phone's.
+        assertTrue(first.split(' ').drop(1).intersect(second.split(' ').drop(1).toSet()).isEmpty())
+    }
+
+    @Test fun pairingIsNeverAnsweredFromOutsideEvenWithThePairingScreenOpen() {
+        val b = Bench()                                       // pairingOpen = true, the person would even press Allow
+        val w = b.Wire(true)
+        w.link.pair(); w.pump()
+        assertTrue(w.tvClosed)
+        assertTrue("not a word went back", w.phoneCodes.isEmpty() && b.tvCodes.isEmpty())
+        assertTrue(b.screen.book.list.isEmpty())
+        assertTrue("and it did not count against the gate either", b.screen.gate.open())
+        assertNotNull("the room's own phone still pairs", b.paired().opened)
+    }
+
+    @Test fun aStrangerFromOutsideGetsNotAWordWhateverItSends() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        val id = b.screen.book.list.single().id
+        val stranger = Bench(b.tvStore, MapStore())           // the same TV, a phone it never met
+        val knock = stranger.Wire(true).also { it.link.open(tv, hidden = true) }.toTv.single()
+        val named = b.Wire().also { it.link.open(tv) }.toTv.single()      // the greeting a paired phone gives in the room, its id in it
+        assertTrue(named.startsWith("hi $id "))
+        for (line in listOf(knock, named, "hi2", "hi2 00 00 00", "pair1 " + "0".repeat(64) + " x", "GET / HTTP/1.1", "", "s 00", "hello")) {
+            var said = 0; var closed = false
+            val session = b.screen.session({ said++ }, { closed = true }, true)
+            assertFalse(line, session.line(line))
+            assertEquals("not a word for: $line", 0, said)
+            assertTrue(closed)
+        }
+        assertTrue(b.commands.isEmpty())
+    }
+
+    @Test fun aRecordedKnockSentAgainIsNotAnswered() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        val w = b.Wire(true)
+        w.link.open(tv, hidden = true)
+        val knock = w.toTv.single()
+        w.pump()
+        assertNotNull(w.opened)
+        var said = 0
+        assertFalse(b.screen.session({ said++ }, {}, true).line(knock))
+        assertEquals(0, said)
+        assertFalse("nor in the room", b.screen.session({ said++ }, {}).line(knock))
+        assertEquals(0, said)
+    }
+
+    @Test fun aChangedKnockIsNotAnswered() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        val parts = b.Wire(true).also { it.link.open(tv, hidden = true) }.toTv.single().split(' ')
+        for (at in 1..3) {
+            val changed = parts.toMutableList().also { it[at] = it[at].dropLast(1) + (if (it[at].last() == '0') '1' else '0') }.joinToString(" ")
+            var said = 0
+            assertFalse(b.screen.session({ said++ }, {}, true).line(changed))
+            assertEquals(0, said)
+        }
+        // The knock as it was made is still good: nothing above used it up.
+        var said = 0
+        assertTrue(b.screen.session({ said++ }, {}, true).line(parts.joinToString(" ")))
+        assertEquals(1, said)
+    }
+
+    @Test fun aPhoneTurnedAwayKnocksInVain() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        assertNotNull(b.away(tv).opened)
+        b.screen.book.remove(b.screen.book.list.single().id)
+        val w = b.away(tv)
+        assertNull(w.opened); assertTrue(w.tvClosed)
+        assertTrue("not a word", w.reports.isEmpty())
+    }
+
+    @Test fun whatIsSaidFromOutsideIsHeldToTheSameVocabulary() {
+        val b = Bench()
+        val w = b.away(b.paired().opened!!)
+        assertTrue(w.link.send(CarrierCommand.Pause)); w.pump()
+        assertEquals(listOf<CarrierCommand>(CarrierCommand.Pause), b.commands.toList())
+        assertFalse("a known phone cannot start a pairing on its open session", w.session.line("pair1 " + "0".repeat(64) + " x"))
+        assertTrue(w.tvClosed)
+    }
+
+    @Test fun theTvGivesItsOtherAddressesOnlyInsideASessionAndOnlyToAPhoneThatKnowsTheWord() {
+        val b = Bench().apply { reach = listOf("100.64.0.7:47216", "[2001:db8::7]:47216") }
+        val tv = b.paired().opened!!
+        val w = b.session(tv)
+        assertEquals(listOf<CarrierReport>(CarrierReport.Reach(listOf("100.64.0.7:47216", "[2001:db8::7]:47216"))), w.reports)
+        assertEquals("from outside too", w.reports, b.away(tv).reports)
+        // Before a session is open nothing sealed is said at all: a greeting under a known id gets the greeting back and no more.
+        var sealed = 0
+        val session = b.screen.session({ if (it.startsWith("s ")) sealed++ }, {})
+        assertTrue(session.line("hi " + b.screen.book.list.single().id + " " + CarrierCrypto.hex(CarrierCrypto.newPair().public.encoded) + " " + CarrierCrypto.hex(CarrierCrypto.randomBytes(16))))
+        session.report(CarrierReport.Reach(listOf("100.64.0.7:47216")))
+        assertEquals(0, sealed)
+    }
+
+    @Test fun aPhoneOfTheFirstVersionIsNotToldTheNewWord() {
+        // The TV's end, driven by hand as the first version's phone would: "t=hello" with no version in it.
+        val b = Bench().apply { reach = listOf("100.64.0.7:47216") }
+        val tv = b.paired().opened!!
+        val phone = CarrierIdentity(b.phoneStore, "id")
+        val eph = CarrierCrypto.newPair(); val nonce = CarrierCrypto.randomBytes(16)
+        val out = ArrayList<String>()
+        val session = b.screen.session({ out += it }, {})
+        assertTrue(session.line("hi ${CarrierCrypto.fingerprint(phone.pub)} ${CarrierCrypto.hex(eph.public.encoded)} ${CarrierCrypto.hex(nonce)}"))
+        val hi = out.removeAt(0).split(' ')
+        val box = CarrierCrypto.session(true, eph.private, CarrierCrypto.unhex(hi[1])!!, phone.private, tv.pub, nonce, CarrierCrypto.unhex(hi[2])!!)
+        assertTrue(session.line("s " + box.seal("t=hello")))
+        assertEquals("the welcome and nothing after it", 1, out.size)
+        assertEquals("welcome", CarrierWire.fields(box.open(out.single().removePrefix("s "))!!)!!["t"])
+        session.report(CarrierReport.Volume(10))
+        assertEquals(2, out.size)
+    }
+
+    @Test fun onlyNumberAddressesThatLeadSomewhereAreAddressesOfAScreen() {
+        assertEquals("100.64.0.7" to 47216, CarrierWire.hostPort("100.64.0.7:47216"))
+        assertEquals("2001:db8::7" to 5000, CarrierWire.hostPort("[2001:db8::7]:5000"))
+        assertEquals("fd7a:115c:a1e0:0:0:0:0:7" to 1, CarrierWire.hostPort("[fd7a:115c:a1e0:0:0:0:0:7]:1"))
+        for (bad in listOf("", "tv.example.org:47216", "localhost:47216", "100.64.0.7", "100.64.0.7:0", "100.64.0.7:70000", "100.64.0.7:47216/x", "http://100.64.0.7:47216",
+            "127.0.0.1:47216", "0.0.0.0:47216", "224.0.0.1:47216", "169.254.1.1:47216", "[::1]:47216", "[::]:47216", "[fe80::1]:47216", "[ff02::1]:47216", "[fe80::1%wlan0]:47216",
+            "[2001:db8::7]", "2001:db8::7:47216", "[2001:db8:::7]:1", "[1:2:3:4:5:6:7:8:9]:1", "[1:2:3]:1", "[::ffff:10.0.0.1]:1", "999.1.1.1:1", "1.2.3:1", "1.2.3.4:1 ", " 1.2.3.4:1", "1.2.3.4:１"))
+            assertNull(bad, CarrierWire.hostPort(bad))
+    }
+
+    @Test fun aReportOfAddressesIsCheckedWholeOrIsNothing() {
+        fun reach(a: String) = CarrierWire.report(CarrierWire.form(linkedMapOf("t" to "reach", "a" to a)))
+        assertEquals(CarrierReport.Reach(emptyList()), reach(""))
+        assertEquals(CarrierReport.Reach(listOf("100.64.0.7:47216")), reach("100.64.0.7:47216"))
+        assertNull("a name", reach("100.64.0.7:47216,home.example.org:47216"))
+        assertNull("this phone itself", reach("127.0.0.1:47216"))
+        assertNull("too many", reach((1..CarrierWire.MAX_REACH + 1).joinToString(",") { "100.64.0.$it:47216" }))
+        assertNull("one twice", reach("100.64.0.7:47216,100.64.0.7:47216"))
+        assertNull("no list at all", CarrierWire.report("t=reach"))
+        assertNull("another field beside it", CarrierWire.report("t=reach&a=&url=https%3A%2F%2Fa.example"))
+        // And it is a report, not a command: a phone cannot say it to a TV.
+        assertNull(CarrierWire.command("t=reach&a=100.64.0.7%3A47216"))
+    }
+
+    @Test fun theAddressesATvGivesAreItsOthersNeverItsLocalOneOrOneThatLeadsNowhere() {
+        fun card(name: String, address: String, tunnel: Boolean = false) = CarrierSocket.Card(name, java.net.InetAddress.getByName(address), tunnel)
+        val local = java.net.InetAddress.getByName("192.168.1.20")
+        val cards = listOf(card("wlan0", "192.168.1.20"), card("wlan0", "fe80::1"), card("wlan0", "2001:db8::7"), card("tun0", "100.64.0.7", true), card("lo", "127.0.0.1"), card("wlan0", "fd00::7"))
+        assertEquals(listOf("100.64.0.7:47216", "[2001:db8:0:0:0:0:0:7]:47216", "[fd00:0:0:0:0:0:0:7]:47216"), CarrierSocket.reach(cards, local, 47216))
+        assertEquals(emptyList<String>(), CarrierSocket.reach(listOf(card("wlan0", "192.168.1.20"), card("wlan0", "fe80::1")), local, 47216))
+        assertEquals(CarrierWire.MAX_REACH, CarrierSocket.reach((1..20).map { card("tun$it", "10.9.0.$it", true) }, local, 47216).size)
+    }
+
+    @Test fun aConnectionIsTheRoomsOnlyFromALocalAddressToTheLocalAddress() {
+        fun a(text: String) = java.net.InetAddress.getByName(text)
+        val local = a("192.168.1.20")
+        assertFalse(CarrierSocket.fromOutside(a("192.168.1.31"), local, local))
+        assertTrue("a public address, through a port the router passes on", CarrierSocket.fromOutside(a("203.0.113.9"), local, local))
+        assertTrue("a private address that came in by the tunnel", CarrierSocket.fromOutside(a("10.8.0.3"), a("10.8.0.2"), local))
+        assertTrue("over IPv6", CarrierSocket.fromOutside(a("2001:db8::9"), a("2001:db8::7"), local))
+        assertTrue("another program on the TV itself", CarrierSocket.fromOutside(a("127.0.0.1"), a("127.0.0.1"), local))
+        assertTrue("a TV with no local network at all", CarrierSocket.fromOutside(a("192.168.1.31"), a("192.168.1.20"), null))
+    }
 }
 
 class CarrierPairingTest {
@@ -362,7 +548,7 @@ class CarrierWireTest {
 
     @Test fun everyReportSurvivesTheWire() {
         for (r in listOf(CarrierReport.Now("hWKr20RnVM0", null, "A video", 1, 5, 10), CarrierReport.Now(null, "https://m.example/a.mp3", "Sound", 2, 0, 0),
-            CarrierReport.Now(null, null, "", 0, 0, 0), CarrierReport.Volume(0), CarrierReport.Bye)) assertEquals(r, CarrierWire.report(CarrierWire.encode(r)))
+            CarrierReport.Now(null, null, "", 0, 0, 0), CarrierReport.Volume(0), CarrierReport.Bye, CarrierReport.Reach(emptyList()), CarrierReport.Reach(listOf("100.64.0.7:47216", "[2001:db8::7]:5000")))) assertEquals(r, CarrierWire.report(CarrierWire.encode(r)))
     }
 
     @Test fun whatIsOutsideTheVocabularyIsNothing() {
@@ -452,6 +638,79 @@ class CarrierSocketTest {
                 socket.soTimeout = 20_000
                 socket.getOutputStream().write(ByteArray(CarrierWire.MAX_LINE + 100) { 'a'.code.toByte() })
                 assertEquals(-1, socket.getInputStream().read())
+            }
+        } finally { server.close() }
+    }
+
+    /** One connection's first line and what came back: the bytes read until the TV closed it. */
+    private fun ask(port: Int, line: String): String = java.net.Socket("127.0.0.1", port).use { socket ->
+        socket.soTimeout = 20_000
+        socket.getOutputStream().write((line + "\n").toByteArray())
+        socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+    }
+
+    @Test fun fromOutsideAStrangerOnTheSocketGetsNothingAndAPairedPhoneIsHeard() {
+        val b = Bench()                                       // the pairing screen is open: from outside that changes nothing
+        val tv = b.paired().opened!!
+        val id = b.screen.book.list.single().id
+        val server = CarrierSocket.serveWide(b.screen, 0, java.net.InetAddress.getByName("127.0.0.1")) { true }   // every connection judged to be from outside
+        try {
+            val fresh = CarrierCrypto.hex(CarrierCrypto.newPair().public.encoded); val nonce = CarrierCrypto.hex(CarrierCrypto.randomBytes(16))
+            for (line in listOf("GET / HTTP/1.1\r", "pair1 " + "0".repeat(64) + " x", "hi $id $fresh $nonce", "hi2 $fresh $nonce " + "0".repeat(64), "a".repeat(CarrierWire.MAX_LINE + 100)))
+                assertEquals("not a byte for: ${line.take(40)}", "", ask(server.port, line))
+            assertTrue(b.tvCodes.size == 1 && b.commands.isEmpty())           // the one code is the pairing in memory above
+
+            val opened = java.util.concurrent.LinkedBlockingQueue<Paired>()
+            var link: CarrierRemote.Link? = null
+            var hang: java.io.Closeable? = null
+            val phone = Thread { try { CarrierSocket.dial(b.remote, "127.0.0.1", server.port, object : CarrierRemote.Events {
+                override fun code(code: String) {}
+                override fun opened(screen: Paired) { opened.put(screen) }
+                override fun report(report: CarrierReport) {}
+            }, away = true) { l, c -> link = l; hang = c; l.open(tv, hidden = true) } } catch (e: Exception) { } }.apply { start() }
+            assertEquals(tv, opened.poll(20, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(link!!.send(CarrierCommand.Pause))
+            val deadline = System.currentTimeMillis() + 20_000
+            while (b.commands.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            assertEquals(listOf<CarrierCommand>(CarrierCommand.Pause), b.commands.toList())
+            hang?.close(); phone.join(20_000)
+        } finally { server.close() }
+    }
+
+    @Test fun connectionsFromOutsideCannotTakeTheRoomsPlaces() {
+        val b = Bench()
+        val tv = b.paired().opened!!
+        var far = true
+        val server = CarrierSocket.serveWide(b.screen, 0, java.net.InetAddress.getByName("127.0.0.1")) { far }
+        val held = ArrayList<java.net.Socket>()
+        try {
+            // Someone outside opens connections and says nothing: only so many are held, the next is closed at once.
+            repeat(CarrierSocket.MAX_OUTSIDE) { held += java.net.Socket("127.0.0.1", server.port) }
+            Thread.sleep(300)
+            java.net.Socket("127.0.0.1", server.port).use { extra -> extra.soTimeout = 20_000; assertEquals(-1, extra.getInputStream().read()) }
+            // The room's own phone is not kept out by them.
+            far = false
+            val opened = java.util.concurrent.LinkedBlockingQueue<Paired>()
+            var hang: java.io.Closeable? = null
+            val phone = Thread { try { CarrierSocket.dial(b.remote, "127.0.0.1", server.port, object : CarrierRemote.Events {
+                override fun code(code: String) {}
+                override fun opened(screen: Paired) { opened.put(screen) }
+                override fun report(report: CarrierReport) {}
+            }) { l, c -> hang = c; l.open(tv) } } catch (e: Exception) { } }.apply { start() }
+            assertEquals(tv, opened.poll(20, java.util.concurrent.TimeUnit.SECONDS))
+            hang?.close(); phone.join(20_000)
+        } finally { held.forEach { it.close() }; server.close() }
+    }
+
+    @Test fun withoutTheSwitchNothingListensWide() {
+        // serve() is what runs with the switch off: one address, and its sessions are the room's (pairing answered while the screen is open).
+        val b = Bench()
+        val server = CarrierSocket.serve(b.screen, java.net.InetAddress.getByName("127.0.0.1"), 0)
+        try {
+            java.net.Socket("127.0.0.1", server.port).use { socket ->
+                socket.soTimeout = 20_000
+                socket.getOutputStream().write(("pair1 " + "0".repeat(64) + " x\n").toByteArray())
+                assertTrue(CarrierSocket.readLine(socket.getInputStream())!!.startsWith("pair2 "))
             }
         } finally { server.close() }
     }
