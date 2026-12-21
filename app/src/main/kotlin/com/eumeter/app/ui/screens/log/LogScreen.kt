@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
@@ -49,7 +50,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -1606,7 +1606,7 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
             Box(
                 modifier = Modifier
                     .size(18.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(EuShapes.Badge)
                     .background(color),
             )
             Text(
@@ -2513,7 +2513,7 @@ private fun HabitCell(
             .width(width)
             .height(height)
             .padding(2.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(EuShapes.Small)
             .background(bg)
             .clickable { onTap() }
             .padding(horizontal = 2.dp, vertical = 4.dp),

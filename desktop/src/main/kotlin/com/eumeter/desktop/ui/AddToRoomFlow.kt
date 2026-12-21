@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -27,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.PanelOps
 import com.eumeter.desktop.store.Prefs
+import com.eumeter.look.EuShapes
 import org.json.JSONObject
 import java.io.File
 
@@ -221,7 +221,7 @@ internal fun AddToRoomDialog(
 private fun ChoiceCardLocal(title: String, body: String, onClick: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(10.dp),
+        shape = EuShapes.Card,
         modifier = Modifier.fillMaxWidth().handCursor()
             .clickable(onClick = onClick),
     ) {

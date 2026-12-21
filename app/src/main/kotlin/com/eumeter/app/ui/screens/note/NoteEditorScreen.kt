@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -76,6 +75,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.note.NotePage
 import com.eumeter.ui.note.*
 import androidx.compose.runtime.DisposableEffect
@@ -491,7 +491,7 @@ fun NoteEditorScreen(
                 var expanded by remember(fork.uid) { mutableStateOf(false) }
                 androidx.compose.material3.Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                    shape = EuShapes.Card,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),

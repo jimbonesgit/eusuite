@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuOutlinedTextField
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.ui.cabinet.FoldGroup
 import com.eumeter.ui.cabinet.FoldRow
@@ -211,7 +211,7 @@ private fun TileLookEditorBody(
 internal fun LookPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = EuShapes.Pill,
         color = if (selected) c.secondaryContainer else c.surfaceContainerHigh,
         contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
         modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),

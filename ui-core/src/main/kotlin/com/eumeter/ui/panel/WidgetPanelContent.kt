@@ -1,6 +1,7 @@
 package com.eumeter.ui.panel
 
 import androidx.compose.ui.graphics.compositeOver
+import com.eumeter.look.EuShapes
 import com.eumeter.look.drawEuOrb
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -162,7 +163,7 @@ fun WidgetPanelContent(
             ) {
                 host.HostedWidget(
                     spec,
-                    Modifier.fillMaxSize().padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+                    Modifier.fillMaxSize().padding(6.dp).clip(EuShapes.Small),
                 )
             }
             return@BoxWithConstraints
@@ -326,7 +327,7 @@ fun WidgetPanelContent(
                 color = surface,
                 maxLines = 1,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).alpha(ghost)
-                    .background(content.copy(alpha = 0.86f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .background(content.copy(alpha = 0.86f), EuShapes.Pill)
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             )
         }

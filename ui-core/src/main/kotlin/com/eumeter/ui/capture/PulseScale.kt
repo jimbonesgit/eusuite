@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,6 +24,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.theme.ArcHigh
 import com.eumeter.ui.theme.ArcLow
 import com.eumeter.ui.theme.ArcMid
@@ -60,7 +60,7 @@ fun PulseScale(
         // overrule that.
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(EuShapes.Small)
             .background(Brush.horizontalGradient(listOf(ArcLow, ArcMid, ArcHigh)))
             .onSizeChanged { widthPx = it.width }
             .pointerInput(Unit) {

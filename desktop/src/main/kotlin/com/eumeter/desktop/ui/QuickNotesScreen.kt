@@ -1,6 +1,7 @@
 package com.eumeter.desktop.ui
 
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortButton
 import com.eumeter.look.EuSortKey
@@ -21,7 +22,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
@@ -166,7 +166,7 @@ fun QuickNotesScreen(store: DesktopStore) {
         }
 
         // Composer — capture first.
-        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surface, shape = EuShapes.Card) {
             Column(Modifier.padding(12.dp)) {
                 com.eumeter.look.EuOutlinedTextField(
                     value = draft,

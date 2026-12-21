@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.manage
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import com.eumeter.app.ui.toPanelInputType
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -439,7 +439,7 @@ fun MetricDetailScreen(
                 modifier = Modifier
                     .width(40.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(EuShapes.Pill)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
             )
         }
@@ -1387,7 +1387,7 @@ internal fun GoalPeriodExpander(
                 .fillMaxWidth()
                 .background(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                    shape = EuShapes.Small,
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
@@ -1653,7 +1653,7 @@ internal fun MetricTypeFields(
                         .fillMaxWidth()
                         .background(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = EuShapes.Small,
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {

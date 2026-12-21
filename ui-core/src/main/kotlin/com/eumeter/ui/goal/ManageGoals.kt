@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortButton
 import com.eumeter.look.EuSortKey
@@ -130,7 +130,7 @@ private fun GoalRowItem(row: GoalRow, showPlace: Boolean, onOpen: (GoalRow) -> U
     var menu by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand)
+        modifier = Modifier.fillMaxWidth().clip(EuShapes.Small).pointerHoverIcon(PointerIcon.Hand)
             .clickable { onOpen(row) }.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {
         // Met: a full dot. Not yet: a ring. Not something the engine judges: nothing, rather than a guess.

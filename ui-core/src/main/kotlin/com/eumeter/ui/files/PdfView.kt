@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -69,6 +68,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.eumeter.look.EuShapes
 
 // ── V6: PDF ─────────────────────────────────────────────────────────────────
 
@@ -244,7 +244,7 @@ private fun PdfPages(doc: PdfDoc, source: FileSource) {
                 "${page + 1} / $count",
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), EuShapes.Pill)
                     .clickable { jumpAsk = true }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
@@ -275,14 +275,14 @@ private fun PdfPages(doc: PdfDoc, source: FileSource) {
                         Modifier.offset { IntOffset(0, (track * shown).toInt()) }
                             .align(Alignment.TopEnd).padding(end = 4.dp)
                             .size(6.dp, handleH)
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
+                            .background(MaterialTheme.colorScheme.primary, EuShapes.Pill),
                     )
                 }
                 if (dragFrac != null) Text(
                     "Page ${((count - 1) * shown).toInt() + 1}",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.Center)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), EuShapes.Small)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }

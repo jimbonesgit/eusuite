@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 
 /*
  * The quiet strips of docs/SESSIONS_ACROSS_DEVICES.md, one source for the
@@ -43,7 +43,7 @@ fun NoteElsewhereStrip(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(10.dp),
+        shape = EuShapes.Card,
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
     ) {
         Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {

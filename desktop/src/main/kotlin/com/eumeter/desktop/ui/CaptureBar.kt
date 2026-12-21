@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
@@ -26,6 +25,7 @@ import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.OnDismissRequest
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -986,7 +986,7 @@ private fun CaptureSheet(
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp,
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+            shape = EuShapes.SheetTop,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(20.dp)) {

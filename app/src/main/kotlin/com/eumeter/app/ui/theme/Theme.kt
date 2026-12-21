@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.theme
 
+import com.eumeter.look.EuPalette
 import com.eumeter.ui.theme.*
 import com.eumeter.ui.DismissHandler
 import com.eumeter.ui.LocalDismissHandler
@@ -56,26 +57,26 @@ private val DarkColorScheme = darkColorScheme(
 private val LightColorScheme = lightColorScheme(
     primary             = AmberGlowDim,
     onPrimary           = OnSurfaceWarm,
-    background          = Color(0xFFF5EFE6),
-    onBackground        = Color(0xFF1A130A),
+    background          = EuPalette.LightPage,
+    onBackground        = EuPalette.LightInk,
     surface             = Color(0xFFEDE5D8),
-    onSurface           = Color(0xFF1A130A),
+    onSurface           = EuPalette.LightInk,
     error               = WarmError,
     // The same roles in the light look: warm paper, a step darker each,
     // never Material's lilac greys (values as in EuFamilyTheme.light).
     primaryContainer        = GoldBright,
-    onPrimaryContainer      = Color(0xFF1A130A),
+    onPrimaryContainer      = EuPalette.LightInk,
     secondary               = AmberGlow,
     onSecondary             = BackgroundDeep,
-    surfaceVariant          = Color(0xFFE6DCCB),
+    surfaceVariant          = EuPalette.LightTop,
     onSurfaceVariant        = Color(0xFF5E544A),
     surfaceDim              = Color(0xFFE0D6C6),
-    surfaceBright           = Color(0xFFF5EFE6),
+    surfaceBright           = EuPalette.LightPage,
     surfaceContainerLowest  = Color(0xFFFBF7F1),
-    surfaceContainerLow     = Color(0xFFF5EFE6),
+    surfaceContainerLow     = EuPalette.LightPage,
     surfaceContainer        = Color(0xFFF1EADF),
     surfaceContainerHigh    = Color(0xFFEBE3D5),
-    surfaceContainerHighest = Color(0xFFE6DCCB),
+    surfaceContainerHighest = EuPalette.LightTop,
     inverseSurface          = SurfaceOverlay,
     inverseOnSurface        = OnSurfaceWarm,
     outline                 = Color(0xFF8A7D6E),

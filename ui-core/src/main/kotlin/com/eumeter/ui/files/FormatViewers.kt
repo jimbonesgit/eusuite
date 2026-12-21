@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
@@ -73,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.core.Archives
 import com.eumeter.ui.files.formats.ArchiveBytes
 import com.eumeter.ui.files.formats.Block
@@ -242,7 +242,7 @@ private fun BlockView(b: Block, hits: List<IntRange> = emptyList(), current: Int
             Row(Modifier.fillMaxWidth().padding(start = (b.indent * 20).dp, top = if (b.heading > 0) 10.dp else 0.dp, bottom = if (b.heading > 0) 2.dp else 0.dp)
                 .then(if (b.quote) Modifier.drawBehind { drawLine(bar, Offset(2.dp.toPx(), 0f), Offset(2.dp.toPx(), size.height), 3.dp.toPx()) }.padding(start = 14.dp) else Modifier)) {
                 b.marker?.let { Text(it, style = style, color = muted, modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp)) }
-                if (b.pre) Box(Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).horizontalScroll(rememberScrollState()).padding(10.dp)) {
+                if (b.pre) Box(Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Small).horizontalScroll(rememberScrollState()).padding(10.dp)) {
                     Text(text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp).scaled(prefs.textScale), fontFamily = FontFamily.Monospace, softWrap = false)
                 } else Text(text, style = style, color = color, modifier = Modifier.weight(1f))
             }
@@ -522,7 +522,7 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
                                     fontWeight = if (first?.bold == true) FontWeight.SemiBold else style.fontWeight,
                                     fontStyle = if (first?.italic == true) FontStyle.Italic else style.fontStyle),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), EuShapes.Small).padding(horizontal = 6.dp, vertical = 4.dp),
                             )
                         }
                     } else if (item is String) Text(item, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -727,7 +727,7 @@ internal fun CardsBody(source: FileSource, kind: FileKind, edit: Boolean, onSave
 
 @Composable
 private fun CardView(c: Card, modifier: Modifier) {
-    Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(14.dp)) {
+    Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(14.dp)) {
         Text(c.title, style = MaterialTheme.typography.titleMedium)
         Text(c.kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         c.fields.forEach { (label, value) -> LabelledLine(label, value) }

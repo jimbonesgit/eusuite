@@ -39,11 +39,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.SimpleTimeZone
 import java.util.TimeZone
+import com.eumeter.look.EuShapes
 
 /**
  * THE RECORDED-TIME EDITOR, shared by both platforms.
@@ -164,7 +164,7 @@ fun EntryTimeField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 2.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(EuShapes.Small)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Wheel(

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -54,6 +53,7 @@ import androidx.compose.ui.window.PopupProperties
 import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
+import com.eumeter.look.EuShapes
 
 /**
  * THE CALENDAR BEHIND THE GREETING. A tap on "Good evening · Wednesday 30
@@ -111,7 +111,7 @@ fun CalendarGlance(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(EuShapes.Small)
                     .clickable(enabled = away) { shown = thisYear * 12 + thisMonth }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
@@ -176,7 +176,7 @@ fun CalendarGlance(
             val day = lent?.get(picked)
             if (day != null) SelectionContainer {
                 Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp)) {
-                    for (l in day.lines) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                    for (l in day.lines) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(EuShapes.Small)
                         // an appointment opens itself in the calendar app; one that cannot be named, its day
                         .clickable(onClickLabel = "Open in ${events.app}") { if (l.link.isBlank()) events.open(year, month, picked) else events.openLine(l); onOpened() }
                         .padding(vertical = 5.dp)) {
@@ -192,14 +192,14 @@ fun CalendarGlance(
                     }
                     if (day.more > 0) Text(
                         "and ${day.more} more", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { events.open(year, month, picked); onOpened() }.padding(start = 12.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clip(EuShapes.Small).clickable { events.open(year, month, picked); onOpened() }.padding(start = 12.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                     )
                 }
             }
             Spacer(Modifier.height(4.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                modifier = Modifier.fillMaxWidth().clip(EuShapes.Small)
                     .clickable { events.open(year, month, if (picked > 0) picked else 1); onOpened() }
                     .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
@@ -326,7 +326,7 @@ fun CalendarGlancePopup(
         val shownness = remember { Animatable(0f) }
         LaunchedEffect(Unit) { shownness.animateTo(1f, tween(140)) }
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = EuShapes.Sheet,
             color = MaterialTheme.colorScheme.surfaceVariant,
             shadowElevation = 8.dp,
             modifier = Modifier

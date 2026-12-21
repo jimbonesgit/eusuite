@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuIcons
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortButton
 import com.eumeter.look.EuSortKey
@@ -112,7 +112,7 @@ internal fun GoalShelf(
     val row: @Composable (GoalShelfItem) -> Unit = { item ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand)
+            modifier = Modifier.fillMaxWidth().clip(EuShapes.Small).pointerHoverIcon(PointerIcon.Hand)
                 .clickable(onClickLabel = "Add") { onAdd(item.kind, item.about) },
         ) {
             if (drag != null && env != null) {

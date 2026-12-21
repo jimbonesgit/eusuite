@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Check
@@ -64,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.cabinet.FoldGroup
 import com.eumeter.ui.cabinet.FoldRow
 import com.eumeter.ui.cabinet.FoldSearchField
@@ -217,7 +217,7 @@ fun OrganiseSheet(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(EuShapes.Card)
                             .background(if (isPicked || item.key in pending) cs.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable(enabled = !ownDrawer) {
                                 if (focusDrawerId != null) {

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +33,7 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.model.SliderState
 import org.json.JSONObject
 import com.eumeter.ui.util.completeColor
@@ -385,7 +385,7 @@ fun MetricsScreen(
             val accent = metric?.completeColor() ?: AmberGlow
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
+                shape = EuShapes.Card,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

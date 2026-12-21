@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -445,8 +445,8 @@ private fun QuietField(
     Row(
         modifier
             .height(34.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, outline, RoundedCornerShape(8.dp))
+            .clip(EuShapes.Small)
+            .border(1.dp, outline, EuShapes.Small)
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -485,7 +485,7 @@ private fun QuietField(
             // dial was saved but the box stayed blank until the manager was
             // left (Jim, 2026-10-22). Releasing focus first lets the
             // pick show at once.
-            Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).clickable {
+            Modifier.size(28.dp).clip(EuShapes.Small).clickable {
                 focusManager.clearFocus()
                 focused = false
                 pick = true

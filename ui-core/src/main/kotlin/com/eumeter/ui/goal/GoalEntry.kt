@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.model.GoalExpr
 import com.eumeter.ui.model.GoalResult
 import com.eumeter.ui.model.toConfigJson
@@ -60,7 +60,7 @@ fun GoalBuilderDialog(
     // A tap outside would throw away the work: only Cancel and Done close it.
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         Surface(
-            shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+            shape = EuShapes.Full, color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp).widthIn(max = 1080.dp).fillMaxWidth().fillMaxHeight(),
         ) {
             Column {

@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.TextFieldValue
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.note.NoteEditHistory
 import com.eumeter.ui.note.NoteFormattingToolbar
 import com.eumeter.ui.note.LabelTooltip
@@ -401,7 +401,7 @@ IconButton(
                     val kids = childCounts[d.optString("uid")] ?: 0
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = EuShapes.Small,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
                             .handCursor()
                             .clickable { browseDrawer = d.optString("uid") },
@@ -436,7 +436,7 @@ IconButton(
                     Surface(
                         color = if (m.rowUid == selected?.rowUid) SurfaceOverlay
                         else MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = EuShapes.Small,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
                             .handCursor()
                             .clickable { selectedUid = m.rowUid },
@@ -1312,7 +1312,7 @@ private fun StandingEditor(
         mergeOffer?.let { offer ->
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(10.dp),
+                shape = EuShapes.Card,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 Column(Modifier.padding(12.dp)) {
@@ -1489,7 +1489,7 @@ private fun StandingEditor(
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(10.dp),
+                shape = EuShapes.Card,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 Column(Modifier.padding(12.dp)) {

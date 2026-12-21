@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eumeter.look.EuPalette
 import com.eumeter.ui.DismissHandler
 import com.eumeter.ui.LocalDismissHandler
 import com.eumeter.ui.gesture.LocalPointerDialect
@@ -54,21 +55,21 @@ import com.eumeter.ui.gesture.PointerDialect
 
 // Mirrors app/src/main/kotlin/com/eumeter/app/ui/theme/Color.kt exactly —
 // the desktop should feel like the same instrument, not a port.
-val BackgroundDeep = Color(0xFF14110E)
-val SurfaceDark = Color(0xFF1C1815)
-val SurfaceElevated = Color(0xFF262119)
-val SurfaceOverlay = Color(0xFF2E2820)
-val AmberGlow = Color(0xFFD4860A)
-val AmberGlowDim = Color(0xFF8A5500)
-val GoldBright = Color(0xFFE8B84B)
+val BackgroundDeep = EuPalette.BackgroundDeep
+val SurfaceDark = EuPalette.SurfaceDark
+val SurfaceElevated = EuPalette.SurfaceElevated
+val SurfaceOverlay = EuPalette.SurfaceOverlay
+val AmberGlow = EuPalette.AmberGlow
+val AmberGlowDim = EuPalette.AmberGlowDim
+val GoldBright = EuPalette.GoldBright
 val ArcLow = Color(0xFFB84A12)
 val ArcMid = Color(0xFFD4A017)
-val ArcHigh = Color(0xFFFDD835)
-val OnSurfaceWarm = Color(0xFFE4DACD)
-val OnSurfaceMuted = Color(0xFF9A8878)
+val ArcHigh = EuPalette.ArcHigh
+val OnSurfaceWarm = EuPalette.OnSurfaceWarm
+val OnSurfaceMuted = EuPalette.OnSurfaceMuted
 val GoalSatisfied = Color(0xFF8FD46A)
-val WarmError = Color(0xFFCF4A35)
-val OutlineSubtle = Color(0xFF332C26)
+val WarmError = EuPalette.WarmError
+val OutlineSubtle = EuPalette.OutlineSubtle
 
 internal val EumeterColors = darkColorScheme(
     primary = AmberGlow,

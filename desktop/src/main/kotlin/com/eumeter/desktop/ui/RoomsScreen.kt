@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +37,7 @@ import com.eumeter.desktop.store.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.eumeter.look.EuShapes
 import org.json.JSONObject
 import java.io.File
 
@@ -377,7 +377,7 @@ private fun RoomRow(
     onRename: (() -> Unit)? = null,
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = EuShapes.Card,
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
             .clickable(onClick = onOpen).handCursor(),

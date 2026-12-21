@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +47,7 @@ import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.AudioPlayer
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.log.BrowseCategory
 import com.eumeter.ui.log.GridPeriodUnit
 import com.eumeter.ui.log.LogAudio
@@ -376,7 +376,7 @@ private fun BrowseView(
             items(state.browseRooms, key = { "room-${it.id}" }) { room ->
                 Surface(
                     color = SurfaceOverlay,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = EuShapes.Card,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                         .clickable { onOpenRoom(room.id) }.handCursor(),
                 ) {
@@ -411,7 +411,7 @@ private fun BrowseCard(
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(10.dp),
+        shape = EuShapes.Card,
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
     ) {
         Column(Modifier.padding(12.dp)) {
@@ -509,7 +509,7 @@ private fun TimelineView(
         if (scope != null) {
             Surface(
                 color = SurfaceOverlay,
-                shape = RoundedCornerShape(10.dp),
+                shape = EuShapes.Card,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             ) {
                 Row(
@@ -722,7 +722,7 @@ private fun TimelineRow(
     val openable = entry is LogEntry.SessionLogEntry && onOpenSession != null
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(10.dp),
+        shape = EuShapes.Card,
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
             .then(
                 when {
@@ -898,7 +898,7 @@ private fun GridView(
                             Modifier
                                 .padding(horizontal = 2.dp)
                                 .size(width = 38.dp, height = 22.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(EuShapes.Badge)
                                 // lit for what the period HELD (LogEngine.buildGrid): a "no" is not lit, and a value
                                 // still standing from an earlier period is lit more faintly than one logged in this one
                                 .background(

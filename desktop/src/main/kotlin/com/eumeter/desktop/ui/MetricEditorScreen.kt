@@ -2,6 +2,7 @@ package com.eumeter.desktop.ui
 
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -693,7 +693,7 @@ private fun MetricTypeFields(
                         .fillMaxWidth()
                         .background(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = EuShapes.Small,
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
@@ -2004,7 +2004,7 @@ private fun GoalPeriodExpander(form: MetricForm, on: (MetricForm) -> Unit, isEve
                 .fillMaxWidth()
                 .background(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = EuShapes.Small,
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {

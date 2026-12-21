@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.gesture.PanelGestureEvent
 import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.trackPanelOrigin
@@ -53,7 +53,7 @@ fun DrawerPanelContent(
     val drawerToFront = LocalDrawerToFront.current
     androidx.compose.material3.Surface(
         // Squarer than every other panel: the cabinet is furniture.
-        shape    = RoundedCornerShape(6.dp),
+        shape    = EuShapes.Small,
         color    = ground,
         modifier = modifier
             .fillMaxSize()
@@ -77,7 +77,7 @@ fun DrawerPanelContent(
                     .padding(top = 8.dp)
                     .width(if (isCabinet) 34.dp else 26.dp)
                     .height(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(EuShapes.Pill)
                     .background(ink.copy(alpha = 0.55f)),
             )
             Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp).padding(top = 6.dp)) {

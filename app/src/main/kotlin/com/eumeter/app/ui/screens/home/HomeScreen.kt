@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.organise.*
 import com.eumeter.look.EuLabel
 import androidx.activity.compose.BackHandler
@@ -2563,7 +2564,7 @@ private fun HomeHeader(
         )
         Column(
             modifier = Modifier
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .clip(EuShapes.Small)
                 .clickable { calendarOpen = !calendarOpen },
         ) {
             var greetingFits by remember { mutableStateOf(true) }

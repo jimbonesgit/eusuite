@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -54,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -435,7 +435,7 @@ fun PanelEditSheet(
                         }
                     }
                 },
-            shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape          = EuShapes.SheetTop,
             color          = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 4.dp,
         ) {
@@ -462,7 +462,7 @@ fun PanelEditSheet(
                 modifier = Modifier
                     .width(40.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(EuShapes.Pill)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
             )
         }

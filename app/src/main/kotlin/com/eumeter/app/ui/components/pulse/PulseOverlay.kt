@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -98,6 +97,7 @@ import com.eumeter.app.ui.components.pulse.internal.AudioSheet
 import com.eumeter.app.ui.components.pulse.internal.HueButton
 import com.eumeter.app.ui.components.pulse.internal.HueFieldCanvas
 import com.eumeter.app.ui.components.pulse.internal.NoteButton
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.theme.ArcHigh
 import com.eumeter.ui.theme.ArcLow
 import com.eumeter.ui.theme.ArcMid
@@ -1174,7 +1174,7 @@ fun PulseOverlay(
                     .offset { IntOffset(0, translateY.value.toInt()) }
                     .onSizeChanged { sheetHeightPx = it.height }
                     .alpha(if (isHueGestureActive) 0f else 1f),
-                shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape          = EuShapes.SheetTop,
                 color          = MaterialTheme.colorScheme.surface,
                 tonalElevation = 1.dp,
             ) {
@@ -1221,7 +1221,7 @@ fun PulseOverlay(
                         Box(
                             modifier = Modifier
                                 .size(width = 32.dp, height = 4.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(EuShapes.Pill)
                                 .background(
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                 ),
@@ -1239,7 +1239,7 @@ fun PulseOverlay(
                         Box(
                             modifier = Modifier
                                 .size(48.dp, 56.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(EuShapes.Small)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { scoreText = "" },
                             contentAlignment = Alignment.Center,
@@ -1257,7 +1257,7 @@ fun PulseOverlay(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(EuShapes.Small)
                                 .background(Brush.horizontalGradient(listOf(ArcLow, ArcMid, ArcHigh)))
                                 .onSizeChanged { sliderBarWidthPx = it.width }
                                 .pointerInput(Unit) {
@@ -1393,12 +1393,12 @@ fun PulseOverlay(
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(EuShapes.Small)
                                 .background(swatchBg)
                                 .border(
                                     width = 1.dp,
                                     color = MaterialTheme.colorScheme.outline,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = EuShapes.Small,
                                 )
                                 .onGloballyPositioned { coords ->
                                     val p = coords.positionInRoot()
@@ -1985,7 +1985,7 @@ private fun InlineBottomSheet(
                 .align(Alignment.BottomCenter)
                 .padding(top = statusBarTop + 8.dp)
                 .fillMaxWidth(),
-            shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape          = EuShapes.SheetTop,
             color          = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 4.dp,
         ) {

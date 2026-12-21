@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -74,6 +73,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortButton
 import com.eumeter.look.EuSortKey
@@ -161,7 +161,7 @@ fun TileComposerDialog(
     // A tap outside would throw away the work: only Cancel and Done close it.
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         Surface(
-            shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+            shape = EuShapes.Full, color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp).widthIn(max = 1080.dp).fillMaxWidth().fillMaxHeight(),
         ) {
             Column {
@@ -312,7 +312,7 @@ fun TileComposer(
             // Held by a tap: where it can go, always in reach, whatever has scrolled away.
             held?.let { h ->
                 Surface(
-                    shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = EuShapes.Card, color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer, shadowElevation = 6.dp,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp).widthIn(max = 560.dp).fillMaxWidth(),
                 ) {
@@ -331,7 +331,7 @@ fun TileComposer(
             // What is being carried, under the pointer.
             drag.carried?.let { c ->
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = EuShapes.Small,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     shadowElevation = 6.dp,
@@ -374,7 +374,7 @@ private fun LiveTile(
     val look = remember(channels, live, now, tryAt) {
         live?.look(channels, now) ?: TileLook(if (sat.on) tryAt else 1f, if (fill.on) TileFill(tryAt, fill.from) else null)
     }
-    Surface(shape = RoundedCornerShape(12.dp), color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = EuShapes.Card, color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             val tile: @Composable () -> Unit = {
                 val tileColor = lerp(incompleteColor, completeColor, (look.saturation ?: 1f).coerceIn(0f, 1f))
@@ -439,7 +439,7 @@ private fun ChannelZone(env: ComposerEnv, channel: Int) {
     val aimed = drag.carried != null && drag.drop == TileDrop.Wire(channel)
     val held = env.held
     Surface(
-        shape = RoundedCornerShape(14.dp), color = c.surfaceContainerLowest,
+        shape = EuShapes.Card, color = c.surfaceContainerLowest,
         border = BorderStroke(if (aimed) 2.dp else 1.dp, if (aimed) c.primary else c.outlineVariant.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth().tileZone(drag, channel),
     ) {
@@ -480,7 +480,7 @@ private fun ChannelZone(env: ComposerEnv, channel: Int) {
 @Composable
 private fun DropLine(on: Boolean) {
     Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
-        if (on) Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+        if (on) Box(Modifier.fillMaxWidth().height(3.dp).clip(EuShapes.Pill).background(MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -495,7 +495,7 @@ private fun TileNode(env: ComposerEnv, path: TilePath, source: TileSource, inGro
     val held = env.held
     val mouse = LocalPointerDialect.current == PointerDialect.Mouse
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = EuShapes.Card,
         // Each level in is a step lighter, so a group reads as holding what is in it.
         color = when (path.size % 3) { 1 -> c.surfaceContainer; 2 -> c.surfaceContainerHigh; else -> c.surfaceContainerLow },
         border = if (onto) BorderStroke(2.dp, c.primary) else if (group) BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.6f)) else null,
@@ -561,7 +561,7 @@ private fun GroupHead(env: ComposerEnv, path: TilePath, source: TileSource) {
         Box {
             // The way they are put together, as a word to tap.
             Surface(
-                shape = RoundedCornerShape(50), color = c.secondaryContainer, contentColor = c.onSecondaryContainer,
+                shape = EuShapes.Pill, color = c.secondaryContainer, contentColor = c.onSecondaryContainer,
                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClickLabel = "Put together another way") { joins = true },
             ) {
                 Text(join.head, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -602,7 +602,7 @@ private fun JoinQuestion(onPick: (TileJoin) -> Unit, onDismiss: () -> Unit) {
             Column {
                 TileJoin.entries.forEach { j ->
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand)
+                        Modifier.fillMaxWidth().clip(EuShapes.Small).pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPick(j) }.padding(horizontal = 8.dp, vertical = 8.dp),
                     ) {
                         Text(j.label, style = MaterialTheme.typography.bodyLarge)
@@ -691,7 +691,7 @@ private fun TileShelf(
         val isHeld = make != null && env.held?.label == item.name
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            modifier = Modifier.fillMaxWidth().clip(EuShapes.Small)
                 .background(if (isHeld) c.secondaryContainer else Color.Transparent)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(onClickLabel = if (make != null) "Hold" else "Use") {

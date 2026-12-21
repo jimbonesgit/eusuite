@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -384,13 +385,13 @@ private fun Stage(dest: Dest, anim: Anim, from: Rect, slow: Boolean, onClosed: (
                         scaleX = scale; scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 0f)
                         shadowElevation = 12f * density.density * pullT
-                        shape = RoundedCornerShape(12.dp); clip = true
+                        shape = EuShapes.Card; clip = true
                         this.alpha = 1f - ramp(v, 0.45f, 0.62f)
                     }
                     .background(dest.door),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(width = 28.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFD9C9A8).copy(alpha = 0.8f)))
+                Box(Modifier.size(width = 28.dp, height = 5.dp).clip(EuShapes.Pill).background(Color(0xFFD9C9A8).copy(alpha = 0.8f)))
             }
         }
     }

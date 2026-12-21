@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.model.PanelEntry
 
 /**
@@ -149,7 +149,7 @@ private fun ((DataFigure) -> Unit)?.opens(kind: FigureKind): (() -> Unit)? = thi
 /** Takes a tap without changing where anything sits: no padding of its own. */
 private fun Modifier.tappable(onClick: (() -> Unit)?): Modifier =
     if (onClick == null) this
-    else clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick)
+    else clip(EuShapes.Small).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick)
 
 @Composable
 fun StatChip(label: String, value: String, accent: Boolean = false, onClick: (() -> Unit)? = null) {
@@ -360,7 +360,7 @@ private fun BooleanStateRaw(entries: List<PanelEntry>, open: ((DataFigure) -> Un
     Spacer(Modifier.height(10.dp))
     // One band, segments proportional to time in state — the actual shape of
     // the metric's life, not a dot per toggle.
-    Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
+    Row(Modifier.fillMaxWidth().height(10.dp).clip(EuShapes.Pill)) {
         val now = System.currentTimeMillis()
         // each stretch ends at the next entry or at the reset that cleared it; the time after a reset is the band's bare ground
         val spans = states.zipWithNext { a, b -> Triple(a.second, a.first, minOf(b.first, standsUntil(a.first, period))) } +
@@ -421,7 +421,7 @@ private fun ValueTimeShares(entries: List<PanelEntry>, open: ((DataFigure) -> Un
                 Modifier
                     .width((80L * ms / total).coerceAtLeast(6L).toInt().dp)
                     .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(EuShapes.Badge)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
             )
             Spacer(Modifier.width(8.dp))
@@ -590,7 +590,7 @@ private fun ValueFrequencies(entries: List<PanelEntry>, open: ((DataFigure) -> U
                 Modifier
                     .width((80 * count / maxCount).coerceAtLeast(6).dp)
                     .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(EuShapes.Badge)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
             )
             Spacer(Modifier.width(8.dp))
@@ -615,7 +615,7 @@ fun LineChart(values: List<Double>, threshold: Double?, onTap: (() -> Unit)? = n
     val goalColor = MaterialTheme.colorScheme.tertiary
     val bg = MaterialTheme.colorScheme.surfaceContainerLow
     Canvas(
-        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(8.dp)).background(bg).then(
+        Modifier.fillMaxWidth().height(96.dp).clip(EuShapes.Small).background(bg).then(
             // The points sit too close to tell apart by touch: the chart opens the entries it draws.
             if (onTap == null) Modifier
             else Modifier.pointerHoverIcon(PointerIcon.Hand).pointerInput(Unit) { detectTapGestures { tap?.invoke() } },
@@ -654,7 +654,7 @@ fun BarChart(values: List<Double>, met: List<Boolean>?, threshold: Double?, onBa
     val goalColor = MaterialTheme.colorScheme.tertiary
     val bg = MaterialTheme.colorScheme.surfaceContainerLow
     Canvas(
-        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(8.dp)).background(bg).then(
+        Modifier.fillMaxWidth().height(96.dp).clip(EuShapes.Small).background(bg).then(
             // A tap anywhere in a bar's column is that bar, so a short bar is as easy to reach as a tall one.
             if (onBar == null) Modifier
             else Modifier.pointerHoverIcon(PointerIcon.Hand).pointerInput(values.size) {

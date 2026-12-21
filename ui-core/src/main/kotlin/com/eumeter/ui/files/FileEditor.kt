@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -457,7 +456,7 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
             FindBar(find, matches.size, onStep = { goTo(it) })
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+                    Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Small).padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     if (replacement.isEmpty()) Text("Replace with", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(

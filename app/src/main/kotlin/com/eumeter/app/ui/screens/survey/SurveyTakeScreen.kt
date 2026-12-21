@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -181,7 +181,7 @@ private fun LikertInput(
         points.forEachIndexed { i, point ->
             val selected = draft.scalePoint == point
             Surface(
-                shape    = RoundedCornerShape(10.dp),
+                shape    = EuShapes.Card,
                 color    = if (selected) MaterialTheme.colorScheme.secondaryContainer
                            else MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -224,7 +224,7 @@ private fun ChoiceInput(
                 it.copy(selected = newSelection)
             }
             Surface(
-                shape    = RoundedCornerShape(10.dp),
+                shape    = EuShapes.Card,
                 color    = if (selected) MaterialTheme.colorScheme.secondaryContainer
                            else MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth().clickable { toggle() },

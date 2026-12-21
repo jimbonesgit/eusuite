@@ -3,6 +3,7 @@ package com.eumeter.ui.theme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.eumeter.look.EuPalette
 
 // ── Warm bioluminescent dark theme ──
 //
@@ -57,7 +58,7 @@ val BoolTrueDefault   = AmberGlow
 object TileGround {
     var unlit: Color by androidx.compose.runtime.mutableStateOf(BoolFalseDefault)
     /** The light theme's step: the page is #F5EFE6, this is two steps down. */
-    val LightUnlit = Color(0xFFE6DCCB)
+    val LightUnlit = EuPalette.LightTop
 }
 
 // Goal satisfied
@@ -66,7 +67,7 @@ val GoalProgress      = AmberGlow
 
 // Error / warning
 val WarmError         = com.eumeter.look.EuPalette.WarmError
-val WarmWarning       = Color(0xFFD4860A)
+val WarmWarning       = EuPalette.AmberGlow
 
 // Outline
 val OutlineSubtle     = com.eumeter.look.EuPalette.OutlineSubtle

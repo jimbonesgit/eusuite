@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -66,6 +65,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.gesture.LocalPointerDialect
 import com.eumeter.ui.gesture.PointerDialect
 import com.eumeter.ui.model.GoalExpr
@@ -186,7 +186,7 @@ fun GoalBuilder(
         // What is being carried, under the pointer.
         drag.carried?.let { c ->
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = EuShapes.Card,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shadowElevation = 6.dp,
@@ -244,7 +244,7 @@ fun GoalBuilder(
 private fun GoalReadout(expr: GoalExpr?, owner: GoalOwner, result: ((GoalExpr) -> GoalResult?)?) {
     val c = MaterialTheme.colorScheme
     val words = remember(expr, owner) { GoalEnglish.words(expr, owner) }
-    Surface(shape = RoundedCornerShape(12.dp), color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = EuShapes.Card, color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             // The words are what the goal means: they can be selected and copied.
             SelectionContainer {
@@ -299,8 +299,8 @@ fun GoalNowBar(met: Boolean, saturation: Float, modifier: Modifier = Modifier, w
     val c = MaterialTheme.colorScheme
     val at = goalBarFraction(met, saturation)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.then(if (words) Modifier.weight(1f) else Modifier.fillMaxWidth()).height(6.dp).clip(RoundedCornerShape(50)).background(c.surfaceContainerHighest)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(at).clip(RoundedCornerShape(50)).background(if (met) c.primary else c.primary.copy(alpha = 0.55f)))
+        Box(Modifier.then(if (words) Modifier.weight(1f) else Modifier.fillMaxWidth()).height(6.dp).clip(EuShapes.Pill).background(c.surfaceContainerHighest)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(at).clip(EuShapes.Pill).background(if (met) c.primary else c.primary.copy(alpha = 0.55f)))
         }
         if (words) {
             Spacer(Modifier.width(10.dp))
@@ -320,7 +320,7 @@ private fun GoalTreeArea(env: GoalEnv) {
     val c = MaterialTheme.colorScheme
     val root = env.root
     if (root == null) {
-        Surface(shape = RoundedCornerShape(12.dp), color = Color.Transparent, border = BorderStroke(1.dp, c.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = EuShapes.Card, color = Color.Transparent, border = BorderStroke(1.dp, c.outlineVariant), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
                 Text("Take a condition from below, or drag one here.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
@@ -343,7 +343,7 @@ private fun GoalTreeArea(env: GoalEnv) {
 @Composable
 private fun DropLine(on: Boolean) {
     Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
-        if (on) Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+        if (on) Box(Modifier.fillMaxWidth().height(3.dp).clip(EuShapes.Pill).background(MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -355,7 +355,7 @@ private fun GoalNode(env: GoalEnv, path: GoalPath, e: GoalExpr, ctx: GoalContext
     val onto = drag.carried != null && drag.drop == GoalDrop.Onto(path)
     val group = e.isGroup
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = EuShapes.Card,
         // Each level in is a step lighter, so a group reads as holding what is in it.
         color = when (path.size % 3) { 0 -> c.surfaceContainer; 1 -> c.surfaceContainerHigh; else -> c.surfaceContainerLow },
         border = if (onto) BorderStroke(2.dp, c.primary) else if (group) BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.6f)) else null,
@@ -651,7 +651,7 @@ private fun GoalAllOrAny(onPick: (any: Boolean) -> Unit, onDismiss: () -> Unit) 
 @Composable
 internal fun GoalPickerDialog(owner: GoalOwner, title: String, onDismiss: () -> Unit, onPick: (GoalAtomKind, GoalMetricInfo?) -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(16.dp).widthIn(max = 440.dp).fillMaxWidth()) {
+        Surface(shape = EuShapes.Full, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(16.dp).widthIn(max = 440.dp).fillMaxWidth()) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)) {
                 GoalShelf(owner, onPick, Modifier.fillMaxWidth(), title = title)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -675,7 +675,7 @@ private fun GoalMoveIntoDialog(root: GoalExpr?, from: GoalPath, owner: GoalOwner
                     val node = GoalTree.at(root, g) ?: return@forEach
                     val first = node.kids().firstOrNull()?.let { GoalEnglish.label(it, owner) }.orEmpty()
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand)
+                        Modifier.fillMaxWidth().clip(EuShapes.Small).pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPick(g) }.padding(start = (8 + g.size * 14).dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
                     ) {
                         Text(if (g.isEmpty()) "The top level · ${GoalEnglish.label(node, owner)}" else GoalEnglish.label(node, owner), style = MaterialTheme.typography.bodyMedium)

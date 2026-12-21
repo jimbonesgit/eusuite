@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.data
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
@@ -43,7 +44,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -661,7 +661,7 @@ private fun LoadingPlaceholder(chart: Boolean) {
 private fun PlaceholderBlock(modifier: Modifier) {
     Box(
         modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(EuShapes.Small)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
     )
 }

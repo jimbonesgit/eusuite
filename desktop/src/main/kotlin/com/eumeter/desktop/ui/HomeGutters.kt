@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 
 /**
  * A PAGE IS A PAGE (Jim, 2026-09-23). One home page on screen, at a
@@ -151,7 +152,7 @@ internal fun PageGutter(
                             .size(3.dp, 28.dp)
                             .background(
                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                                EuShapes.Pill,
                             ),
                     )
                 }

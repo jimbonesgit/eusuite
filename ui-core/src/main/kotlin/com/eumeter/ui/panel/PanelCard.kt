@@ -3,6 +3,7 @@ package com.eumeter.ui.panel
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.FirstPage
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.widget.isUnlinkedApp
 import androidx.compose.animation.animateColorAsState
 import com.eumeter.ui.model.PanelInputType
@@ -985,7 +986,7 @@ private fun Modifier.drawerStackSlide(
                 scaleX = 1f; scaleY = 1f
                 alpha = 1f - 0.35f * a * a
             }
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+            shape = EuShapes.Card
             clip = true
         }
         .drawWithContent {

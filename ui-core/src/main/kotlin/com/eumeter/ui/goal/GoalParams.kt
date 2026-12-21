@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.model.ExcludeFilter
 import com.eumeter.ui.model.GoalPeriod
 import com.eumeter.ui.model.NumericValueFilter
@@ -55,8 +55,8 @@ import com.eumeter.ui.model.SubPeriodUnit
  * the height of a word, never a form field with a label over it.
  */
 
-private val PillShape = RoundedCornerShape(50)
-private val FieldShape = RoundedCornerShape(8.dp)
+private val PillShape = EuShapes.Pill
+private val FieldShape = EuShapes.Small
 // Pills and fields are a wash of the text colour, not a fixed surface tone: a fixed tone vanished into a card of the same tone.
 
 /** A word that is a choice: lit when chosen. */

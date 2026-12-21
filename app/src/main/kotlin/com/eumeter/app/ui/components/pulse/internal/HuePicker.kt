@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -29,6 +28,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import com.eumeter.look.EuShapes
 
 /**
  * HSV color picker.
@@ -73,7 +73,7 @@ fun HuePicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.4f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(EuShapes.Card)
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
                         sat   = (pos.x / size.width).coerceIn(0f, 1f)
@@ -126,7 +126,7 @@ fun HuePicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(EuShapes.Pill)
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
                         hue = (pos.x / size.width).coerceIn(0f, 1f) * 360f
@@ -170,7 +170,7 @@ fun HuePicker(
             Box(
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(EuShapes.Card)
                     .background(current),
             )
             androidx.compose.material3.Text(

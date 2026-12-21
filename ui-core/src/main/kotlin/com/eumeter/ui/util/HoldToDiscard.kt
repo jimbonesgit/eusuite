@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
@@ -36,6 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 
 /**
  * THE STRONG CONFIRM (Jim, 2026-11-17): throwing a whole sitting away must
@@ -122,7 +122,7 @@ private fun HoldButton(label: String, onHeld: () -> Unit) {
     }
 
     val danger = MaterialTheme.colorScheme.error
-    val shape = RoundedCornerShape(24.dp)
+    val shape = EuShapes.Pill
     Box(
         modifier = Modifier
             .fillMaxWidth()

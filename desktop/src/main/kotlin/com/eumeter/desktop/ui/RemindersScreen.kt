@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.reminder.reminderTimesSummary
 import com.eumeter.ui.util.parseReminderEditItems
 
@@ -137,7 +137,7 @@ fun RemindersScreen(
                     .joinToString(" · ")
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = EuShapes.Small,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
                         .handCursor()
                         .clickable { openUid = m.optString("uid") },

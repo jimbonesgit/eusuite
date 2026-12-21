@@ -7,7 +7,6 @@ import com.eumeter.look.EuLabel
 import com.eumeter.desktop.model.renderId
 
 import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.EuShapes
 import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -1427,7 +1427,7 @@ fun MainScaffold(
                         var calendarOpen by remember { mutableStateOf(false) }
                         Column(
                             Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(EuShapes.Small)
                                 .handCursor()
                                 .clickable { calendarOpen = !calendarOpen },
                         ) {

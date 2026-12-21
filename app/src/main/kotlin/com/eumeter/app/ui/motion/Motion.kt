@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
+import com.eumeter.look.EuShapes
 
 /**
  * HOW EUMETER MOVES (Jim, 2026-10-30 — chosen in Settings' animation
@@ -134,7 +135,7 @@ fun DoorSwing(from: Rect, color: Color, t: Float, fadeOpening: Float) {
                 cameraDistance = 10f * density.density
                 alpha = 1f - ramp(t, 0.85f, 1f)
             }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(EuShapes.Card)
             .background(color),
     )
 }
@@ -173,13 +174,13 @@ fun DrawerPull(from: Rect, color: Color, t: Float, fadeInside: Float): Rect {
                 scaleX = scale; scaleY = scale
                 transformOrigin = TransformOrigin(0.5f, 0f)
                 shadowElevation = 12f * density.density * t
-                shape = RoundedCornerShape(12.dp); clip = true
+                shape = EuShapes.Card; clip = true
                 alpha = 1f - ramp(t, 0.85f, 1f)
             }
             .background(color),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width = 28.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFD9C9A8).copy(alpha = 0.8f)))
+        Box(Modifier.size(width = 28.dp, height = 5.dp).clip(EuShapes.Pill).background(Color(0xFFD9C9A8).copy(alpha = 0.8f)))
     }
     return inside
 }
