@@ -12,6 +12,7 @@ you say nothing, the answer named is the one in force.
 | eusafe's window inside other apps | Just below |
 | Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
+| Bringing eusafe to a new phone without typing the 24 words | The three questions at the end of [the proposal](EUSAFE_HANDOVER.md) (my advice: six figures typed, no camera, no QR) |
 
 **Yours to decide: should eusafe's window be a tab in other apps?** I left it out. If you get used to typing your
 passphrase inside a browser window, a web page could draw the same lock and catch it. My advice is to leave it out.
