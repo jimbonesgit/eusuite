@@ -743,6 +743,13 @@ means today is said after each.
 
 ---
 
+**After the build (Jim, 2026-12-21: "all sounds good there yes"), the four that came out of it, all as built:**
+
+- Ctrl+Shift+S opens the reference panel; the switch gives it back to the screenshot, which stays in the right-click menu.
+- The small helper that answers "already in your library" may run while pages that name a work are read, and leaves after ten idle minutes.
+- A saved PDF goes into `pdfs/` beside the library, named "Family Year Title.pdf", until the PDFs move to the folder eusync carries.
+- Where each field came from stays in the library file under `custom."eureferences-sources"`.
+
 ## 7. What I am unsure of
 
 - Forum threads were read mostly through search summaries; counts of how common each complaint is are not known,
