@@ -168,6 +168,10 @@ class FillActivity : ComponentActivity() {
                                         onCancel = ::finish)
                                 }
                             LockModel.Screen.Loading -> {}
+                            LockModel.Screen.Damaged -> Page("eusafe", onBack = ::finish) {
+                                Hint("eusafe needs your 24 words once on this phone before it can fill: what you kept is still here.")
+                                FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eusafe") }
+                            }
                             else -> Page("eusafe", onBack = ::finish) {
                                 Hint("eusafe isn't ready to fill on this phone yet: open it once and finish setting it up.")
                                 FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eusafe") }

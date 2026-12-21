@@ -72,6 +72,11 @@ class PhoneFlowTest {
         /** eusync is on the stand-in phone (its carry folder is then the stand-in computer's: data/carry). */
         var eusync = false
         override val eusyncHere: Boolean get() = eusync
+        /** eusync answers (a pass ends at every carry) that the record holds no vault; off: it doesn't answer. */
+        var eusyncSaysNone = false
+        private var passAt = 1L
+        override suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? =
+            if (!eusync || !eusyncSaysNone) null else { if (carry) passAt++; com.eumeter.common.VaultCarry.State(true, false, null, passAt, stored = false) }
         val dataDir = data
         var said: Boolean? = null
         override val peopleCarry: Boolean? get() = said
@@ -192,6 +197,8 @@ class PhoneFlowTest {
 
         lock(m)
         m.unlockPhrase(words)
+        waitFor("renew offered") { (m.screen as? LockModel.Screen.Quick)?.renew == true }
+        m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
         waitFor("open again") { m.screen == LockModel.Screen.Open }
         assertNull(m.record!!.quick)
 
@@ -199,7 +206,61 @@ class PhoneFlowTest {
         val again = modelOn(p)
         waitFor("locked") { again.screen == LockModel.Screen.Locked }
         again.unlockPhrase(words)
+        // the fingerprint is not offered again; only a new PIN (the words were typed while one exists), declined
+        waitFor("renew only") { (again.screen as? LockModel.Screen.Quick)?.renew == true }
+        again.skipQuick((again.screen as LockModel.Screen.Quick).phrase)
         waitFor("open after restart") { again.screen == LockModel.Screen.Open }
+        assertNull(again.record!!.quick)
+    }
+
+    /** 2026-12-21: brought to the phone with its words, the PIN chosen on the same page first: the words are typed once, ever. */
+    @Test fun broughtHereThePinComesFirstAndTheWordsOnce() {
+        val (made, words) = setUp(phone("source"), accept = false)
+        lock(made)
+        val p = phone("brought").apply { hasFinger = false }
+        val m = modelOn(p)
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        val phrase = m.phraseFor(words, setOf(made.record!!.keyId))!!.first
+        m.establish(phrase, "", "", pin.toCharArray(), finger = false)
+        waitFor("open, no page after") { m.screen == LockModel.Screen.Open }
+        assertNotNull("the PIN was set with the vault", m.record!!.pin)
+        lock(m)
+        val again = modelOn(p)
+        waitFor("locked") { again.screen == LockModel.Screen.Locked }
+        assertTrue(again.hasTyped)
+        again.unlockTyped(pin.toCharArray())
+        waitFor("open with the PIN") { again.screen == LockModel.Screen.Open }
+    }
+
+    /** 2026-12-21: a phone left with the vault and no way in but the words (the offer after them skipped): asked every time, and the locked page sets one with the words. */
+    @Test fun aPhoneWithOnlyTheWordsIsGivenAWayInWithThem() {
+        val p = phone("stranded").apply { hasFinger = false }
+        val m = modelOn(p)
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        val words = phrase.words().joinToString(" ")
+        m.establish(phrase, "", "")
+        waitFor("offer") { m.screen is LockModel.Screen.Quick }
+        m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertNull(m.record!!.pin); assertNull(m.record!!.quick)
+        // the words again: the page to choose a way in comes again, not "never offered again"
+        lock(m)
+        m.unlockPhrase(words)
+        waitFor("offered again") { m.screen is LockModel.Screen.Quick }
+        m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        // the locked page: a PIN with the words, once
+        lock(m)
+        val again = modelOn(p)
+        waitFor("locked") { again.screen == LockModel.Screen.Locked }
+        again.unlockPhraseSetting(words, pin.toCharArray(), finger = false)
+        waitFor("open") { again.screen == LockModel.Screen.Open }
+        assertNotNull(again.record!!.pin)
+        lock(again)
+        again.unlockTyped(pin.toCharArray())
+        waitFor("open with the PIN") { again.screen == LockModel.Screen.Open }
     }
 
     @Test fun acceptedOfferThenTheFingerOpensIt() {
@@ -237,6 +298,8 @@ class PhoneFlowTest {
         // The words still open it, and are not met with a second offer.
         lock(m)
         m.unlockPhrase(words)
+        waitFor("renew offered, nothing else") { (m.screen as? LockModel.Screen.Quick)?.renew == true }
+        m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
         waitFor("opened by words") { m.screen == LockModel.Screen.Open }
     }
 

@@ -104,7 +104,7 @@ import java.util.Date
 fun LockedScreen(model: LockModel) {
     val finger = model.hasFinger
     val typed = model.hasTyped
-    var useWords by remember(finger || typed) { mutableStateOf(!finger && !typed) }
+    var useWords by remember(finger || typed, model.pinDead) { mutableStateOf((!finger && !typed) || (model.pinDead && !finger)) }
     var words by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     val c = MaterialTheme.colorScheme
@@ -117,6 +117,32 @@ fun LockedScreen(model: LockModel) {
         ) {
             EusafeMark(88.dp)
             Text("eusafe is locked", style = MaterialTheme.typography.titleLarge)
+            // WHAT IS HERE, said while locked (2026-12-21, Jim: "I open eusafe now and see nothing telling me it's
+            // ready to use or houses my passwords or synced"): the vault is on this device, where it is kept, and,
+            // with no PIN or fingerprint yet, that the words are asked once more and then never again.
+            // Kept with eusync is said as eusync says it, never from eusafe's own setting alone (VaultCarry: "kept" said
+            // before anything had left the device left a person believing it was safe elsewhere).
+            val withEusync = model.record?.folderRef == LockModel.EUSYNC_REF
+            if (withEusync) LaunchedEffect(Unit) { if (model.platform.eusyncHere) model.askEusync(carry = false) }
+            model.record?.let { r ->
+                val d = model.platform.deviceWord
+                val st = model.eusync
+                val kept = when {
+                    withEusync && !model.platform.eusyncHere -> "Your vault is on this $d. eusync isn't on this $d any more: changes here stay here until it is."
+                    withEusync && st == null && !model.eusyncAsked -> "Your vault is on this $d."
+                    withEusync && st == null -> "Your vault is on this $d. eusync didn't answer: whether it has sent your vault isn't known."
+                    withEusync && !st!!.carrying -> "Your vault is on this $d. eusync isn't syncing your record on this $d."
+                    withEusync && st!!.sent -> "Your vault is on this $d, kept in step with your other devices by eusync."
+                    withEusync && st!!.why != null -> "Your vault is on this $d. eusync couldn't send it last time: ${st.why}."
+                    withEusync -> "Your vault is on this $d. eusync hasn't sent everything of it yet."
+                    r.folderRef.isNotEmpty() -> "Your vault is on this $d, with a copy in ${r.folderLabel}."
+                    else -> "Your vault is on this $d."
+                }
+                Hint(kept)
+                val way = if (model.platform.quickNeedsSecret) "passphrase" else "PIN or fingerprint"
+                if (model.needsWayIn) Hint("This $d has no $way for eusafe yet. Choose one below and type your 24 words " +
+                    "this last time: from then on eusafe opens with the $way.")
+            }
             model.lockedWhy?.let {
                 SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
@@ -133,14 +159,54 @@ fun LockedScreen(model: LockModel) {
                     model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
                     FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy, modifier = Modifier.fillMaxWidth()) { Label(if (model.busy) "Opening…" else "Unlock") }
                 } else model.notice?.let { Hint(it) }
-                if (model.record?.wordsKept != false) TextButton(onClick = { useWords = true; model.notice = null }) { Label("Use the 24 words instead") }
-                else Hint("Your recovery words aren't written down yet, so this is the only way in. eusafe asks for them on home.")
+                // Always there: the words open every vault, written-down check done or not (hiding them locked out a
+                // person with the paper in hand who had forgotten the PIN).
+                TextButton(onClick = { useWords = true; model.notice = null }) { Label("Use the 24 words instead") }
+                if (model.record?.wordsKept == false) Hint("If you wrote your 24 words down when eusafe showed them, they open it too.")
             } else {
+                // No way in but the words: the PIN or passphrase is chosen HERE, first, and set with this opening
+                val pl = model.platform
+                val setting = model.needsWayIn && (pl.quickNeedsSecret || pl.offersPin)
+                val canFinger = !pl.quickNeedsSecret && pl.quickAvailable()
+                var pinA by remember { mutableStateOf("") }
+                var pinB by remember { mutableStateOf("") }
+                var alsoFinger by remember { mutableStateOf(canFinger) }
+                val pinOk = !setting || (pinA.length >= pl.typedMin && pinA == pinB)
+                if (setting) {
+                    Text(if (pl.quickNeedsSecret) "1. A passphrase for this computer" else "1. Your PIN or passphrase for eusafe", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+                    SecretField(pinA, { pinA = it }, if (pl.quickNeedsSecret) "Passphrase for this computer" else "PIN or passphrase")
+                    SecretField(pinB, { pinB = it }, "The same again")
+                    Hint(when {
+                        pinA.isNotEmpty() && pinA.length < pl.typedMin -> "At least ${pl.typedMin} characters."
+                        pinB.isNotEmpty() && pinA != pinB -> "The two don't match."
+                        else -> "From now on eusafe opens with this. Forgetting it loses nothing: the 24 words still open eusafe."
+                    })
+                    if (canFinger) SwitchRow("Also open with fingerprint", alsoFinger, detail = pl.quickNote.ifEmpty { null }) { alsoFinger = it }
+                    Text("2. Your 24 words, this last time", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+                }
                 WordsField(words, { words = it }, "Your 24 words")
                 WordsFeedback(words)
                 model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
-                FilledTonalButton(onClick = { model.notice = null; model.unlockPhrase(words) }, enabled = words.isNotBlank() && !model.busy,
+                // (the PIN stays in its fields until the vault opens: wrong words never empty them)
+                val open = {
+                    model.notice = null
+                    if (setting) model.unlockPhraseSetting(words, pinA.toCharArray(), alsoFinger) else model.unlockPhrase(words)
+                }
+                // all 24 words fitting together (and the PIN chosen) opens by itself, after a pause in the typing
+                val whole = remember(words) { com.eumeter.keys.core.PhraseReader.read(words).phrase != null }
+                var autoTried by remember { mutableStateOf("") }
+                LaunchedEffect(words, whole, pinOk, pinA) {
+                    kotlinx.coroutines.delay(700)
+                    val key = words + "\u0000" + pinA
+                    if (whole && pinOk && !model.busy && autoTried != key) { autoTried = key; open() }
+                }
+                FilledTonalButton(onClick = open, enabled = words.isNotBlank() && pinOk && !model.busy,
                     modifier = Modifier.fillMaxWidth()) { Label(if (model.busy) "Opening…" else "Open") }
+                if (setting && !pinOk && words.isNotBlank()) Hint("Choose the ${if (pl.quickNeedsSecret) "passphrase" else "PIN or passphrase"} above first.")
+                // the person's own choice stays possible: the words, every time
+                if (setting) TextButton(onClick = { model.notice = null; model.unlockPhraseByChoice(words) }, enabled = words.isNotBlank() && !model.busy) {
+                    Label("Keep opening with my 24 words")
+                }
                 if (finger || typed) TextButton(onClick = { useWords = false; words = ""; model.notice = null }) { Label(if (finger) "Use the fingerprint" else "Use your ${model.typedWord}") }
             }
             if (model.lockedWhy != null) {

@@ -55,7 +55,7 @@ class ShareFlowTest {
 
     private fun opened(name: String, eusync: Boolean = false): Opened {
         val data = tmp.newFolder("$name-data")
-        val p = PhoneFlowTest.FakePhone(tmp.newFolder("$name-config"), data).also { it.hasFinger = false; it.eusync = eusync }
+        val p = PhoneFlowTest.FakePhone(tmp.newFolder("$name-config"), data).also { it.hasFinger = false; it.eusync = eusync; it.eusyncSaysNone = eusync }
         val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
         m.begin(null)

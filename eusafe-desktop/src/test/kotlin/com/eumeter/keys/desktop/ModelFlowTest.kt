@@ -271,6 +271,9 @@ class ModelFlowTest {
         // And then they open it, like any vault's.
         lockQuietly(m)
         m.unlockPhrase(words.joinToString(" "))
+        // the words while a passphrase exists: a new one is offered (forgotten?), and can be declined
+        waitFor("renew offered") { (m.screen as? LockModel.Screen.Quick)?.renew == true }
+        m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
         waitFor("opened by the words") { m.screen == LockModel.Screen.Open && m.vault.live.size == 1 }
         m.removeTyped()
         waitFor("off") { m.record!!.quick == null }

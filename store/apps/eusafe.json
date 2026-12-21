@@ -226,6 +226,18 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "Bringing your vault to a phone or another computer asks for its PIN or passphrase (and the fingerprint) before the 24 words, and sets both in one step: you type the words once, never at every opening.",
+    "Already brought here with only the words? The next time they open eusafe it asks for a PIN or fingerprint first, until you choose one.",
+    "The locked page says your vault is on this device and how it is kept in step with your others, as eusync says it.",
+    "The first page knows when your vault is already in eusync and leads with \u201cOpen your vault on this phone\u201d: no more set-up pages for something you already set up, and no second vault made by a tap.",
+    "Bringing your vault here opens by itself once the PIN is chosen and the 24 words fit: nothing left to press under the keyboard.",
+    "Forgot your PIN? The 24 words always open eusafe, and right after they offer a new PIN.",
+    "Your vault is never written into eusync on a guess: until eusync says plainly that your record holds no vault, eusafe asks first and makes no second vault."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "On the computer it locks when nobody uses the computer, not every few minutes while you work in another program.",

@@ -3369,3 +3369,93 @@ person could answer the idle question falsely; it could as well press a key, and
 **What ran.** `DoorTest` (an hour of use elsewhere, the last half minute, not used, the screen, sleep before and after an
 unlock, a desktop that stops answering), `BusLineTest`, the page pictures. This computer's GNOME answers both questions (asked
 once by hand). Not seen: the running program locking with a real screen, and a real sleep.
+
+### 14.17 A way in is set before the vault opens, 2026-12-21
+
+Jim, on the phone, the day after bringing his vault there with the words: "I entered the 24 words once, annoyingly
+thought I was done and next day find absolutely no sign of that no progress no access and no way to bypass the full
+thing ... Make the unlock things that are necessary, necessary, before users get in a terrible position."
+
+**The cause.** Bringing a vault here (`establish`) opened it first and offered a PIN or fingerprint after, on a page
+with "Use the 24 words each time". The record was written with `quickOffered` set, and `openWith` offered quick unlock
+only while `!quickOffered`. So a phone that left that page (the app put away, the page skipped, a fingerprint not
+taken) kept the vault with the words as its ONLY way in, and was never offered anything again. The locked page then said
+only "eusafe is locked" and asked for 24 words: nothing told him his vault was there.
+
+**Now.**
+- *Bring eusafe here* (`RecoverScreen`): where it is, then **the PIN or passphrase (and the fingerprint switch)**, then
+  the words; Recover is pressed with both. `establish(p, ref, label, secret, finger)` wraps the secret FIRST (if it can't,
+  nothing at all is changed) and writes the record with it; no page comes after.
+- *Locked with no PIN, no fingerprint* (a phone already in his position): the locked page asks for a PIN or passphrase
+  above the words, "this last time" (`unlockPhraseSetting`): the way in is set from the words just checked, then the
+  vault opens.
+- *The page after the words* (`QuickScreen`) has no "Not now" where there is no other way in; and `openWith` brings it
+  every time the words open such a device, not once.
+- *The locked page says what is here*: "Your vault is on this phone, kept in step with your other devices by eusync."
+
+**The carrying itself was checked whole for the first time** (`eusync-core` `VaultToPhoneTest`, 3): eusafe's own code
+writes 600 made-up logins on the computer, the real vault pass carries them to a stand-in storage, the phone's pass
+brings them through a stand-in of the family door (its listing, the 512 KB limit) into the carry folder, and the words
+open all 600 there; also with eusync having run before eusafe was set up, and both ways after. It passed: the carrying
+was not what lost him his way in. Tests for the new order: `PhoneFlowTest`
+`broughtHereThePinComesFirstAndTheWordsOnce`, `aPhoneWithOnlyTheWordsIsGivenAWayInWithThem`. Not seen on a phone.
+
+**Later the same day: the first page knew nothing, and a hostile pass.** Jim: "every option button tells me set up
+eusafe except 'I already use on other device' which I click and it sets me back again ... If I didn't know better it
+would have led to me creating separate vaults on phone and computer." Then: "Get some agents hostile trying to pick it
+apart and find user paths with frustration." Five read-only reviewers walked the journeys (second device, daily unlock,
+the recovering page, what the screens say, import/fill/backup), each followed by a verifier: about 45 findings, the worst
+of them exactly his: an unanswered eusync taken for "no vault", a recovering page that didn't start where the vault was,
+the words door hidden, the record written after the long copy. Fixed:
+
+- *The first page* asks eusync again and again while it shows (`lookForVaultElsewhere`, three answers kept apart:
+  here, none, unknown). A vault in eusync or already here leads: "Open your vault on this phone". Unless eusync said
+  plainly there is none, every door to a new vault asks first ("Do you already use eusafe?"). The other door reads
+  "I already have a vault" (another device, a reset, a folder). eusync's `VaultPass.stored` says null, not false,
+  before its first pass.
+- *Bring eusafe here* starts on eusync when that is where it is (`recoverVia`), opens by itself after a pause in the
+  typing once the vault's header is here and the PIN is chosen, keeps the PIN through a failure, counts "?" as a word,
+  and tells another vault's words from a slip.
+- *Nothing moved before it is known to work* (`establish`): the folder's header is checked first, this device's copy
+  of the same vault is kept and joins (only another vault's is set aside), and the record with its way in is written
+  before the copy, so a process ended half-way leaves a device that opens with its PIN.
+- *The damaged page* asks for the new PIN first and stays with eusync (`repairDevice`).
+- *The locked page* always offers the words (written-down check or not); a PIN whose key is gone is not counted as
+  wrong; the words clear the wrong tries; opening with the words while a PIN exists offers a new one ("Keep the one I
+  have" declines); "Keep opening with my 24 words" keeps that choice (`wordsByChoice`); what it says about eusync is
+  what eusync says. The record is read again whenever the window comes back while locked (autofill's sheet may have
+  set the PIN a minute earlier).
+- *Two vaults never replace each other*: "Keep it with eusync" is refused while eusync stores a different vault, with
+  what to do; eusync's `SuiteTree.adopt` lets the record's vault header win over a different one made here.
+- *Remove from this device* waits until eusync has really taken the vault; "Stop using a passphrase" asks first;
+  eubrowser never pulls up eusafe where there is no vault; autofill's sheet on a damaged phone says what is wrong.
+
+Tests: eusafe-desktop's 138 (the offers changed: a words unlock while a PIN exists now meets the renew page), eusync-core,
+eu-common, euhome. A second, fresh hostile read of the fixed code was run after. Not seen on a phone.
+
+**The second read (same day) found the fixes still trusting silence, and they were closed:**
+
+- *"No vault" only on a fresh, plain no.* eusync's `VaultPass.stored` says null until a vault pass has finished on that
+  device (the family pass shares its agreements, and cut short it held no eulock key without that meaning "none"). The
+  first page asks eusync to carry once per visit, and takes NONE only when eusync carries a record, nothing runs, nothing
+  failed, a vault pass has ended and its storage holds no vault (`plainNo`). An eusync installed but never opened on the
+  computer counts as here (its program, not only its settings folder), so the question is asked; with no eusync at all
+  the page still asks first and says how a vault comes over.
+- *Nothing is written into eusync's place on a guess* (`freshEusync`): "Keep it with eusync" and bringing a vault in with
+  an empty carry folder ask eusync to carry, wait for that pass (up to 30 s), and go on only on a fresh "none", or once
+  the record's header has arrived and is this vault's (the person's own vault not yet brought here is no longer called
+  "a different vault"). Otherwise: "eusync hasn't said yet ... Open eusync, let it sync, then try again."
+- *`establish` checks the folder as the vault reads it* (header, or lines only, or a newer eusafe's) before a keystore
+  key or a record is made; a refusal found later drops what it had written.
+- *Another vault's device file* in the folder (lines of other words only) is neither copied nor carried on, so it never
+  becomes a standing "lines from another phrase" on every device.
+- *eusync's header rule*: the record's header is still put in place (every device converges on one), and the one it
+  replaces is kept in eusync's private folder as `eulock.json.kept-<keyId>`, never carried. The guard that matters is
+  eusafe's, above.
+- *Smaller*: the damaged page's "kept in step by eusync" only when the carry folder's own header is this vault's and the
+  folder took it; Remove names a way out when eusync is gone or the device was removed from the record; the locked page
+  says "eusync didn't answer" and "isn't syncing your record" instead of "kept"; a reread record carries the sheet's wait
+  and clears a dead PIN; the renew page hides "Keep the one I have" for a dead PIN; notices are joined, not overwritten;
+  `busy` is set at the tap; eubrowser's ask names a damaged computer's need for the words.
+- *Open, by choice*: no way yet to retire a vault in eusync whose words are all lost (a typed, confirmed "Replace the
+  vault in eusync" is the proposal); the carry folder itself does not yet refuse a header the model did not confirm.

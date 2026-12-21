@@ -20,5 +20,7 @@ dependencies {
     api("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation(libs.junit)
+    // the vault's whole way, computer to phone, with eusafe's own code on both ends (VaultToPhoneTest)
+    testImplementation(project(":eusafe-core"))
     testImplementation(libs.org.json)
 }

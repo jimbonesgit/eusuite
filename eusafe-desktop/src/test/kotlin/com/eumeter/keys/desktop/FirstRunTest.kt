@@ -78,7 +78,9 @@ class FirstRunTest {
 
         suspend fun choosePass(door: String) {
             until("The safe of the eu family."); shot("1-welcome")
-            press(door); until("recovery words to write on paper"); shot("2-passphrase")
+            // (no eusync here: a new vault is always asked about first, 2026-12-21)
+            press(door); until("Do you already use eusafe?"); press("I'm new: set up eusafe")
+            until("recovery words to write on paper"); shot("2-passphrase")
             write(0, pass); write(1, pass); press("Done")
             until("The key to your vault is 24 words")
         }
@@ -175,13 +177,13 @@ class FirstRunTest {
         var first = emptyList<String>()
         walk("mid-computer", p, false) {
             choosePass("Passwords"); press("Show my 24 words"); until("Copy these 24 words onto paper"); first = shown()
-            m.lock(); until("Locked"); assertNull("not in memory any more", m.takeFirstWords())
+            m.lock(); until("eusafe is locked"); assertNull("not in memory any more", m.takeFirstWords())
             write(0, pass); press("Unlock"); until(ASK)
             assertFalse("no blank form after the lock", shows("New login"))
         }
         // eusafe closed and started again: an EXISTING vault, empty, its words not written (what an update finds)
         walk("existing-computer", p, false) {
-            until("Locked"); write(0, pass); press("Unlock"); until(ASK); shot("1-home")
+            until("eusafe is locked"); write(0, pass); press("Unlock"); until(ASK); shot("1-home")
             assertEquals(0, m.vault.versionCount); assertEquals(false, m.record!!.wordsKept)
             press("Show my 24 words"); until("First, show it is you"); write(0, pass); press("Show my 24 words"); until("Copy these 24 words onto paper")
             assertEquals("the same words", first, shown())

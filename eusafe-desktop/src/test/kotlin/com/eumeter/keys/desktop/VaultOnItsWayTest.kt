@@ -64,7 +64,8 @@ class VaultOnItsWayTest {
             val o = VaultPass.run(File(data, "carry").takeIf { it.isDirectory }?.let(::CarryFolderTree), kept, cloud, agreed)
             why = VaultPass.problem(o); if (why == null) at = System.currentTimeMillis()
         }
-        private fun said() = VaultCarry.State(true, false, File(data, "carry").takeIf { it.isDirectory }?.let { VaultPass.waiting(CarryFolderTree(it), agreed) }, at, why)
+        private fun said() = VaultCarry.State(true, false, File(data, "carry").takeIf { it.isDirectory }?.let { VaultPass.waiting(CarryFolderTree(it), agreed) }, at, why,
+            stored = VaultPass.stored(agreed, at))
         private val base: LockPlatform = if (phone) PhoneFlowTest.FakePhone(config, data).also { it.hasFinger = false; it.eusync = true } else DesktopPlatform(config, data)
         val platform = object : LockPlatform by base {
             override val eusyncHere get() = true
@@ -90,7 +91,8 @@ class VaultOnItsWayTest {
     @Test fun aNewVaultReachesAnEmptyPhoneAndChangesGoBothWays() {
         val cloud = Cloud(); val (c, words) = computer(cloud)
         c.m.keepWithEusync(); until("sent by the press alone") { c.m.eusync?.sent == true }
-        assertEquals(1, c.asked); assertTrue(cloud.files.keys.any { it.startsWith("eusuite/eulock/vault/") })
+        // asked twice: once to hear, freshly, that the record holds no vault yet (nothing is written there on a guess), once to send
+        assertEquals(2, c.asked); assertTrue(cloud.files.keys.any { it.startsWith("eusuite/eulock/vault/") })
         assertTrue("nothing readable leaves", cloud.files.values.none { String(it).let { t -> "Mail" in t || "one\"" in t } })
 
         val p = Device("phone", cloud, phone = true); until("welcome") { p.m.screen == LockModel.Screen.Welcome }

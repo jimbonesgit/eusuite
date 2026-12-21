@@ -38,10 +38,22 @@ class SuiteTree(
         var moved = 0
         for (path in elsewhere.files()) {
             val (app, rest) = split(path) ?: continue
+            if (path.startsWith("$VAULT_HEADER.kept-")) continue   // a header kept aside stays here, never handed on
             val part = parts[app] ?: continue
             val bytes = elsewhere.read(path) ?: continue
             if (rest in part.files()) {
                 val own = part.read(rest) ?: continue   // unreadable now: the next run looks again
+                // TWO VAULT HEADERS (2026-12-21, rechecked the same day): the record's is put in place, so every device
+                // converges on one header and eusafe here says plainly that the record holds a different vault (the
+                // app's own copy winning pushed it over the person's real vault, and devices fought over it). Nothing
+                // is lost: the one replaced is kept in eusync's private folder as `eulock.json.kept-<keyId>` (never
+                // carried: files of an app present here are not listed from there), and the vault's lines are
+                // untouched. The guard that matters is eusafe's: it writes a header into its carry folder only on
+                // eusync's fresh "the record holds none" (eusafe-ui Model.freshEusync).
+                if (path == VAULT_HEADER && !own.contentEquals(bytes) && vaultKey(own) != vaultKey(bytes) && vaultKey(bytes) != null) {
+                    elsewhere.write("$path.kept-${vaultKey(own) ?: "unknown"}", own)
+                    part.write(rest, bytes); elsewhere.delete(path); moved++; continue
+                }
                 val both = if (own.contentEquals(bytes)) null else MirrorSync.mergeCarried(path, own, bytes)
                 if (both != null && !both.contentEquals(own)) { part.write(rest, both); moved++ }
                 elsewhere.delete(path)                   // no rule to combine them by: the app's own copy wins
@@ -53,6 +65,9 @@ class SuiteTree(
         }
         return moved
     }
+
+    private val VAULT_HEADER = "eulock/eulock.json"
+    private fun vaultKey(b: ByteArray): String? = runCatching { org.json.JSONObject(String(b, Charsets.UTF_8)).optString("keyId").takeIf { it.isNotBlank() } }.getOrNull()
 
     override fun files(): Set<String> {
         val out = HashSet<String>()

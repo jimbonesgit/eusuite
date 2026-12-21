@@ -174,8 +174,9 @@ On the computer, get eubrowser too (step 0): it is what fills your logins there.
    point 3. Keep 1Password until that is done.
 6. Computer, for the phone: the import page ends with **Also on your phone?** (later: eusafe's first page › **Your other
    devices**). Press **Keep it with eusync**, and wait until it says **Sent**.
-7. Phone: open **eusafe** › **I already use eusafe on another device** › **Bring it with eusync**. It is fetched while you
-   watch. Type your 24 words, then choose a PIN or your finger.
+7. Phone: open **eusafe**. Its first page says your vault is in eusync: **Open your vault on this phone** (if it says
+   it is still looking, wait a moment, or open eusync and let it sync). It is fetched while you watch. Choose a PIN (and
+   your finger), then type your 24 words, once: it opens by itself, and from then on opens with the PIN or finger.
 8. Phone: eusafe › Settings › Autofill › **Open Android's autofill list**, and choose eusafe.
 9. Keep 1Password, unused, for a month. Then close it.
 

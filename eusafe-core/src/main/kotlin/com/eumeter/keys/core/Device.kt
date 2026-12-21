@@ -65,6 +65,11 @@ data class DeviceRecord(
     val healthOldYears: Int = 0,
     val breachOn: Boolean = false,
     val breachRunAt: Long = 0,
+    /**
+     * The person took the PIN or passphrase away on purpose and opens with the 24 words (2026-12-21): only then is no
+     * way in asked for after the words. Anything else with no way in (a set-up left half-way) is asked every time.
+     */
+    val wordsByChoice: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .put("deviceId", deviceId).put("keyId", keyId)
@@ -75,6 +80,7 @@ data class DeviceRecord(
         .put("pin", pin ?: JSONObject.NULL).put("wordsKept", wordsKept).put("fails", fails).put("fillAsked", fillAsked)
         .put("healthOldYears", healthOldYears)
         .put("breachOn", breachOn).put("breachRunAt", breachRunAt)
+        .put("wordsByChoice", wordsByChoice)
         .toString(2) + "\n"
 
     companion object {
@@ -94,6 +100,7 @@ data class DeviceRecord(
                 o.optInt("healthOldYears", 0).takeIf { it in Health.OLD_CHOICES } ?: 0,
                 // (only the JSON word true switches it on: a record that says anything else has it off)
                 o.opt("breachOn") == true, o.optLong("breachRunAt", 0).coerceAtLeast(0),
+                o.opt("wordsByChoice") == true,
             )
         }.getOrNull()
 

@@ -295,8 +295,16 @@ fun WordsField(value: String, onChange: (String) -> Unit, label: String, minLine
 fun WordsFeedback(text: String) {
     if (text.isBlank()) return
     val r = remember(text) { PhraseReader.read(text) }
-    Hint(r.problem ?: if (r.phrase != null) "24 words — they fit together." else "${r.slots.size} of 24 words")
+    val unknown = remember(text) { unknownWords(text) }
+    Hint(when {
+        r.phrase != null -> "24 words — they fit together."
+        unknown > 0 && r.slots.size + unknown == 24 -> "24 words, $unknown unreadable: eusafe works out one."
+        else -> r.problem ?: "${r.slots.size + unknown} of 24 words"
+    })
 }
+
+/** The "?" typed for a word that can't be read: a place in the phrase, which the reader itself leaves out. */
+internal fun unknownWords(text: String): Int = text.split(Regex("[\\s,;]+")).count { it.isNotEmpty() && it.all { c -> c == '?' } }
 
 // ---- welcome ----------------------------------------------------------------
 
@@ -315,12 +323,56 @@ fun WelcomeScreen(model: LockModel) {
         Text("The safe of the eu family.", style = MaterialTheme.typography.titleLarge)
         Hint("What you keep here is locked, stays yours, and only you can open it. eusafe has no internet.")
         Spacer(Modifier.height(4.dp))
-        Door(Icons.Outlined.Lock, "Set up eusafe", "About five minutes: how it opens on this $d, then 24 recovery words on paper. Have a pen ready.") { model.begin(null) }
-        Door(Icons.Outlined.Devices, "I already use eusafe on another device", "Bring everything to this $d with your 24 words.", onClick = model::beginRecover)
+        // Asked again and again while this page shows: eusync may be signed in, finish its first pass or be installed
+        // while the person waits, and the page follows (a one-time look settled on "set up" for good).
+        LaunchedEffect(Unit) {
+            var first = true
+            while (true) {
+                model.lookForVaultElsewhere(carry = first); first = false
+                if (model.vaultElsewhere == LockModel.Elsewhere.HERE) break
+                kotlinx.coroutines.delay(if (model.vaultElsewhere == LockModel.Elsewhere.UNKNOWN) 3_000 else 8_000)
+            }
+        }
+        // A new vault is asked about first unless eusync said plainly there is none: two vaults are never made by a tap
+        var askNew by remember { mutableStateOf<String?>(null) }
+        var askedNew by remember { mutableStateOf(false) }
+        val state = model.vaultElsewhere
+        val elsewhere = state == LockModel.Elsewhere.HERE
+        val way = if (model.platform.quickNeedsSecret) "a passphrase for this computer" else "a PIN"
+        fun newVault(door: String?) { if (state != LockModel.Elsewhere.NONE) { askNew = door ?: ""; askedNew = true } else model.begin(door) }
+        if (elsewhere) {
+            // KNOWN: lead with it, plainly
+            Door(Icons.Outlined.Devices, "Open your vault on this $d", "Your eusafe vault is in eusync. Bring it here: choose $way, then type your 24 words, once.", onClick = model::beginRecover)
+            Hint("Everything you keep in eusafe is in that vault. Don't set up a new one here: it would be a second, separate vault.")
+            Door(Icons.Outlined.Lock, "Start a separate new vault instead", "Only if you really want a second vault, with its own 24 words.") { newVault(null) }
+        } else {
+            Door(Icons.Outlined.Devices, "I already have a vault", "On another device, on this $d before it was reset, or in a backup folder: bring it here with your 24 words.", onClick = model::beginRecover)
+            Door(Icons.Outlined.Lock, "Set up eusafe", "New to eusafe: how it opens on this $d, then 24 recovery words on paper. Have a pen ready.") { newVault(null) }
+            when (state) {
+                LockModel.Elsewhere.LOOKING -> if (model.platform.eusyncHere) Hint("Looking in eusync for a vault of yours…")
+                LockModel.Elsewhere.UNKNOWN -> if (model.platform.eusyncHere) {
+                    Hint("eusync hasn't said yet whether you already have a vault (it may not be running, not set up, or not through its first sync). " +
+                        "If you use eusafe on another device, open eusync here and let it sync: this page changes by itself when your vault is found.")
+                    TextButton(onClick = { openEusync(model) }) { Label("Open eusync") }
+                } else Hint("If you use eusafe on another device, choose I already have a vault: it comes here with your 24 words, " +
+                    "from eusync (install it here and sign in to the same record) or from a backup folder.")
+                else -> {}
+            }
+        }
         ListHead("What it keeps")
         SafeRows(model, welcome = true) { go ->
-            model.begin(when (go) { Spot.BringIn -> DOOR_IMPORT; Spot.Other -> EntryVersion.KIND_NOTE; Spot.Record -> DOOR_PROTECT; else -> EntryVersion.KIND_LOGIN })
+            newVault(when (go) { Spot.BringIn -> DOOR_IMPORT; Spot.Other -> EntryVersion.KIND_NOTE; Spot.Record -> DOOR_PROTECT; else -> EntryVersion.KIND_LOGIN })
         }
+        if (askedNew) AlertDialog(
+            onDismissRequest = { askedNew = false },
+            title = { Text(if (elsewhere) "You already have a vault" else "Do you already use eusafe?") },
+            text = { Text(if (elsewhere) "Your vault is in eusync, with everything you keep. A new vault here would be separate: what is in one would not be in the other, " +
+                "and it could not be kept with eusync beside your other one."
+                else "If you use eusafe on another device, open that vault here instead: a new vault would be separate, with its own 24 words, " +
+                "and what is in one would not be in the other.") },
+            confirmButton = { Button(onClick = { askedNew = false; model.beginRecover() }) { Label(if (elsewhere) "Open my vault here" else "Yes, bring my vault here") } },
+            dismissButton = { TextButton(onClick = { askedNew = false; model.begin(askNew?.ifEmpty { null }) }) { Label(if (elsewhere) "Make a separate vault" else "I'm new: set up eusafe") } },
+        )
     }
 }
 
@@ -551,13 +603,26 @@ fun BackupFolderScreen(model: LockModel, afterWords: Boolean = false, back: () -
  * or passphrase and the fingerprint; on the desktop its passphrase.
  */
 @Composable
-fun QuickScreen(model: LockModel, phrase: Phrase, settingUp: Boolean = false) {
+fun QuickScreen(model: LockModel, phrase: Phrase, settingUp: Boolean = false, renew: Boolean = false) {
     val p = model.platform
     val canFinger = !p.quickNeedsSecret && p.quickAvailable()
-    var finger by remember { mutableStateOf(canFinger) }
+    var finger by remember { mutableStateOf(canFinger && !model.hasFinger) }
     Page("Opening eusafe") {
-        Hint("So you don't type 24 words each time. The words still open eusafe whenever this can't.")
+        Hint(when {
+            renew -> "You opened eusafe with your 24 words. Forgot your ${model.typedWord}, or it no longer works here? Choose a new one now, so the words are not needed next time."
+            model.hasTyped -> "Open with ${p.quickName} as well as your ${model.typedWord}. The words still open eusafe whenever neither can."
+            else -> "So you don't type 24 words each time. The words still open eusafe whenever this can't."
+        })
         when {
+            // A new PIN or passphrase in place of the one in use (forgotten, or its key gone).
+            renew && !p.quickNeedsSecret -> {
+                Text("A new PIN or passphrase", style = MaterialTheme.typography.titleLarge)
+                PassphrasePair("New PIN or passphrase for eusafe", p.typedMin,
+                    "It replaces the one in use on this phone.", "Use this", enabled = !model.busy,
+                    between = {
+                        if (canFinger && !model.hasFinger) SwitchRow("Also open with fingerprint", finger, detail = p.quickNote.ifEmpty { null }) { finger = it }
+                    }) { model.enrolPin(phrase, it, finger) }
+            }
             // The desktop: a passphrase for this computer.
             p.quickNeedsSecret -> {
                 Text("${p.quickSwitchLabel}?", style = MaterialTheme.typography.titleLarge)
@@ -580,8 +645,14 @@ fun QuickScreen(model: LockModel, phrase: Phrase, settingUp: Boolean = false) {
                 if (canFinger) TextButton(onClick = { model.enrolQuick(phrase, null) }, enabled = !model.busy) { IconLabel(Icons.Outlined.Fingerprint, "Fingerprint only, no PIN") }
             }
         }
-        TextButton(onClick = { model.skipQuick(phrase) }) { Label(if (model.hasTyped) "Not now" else "Use the 24 words each time") }
-        Hint("You can change this later in Settings › This ${p.deviceWord}.")
+        // REQUIRED where there is no other way in (2026-12-21, Jim: "Make the unlock things that are necessary,
+        // necessary, before users get in a terrible position"): no "Not now" then. Only beside a PIN may the
+        // fingerprint wait.
+        // (not for a PIN whose key is gone: keeping it would mean the words again, 2026-12-21 recheck)
+        if ((model.hasTyped && !model.pinDead) || model.hasFinger) {
+            TextButton(onClick = { model.skipQuick(phrase) }) { Label(if (renew) "Keep the one I have" else "Not now") }
+            Hint("You can change this later in Settings › This ${p.deviceWord}.")
+        } else Hint("Needed before eusafe opens here, so the 24 words are not asked for every time.")
     }
 }
 
@@ -595,12 +666,14 @@ private fun EusyncFetch(model: LockModel, found: Boolean) {
     val again: @Composable () -> Unit = { FilledTonalButton(onClick = { model.sendWithEusync() }, modifier = Modifier.fillMaxWidth()) { Label("Look again") } }
     val open: @Composable () -> Unit = { FilledTonalButton(onClick = { openEusync(model) }, modifier = Modifier.fillMaxWidth()) { Label("Open eusync") } }
     when {
-        found -> Hint("Your vault is here." + (if (s?.running == true) " The last of it is still arriving." else "") + " Now your words:")
+        found -> Hint("Your vault is here." + (if (s?.running == true) " The last of it is still arriving." else "") +
+            (if (model.platform.quickNeedsSecret || model.platform.offersPin) " Now choose how it opens, then your words." else " Now your words."))
         model.eusyncAsking || !model.eusyncAsked -> Hint("Asking eusync to fetch it…")
         s == null -> { Warning("eusync did not answer. Open it on this $d; if it is an older one, update it. Then look again."); open(); again() }
         !s.carrying -> { Warning("eusync is not set up on this $d yet. Open it and join the folder your eumeter record is in. Then come back here: this goes on by itself."); open() }
         s.running -> Hint("eusync is fetching it…" + (if (s.line.isNotEmpty()) " ${s.line}" else ""))
         s.why != null -> { Warning("eusync could not fetch it: ${s.why}."); again() }
+        s.stored == true -> Hint("Your vault is in eusync; eusync is bringing it to this $d…")
         else -> {
             Warning("eusync looked, and there is no eusafe vault in your record's folder yet. On the device that has your vault, open eusafe › Your other devices: it must say Sent. " +
                 "If it does, check that eusync here syncs the same record.")
@@ -611,8 +684,9 @@ private fun EusyncFetch(model: LockModel, found: Boolean) {
 
 @Composable
 fun RecoverScreen(model: LockModel) {
-    var ref by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf("") }
+    // Started where the first page found it (2026-12-21): the vault in eusync, or here already. Nothing more to press.
+    var ref by remember { mutableStateOf(model.recoverVia ?: "") }
+    var label by remember { mutableStateOf(if (model.recoverVia != null) LockModel.EUSYNC_LABEL else "") }
     var keyIds by remember { mutableStateOf<Set<String>?>(null) }
     var looked by remember { mutableStateOf(false) }
     var words by remember { mutableStateOf("") }
@@ -620,6 +694,21 @@ fun RecoverScreen(model: LockModel) {
     var fixed by remember { mutableStateOf<Pair<Phrase, String>?>(null) }
     var checking by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
+    // how eusafe opens here, chosen BEFORE the words (Jim, 2026-12-21): set in the same step as the vault
+    val pl = model.platform
+    val asksSecret = pl.quickNeedsSecret || pl.offersPin
+    val canFinger = !pl.quickNeedsSecret && pl.quickAvailable()
+    var pinA by remember { mutableStateOf("") }
+    var pinB by remember { mutableStateOf("") }
+    var finger by remember { mutableStateOf(canFinger) }
+    val pinOk = !asksSecret || (pinA.length >= pl.typedMin && pinA == pinB)
+    // (the PIN stays in its fields until the vault is open: a failure never leaves empty boxes and "choose the PIN first")
+    fun go(p: Phrase) {
+        val sec = if (asksSecret) pinA.toCharArray() else null
+        model.establish(p, ref, label, sec, finger)
+    }
+    // the vault's own header is here (not only some of its lines): opening before it would write this device's own
+    var headerHere by remember { mutableStateOf(false) }
 
     LaunchedEffect(ref) {
         if (ref.isEmpty()) return@LaunchedEffect
@@ -627,26 +716,33 @@ fun RecoverScreen(model: LockModel) {
         // With eusync (2026-12-20): looking opened eusafe's side for it; now it is asked to fetch, and looked after again
         // and again until the vault is here. Nobody has to open eusync for it.
         if (ref != LockModel.EUSYNC_REF) return@LaunchedEffect
-        if (keyIds.isNullOrEmpty()) model.askEusync(carry = true)
-        while (keyIds.isNullOrEmpty()) {
+        headerHere = model.platform.vaultBroughtHere()
+        if (keyIds.isNullOrEmpty() || !headerHere) model.askEusync(carry = true)
+        while (keyIds.isNullOrEmpty() || !headerHere) {
             kotlinx.coroutines.delay(1_500)
             if (!model.eusyncAsking) model.askEusync(carry = false)
             keyIds = model.keyIdsIn(ref)
+            headerHere = model.platform.vaultBroughtHere()
         }
     }
 
     // 24 typed words are not thrown away by one stray Back.
-    Page("Bring eusafe here", onBack = { if (words.isNotBlank()) askLeave = true else model.backToWelcome() }) {
+    Page("Bring eusafe here", onBack = { if (words.isNotBlank() || pinA.isNotEmpty()) askLeave = true else model.backToWelcome() }) {
         val viaEusync = ref == LockModel.EUSYNC_REF
-        Text(if (model.platform.eusyncHere) "1. Where it is" else "1. The folder that holds it", style = MaterialTheme.typography.titleMedium)
-        if (model.platform.eusyncHere) {
+        // eusync's choice also where eusync itself is gone but brought the vault here before: it is in eusafe's own place
+        val eusyncWay = model.platform.eusyncHere || viaEusync
+        Text(if (eusyncWay) "1. Where it is" else "1. The folder that holds it", style = MaterialTheme.typography.titleMedium)
+        if (eusyncWay) {
             if (viaEusync) EusyncFetch(model, found = !keyIds.isNullOrEmpty())
             else {
                 Hint("If your other device keeps it with eusync, eusync fetches it to this ${model.platform.deviceWord} now.")
                 FilledTonalButton(onClick = { ref = LockModel.EUSYNC_REF; label = LockModel.EUSYNC_LABEL; verdict = null }, modifier = Modifier.fillMaxWidth()) { Label("Bring it with eusync") }
             }
             Hint("Or, if you chose a folder for it yourself:")
-        } else Hint("Your backup folder: the one you chose in eusafe, with a folder named eulock in it.")
+        } else {
+            Hint("Your backup folder: the one you chose in eusafe, with a folder named eulock in it.")
+            Hint("Kept with eusync on your other device? Install eusync on this ${model.platform.deviceWord} (or open it once), join the same record, then come back: eusafe finds the vault by itself.")
+        }
         model.platform.FolderButton(if (ref.isEmpty() || viaEusync) "Choose the folder" else "Choose a different folder", if (viaEusync) "" else ref, weighty = false) { r, l -> ref = r; label = l; verdict = null }
         if (ref.isNotEmpty() && !viaEusync) {
             val k = keyIds
@@ -658,45 +754,84 @@ fun RecoverScreen(model: LockModel) {
             }
         }
 
-        Text("2. Your 24 words", style = MaterialTheme.typography.titleMedium)
+        if (asksSecret) {
+            Text(if (pl.quickNeedsSecret) "2. A passphrase for this computer" else "2. How eusafe opens on this phone", style = MaterialTheme.typography.titleMedium)
+            Hint("Chosen now, so that from the first time on eusafe opens with this, not with the 24 words.")
+            SecretField(pinA, { pinA = it }, if (pl.quickNeedsSecret) "Passphrase for this computer" else "PIN or passphrase for eusafe")
+            SecretField(pinB, { pinB = it }, "The same again")
+            Hint(when {
+                pinA.isNotEmpty() && pinA.length < pl.typedMin -> "At least ${pl.typedMin} characters."
+                pinB.isNotEmpty() && pinA != pinB -> "The two don't match."
+                pl.quickNeedsSecret -> "Used only on this computer. Forgetting it loses nothing: the 24 words still open eusafe."
+                else -> "eusafe's own, not the PIN of your screen lock. Forgetting it loses nothing: the 24 words still open eusafe."
+            })
+            if (canFinger) SwitchRow("Also open with fingerprint", finger, detail = pl.quickNote.ifEmpty { null }) { finger = it }
+        }
+
+        Text(if (asksSecret) "3. Your 24 words" else "2. Your 24 words", style = MaterialTheme.typography.titleMedium)
         Hint("Numbers, commas and capitals don't matter, and the first four letters of a word are enough. " +
             "If you can't read one word, type ? in its place: eusafe can work out one.")
         WordsField(words, { words = it; verdict = null }, "Recovery phrase")
         WordsFeedback(words)
         verdict?.let { Warning(it) }
         if (model.busy || checking) Hint("Opening…")
-        Button(
-            onClick = {
-                checking = true
-                val ids = keyIds.orEmpty()
-                model.launch {
-                    val found = withContext(Dispatchers.Default) { model.phraseFor(words, ids) }
-                    checking = false
-                    when {
-                        found == null -> verdict = "These words don't open the vault in that folder. Check them against your paper, one by one."
-                        found.second != null -> fixed = found.first to found.second!!
-                        else -> model.establish(found.first, ref, label)
-                    }
+        val place = if (viaEusync) "the vault eusync brought" else "the vault in $label"
+        fun submit() {
+            checking = true
+            val ids = keyIds.orEmpty()
+            model.launch {
+                val found = withContext(Dispatchers.Default) { model.phraseFor(words, ids) }
+                checking = false
+                when {
+                    // a real phrase (it checks itself) that isn't this vault's: another vault's words, not a slip on the paper
+                    found == null && PhraseReader.read(words).phrase != null ->
+                        verdict = "These 24 words are a real eusafe phrase, but for a different vault than $place. Do you have another sheet of words?"
+                    found == null -> verdict = "These words don't open $place. Check them against your paper, one by one."
+                    found.second != null -> fixed = found.first to found.second!!
+                    else -> go(found.first)
                 }
-            },
-            enabled = !keyIds.isNullOrEmpty() && words.isNotBlank() && !model.busy && !checking,
+            }
+        }
+        // NOTHING TO MISS (2026-12-21): once the vault is here, the PIN chosen and all 24 words fit together, it is done
+        // at once. The button below sat under the phone's keyboard; the page had said "Your vault is here", and a person
+        // who closed the app then had nothing kept and found the first page again the next day.
+        // whole, or 24 places with one word unknown ("?") or one slip: the repair is tried too
+        val whole = remember(words) { PhraseReader.read(words).let { it.phrase != null || it.slots.size + unknownWords(words) == 24 } }
+        val vaultReady = !keyIds.isNullOrEmpty() && (!viaEusync || headerHere)
+        var autoTried by remember { mutableStateOf("") }
+        // after a pause in the typing (a three-letter word may be the start of a longer one), and again whenever
+        // anything changed after a failure: a corrected PIN or word goes on by itself too
+        LaunchedEffect(words, whole, pinOk, vaultReady, pinA) {
+            kotlinx.coroutines.delay(700)
+            val key = words + "\u0000" + pinA
+            if (whole && pinOk && vaultReady && !model.busy && !checking && autoTried != key) { autoTried = key; submit() }
+        }
+        Button(
+            onClick = { submit() },
+            enabled = vaultReady && words.isNotBlank() && pinOk && !model.busy && !checking,
             modifier = Modifier.fillMaxWidth(),
-        ) { Label("Recover") }
-        if (keyIds.isNullOrEmpty()) Hint(if (model.platform.eusyncHere) "The vault has to be here first: the words are checked against it." else "Choose the folder first: the words are checked against the vault in it.")
+        ) { Label("Open my vault here") }
+        if (model.busy || checking) {}
+        else if (!vaultReady) Hint(when {
+            viaEusync -> "Waiting for eusync to bring your vault here; it opens by itself once it has."
+            eusyncWay -> "Choose where it is above (Bring it with eusync, or the folder) first."
+            else -> "Choose the folder first: the words are checked against the vault in it."
+        })
+        else if (!pinOk) Hint(if (pl.quickNeedsSecret) "Choose the passphrase above first." else "Choose the PIN or passphrase above first.")
     }
     fixed?.let { (p, change) ->
         AlertDialog(
             onDismissRequest = { fixed = null },
             title = { Text("One slip found") },
             text = { Text("These words open your vault once one thing is corrected: $change. Please correct your paper too.") },
-            confirmButton = { Button(onClick = { fixed = null; model.establish(p, ref, label) }) { Label("Recover") } },
+            confirmButton = { Button(onClick = { fixed = null; go(p) }) { Label("Recover") } },
             dismissButton = { TextButton(onClick = { fixed = null }) { Label("Cancel") } },
         )
     }
     if (askLeave) AlertDialog(
         onDismissRequest = { askLeave = false },
         title = { Text("Leave?") },
-        text = { Text("The words you typed are not kept anywhere: they would have to be typed again.") },
+        text = { Text("Nothing is kept yet: what you typed here would have to be typed again.") },
         confirmButton = { TextButton(onClick = { askLeave = false; model.backToWelcome() }) { Label("Leave") } },
         dismissButton = { TextButton(onClick = { askLeave = false }) { Label("Stay") } },
     )
@@ -716,23 +851,46 @@ fun DamagedScreen(model: LockModel) {
     val d = model.platform.deviceWord
     var words by remember { mutableStateOf("") }
     var askNew by remember { mutableStateOf(false) }
+    val pl = model.platform
+    val asksSecret = pl.quickNeedsSecret || pl.offersPin
+    val canFinger = !pl.quickNeedsSecret && pl.quickAvailable()
+    var pinA by remember { mutableStateOf("") }
+    var pinB by remember { mutableStateOf("") }
+    var finger by remember { mutableStateOf(canFinger) }
+    val pinOk = !asksSecret || (pinA.length >= pl.typedMin && pinA == pinB)
+    LaunchedEffect(Unit) { model.lookForVaultElsewhere(carry = true) }
     Page("") {
         Wordmark()
-        Text("eusafe needs your 24 words", style = MaterialTheme.typography.titleLarge)
+        Text("eusafe needs your 24 words, once", style = MaterialTheme.typography.titleLarge)
         Warning("The file that remembers how eusafe opens on this $d is damaged or missing. " +
             "What you kept is still on this $d, locked. Your PIN, passphrase or fingerprint can't open it any more; your recovery words can.")
+        // the way in first, as on every page where the words bring a vault in (2026-12-21)
+        if (asksSecret) {
+            Text(if (pl.quickNeedsSecret) "1. A new passphrase for this computer" else "1. A new PIN or passphrase for eusafe", style = MaterialTheme.typography.titleMedium)
+            SecretField(pinA, { pinA = it }, if (pl.quickNeedsSecret) "Passphrase for this computer" else "PIN or passphrase for eusafe")
+            SecretField(pinB, { pinB = it }, "The same again")
+            Hint(when {
+                pinA.isNotEmpty() && pinA.length < pl.typedMin -> "At least ${pl.typedMin} characters."
+                pinB.isNotEmpty() && pinA != pinB -> "The two don't match."
+                else -> "From then on it opens eusafe here, not the 24 words."
+            })
+            if (canFinger) SwitchRow("Also open with fingerprint", finger, detail = pl.quickNote.ifEmpty { null }) { finger = it }
+            Text("2. Your 24 words", style = MaterialTheme.typography.titleMedium)
+        }
         WordsField(words, { words = it }, "Your 24 words")
         WordsFeedback(words)
         if (model.busy) Hint("Opening…")
-        FilledTonalButton(onClick = { model.repairDevice(words) }, enabled = words.isNotBlank() && !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Open what is kept here") }
+        FilledTonalButton(onClick = { model.repairDevice(words, if (asksSecret) pinA.toCharArray() else null, finger) },
+            enabled = words.isNotBlank() && pinOk && !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Open what is kept here") }
+        if (asksSecret && !pinOk && words.isNotBlank()) Hint("Choose the ${if (pl.quickNeedsSecret) "passphrase" else "PIN or passphrase"} above first.")
         NavRow("Bring it back from a backup folder", "The folder and the 24 words", model::beginRecover)
         TextButton(onClick = { askNew = true }) { Label("Start again with an empty vault…") }
     }
     if (askNew) AlertDialog(
         onDismissRequest = { askNew = false },
         title = { Text("Start empty?") },
-        text = { Text("A new, empty vault is made. What was kept on this $d is set aside, not deleted, but eusafe will no longer show it; " +
-            "only its own 24 words could open it again.") },
+        text = { Text((if (model.vaultElsewhere == LockModel.Elsewhere.HERE) "Your vault is in eusync: open it with your 24 words above instead. A new vault would be separate from it. " else "") +
+            "A new, empty vault is made. What was kept on this $d is set aside on this $d, not deleted, but eusafe will no longer show it.") },
         confirmButton = { TextButton(onClick = { askNew = false; model.begin(null) }) { Text("Start empty", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
         dismissButton = { TextButton(onClick = { askNew = false }) { Label("Cancel") } },
     )

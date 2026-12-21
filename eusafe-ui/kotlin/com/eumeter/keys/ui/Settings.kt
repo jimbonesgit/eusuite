@@ -300,8 +300,17 @@ fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = 
         TextButton(onClick = { stop() }) { Label("Cancel") }
     }
     if (typedOn && doing == null) {
-        if (r.wordsKept) TextButton(onClick = { model.removeTyped() }, enabled = !model.busy) { Label("Stop using a ${model.typedWord}") }
+        var askStop by remember { mutableStateOf(false) }
+        if (r.wordsKept) TextButton(onClick = { askStop = true }, enabled = !model.busy) { Label("Stop using a ${model.typedWord}") }
         else TextButton(onClick = words) { Label("Write down your recovery words") }
+        if (askStop) AlertDialog(
+            onDismissRequest = { askStop = false },
+            title = { Text("Stop using a ${model.typedWord}?") },
+            text = { Text(if (model.hasFinger) "From now on the fingerprint opens eusafe on this ${p.deviceWord}, and when it can't, all 24 words."
+                else "From now on eusafe asks for all 24 words every time it opens on this ${p.deviceWord}.") },
+            confirmButton = { TextButton(onClick = { askStop = false; model.removeTyped() }) { Label("Stop using it") } },
+            dismissButton = { TextButton(onClick = { askStop = false }) { Label("Keep it") } },
+        )
     }
     }
 
@@ -767,7 +776,7 @@ fun EulockApp(model: LockModel) {
                 LockModel.Screen.Welcome -> WelcomeScreen(model)
                 is LockModel.Screen.Start -> StartScreen(model, s.phrase)
                 LockModel.Screen.Recover -> RecoverScreen(model)
-                is LockModel.Screen.Quick -> QuickScreen(model, s.phrase, s.settingUp)
+                is LockModel.Screen.Quick -> QuickScreen(model, s.phrase, s.settingUp, s.renew)
                 LockModel.Screen.Locked -> LockedScreen(model)
                 LockModel.Screen.Open -> OpenVault(model)
                 LockModel.Screen.Damaged -> DamagedScreen(model)

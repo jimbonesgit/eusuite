@@ -273,7 +273,9 @@ class DamagedInputTest {
         File(c, "vault/stranger.eulock").writeText(foreign.joinToString("\n", postfix = "\n"))
         val s = asNew(c)
         assertHolds("foreign lines among ours", s, expected(sync, lines))
-        assertEquals("said for both files: ${s.state.problems}", 2, s.state.problems.count { "another phrase" in it && other.keyId in it })
+        // among ours: said; a device file of the other phrase alone (2026-12-21): not this vault's, left in the folder, not copied
+        assertEquals("said for the mixed file: ${s.state.problems}", 1, s.state.problems.count { "another phrase" in it && other.keyId in it })
+        assertEquals(listOf("stranger.eulock"), s.otherVaultFiles)
         s.save(null, login("after"))
         assertTrue("their lines are still in the file, untouched", aFile(c).readLines().containsAll(foreign))
     }

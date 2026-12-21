@@ -26,6 +26,7 @@ object DeskVault {
     fun state(): VaultCarry.State {
         val room = main() ?: return VaultCarry.State(false, false, null, 0)
         val waiting = DeskSuite.vault(XdgPaths.data)?.let { VaultPass.waiting(it, DeskPrefs.loadSyncState(SuitePass.stateKey(room.key))) }
-        return VaultCarry.State(true, running || asked > 0, waiting, DeskPrefs.vaultAt(room.key), why, line)
+        val stored = runCatching { VaultPass.stored(DeskPrefs.loadSyncState(SuitePass.stateKey(room.key)), DeskPrefs.vaultAt(room.key)) }.getOrNull()
+        return VaultCarry.State(true, running || asked > 0, waiting, DeskPrefs.vaultAt(room.key), why, line, stored)
     }
 }

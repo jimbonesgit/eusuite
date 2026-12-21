@@ -57,6 +57,17 @@ object VaultPass {
         return mine.any { (p, stat) -> state["$DIR/$p"]?.localStat != stat }
     }
 
+    /**
+     * The record's storage holds an eusafe vault, as far as this device's agreements say (no network). Null: no
+     * vault pass has finished here yet ([vaultAt] 0), so it cannot say: the family pass shares these agreements and,
+     * cut short, holds no eulock key without that meaning "none" (2026-12-21 recheck). eusafe then keeps asking, and
+     * never takes "not yet looked" for "no vault". A "yes" needs no finished pass: any agreed vault file is one.
+     */
+    fun stored(state: Map<String, FileState>, vaultAt: Long): Boolean? {
+        val any = state.keys.any { it.startsWith("$DIR/vault/") || it == "$DIR/eulock.json" }
+        return if (any) true else if (vaultAt <= 0L) null else false
+    }
+
     /** What a run's own line adds when the vault could not go: the run is then not a plain success. */
     fun problem(outcome: SuitePass.Outcome): String? =
         outcome.error?.let { "eusafe\u2019s vault was NOT carried: ${it.message?.take(200) ?: it.javaClass.simpleName}" }

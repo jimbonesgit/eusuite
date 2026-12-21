@@ -505,6 +505,8 @@ class VaultSession(
 
     var state: VaultState = VaultState.EMPTY; private set
     var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
+    /** Device files in the folder that hold another vault's lines only: left where they are, never copied here or on. */
+    var otherVaultFiles: List<String> = emptyList(); private set
 
     /** True when this device has changes the folder doesn't have yet (lines, or sealed files). */
     val pending: Boolean get() = linesPending || filesPending || shares.pending
@@ -541,10 +543,18 @@ class VaultSession(
                         }
                         if (folder.readText(Layout.README) == null) folder.writeText(Layout.README, Layout.README_TEXT)
                         val names = (local.vaultFiles() + folder.vaultFiles()).toSortedSet()
+                        val others = ArrayList<String>()
                         val held = LinkedHashSet<String>(); val inFolder = HashSet<String>()
                         for (name in names) {
                             val mine = local.readVault(name)
                             val theirs = folder.readVault(name)
+                            // ANOTHER VAULT'S DEVICE FILE (2026-12-21 recheck): a file in the folder holding lines of
+                            // other words only, none of this vault's, is not this vault's: it is neither copied here nor
+                            // carried on, so it never becomes a standing "lines from another phrase" on every device.
+                            if (mine == null && name != own && theirs != null) {
+                                val ids = theirs.lineSequence().mapNotNull(Seal::keyIdOf).toSet()
+                                if (ids.isNotEmpty() && keys.keyId !in ids) { others += name; continue }
+                            }
                             val both = union(mine, theirs)
                             // (a file that is in the folder and empty is taken as it is: the reader then says so)
                             if (both != mine.orEmpty() || (mine == null && name != own)) local.writeVault(name, both)
@@ -568,6 +578,7 @@ class VaultSession(
                             local.appendVaultLines(own, carry)
                             folder.writeVault(own, local.readVault(own).orEmpty())
                         }
+                        otherVaultFiles = others
                         folderStatus = FolderStatus.Ok(clock())
                     }
                 }

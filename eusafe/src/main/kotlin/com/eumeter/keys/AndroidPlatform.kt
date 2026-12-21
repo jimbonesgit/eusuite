@@ -183,6 +183,9 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     override fun localFolder(): VaultFolder = FileFolder(localDir, "this phone")
 
+    override fun vaultBroughtHere(): Boolean =
+        java.io.File(com.eumeter.seam.EuCarry.root(ctx), com.eumeter.keys.core.Layout.HEADER).let { it.isFile && it.length() > 0 }
+
     override fun setAsideLocal() {
         if (localDir.exists()) localDir.renameTo(File(ctx.filesDir, "vault-local-set-aside-${System.currentTimeMillis()}"))
     }
@@ -256,7 +259,7 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         if (quick.optString("type") != TYPE) return null
         val b64 = Base64.getDecoder()
         val cipher = withContext(Dispatchers.IO) { decryptCipher(quick) } ?: return null
-        val ok = authenticate(cipher, "eusafe", "Use the 24 words") ?: return null
+        val ok = authenticate(cipher, "eusafe", "Not now") ?: return null
         return runCatching { ok.doFinal(b64.decode(quick.getString("blob"))) }.getOrNull()
     }
 

@@ -937,6 +937,14 @@ class Bridge(
         .put("user", h.current.user).put("totp", h.current.totp.isNotBlank()).also { if (h.share != null) it.put("shared", state.sharedWithWords(h)) }
 
     private fun locked(why: String?): JSONObject {
+        // no record yet: never set up (no window pulled up over a login page for it), still starting, or damaged
+        // (said truly, 2026-12-21 recheck: a damaged one was called "no vault", and its repair page never came up)
+        if (model.record == null) return when (model.screen) {
+            is LockModel.Screen.Damaged -> { model.attention = "eusafe needs your 24 words once on this computer"; if (why != null) raiseToUnlock()
+                ok().put("locked", true).put("why", "eusafe needs your 24 words once on this computer") }
+            is LockModel.Screen.Welcome, is LockModel.Screen.Start, is LockModel.Screen.Recover -> ok().put("locked", true).put("why", "eusafe has no vault on this computer yet")
+            else -> ok().put("locked", true).put("why", "eusafe is starting")
+        }
         if (why != null) { model.attention = why; raiseToUnlock() }
         return ok().put("locked", true)
     }

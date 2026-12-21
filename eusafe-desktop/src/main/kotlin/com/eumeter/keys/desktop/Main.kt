@@ -163,11 +163,12 @@ class DesktopPlatform(
     }
 
     /**
-     * eusync has been set up on this computer (its own `~/.config/eusync` is there). It picks up
+     * eusync is on this computer: set up (its own `~/.config/eusync` is there) or only installed (2026-12-21 recheck:
+     * an eusync never opened read as "not here", and the first page took that for "no vault anywhere"). It picks up
      * `~/.local/share/eusafe/carry` by itself when that folder exists (eusync-desktop DeskSuite), and carries it
      * as `eusuite/eulock/` beside the record: nothing is asked of it, and eusafe opens no connection.
      */
-    override val eusyncHere: Boolean get() = File(configDir.absoluteFile.parentFile, "eusync").isDirectory
+    override val eusyncHere: Boolean get() = File(configDir.absoluteFile.parentFile, "eusync").isDirectory || (real && eusyncProgram.canExecute())
 
     /** The real eusafe of this person; one made on other folders (the tests) asks no program anything. */
     private val real get() = dataDir == xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe")
@@ -203,6 +204,8 @@ class DesktopPlatform(
     }
 
     override fun roomsDir(): File? = if (eusyncHere && peopleCarry == true) File(dataDir, "carry/with") else null
+
+    override fun vaultBroughtHere(): Boolean = File(dataDir, "carry/" + com.eumeter.keys.core.Layout.HEADER).let { it.isFile && it.length() > 0 }
 
     override fun openFolder(ref: String): VaultFolder? {
         if (ref == com.eumeter.keys.ui.LockModel.EUSYNC_REF) return com.eumeter.keys.core.CarryFolder(File(dataDir, "carry").also { privateDir(it) })
