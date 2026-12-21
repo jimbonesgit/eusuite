@@ -24,10 +24,17 @@ import androidx.compose.ui.unit.dp
  * naive users otherwise its hidden"). Drawn once, for the phone's banner and the computer's header.
  */
 @Composable
-fun SessionHeadline(text: String, timeShown: Boolean, onFlip: () -> Unit, style: TextStyle, modifier: Modifier = Modifier) {
+fun SessionHeadline(text: String, timeShown: Boolean, onFlip: () -> Unit, style: TextStyle, modifier: Modifier = Modifier, clock: String? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val does = if (timeShown) "Hide the time" else "Show the time"
     Row(modifier.clickable(onClickLabel = does) { onFlip() }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        // THE TIME FIRST, NEVER CUT (Jim, 2026-12-21: "session time is hidden by the d*** icon now ... just three
+        // dots"): beside the banner's buttons the line was cut from its end, and the time went first. Only the words
+        // after it may shorten; the eye keeps its place.
+        if (clock != null) Text(
+            clock, style = style.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 6.dp),
+        )
         Text(text, Modifier.weight(1f, fill = false), style = style, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(
             if (timeShown) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,

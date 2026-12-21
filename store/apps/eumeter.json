@@ -412,6 +412,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "A room's running time is never cut to three dots: the time comes first, and only the words after it shorten."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "A reminder's history reads in words: what it said, when, and whether you answered it. Reminders that ring many times a day are one line.",

@@ -5792,8 +5792,8 @@ private fun RoomModeHeader(
                 )
                 // a tap hides the running time, another brings it back, and an eye says so; the switch by name is in the menu
                 if (session != null) com.eumeter.ui.room.SessionHeadline(
-                    com.eumeter.ui.room.SessionsAcross.headline(paused, clock.takeIf { showTime }, where),
-                    showTime, { flipTime() }, MaterialTheme.typography.labelMedium,
+                    com.eumeter.ui.room.SessionsAcross.headline(paused, null, where),
+                    showTime, { flipTime() }, MaterialTheme.typography.labelMedium, clock = clock.takeIf { showTime },
                 ) else Text(
                     text  = if (usesSessions) "room · no session running" else "room",
                     style = MaterialTheme.typography.labelMedium,
