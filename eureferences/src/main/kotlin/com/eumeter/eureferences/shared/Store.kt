@@ -331,6 +331,13 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun untag(ids: Set<String>, name: String) = arrange("“$name” taken off ${n(ids)}") { a -> a.each(ids) { x -> x.copy(tags = x.tags.filter { it.name != name }) } }
     /** A tag named anew everywhere; an empty [new] takes it away everywhere. */
     fun retag(old: String, new: String) { val t = new.trim(); if (t != old) { tags = tags - old; arrange(if (t.isEmpty()) "“$old” deleted from every work" else "“$old” is “$t” now") { it.retagged(old, t) } } }
+    /** Several tags become one, everywhere. */
+    fun mergeTags(from: Set<String>, into: String) { val t = into.trim(); val gone = from - t; if (t.isNotEmpty() && gone.isNotEmpty()) { tags = if (tags.any { it in gone }) tags - gone + t else tags; arrange(if (gone.size == 1) "“${gone.first()}” is part of “$t” now" else "${gone.size} tags are part of “$t” now") { it.merged(gone, t) } } }
+    /** How many of the works [p] shows, with the tags already chosen, have each tag: what choosing one more would leave. */
+    fun tagsIn(p: Place): Map<String, Int> { val out = HashMap<String, Int>(); for (r in held(p)) if (tags.all(r.about::tagged)) for (t in r.about.tags) if (autoTags || !t.zotero || t.name in tags) out[t.name] = (out[t.name] ?: 0) + 1; return out }
+    /** Tags that came from Zotero and nobody typed here are among the tags at the side. */
+    var autoTags by mutableStateOf(Json.text(kept["auto-tags"]) != "false"); private set
+    fun showAutoTags(on: Boolean) { autoTags = on; keepPref("auto-tags", on.toString()) }
     fun colour(tag: String, colour: String?) = arrange(null) { a -> a.copy(colours = if (colour == null) a.colours - tag else a.colours + (tag to colour)) }
     fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
         val x = a.of(id); val n = Note(note ?: s.newId("n-") { i -> x.notes.any { it.id == i } }, text.trim(), now(), from = x.notes.firstOrNull { it.id == note }?.from.orEmpty())

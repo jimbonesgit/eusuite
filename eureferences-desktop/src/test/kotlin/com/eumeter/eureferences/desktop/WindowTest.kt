@@ -209,6 +209,18 @@ class WindowTest {
         press("New saved search"); shot("28-new-search"); press("Cancel"); press("All ${s.uses.size} tags"); shot("29-tags"); assertTrue(backs.back()); pump()
     }
 
+    @Test fun `the tags at the side are those of what is shown, narrowed by each one chosen, and two become one`() = Screen(store(), 1280, 800).use {
+        arranged(s); pump(); val c2 = s.arrangement.folders.first { it.name.startsWith("Chapter 2") }.id
+        assertEquals(mapOf("sediment" to 2, "memory" to 2, "to discuss with Ana" to 1), s.tagsIn(Place.All))
+        assertEquals("only the tags of that folder", mapOf("memory" to 2, "to discuss with Ana" to 1), s.tagsIn(Place.In(c2)))
+        press("Chapter 2: archives"); assertFalse(has("sediment")); press("memory"); assertEquals(setOf("memory"), s.tags); assertEquals(2, s.shown("", SortBy.ADDED, false, s.place).size)
+        press("to discuss with Ana"); assertEquals("both must hold", 1, s.shown("", SortBy.ADDED, false, s.place).size); shot("40-tags-chosen")
+        press("Clear"); press("All works"); assertTrue(has("sediment"))
+        press("All ${s.uses.size} tags"); press("What can be done with this tag", 0); press("Merge into another…"); shot("41-merge-tag"); press("to discuss with Ana", 1)
+        assertEquals(setOf("sediment", "to discuss with Ana"), s.uses.keys); assertEquals(2, s.uses["to discuss with Ana"]); assertEquals("the colour went with it", "#8E6BB0", s.arrangement.colours["to discuss with Ana"])
+        s.chips.take(s.chips.notes.last { it.action != null }.id); pump(); assertEquals(2, s.uses["memory"])
+    }
+
     @Test fun `the same on a phone's width`() {
         val phone = object : Side by side { override val phone = true }
         Screen(Store(File(tmp.root, "phone"), phone, now, now, never), 400, 820, 2f).use {

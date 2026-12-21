@@ -222,7 +222,7 @@ internal fun TagsScreen(store: Store, back: () -> Unit, show: () -> Unit) {
                         Spacer(Modifier.width(8.dp)); EuLabel(t, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Quiet((if (t in zotero) "from Zotero · " else "") + "${store.uses[t]}")
                         Box { EuIconAction(EuIcons.More, "What can be done with this tag", { menu = true })
-                            DropdownMenu(menu, { menu = false }) { EuMenuItem(text = { EuLabel("Colour") }, onClick = { menu = false; colours = true }); EuMenuItem(text = { EuLabel("Rename") }, onClick = { menu = false; ask = Ask.RenameTag(t) }); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask = Ask.DeleteTag(t) }) } }
+                            DropdownMenu(menu, { menu = false }) { EuMenuItem(text = { EuLabel("Colour") }, onClick = { menu = false; colours = true }); EuMenuItem(text = { EuLabel("Rename") }, onClick = { menu = false; ask = Ask.RenameTag(t) }); EuMenuItem(text = { EuLabel("Merge into another…") }, onClick = { menu = false; ask = Ask.MergeTag(t) }); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask = Ask.DeleteTag(t) }) } }
                     }
                 }
             }

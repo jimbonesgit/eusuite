@@ -113,6 +113,13 @@ data class Arrangement(
         colours = colours[old]?.let { c -> if (new.isEmpty() || new in colours) colours - old else LinkedHashMap<String, String>().also { m -> for ((k, v) in colours) m[if (k == old) new else k] = if (k == old) c else v } } ?: colours,
         folders = folders.map { f -> if (f.find == null || old !in f.find.tags) f else f.copy(find = f.find.copy(tags = (if (new.isEmpty()) f.find.tags - old else f.find.tags.map { if (it == old) new else it }).distinct())) })
 
+    /** [from] all become [into], on every work, in every saved search; [into] keeps its own colour, or takes the first there is. */
+    fun merged(from: Collection<String>, into: String): Arrangement {
+        var a = this; val colour = colours[into] ?: from.firstNotNullOfOrNull { colours[it] }
+        for (t in from) if (t != into) a = a.retagged(t, into)
+        return if (colour != null && into !in a.colours && a.about.values.any { it.tagged(into) }) a.copy(colours = a.colours + (into to colour)) else a
+    }
+
     // ── as it is written ─────────────────────────────────────────────────
 
     fun json(): Map<String, Any?> {

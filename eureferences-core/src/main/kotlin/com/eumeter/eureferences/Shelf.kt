@@ -348,8 +348,10 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
 
     /** The library, or [ids] of it, in the form [how] names. */
     fun export(how: Out, ids: Collection<String>? = null): String {
-        val json = export("x.json", ids, arranged = how == Out.EVERYTHING); if (how == Out.EVERYTHING || how == Out.CSL) return json
+        val json = export("x.json", ids, arranged = how == Out.EVERYTHING); if (how == Out.EVERYTHING) return json
         val items = CslJson.items(json).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }
+        // the works alone, with their tags where CSL has a place for them
+        if (how == Out.CSL) return Json.write(items.map { Carried.withKeywords(it, arranged.of(Json.text(it["id"])).tags) })
         // only the folders that hold something of it, and those they stand in
         val a = if (ids == null) arranged else { val set = ids.toSet(); val used = arranged.about.filterKeys { it in set }.values.flatMap { it.folders }.toSet(); val keep = HashSet<String>(); for (f in used) { var x = arranged.folder(f); while (x != null && keep.add(x.id)) x = arranged.folder(x.parent) }; arranged.copy(folders = arranged.folders.filter { it.id in keep }) }
         return when (how) { Out.RDF -> ZoteroRdf.write(items, a); Out.RIS -> RisFull.write(items, a); Out.BIBTEX -> BibLatex.write(items, a, old = true); else -> BibLatex.write(items, a) }
@@ -388,7 +390,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
 enum class Out(val label: String, val ending: String, val about: String) {
     EVERYTHING("eureferences, everything", "json", "With folders, tags, notes and links to files, for eureferences on another device. Other programs read the works in it."),
     RDF("Zotero, with folders", "rdf", "Zotero RDF: Zotero brings it in with its folders, tags and notes."),
-    CSL("CSL JSON", "json", "The works alone, for Zotero, Pandoc and others."),
+    CSL("CSL JSON", "json", "The works alone, with tags as keywords, for Zotero, Pandoc and others."),
     BIBLATEX("BibLaTeX", "bib", "For LaTeX with biber, with tags as keywords."),
     BIBTEX("BibTeX", "bib", "For older LaTeX and older programs."),
     RIS("RIS", "ris", "For EndNote, Mendeley and databases."),

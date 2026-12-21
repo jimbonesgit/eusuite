@@ -100,6 +100,13 @@ internal fun Asks(store: Store, ask: Ask, set: (Ask?) -> Unit, onDeleted: (Set<S
         is Ask.Delete -> EuConfirm(if (ask.ids.size == 1) "Delete this work?" else "Delete ${ask.ids.size} works?", "Delete", destructive = true, onDismiss = close,
             text = "To the bin, with their folders, tags and notes, until you empty it. Your Zotero is never changed, and bringing it in again leaves deleted works out unless you ask for them.", onConfirm = { close(); onDeleted(ask.ids); store.remove(ask.ids) })
         is Ask.RenameTag -> Named("Rename the tag", ask.tag, "Keep", close, about = "On every work that has it. The name of another tag makes the two one.") { store.retag(ask.tag, it); close() }
+        is Ask.MergeTag -> Small("Merge “${ask.tag}” into", null, {}, close, dismiss = "Cancel", scrolls = false) {
+            var q by remember { mutableStateOf("") }; val w = Placed.split(q)
+            val l = (a.colours.keys.filter { it in store.uses } + store.uses.entries.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> x != ask.tag && com.eumeter.eureferences.Names.fold(x).let { f -> w.all { " $f".contains(" $it") } } }
+            Quiet("Every work with “${ask.tag}” gets the tag you choose instead, and “${ask.tag}” is gone. Undo takes it back.")
+            Line(q, { q = it }, "Find a tag", {})
+            LazyColumn(Modifier.heightIn(max = 340.dp)) { items(l, key = { it }) { t -> LayoutRow(Modifier.fillMaxWidth().clickable { store.mergeTags(setOf(ask.tag), t); close() }.heightIn(min = if (store.side.phone) 48.dp else 34.dp), verticalAlignment = Alignment.CenterVertically) { TagChip(store, t, false, store.uses[t]) } } }
+        }
         is Ask.DeleteTag -> EuConfirm("Delete the tag “${ask.tag}”?", "Delete", { store.retag(ask.tag, ""); close() }, close, text = "It is taken off ${store.uses[ask.tag] ?: 0} works. The works stay.", destructive = true)
     }
 }

@@ -51,6 +51,15 @@ object Carried {
         if (mine.isEmpty()) csl else csl + ("custom" to ((Json.obj(csl["custom"])?.let { LiveField.strings(it) } ?: emptyMap()) + (OURS to mine)))
     }
 
+    /** "sediment; tides" or "sediment, tides" as tags. */
+    fun keywords(v: String): List<Tag> = v.split(if (';' in v) ';' else ',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { Tag(it) }
+    /** [csl] with its tags in `keyword`, beside what stood there. */
+    fun withKeywords(csl: Map<String, Any?>, tags: List<Tag>): Map<String, Any?> {
+        if (tags.isEmpty()) return csl
+        val all = (keywords(Json.text(csl["keyword"])).map { it.name } + tags.map { it.name.replace(';', ',') }).distinct()
+        return csl + ("keyword" to all.joinToString("; "))
+    }
+
     private fun ours(csl: Map<String, Any?>): Map<*, *>? = Json.obj(Json.obj(csl["custom"])?.get(OURS))
 
     /** The arrangement a file of ours carries; empty for a file of anyone else's. */
@@ -61,7 +70,8 @@ object Carried {
 
     fun read(items: List<Map<String, Any?>>): Gathered {
         val a = arrangement(items)
-        if (a.folders.isEmpty() && a.about.isEmpty()) return Gathered.of(items)
+        // a file of another program's: CSL's own `keyword` is the one place it has for tags (Better BibTeX writes them there)
+        if (a.folders.isEmpty() && a.about.isEmpty()) return Gathered(items.map { c -> Gathered.One(c, tags = keywords(Json.text(c["keyword"]))) })
         return Gathered(items.map { c ->
             val id = Json.text(c["id"]); val x = a.of(id); val custom = Json.obj(c["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()
             Gathered.One(if (custom.isEmpty()) c - "custom" else c + ("custom" to custom), id, x.folders, x.tags, x.notes.map { it.copy(from = it.from.ifEmpty { it.id }) }, x.files, x.related)

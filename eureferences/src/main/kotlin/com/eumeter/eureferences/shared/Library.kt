@@ -125,6 +125,7 @@ internal sealed interface Ask {
     data class Delete(val ids: Set<String>) : Ask
     data class RenameTag(val tag: String) : Ask
     data class DeleteTag(val tag: String) : Ask
+    data class MergeTag(val tag: String) : Ask
 }
 
 // ── dragging, with a mouse ───────────────────────────────────────────────
@@ -238,7 +239,13 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
     val a = store.arrangement; val state = rememberLazyListState()
     val tree = remember(a.folders, store.shut) { a.tree { it.id !in store.shut } }
     val parents = remember(a.folders) { a.folders.map { it.parent }.toSet() }
-    val tags = remember(store.uses, a.colours, store.tags) { (store.tags.toList() + a.colours.keys.filter { it in store.uses } + store.uses.entries.filter { it.key !in a.colours }.sortedByDescending { it.value }.take(if (store.side.phone) 12 else 24).map { it.key }).distinct() }
+    // the tags of what is shown, as Zotero's selector: those chosen, the coloured, then by how many works have them
+    var tagFind by remember { mutableStateOf("") }; var allTags by remember { mutableStateOf(false) }
+    val here = remember(store.rows, a, store.doubles, store.below, store.tags, store.autoTags, current) { store.tagsIn(current ?: Place.All) }
+    val fits = remember(here, a.colours, store.tags, tagFind) { val w = Placed.split(tagFind)
+        (store.tags.toList() + a.colours.keys.filter { it in here } + here.entries.filter { it.key !in a.colours }.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> w.isEmpty() || com.eumeter.eureferences.Names.fold(x).let { f -> w.all { " $f".contains(" $it") } } } }
+    val room = if (store.side.phone) 12 else 24
+    val tags = if (allTags || tagFind.isNotBlank()) fits else fits.take(maxOf(room, store.tags.size + a.colours.size))
     DisposableEffect(Unit) { onDispose { drag.targets.clear() } }
     Box(modifier) {
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
@@ -252,12 +259,23 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
                 EuIconAction(Icons.Outlined.CreateNewFolder, "New folder", { ask(Ask.NewFolder("")) }, Modifier.size(32.dp), tooltip = tip(store)) } }
             if (tree.isEmpty()) item("none") { Quiet("None yet. A work can be in several folders at once.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             items(tree, key = { it.first.id }) { (f, d) -> FolderRow(store, f, d, f.id in parents, current == Place.In(f.id), go, ask, drag) }
-            if (tags.isNotEmpty()) item("tags") { Head("Tags") { if (store.tags.isNotEmpty()) TextButton({ store.tags = emptySet() }, Modifier.height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel("Clear") } } }
+            if (store.uses.isNotEmpty()) item("tags") { Head("Tags") {
+                if (store.tags.isNotEmpty()) TextButton({ store.tags = emptySet() }, Modifier.height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel("Clear") }
+                Box { var more by remember { mutableStateOf(false) }
+                    EuIconAction(EuIcons.More, "What the tags here show", { more = true }, Modifier.size(32.dp), tooltip = tip(store))
+                    DropdownMenu(more, { more = false }) {
+                        EuMenuItem(text = { EuLabel("Tags that came from Zotero") }, trailingIcon = if (store.autoTags) { { Icon(EuIcons.Done, "shown") } } else null, onClick = { more = false; store.showAutoTags(!store.autoTags) })
+                        EuMenuItem(text = { EuLabel("Rename, merge, colour: all ${store.uses.size} tags") }, onClick = { more = false; open(Page.Tags) })
+                    } }
+            } }
+            if (fits.size > room || tagFind.isNotBlank()) item("tagfind") { EuOutlinedTextField(tagFind, { tagFind = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("tagfind"), singleLine = true, placeholder = { Text("Find a tag", maxLines = 1) }, textStyle = MaterialTheme.typography.bodyMedium) }
             if (tags.isNotEmpty()) item("tagflow") {
                 FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (t in tags) TagChip(store, t, on = t in store.tags, count = store.uses[t], onClick = { store.tags = if (t in store.tags) store.tags - t else store.tags + t; if (current == null) go(Place.All) })
+                    for (t in tags) TagChip(store, t, on = t in store.tags, count = here[t], onClick = { store.tags = if (t in store.tags) store.tags - t else store.tags + t; if (current == null) go(Place.All) })
                 }
             }
+            else if (store.uses.isNotEmpty()) item("notags") { Quiet(if (tagFind.isNotBlank()) "No tag here is called that." else "Nothing shown here has a tag.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            if (fits.size > tags.size) item("moretags") { TextButton({ allTags = true }, Modifier.padding(horizontal = 4.dp)) { EuLabel("Show all ${fits.size} here") } }
             if (store.uses.isNotEmpty()) item("alltags") { TextButton({ open(Page.Tags) }, Modifier.padding(horizontal = 4.dp)) { EuLabel("All ${store.uses.size} tags") } }
         }
         SideBar(state)

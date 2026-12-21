@@ -46,6 +46,23 @@ class ArrangementTest {
         s.arrange { it.retagged("to read", "read next") }; assertTrue(s.arrangement.of(id("CCCC3333")).tagged("read next"))
     }
 
+    @Test fun `tags are merged everywhere, and go out and come back in every kind of file`() {
+        val s = shelf(); s.bringIn(listOf(work("AAAA1111", "Salt"), work("BBBB2222", "Tides"), work("CCCC3333", "Mud")), now)
+        s.arrange { it.with(id("AAAA1111"), About(tags = listOf(Tag("estuary"), Tag("to read")))).with(id("BBBB2222"), About(tags = listOf(Tag("estuaries", zotero = true)))).with(id("CCCC3333"), About(tags = listOf(Tag("Estuary; river")))).copy(colours = mapOf("estuaries" to "#3E9A94")) }
+        s.newFolder("Wet", find = Find(tags = listOf("estuaries")))
+        val c = s.arrange { it.merged(listOf("estuaries", "Estuary; river"), "estuary") }
+        assertEquals(listOf("estuary", "to read"), s.arrangement.of(id("AAAA1111")).tags.map { it.name }); assertEquals(listOf(Tag("estuary")), s.arrangement.of(id("BBBB2222")).tags); assertEquals(listOf(Tag("estuary")), s.arrangement.of(id("CCCC3333")).tags)
+        assertEquals("the colour goes with it", mapOf("estuary" to "#3E9A94"), s.arrangement.colours); assertEquals("and the saved search asks for the new name", listOf("estuary"), s.arrangement.folders[0].find!!.tags)
+        // every kind of file carries them, and reads them again
+        for (how in Out.entries) {
+            val text = s.export(how); val g = Shelf.gathered("x." + how.ending, text)
+            assertEquals("$how", listOf(listOf("estuary", "to read"), listOf("estuary"), listOf("estuary")), listOf("Salt", "Tides", "Mud").map { t -> g.works.first { Json.text(it.csl["title"]) == t }.tags.map { it.name } })
+        }
+        // a plain CSL-JSON file of another program's, with its tags where CSL keeps them
+        assertEquals(listOf("a", "b c"), Shelf.gathered("x.json", "[{\"id\": \"k\", \"type\": \"book\", \"title\": \"T\", \"keyword\": \"a; b c\"}]").works[0].tags.map { it.name })
+        s.undo(c); assertEquals(listOf("estuaries"), s.arrangement.of(id("BBBB2222")).tags.map { it.name }); assertTrue(s.arrangement.of(id("BBBB2222")).tags[0].zotero)
+    }
+
     @Test fun `the bin keeps everything, and gives it back where it stood`() {
         val s = shelf(); s.bringIn(listOf(work("AAAA1111", "Salt"), work("BBBB2222", "Tides")), now); val (f, _) = s.newFolder("Thesis")
         s.arrange { it.with(id("AAAA1111"), About(listOf(f.id), listOf(Tag("wet")), listOf(Note("n1", "good")))) }

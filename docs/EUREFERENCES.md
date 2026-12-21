@@ -60,10 +60,10 @@ changes only when the code and its test are in.
 | Trash, with restore | yes | "Bin": works with their folders, tags, notes; Put back; Empty. A deleted folder is not kept in the bin (its works stay), only the Undo chip brings it back. |
 | Tags on items; automatic tags told apart | yes | Zotero's tags are marked "From Zotero". |
 | Tag selector: filter by one or several | yes | Chips in the side list, every chosen tag must hold. |
-| Tag selector: only the tags of what is shown, filter box, "show automatic" | no | The side list shows the coloured and the most used; "All tags" has the search. |
+| Tag selector: only the tags of what is shown, filter box, "show automatic" | yes | The side list shows the tags of the folder or view that is open, each with how many works choosing it would leave; a box to find one when there are many; "Tags that came from Zotero" on or off (2026-12-21). Every chosen tag must hold; there is no "any of these". |
 | Coloured tags, at the top, a dot on the item | yes | Eight colours. No number keys 1 to 9 to assign them. |
-| Rename, merge, delete a tag everywhere | partly | Rename and delete yes; merging is "rename to the other's name", no "merge these" by name. |
-| Tags read from imports, written on export | yes | Zotero live and RDF, BibTeX/BibLaTeX `keywords`, RIS `KW`; written back to each, and our own file. Plain CSL JSON has no place for tags (as from Zotero). |
+| Rename, merge, delete a tag everywhere | yes | On "All tags": Rename, Merge into another… (works, saved searches and the colour follow), Delete; each taken back by Undo. |
+| Tags read from imports, written on export | yes | Zotero live and RDF, BibTeX/BibLaTeX `keywords`, RIS `KW`, CSL JSON `keyword`; written back to each, and our own file (`ArrangementTest`: every kind of file out and in again). |
 | Saved searches | yes | A folder that fills itself: words, tags, kinds, years, folder, with file / note. |
 | Advanced search (any field, is / contains / before, match any or all, nested) | partly | Only the conditions above, all of which must hold. |
 | Quick search: titles-creators-year / all fields and tags / everything | partly | One mode: every field, tags, notes and file names. No search inside the PDFs' text. |
