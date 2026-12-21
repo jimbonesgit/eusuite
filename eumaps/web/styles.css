@@ -34,7 +34,7 @@
   --src-osm: #8FD46A;     /* OpenStreetMap: warm bioluminescent green */
   --src-ours: #E8B84B;    /* our knowledge: gold */
   --src-google: #C39BE0;  /* Google: soft violet undertone (design system allows violet) */
-  --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-xl: 28px;
+  --r-xs: 4px; --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-xl: 28px;
   --font: "Noto Sans", Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
   --list-w: 440px;
   color-scheme: dark;
@@ -184,7 +184,7 @@ a { color: var(--gold); }
 .route-pill .rp-start { flex: 0 0 auto; height: 100%; padding: 0 12px; border: 0; border-left: 1px solid var(--outline); background: transparent; color: var(--amber); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .route-pill .rp-start:hover { background: var(--overlay); }
 /* While following: a small card instead of the pill — minutes left, arrival, the leg, the actions. */
-.route-pill.is-nav { height: auto; border-radius: 14px; max-width: min(440px, calc(100% - 72px)); }
+.route-pill.is-nav { height: auto; border-radius: var(--r-md); max-width: min(440px, calc(100% - 72px)); }
 .route-pill .rp-nav { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px 4px 12px; min-width: 0; user-select: text; }
 .route-pill .rp-head { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text); min-width: 0; }
 .route-pill .rp-head .ic { flex: 0 0 auto; width: 18px; height: 18px; color: var(--amber); }
@@ -205,7 +205,7 @@ a { color: var(--gold); }
 .map-credit { position: absolute; right: 52px; top: 0; width: max-content; max-width: min(320px, calc(100vw - 90px)); padding: 6px 10px; border-radius: var(--r-md); background: rgba(20, 17, 14, 0.9); color: var(--muted); font-size: 11px; line-height: 1.4; user-select: text; }
 .map-credit a { color: var(--muted); }
 /* The Satellite base map's credit: on show for as long as the pictures are (the whole credit opens from the © button). */
-.imagery-credit { position: absolute; right: 8px; bottom: 4px; z-index: 2; max-width: calc(100% - 16px); padding: 1px 6px; border-radius: 6px; background: rgba(20, 17, 14, 0.7); color: var(--muted); font-size: 10px; line-height: 1.4; user-select: text; }
+.imagery-credit { position: absolute; right: 8px; bottom: 4px; z-index: 2; max-width: calc(100% - 16px); padding: 1px 6px; border-radius: var(--r-xs); background: rgba(20, 17, 14, 0.7); color: var(--muted); font-size: 10px; line-height: 1.4; user-select: text; }
 .imagery-credit[hidden] { display: none; }
 .map-wrap:has(.route-pill:not([hidden])) .imagery-credit { bottom: 56px; }
 .map-wrap.is-collapsed .imagery-credit { display: none; }
@@ -263,8 +263,8 @@ a { color: var(--gold); }
 .row .meta .rating { color: var(--src-google); }
 .row .meta .local { color: var(--gold); }
 .row .evidence { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.badge { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px 2px 6px; border-radius: 10px; background: var(--surface); color: var(--text); font-size: 12px; line-height: 1.35; border: 1px solid var(--outline); }
-.badge .src { font-size: 10px; font-weight: 600; letter-spacing: 0.3px; padding: 0 5px; border-radius: 6px; color: var(--bg); }
+.badge { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px 2px 6px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; line-height: 1.35; border: 1px solid var(--outline); }
+.badge .src { font-size: 10px; font-weight: 600; letter-spacing: 0.3px; padding: 0 5px; border-radius: var(--r-xs); color: var(--bg); }
 .badge.src-OSM .src { background: var(--src-osm); }
 .badge.src-Ours .src { background: var(--src-ours); }
 .badge.src-Google .src { background: var(--src-google); }
@@ -417,7 +417,7 @@ details.more[open] > summary::before { content: '▾ '; }
 .sheet .journey > .line:first-child { color: var(--text); }
 .journey.is-cancelled > .line:first-child { text-decoration: line-through; }
 .sheet .line.sub { font-size: 13px; }
-.live { margin-left: 8px; padding: 0 6px; border: 1px solid var(--green); border-radius: 4px; color: var(--green); font-size: 11px; font-weight: 500; }
+.live { margin-left: 8px; padding: 0 6px; border: 1px solid var(--green); border-radius: var(--r-xs); color: var(--green); font-size: 11px; font-weight: 500; }
 .card-state:empty::before { content: none; }
 /* A transit journey (transit/view.js): when to go, the alternatives as one-line rows, the legs with times. */
 .transit-when { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 8px; }
@@ -429,7 +429,7 @@ details.more[open] > summary::before { content: '▾ '; }
 .journey-row .j-mins, .journey-row .j-changes { color: var(--muted); white-space: nowrap; }
 .journey-row .j-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .journey-row .live { margin-left: 0; }
-.line-chip { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.line-chip { display: inline-block; padding: 0 6px; border-radius: var(--r-xs); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; }
 .transit-legs { list-style: none; margin: 6px 0; padding: 0; font-size: 14px; user-select: text; }
 .transit-legs .leg { display: grid; grid-template-columns: 46px 1fr; gap: 8px; padding: 4px 0; }
 .transit-legs .leg-time { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -472,7 +472,7 @@ details.more[open] > summary::before { content: '▾ '; }
 /* A likely reason — what this kind of place usually offers, no tag says so — is drawn weaker than a tagged one. */
 .badge.is-likely { border-style: dashed; opacity: 0.78; }
 .badge.is-likely[data-likely="sometimes"] { opacity: 0.6; }
-.likely-tag { font-size: 10px; font-weight: 600; letter-spacing: 0.3px; padding: 0 5px; border-radius: 6px; border: 1px dashed var(--outline); color: var(--muted); }
+.likely-tag { font-size: 10px; font-weight: 600; letter-spacing: 0.3px; padding: 0 5px; border-radius: var(--r-xs); border: 1px dashed var(--outline); color: var(--muted); }
 .line.likely-here, .line.here-line { color: var(--muted); }
 .row.goto-row .goto-go { color: var(--amber); }
 .goto-head { padding: 10px 16px 4px; font-size: 13px; color: var(--muted); user-select: text; }
@@ -484,7 +484,7 @@ details.more[open] > summary::before { content: '▾ '; }
 /* A piece of text in its own direction inside a line that runs the other way. */
 bdi { unicode-bidi: isolate; }
 /* The local word for a kind of place: one line — cut short, never wrapped inside a word. */
-.row .meta .sign { color: var(--text); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 1px solid var(--outline); border-radius: 6px; font-size: 12px; line-height: 18px; }
+.row .meta .sign { color: var(--text); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 1px solid var(--outline); border-radius: var(--r-xs); font-size: 12px; line-height: 18px; }
 .sign-line .sign-word { color: var(--text); font-weight: 500; }
 .row .name, .card-name { overflow-wrap: anywhere; }
 .readings { padding: 2px 12px 6px; font-size: 13px; color: var(--muted); }
@@ -558,7 +558,7 @@ bdi { unicode-bidi: isolate; }
 .dep-row.is-cancelled .dep-time, .dep-row.is-cancelled .dep-head { text-decoration: line-through; color: var(--muted); }
 /* service alerts from a city's own live feed */
 .rt-alerts { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.rt-alert { padding: 6px 10px; border-left: 3px solid var(--gold); background: var(--overlay); border-radius: 4px; font-size: 13px; user-select: text; }
+.rt-alert { padding: 6px 10px; border-left: 3px solid var(--gold); background: var(--overlay); border-radius: var(--r-xs); font-size: 13px; user-select: text; }
 .rt-alert.is-bad { border-left-color: var(--error); }
 .rt-alert .sub { color: var(--muted); }
 .rt-alert details { margin-top: 2px; } .rt-alert summary { cursor: pointer; color: var(--muted); font-size: 12px; }
@@ -573,11 +573,11 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
    surfaceVariant ground (#262119), onSurfaceVariant words, labelLarge (14/20, 500), the 28 dp
    corner, a hairline (outlineVariant) before the action. Bottom centre, above the list and the card. */
 .eu-chips { position: fixed; left: 16px; right: 16px; bottom: calc(16px + var(--inset-bottom)); z-index: 45; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
-.eu-chip { pointer-events: auto; display: flex; align-items: center; max-width: min(560px, 100%); border-radius: 28px; background: var(--elevated); color: var(--muted); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0.1px; touch-action: pan-y; transition: transform 0.12s ease-out; }
+.eu-chip { pointer-events: auto; display: flex; align-items: center; max-width: min(560px, 100%); border-radius: 999px; background: var(--elevated); color: var(--muted); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0.1px; touch-action: pan-y; transition: transform 0.12s ease-out; }
 .eu-chip-text { min-width: 0; padding: 8px 16px; user-select: text; cursor: default; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .eu-chip:has(.eu-chip-act) .eu-chip-text { padding-right: 12px; }
 .eu-chip-rule { flex: 0 0 1px; width: 1px; height: 18px; background: var(--outline); }
-.eu-chip-act { flex: 0 0 auto; padding: 8px 16px 8px 12px; border: 0; background: transparent; color: var(--muted); font: inherit; white-space: nowrap; cursor: pointer; border-radius: 0 28px 28px 0; }
+.eu-chip-act { flex: 0 0 auto; padding: 8px 16px 8px 12px; border: 0; background: transparent; color: var(--muted); font: inherit; white-space: nowrap; cursor: pointer; border-radius: 0 999px 999px 0; }
 .eu-chip-act:hover, .eu-chip-act:focus-visible { color: var(--text); }
 
 
@@ -598,8 +598,8 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
 .eu-chip.is-warn { border: 1px solid var(--error); color: var(--text); }
 /* A suggestion chip: the tap is on/off; how much it counts is its own small menu, joined to it. */
 .chip-pair { flex: 0 0 auto; display: inline-flex; align-items: stretch; }
-.chip-pair .chip { border-radius: 15px 0 0 15px; border-right: 0; padding-right: 8px; }
-.chip-weight { appearance: none; -webkit-appearance: none; height: 30px; padding: 0 8px 0 6px; border: 1px solid var(--outline); border-left: 1px solid var(--outline); border-radius: 0 15px 15px 0; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='%239A8878' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E") no-repeat right 7px center / 8px 5px; padding-right: 20px; color: var(--amber); font: inherit; font-size: 9px; letter-spacing: 1px; cursor: pointer; max-width: 64px; text-overflow: clip; }
+.chip-pair .chip { border-radius: 999px 0 0 999px; border-right: 0; padding-right: 8px; }
+.chip-weight { appearance: none; -webkit-appearance: none; height: 30px; padding: 0 8px 0 6px; border: 1px solid var(--outline); border-left: 1px solid var(--outline); border-radius: 0 999px 999px 0; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='%239A8878' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E") no-repeat right 7px center / 8px 5px; padding-right: 20px; color: var(--amber); font: inherit; font-size: 9px; letter-spacing: 1px; cursor: pointer; max-width: 64px; text-overflow: clip; }
 .chip-weight option, .chip-weight optgroup { background: var(--elevated); color: var(--text); font-size: 14px; letter-spacing: 0; }
 .chip-weight.is-graph { border-style: dashed; color: var(--amber-dim); }
 .chip-weight.is-removed, .chip-weight:disabled { opacity: 0.45; }
@@ -621,7 +621,7 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
 .where-form .btn { margin-top: 0; height: 44px; }
 .names-here { display: grid; gap: 6px; justify-items: center; }
 /* The one setting a button elsewhere led to. */
-.settings .is-focus { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
+.settings .is-focus { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: var(--r-sm); }
 /* A three-way question: its buttons may take two lines. */
 .ask-acts .btn { white-space: normal; text-align: right; }
 /* A finger's size (44 px) for what a finger taps, on a touch screen: chips, pills, the status line's action. (The bar between map and list keeps its height: it is dragged, and a tap no longer hides the map.) */
@@ -629,7 +629,7 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
   .chip, .chips .match, .chip-weight, .pill, .seg, .seg-btn, .status-act, .link-btn, .eu-chip-act, .door { min-height: 44px; }
   .chip, .chips .match, .chip-weight, .pill { height: 44px; border-radius: 22px; }
   .door { height: 44px; border-radius: 22px; padding: 0 4px 0 6px; }
-  .chip-pair .chip { border-radius: 22px 0 0 22px; }
-  .chip-weight { border-radius: 0 22px 22px 0; }
+  .chip-pair .chip { border-radius: 999px 0 0 999px; }
+  .chip-weight { border-radius: 0 999px 999px 0; }
   .list-sub .link-btn, .filter-line .link-btn { display: inline-flex; align-items: center; }
 }
