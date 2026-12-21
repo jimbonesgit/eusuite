@@ -90,7 +90,7 @@
   min-height: 28px;
   padding: 2px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -140,7 +140,7 @@
   overflow-y: auto;
   background: var(--layout-background-1);
   border: 1px solid var(--layout-border-1);
-  border-radius: 6px;
+  border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 .ec-suggestion { padding: 6px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -190,7 +190,7 @@
   align-items: center;
   gap: 2px;
   padding: 0 0 0 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--layout-background-2);
   user-select: text;
 }
@@ -212,7 +212,7 @@
 /* Send is the filled one (an act that cannot be taken back once the wait is over); the rest tonal */
 .ec-send {
   padding: 4px 18px;
-  border-radius: 6px 0 0 6px;
+  border-radius: 8px 0 0 8px;
   background: var(--color-primary-default, light-dark(#8A5500, #D4860A));
   color: light-dark(#ffffff, #14110E);
   font-weight: 600;
@@ -221,14 +221,14 @@
 .ec-later {
   min-width: 24px;
   padding: 4px 6px;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 8px 8px 0;
   margin-left: -3px;
   border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
   background: var(--color-primary-default, light-dark(#8A5500, #D4860A));
   color: light-dark(#ffffff, #14110E);
 }
 .ec-later[hidden] { display: none; }
-.ec-send:has(+ .ec-later[hidden]) { border-radius: 6px; }
+.ec-send:has(+ .ec-later[hidden]) { border-radius: 8px; }
 .ec-saved { flex: 1 1 auto; color: var(--layout-color-2); font-size: 0.9em; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
 .ec-when { margin: 0; padding: 4px; font: inherit; color: inherit; background: var(--layout-background-0); border: 1px solid var(--layout-border-1); border-radius: 4px; }
 .ec-suggestion .ec-s-name { margin-inline-end: 8px; }

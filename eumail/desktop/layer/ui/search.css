@@ -20,7 +20,7 @@
   background: var(--layout-background-1, Field);
   color: var(--layout-color-1, FieldText);
   border: 1px solid var(--layout-border-0, ThreeDShadow);
-  border-radius: 10px;
+  border-radius: 12px;
   font: menu;
   font-size: 1rem;
 }
@@ -67,7 +67,7 @@
   fill: currentColor; stroke: currentColor;
   flex: 0 0 auto;
 }
-.eumail-hit { font-weight: 700; color: var(--layout-color-0, inherit); background: color-mix(in srgb, light-dark(#8A5500, #D4860A) 20%, transparent); border-radius: 3px; }
+.eumail-hit { font-weight: 700; color: var(--layout-color-0, inherit); background: color-mix(in srgb, light-dark(#8A5500, #D4860A) 20%, transparent); border-radius: 4px; }
 
 /* ── the bar over the results ────────────────────────────────────────────────────────────────────────────── */
 #eumailSearchBar { display: flex; align-items: center; gap: 8px; margin-inline-end: 6px; }
