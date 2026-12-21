@@ -29,6 +29,13 @@ def main(apk):
     bad = []
     m = re.search(r"package: name='([^']+)'", out)
     if not m or m.group(1) != "com.eumeter.eukeyboard": bad.append(f"the app id is {m.group(1) if m else None}, not com.eumeter.eukeyboard")
+    # the family's one version number, as the checkout has it (gradle/eu-version.properties): Android then refuses
+    # an older build over a newer one
+    vp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "gradle", "eu-version.properties")
+    want = re.search(r"^code=(\d+)$", open(vp, encoding="utf-8").read(), re.M)
+    got = re.search(r"versionCode='(\d+)'", out)
+    if not want or not got or got.group(1) != want.group(1):
+        bad.append(f"its versionCode is {got.group(1) if got else None}, not the family's {want.group(1) if want else None} (gradle/eu-version.properties)")
     for p in NETWORK:
         if p in perms: bad.append(f"it asks for {p}: eukeyboard has NO network permission, ever")
     if "android.permission.READ_CONTACTS" in perms: bad.append("it asks for Contacts")

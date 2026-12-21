@@ -41,6 +41,7 @@ import com.eumeter.eukeyboard.swipe.EuSwipe
 import helium314.keyboard.latin.R
 import helium314.keyboard.settings.SearchSettingsScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -62,7 +63,8 @@ fun WordsScreen(onClickBack: () -> Unit) {
     var learnAfter by remember { mutableIntStateOf(EuWords.learnAfter(context)) }
 
     fun load() { scope.launch { words = withContext(Dispatchers.IO) { runCatching { EuWords.all(context) }.getOrDefault(emptyList()) } } }
-    LaunchedEffect(Unit) { load() }
+    // read again while the page is up: a word typed in the field above, or carried in, shows without leaving the page
+    LaunchedEffect(Unit) { while (true) { load(); delay(2000) } }
 
     SearchSettingsScreen(onClickBack = onClickBack, title = stringResource(R.string.eu_words_title), settings = emptyList()) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { inner ->

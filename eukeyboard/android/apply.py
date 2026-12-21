@@ -127,6 +127,15 @@ def main(src, swipe, model_dir):
     edit(G, "the APK's name", 'output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
          'output.outputFileName = "eukeyboard-${variant.buildType}.apk"')
     edit(G, "version says what it is built on", 'versionName = "4.2"', 'versionName = "4.2-eu"')
+    # the family's one rising number (gradle/eu-version.properties; docs/EUINSTALLER.md, "One number"), whatever
+    # number HeliBoard has there today; their version name is kept
+    vp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gradle", "eu-version.properties")
+    vm = re.search(r"^code=(\d+)$", open(vp, encoding="utf-8").read(), re.M)
+    if not vm: stop(f"no code= line in {vp}")
+    text = read(G); found = re.findall(r"^\s*versionCode = \d+$", text, re.M)
+    if len(found) != 1: stop(f"edit 'the family's version number' expected one versionCode line in {G}, found {len(found)}. HeliBoard changed here.")
+    write(G, re.sub(r"^(\s*versionCode = )\d+$", lambda m: m.group(1) + vm.group(1), text, flags=re.M))
+    print(f"  · the family's version number ({vm.group(1)})")
     # HeliBoard names an NDK; the one on this machine is used when that one is not installed (EUKEYBOARD_NDK names another)
     ndk_root = os.path.join(os.environ.get("ANDROID_HOME", os.path.expanduser("~/Android/Sdk")), "ndk")
     want = "28.0.13004108"; must(G, "the NDK HeliBoard names", f'ndkVersion = "{want}"')
@@ -248,7 +257,7 @@ def main(src, swipe, model_dir):
     edit(S, "keep this word for good, in one press",
          "            context, suggestedWords, suggestionsStrip, this\n        )\n        isExternalSuggestionVisible = false\n",
          "            context, suggestedWords, suggestionsStrip, this\n        )\n"
-         f"        {W}.EuStrip.mark(this, wordViews, suggestedWords, if (::listener.isInitialized) listener else null) // eukeyboard\n"
+         f"        {W}.EuStrip.mark(this, suggestionsStrip, suggestedWords, if (::listener.isInitialized) listener else null) // eukeyboard\n"
          "        isExternalSuggestionVisible = false\n")
     N = J + "settings/SettingsNavHost.kt"
     edit(N, "Your words has a page",
