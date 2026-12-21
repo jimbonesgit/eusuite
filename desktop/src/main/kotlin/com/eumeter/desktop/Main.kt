@@ -162,6 +162,8 @@ fun main(args: Array<String>) {
             state = windowState,
             // (Escape first, to whatever overlay is open; then the app's own shortcuts: WindowKeys)
             onPreviewKeyEvent = { event -> com.eumeter.desktop.ui.Hotkeys.onKey(event) },
+            // (and last, what no menu, page or field took: Escape steps back, WindowKeys.after)
+            onKeyEvent = { event -> com.eumeter.desktop.ui.Hotkeys.onKeyAfter(event) },
         ) {
             val awt = window
             com.eumeter.desktop.FamilyDoor.window = awt

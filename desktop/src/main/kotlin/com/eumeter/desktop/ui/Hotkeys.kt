@@ -49,6 +49,37 @@ class WindowKeys {
         if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) escapes.lastOrNull()?.let { it(); return true }
         return handler?.invoke(e) ?: false
     }
+
+    /**
+     * What a key does when NOTHING took it: not an overlay, not a shortcut, not an open menu, not the
+     * page's own key handler, not the field with the keyboard. The window hands a key here last
+     * (Main.kt `onKeyEvent`), which is why Escape's step back ([EscapeBack]) lives here and not in
+     * [handler]: an open menu or a page of Settings must have put itself away first.
+     */
+    @Volatile
+    var after: ((KeyEvent) -> Boolean)? = null
+    fun onKeyAfter(e: KeyEvent): Boolean = after?.invoke(e) ?: false
+}
+
+/**
+ * ESCAPE STEPS BACK, as Back does on the phone (docs/SWEEP_2026-12-20.md A3): out of an inner view,
+ * then to the place before, then home; never past home, and never out from under a field that is
+ * being typed in: there the first Escape only lets go of the field, the text standing as it is.
+ */
+object EscapeBack {
+    enum class Step { NOTHING, LEAVE_FIELD, BACK, HOME }
+
+    /**
+     * [typing]: a text field has the keyboard. [inner]: the page shows a view of its own with a way
+     * out. [behind]: the trail holds a place. [atHome]: the main home's own grid, no room, no cabinet.
+     */
+    fun step(typing: Boolean, inner: Boolean, behind: Boolean, atHome: Boolean): Step = when {
+        typing -> Step.LEAVE_FIELD
+        inner -> Step.BACK
+        atHome -> Step.NOTHING
+        behind -> Step.BACK
+        else -> Step.HOME
+    }
 }
 
 /** The keys of the window with the strip. */

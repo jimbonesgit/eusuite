@@ -738,7 +738,8 @@ fun MainScaffold(
 
     /** One step back: out of an inner view first, otherwise to where we were. */
     fun goBack() {
-        activeInnerBack?.let { it(); return }
+        // read anew at each press: the keys' handler is made once and would hold the inner view of that moment
+        innerBack?.takeIf { it.first == tab }?.second?.let { it(); return }
         land(trail.pop() ?: return)
     }
 
@@ -1181,6 +1182,7 @@ fun MainScaffold(
         goTo(Tab.STANDING)
     }
     // ── Keyboard shortcuts ────────────────────────────────────────────────
+    val escapeFocus = androidx.compose.ui.platform.LocalFocusManager.current
     // Ctrl+1..9,0 jump to a tab · Ctrl+PageUp/PageDown cycle tabs ·
     // Ctrl+F find in what is open, F3 the next match ·
     // Ctrl+R / F5 refresh from the folder. Field-level commits (Ctrl+Enter,
@@ -1246,7 +1248,19 @@ fun MainScaffold(
                 else -> false
             }
         }
-        onDispose { keys.handler = null }
+        // Escape, when nothing else took it: one step back (EscapeBack), the way Back is on the phone.
+        keys.after = after@{ e ->
+            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.key != androidx.compose.ui.input.key.Key.Escape) return@after false
+            if (e.isCtrlPressed || e.isAltPressed || e.isShiftPressed) return@after false
+            val atHome = tab == Tab.HOME && openRoom == null && openDrawer == null
+            when (EscapeBack.step(keys.textInputActive, innerBack?.first == tab, trailDepth > 0, atHome)) {
+                EscapeBack.Step.NOTHING -> false
+                EscapeBack.Step.LEAVE_FIELD -> { escapeFocus.clearFocus(); true }
+                EscapeBack.Step.BACK -> { goBack(); true }
+                EscapeBack.Step.HOME -> { land(BackTrail.Place(Tab.HOME, null)); true }
+            }
+        }
+        onDispose { keys.handler = null; keys.after = null }
     }
     // THE PLACE'S PICTURE BEHIND THE WHOLE COLUMN (Jim, 2026-11-08): the
     // home grid reports its backdrop while it stands (LayoutGridScreen's

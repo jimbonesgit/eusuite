@@ -139,3 +139,36 @@ class BackTrailTest {
         assertNull(landed!!.roomKey)
     }
 }
+
+/**
+ * Escape steps back as Back does on the phone (docs/SWEEP_2026-12-20.md A3): inner view, the place
+ * before, home; never past home; never out from under a field being typed in.
+ */
+class EscapeBackTest {
+    private fun step(typing: Boolean = false, inner: Boolean = false, behind: Boolean = false, atHome: Boolean = false) =
+        com.eumeter.desktop.ui.EscapeBack.step(typing, inner, behind, atHome)
+
+    @Test
+    fun `an inner view is left first, also on home`() {
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.BACK, step(inner = true, behind = true))
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.BACK, step(inner = true, atHome = true))
+    }
+
+    @Test
+    fun `a page goes to the place before it, and home when there is none`() {
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.BACK, step(behind = true))
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.HOME, step())
+    }
+
+    @Test
+    fun `home is never left, whatever lies behind it`() {
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.NOTHING, step(atHome = true, behind = true))
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.NOTHING, step(atHome = true))
+    }
+
+    @Test
+    fun `a field being typed in is only let go of`() {
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.LEAVE_FIELD, step(typing = true, inner = true, behind = true))
+        assertEquals(com.eumeter.desktop.ui.EscapeBack.Step.LEAVE_FIELD, step(typing = true, atHome = true))
+    }
+}
