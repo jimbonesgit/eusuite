@@ -93,11 +93,22 @@ class ExploreScreensPreview {
         }
         // WHERE EXPLORE BEGINS: every saved place, the world, the year's dial, the subjects; a subject; two places; the computer.
         for (p in listOf(berlin, long, Place("Lisbon", "Portugal", 38.72, -9.14), Place("Nairobi", "Kenya", -1.29, 36.82))) store.add(p)
-        for ((name, size) in listOf("start" to (360 to 1900), "start-topic" to (360 to 800), "start-two" to (360 to 1200), "start-desk" to (1000 to 1100))) {
-            val scene = ImageComposeScene(width = 2 * size.first, height = 2 * size.second, density = Density(2f, if (name == "start-desk") 1f else 1.15f)) {
+        // GOING DOWN (2026-12-21): a month, a figure's years, a year's days, a year's course, how often, a subject's months, two places, the map's tools.
+        val k = berlin.key
+        val dives = mapOf(
+            "dive-month" to "$k|month:7", "dive-years" to "$k|month:7/years:7:high", "dive-days" to "$k|month:7/years:7:high/days:7:high:2003",
+            "dive-course" to "$k|month:7/years:7:high/days:7:high:2003/course:high:2003", "dive-often" to "$k|month:7/years:7:rain/often:7:rain",
+            "dive-months" to "$k|months:high", "dive-two" to "$k|month:1", "dive-desk" to "$k|month:7/years:7:rain",
+        )
+        for ((name, size) in listOf("start" to (360 to 1900), "start-topic" to (360 to 800), "start-two" to (360 to 1200), "start-desk" to (1000 to 1100),
+            "dive-month" to (360 to 1500), "dive-years" to (360 to 1700), "dive-days" to (360 to 1700), "dive-course" to (360 to 1700), "dive-often" to (360 to 1700),
+            "dive-months" to (360 to 1100), "dive-two" to (360 to 1900), "dive-desk" to (1000 to 1500), "map-tools" to (360 to 700))) {
+            val scene = ImageComposeScene(width = 2 * size.first, height = 2 * size.second, density = Density(2f, if (name.endsWith("-desk")) 1f else 1.15f)) {
                 CompositionLocalProvider(LocalDark provides true, LocalHost provides host) { com.eumeter.look.EuFamily(true) {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        ExploreStart(store, if (name == "start-two") listOf(berlin, long) else listOf(berlin), {}, null, "", {}, {}, {}, {}, {}, today, loaded, compare = name == "start-two", topic = if (name == "start-topic") "warmth" else null)
+                        val two = name == "start-two" || name == "dive-two"
+                        ExploreStart(store, if (two) listOf(berlin, long) else listOf(berlin), {}, null, "", {}, {}, {}, {}, {}, today, loaded, compare = two, topic = if (name == "start-topic" || name == "dive-months") "warmth" else null,
+                            diveAt = dives[name], mapTools = name == "map-tools", mapLayer = if (name == "map-tools") MapLayer.NOW else MapLayer.DAY)
                     }
                 } }
             }

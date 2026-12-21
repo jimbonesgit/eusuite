@@ -24,7 +24,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.eumeter.euweather.core.Deep
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,6 +87,10 @@ internal fun ExploreStart(
     onLeft: () -> Unit, onAsk: (Preset) -> Unit, onOwn: () -> Unit,
     onClimate: () -> Unit, onModels: () -> Unit, today: LocalDate, preloaded: Map<String, Loaded>? = null, openFolds: Boolean = false,
     compare: Boolean = false, onCompare: (Boolean) -> Unit = {}, topic: String? = null, onTopic: (String?) -> Unit = {},
+    /** This page is the one looked at (Back is ours to answer). */
+    live: Boolean = true,
+    /** Drawn already gone down (the previews): a [Dive]'s code; and the map's tools open. */
+    diveAt: String? = null, mapTools: Boolean = false, mapLayer: MapLayer = MapLayer.DAY,
 ) {
     val scheme = MaterialTheme.colorScheme
     val locale = remember { Locale.getDefault() }
@@ -89,12 +99,36 @@ internal fun ExploreStart(
     // the place's thirty years: kept ones at once, else fetched this once
     var got by remember(p.key) { mutableStateOf(preloaded?.get(p.key)) }
     var failed by remember(p.key) { mutableStateOf(false) }
-    if (preloaded == null) LaunchedEffect(p.key) {
-        try { got = loadDays(store, p, today, extras = false, older = false, fetch = true); failed = got == null }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { failed = true }
+    // snow, sunshine and wind: one request more, made when a picture that needs them is opened
+    var extras by rememberSaveable(p.key) { mutableStateOf(false) }
+    var busyExtras by remember(p.key) { mutableStateOf(false) }
+    if (preloaded == null) LaunchedEffect(p.key, extras) {
+        busyExtras = extras
+        try { val l = loadDays(store, p, today, extras = extras, older = false, fetch = true); if (l != null) got = l; failed = got == null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { failed = got == null }
+        busyExtras = false
+    }
+    // the compared places' days, as their small dials load them
+    val others = remember { mutableStateMapOf<String, Loaded>() }
+    // GOING DOWN from a picture (ExploreDive.kt): where the dive stands, kept as a word across rotation and returning
+    var diveCode by rememberSaveable { mutableStateOf(diveAt) }
+    val dive = Dive.of(diveCode)?.takeIf { d -> where.any { it.key == d.place } }
+    fun open(place: Place, stop: Stop) { diveCode = Dive(place.key, listOf(stop)).code }
+    // a picture that needs a column not had yet: asked for, then opened when it has come
+    var wanted by remember(p.key) { mutableStateOf<Deep?>(null) }
+    LaunchedEffect(wanted, got) { val w = wanted; val t = got?.table; if (w != null && t != null && t.has(w.measure)) { open(p, Stop.Months(w)); wanted = null } }
+    @Composable fun divePanel() {
+        val d = dive ?: return
+        val at = where.first { it.key == d.place }
+        val days = (if (at.key == p.key) got else others[at.key] ?: preloaded?.get(at.key)) ?: return
+        val beside = where.filter { it.key != at.key }.mapNotNull { q -> (if (q.key == p.key) got else others[q.key] ?: preloaded?.get(q.key))?.let { DivePlace(q, it) } }
+        DivePanel(d, { diveCode = it?.code }, DivePlace(at, days), beside, store.units, today, live = live)
     }
     val look by produceState<PlaceLook?>(null, got) { value = got?.table?.let { t -> withContext(Dispatchers.Default) { lookOf(t, today) } } }
-    fun spot(lat: Double, lon: Double) { val la = roundCoord(lat); val lo = roundCoord(lon); val s = Place(World.spoken(la, lo), "a spot on the map", la, lo); onWhere(if (compare && where.size < MAX_PLACES) where + s else listOf(s)) }
+    fun spotAt(lat: Double, lon: Double): Place { val la = roundCoord(lat); val lo = roundCoord(lon); return Place(World.spoken(la, lo), "a spot on the map", la, lo) }
+    fun spot(lat: Double, lon: Double) { val s = spotAt(lat, lon); onWhere(if (compare && where.size < MAX_PLACES) where + s else listOf(s)) }
+    // a hold on the map: that place, or that spot, beside the ones looked at
+    fun pin(q: Place?, lat: Double, lon: Double) { val s = q ?: spotAt(lat, lon); if (where.none { it.key == s.key }) { onCompare(true); onWhere((where + s).takeLast(MAX_PLACES)) } }
     fun go(q: Place) = onWhere(if (!compare) listOf(q) else if (where.any { it.key == q.key }) where.filterNot { it.key == q.key }.ifEmpty { where } else (where + q).takeLast(MAX_PLACES))
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -113,7 +147,20 @@ internal fun ExploreStart(
                         Text(subject.about, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
                 }
-                TopicPicture(subject.id, look, Modifier.fillMaxWidth().widthIn(max = 420.dp).padding(horizontal = 8.dp))
+                // the subject's picture is a way down: its twelve months as spreads (warming: every year's mean)
+                val down: Stop = when (subject.id) { "rain" -> Stop.Months(Deep.RAIN); "frost" -> Stop.Months(Deep.FROST_DAYS); "sky" -> Stop.Months(Deep.SUN); "wind" -> Stop.Months(Deep.WIND); "change" -> Stop.Years(0, Deep.MEAN); else -> Stop.Months(Deep.HIGH) }
+                val table = got?.table
+                fun goDown() {
+                    val d = (down as? Stop.Months)?.deep
+                    if (table == null) return
+                    if (d != null && !table.has(d.measure)) { if (preloaded == null) { wanted = d; extras = true } } else open(p, down)
+                }
+                Column(Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(RoundedCornerShape(14.dp)).clickable(enabled = table != null, role = Role.Button, onClickLabel = "Every year behind this picture") { if (dive != null) diveCode = null else goDown() }.padding(horizontal = 8.dp)) {
+                    TopicPicture(subject.id, look, Modifier.fillMaxWidth())
+                    if (table != null) DownLine(if (down is Stop.Years) "Every year behind this" else "Each month and its spread", dive != null)
+                }
+                if (busyExtras && wanted != null) Note("Getting snowfall, sunshine and wind for ${p.name}, once; they are kept after this.")
+                divePanel()
                 Spacer(Modifier.height(14.dp))
                 CardGrid(subject.presets.size, across) { i, m ->
                     val q = subject.presets[i]
@@ -123,13 +170,19 @@ internal fun ExploreStart(
                 return@Column
             }
 
-            @Composable fun world(m: Modifier) = Box(m) { WorldMap(store.places, where, ::go, ::spot) }
+            @Composable fun world(m: Modifier) = WorldBox(store, where, today, ::go, ::spot, ::pin, m, toolsOpen = mapTools, firstLayer = mapLayer)
             @Composable fun year(m: Modifier) = Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(p.name + if (p.detail.isNotBlank() && !p.here) ", ${p.detail.substringAfterLast(", ")}" else "", style = MaterialTheme.typography.titleMedium, color = scheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val l = look
                 var month by rememberSaveable { mutableStateOf(today.monthValue) }
-                if (l != null) YearDial(l.box, store.units, month, { month = it },
-                    { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, locale) }, { Month.of(it).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(8.dp), sameScale = where.size > 1)
+                // the month picked, tapped again (or the figures in the middle): down into that month; the line under the dial says so
+                val mine = dive?.takeIf { it.place == p.key }
+                fun again(m: Int) { if (mine != null && mine.stops.first() == Stop.Month(m)) diveCode = null else open(p, Stop.Month(m)) }
+                if (l != null) {
+                    YearDial(l.box, store.units, month, { month = it },
+                        { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, locale) }, { Month.of(it).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(8.dp), sameScale = where.size > 1, onAgain = ::again)
+                    Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { again(month) }) { DownLine("${Month.of(month).getDisplayName(TextStyle.FULL_STANDALONE, locale)}, year by year", mine != null && mine.stops.first() == Stop.Month(month)) }
+                }
                 else Box(Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                     if (failed) Note("The archive couldn't be reached.") else if (got == null) Note("Getting $CLIMATE_YEARS years of daily weather, once.") else Note("Reading the years…")
                 }
@@ -137,7 +190,8 @@ internal fun ExploreStart(
             if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) { world(Modifier.weight(1.4f)); year(Modifier.weight(1f)) }
             else { world(Modifier.fillMaxWidth().padding(vertical = 8.dp)); year(Modifier.fillMaxWidth()) }
             // two places and more: each one's year beside the others', small
-            if (where.size > 1) Others(store, where.drop(1), today, preloaded)
+            if (where.size > 1) Others(store, where.drop(1), today, preloaded, { k, l -> others[k] = l }) { q, m -> open(q, Stop.Month(m)) }
+            if (subject == null) divePanel()
 
             Spacer(Modifier.height(8.dp))
             CardGrid(TOPICS.size, across) { i, m -> val t = TOPICS[i]; PictureCard(t.title, look?.let { saidOf(t.id, it, store.units, locale) } ?: t.about, { onTopic(t.id) }, m) { TopicPicture(t.id, look, it) } }
@@ -167,6 +221,15 @@ internal fun ExploreStart(
 }
 
 private class Door(val title: String, val said: String, val glyph: Glyph, val go: () -> Unit)
+
+/** The quiet line under a picture that can be gone down from: what is there, and the family's fold arrow. */
+@Composable
+private fun DownLine(said: String, open: Boolean) {
+    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(said, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        GlyphIcon(if (open) Glyph.UP else Glyph.DOWN, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(start = 2.dp).size(18.dp))
+    }
+}
 
 /** The colour a subject's little drawings are in. */
 private fun topicColor(id: String): Color = when (id) { "rain" -> Color(0xFF7FD1E8); "frost" -> Color(0xFF8FB8FF); "sky" -> Color(0xFFD6E05A); "wind" -> Color(0xFFCFC6BA); "change" -> Color(0xFFE5683B); else -> Color(0xFFFBB82E) }
@@ -200,18 +263,19 @@ internal fun saidOf(id: String, look: PlaceLook, units: com.eumeter.euweather.co
 
 /** The other places being compared: each one's year as a small dial. */
 @Composable
-private fun Others(store: Store, places: List<Place>, today: LocalDate, preloaded: Map<String, Loaded>?) {
+private fun Others(store: Store, places: List<Place>, today: LocalDate, preloaded: Map<String, Loaded>?, onLoaded: (String, Loaded) -> Unit, onAgain: (Place, Int) -> Unit) {
     val locale = remember { Locale.getDefault() }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (q in places) androidx.compose.runtime.key(q.key) {
             val look by produceState<PlaceLook?>(null, q.key) {
                 val l = preloaded?.get(q.key) ?: try { loadDays(store, q, today, extras = false, older = false, fetch = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                if (l != null) onLoaded(q.key, l)
                 value = l?.table?.let { t -> withContext(Dispatchers.Default) { lookOf(t, today) } }
             }
             var month by rememberSaveable(q.key) { mutableStateOf(today.monthValue) }
             Column(Modifier.width(250.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(q.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                look?.let { YearDial(it.box, store.units, month, { m -> month = m }, { m -> Month.of(m).getDisplayName(TextStyle.SHORT_STANDALONE, locale) }, { m -> Month.of(m).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.width(250.dp).padding(6.dp), sameScale = true) }
+                look?.let { YearDial(it.box, store.units, month, { m -> month = m }, { m -> Month.of(m).getDisplayName(TextStyle.SHORT_STANDALONE, locale) }, { m -> Month.of(m).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.width(250.dp).padding(6.dp), sameScale = true, onAgain = { m -> onAgain(q, m) }) }
                     ?: Note("Getting its years, once.")
             }
         }

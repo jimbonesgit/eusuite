@@ -4,6 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +41,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +62,7 @@ import com.eumeter.euweather.core.Sky
 import com.eumeter.euweather.core.SkyGlyph
 import com.eumeter.euweather.core.Units
 import com.eumeter.euweather.core.World
+import com.eumeter.euweather.core.WorldView
 import com.eumeter.euweather.core.say
 import com.eumeter.euweather.core.unitOf
 import java.time.Instant
@@ -80,49 +89,117 @@ internal fun heatColor(c: Float): Color {
 
 private val BLUE = Color(0xFF7FD1E8)
 
+/** What a layer of the map says at a place: a figure, and the colour it is drawn in. */
+internal class MapMark(val text: String, val color: Color)
+
 /**
- * THE WORLD, to be tapped: land as dots, brighter where it is day now; the saved places as rings, the chosen ones
- * filled and named. A tap on a place takes it ([onPlace]); anywhere else takes that spot on Earth ([onSpot]).
+ * THE WORLD, to be tapped: land as dots, brighter where it is day now ([daylight]); the saved places as rings, the
+ * chosen ones filled and named. A tap on a place takes it ([onPlace]); anywhere else takes that spot on Earth
+ * ([onSpot]). Since 2026-12-21 (Jim: "the map can be more interactive") it is looked at through [view]: two fingers
+ * pinch it closer, a finger drags it once it is closer than the whole world (the whole world leaves the drag to the
+ * page), Ctrl and the wheel do the same for a mouse; a HOLD on a place or a spot hands it to [onHold] (to be put beside
+ * the place looked at); and a layer's figures ([marks], by place key) are written at the places.
  */
 @Composable
-internal fun WorldMap(places: List<Place>, chosen: List<Place>, onPlace: (Place) -> Unit, onSpot: (Double, Double) -> Unit, modifier: Modifier = Modifier, now: Instant = remember { Instant.now() }) {
+internal fun WorldMap(
+    places: List<Place>, chosen: List<Place>, onPlace: (Place) -> Unit, onSpot: (Double, Double) -> Unit, modifier: Modifier = Modifier, now: Instant = remember { Instant.now() },
+    view: WorldView = WorldView(), onView: (WorldView) -> Unit = {}, onHold: ((Place?, Double, Double) -> Unit)? = null, marks: Map<String, MapMark> = emptyMap(), daylight: Boolean = true,
+) {
     val scheme = MaterialTheme.colorScheme
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(48)
     val small = MaterialTheme.typography.labelSmall.copy(color = scheme.onBackground)
-    val all by rememberUpdatedState(places); val take by rememberUpdatedState(onPlace); val spot by rememberUpdatedState(onSpot)
+    val all by rememberUpdatedState(places + chosen.filter { c -> places.none { it.key == c.key } }); val take by rememberUpdatedState(onPlace); val spot by rememberUpdatedState(onSpot)
+    val seen by rememberUpdatedState(view); val setView by rememberUpdatedState(onView); val hold by rememberUpdatedState(onHold)
     val day = remember(now) { BooleanArray(World.COLS * World.rows) { World.day(World.latOf(it / World.COLS), World.lonOf(it % World.COLS), now) } }
     Canvas(
-        modifier.fillMaxWidth().aspectRatio(World.COLS / World.rows.toFloat()).semantics { contentDescription = "Map of the world. Tap a place, or any spot." }
+        modifier.fillMaxWidth().aspectRatio(World.COLS / World.rows.toFloat()).clip(RoundedCornerShape(12.dp))
+            .semantics { contentDescription = "Map of the world. Tap a place, or any spot. Hold one to put it beside the place looked at." }
             .pointerInput(Unit) {
-                detectTapGestures { o ->
-                    val w = size.width.toFloat(); val h = size.height.toFloat()
-                    val near = all.minByOrNull { hypot(World.x(it.lon) * w - o.x, World.y(it.lat) * h - o.y) }
-                    if (near != null && hypot(World.x(near.lon) * w - o.x, World.y(near.lat) * h - o.y) < 20.dp.toPx()) take(near)
-                    else spot((World.TOP - o.y / h * (World.TOP - World.bottom)).coerceIn(World.bottom, World.TOP), (o.x / w * 360.0 - 180).coerceIn(-179.9, 179.9))
+                // which place is under a finger, if any
+                fun near(o: Offset): Place? {
+                    val w = size.width.toFloat(); val h = size.height.toFloat(); val v = seen
+                    fun d(p: Place) = hypot(v.sx(World.x(p.lon), w) - o.x, v.sy(World.y(p.lat), h) - o.y)
+                    return all.minByOrNull { d(it) }?.takeIf { d(it) < 20.dp.toPx() }
+                }
+                detectTapGestures(
+                    onLongPress = { o -> hold?.invoke(near(o), seen.lat(o.y, size.height.toFloat()), seen.lon(o.x, size.width.toFloat())) },
+                    onTap = { o -> near(o)?.let { take(it) } ?: spot(seen.lat(o.y, size.height.toFloat()), seen.lon(o.x, size.width.toFloat())) },
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var moved = Offset.Zero; var going = false
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        if (e.changes.none { it.pressed }) break
+                        val two = e.changes.count { it.pressed } >= 2
+                        val pan = e.calculatePan(); val by = if (two) e.calculateZoom() else 1f
+                        val v = seen
+                        if (!going) { moved += pan; going = two || (v.zoom > 1f && moved.getDistance() > viewConfiguration.touchSlop) }
+                        if (going) {
+                            val w = size.width.toFloat(); val h = size.height.toFloat()
+                            val c = e.calculateCentroid(useCurrent = false)
+                            var n = v
+                            if (by != 1f && c != Offset.Unspecified) n = n.zoomedAbout(by, c.x, c.y, w, h)
+                            n = n.panned(pan.x, pan.y, w, h)
+                            if (n != v) setView(n)
+                            e.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                // a mouse: Ctrl and the wheel come closer; once closer than the whole world the wheel alone goes back out
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        if (e.type != PointerEventType.Scroll) continue
+                        val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                        if (dy == 0f || !(e.keyboardModifiers.isCtrlPressed || seen.zoom > 1f)) continue
+                        val o = e.changes.first().position
+                        setView(seen.zoomedAbout(Math.pow(1.25, -dy.toDouble().coerceIn(-3.0, 3.0)).toFloat(), o.x, o.y, size.width.toFloat(), size.height.toFloat()))
+                        e.changes.forEach { it.consume() }
+                    }
                 }
             },
     ) {
-        val cell = size.width / World.COLS
-        for (r in 0 until World.rows) for (c in 0 until World.COLS) if (World.land(c, r))
-            drawCircle(scheme.onSurfaceVariant.copy(alpha = if (day[r * World.COLS + c]) 0.62f else 0.24f), cell * 0.36f, Offset((c + 0.5f) * cell, (r + 0.5f) * cell))
-        fun at(p: Place) = Offset(World.x(p.lon) * size.width, World.y(p.lat).coerceIn(0f, 1f) * size.height)
-        val keys = chosen.map { it.key }
-        for (p in places) if (p.key !in keys) {
-            drawCircle(scheme.background, 5.dp.toPx(), at(p)); drawCircle(scheme.primary, 4.dp.toPx(), at(p), style = Stroke(1.6.dp.toPx()))
+        val v = view; val w = size.width; val h = size.height
+        val cell = w / World.COLS * v.zoom
+        for (r in 0 until World.rows) {
+            val y = v.sy((r + 0.5f) / World.rows, h); if (y < -cell || y > h + cell) continue
+            for (c in 0 until World.COLS) if (World.land(c, r)) {
+                val x = v.sx((c + 0.5f) / World.COLS, w); if (x < -cell || x > w + cell) continue
+                drawCircle(scheme.onSurfaceVariant.copy(alpha = if (!daylight) 0.3f else if (day[r * World.COLS + c]) 0.62f else 0.24f), cell * 0.36f, Offset(x, y))
+            }
         }
+        fun at(p: Place) = Offset(v.sx(World.x(p.lon), w), v.sy(World.y(p.lat).coerceIn(0f, 1f), h))
+        fun inside(o: Offset) = o.x in 0f..w && o.y in 0f..h
+        val keys = chosen.map { it.key }
         val said = ArrayList<androidx.compose.ui.geometry.Rect>()
-        for (p in chosen) {
-            val o = at(p)
-            drawCircle(scheme.primary.copy(alpha = 0.22f), 13.dp.toPx(), o); drawCircle(scheme.primary, 5.dp.toPx(), o)
-            val t = measurer.measure(p.name, small, maxLines = 1)
-            val x = (o.x - t.size.width / 2f).coerceIn(2f, (size.width - t.size.width - 2f).coerceAtLeast(2f))
-            // under its dot; over it where that is off the map or another name is there already
+        // a name or a figure under its dot; over it where that is off the map or another is there already; left out where neither fits
+        fun write(text: String, o: Offset, gap: Float) {
+            val t = measurer.measure(text, small, maxLines = 1)
+            val x = (o.x - t.size.width / 2f).coerceIn(2f, (w - t.size.width - 2f).coerceAtLeast(2f))
             fun box(y: Float) = androidx.compose.ui.geometry.Rect(Offset(x, y), Size(t.size.width.toFloat(), t.size.height.toFloat()))
-            val under = o.y + 12.dp.toPx(); val over = o.y - 12.dp.toPx() - t.size.height
-            val y = listOf(under, over, under + t.size.height * 1.3f).firstOrNull { v -> v >= 0 && v + t.size.height <= size.height && said.none { it.overlaps(box(v)) } } ?: continue
+            val under = o.y + gap; val over = o.y - gap - t.size.height
+            val y = listOf(under, over, under + t.size.height * 1.3f).firstOrNull { q -> q >= 0 && q + t.size.height <= h && said.none { it.overlaps(box(q)) } } ?: return
             said += box(y)
             drawRoundRect(scheme.background.copy(alpha = 0.82f), Offset(x - 4.dp.toPx(), y - 1.dp.toPx()), Size(t.size.width + 8.dp.toPx(), t.size.height + 2.dp.toPx()), CornerRadius(5.dp.toPx()))
             drawText(t, topLeft = Offset(x, y))
+        }
+        for (p in chosen) {
+            val o = at(p); if (!inside(o)) continue
+            drawCircle(scheme.primary.copy(alpha = 0.22f), 13.dp.toPx(), o); drawCircle(marks[p.key]?.color ?: scheme.primary, 5.dp.toPx(), o)
+            write(marks[p.key]?.let { "${p.name} ${it.text}" } ?: p.name, o, 12.dp.toPx())
+        }
+        for (p in places) if (p.key !in keys) {
+            val o = at(p); if (!inside(o)) continue
+            val m = marks[p.key]
+            drawCircle(scheme.background, 5.dp.toPx(), o)
+            if (m != null) drawCircle(m.color, 4.dp.toPx(), o) else drawCircle(scheme.primary, 4.dp.toPx(), o, style = Stroke(1.6.dp.toPx()))
+            // every saved place says its layer's figure; its name too once the map is close enough for names to fit
+            if (m != null || v.zoom >= 2f) write(listOfNotNull(p.name.takeIf { v.zoom >= 2f }, m?.text).joinToString(" "), o, 8.dp.toPx())
         }
     }
 }
@@ -134,22 +211,26 @@ internal fun List<BoxFigures>.of(c: BoxCol): FloatArray? = firstOrNull { it.col 
  * A PLACE'S YEAR AS A DIAL: January at the top, round with the clock. Each month's arc runs from its usual low to its
  * usual high, in the colour of that warmth, so summer reaches out and winter stays in; the blue outside is its rain.
  * The middle says the month picked, in figures; a tap on a month picks it. [sameScale]: several dials side by side are
- * all drawn from -15 to 38 degrees and to 250 mm, so their shapes can be compared.
+ * all drawn from -15 to 38 degrees and to 250 mm, so their shapes can be compared. A tap on the month already picked,
+ * or on the figures in the middle, is [onAgain]: the way down into that month (ExploreDive.kt).
  */
 @Composable
-internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: (Int) -> Unit, monthName: (Int) -> String, letter: (Int) -> String, modifier: Modifier = Modifier, sameScale: Boolean = false) {
+internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: (Int) -> Unit, monthName: (Int) -> String, letter: (Int) -> String, modifier: Modifier = Modifier, sameScale: Boolean = false, onAgain: ((Int) -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val hi = box.of(BoxCol.HIGH); val lo = box.of(BoxCol.LOW); val rain = box.of(BoxCol.RAIN); val wet = box.of(BoxCol.RAIN_DAYS)
     if (hi == null || lo == null) return
     val measurer = rememberTextMeasurer()
     val name = MaterialTheme.typography.labelSmall
     val pick by rememberUpdatedState(onMonth)
+    val again by rememberUpdatedState(onAgain); val picked by rememberUpdatedState(month)
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(
-            Modifier.fillMaxSize().semantics { contentDescription = "The year month by month; ${monthName(month)} is picked" }.pointerInput(Unit) {
+            Modifier.fillMaxSize().semantics { contentDescription = "The year month by month; ${monthName(month)} is picked. Tap it again for its years." }.pointerInput(Unit) {
                 detectTapGestures { o ->
                     val a = atan2(o.y - size.height / 2f, o.x - size.width / 2f) * 180 / PI + 90 + 15
-                    pick((((a + 360) % 360) / 30).toInt().coerceIn(0, 11) + 1)
+                    val m = (((a + 360) % 360) / 30).toInt().coerceIn(0, 11) + 1
+                    val middle = hypot(o.x - size.width / 2f, o.y - size.height / 2f) < minOf(size.width, size.height) / 2f * 0.4f
+                    if (middle) again?.invoke(picked) else if (m == picked && again != null) again?.invoke(m) else pick(m)
                 }
             },
         ) {

@@ -331,7 +331,7 @@ internal fun ExploreScreen(
             onLeft = { asked = true }, onAsk = { pr -> store.useExploration(pr.exploration(places, year)); asked = true },
             onOwn = { store.useExploration(Exploration(places, Period(first, year - 1), Query(highlight = setOf(year)))); own = true; asked = true },
             onClimate = { onClimate?.invoke(shown) }, onModels = { onModels?.invoke(shown) }, today = today, preloaded = preloaded, openFolds = openFolds,
-            compare = compare, onCompare = { compare = it }, topic = topic, onTopic = { topic = it },
+            compare = compare, onCompare = { compare = it }, topic = topic, onTopic = { topic = it }, live = live,
         )
         return
     }
