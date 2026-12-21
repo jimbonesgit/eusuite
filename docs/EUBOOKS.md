@@ -189,9 +189,93 @@ highlight serve them all. The person's file is never changed.
 - **A whole folder at once** (2026-12-21, Jim: "full import any file type"): "Add a folder of books" (the empty shelf, and
   the gear) takes every book in a folder and the folders inside it (eight deep, up to 20,000 files), of every kind above,
   known by what is in it; the rest is left alone. `Books.kt` `addFolder`.
-- **Not opened, and said why:** KFX, Topaz, CBR/CB7, DjVu, LIT, CHM, old .doc, and any book with a lock. No lock is ever touched.
+- **Not opened, and said why:** Topaz, CBR, DjVu, LIT, CHM, and any book with a lock. No lock is ever touched. (KFX, CB7, CBT and
+  old .doc are read since 2026-12-21: below.)
 - **Known limits:** tables in a PDF become lines of text; formulas are read as letters; a two-line footnote under two columns
   may leave its last words in the text. On the phone, seen on an emulator (2026-12-20): PDFs and a Word file made ready, a PDF read as a book, "Aa" with the switch. Not seen there: a PDF's own pages and a scan opened, and no real phone.
+
+#### KFX, and the comic and old formats (2026-12-21, Jim: "ready for full import any file type import from kindle")
+
+**KFX** (`eubooks-core` `Ion.kt`, `Kfx.kt`; `.kfx`, `.azw8`, a `.azw` that is KFX inside, `.kfx-zip`). It is what Kindle for PC
+and the newer e-readers download, so the commonest file in a Kindle move. Without a lock it is read into our own EPUB like
+every other kind: the words by section, headings, bold / slanted / centred, pictures, the cover, links inside the book and
+out of it, the contents, the printed pages, the book's names, and **where each Kindle location begins**.
+
+- **A book in several files.** Kindle for PC keeps one book as `X.azw` + `X.azw.res` (pictures) + `X.azw.md` (names); an
+  e-reader as `X.kfx` + a folder `X.sdr/`. "Add a folder of books" (and several files chosen or dropped together, and a zip of
+  them through the Kindle door) puts them into the library as ONE file, `X.kfx-zip` (`KindleParts`: stored, not pressed, so
+  the same files make the same bytes and the same id on every device). A side file is never a book by itself and says so.
+  The book's own file chosen alone still opens: all its words, named by its file, pictures said to be missing. On the phone
+  the system's chooser gives one file at a time unless several are ticked; the folder way takes them all.
+- **Locations.** The book says where each Kindle location begins (`$550`); those places are written into our EPUB (a hidden
+  list `kindle-locations` in its navigation page, `Epub.locations`), and `Placer` uses them as its calibration when the
+  highlights found by their words agree with them (four in five within 1,500 letters; another edition's clippings disagree and
+  are placed by words alone, as before). So a highlight whose words stand twice goes to the right one, and a bookmark or a
+  loose note lands inside its location. Up to 2,000 marks a book; between two marks the place is read off the line between them.
+- **Locked books.** A file that begins as Amazon's locked container (`DRMION`), a container or a piece whose lock field is
+  set: nothing more is read, and the person is told (the same words for a locked MOBI / AZW): *"This book is locked to the
+  shop's own apps (DRM). eubooks opens no locks and takes none off, ever. What you can do: add a copy of the same book that
+  has no lock (one sold without, from the publisher or another shop) and your Kindle highlights go into it; or bring the
+  highlights alone, and they are kept with their words, unplaced."* A locked file is not kept in the library. **No lock is
+  removed, now or later.** Most books bought from Amazon are locked, so most of a Kindle download folder will say this; the
+  move for those is the highlights (Bring your Kindle) plus a copy without a lock.
+- **What it was written from, and the licence.** Amazon publishes no description of KFX. `Ion.kt` follows the public Ion
+  specification (amazon-ion.github.io/ion-docs, "Binary Encoding"). The container (the `CONT` header, the index of 24-byte
+  lines, the `ENTY` pieces, the file's own names after Amazon's `YJ_symbols`) and what each numbered piece means follow public
+  accounts: MobileRead's threads on KFX, and two programs' sources READ to learn the layout, not copied: the Calibre "KFX
+  Input" plugin (jhowell, GPL v3) from memory of its layout, and the Rust crate `boko` (docs.rs), whose table of names
+  confirmed the numbers used here (for one, that `$439` is not "hidden" as first assumed). This repo is GPL v3 (`LICENSE`), so
+  reading a GPL v3 tool is no conflict; the code here is our own. The reader takes no library: it is some 500 lines.
+- **Honest limits.** *No real KFX file was at hand*: none may be fetched, and Jim's own are never read. The reader is
+  proven on files written by our own test writer (`KfxFiles.kt`, written from the same descriptions and not with the reader's
+  code), so a real file may be made in a way it doesn't know. It then says exactly that: *"This Kindle KFX file could not be
+  read (why). eubooks reads KFX from public descriptions of it and was proven only on files made for its own tests, so a real
+  one can be made in a way it doesn't know yet. The file stays in your library, nothing is lost, and it is tried again when
+  eubooks learns more. The same book as AZW3, MOBI or EPUB opens now."* The file stays on the shelf ("Can't be opened", the
+  reason on a tap; `BookException.keep`) and is read again whenever `EpubWriter.MADE` rises. The reason in brackets names
+  what was found in it (how many sections, stories, texts, pieces), which is what we need to see to fix it.
+  Known not to be read: pages kept as JPEG XR or as PDF pages (print replica, many comics and textbooks: said so, kept);
+  tables come out cell after cell; fonts inside the book, drop caps, footnote pop-ups and page layouts are not carried; a
+  container of a version above 2 or with packed pieces is said to be unknown.
+  **To try with one real file (for Jim):** in Kindle for PC's folder `My Kindle Content`, each book is a folder
+  `B0…_EBOK` holding `B0…_EBOK.azw` (the book), `.azw.res`, `.azw.md` and often `.voucher`. Add that whole folder with "Add a
+  folder of books". If eubooks says it is locked, it is; if it says it could not be read, the words in brackets are what to
+  send back.
+- **Tests** (`KfxTest`, 9; `KindleFilesSceneTest` on the desktop's real screens): one file and three files give the same
+  book; a zip of them; the side file alone; five ways of being locked; version and packing unknown; 2,350 cut-off and
+  scrambled files; sizes that lie (a piece longer than the file, a header 4 GB long), Ion that lies (a list 2^60 long,
+  20,000 lists inside one another, four million values), pieces that hold themselves or nest 3,000 deep, 100,000 locations
+  that point nowhere, one large piece listed 2,000 times (stopped by how much is read in all: 768 MB), all ending in a plain
+  sentence within seconds; highlights with the same words twice placed by location; Ion checked byte by byte against its
+  specification.
+
+**The comics and the old formats, each judged:**
+
+- **CB7** (7z) and **CBT** (tar): read (`PlainBooks.cb7`, `cbt`), pictures in their order, ComicInfo.xml, as CBZ. Unpacked by
+  Apache Commons Compress 1.21 (Apache-2.0; the last version that brings no further libraries) and XZ for Java (public
+  domain), both pure Java, on the phone too; memory for unpacking is capped at 192 MB, a password is said to be one.
+- **CBR** (RAR): **not built, and why.** There is no pure-Java RAR reader with a licence that fits: junrar is under the
+  unRAR licence, which forbids uses GPL v3 must allow (Debian keeps it in non-free), and it does not read RAR 5, which most
+  CBR files of the last ten years are. Writing our own from the unRAR source is what that licence forbids. The message says
+  what to do (unpack, zip as .cbz). A "cbr" that is really a zip (common) opens already, since a file is known by what is in it.
+- **.doc** (Word 97 to 2003, and plain Word 6 / 95): read as text (`OldWord.kt`, from Microsoft's published [MS-CFB] and
+  [MS-DOC]): the main text's paragraphs, fields shown as their result, chapters found as in a text file. No bold, pictures,
+  footnote texts or headers: an old Word file's looks lie in tables this does not read. Proven on a file written by hand in
+  the test, not on a real one. A password is said to be one. **.docx, .rtf, .odt, .html** were already read (2026-12-20).
+- **CHM**: not built. It needs an LZX unpacker and the ITSF/ITSP directory, some 600 lines for a format that was Windows
+  help and whose books nearly all exist as EPUB or PDF. Not worth it now; the message stays.
+- **LIT**: not built. Dead since 2012; even an "unlocked" LIT is scrambled with a key kept in the file (DES), so reading
+  one means undoing a protection, which is not something eubooks does.
+- **DjVu**: not built. It needs two decoders of its own (IW44 wavelets, JB2) that exist only as native code or as an
+  unmaintained Java port under GPL v2; done badly it shows nothing. Saved as PDF it opens, and the message says so.
+
+**The reader for these kinds** (checked 2026-12-21): every kind becomes our own EPUB, so contents, search in the book and
+across the library, the slider and percent, printed pages where the book has them (KFX: the page list), the curl, highlights,
+notes and bookmarks are the same code as for an EPUB; `KindleFilesSceneTest` adds a Kindle folder through `Store.addFolder`,
+reads the shelf, brings a My Clippings highlight and opens the reader at it, off screen. eusync carries the library's files
+whatever their kind (`Store.settle` hands `BookCarry` every file `BookFiles.named`, so `.kfx`, `.kfx-zip`, `.cb7`, `.cbt`,
+`.doc` go with the rest, a KFX that can't be read yet included). **Not tried:** any of this on a real phone or in a real
+window, between two real devices, or on a real KFX, CB7 from a comic shop, or .doc from Word.
 
 The plan as it was:
 

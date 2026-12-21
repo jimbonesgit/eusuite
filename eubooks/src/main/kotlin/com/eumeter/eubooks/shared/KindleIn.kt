@@ -12,6 +12,7 @@ import com.eumeter.eubooks.core.Epub
 import com.eumeter.eubooks.core.Kind
 import com.eumeter.eubooks.core.KindleBook
 import com.eumeter.eubooks.core.KindleIntake
+import com.eumeter.eubooks.core.KindleParts
 import com.eumeter.eubooks.core.KindleTransfer
 import com.eumeter.eubooks.core.Placement
 import kotlinx.coroutines.Dispatchers
@@ -62,13 +63,18 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         val lines = ArrayList<String>()
         val notes = ArrayList<KindleBook>()
         val names = files.map { it.first.lowercase() }.toSet()
+        val names0 = files.map { it.first }
+        val byName = files.toMap()
+        // what a Kindle keeps beside a book goes in with that book, never by itself
+        val beside = files.flatMap { (n, _) -> KindleParts.sides(n, names0) }.toSet()
         for ((name, open) in files) {
             val low = name.lowercase()
+            if (name in beside || quiet && KindleParts.isSide(name)) continue
             val words = WORDS_FIRST.any { low.endsWith(it) }
             if (!words && (BookFiles.named(name) || BookFiles.KNOWN_NOT.any { low.endsWith(".$it") })) {
                 // a book: straight into the library, never held in memory whole. Kindle's own PDF of notes beside its CSV is none
                 if (notesOnly || low.endsWith(".pdf") && BookFiles.plainName(low) + ".csv" in names) continue
-                lines += runCatching { store.add(name, open) }.getOrElse { "$name couldn't be added: ${it.message}" }
+                lines += runCatching { store.add(name, store.sidesOf(name, byName), open) }.getOrElse { "$name couldn't be added: ${it.message}" }
                 continue
             }
             val bytes = runCatching { open().use { readCapped(it) } }.getOrElse { lines += "$name couldn't be read: ${it.message}"; null } ?: continue
@@ -109,7 +115,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         val library = shelf.map { BookMatch.LibraryBook(it.id, it.title, it.authors) }
         val st = transfer.status(library)
         val settled = transfer.settle(st,
-            textOf = { id -> shelf.firstOrNull { it.id == id }?.let { store.ready(it) }?.read?.let { read -> runCatching { Epub.open(read).use { e -> BookText(e.chapters.map { it.text }) } }.getOrNull() } },
+            textOf = { id -> shelf.firstOrNull { it.id == id }?.let { store.ready(it) }?.read?.let { read -> runCatching { Epub.open(read).use { e -> e.bookText() } }.getOrNull() } },
             rowsOf = { store.rowsWithRemoved(it) },
             write = { store.write(it) })
         statuses = st

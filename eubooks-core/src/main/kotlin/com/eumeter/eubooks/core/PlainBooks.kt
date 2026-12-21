@@ -557,28 +557,80 @@ internal object PlainBooks {
 
     // ── a comic ─────────────────────────────────────────────────────────────
 
-    fun cbz(file: File, name: String, w: EpubWriter) = ZipFile(file).use { z ->
-        val pics = z.entries().asSequence().filter { !it.isDirectory && !it.name.startsWith("__MACOSX") && !it.name.substringAfterLast('/').startsWith(".") && it.name.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp") }
-            .sortedWith(compareBy(BY_NUMBER) { it.name }).toList()
+    private val PICTURES = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
+    private fun isPage(n: String) = !n.startsWith("__MACOSX") && !n.substringAfterLast('/').startsWith(".") && n.substringAfterLast('.').lowercase() in PICTURES
+
+    /**
+     * A comic, however it is packed. [names]: every file in the pack. [each] hands over the wanted files' bytes
+     * in whatever order the pack holds them (a 7z or a tar can only be read from front to back).
+     */
+    private fun comic(names: List<String>, name: String, w: EpubWriter, each: (wanted: Set<String>, take: (String, ByteArray) -> Unit) -> Unit) {
+        val pics = names.filter { isPage(it) }.distinct().sortedWith(BY_NUMBER)
         if (pics.isEmpty()) throw BookException("There are no pages in this comic that could be read.")
-        val info = z.entries().asSequence().firstOrNull { it.name.substringAfterLast('/').equals("ComicInfo.xml", true) }?.let { z.xml(it.name) }
+        val infoName = names.firstOrNull { it.substringAfterLast('/').equals("ComicInfo.xml", true) }
+        val number = pics.withIndex().associate { it.value to it.index + 1 }
+        val exts = HashMap<Int, String>(); var info: Document? = null
+        each(pics.toSet() + listOfNotNull(infoName)) { n, b ->
+            if (n == infoName) info = runCatching { Html.xml(Epub.decode(b)) }.getOrNull()
+            else { val i = number[n]; val x = EpubWriter.extOf(b); if (i != null && x != null && i !in exts) { exts[i] = x; w.file("img/p$i.$x", b) } }
+        }
         fun f(k: String) = info?.selectFirst(k)?.text()?.trim().orEmpty()
         w.title = listOf(f("Series"), f("Number").let { if (it.isEmpty()) "" else "#$it" }, f("Title")).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { name }
         w.authors = f("Writer").split(',').map { it.trim() }.filter { it.isNotEmpty() }
         w.fixed = true
         var folder: String? = null; var n = 0
-        val many = pics.map { it.name.substringBeforeLast('/', "") }.distinct().size > 1
+        val many = pics.map { it.substringBeforeLast('/', "") }.distinct().size > 1
         for (e in pics) {
-            val b = z.read(e.name) ?: continue
-            val ext = EpubWriter.extOf(b) ?: continue
+            val i = number.getValue(e); val ext = exts[i] ?: continue
             n++
-            w.file("img/p$n.$ext", b); if (n == 1) w.cover = "img/p1.$ext"
-            w.part("part$n.xhtml", """<img src="img/p$n.$ext"/>""")
+            if (n == 1) w.cover = "img/p$i.$ext"
+            w.part("part$n.xhtml", """<img src="img/p$i.$ext"/>""")
             w.pages += "$n" to "part$n.xhtml"
-            val dir = e.name.substringBeforeLast('/', "")
+            val dir = e.substringBeforeLast('/', "")
             if (many && dir != folder) { folder = dir; w.contents += EpubWriter.Entry(dir.substringAfterLast('/').ifEmpty { name }, "part$n.xhtml", 0) }
         }
         if (n == 0) throw BookException("There are no pages in this comic that could be read.")
+    }
+
+    fun cbz(file: File, name: String, w: EpubWriter) = ZipFile(file).use { z ->
+        comic(z.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList(), name, w) { wanted, take -> for (n in wanted) z.read(n)?.let { take(n, it) } }
+    }
+
+    private fun all(s: java.io.InputStream, size: Long): ByteArray? {
+        if (size > Epub.MAX_ENTRY) return null
+        val out = java.io.ByteArrayOutputStream(if (size > 0) size.toInt() else 8192); val buf = ByteArray(1 shl 16)
+        while (true) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > Epub.MAX_ENTRY) return null }
+        return out.toByteArray()
+    }
+
+    /** A comic packed as 7z (CB7), unpacked by Apache Commons Compress and XZ for Java; the pictures are read one after another. */
+    fun cb7(file: File, name: String, w: EpubWriter) {
+        val z = try { org.apache.commons.compress.archivers.sevenz.SevenZFile(file, org.apache.commons.compress.archivers.sevenz.SevenZFileOptions.builder().withMaxMemoryLimitInKb(192 * 1024).build()) }
+            catch (e: org.apache.commons.compress.PasswordRequiredException) { throw BookException("This 7z is locked with a password. eubooks opens it once it is packed without one.") }
+            catch (e: org.apache.commons.compress.MemoryLimitException) { throw BookException("This 7z was packed in a way that needs more memory to unpack than eubooks takes. Unpack it and pack the pictures as a zip named .cbz.") }
+            catch (e: java.io.IOException) { throw BookException("This 7z is damaged, or packed in a way eubooks can't unpack (${e.message ?: "unknown"}).") }
+        z.use {
+            val names = z.entries.filter { !it.isDirectory && it.name != null }.take(50_000).map { it.name.replace('\\', '/') }
+            if (names.none { isPage(it) }) throw BookException("This 7z holds no pictures. eubooks opens a 7z as a comic; if a book is inside, unpack it and add the book.")
+            try {
+                comic(names, name, w) { wanted, take ->
+                    while (true) {
+                        val e = z.nextEntry ?: break
+                        val n = e.name?.replace('\\', '/') ?: continue
+                        if (e.isDirectory || n !in wanted) continue
+                        all(object : java.io.InputStream() { override fun read() = z.read(); override fun read(b: ByteArray, o: Int, l: Int) = z.read(b, o, l) }, e.size)?.let { take(n, it) }
+                    }
+                }
+            } catch (e: org.apache.commons.compress.PasswordRequiredException) { throw BookException("This 7z is locked with a password. eubooks opens it once it is packed without one.") }
+            catch (e: org.apache.commons.compress.MemoryLimitException) { throw BookException("This 7z was packed in a way that needs more memory to unpack than eubooks takes. Unpack it and pack the pictures as a zip named .cbz.") }
+        }
+    }
+
+    /** A comic packed as tar (CBT). */
+    fun cbt(file: File, name: String, w: EpubWriter) {
+        fun <T> tar(use: (org.apache.commons.compress.archivers.tar.TarArchiveInputStream) -> T): T = org.apache.commons.compress.archivers.tar.TarArchiveInputStream(file.inputStream().buffered()).use(use)
+        val names = tar { t -> val out = ArrayList<String>(); while (out.size < 50_000) { val e = t.nextTarEntry ?: break; if (e.isFile) out += e.name }; out }
+        comic(names, name, w) { wanted, take -> tar { t -> while (true) { val e = t.nextTarEntry ?: break; if (e.isFile && e.name in wanted) all(t, e.size)?.let { take(e.name, it) } } } }
     }
 
     /** "page 2" before "page 10". */

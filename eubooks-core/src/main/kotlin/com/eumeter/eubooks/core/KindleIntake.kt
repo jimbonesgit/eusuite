@@ -20,7 +20,8 @@ import java.util.zip.ZipInputStream
  * - one passage shared from a Kindle app's selection → [KindleQuote]
  * - a book file (EPUB, PDF, MOBI, AZW… [BookFiles]) → a book for the library; a zip (a mail's attachments, a folder sent
  *   as one file) → what is inside it
- * - what eubooks can't read (KFX) is named and explained; no lock on a book is ever touched
+ * - a Kindle book in several files (its .azw with .azw.res and .azw.md beside it) sent as one zip → one book ([KindleParts])
+ * - what eubooks can't read is named and explained; no lock on a book is ever touched
  *
  * Nothing here fetches anything.
  */
@@ -48,9 +49,8 @@ object KindleIntake {
         val lower = name.lowercase()
         if (isZip(bytes)) return readZip(name, bytes)
         when (lower.substringAfterLast('.', "")) {
-            "kfx", "kfx-zip", "azw8" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes, "$name is a Kindle KFX file, a form Amazon doesn't publish. The same book as AZW3, MOBI or EPUB opens."))
-            "apnx", "sdr" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes, "$name is something a Kindle keeps beside a book, not the book itself."))
-            "azw", "azw3", "azw4", "mobi", "prc", "pdf", "fb2", "rtf" -> return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
+            "apnx", "sdr", "res", "voucher", "yjr", "yjf", "phl" -> return listOf(Piece(name, Format.NOT_READ, emptyList(), bytes, "$name is something a Kindle keeps beside a book, not the book itself."))
+            "azw", "azw3", "azw4", "mobi", "prc", "pdf", "fb2", "rtf", "kfx", "azw8", "doc", "cb7", "cbt" -> return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
         }
         val text = decode(bytes)
         return listOf(readText(name, text, bytes))
@@ -102,6 +102,7 @@ object KindleIntake {
         val entries = ArrayList<Pair<String, ByteArray>>()
         val large = ArrayList<String>()
         var isEpub = false
+        var kindleParts = false
         runCatching {
             ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
                 while (true) {
@@ -109,8 +110,9 @@ object KindleIntake {
                     if (e.name.equals("mimetype", true) || e.name.equals("META-INF/container.xml", true)) isEpub = true
                     if (e.isDirectory || entries.size >= 400) continue
                     val n = e.name.lowercase()
+                    if (KindleParts.isSide(e.name) && !n.endsWith(".voucher")) kindleParts = true
                     val wanted = n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".txt") || n.endsWith(".csv") ||
-                        listOf(".epub", ".pdf", ".mobi", ".azw", ".azw3", ".azw4", ".prc", ".fb2", ".docx", ".odt", ".rtf", ".cbz").any { n.endsWith(it) }
+                        listOf(".epub", ".pdf", ".mobi", ".azw", ".azw3", ".azw4", ".prc", ".fb2", ".docx", ".odt", ".rtf", ".cbz", ".kfx", ".azw8", ".doc", ".cb7", ".cbt").any { n.endsWith(it) }
                     if (!wanted) continue
                     val out = java.io.ByteArrayOutputStream()
                     val buf = ByteArray(1 shl 16)
@@ -122,6 +124,8 @@ object KindleIntake {
             }
         }
         if (isEpub || name.endsWith(".epub", true)) return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
+        // a Kindle book in its several files: together they are the book
+        if (kindleParts || name.endsWith(".kfx-zip", true)) return listOf(Piece(if (name.endsWith(".kfx-zip", true)) name else name.substringBeforeLast('.') + ".kfx-zip", Format.BOOK, emptyList(), bytes, "$name: a Kindle book in its files."))
         // a book of another kind that is a zip itself
         if (Regex("""\.(docx|docm|odt|cbz|fbz|fb2\.zip)$""").containsMatchIn(name.lowercase())) return listOf(Piece(name, Format.BOOK, emptyList(), bytes, "$name: a book."))
         val tooLarge = large.map { Piece(it, Format.NOT_READ, emptyList(), ByteArray(0), "$it is too large to be read inside $name: take it out of the zip and add it by itself.") }

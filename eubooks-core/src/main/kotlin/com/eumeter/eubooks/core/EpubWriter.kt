@@ -34,6 +34,8 @@ class EpubWriter(out: OutputStream) : AutoCloseable {
     val contents = ArrayList<Entry>()
     /** The printed book's pages: label → where it starts ("part3.xhtml#pg-12"). */
     val pages = ArrayList<Pair<String, String>>()
+    /** Where Kindle's own locations begin in this book (a Kindle file knows): location → "part3.xhtml#k120". Read back by [Epub.locations]. */
+    val locations = ArrayList<Pair<Int, String>>()
 
     init {
         val b = "application/epub+zip".toByteArray()
@@ -75,7 +77,8 @@ class EpubWriter(out: OutputStream) : AutoCloseable {
         }
         repeat(depth + 1) { list.append("</li></ol>") }
         val pageList = if (pages.isEmpty()) "" else pages.joinToString("", """<nav epub:type="page-list" hidden="hidden"><ol>""", "</ol></nav>") { (l, t) -> """<li><a href="${esc(t)}">${esc(l)}</a></li>""" }
-        put("nav.xhtml", """<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title></title></head><body><nav epub:type="toc">$list</nav>$pageList</body></html>""".toByteArray())
+        val locationList = if (locations.isEmpty()) "" else locations.joinToString("", """<nav epub:type="kindle-locations" hidden="hidden"><ol>""", "</ol></nav>") { (l, t) -> """<li><a href="${esc(t)}">$l</a></li>""" }
+        put("nav.xhtml", """<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title></title></head><body><nav epub:type="toc">$list</nav>$pageList$locationList</body></html>""".toByteArray())
         val opf = buildString {
             append("""<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">eubooks</dc:identifier>""")
             append("<dc:title>").append(esc(title)).append("</dc:title>")

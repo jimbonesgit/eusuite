@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
 import com.eumeter.eubooks.core.Annotation
 import com.eumeter.eubooks.core.BookCarry
+import com.eumeter.eubooks.core.KindleParts
 import com.eumeter.eubooks.core.BookException
 import com.eumeter.eubooks.core.BookFiles
 import com.eumeter.eubooks.core.BookKind
@@ -191,7 +192,7 @@ class Store(private val host: BooksHost, deviceName: String) {
                 if (!tmp.renameTo(to)) { tmp.copyTo(to, overwrite = true); tmp.delete() }
             }
             Epub.open(read).use { b -> o.put("title", b.title).put("authors", JSONArray(b.authors)).put("cover", b.cover.orEmpty()) }
-        } catch (e: BookException) { o.put("trouble", e.message ?: "This book can't be opened.") }
+        } catch (e: BookException) { o.put("trouble", e.message ?: "This book can't be opened."); if (e.keep) o.put("keep", true) }
         catch (e: Exception) { o.put("trouble", "This book can't be opened (${e.message ?: e.javaClass.simpleName}).") }
         catch (e: OutOfMemoryError) { o.put("trouble", "This book is too large for this device's memory.") }
         synchronized(lock) { facts[id] = o; runCatching { SafeFile.writeText(factsFile, facts.values.joinToString("\n", postfix = "\n")) } }
@@ -263,14 +264,43 @@ class Store(private val host: BooksHost, deviceName: String) {
      * Copies a chosen file into the library as it is (the original stays where it was), whatever kind of book it is.
      * The same book already there (same bytes) is not copied twice. Returns what happened, in words.
      */
-    fun add(name: String, open: () -> java.io.InputStream): String {
+    fun add(name: String, open: () -> java.io.InputStream): String = add(name, emptyList(), open)
+
+    /** Among [all] (path or name, and a way to read it), the files a Kindle keeps beside the book at [path]. */
+    fun sidesOf(path: String, all: Map<String, () -> java.io.InputStream>): List<Pair<String, () -> java.io.InputStream>> {
+        if (listOf(".azw", ".kfx", ".azw8").none { path.endsWith(it, true) }) return emptyList()
+        return KindleParts.sides(path, all.keys).mapNotNull { p -> all[p]?.let { p to it } }
+    }
+
+    /**
+     * A WHOLE FOLDER at once: every book in it and in the folders inside it, each known by what it is; what can't be read
+     * is named with why. A Kindle's own folders hold a book in several files (its .azw, .azw.res and .azw.md; a .kfx and
+     * its .sdr folder): those go in as one book. Kindle's notes stay the Kindle door's. Returns what happened, a sentence a book.
+     */
+    fun addFolder(folder: DoorFolder): List<String> {
+        val all = folder.files(depth = 8, limit = 20_000)
+        val beside = all.associate { it.path to it.open }
+        val found = all.filter { BookFiles.named(it.name) && !KindleParts.isSide(it.path) }
+        if (found.isEmpty()) return listOf("No books in ${folder.label}: ${BookFiles.WORDS} are taken.")
+        return found.map { f -> runCatching { add(f.name, sidesOf(f.path, beside), f.open) }.getOrElse { "${f.name}: ${it.message}" } }
+    }
+
+    /**
+     * [sides]: the files a Kindle keeps beside this book (core KindleParts: its pictures, its names). With a Kindle KFX
+     * book they go into the library as one file with it, so the book is whole there and on every device it is carried to.
+     */
+    fun add(name: String, sides: List<Pair<String, () -> java.io.InputStream>>, open: () -> java.io.InputStream): String {
         host.libraryDir.mkdirs()
-        val shown = name.substringAfterLast('/')
+        val given = name.substringAfterLast('/')
+        if (KindleParts.isSide(given)) return "$given: ${KindleParts.SIDE}"
+        val packed = sides.isNotEmpty() && runCatching { open().use { s -> val h = ByteArray(8); var n = 0; while (n < 8) { val r = s.read(h, n, 8 - n); if (r < 0) break; n += r }; KindleParts.isKfx(h.copyOf(n)) } }.getOrDefault(false)
+        val shown = if (packed) given.substringBeforeLast('.') + ".kfx-zip" else given
         if (!BookFiles.named(shown) && BookFiles.KNOWN_NOT.none { shown.endsWith(".$it", true) }) return "$shown isn't a kind of book eubooks knows. It opens ${BookFiles.WORDS}."
         val tmp = File(host.libraryDir, ".${UUID.randomUUID()}.part")
         try {
             val md = MessageDigest.getInstance("SHA-256")
-            open().use { input -> tmp.outputStream().use { out -> val buf = ByteArray(1 shl 16); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n); out.write(buf, 0, n) } } }
+            if (packed) java.security.DigestOutputStream(tmp.outputStream().buffered(), md).use { out -> KindleParts.pack(out, listOf(given to open) + sides) }
+            else open().use { input -> tmp.outputStream().use { out -> val buf = ByteArray(1 shl 16); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n); out.write(buf, 0, n) } } }
             val id = hex(md)
             bookFiles().firstOrNull { f -> f.length() == tmp.length() && idOf(f) == id }?.let { return "Already in your library (${it.name})." }
             val kind = try { BookFiles.kind(tmp, shown) } catch (e: BookException) { return "$shown: ${e.message}" }
@@ -280,7 +310,11 @@ class Store(private val host: BooksHost, deviceName: String) {
             // a PDF is long work and goes on behind the shelf; everything else is read now, so a book that can't be opened is said at once
             val b = if (kind == BookKind.PDF) null else prepare(target, idOf(target))
             keepIndex()
-            b?.trouble?.let { why -> target.delete(); synchronized(lock) { facts.remove(id) }; return "$shown: $why" }
+            b?.trouble?.let { why ->
+                // a file that is no fault of the person's and may open one day stays, said to be unreadable for now (a Kindle KFX book eubooks can't read yet)
+                if (synchronized(lock) { facts[id]?.optBoolean("keep") } == true) { libraryVersion++; return "$shown: $why" }
+                target.delete(); synchronized(lock) { facts.remove(id) }; return "$shown: $why"
+            }
             libraryVersion++
             return "Added ${b?.title ?: BookFiles.plainName(target.name)}."
         } finally { tmp.delete() }

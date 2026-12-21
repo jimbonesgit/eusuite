@@ -106,10 +106,12 @@ interface Book : AutoCloseable {
     val fixed: Boolean get() = false
     /** The printed book's pages, in order; empty when the book doesn't say. */
     val pages: List<PageMark> get() = emptyList()
+    /** Where Kindle's own locations begin (label: the location's number), for a book that came from a Kindle file; empty otherwise. */
+    val locations: List<PageMark> get() = emptyList()
     /** A link inside the book ("text/ch2.xhtml#x") → chapter and offset; null when it leads nowhere in the book. */
     fun locate(target: String): Pair<Int, Int>? = null
     override fun close() {}
 
     /** The book's words for searching and for placing imported highlights. */
-    fun bookText(): BookText = BookText(chapters.map { it.text })
+    fun bookText(): BookText = BookText(chapters.map { it.text }, locations.mapNotNull { m -> m.label.toIntOrNull()?.let { Triple(it, m.chapter, m.offset) } })
 }

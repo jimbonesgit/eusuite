@@ -39,30 +39,30 @@ class TreeFolder(private val cr: android.content.ContentResolver, private val tr
 
     override fun files(depth: Int, limit: Int): List<DoorFile> {
         val out = ArrayList<DoorFile>()
-        fun walk(docId: String, d: Int) {
+        fun walk(docId: String, d: Int, under: String) {
             val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
             val cols = arrayOf(
                 android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE, android.provider.DocumentsContract.Document.COLUMN_SIZE,
                 android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED,
             )
-            val dirs = ArrayList<String>()
+            val dirs = ArrayList<Pair<String, String>>()
             runCatching {
                 cr.query(children, cols, null, null, null)?.use { c ->
                     while (c.moveToNext() && out.size < limit) {
                         val id = c.getString(0) ?: continue
                         val name = c.getString(1) ?: continue
-                        if (c.getString(2) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) { if (d < depth) dirs += id; continue }
+                        if (c.getString(2) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) { if (d < depth) dirs += id to under + name + "/"; continue }
                         val size = if (c.isNull(3)) 0L else c.getLong(3)
                         val time = if (c.isNull(4)) 0L else c.getLong(4)
                         val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
-                        out += DoorFile(name, size, time, "$uri|$size|$time") { cr.openInputStream(uri) ?: error("The file couldn't be read.") }
+                        out += DoorFile(name, size, time, "$uri|$size|$time", under + name) { cr.openInputStream(uri) ?: error("The file couldn't be read.") }
                     }
                 }
             }
-            for (sub in dirs) if (out.size < limit) walk(sub, d + 1)
+            for ((sub, path) in dirs) if (out.size < limit) walk(sub, d + 1, path)
         }
-        walk(android.provider.DocumentsContract.getTreeDocumentId(tree), 0)
+        walk(android.provider.DocumentsContract.getTreeDocumentId(tree), 0, "")
         return out
     }
 }

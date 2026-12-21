@@ -17,6 +17,13 @@ class Folded internal constructor(val text: String, private val origin: IntArray
     /** Where folded character [i] starts in the original. [i] == [length] → the original's end. */
     fun start(i: Int): Int = if (i >= origin.size) originalLength else origin[i]
 
+    /** The folded place of original offset [o]: the first folded character that starts at or after it. */
+    fun at(o: Int): Int {
+        var lo = 0; var hi = origin.size
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (origin[mid] < o) lo = mid + 1 else hi = mid }
+        return lo
+    }
+
     /** The original offset just after folded range [from, to). */
     fun end(from: Int, to: Int): Int {
         if (to <= from) return start(from)

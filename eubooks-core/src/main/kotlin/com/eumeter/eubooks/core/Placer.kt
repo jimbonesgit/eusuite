@@ -5,10 +5,17 @@ package com.eumeter.eubooks.core
  * order), as the reader lays them out. Folded once for searching; a match in
  * the folded whole maps back to a chapter and a range of its real text.
  */
-class BookText(val chapters: List<String>) {
+class BookText(val chapters: List<String>, marks: List<Triple<Int, Int, Int>> = emptyList()) {
     internal val folded: List<Folded> = chapters.map { Fold.fold(it) }
     internal val starts: IntArray
     internal val all: String
+    /**
+     * What the book itself says of Kindle's locations ([marks]: location, chapter, offset; a book read from a Kindle
+     * file has them): location → place in [all]. The placer trusts it when the highlights agree with it.
+     */
+    internal val known: List<Pair<Int, Int>> by lazy {
+        marks.filter { it.second in folded.indices }.map { (l, c, o) -> l to starts[c] + folded[c].at(o) }.sortedWith(compareBy({ it.first }, { it.second }))
+    }
 
     init {
         val sb = StringBuilder()
@@ -72,7 +79,10 @@ object Placer {
             val occ = occurrences(g, q, 0, g.length, 2)
             if (occ.size == 1) hits[h] = Hit(occ[0], occ[0] + q.length, 1.0, true)
         }
-        val calibration = rising(hits.mapNotNull { (c, hit) -> c.locStart?.let { it to hit.start } })
+        val found = rising(hits.mapNotNull { (c, hit) -> c.locStart?.let { it to hit.start } })
+        // the book's own word on its locations (a Kindle file's), when what was found agrees with it: the same edition
+        val own = rising(text.known)
+        val calibration = if (own.size >= 2 && found.count { (l, p) -> kotlin.math.abs(expectedAt(l, own, totalLoc, g.length) - p) <= 1500 } * 5 >= found.size * 4) own else found
         fun expected(loc: Int): Int = expectedAt(loc, calibration, totalLoc, g.length)
 
         // 2. the rest

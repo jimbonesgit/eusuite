@@ -78,7 +78,7 @@ class KindleDoorTest {
         assertEquals(2, KindleIntake.read("My Clippings.txt", utf16).single().books.size)
         assertEquals(KindleIntake.Format.BOOK, KindleIntake.read("B00ABC.azw3", byteArrayOf(1, 2, 3)).single().format)
         assertEquals(KindleIntake.Format.BOOK, KindleIntake.read("notes.pdf", "%PDF-1.4".toByteArray()).single().format)
-        assertEquals(KindleIntake.Format.NOT_READ, KindleIntake.read("B00ABC.kfx", byteArrayOf(1, 2, 3)).single().format)
+        assertEquals(KindleIntake.Format.BOOK, KindleIntake.read("B00ABC.kfx", byteArrayOf(1, 2, 3)).single().format)
         assertEquals(KindleIntake.Format.NOT_READ, KindleIntake.read("shopping.txt", "milk\neggs".toByteArray()).single().format)
     }
 

@@ -459,7 +459,7 @@ internal class Mobi private constructor(private val f: RandomAccessFile) : AutoC
         private const val NONE = 0xffffffffL
         private val CP1252 = charset("windows-1252")
         private const val BROKEN = "This book's file is damaged, or of a kind eubooks doesn't know: it couldn't be read."
-        const val LOCKED = "This book is locked to Amazon's apps (DRM), and eubooks opens no locks. Highlights from it can still come over: you need a copy of the book without a lock."
+        const val LOCKED = BookFiles.LOCKED
         private val LANG = mapOf(1 to "ar", 4 to "zh", 5 to "cs", 6 to "da", 7 to "de", 8 to "el", 9 to "en", 10 to "es", 11 to "fi", 12 to "fr", 13 to "he", 14 to "hu", 15 to "is", 16 to "it",
             17 to "ja", 18 to "ko", 19 to "nl", 20 to "no", 21 to "pl", 22 to "pt", 24 to "ro", 25 to "ru", 26 to "hr", 27 to "sk", 29 to "sv", 30 to "th", 31 to "tr", 34 to "uk", 42 to "vi")
 

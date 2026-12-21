@@ -8,6 +8,7 @@ enum class BookKind(val label: String, val ext: String) {
     EPUB("EPUB", "epub"), PDF("PDF", "pdf"), MOBI("Kindle", "mobi"), FB2("FB2", "fb2"), FB2ZIP("FB2", "fb2.zip"),
     TXT("Text", "txt"), MARKDOWN("Markdown", "md"), HTML("Web page", "html"), DOCX("Word", "docx"), ODT("OpenDocument", "odt"),
     RTF("RTF", "rtf"), CBZ("Comic", "cbz"),
+    KFX("Kindle", "kfx"), CB7("Comic", "cb7"), CBT("Comic", "cbt"), DOC("Word", "doc"),
 }
 
 /**
@@ -18,8 +19,11 @@ enum class BookKind(val label: String, val ext: String) {
  */
 object BookFiles {
     /** The names a library folder's books go by. */
-    val EXTENSIONS = listOf("epub", "pdf", "mobi", "azw", "azw3", "azw4", "prc", "pdb", "fb2", "fb2.zip", "fbz", "txt", "text", "md", "markdown", "html", "htm", "xhtml", "docx", "docm", "odt", "rtf", "cbz")
-    const val WORDS = "EPUB, PDF, Kindle (MOBI, AZW, AZW3), FB2, Word, OpenDocument, RTF, text, Markdown, web pages and comics (CBZ)"
+    val EXTENSIONS = listOf("epub", "pdf", "mobi", "azw", "azw3", "azw4", "prc", "pdb", "fb2", "fb2.zip", "fbz", "txt", "text", "md", "markdown", "html", "htm", "xhtml", "docx", "docm", "odt", "rtf", "cbz", "kfx", "azw8", "kfx-zip", "cb7", "cbt", "doc")
+    const val WORDS = "EPUB, PDF, Kindle (MOBI, AZW, AZW3, KFX), FB2, Word (.docx and .doc), OpenDocument, RTF, text, Markdown, web pages and comics (CBZ, CB7, CBT)"
+    /** Said of every book with a lock on it: what it is, that no lock is ever touched, and what the person can do. */
+    const val LOCKED = "This book is locked to the shop's own apps (DRM). eubooks opens no locks and takes none off, ever. What you can do: add a copy of the same book that has no lock " +
+        "(one sold without, from the publisher or another shop) and your Kindle highlights go into it; or bring the highlights alone, and they are kept with their words, unplaced."
 
     fun named(name: String) = EXTENSIONS.any { name.endsWith(".$it", true) }
     /** [name] without its kind ("The Whale.fb2.zip" → "The Whale"). */
@@ -37,16 +41,18 @@ object BookFiles {
         if (ascii.startsWith("PK\u0003\u0004") || ascii.startsWith("PK\u0005\u0006")) return zipped(file, ext)
         if (head.size >= 68 && ascii.substring(60, 68) in setOf("BOOKMOBI", "TEXtREAd")) return BookKind.MOBI
         if (ascii.startsWith("{\\rtf")) return BookKind.RTF
+        if (Kfx.isContainer(head)) return BookKind.KFX
+        if (ascii.startsWith("7z\u00BC\u00AF\u0027\u001C")) return BookKind.CB7
+        if (ascii.startsWith("\u00D0\u00CF\u0011\u00E0")) return BookKind.DOC
+        if (head.size >= 263 && ascii.substring(257, 262) == "ustar" && ext in setOf("cbt", "tar")) return BookKind.CBT
         when {
-            ascii.startsWith("\u00EADRMION\u00EE") -> throw BookException("This is a Kindle book with a lock (KFX, DRM). eubooks can't open a locked book.")
-            ascii.startsWith("CONT\u0002") || ext in setOf("kfx", "azw8") -> throw BookException("This is a Kindle KFX file, a form Amazon doesn't publish. eubooks can't read it yet. The same book as AZW3, MOBI or EPUB opens.")
+            Kfx.isLocked(head) -> throw BookException(LOCKED)
+            ext in setOf("kfx", "azw8", "kfx-zip") -> throw BookException("This file is named as a Kindle KFX book and isn't one inside, so it can't be read.")
             ascii.startsWith("TPZ") || ext == "tpz" || ext == "azw1" -> throw BookException("This is a Kindle Topaz file, an old form eubooks can't read. The same book as AZW3, MOBI or EPUB opens.")
-            ascii.startsWith("Rar!") || ext == "cbr" -> throw BookException("This comic is packed as RAR (CBR). eubooks opens CBZ: unpack it and pack the pictures as a zip named .cbz.")
-            ascii.startsWith("7z\u00BC\u00AF") || ext == "cb7" -> throw BookException("This is packed as 7z. eubooks opens CBZ: unpack it and pack the pictures as a zip named .cbz.")
+            ascii.startsWith("Rar!") || ext == "cbr" -> throw BookException("This comic is packed as RAR (CBR), which eubooks can't unpack. It opens CBZ, CB7 and CBT: unpack it and pack the pictures as a zip named .cbz.")
             ascii.startsWith("AT&TFORM") -> throw BookException("This is a DjVu file. eubooks can't read DjVu yet; saved as a PDF it opens.")
             ascii.startsWith("ITOLITLS") -> throw BookException("This is a Microsoft LIT book. eubooks can't read LIT yet; as EPUB it opens.")
             ascii.startsWith("ITSF") -> throw BookException("This is a Windows help file (CHM). eubooks can't read CHM yet.")
-            ascii.startsWith("\u00D0\u00CF\u0011\u00E0") -> throw BookException("This is an old Word file (.doc). Saved as .docx it opens in eubooks.")
         }
         // words: what their beginning says they are
         val words = Epub.decode(head).trimStart('\uFEFF', ' ', '\n', '\r', '\t')
@@ -70,6 +76,7 @@ object BookFiles {
             "word/document.xml" in low -> BookKind.DOCX
             "content.xml" in low && "meta-inf/manifest.xml" in low && ext !in setOf("ods", "odp") -> BookKind.ODT
             low.any { it.endsWith(".fb2") } -> BookKind.FB2ZIP
+            ext == "kfx-zip" || low.any { it.endsWith(".kfx") || it.endsWith(".azw8") || it.endsWith(".azw.res") || it.endsWith(".azw.md") } -> BookKind.KFX
             ext == "cbz" || pictures > 0 && pictures >= low.size * 0.8 -> BookKind.CBZ
             ext == "epub" -> throw BookException("This isn't an EPUB: it has no META-INF/container.xml.")
             else -> throw BookException("This zip doesn't hold a book eubooks knows. It opens $WORDS.")
@@ -87,6 +94,7 @@ object BookFiles {
             when (kind) {
                 BookKind.EPUB -> file.copyTo(out, overwrite = true)
                 BookKind.PDF -> pdf(file, called, out, pdf)
+                BookKind.KFX -> Kfx.convert(file, out, called)
                 BookKind.MOBI -> Mobi.convert(file, out, called)?.let { inner ->
                     // a Kindle book that is a PDF inside ("print replica"): kept beside the book, for its own pages
                     val own = innerPdf(out)
@@ -103,6 +111,9 @@ object BookFiles {
                         BookKind.DOCX -> PlainBooks.docx(file, called, w)
                         BookKind.ODT -> PlainBooks.odt(file, called, w)
                         BookKind.RTF -> PlainBooks.rtf(small(file), called, w)
+                        BookKind.DOC -> PlainBooks.txt(OldWord.paragraphs(small(file)).joinToString("\n\n").toByteArray(), called, w)
+                        BookKind.CB7 -> PlainBooks.cb7(file, called, w)
+                        BookKind.CBT -> PlainBooks.cbt(file, called, w)
                         else -> PlainBooks.cbz(file, called, w)
                     }
                     if (w.title.isBlank()) w.title = called
@@ -110,6 +121,7 @@ object BookFiles {
             }
         } catch (e: BookException) { out.delete(); throw e }
         catch (e: OutOfMemoryError) { out.delete(); throw BookException("This book is too large for this device's memory.") }
+        catch (e: StackOverflowError) { out.delete(); throw BookException("This ${kind.label} file is nested deeper than a book is, and can't be read.") }
         catch (e: Exception) { out.delete(); throw BookException("This ${kind.label} file is damaged or made in a way eubooks doesn't know (${e.message ?: e.javaClass.simpleName}).") }
     }
 
@@ -117,7 +129,7 @@ object BookFiles {
     fun innerPdf(out: File) = File(out.parentFile, plainName(out.name) + ".pdf")
 
     /** Kinds eubooks knows and can't open; their names are known so the person is told why, and what does open. */
-    val KNOWN_NOT = listOf("kfx", "azw8", "azw1", "tpz", "kfx-zip", "cbr", "cb7", "djvu", "djv", "lit", "chm", "doc")
+    val KNOWN_NOT = listOf("azw1", "tpz", "cbr", "rar", "djvu", "djv", "lit", "chm")
 
     private fun pdf(file: File, name: String, out: File, opener: PdfOpener?) {
         val o = opener ?: throw BookException("PDFs can't be opened here.")

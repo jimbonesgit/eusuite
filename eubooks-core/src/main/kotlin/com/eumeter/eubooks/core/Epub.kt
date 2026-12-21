@@ -10,7 +10,8 @@ import java.net.URLDecoder
 import java.util.zip.ZipFile
 
 /** Told to the person as it is ("This EPUB has no list of its chapters."). */
-class BookException(message: String) : Exception(message)
+/** [keep]: the file is no fault of the person's and may open one day, so it stays in the library, said to be unreadable for now. */
+class BookException(message: String, val keep: Boolean = false) : Exception(message)
 
 /**
  * AN EPUB (2 or 3), read the way the format says: META-INF/container.xml names
@@ -126,6 +127,14 @@ class Epub private constructor(private val zip: ZipFile) : Book {
     }
 
     override val pages: List<PageMark> by lazy { runCatching { readPages() }.getOrNull() ?: emptyList() }
+
+    override val locations: List<PageMark> by lazy {
+        runCatching {
+            val dir = navHref.orEmpty().substringBeforeLast('/', "")
+            nav("kindle-locations", false)?.allElements.orEmpty().filter { it.tagName() == "a" && it.text().trim().toIntOrNull() != null }
+                .mapNotNull { a -> locate(resolve(dir, a.attr("href")))?.let { (c, o) -> PageMark(a.text().trim(), c, o) } }
+        }.getOrNull() ?: emptyList()
+    }
 
     /** The navigation page's list of that kind ("toc", "page-list"), and the folder its links start from. */
     private fun nav(kind: String, orFirst: Boolean): Element? {

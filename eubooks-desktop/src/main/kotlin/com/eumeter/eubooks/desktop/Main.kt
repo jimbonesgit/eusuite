@@ -53,7 +53,7 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
         val d = java.awt.FileDialog(null as java.awt.Frame?, "Add books", java.awt.FileDialog.LOAD)
         d.isMultipleMode = true
-        d.setFilenameFilter { _, name -> com.eumeter.eubooks.core.BookFiles.named(name) }
+        d.setFilenameFilter { _, name -> com.eumeter.eubooks.core.BookFiles.named(name) || com.eumeter.eubooks.core.KindleParts.isSide(name) }
         d.isVisible = true
         val files = d.files.orEmpty().toList()
         if (files.isNotEmpty()) onChosen(files.map { f -> f.name to { f.inputStream() } })

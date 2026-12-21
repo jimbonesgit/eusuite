@@ -2,7 +2,7 @@
  "app": "eubooks",
  "line": "A quiet reader for your own books that brings your Kindle highlights with it.",
  "about": [
-  "eubooks opens the books you own, whatever kind of file they are: EPUB, PDF, Kindle files (MOBI, AZW, AZW3), FB2, Word, text, web pages and comics. On the phone and the computer. Pages curl under your finger, or slide, or simply change.",
+  "eubooks opens the books you own, whatever kind of file they are: EPUB, PDF, Kindle files (MOBI, AZW, AZW3, and KFX without a lock), FB2, Word, text, web pages and comics. On the phone and the computer. Pages curl under your finger, or slide, or simply change.",
   "If you come from a Kindle, it takes in your highlights and notes and puts each one at its place in your own copy of the book. What it cannot place, it keeps and shows you.",
   "It asks for no permission at all and has no internet. If you have eusync, that can carry your books, highlights and places between your devices."
  ],
@@ -129,7 +129,7 @@
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
  },
  "notyet": [
-  "A book with a shop's lock cannot be opened here; you need your own copy without one. Kindle's newer KFX files are not read either.",
+  "A book with a shop's lock cannot be opened here; you need your own copy without one, or keep its highlights with their words, unplaced.", "Kindle's KFX files are read from public descriptions and were proven only on made-up files: a real one may not open yet. It then stays on the shelf and says so.", "Comics packed as RAR (CBR), DjVu, LIT and CHM files are not opened; eubooks says what to do instead.", "An old Word file (.doc) comes in as plain text, without its bold, its pictures or its footnotes.",
   "A scanned PDF is pictures: its words cannot be searched or highlighted.",
   "In a PDF, tables and formulas may come out as plain lines; its own pages are there for those.",
   "No typeface beyond the two.",
@@ -137,7 +137,7 @@
   "The helper for all books at once has been tried only on a stand-in page."
  ],
  "source": "eubooks",
- "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT) and Apache PDFBox with its Android port (Apache 2.0).",
+ "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT), Apache PDFBox with its Android port (Apache 2.0), and Apache Commons Compress (Apache 2.0) with XZ for Java (public domain) for comics packed as 7z.",
  "shots": [
   {
    "file": "eubooks-library.webp",
@@ -189,7 +189,12 @@
   {
    "date": "2026-12-21",
    "items": [
-    "Add a folder of books: every book in a folder and the folders inside it comes in at once, of every kind eubooks reads (on the shelf when it is empty, and in the gear)."
+    "Add a folder of books: every book in a folder and the folders inside it comes in at once, of every kind eubooks reads (on the shelf when it is empty, and in the gear).",
+    "Kindle's newer files (KFX: what Kindle for PC and newer e-readers download) open when they have no lock. A Kindle folder's several files for one book go in as one book.",
+    "A highlight from such a book goes exactly where its Kindle location says, also when the same words stand twice in the book.",
+    "A KFX file eubooks can't read yet stays on the shelf and says so; it is tried again when eubooks learns more. This reader was proven only on files made for its own tests.",
+    "A locked book says plainly that it is locked, that eubooks opens no locks, and what you can do instead.",
+    "Old Word files (.doc) open as text. Comics packed as 7z or tar (CB7, CBT) open beside CBZ."
    ]
   },
   {

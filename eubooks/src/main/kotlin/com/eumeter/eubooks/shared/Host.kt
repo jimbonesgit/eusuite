@@ -84,8 +84,8 @@ interface BooksHost {
     @Composable fun Back(enabled: Boolean, onBack: () -> Unit)
 }
 
-/** A file in a folder the person chose: its name, size, time, a key that changes when it does, and a way to read it. */
-class DoorFile(val name: String, val size: Long, val modified: Long, val key: String, val open: () -> java.io.InputStream)
+/** A file in a folder the person chose: its name, size, time, a key that changes when it does, a way to read it, and where it stands in that folder ("Kindle/B00X/B00X.azw"). */
+class DoorFile(val name: String, val size: Long, val modified: Long, val key: String, val path: String = name, val open: () -> java.io.InputStream)
 
 /** A folder the person chose, listed (with its folders inside, to [depth]). */
 interface DoorFolder {
@@ -97,7 +97,7 @@ interface DoorFolder {
 class FileFolder(val dir: File, override val label: String = dir.path) : DoorFolder {
     override fun files(depth: Int, limit: Int): List<DoorFile> =
         dir.walkTopDown().maxDepth(depth).onEnter { !it.name.startsWith(".") || it == dir }.filter { it.isFile && !it.name.startsWith(".") }.take(limit)
-            .map { f -> DoorFile(f.name, f.length(), f.lastModified(), "${f.path}|${f.length()}|${f.lastModified()}") { f.inputStream() } }.toList()
+            .map { f -> DoorFile(f.name, f.length(), f.lastModified(), "${f.path}|${f.length()}|${f.lastModified()}", f.relativeTo(dir).invariantSeparatorsPath) { f.inputStream() } }.toList()
 }
 
 /** A place eubooks looks in by itself. [notesOnly]: only Kindle notes are taken from it, nothing else. [depth]: how deep. */

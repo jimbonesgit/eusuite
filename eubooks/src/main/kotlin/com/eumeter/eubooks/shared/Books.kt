@@ -132,7 +132,8 @@ fun LibraryScreen(
         scope.launch {
             // the same door as a drop: a web page or a text may be Kindle's notes, everything else is a book
             val words = kindle?.receive(chosen)?.also { kindle.dismiss() }
-                ?: withContext(Dispatchers.IO) { chosen.map { (name, input) -> runCatching { store.add(name, input) }.getOrElse { "$name: ${it.message}" } } }
+                ?: withContext(Dispatchers.IO) { chosen.filter { (n, _) -> !com.eumeter.eubooks.core.KindleParts.isSide(n) || chosen.none { m -> n in com.eumeter.eubooks.core.KindleParts.sides(m.first, chosen.map { it.first }) } }
+                    .map { (name, input) -> runCatching { store.add(name, store.sidesOf(name, chosen.toMap()), input) }.getOrElse { "$name: ${it.message}" } } }
             said = gathered(words).joinToString("\n"); version++
         }
     }
@@ -142,11 +143,7 @@ fun LibraryScreen(
         if (folder == null) return@chooseFolder
         scope.launch {
             said = "Looking in ${folder.label}…"; version++
-            val words = withContext(Dispatchers.IO) {
-                val found = folder.files(depth = 8, limit = 20_000).filter { com.eumeter.eubooks.core.BookFiles.named(it.name) }
-                if (found.isEmpty()) listOf("No books in ${folder.label}: ${com.eumeter.eubooks.core.BookFiles.WORDS} are taken.")
-                else found.map { f -> runCatching { store.add(f.name, f.open) }.getOrElse { "${f.name}: ${it.message}" } }
-            }
+            val words = withContext(Dispatchers.IO) { store.addFolder(folder) }
             said = gathered(words).joinToString("\n"); version++
         }
     }
