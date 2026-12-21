@@ -65,17 +65,17 @@ object EuFamilyTheme {
 
     val light: ColorScheme = lightColorScheme(
         primary = AmberGlowDim, onPrimary = OnSurfaceWarm,
-        secondaryContainer = Color(0xFFE6DCCB), onSecondaryContainer = Color(0xFF1A130A),
-        background = Color(0xFFF5EFE6), onBackground = Color(0xFF1A130A),
-        surface = Color(0xFFEDE5D8), onSurface = Color(0xFF1A130A),
-        surfaceVariant = Color(0xFFE6DCCB), onSurfaceVariant = Color(0xFF5E544A),
+        secondaryContainer = EuPalette.LightTop, onSecondaryContainer = EuPalette.LightInk,
+        background = EuPalette.LightPage, onBackground = EuPalette.LightInk,
+        surface = Color(0xFFEDE5D8), onSurface = EuPalette.LightInk,
+        surfaceVariant = EuPalette.LightTop, onSurfaceVariant = Color(0xFF5E544A),
         // the same roles in the light look: warm paper, a step darker each (never Material's lilac greys)
-        surfaceDim = Color(0xFFE0D6C6), surfaceBright = Color(0xFFF5EFE6),
-        surfaceContainerLowest = Color(0xFFFBF7F1), surfaceContainerLow = Color(0xFFF5EFE6),
+        surfaceDim = Color(0xFFE0D6C6), surfaceBright = EuPalette.LightPage,
+        surfaceContainerLowest = Color(0xFFFBF7F1), surfaceContainerLow = EuPalette.LightPage,
         surfaceContainer = Color(0xFFF1EADF), surfaceContainerHigh = Color(0xFFEBE3D5),
-        surfaceContainerHighest = Color(0xFFE6DCCB),
+        surfaceContainerHighest = EuPalette.LightTop,
         surfaceTint = AmberGlowDim,
-        inverseSurface = Color(0xFF2E2820), inverseOnSurface = OnSurfaceWarm, inversePrimary = AmberGlow,
+        inverseSurface = EuPalette.SurfaceOverlay, inverseOnSurface = OnSurfaceWarm, inversePrimary = AmberGlow,
         outline = Color(0xFF8A7D6E), outlineVariant = Color(0xFFD3C8B6),
         error = WarmError,
     )
@@ -98,7 +98,7 @@ object EuFamilyTheme {
     fun withAccent(base: ColorScheme, accent: Color?): ColorScheme {
         if (accent == null) return base
         fun mix(a: Color, b: Color, t: Float) = Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
-        val on = if (accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f) Color(0xFF14110E) else Color(0xFFE4DACD)
+        val on = if (accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f) EuPalette.BackgroundDeep else EuPalette.OnSurfaceWarm
         return base.copy(primary = accent, onPrimary = on, surfaceTint = accent, primaryContainer = mix(accent, Color.Black, 0.45f),
             onPrimaryContainer = mix(accent, Color.White, 0.55f), tertiary = mix(accent, Color.White, 0.35f))
     }

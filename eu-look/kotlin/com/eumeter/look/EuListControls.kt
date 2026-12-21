@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -325,12 +324,12 @@ fun <V> EuViewPick(
     tooltip: EuTooltip? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    Row(modifier.clip(RoundedCornerShape(50)).background(c.surfaceVariant).selectableGroup()) {
+    Row(modifier.clip(EuShapes.Pill).background(c.surfaceVariant).selectableGroup()) {
         for (option in options) {
             val on = option.value == selected
             val segment: @Composable () -> Unit = {
                 Box(
-                    Modifier.clip(RoundedCornerShape(50))
+                    Modifier.clip(EuShapes.Pill)
                         .then(if (on) Modifier.background(c.primary.copy(alpha = 0.20f)) else Modifier)
                         .selectable(selected = on, role = Role.Tab, onClick = { onSelect(option.value) })
                         .pointerHoverIcon(PointerIcon.Hand)

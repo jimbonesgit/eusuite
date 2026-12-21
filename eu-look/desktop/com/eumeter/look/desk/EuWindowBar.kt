@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desk.X11
 import java.awt.Cursor
 import java.awt.Frame
+import com.eumeter.look.EuShapes
 
 /**
  * A WINDOW WHOSE TABS ARE ITS TITLE BAR (docs/SHARED_TABS.md §7): an
@@ -103,7 +103,7 @@ private fun Button(says: String, what: String, hover: Color? = null, act: () -> 
     val over by source.collectIsHoveredAsState()
     val ink = if (over && hover != null) Color.White else MaterialTheme.colorScheme.onSurface
     val ground = if (over) hover ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent
-    Box(Modifier.size(30.dp, 26.dp).clip(RoundedCornerShape(8.dp)).background(ground).hoverable(source)
+    Box(Modifier.size(30.dp, 26.dp).clip(EuShapes.Small).background(ground).hoverable(source)
         .clickable(source, indication = null, onClickLabel = says, onClick = act), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(16.dp)) {
             val u = size.width / 16f

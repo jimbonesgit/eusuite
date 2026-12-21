@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -63,7 +62,7 @@ fun <T> EuDragColumn(
             val lifted = from
             val shift = if (lifted == null) 0f else euDragShift(index, lifted, target(), dy, heights[lifted] ?: 0)
             val dragging = index == lifted
-            val shape = RoundedCornerShape(12.dp)
+            val shape = EuShapes.Card
             val grip = Modifier.pointerInput(index, count) {
                 detectDragGestures(
                     onDragStart = { if (canMove(index)) { from = index; dy = 0f } },

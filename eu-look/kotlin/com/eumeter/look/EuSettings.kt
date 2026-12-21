@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -184,7 +183,7 @@ fun EuSettingAnchor(vararg labels: String, modifier: Modifier = Modifier, conten
         lit = true; delay(1600); lit = false
     }
     val ground by animateColorAsState(if (lit) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent, tween(350), label = "landed")
-    Column(modifier.fillMaxWidth().bringIntoViewRequester(place).background(ground, RoundedCornerShape(8.dp))) { content() }
+    Column(modifier.fillMaxWidth().bringIntoViewRequester(place).background(ground, EuShapes.Small)) { content() }
 }
 
 /**
@@ -245,7 +244,7 @@ private fun FirstPage(
                 placeholder = { Text("Search settings", maxLines = 1) },
                 leadingIcon = { Icon(EuIcons.Search, contentDescription = null) },
                 trailingIcon = if (state.query.isEmpty()) null else ({ IconButton(onClick = { state.query = "" }) { Icon(EuIcons.Close, contentDescription = "Clear search") } }),
-                shape = RoundedCornerShape(12.dp),
+                shape = EuShapes.Card,
             )
             Spacer(Modifier.height(8.dp))
             val words = state.query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -261,7 +260,7 @@ private fun FirstPage(
                     val g = groups.first { it.id == h.group }
                     if (h.label == null) GroupRow(g) { state.go(g.id) }
                     else Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { state.go(h.group, h.label) }.padding(vertical = 10.dp),
+                        Modifier.fillMaxWidth().clip(EuShapes.Card).clickable { state.go(h.group, h.label) }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(g.icon, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
@@ -282,10 +281,10 @@ private fun FirstPage(
 private fun GroupRow(g: EuSettingsGroup, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(EuShapes.Card).clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).background(colors.surfaceContainerHigh, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(colors.surfaceContainerHigh, EuShapes.Card), contentAlignment = Alignment.Center) {
             Icon(g.icon, contentDescription = null, Modifier.size(22.dp), tint = colors.primary)
         }
         Spacer(Modifier.width(14.dp))
