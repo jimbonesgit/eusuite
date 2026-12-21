@@ -256,3 +256,11 @@ wait, and what to look at on the phone are in
 
 Not tried on a phone: the worker's lanes compile and were read through; only
 the engine (`eusync-core`) is under test.
+
+- Second round, same day: the look asks another device's live journal by its
+  id when the listing says it is unchanged (`Endpoint.sigNow`, at most
+  `MirrorSync.SIG_NOW_MAX` a look); an overdue look (35 min) goes at once on
+  any word from eumeter (`EusyncWorker.lookOverdueMs`); the history shows a
+  folded row's span, keeps a quiet row's words (`SyncNote.shown`) and writes a
+  gap row (`SyncNote.gapNote`); eumeter's hourly pass at open waits for
+  eusync's report. docs/EUSYNC_LATE_ARRIVAL_2026-12-21.md, "Second round".

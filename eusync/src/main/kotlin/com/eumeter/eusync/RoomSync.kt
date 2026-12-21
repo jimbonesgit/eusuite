@@ -172,6 +172,15 @@ class RoomSync(
             }
             currentOp = "$subject \u2014 starting"
             lastOp = currentOp
+            // A LONG SILENCE IS A ROW OF ITS OWN (Jim, 2026-12-21: nothing in the history from 18:00 to 19:39, and
+            // no way to tell passes that found nothing from passes that never ran). The first run after more than
+            // twice the timed pass's period without a look says how long it had been.
+            if (changedPath == null || quick) store.lookedAt(room.key).takeIf { it > 0L }?.let { last ->
+                val gap = System.currentTimeMillis() - last
+                if (gap > com.eumeter.eusync.core.SyncNote.GAP_WORTH_SAYING_MS) {
+                    store.addSyncEvent(room.name, ok = true, skipped = true, note = com.eumeter.eusync.core.SyncNote.gapNote(gap))
+                }
+            }
             // Deliberately NOT reporting "started" here: most runs now end
             // instantly on the fast path, and announcing a carry that never
             // happens makes eumeter flash "carrying…" on every trigger. The
@@ -823,6 +832,7 @@ class RoomSync(
                     looked = got != null,
                     lookFailed = got == null,
                     retrySoon = got == null || got.retrySoon,
+                    listingBehind = got?.listingBehind ?: emptyList(),
                 )
             }
             // ESCALATION IS RATIONED. The periodic tick may escalate a

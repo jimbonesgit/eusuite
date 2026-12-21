@@ -122,7 +122,19 @@ class EusyncWorker(
             val last = store.lastTickAt()
             val now = System.currentTimeMillis()
             if (last > 0L && now - last > 25 * 60_000L) {
-                log("LATE: ${(now - last) / 60_000L} min since the last timed pass (every 15 min is asked for; Android held it back, or the phone was off)")
+                // with what could have held it: the timed pass waits for a battery that is not low, and Android
+                // holds an app that is not Unrestricted
+                val battery = runCatching {
+                    applicationContext.getSystemService(android.os.BatteryManager::class.java)
+                        ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                }.getOrNull()
+                val unrestricted = runCatching {
+                    applicationContext.getSystemService(android.os.PowerManager::class.java)
+                        ?.isIgnoringBatteryOptimizations(applicationContext.packageName)
+                }.getOrNull()
+                log("LATE: ${(now - last) / 60_000L} min since the last timed pass (every 15 min is asked for; Android held it back, or the phone was off)" +
+                    " | battery now ${battery ?: "?"}%, charging ${isCharging(applicationContext)}, battery setting " +
+                    (when (unrestricted) { true -> "Unrestricted"; false -> "NOT Unrestricted"; else -> "unknown" }))
             }
             store.setLastTickAt(now)
         }
@@ -1168,10 +1180,26 @@ class EusyncWorker(
          * reconciliation queued behind it would defeat that. Cheap enough
          * to be worth offering as its own button.
          */
+        /**
+         * THE LAST LOOK IN THE FOLDER IS OLDER THAN TWICE THE TIMED PASS'S PERIOD (Jim, 2026-12-21). The timed pass is
+         * Android's to run, and when Android does not run it nothing in eusync is awake to notice. Whatever does wake
+         * the app (any word from eumeter) asks this, and an overdue look goes now: expedited, without the grace.
+         */
+        fun lookOverdueMs(context: Context): Long = runCatching {
+            val store = EusyncStore.get(context)
+            if (store.paused) return@runCatching 0L
+            val main = store.rooms().firstOrNull { it.kind == "main" && it.mirrored } ?: return@runCatching 0L
+            val last = store.lookedAt(main.key)
+            val gap = System.currentTimeMillis() - last
+            if (last > 0L && gap > com.eumeter.eusync.core.SyncNote.GAP_WORTH_SAYING_MS) gap else 0L
+        }.getOrDefault(0L)
+
         fun quickSyncNow(
             context: Context, changedPath: String? = null, append: Boolean = false,
             /** eumeter's automatic ask: a short grace, and it holds while the screen is up (Looking). */
             fromEumeter: Boolean = false,
+            /** The last look is overdue ([lookOverdueMs]): eumeter's ask starts now, as a press does. */
+            overdue: Boolean = false,
         ) {
             // NEVER REPLACE A RUN IN FLIGHT — and one waiting at most.
             // This used REPLACE for every quick ask that was not a late
@@ -1200,7 +1228,7 @@ class EusyncWorker(
                 RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | not queued: a quick sync is already waiting to start" + (if (carrying) " behind the run that is going" else ""))
                 return
             }
-            RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | quick sync queued" + (if (carrying) " behind the run that is going (${RoomSync.currentOp.take(60)})" else if (fromEumeter) ", starts in 12 s" else ", starts now"))
+            RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | quick sync queued" + (if (carrying) " behind the run that is going (${RoomSync.currentOp.take(60)})" else if (fromEumeter && !overdue) ", starts in 12 s" else if (overdue) ", starts now: the last look in the folder was ${lookOverdueMs(context) / 60_000L} min ago" else ", starts now"))
             WorkManager.getInstance(context).enqueueUniqueWork(
                 QUICK_WORK,
                 if (!fromEumeter && !carrying) ExistingWorkPolicy.REPLACE
@@ -1219,7 +1247,7 @@ class EusyncWorker(
                     // Expedited work cannot carry a delay: eumeter's asks
                     // take the grace instead; a press stays expedited.
                     .apply {
-                        if (fromEumeter) setInitialDelay(EUMETER_ASK_GRACE_MS, TimeUnit.MILLISECONDS)
+                        if (fromEumeter && !overdue) setInitialDelay(EUMETER_ASK_GRACE_MS, TimeUnit.MILLISECONDS)
                         else setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     }
                     .build(),

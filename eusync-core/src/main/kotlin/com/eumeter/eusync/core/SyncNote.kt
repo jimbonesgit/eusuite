@@ -130,6 +130,34 @@ object SyncNote {
         if (sentAt > 0L) "sent something ${ago(sentAt, now)}" else null,
     ).joinToString(" \u00b7 ").replaceFirstChar { it.uppercase() }
 
+    /**
+     * WHAT A HISTORY ROW SHOWS. Rendered from the run's counts so every screen agrees; but the stored words are kept
+     * wherever they say more than the counts can: a quiet row that is not the plain "nothing had changed" (a wait for
+     * the network, a look that failed, a gap), and a row whose words go on after the counts ("1 up, 1 in the folder
+     * not taken yet"). Until 2026-12-21 every quiet row was shown as "nothing had changed here or in the folder",
+     * also the ones that had not looked at all.
+     */
+    fun shown(note: String, ok: Boolean, hasCounts: Boolean, pulled: Int, pushed: Int, conflicts: Int, deleted: Int, skipped: Boolean): String {
+        if (!ok || !hasCounts) return note
+        val fromCounts = summarise(pulled, pushed, conflicts, deleted, skipped)
+        return when {
+            note.isBlank() -> fromCounts
+            isQuiet(pulled, pushed, conflicts, deleted) -> note
+            note.startsWith(fromCounts) -> note
+            else -> fromCounts
+        }
+    }
+
+    /** "no look in the folder for 1 h 52 min before this one": the history's own line for a long silence. */
+    fun gapNote(gapMs: Long): String {
+        val min = gapMs / 60_000L
+        val span = if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
+        return "no look in the folder for $span before this one"
+    }
+
+    /** A silence worth a line: more than twice the timed pass's quarter of an hour, with some slack. */
+    const val GAP_WORTH_SAYING_MS = 35 * 60_000L
+
     /** One plain line of a run for the run log both devices keep: what it looked at, what it decided, why. */
     fun runLine(kind: String, surface: String, r: MirrorSync.Result, tookMs: Long): String = buildString {
         append(kind).append(" | ").append(surface).append(" | ")
@@ -140,6 +168,7 @@ object SyncNote {
         if (r.pushedPaths.isNotEmpty()) append(" (").append(r.pushedPaths.take(4).joinToString(", ")).append(if (r.pushedPaths.size > 4) ", ..." else "").append(")")
         if (r.declined > 0) append(" | ").append(r.declined).append(" left for the full check")
         if (r.untaken.isNotEmpty()) append(" | NOT TAKEN: ").append(r.untaken.take(6).joinToString("; "))
+        if (r.listingBehind.isNotEmpty()) append(" | THE FOLDER'S LISTING WAS BEHIND for ").append(r.listingBehind.joinToString(", ")).append(" (taken all the same)")
         append(" | ").append(r.listRequests).append(" listings, ").append(tookMs / 100 / 10.0).append(" s")
         append(" | ").append(r.note())
     }

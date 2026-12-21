@@ -493,6 +493,9 @@ class DriveEndpoint(
 
     override fun download(ref: String): ByteArray = rest.download(ref)
 
+    /** The file's own metadata, by id: never a search. */
+    override fun sigNow(ref: String): String? = runCatching { rest.getMeta(ref).md5 }.getOrNull()
+
     // THE SERVER'S CHECKSUM, not ours — see DriveRest.uploadNew. Falling
     // back to a local hash here would reintroduce exactly the disagreement
     // this fixes, so a Drive that reports nothing records nothing.

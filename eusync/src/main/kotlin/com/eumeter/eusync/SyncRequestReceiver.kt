@@ -27,6 +27,10 @@ class SyncRequestReceiver : BroadcastReceiver() {
                 if (store.owedToEumeter() > 0) RunLog.note(context, "eumeter | read the folder (its run began ${(System.currentTimeMillis() - startedAt) / 1000} s ago): nothing owed to it now")
                 store.ingested(startedAt)
             }
+            // Awake anyway: is the last look overdue? (EusyncWorker.lookOverdueMs)
+            if (EusyncWorker.lookOverdueMs(context.applicationContext) > 0L) {
+                EusyncWorker.quickSyncNow(context.applicationContext, fromEumeter = true, overdue = true)
+            }
             return
         }
         // RE-ASSERT THE BACKGROUND SCHEDULE while we are awake — and ASK
@@ -58,6 +62,9 @@ class SyncRequestReceiver : BroadcastReceiver() {
         // exactly that instead of walking the record to rediscover it.
         val changed = intent.getStringExtra("changed_path")?.takeIf { it.isNotBlank() }
         val quick = intent.getBooleanExtra("quick", false)
+        // THE SELF-CHECK: every word from eumeter wakes this app, and an overdue look goes now instead of after
+        // the grace (EusyncWorker.lookOverdueMs).
+        val overdue = EusyncWorker.lookOverdueMs(app) > 0L
         // ONE SHARED ROOM, by name — the sync button in eumeter's room
         // banner. Only that room is carried, ahead of everything else
         // queued; the rest of the record is not touched by this press.
@@ -116,12 +123,12 @@ class SyncRequestReceiver : BroadcastReceiver() {
             quick && changed != null ->
                 EusyncWorker.quickSyncNow(
                     context.applicationContext, changedPath = changed,
-                    append = intent.getBooleanExtra("append", false), fromEumeter = true,
+                    append = intent.getBooleanExtra("append", false), fromEumeter = true, overdue = overdue,
                 )
             // Quick with nothing named: opening the app or a note, where
             // there is nothing new to send but other devices' recent work
             // is wanted now.
-            quick -> EusyncWorker.quickSyncNow(context.applicationContext, fromEumeter = true)
+            quick -> EusyncWorker.quickSyncNow(context.applicationContext, fromEumeter = true, overdue = overdue)
             // Everything else is a full pass — eumeter finished a real
             // backup and the whole record may have moved.
             else -> EusyncWorker.requestNow(context.applicationContext, changedPath = changed, fromEumeter = true)

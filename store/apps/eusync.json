@@ -192,7 +192,11 @@
     "A sync that saw a change in the folder and could not fetch it now says so and looks again within a minute. It used to say nothing had changed.",
     "Your books no longer hold your record up. A library crosses in its own turns and steps aside the moment anything else is asked.",
     "On the phone, Sync history has Every run: one plain line for each run, also the ones Android held back or that stepped aside, which you can copy or send.",
-    "What eusync brings to the phone is told to eumeter until eumeter has read it, not once."
+    "What eusync brings to the phone is told to eumeter until eumeter has read it, not once.",
+    "Sync history shows from when to when a quiet stretch ran, and says so when no look was made for a long while.",
+    "If the phone has not looked in the folder for over half an hour, the next thing you do in eumeter makes it look at once.",
+    "On the phone, eusync says when its battery use is not Unrestricted and opens Android's page for it.",
+    "A look no longer trusts the folder's list alone for another device's newest entries: it asks the file itself."
    ]
   },
   {

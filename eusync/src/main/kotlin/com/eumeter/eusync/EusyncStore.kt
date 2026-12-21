@@ -371,13 +371,7 @@ class EusyncStore private constructor(private val context: Context) {
          * message, and old entries keep whatever they stored.
          */
         fun displayNote(): String {
-            val base = when {
-                !ok -> note
-                !hasCounts -> note
-                else -> com.eumeter.eusync.core.SyncNote.summarise(
-                    pulledCount, pushedCount, conflictCount, deletedCount, skipped,
-                )
-            }
+            val base = com.eumeter.eusync.core.SyncNote.shown(note, ok, hasCounts, pulledCount, pushedCount, conflictCount, deletedCount, skipped)
             return if (repeats > 1) "$base (x$repeats)" else base
         }
 

@@ -429,10 +429,24 @@ open class MainActivity : ComponentActivity() {
                     // And it is now OCCASIONAL: the quick exchange carries
                     // every real change, so the thorough pass is only for
                     // data.json and the readable projections.
-                    kotlinx.coroutines.delay(4_000)
+                    //
+                    // WAIT FOR EUSYNC'S LOOK, not for four seconds (Jim, 2026-12-21). eusync's run for
+                    // this ask starts after a 12 s grace and takes some seconds more, so the four
+                    // seconds were always over before it had looked: the hourly full pass began on
+                    // the folder as it was, and the read of what the look then brought queued behind
+                    // it for a minute or more (docs/EUSYNC_LATE_ARRIVAL_2026-12-21.md). Now the full
+                    // pass starts once eusync has reported a finished run since the ask, or after 45 s
+                    // if it reports nothing (no eusync, no network). What the look brought is read by
+                    // its own run first ("eusync-pulled"); the full pass queues behind that one.
                     if (System.currentTimeMillis() - lastOnCloseSync > FULL_PASS_EVERY_MS) {
                         lastOnCloseSync = System.currentTimeMillis()
-                        backupRunner.start("on-open")
+                        val askedAt = System.currentTimeMillis()
+                        val status = getSharedPreferences("eusync_status", MODE_PRIVATE)
+                        while (System.currentTimeMillis() - askedAt < 45_000L) {
+                            kotlinx.coroutines.delay(1_000)
+                            if (!status.getBoolean("running", false) && status.getLong("at", 0L) > askedAt) break
+                        }
+                        backupRunner.start("on-open", queueIfBusy = true)
                     }
                 }
             }

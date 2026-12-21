@@ -2492,6 +2492,31 @@ private fun HomeScreen(
                         androidx.compose.foundation.text.selection.SelectionContainer { Hint(stamps) }
                     }
                 }
+                // NOT UNRESTRICTED = ANDROID MAY HOLD THE TIMED PASSES BACK, and nothing in eusync runs to notice
+                    // (Jim, 2026-12-21: say so and offer the page, as eumail does). Asking whether costs no
+                    // permission; the button opens Android's own page for eusync, where Battery is. Shown only
+                    // when it applies.
+                val batteryCtx = LocalContext.current
+                val heldBack by produceState(false) {
+                    while (true) {
+                        value = runCatching {
+                            batteryCtx.getSystemService(android.os.PowerManager::class.java)
+                                ?.isIgnoringBatteryOptimizations(batteryCtx.packageName) == false
+                        }.getOrDefault(false)
+                        kotlinx.coroutines.delay(5_000)
+                    }
+                }
+                if (heldBack) {
+                    Hint("Android may hold eusync back while the phone rests: its battery use is not set to Unrestricted, so the passes every 15 minutes can come late.")
+                    TextButton(onClick = {
+                        runCatching {
+                            batteryCtx.startActivity(
+                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${batteryCtx.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }) { EuLabel("Open eusync's page in Android settings") }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -3139,6 +3164,12 @@ internal fun SyncHistoryDialogs(
                                     // WHICH ONE did it.
                                     java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), java.util.Locale.getDefault())
                                         .format(java.util.Date(e.at)) +
+                                        // A ROW THAT STANDS FOR SEVERAL QUIET RUNS SAYS FROM WHEN TO WHEN. It showed
+                                        // the first run's time alone, so an afternoon of passes that found nothing
+                                        // read as one pass and then silence (Jim, 2026-12-21).
+                                        (if (e.repeats > 1 && e.lastAt > e.at) " to " + java.text.SimpleDateFormat(
+                                            com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), java.util.Locale.getDefault(),
+                                        ).format(java.util.Date(e.lastAt)) else "") +
                                         (if (e.device.isNotBlank()) " · ${e.device}" else "") +
                                         (if (e.tookMs > 0) " · ${"%.1f".format(e.tookMs / 1000.0)}s" else ""),
                                     style = MaterialTheme.typography.labelSmall,

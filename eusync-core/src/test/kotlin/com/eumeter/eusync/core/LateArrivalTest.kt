@@ -27,11 +27,18 @@ class LateArrivalTest {
         val inner = PersistedFastPathTest.MemEndpointForPersist()
         var failDownloads = false
         var unlistable: String? = null
+        /** A listing that answers from an index that is behind: the signatures as they were when it was frozen. */
+        var frozen: Map<String, String?>? = null
+        var asksOfAFile = 0
+        fun freezeListing() { frozen = inner.files.mapValues { Digest.md5(it.value) }.mapKeys { "mem:" + it.key } }
         override val rootRef get() = inner.rootRef
         override fun list(dirRef: String): List<Endpoint.Entry> {
             if (unlistable != null && dirRef.removePrefix("mem:") == unlistable) throw java.io.IOException("503")
-            return inner.list(dirRef)
+            val now = inner.list(dirRef)
+            val old = frozen ?: return now
+            return now.filter { it.isDir || it.ref in old }.map { if (it.isDir) it else it.copy(sig = old[it.ref]) }
         }
+        override fun sigNow(ref: String): String? { asksOfAFile++; return inner.files[ref.removePrefix("mem:")]?.let { Digest.md5(it) } }
         override fun download(ref: String): ByteArray {
             if (failDownloads) throw java.net.SocketTimeoutException("timeout")
             return inner.download(ref)
@@ -154,6 +161,51 @@ class LateArrivalTest {
             assertTrue(pull(dir, folder, state)!!.tookAll)
             assertEquals(quiet, pull(dir, folder, state)!!.note())
         } finally { dir.deleteRecursively() }
+    }
+
+    /**
+     * The reading of 2026-12-21 that could not be ruled out: the phone looked, several times, and the folder's
+     * listing had not caught up with the computer's upload. The look no longer rests on the listing alone.
+     */
+    @Test
+    fun `a listing that is behind the file does not hide what the computer sent`() {
+        val dir = phone(); val folder = Folder(); val state = mutableMapOf<String, FileState>()
+        try {
+            folder.inner.files["journal/desk.jsonl"] = "one\n".toByteArray()
+            folder.inner.files["journal/desk.1000.jsonl"] = "sealed\n".toByteArray()
+            assertEquals(2, pull(dir, folder, state)!!.pulled)
+            folder.freezeListing()
+            folder.inner.files["journal/desk.jsonl"] = "one\ntwo\n".toByteArray()
+            folder.asksOfAFile = 0
+            val r = pull(dir, folder, state)!!
+            assertEquals("taken although the listing said unchanged", listOf("journal/desk.jsonl"), r.pulledPaths)
+            assertEquals(listOf("journal/desk.jsonl"), r.listingBehind)
+            assertEquals("one\ntwo\n", File(dir, "journal/desk.jsonl").readText())
+            assertEquals("the live journal is asked about, a sealed segment never", 1, folder.asksOfAFile)
+            assertTrue(SyncNote.runLine("timed pass quick", "record", r, 1000).contains("THE FOLDER'S LISTING WAS BEHIND for journal/desk.jsonl"))
+            // while the listing stays behind nothing is taken twice
+            assertEquals(0, pull(dir, folder, state)!!.pulled); assertEquals(0, pull(dir, folder, state)!!.pulled)
+            assertEquals("one\ntwo\n", File(dir, "journal/desk.jsonl").readText())
+            folder.frozen = null
+            assertEquals(quiet, pull(dir, folder, state)!!.note())
+            // a record with many devices: a handful of asks at most
+            for (i in 1..9) folder.inner.files["journal/dev$i.jsonl"] = "x\n".toByteArray()
+            pull(dir, folder, state); folder.asksOfAFile = 0; pull(dir, folder, state)
+            assertEquals(MirrorSync.SIG_NOW_MAX, folder.asksOfAFile)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun `a history row keeps the words that say more than its counts`() {
+        fun shown(note: String, pulled: Int = 0, pushed: Int = 0, ok: Boolean = true) = SyncNote.shown(note, ok, true, pulled, pushed, 0, 0, skipped = true)
+        assertEquals(quiet, shown(quiet))
+        // until 2026-12-21 each of these three was shown as "nothing had changed here or in the folder"
+        assertEquals("waiting for the network \u2014 the phone has no network connection; nothing carried", shown("waiting for the network \u2014 the phone has no network connection; nothing carried"))
+        assertEquals("could not look in the folder for other devices' changes, trying again soon", shown("could not look in the folder for other devices' changes, trying again soon"))
+        assertEquals("no look in the folder for 1 h 52 min before this one", shown(SyncNote.gapNote(112 * 60_000L)))
+        assertEquals("1 up, 1 in the folder not taken yet", shown("1 up, 1 in the folder not taken yet", pushed = 1))
+        assertEquals("the counts win over other words", "2 down", shown("pulled 2 files", pulled = 2))
+        assertEquals("no look in the folder for 40 min before this one", SyncNote.gapNote(40 * 60_000L))
     }
 
     @Test

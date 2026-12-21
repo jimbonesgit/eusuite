@@ -390,7 +390,7 @@ class SyncManager {
             listMs = listMs + got.listMs,
             transferMs = transferMs + got.transferMs,
             // what was seen in the folder and not taken is said, never a quiet run (MirrorSync.Result.untaken)
-            untaken = got.untaken, looked = true, retrySoon = got.retrySoon,
+            untaken = got.untaken, looked = true, retrySoon = got.retrySoon, listingBehind = got.listingBehind,
         )
         // Only a folder that actually moved invalidates the fingerprint —
         // the quiet quick pass must leave it standing (the phone's rule).
@@ -3075,6 +3075,10 @@ private fun MainView(
                                 java.text.SimpleDateFormat(
                                     com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), java.util.Locale.getDefault(),
                                 ).format(java.util.Date(e.at)) +
+                                    // a row that stands for several quiet runs says from when to when (the phone's line)
+                                    (if (e.repeats > 1 && e.lastAt > e.at) " to " + java.text.SimpleDateFormat(
+                                        com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), java.util.Locale.getDefault(),
+                                    ).format(java.util.Date(e.lastAt)) else "") +
                                     (if (e.tookMs > 0) {
                                         " · ${"%.1f".format(e.tookMs / 1000.0)}s"
                                     } else ""),

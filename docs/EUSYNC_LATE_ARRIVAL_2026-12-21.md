@@ -206,12 +206,126 @@ quick run lists more than it did.
 - Android's allowance figures are from its documentation, not measured on this
   phone. The books' lane timings (two minutes an hour off the charger) are a
   first setting.
-- D10 (eumeter's hourly pass starting before eusync's look lands) is
-  unchanged.
+- D10 (eumeter's hourly pass starting before eusync's look lands) was unchanged
+  in the first round; it is changed in the second, below.
 - The quick pull still stops looking at rooms after 48 listings; rooms past
   that wait for the nightly walk, as before.
 - The computer's eusync must be restarted to run any of this (it was still the
   build of 2026-12-19).
+
+## Second round: what the phone showed (Jim, 2026-12-21)
+
+Jim, 2026-12-21: in Sync history under "your eumeter record" there is nothing
+from 18:00 until 19:39, when it says "1 down", and that is when the entries
+arrived. No eubooks rows at all. Battery for eusync is already Unrestricted.
+
+That rules out two of the ways above: a library crossing (B4) and Android's
+battery restriction (A1). It leaves the question the history was supposed to
+answer: did the timed passes not run for about 100 minutes, or did they run and
+write nothing a person sees?
+
+### Proven from the code: the history could not tell the two apart
+
+- A run that finds nothing does write to the history (`EusyncStore.addSyncEvent`),
+  but consecutive quiet runs of one record with the same words fold into ONE row
+  (a count and the time of the last one), and the list showed only the time of
+  the FIRST. Seven quiet passes between 17:45 and 19:30 read as one row dated
+  17:45, which looks exactly like "nothing from 18:00".
+- A quiet row that said something else was shown as "nothing had changed here
+  or in the folder": the row's words were thrown away and rebuilt from its
+  counts (`displayNote`). The row a run writes when it is waiting for the network
+  ("waiting for the network, nothing carried") was therefore never readable in
+  the list.
+
+So "nothing from 18:00 to 19:39" fits passes that ran and saw nothing, passes
+that ran and were waiting for the network, and passes that did not run. Which
+it was on that evening is NOT known and cannot be recovered from that phone's
+history as it was written.
+
+### Chased: a look that does not show what the computer sent
+
+Read through `DriveRest.listChildren` and the pull:
+
+- The query is `'<folder id>' in parents and trashed=false`, by folder id,
+  ordered by creation time, 1000 a page and every page followed
+  (`nextPageToken`). No page is dropped, no name search is used.
+- No HTTP response cache is installed and none of our own: every look is a
+  fresh request. No changes token, no clock, no cheap check gates the look.
+- A journal counts as changed when its md5 in the listing differs from the
+  agreement kept from the last exchange. The agreement is only written after
+  the lines are taken.
+
+What the code cannot rule out: a listing is a search over the folder, and a
+search may answer from an index that has not yet caught up with an upload a
+moment old, giving the journal's OLD md5. One stale listing is one late pass;
+six in a row over an hour would be unusual and is a guess, not a finding. It is
+closed all the same, because it is cheap: when the listing says another
+device's live journal is unchanged, the look now asks that file itself by its
+id (`Endpoint.sigNow`, Drive: a get, not a search), at most four files a look
+(`MirrorSync.SIG_NOW_MAX`), and believes the file. When they differ, the run
+line says "THE FOLDER'S LISTING WAS BEHIND for ..." so the next time it is
+seen, not guessed. Test: `a listing that is behind the file does not hide what
+the computer sent`.
+
+### If the passes did not run
+
+With battery Unrestricted, what can still keep the 15-minute pass from running:
+
+1. **A low battery.** The timed passes are asked for with "battery not low"
+   (`NET_IDLE`), and Unrestricted does not lift a constraint the app set itself.
+   Below about 15 to 20 per cent and not charging, no timed pass runs. This is
+   the one cause left that needs no fault anywhere. Whether the phone was low
+   that evening only Jim knows.
+2. **No usable network, as Android judges it** (the same constraint), or the
+   run's own check (`Net.problem`): the run ends with a quiet "waiting" row,
+   which the list hid (above), and a catch-up follows when the network is back.
+3. **The eusync screen up**: a timed pass steps aside while it is.
+4. Android's own batching while the phone lies still (Doze): Unrestricted
+   exempts the app from it, so this should not apply.
+
+The schedule itself was read again: both timed lanes are re-asserted when the
+app opens and on every word from eumeter, with UPDATE; no run
+returns retry; nothing cancels the timed lanes.
+
+### What is new in the second round
+
+- **A self-check for an overdue look** (`EusyncWorker.lookOverdueMs`). The timed
+  pass is Android's to run; when Android does not run it nothing in eusync is
+  awake to notice. Now every word from eumeter (a change, its acknowledgement
+  after reading) asks whether the record's last look is older than 35 minutes
+  (twice the period and a little), and if so a quick sync starts at once,
+  expedited, without the 12 s grace. Not when paused. The run line says "starts
+  now: the last look in the folder was N min ago".
+- **The history shows the gap itself.** A run that begins more than 35 minutes
+  after the record's last look writes a quiet row first: "no look in the folder
+  for 1 h 52 min before this one" (`SyncNote.gapNote`). It is in the ordinary
+  list, not only in Every run.
+- **A folded row shows its span**: "18:02 to 19:31 (x7)" instead of the first
+  time alone, on the phone and on the computer.
+- **A quiet row keeps its words** (`SyncNote.shown`): "waiting for the network"
+  is readable in the list. Test: `a history row keeps the words that say more
+  than its counts`.
+- **A late timed pass says what could have held it**: the LATE line in Every run
+  now carries the battery level, whether it was charging, and whether the
+  battery setting is Unrestricted.
+- **eusync says when it is not Unrestricted**, on the record card, with a button
+  to Android's page for eusync (the plain application details page; no new
+  permission, and not the system's "ignore battery optimisations" request).
+  Shown only when it applies.
+- **eumeter waits for eusync's look before its hourly pass at open (D10).** It
+  asks eusync, waits until eusync's report is newer than the ask (up to 45 s,
+  when eusync is absent it goes on after that), then reads. What eusync just
+  brought is read in the same pass instead of an hour later.
+
+### Not tried, second round
+
+- Nothing ran on a phone: the self-check, the gap row, the battery line, the
+  wait at open and the listing check on real Drive are compiled and read
+  through; the engine parts are unit-tested against a made-up folder.
+- Whether Drive's listing ever is behind the file was not measured (no request
+  is made to a public service from tests).
+- The gap row is the phone's; the computer has the span and the kept words but
+  no gap row.
 
 ## What to look at on the phone now
 
@@ -230,3 +344,8 @@ quick run lists more than it did.
 3. **eumeter, Settings, Backup**: the last report line and its time.
 4. After the phone has the new build: **Sync history, Every run, Send**. That
    list is the thing to send the next time anything is late.
+5. After the new build, in the ordinary list: a row "no look in the folder for
+   ... before this one" names a gap by itself, and a folded row shows from when
+   to when. In Every run, a line with LATE carries the battery level; a line
+   with "THE FOLDER'S LISTING WAS BEHIND" means the listing check caught what it
+   was added for.

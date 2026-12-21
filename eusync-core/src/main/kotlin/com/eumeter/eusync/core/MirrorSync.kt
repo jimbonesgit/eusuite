@@ -253,6 +253,9 @@ class MirrorSync(
         val lookFailed: Boolean = false,
         /** Something in [untaken] (or the look itself) failed in a way that passes: ask again soon, not at the next timer. */
         val retrySoon: Boolean = false,
+        /** Journals the folder's LISTING showed unchanged while the file itself had moved ([Endpoint.sigNow]): taken
+         *  all the same, and named, so a listing that lags is seen the day it happens instead of guessed at. */
+        val listingBehind: List<String> = emptyList(),
     ) {
         fun note(): String = SyncNote.summarise(
             pulled = pulled, pushed = pushed, conflicts = conflicts, deleted = deleted,
@@ -761,6 +764,8 @@ class MirrorSync(
         // What was seen moved in the folder and could not be taken, and why: never passed over in silence.
         val untaken = mutableListOf<String>()
         var retrySoon = false
+        val listingBehind = mutableListOf<String>()
+        var asked = 0
         fun <T> listed(block: () -> T): T {
             val a = System.currentTimeMillis()
             val r = block()
@@ -824,7 +829,18 @@ class MirrorSync(
                 if (f.isDir || !f.name.endsWith(".jsonl")) continue
                 // Our own journal (and our sealed segments) is ours to write, never to receive.
                 if (selfWriterId != null && com.eumeter.app.domain.sync.Journal.writerOf(f.name) == selfWriterId) continue
-                pullIfMoved(f, prefix + com.eumeter.app.domain.sync.Journal.DIR_NAME + "/" + f.name)
+                val path = prefix + com.eumeter.app.domain.sync.Journal.DIR_NAME + "/" + f.name
+                // THE LISTING SAYS "UNCHANGED": ASK THE FILE ITSELF (Endpoint.sigNow). Only for the journals other
+                // devices are still writing to (a sealed segment never changes), only where the listing would
+                // otherwise end the matter, and a handful at most: one small request per other device.
+                val known = state[path]
+                val now = if (known != null && f.sig != null && known.remoteSig == f.sig && asked < SIG_NOW_MAX &&
+                    !com.eumeter.app.domain.sync.Journal.isSegmentName(f.name) && inScope(path)
+                ) {
+                    asked++; requests++
+                    listed { endpoint.sigNow(f.ref) }?.takeIf { it != f.sig }?.let { listingBehind += path; f.copy(sig = it) } ?: f
+                } else f
+                pullIfMoved(now, path)
             }
         }
 
@@ -897,6 +913,7 @@ class MirrorSync(
             untaken = untaken.toList(),
             looked = true,
             retrySoon = retrySoon,
+            listingBehind = listingBehind.toList(),
         )
     }
 
@@ -1478,6 +1495,8 @@ class MirrorSync(
     }
 
     companion object {
+        /** How many journals one quick pull asks about by themselves ([Endpoint.sigNow]). */
+        const val SIG_NOW_MAX = 4
         private val EUFILE_PIECE = Regex("\\.eufile\\.[0-9]{4,}$")
 
         /**

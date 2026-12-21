@@ -32,6 +32,14 @@ interface Endpoint {
     fun createDir(parentRef: String, name: String): String
 
     fun delete(ref: String)
+
+    /**
+     * ONE FILE'S SIGNATURE AS THE SERVER HAS IT NOW, asked of the file itself and not of a folder's listing; null where
+     * the endpoint cannot say. A folder listing is a search and may answer from an index that is a little behind the
+     * files; asking for the file by its own id is not. The quick pull asks this for the few journals other devices
+     * write to (MirrorSync.pullRecentChanges), so a listing that has not caught up cannot hide what they sent.
+     */
+    fun sigNow(ref: String): String? = null
 }
 
 object Digest {
