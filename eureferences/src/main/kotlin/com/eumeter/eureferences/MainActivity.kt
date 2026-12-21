@@ -66,6 +66,27 @@ class MainActivity : ComponentActivity(), Side {
     }
     // ── reading a PDF here: the family's own reading (eubooks' PdfPhone.kt, compiled here too) ──
     override val pdf: com.eumeter.eubooks.core.PdfOpener by lazy { com.eumeter.eubooks.PdfPhone(this) }
+    /**
+     * A PDF comes to this phone only when it is asked for, and eusync brings it (docs/EUREFERENCES.md "A PDF on the phone,
+     * when asked for"): this app has no internet. eusync is let into the carry folder only once the person said so.
+     */
+    override val pdfs = object : com.eumeter.eureferences.shared.PdfDoor {
+        override val carry: File get() = com.eumeter.seam.EuCarry.root(this@MainActivity)
+        override val keep: File get() = PdfHome.keep(this@MainActivity)
+        override fun ready(): String? {
+            val eusync = com.eumeter.common.EuApps.EUSYNC
+            if (!com.eumeter.seam.EuSeam.installed(this@MainActivity, eusync)) return "eusync is not on this phone. It is what brings a PDF from your computer; eureferences has no internet of its own."
+            val offers = com.eumeter.seam.EuSeam.hello(this@MainActivity, eusync, timeoutMs = 5_000)?.offers ?: return "eusync did not answer. Open it once, then ask again."
+            if ("carrier" !in offers) return "eusync is not carrying your record on this phone yet. Set that up in eusync, then ask again."
+            // an eusync that does not know single files would bring every PDF at once: it is not let in
+            if (PdfHome.WANT_OFFER !in offers) return "This eusync cannot bring a single PDF yet. Update eusync, then ask again."
+            return null
+        }
+        override var allowed: Boolean
+            get() = com.eumeter.seam.EuCarry.enabled(this@MainActivity)
+            set(on) { com.eumeter.seam.EuCarry.setEnabled(this@MainActivity, on) }
+        override fun poke() { com.eumeter.seam.EuSeam.call(this@MainActivity, com.eumeter.common.EuApps.EUSYNC, PdfHome.NOW, com.eumeter.common.EuApps.EUREFERENCES.name, timeoutMs = 5_000) }
+    }
     /** The file Android lets this app read, copied to where the reader can open it; it goes when the app is next started. */
     override fun fileOf(path: String): File? {
         if (!path.startsWith("content:")) return null

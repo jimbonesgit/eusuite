@@ -20,8 +20,14 @@ data class Tag(val name: String, /** It came from Zotero and nobody typed it her
 /** A note on a work, as plain text. [html] is Zotero's own note as it came, while the text was not changed here. */
 data class Note(val id: String, val text: String, val changed: String = "", val html: String = "", /** Zotero's key of it, or what stands for one. */ val from: String = "")
 
-/** A file kept somewhere on this device, named by its path: never copied, never moved. */
-data class Linked(val path: String, val title: String = "", val from: String = "") {
+/**
+ * A file kept somewhere on the device it was linked on, named by its path: never copied, never moved. [hash] names it by
+ * its content ([PdfCarry.hash]) once it has been read there, with its [size]: by these a phone asks for it, and what was
+ * marked in it follows the file and not the place it stands in.
+ */
+data class Linked(val path: String, val title: String = "", val from: String = "", val hash: String = "", val size: Long = 0) {
+    /** The same file: by what is in it when both say, else by where it came from or stands. */
+    fun same(o: Linked): Boolean = (hash.isNotEmpty() && hash == o.hash) || from.ifEmpty { path } == o.from.ifEmpty { o.path }
     val name: String get() = title.ifEmpty { path.trimEnd('/').substringAfterLast('/').substringAfterLast('\\') }
 }
 
@@ -139,7 +145,7 @@ data class Arrangement(
             if (a.folders.isNotEmpty()) o["folders"] = a.folders
             if (a.tags.isNotEmpty()) { val (z, own) = a.tags.partition { it.zotero }; if (own.isNotEmpty()) o["tags"] = own.map { it.name }; if (z.isNotEmpty()) o["zotero-tags"] = z.map { it.name } }
             if (a.notes.isNotEmpty()) o["notes"] = a.notes.map { n -> linkedMapOf<String, Any?>("id" to n.id, "text" to n.text).also { if (n.changed.isNotEmpty()) it["changed"] = n.changed; if (n.html.isNotEmpty()) it["html"] = n.html; if (n.from.isNotEmpty()) it["from"] = n.from } }
-            if (a.files.isNotEmpty()) o["files"] = a.files.map { f -> linkedMapOf<String, Any?>("path" to f.path).also { if (f.title.isNotEmpty()) it["title"] = f.title; if (f.from.isNotEmpty()) it["from"] = f.from } }
+            if (a.files.isNotEmpty()) o["files"] = a.files.map { f -> linkedMapOf<String, Any?>("path" to f.path).also { if (f.title.isNotEmpty()) it["title"] = f.title; if (f.from.isNotEmpty()) it["from"] = f.from; if (f.hash.isNotEmpty()) { it["hash"] = f.hash; it["size"] = f.size } } }
             if (a.related.isNotEmpty()) o["related"] = a.related
             return o
         }
@@ -147,7 +153,7 @@ data class Arrangement(
             val o = Json.obj(v) ?: return NONE
             return About(texts(o["folders"]), texts(o["tags"]).map { Tag(it) } + texts(o["zotero-tags"]).map { Tag(it, true) },
                 Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Note(Json.text(it["id"]), Json.text(it["text"]), Json.text(it["changed"]), Json.text(it["html"]), Json.text(it["from"])) },
-                Json.list(o["files"]).mapNotNull { Json.obj(it) }.map { Linked(Json.text(it["path"]), Json.text(it["title"]), Json.text(it["from"])) }, texts(o["related"]))
+                Json.list(o["files"]).mapNotNull { Json.obj(it) }.map { Linked(Json.text(it["path"]), Json.text(it["title"]), Json.text(it["from"]), Json.text(it["hash"]).takeIf(PdfCarry::isHash).orEmpty(), Json.text(it["size"]).toDoubleOrNull()?.toLong() ?: 0) }, texts(o["related"]))
         }
         internal fun texts(v: Any?): List<String> = Json.list(v).map { Json.text(it) }.filter { it.isNotEmpty() }
         private fun map(v: Any?): Map<String, String> = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) } ?: emptyMap()

@@ -133,6 +133,14 @@ fun ReferencesApp(store: Store, backs: Backs) {
 
     LaunchedEffect(store.stylesAsked) { if (store.stylesAsked > 0 && stack.lastOrNull() != Page.Styles) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Styles) else stack.add(Page.Styles) } }
 
+    // a phone: what is kept here is looked at once, and again every little while as long as a PDF is coming
+    LaunchedEffect(store.ready) { if (store.ready) { store.lookPdfs(); if (store.lending) store.lendNow() } }
+    LaunchedEffect(store.pdfWaiting) { while (store.pdfWaiting) { kotlinx.coroutines.delay(2000); store.lookPdfs() } }
+    store.pdfAsk?.let { f ->
+        EuConfirm("Let eusync bring it?", "Let eusync bring it", { store.getPdf(f, agreed = true) }, { store.pdfAsk = null },
+            text = "eureferences has no internet. eusync, which carries your record between your devices, brings “${f.name}” from where your computer put it, and only the PDFs you ask for. For that it is let into the folder where eureferences receives them. You are asked this once.")
+    }
+
     androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }) { Box(Modifier.fillMaxSize()) {
         when (val p = stack.lastOrNull()) {
             null, is Page.Work -> LibraryScreen(store, selection, query, { query = it }, (p as? Page.Work)?.id, open = { page ->
@@ -227,19 +235,19 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             EuOutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), minLines = 4, maxLines = 12, placeholder = { Text("Okafor, J. A. (2019). Tidal memory in…") })
             FilledTonalButton({ store.fromText(text) }, enabled = free && text.isNotBlank()) { EuLabel("Bring this in") }
             // a computer only: a phone has no record to ask
-            store.side.records.firstOrNull()?.let { source ->
-                var doi by remember { mutableStateOf("") }
+            if (store.side.records.isNotEmpty()) {
+                var typed by remember { mutableStateOf("") }; val records = store.side.records
                 HorizontalDivider()
-                EuSection("By its DOI", "${source.name} (${source.host}) is asked for the one work with this DOI, when you press the button and not before. ${source.sends}")
-                EuOutlinedTextField(doi, { doi = it; store.forgetDoi() }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("10.1234/abcd.5678") })
-                val address = store.doiAddress(doi, source)
+                EuSection("By its number", records.joinToString(" ") { "A ${it.idName}: ${it.name} (${it.host}) is asked for the one work that has it." } + " Only when you press the button, and not before. The address is all that is sent; it says the program is called “eureferences” and nothing of you.")
+                EuOutlinedTextField(typed, { typed = it; store.forgetId() }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("10.1234/abcd.5678") })
+                val ask = store.idAsk(typed); val address = ask?.second
                 if (address != null) SelectionContainer { Quiet("What is sent: $address") }
-                FilledTonalButton({ store.askDoi(doi, source) }, enabled = free && address != null) { EuLabel("Ask ${source.name} for it") }
-                store.doiFound?.let { res ->
+                FilledTonalButton({ store.askId(typed) }, enabled = free && ask != null) { EuLabel(if (ask == null) "Ask for it" else "Ask ${ask.first.name} for it") }
+                store.idFound?.let { res ->
                     val w = res.record
                     when {
                         res.failed != null -> SelectionContainer { Text(res.failed!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-                        w == null -> Quiet("${source.name} knows no work with this DOI.")
+                        w == null -> Quiet("${res.source} knows no work with this number.")
                         else -> {
                             SelectionContainer { Text(store.listOf(listOf(w)).firstOrNull()?.text ?: w.title, style = MaterialTheme.typography.bodyLarge) }
                             FilledTonalButton({ store.addFound() }, enabled = free) { EuLabel("Add it to the library") }
@@ -318,12 +326,32 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             Quiet("The same choice as in the gear, on a work's page and on a document's. Press it to search the styles, add some from a file, or make one of your own.")
             EuSettingAnchor("Language") { Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) } }
         },
-        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"))) {
+        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
             EuSettingAnchor("Where it is kept") {
                 Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. Folders, tags, notes and links stand in arrangement.json beside it, what you deleted in bin.json, and what Zotero last said in brought.json.") } }
             }
             Spacer(Modifier.height(8.dp))
             EuSettingAnchor("Export the library") { Column { for (o in com.eumeter.eureferences.Out.entries) EuNavRow("Export: " + o.label, { store.export(null, o) }, about = o.about) } }
+            Spacer(Modifier.height(8.dp))
+            if (store.side.phone) EuSettingAnchor("PDFs on this phone") {
+                val here = store.pdfs.filterValues { it is PdfAt.Here }; val total = here.values.sumOf { (it as PdfAt.Here).size }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("PDFs on this phone", style = MaterialTheme.typography.bodyMedium)
+                    Quiet(if (here.isEmpty()) "None. A work's PDF stays on your computer until you press “Get the PDF” on its page; then eusync brings that one, and it stays here until you remove it."
+                        else "${here.size} PDF${if (here.size == 1) "" else "s"}, ${com.eumeter.eureferences.PdfCarry.size(total)}. Each came because you asked for it, and stays until you remove it. What you marked in it stays either way.")
+                    for ((hash, at) in here) { val f = store.rows.firstNotNullOfOrNull { r -> r.about.files.firstOrNull { it.hash == hash } }
+                        LayoutRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text(f?.name ?: "A PDF no work links to any more", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); Quiet(com.eumeter.eureferences.PdfCarry.size((at as PdfAt.Here).size)) }
+                            TextButton({ store.letGoPdf(listOf(hash)) }) { EuLabel("Remove") }
+                        } }
+                    if (here.size > 1) TextButton({ store.letGoPdf(here.keys.toList()) }) { EuLabel("Remove all ${here.size} from this phone") }
+                }
+            } else EuSettingAnchor("PDFs for the phone") {
+                Column {
+                    com.eumeter.look.EuSwitchRow("PDFs for the phone", store.lending, { store.lend(it) }, about = "eusync keeps your linked PDFs where your phone can get one when you ask for it there. None goes to the phone before that. They take room in the place eusync carries to; switched off, that room is given back.")
+                    if (store.lendSaid.isNotEmpty()) SelectionContainer { Quiet(store.lendSaid) }
+                }
+            }
         },
         EuSettingsGroup("about", "About", "What it reaches, and what it never does.", Icons.Outlined.Info, listOf(EuSetting("No internet", "network offline privacy zotero"))) {
             EuSettingAnchor("No internet") {

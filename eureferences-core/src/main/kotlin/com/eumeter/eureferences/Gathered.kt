@@ -44,10 +44,12 @@ object NoteText {
 object Carried {
     internal const val OURS = "eureferences"
 
-    fun write(items: List<Map<String, Any?>>, a: Arrangement): List<Map<String, Any?>> = items.mapIndexed { i, csl ->
+    fun write(items: List<Map<String, Any?>>, a: Arrangement, marks: (String) -> Map<String, List<Mark>> = { emptyMap() }): List<Map<String, Any?>> = items.mapIndexed { i, csl ->
         val id = Json.text(csl["id"]); val mine = LinkedHashMap<String, Any?>()
         if (i == 0 && (a.folders.isNotEmpty() || a.colours.isNotEmpty())) mine["library"] = a.copy(about = emptyMap(), same = emptyMap()).json() - "works"
         Arrangement.about(a.of(id)).let { mine.putAll(it) }
+        // what was marked in its files, under each file's name ([MarkFile.key]), so it travels with the library
+        marks(id).filterValues { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { m -> mine["marks"] = m.mapValues { (_, l) -> l.map(MarkFile::write) } }
         if (mine.isEmpty()) csl else csl + ("custom" to ((Json.obj(csl["custom"])?.let { LiveField.strings(it) } ?: emptyMap()) + (OURS to mine)))
     }
 
@@ -71,10 +73,11 @@ object Carried {
     fun read(items: List<Map<String, Any?>>): Gathered {
         val a = arrangement(items)
         // a file of another program's: CSL's own `keyword` is the one place it has for tags (Better BibTeX writes them there)
-        if (a.folders.isEmpty() && a.about.isEmpty()) return Gathered(items.map { c -> Gathered.One(c, tags = keywords(Json.text(c["keyword"]))) })
+        if (a.folders.isEmpty() && a.about.isEmpty() && items.none { ours(it)?.get("marks") != null }) return Gathered(items.map { c -> Gathered.One(c, tags = keywords(Json.text(c["keyword"]))) })
         return Gathered(items.map { c ->
             val id = Json.text(c["id"]); val x = a.of(id); val custom = Json.obj(c["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()
-            Gathered.One(if (custom.isEmpty()) c - "custom" else c + ("custom" to custom), id, x.folders, x.tags, x.notes.map { it.copy(from = it.from.ifEmpty { it.id }) }, x.files, x.related)
+            val marks = Json.obj(ours(c)?.get("marks"))?.entries?.associate { (k, l) -> k.toString() to Json.list(l).mapNotNull(MarkFile::read) } ?: emptyMap()
+            Gathered.One(if (custom.isEmpty()) c - "custom" else c + ("custom" to custom), id, x.folders, x.tags, x.notes.map { it.copy(from = it.from.ifEmpty { it.id }) }, x.files, x.related, marks = marks)
         }, a.folders.map { Gathered.Holder(it.id, it.name, it.parent, it.find) }, colours = a.colours)
     }
 }

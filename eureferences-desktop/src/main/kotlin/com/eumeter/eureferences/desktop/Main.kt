@@ -59,7 +59,7 @@ private object DeskSide : Side {
     override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
     // the family's PDF reading, eubooks' own (eubooks-desktop PdfDesk.kt, compiled here too)
     override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf
-    override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource())
+    override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource(), com.eumeter.eureferences.PubMedSource())
     override fun picture(bytes: ByteArray) = runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
     override fun open(address: String) = aside { runCatching { ProcessBuilder("xdg-open", address).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }
 }
@@ -75,6 +75,8 @@ private val door = FamilySocket("eureferences", offers = listOf("open", com.eume
         com.eumeter.desk.TabWire.OP -> pageTabs.answer(req)
         "show" -> { com.eumeter.desk.SelfWindow.raise(); FamilySocket.ok() }
         "status" -> FamilySocket.ok()
+        // eubrowser's catch saving into the library while this window has it open: the window is the one writer
+        "catch.save", "catch.undo" -> caughtHere(req)
         "open" -> {
             val paths = req.optJSONArray("paths")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: listOfNotNull(req.optString("path").ifBlank { null })
             onWindow.execute { shown?.handed(paths.map(::File)) }
@@ -84,10 +86,47 @@ private val door = FamilySocket("eureferences", offers = listOf("open", com.eume
     }
 }
 
+/** The words of a PDF's first two pages, for "is this the work's own PDF?" (the catch); null when it cannot be read. */
+private fun firstPages(f: File): String? = runCatching {
+    com.eumeter.eubooks.desktop.DeskPdf.open(f).use { p -> (0 until minOf(2, p.pageCount)).joinToString(" ") { i -> p.page(i).glyphs.joinToString("") { it.text } } }
+}.getOrNull()
+
+private fun caughtHere(req: org.json.JSONObject): org.json.JSONObject {
+    val s = shown ?: return FamilySocket.err("eureferences is still opening. Try again in a moment.")
+    val asked = com.eumeter.eureferences.Json.obj(com.eumeter.eureferences.Json.parse(req.toString()))?.entries?.associate { it.key.toString() to it.value } ?: return FamilySocket.err("not understood")
+    val now = java.time.Instant.now().toString().substringBefore('.').removeSuffix("Z") + "Z"
+    val a = runCatching { s.caught { shelf -> com.eumeter.eureferences.CatchSave.answer(shelf, asked, s.dir, now, "w", ::firstPages) } }
+        .getOrElse { return FamilySocket.err("That did not work: ${it.message ?: it.javaClass.simpleName}. Nothing was changed.") }
+        ?: return FamilySocket.err("The library is not open in eureferences' window.")
+    return org.json.JSONObject(com.eumeter.eureferences.Json.line(a)).put("caught", true)
+}
+
+/** `eureferences --catch`: what eubrowser's reference button asks, over a pipe; no window (docs/EUREFERENCES_CONNECTOR.md). */
+private fun catchHelper(dir: File) {
+    val window: (Map<String, Any?>) -> Map<String, Any?>? = { req ->
+        // The open window answers. One older than the catch does not know the words (the socket then says nothing, as it
+        // does with no window at all), so the window is asked whether it is there: beside an open one nothing is written.
+        val a = FamilySocket.ask(EuApps.EUREFERENCES, org.json.JSONObject(com.eumeter.eureferences.Json.line(req)), 60_000)
+        when {
+            a != null && a.optBoolean("caught") -> com.eumeter.eureferences.Json.obj(com.eumeter.eureferences.Json.parse(a.toString()))!!.entries.associate { it.key.toString() to it.value }
+            a != null -> mapOf("ok" to false, "error" to a.optString("error").ifBlank { "eureferences' window did not take it." })
+            FamilySocket.ask(EuApps.EUREFERENCES.name, "status") != null -> mapOf("ok" to false, "error" to "The eureferences window that is open is an older one. Close it and open it again, then save.")
+            else -> null
+        }
+    }
+    com.eumeter.eureferences.CatchHelper.run(com.eumeter.eureferences.CatchDesk(
+        dir, com.eumeter.eureferences.CatchHelper::wholeWrite,
+        com.eumeter.eureferences.CatchSources.all(System.getProperty("eureferences.catch.crossref")), window, ::firstPages))
+}
+
 fun main(args: Array<String>) {
     // euoffice's door asks the rules over a pipe while a document is open (docs/EUREFERENCES.md "In euoffice"): no window, no socket
     if (args.firstOrNull() == "--editor") {
         com.eumeter.eureferences.EditorHelper.run(System.getProperty("eureferences.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eureferences"))
+        return
+    }
+    if (args.firstOrNull() == "--catch") {
+        catchHelper(System.getProperty("eureferences.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eureferences"))
         return
     }
     // one eureferences: a second start hands its files to the window already open

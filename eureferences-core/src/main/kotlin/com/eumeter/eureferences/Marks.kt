@@ -65,6 +65,22 @@ class MarkFile(dir: File, private val save: (File, String) -> Unit) {
     fun remove(work: String, file: String, id: String) = set(work, file, of(work, file).filter { it.id != id })
     /** What Zotero says of this file now takes the place of what it said before; the person's own marks stay. */
     fun theirs(work: String, file: String, now: List<Mark>) { val l = of(work, file); val next = l.filter { !it.theirs } + now; if (next != l) set(work, file, next) }
+    /** What stood under a file's earlier names ([from]) stands under [to] from now on: its content has been read, and names it. */
+    fun moved(work: String, from: List<String>, to: String) {
+        val files = all[work] ?: return; val old = from.filter { it != to && it in files }; if (old.isEmpty()) return
+        val l = merged(of(work, to), old.flatMap { files.getValue(it) })
+        all = all + (work to (files - old.toSet())); set(work, to, l)
+    }
+    /**
+     * Marks that came with the library from another device: one that is not here is added, one that is here in an older
+     * state is brought up to date, and what was marked here stays. A mark deleted there is not deleted here.
+     */
+    fun merge(work: String, file: String, theirs: List<Mark>) { val l = of(work, file); val next = merged(l, theirs); if (next != l) set(work, file, next) }
+    private fun merged(mine: List<Mark>, more: List<Mark>): List<Mark> {
+        val by = LinkedHashMap<String, Mark>(); for (m in mine) by[m.id] = m
+        for (m in more) { val was = by[m.id]; if (was == null || m.changed.ifEmpty { m.made } > was.changed.ifEmpty { was.made }) by[m.id] = m }
+        return by.values.toList()
+    }
     fun newId(taken: List<Mark>): String = generateSequence { "m-" + (1..8).map { "23456789abcdefghijkmnpqrstuvwxyz"[Platform.randomBelow(32)] }.joinToString("") }.first { i -> taken.none { it.id == i } }
 
     private fun set(work: String, file: String, l: List<Mark>) {
@@ -78,8 +94,10 @@ class MarkFile(dir: File, private val save: (File, String) -> Unit) {
     private fun Mark.boxesTop(): Float = if (up) -(rects.firstOrNull()?.getOrNull(3) ?: 0f) else rects.firstOrNull()?.getOrNull(1) ?: 0f
 
     companion object {
-        /** A linked file's name in this file: Zotero's key of it when it has one, else its path. */
-        fun key(f: Linked): String = f.from.ifEmpty { f.path }
+        /** A linked file's name in this file: what names its content when that is known (so the marks follow the file to another device), else Zotero's key of it, else its path. */
+        fun key(f: Linked): String = f.hash.ifEmpty { f.from.ifEmpty { f.path } }
+        /** Every name [f] may have had here, the one it has now first. */
+        fun keys(f: Linked): List<String> = listOf(f.hash, f.from, f.path).filter { it.isNotEmpty() }.distinct()
 
         fun write(m: Mark): Map<String, Any?> = linkedMapOf<String, Any?>("id" to m.id, "kind" to m.kind, "page" to m.page, "rects" to m.rects.map { r -> r.map { (Math.round(it * 100.0) / 100.0) } }).also { o ->
             if (m.text.isNotEmpty()) o["text"] = m.text; if (m.comment.isNotEmpty()) o["comment"] = m.comment; o["colour"] = m.colour

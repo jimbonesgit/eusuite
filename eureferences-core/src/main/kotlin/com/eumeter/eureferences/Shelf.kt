@@ -151,6 +151,17 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     /** Folders, tags, notes, files: whatever [with] makes of the arrangement. */
     fun arrange(with: (Arrangement) -> Arrangement): Change = change(arranged = with(arranged))
 
+    /**
+     * A linked file's content has been read: [hash] and [size] are kept with the link, and what was marked in it stands
+     * under that name from now on ([MarkFile.moved]), so it follows the file to another device.
+     */
+    fun hashed(work: String, path: String, hash: String, size: Long): Change {
+        val x = arranged.of(work); val f = x.files.firstOrNull { it.path == path } ?: return change()
+        if (f.hash == hash && f.size == size) return change()
+        marks.moved(work, MarkFile.keys(f), hash)
+        return change(arranged = arranged.with(work, x.copy(files = x.files.map { if (it.path == path) it.copy(hash = hash, size = size) else it })))
+    }
+
     /** The next free name for a folder, a note. */
     fun newId(letter: String, taken: (String) -> Boolean): String = generateSequence { letter + (1..8).map { "23456789abcdefghijkmnpqrstuvwxyz"[Platform.randomBelow(32)] }.joinToString("") }.first { !taken(it) }
     fun newFolder(name: String, parent: String = "", find: Find? = null): Pair<Folder, Change> {
@@ -202,7 +213,16 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         }
         val p = placing(from, placed, ours, now, again, into)
         // what that place marked in its files, as it stands there now
-        for ((id, one) in placed) for (f in one.files) { val k = MarkFile.key(f); val l = one.marks[k].orEmpty(); if (l.isNotEmpty() || (from.whole && marks.of(id, k).any { it.theirs })) marks.theirs(id, k, l) }
+        // (Zotero's own are shown and replaced whole; the person's own from another device are merged in, mark by mark)
+        for ((id, one) in placed) {
+            val mine = p.arranged.of(id).files
+            for (f in one.files) {
+                val l = MarkFile.keys(f).flatMap { one.marks[it].orEmpty() }.distinctBy { it.id }; val (theirs, own) = l.partition { it.theirs }
+                val k = MarkFile.key(mine.firstOrNull { it.same(f) } ?: f)
+                if (theirs.isNotEmpty() || (from.whole && marks.of(id, k).any { it.theirs })) marks.theirs(id, k, theirs)
+                if (own.isNotEmpty()) marks.merge(id, k, own)
+            }
+        }
         val c = change(if (changed) items else this.items, p.arranged, if (bin.size == this.bin.size) this.bin else bin, removed, p.heard)
         return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing })
     }
@@ -256,7 +276,11 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             val files = ArrayList(was.files); val hp = LinkedHashMap(h.files)
             for (x in one.files) {
                 val k = x.from.ifEmpty { x.path }; val i = files.indexOfFirst { it.from.ifEmpty { it.path } == k }
-                if (i >= 0) { if (x.path != hp[k] && files[i].path == hp[k]) files[i] = files[i].copy(path = x.path) } else if ((k !in hp || again) && files.none { it.path == x.path }) files += x
+                if (i >= 0) {
+                    if (x.path != hp[k] && files[i].path == hp[k]) files[i] = files[i].copy(path = x.path)
+                    // what names its content comes over where this device cannot read the file itself (a phone: the path is the computer's)
+                    if (x.hash.isNotEmpty() && x.hash != files[i].hash && (files[i].hash.isEmpty() || !java.io.File(files[i].path).isFile)) files[i] = files[i].copy(hash = x.hash, size = x.size)
+                } else if ((k !in hp || again) && files.none { it.path == x.path }) files += x
                 hp[k] = x.path
             }
             if (from.whole) { val there = one.files.map { it.from.ifEmpty { it.path } }.toSet(); files.removeAll { val k = it.from.ifEmpty { it.path }; k in hp && k !in there && it.path == hp[k] }; hp.keys.retainAll { it in there } }
@@ -347,7 +371,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val some = if (ids == null) items.values.toList() else ids.mapNotNull { items[it] }
         if (name.lowercase().let { it.endsWith(".bib") || it.endsWith(".bibtex") }) return BibTex.write(some.map { if (it.work.key == it.id) it.work.copy(key = "") else it.work })
         val plain = some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } }
-        return Json.write(if (arranged) Carried.write(plain, this.arranged) else plain)
+        return Json.write(if (arranged) Carried.write(plain, this.arranged) { marks.of(it) } else plain)
     }
 
     /** The library, or [ids] of it, in the form [how] names. */

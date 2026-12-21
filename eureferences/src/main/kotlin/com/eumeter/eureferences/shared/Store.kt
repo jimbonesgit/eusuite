@@ -18,6 +18,9 @@ import com.eumeter.eureferences.Linked
 import com.eumeter.eureferences.Mark
 import com.eumeter.eureferences.Note
 import com.eumeter.eureferences.Out
+import com.eumeter.eureferences.PdfCarry
+import com.eumeter.eureferences.PdfKeep
+import com.eumeter.eureferences.PdfLend
 import com.eumeter.eureferences.Placed
 import com.eumeter.eureferences.Tag
 import com.eumeter.eureferences.Json
@@ -69,6 +72,8 @@ interface Side {
     fun fileOf(path: String): File? = File(path).takeIf { it.isFile }
     /** A JPEG or PNG as a picture to draw. */
     fun picture(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? = null
+    /** A phone: PDFs are not here until one is asked for ([PdfDoor]). Null on a computer, where a linked file is where it is. */
+    val pdfs: PdfDoor? get() = null
     /** The public records that can be asked from here when the person asks (a computer only): none on a phone, which has no internet. */
     val records: List<com.eumeter.eureferences.RecordSource> get() = emptyList()
     /** Between one request and the next; tests do not wait. */
@@ -77,6 +82,34 @@ interface Side {
     fun worker(name: String): Executor = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, name).apply { isDaemon = true } }
     /** An address dropped or opened may name a folder the files of an export stand in ([File.getParent]); a phone copies files in and has none. */
     fun beside(file: File): String = file.absoluteFile.parent.orEmpty()
+}
+
+/**
+ * HOW ONE PDF REACHES A PHONE (docs/EUREFERENCES.md "A PDF on the phone, when asked for"). eureferences has no internet:
+ * eusync, the family's carrier, brings the pieces of a file that is wanted into [carry]; this app puts them together.
+ */
+interface PdfDoor {
+    /** The folder eusync writes into (the app's own carry folder). */
+    val carry: File
+    /** Where a PDF that arrived is kept, and the list of what is wanted. */
+    val keep: File
+    /** Null when eusync is here and can bring one file; else why not, in words. Not called on the window's thread. */
+    fun ready(): String?
+    /** The person let eusync into eureferences' carry folder. Off until they say so, at the first "Get the PDF". */
+    var allowed: Boolean
+    /** Tells eusync that something is wanted now, so it need not wait for its next round. Not called on the window's thread. */
+    fun poke() {}
+}
+
+/** Where a linked file is, as a phone sees it. */
+sealed interface PdfAt {
+    /** A file like any other: where its path says (a computer; a file linked on this phone). */
+    data object Plain : PdfAt
+    /** On the computer it was linked on, and that computer has not said what is in it yet: it cannot be asked for. */
+    data object Unknown : PdfAt
+    data class Away(val size: Long) : PdfAt
+    data class Coming(val have: Int, val of: Int, val size: Long) : PdfAt
+    data class Here(val size: Long) : PdfAt
 }
 
 /** One row of the list: the work, its place in the library, and what search reads of it. */
@@ -267,6 +300,77 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var readAsked by mutableStateOf(0); private set
     /** Whether [f] can be read here, and not only handed to another program. */
     fun reads(f: Linked): Boolean = side.pdf != null && f.name.endsWith(".pdf", ignoreCase = true)
+
+    // ── a PDF on the phone, when asked for (nothing comes by itself) ──────
+
+    private val pdfKeep: PdfKeep? = side.pdfs?.let { PdfKeep(it.carry, it.keep) { f, t -> SafeFile.writeText(f, t) } }
+    /** What is kept here and what is coming, by the file's hash; looked at off the window's thread ([lookPdfs]). */
+    var pdfs by mutableStateOf<Map<String, PdfAt>>(emptyMap()); private set
+    /** Something is wanted and not here yet: the screen looks again every little while. */
+    val pdfWaiting: Boolean get() = pdfs.values.any { it is PdfAt.Coming }
+    /** The person has to say yes once before eusync is let into eureferences' carry folder: the file that waits for it. */
+    var pdfAsk by mutableStateOf<Linked?>(null)
+    private val pdfLook = side.pdfs?.let { side.worker("pdfs") }
+
+    fun pdfAt(f: Linked): PdfAt = when {
+        pdfKeep == null || f.path.startsWith("content:") -> PdfAt.Plain
+        f.hash.isEmpty() -> PdfAt.Unknown
+        else -> pdfs[f.hash] ?: PdfAt.Away(f.size)
+    }
+    /** Looks at what came, puts whole files together, and shows how things stand. */
+    fun lookPdfs() { val k = pdfKeep ?: return; pdfLook?.execute {
+        val said = runCatching { k.settle() }.getOrDefault(emptyList())
+        val now = HashMap<String, PdfAt>(); for ((h, size) in k.kept()) now[h] = PdfAt.Here(size)
+        for ((h, size) in k.wanted()) if (h !in now) k.progress(h)?.let { (have, of) -> now[h] = PdfAt.Coming(have, of, size) }
+        ui.execute { pdfs = now; for (s in said) { val name = rows.firstNotNullOfOrNull { r -> r.about.files.firstOrNull { it.hash == s.hash } }?.name ?: "The PDF"; chips.say(if (s.here) "$name is on this phone" else "$name: ${s.failed}") } }
+    } }
+    /** "Get the PDF": asks eusync for this one file. The first time, the person is asked whether eusync may ([pdfAsk]). */
+    fun getPdf(f: Linked, agreed: Boolean = false) { val k = pdfKeep ?: return; val door = side.pdfs ?: return; if (f.hash.isEmpty()) return; pdfLook?.execute {
+        val why = runCatching { door.ready() }.getOrElse { "eusync did not answer." }
+        if (why != null) { ui.execute { chips.say(why) }; return@execute }
+        if (!door.allowed && !agreed) { ui.execute { pdfAsk = f }; return@execute }
+        if (!door.allowed) door.allowed = true
+        k.want(f.hash, f.size); runCatching { door.poke() }
+        ui.execute { pdfAsk = null }; lookPdfs()
+    } }
+    /** No longer waited for. */
+    fun stopPdf(f: Linked) { val k = pdfKeep ?: return; pdfLook?.execute { k.unwant(f.hash); lookPdfs() } }
+    /** "Remove from this phone": the copy here goes; it stays on the computer and can be asked for again. What was marked in it stays. */
+    fun letGoPdf(hashes: Collection<String>) { val k = pdfKeep ?: return; pdfLook?.execute { for (h in hashes) k.letGo(h); ui.execute { chips.say(if (hashes.size == 1) "Removed from this phone. It is still on your computer." else "${hashes.size} PDFs removed from this phone. They are still on your computer.") }; lookPdfs() } }
+    /** The linked file as one that can be read on this device. */
+    private fun fileFor(f: Linked): File? = pdfKeep?.here(f.hash) ?: side.fileOf(f.path)
+
+    // ── the computer: what names a file's content, and lending the PDFs to eusync ──
+
+    /** "PDFs for the phone" (a computer): the linked PDFs are lent to eusync, so a phone can ask for one. */
+    var lending by mutableStateOf(Json.text(kept["lend"]) == "true"); private set
+    /** How lending stands, in words. */
+    var lendSaid by mutableStateOf(""); private set
+    fun lend(on: Boolean) { lending = on; keepPref("lend", on.toString()); lendNow() }
+    /**
+     * Reads every linked PDF that is there and was not read yet (or changed its size), keeps what names its content with
+     * the link, and writes the list eusync lends from. Off: what was lent goes on as empty pieces, which frees their room.
+     * On the library's own thread, a file at a time; the PDFs are only read.
+     */
+    fun lendNow(then: () -> Unit = {}) {
+        if (side.phone) return
+        work.execute {
+            val s = shelf ?: return@execute
+            try {
+                val lent = ArrayList<PdfLend.Lent>(); val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.name.endsWith(".pdf", ignoreCase = true) }.map { i.id to it } }
+                for ((n, x) in all.withIndex()) {
+                    val (id, f) = x; val file = File(f.path); if (!file.isFile) continue
+                    val size = file.length(); var hash = f.hash
+                    if (hash.isEmpty() || f.size != size) { ui.execute { lendSaid = "Reading ${n + 1} of ${all.size}…" }; hash = PdfCarry.hash(file); s.hashed(id, f.path, hash, size) }
+                    lent += PdfLend.Lent(hash, size, file)
+                }
+                val l = PdfLend(File(dir, "carry")) { f, t -> SafeFile.writeText(f, t) }
+                if (lending) l.lend(lent) else if (l.lent().isNotEmpty()) l.lend(emptyList())
+                val total = lent.sumOf { it.size }
+                show { lendSaid = if (!lending) "" else if (lent.isEmpty()) "No linked PDF is on this computer yet." else "${lent.size} PDF${if (lent.size == 1) "" else "s"}, ${PdfCarry.size(total)}, where eusync can lend them."; then() }
+            } catch (e: Exception) { ui.execute { lendSaid = "The PDFs could not be read: ${e.message}" } }
+        }
+    }
     /** Opens a work's linked PDF on the reading page. */
     fun read(id: String, f: Linked) {
         val opener = side.pdf ?: return
@@ -274,9 +378,17 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val aside = side.worker("pdf")
         aside.execute {
             try {
-                val file = side.fileOf(f.path) ?: throw java.io.IOException(if (side.phone && !f.path.startsWith("content:")) "That file is on the computer it was linked on: ${f.path}" else "It is not there any more: ${f.path}")
+                val file = fileFor(f) ?: throw java.io.IOException(if (side.phone && !f.path.startsWith("content:")) "That file is on the computer it was linked on: ${f.path}" else "It is not there any more: ${f.path}")
                 val source = opener.open(file)
-                ui.execute { busy = null; reading = Reading(this, id, f, source, aside, ui) }
+                // what names its content is read once (again when its size changed): what is marked in it then follows the file, not its path
+                val size = file.length(); var linked = f
+                if (pdfKeep?.here(f.hash) == null && (f.hash.isEmpty() || f.size != size)) runCatching {
+                    val hash = PdfCarry.hash(file); linked = f.copy(hash = hash, size = size)
+                    val done = java.util.concurrent.CountDownLatch(1)
+                    work.execute { try { shelf?.hashed(id, f.path, hash, size); show() } finally { done.countDown() } }
+                    done.await()
+                }
+                ui.execute { busy = null; reading = Reading(this, id, linked, source, aside, ui) }
             } catch (e: Throwable) {
                 // the family's reader says "eubooks opens it once…": here it is this program that would
                 ui.execute { busy = null; problem = (e.message ?: "This file could not be opened.").replace("eubooks", "eureferences") }
@@ -286,6 +398,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
     fun closeReading() { reading?.close(); reading = null }
     internal fun marks(id: String, key: String, then: (List<Mark>) -> Unit) = work.execute { val l = shelf?.marks?.of(id, key).orEmpty(); ui.execute { then(l) } }
+    internal fun marksNow(id: String, key: String): List<Mark> = shelf?.marks?.of(id, key).orEmpty()
     internal fun keepMark(id: String, key: String, m: Mark) = work.execute { runCatching { shelf?.marks?.keep(id, key, m) } }
     internal fun dropMark(id: String, key: String, mark: String) = work.execute { runCatching { shelf?.marks?.remove(id, key, mark) } }
     /** Small things remembered between one time and the next (the page a file was left at). */
@@ -318,22 +431,25 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             (aside as? java.util.concurrent.ExecutorService)?.shutdown()
         } }
     }
-    /** What asking for a typed DOI came to (Bring in, a computer only). */
-    var doiFound by mutableStateOf<OnlineCheck.Result?>(null); private set
-    /** The one address that would be asked for what is typed; null while it is no DOI. Opens nothing. */
-    fun doiAddress(typed: String, source: RecordSource): String? = if (OnlineCheck.isDoi(typed)) source.asks(Work(doi = typed)).firstOrNull() else null
-    fun forgetDoi() { doiFound = null }
-    fun askDoi(typed: String, source: RecordSource) {
-        if (doiAddress(typed, source) == null) return
-        doiFound = null; busy = "Asking ${source.name}…"; problem = null
+    /** What asking for a typed identifier (a DOI, a PubMed number) came to (Bring in, a computer only). */
+    var idFound by mutableStateOf<OnlineCheck.Result?>(null); private set
+    /** The record that knows what is typed as an identifier of its own, and the one address it would be asked at; null while it is none. Opens nothing. */
+    fun idAsk(typed: String): Pair<RecordSource, String>? = side.records.firstNotNullOfOrNull { s -> s.idAddress(typed)?.let { s to it } }
+    fun forgetId() { idFound = null }
+    fun askId(typed: String) {
+        val (source, _) = idAsk(typed) ?: return
+        idFound = null; busy = "Asking ${source.name}…"; problem = null
         side.worker("online").let { aside -> aside.execute {
-            val res = OnlineCheck.byDoi(typed, source)
-            ui.execute { busy = null; doiFound = res }
+            val res = OnlineCheck.byId(typed, source)
+            ui.execute { busy = null; idFound = res }
             (aside as? java.util.concurrent.ExecutorService)?.shutdown()
         } }
     }
     /** The work found is added as it stands in the record. */
-    fun addFound(then: (String) -> Unit = {}) { val w = doiFound?.record ?: return; doiFound = null; keep(null, w) { id -> chips.say("Added to the library"); then(id) } }
+    fun addFound(then: (String) -> Unit = {}) {
+        val f = idFound ?: return; val w = f.record ?: return; idFound = null
+        keepCsl(null, (com.eumeter.eureferences.CslJson.item(w) - "citation-key") + f.more) { id -> chips.say("Added to the library"); then(id) }
+    }
     fun stopOnline() { asking?.set(false); asking = null; checking = null }
     /** One field taken from the record; every other field of the work stays as it was. */
     fun acceptOnline(id: String, c: FieldCorrection) {
@@ -389,6 +505,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); show { done(i.id) } }
     }
 
+    /**
+     * What eubrowser's catch saves while this window is open (docs/EUREFERENCES_CONNECTOR.md): [act] on the library's own
+     * thread, so the file has one writer, then the list shown anew. Waits for it; null when no library is open.
+     */
+    fun <T> caught(act: (Shelf) -> T): T? {
+        val done = java.util.concurrent.CompletableFuture<T?>()
+        work.execute { try { val s = shelf; done.complete(if (s == null) null else act(s).also { show() }) } catch (e: Throwable) { done.completeExceptionally(e) } }
+        return done.get(60, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
     /** [act] on the library, shown, with a chip that says [said] and takes it back. */
     private fun act(busy: String, said: String?, then: () -> Unit = {}, act: (Shelf) -> Shelf.Change) = run(busy) { s ->
         val c = act(s)
@@ -441,7 +567,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
         val x = a.of(id); val n = Note(note ?: s.newId("n-") { i -> x.notes.any { it.id == i } }, text.trim(), now(), from = x.notes.firstOrNull { it.id == note }?.from.orEmpty())
         a.with(id, x.copy(notes = if (text.isBlank()) x.notes.filter { it.id != note } else if (x.notes.any { it.id == note }) x.notes.map { if (it.id == note) n else it } else x.notes + n)) } }
-    fun link(id: String, path: String, name: String) = arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }
+    fun link(id: String, path: String, name: String) { arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }; if (lending) lendNow() }
     fun unlink(id: String, path: String) = arrange("No longer linked; the file itself stays where it is") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.filter { it.path != path })) }
     fun relate(id: String, others: Set<String>) = arrange(null) { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
     fun unrelate(id: String, other: String) = arrange("No longer related") { a -> a.each(listOf(other)) { it.copy(related = it.related - id) }.let { b -> b.with(id, b.of(id).let { it.copy(related = it.related - other) }) } }
@@ -481,7 +607,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             // the ending was added after the dialog asked about the name without it
             if (to != picked && to.exists()) { problem = "${to.name} is there already; choose another name. Nothing was written."; return@saveFile }
             if (to.canonicalFile.parentFile == dir.canonicalFile) { problem = "That folder is where eureferences keeps its own library. Choose another."; return@saveFile }
-            run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(how, ids)); ui.execute { side.written(to) { chips.say(it) } } }
+            // the whole library for eureferences elsewhere says what is in each PDF, so a phone can ask for one and marks follow the file
+            val write = { run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(how, ids)); ui.execute { side.written(to) { chips.say(it) } } } }
+            if (how == Out.EVERYTHING && !side.phone) lendNow { write() } else write()
         }
     }
 

@@ -35,8 +35,12 @@
      "text": "A work's PDF opens in the app: find, contents, zoom, highlights, notes and areas, a quotation copied with its citation. Your own program for PDFs is one press away."
     },
     {
+     "title": "One PDF at a time on the phone",
+     "text": "The phone has your whole library and none of the PDFs. Ask for one and eusync brings it from your computer; it stays until you remove it. Needs eusync on both, and a coming eusync update."
+    },
+    {
      "title": "Check online (computer)",
-     "text": "A work held against Crossref's public record, only when you ask. You see to whom and every address that is sent first, then each difference with yours and the record's side by side, and take what you want."
+     "text": "A work held against Crossref's or PubMed's public record, only when you ask. You see to whom and every address that is sent first, then each difference with yours and the record's side by side, and take what you want."
     },
     {
      "title": "Duplicates and a bin",
@@ -100,6 +104,10 @@
     {
      "title": "Inside euoffice",
      "text": "A References side bar with the same checks and the same library."
+    },
+    {
+     "title": "From a page in eubrowser",
+     "text": "On the computer, a button in eubrowser saves the article or book a page is about: checked against Crossref's public record, each field with where it came from, into the folder and with the tags you choose, with the page's PDF when it offers one."
     }
    ]
   }
@@ -137,7 +145,7 @@
   },
   {
    "app": "eubrowser",
-   "text": "For opening a work's page when you want to check it."
+   "text": "For opening a work's page when you want to check it, and on the computer for saving the work a page is about into your library."
   },
   {
    "app": "eufiles",
@@ -145,7 +153,7 @@
   }
  ],
  "needs": {
-  "internet": "Phone: none. Computer: none by itself. Zotero is read from your own computer, and Crossref is asked only when you press “Check online” and then Ask.",
+  "internet": "Phone: none; a PDF you ask for is brought by eusync. Computer: none by itself. Zotero is read from your own computer, and Crossref or PubMed is asked only when you press “Check online” or ask for a work by its number.",
   "permissions": [],
   "account": "None.",
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
@@ -155,7 +163,9 @@
   "It works with Word files (.docx). Add-ons for Word and Google Docs exist but are not in any store.",
   "It does not add works you did not cite to a document's list, nor shorten journal names.",
   "It does not fetch styles: add a journal's style from its file, or on the computer from your Zotero.",
-  "It does not look works up online: what is in no library of yours stays a question.",
+  "It looks a work up online only on the computer and only when you ask; on the phone not at all. It finds no book by its ISBN yet.",
+  "Getting a PDF onto the phone waits for an eusync update. Until then the phone says so, and the library and your marks go over as a file.",
+  "The library is not kept the same on your devices by itself: export it on one, open that file on the other.",
   "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
  ],
  "source": "eureferences-desktop",
@@ -213,7 +223,12 @@
     "The tags at the side are those of the folder you are in; a tag can be merged into another.",
     "“Open with my default program” stays beside it.",
     "On the computer: “Check online” holds a work, or several, against Crossref's public record. It asks only when you press Ask, after showing exactly what is sent, and you take each correction field by field.",
-    "On the computer: type a DOI on Bring in, and the work is fetched from Crossref and added when you say so."
+    "On the computer: type a DOI or a PubMed number on Bring in, and the work is fetched and added when you say so.",
+    "Check online can ask PubMed as well as Crossref.",
+    "On the phone a PDF is no longer expected to be there: its row says it is on your computer, with “Get the PDF”, and what you got can be removed again. eusync will bring it; that part of eusync is not ready yet.",
+    "What you mark in a PDF now belongs to the file itself, and travels with the library file between your phone and your computer.",
+    "On the computer, in eubrowser: a button in the address bar saves the work a page is about into your library. It shows the work first, each field with where it came from, says when you already have it, and takes it back with Undo.",
+    "A PDF saved that way is kept in a pdfs folder beside the library, named by author, year and title."
    ]
   },
   {

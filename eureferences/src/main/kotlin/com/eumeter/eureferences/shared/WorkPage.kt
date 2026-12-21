@@ -115,12 +115,35 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 }
 
                 Part("Files") { TextButton({ store.side.linkFile("Link a file to this work") { p, n -> store.link(r.id, p, n) } }) { EuLabel("Link a file") } }
-                for (f in r.about.files) LayoutRow(Modifier.fillMaxWidth().clickable { if (store.reads(f)) { store.read(r.id, f); open(Page.Read(r.id, f.path)) } else if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, verticalAlignment = Alignment.CenterVertically) {
+                for (f in r.about.files) { val at = store.pdfAt(f)
+                  LayoutRow(Modifier.fillMaxWidth().clickable {
+                    when (at) {
+                        // a phone: the file is on the computer until it is asked for
+                        is PdfAt.Away -> store.getPdf(f)
+                        is PdfAt.Coming -> store.chips.say("It is coming: ${at.have} of ${at.of} parts so far")
+                        PdfAt.Unknown -> store.chips.say("That file is on the computer it was linked on.")
+                        else -> if (store.reads(f)) { store.read(r.id, f); open(Page.Read(r.id, f.path)) } else if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}")
+                    } }, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        when (at) {
+                            PdfAt.Plain -> if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            PdfAt.Unknown -> Quiet("On your computer. Export the library there again and open that file here, and it can be asked for.")
+                            is PdfAt.Away -> Quiet("On your computer, ${com.eumeter.eureferences.PdfCarry.size(at.size)}. Not on this phone.")
+                            is PdfAt.Coming -> { Quiet(if (at.have == 0) "Asked for. eusync brings it: 0 of ${at.of} parts so far." else "Coming: ${at.have} of ${at.of} parts, ${com.eumeter.eureferences.PdfCarry.size(at.size)}."); androidx.compose.material3.LinearProgressIndicator({ at.have / at.of.coerceAtLeast(1).toFloat() }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
+                            is PdfAt.Here -> Quiet("On this phone, ${com.eumeter.eureferences.PdfCarry.size(at.size)}.")
+                        }
+                        // under the words, where a narrow screen has room for them
+                        when (at) {
+                            is PdfAt.Away -> FilledTonalButton({ store.getPdf(f) }) { EuLabel("Get the PDF") }
+                            is PdfAt.Coming -> TextButton({ store.stopPdf(f) }) { EuLabel("Stop") }
+                            is PdfAt.Here -> TextButton({ store.letGoPdf(listOf(f.hash)) }) { EuLabel("Remove from this phone") }
+                            else -> {}
+                        } }
                     // read here, and beside it always the person's own program for it
-                    if (store.reads(f)) EuIconAction(EuIcons.OpenWith, "Open with my default program", { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, tooltip = tip(store))
+                    if (at == PdfAt.Plain && store.reads(f)) EuIconAction(EuIcons.OpenWith, "Open with my default program", { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, tooltip = tip(store))
                     EuIconAction(EuIcons.Close, "No longer link it", { store.unlink(r.id, f.path) }, tooltip = tip(store))
+                  }
                 }
 
                 Part("Related works") { TextButton({ relating = true }) { EuLabel("Add") } }

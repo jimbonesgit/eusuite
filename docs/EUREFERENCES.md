@@ -71,7 +71,7 @@ changes only when the code and its test are in.
 | Duplicates, and merging them | yes | By DOI, ISBN, or title + first name + year; keep one, it takes what only the others knew; "Merge all". No field-by-field choice of which version wins. |
 | Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
 | Notes standing alone | no | Zotero's are counted and left out when bringing in. |
-| Attachments: linked files | yes | By path; opened in the person's own program. |
+| Attachments: linked files | yes | By path; opened in the person's own program. On the phone a linked PDF is fetched one at a time when asked for ("A PDF on the phone, when asked for" below; eusync's half is not built yet). |
 | Attachments: stored copies, web snapshots, links to pages | no | Zotero's stored files are linked where Zotero keeps them, not copied. |
 | Related items | yes | Both ways; come over from Zotero. |
 | Every item type and field | yes | CSL's 45 kinds, every field of each (`Fields`), which is what Zotero's own kinds become; "Extra" lines are read. Zotero-only fields with no CSL name (e.g. "Library catalog" variants) stay in Extra. |
@@ -83,8 +83,8 @@ changes only when the code and its test are in.
 | Zotero's own annotations shown | partly | Read from Zotero when it is open (highlight, underline, note, area), shown and never changed; ink is left out. Tested on made-up answers in Zotero's shape, never against a real Zotero. Not carried by a Zotero RDF file. |
 | Retrieve metadata for a PDF | no | |
 | Rename files from metadata | no | |
-| Check a work against the public record, take corrections field by field | yes (computer) | "Check online" below: Crossref, asked only when pressed, after showing what is sent. Not on the phone, which has no internet. Never run against the real Crossref. |
-| Add by identifier (DOI, ISBN, PMID) | partly (computer) | A typed DOI: "By its DOI" on Bring in asks Crossref when the button is pressed, shows the work, adds it when told to. No ISBN, no PMID, no arXiv id (each needs its own record). |
+| Check a work against the public record, take corrections field by field | yes (computer) | "Check online" below: Crossref or PubMed, asked only when pressed, after showing what is sent. Not on the phone, which has no internet. Never run against the real Crossref. |
+| Add by identifier (DOI, ISBN, PMID) | partly (computer) | A typed DOI (Crossref) or PubMed number (PubMed): "By its number" on Bring in asks when the button is pressed, shows the work, adds it when told to. No ISBN, no arXiv id (each needs its own record). |
 | Import: BibTeX, BibLaTeX, RIS, CSL JSON, Zotero RDF | yes | |
 | Import: EndNote XML, MEDLINE/nbib, MODS, MARC, RefWorks, Mendeley/Citavi databases | no | |
 | Export: the same five, and our own file with folders | yes | No Zotero-RDF "with files" bundle, no CSV, no COinS/MODS/TEI/Wikipedia. |
@@ -443,7 +443,86 @@ it there after a restart, the PDF's bytes unchanged; a missing and a broken file
 **Not checked:** on a real phone or the emulator (the phone app compiles; Android's renderer and the copy of a
 `content:` file were never run); a real paper of two columns, a scan (no words: nothing to select or find, and it says
 so), a PDF of hundreds of pages, a rotated page (Zotero's marks would stand wrong on one); the installed program.
-Known: marks stay on the device they were made on (they are keyed to the linked file, which is another path there).
+Marks are keyed to the file's content since 2026-12-21 and travel in the library file ("A PDF on the phone, when asked for" below).
+
+### A PDF on the phone, when asked for (2026-12-21)
+
+Jim, 2026-12-21: "phone app doesnt need to store whole pdf library, keep it available to download not downloaded
+everything all at once instantly its too many pdfs for that." So: the library (works, folders, tags, notes, marks) is
+on the phone whole; a work's PDF is not there until he asks for that one; then it comes, stays, and can be let go
+again. Never all at once. The phone app has no internet and gets none: **eusync brings the file**, as the family's
+carrier (docs/INTEGRATION.md §4, docs/EUSUITE.md §2 point 8).
+
+**How it goes, end to end**
+
+1. **The computer names each PDF by what is in it.** `PdfCarry.hash`: the first 32 hex digits of the file's SHA-256,
+   kept with the link beside its size (`arrangement.json`: `"hash"`, `"size"`). Read once: when the file is opened in
+   the reader, when the whole library is exported, and when lending is on; read again only when its size changed.
+2. **The computer lends them** (Settings, Your library, "PDFs for the phone", off until switched on). It writes
+   `~/.local/share/eureferences/carry/.lent`, in eu-common `CarryLent`'s own form (the form eubooks' books are lent in):
+   one line a file, `files/<hash>⇥<size>⇥<hollow 0|1>⇥<path of the PDF>`. Nothing is copied: eusync reads each 500 KB
+   piece (`files/<hash>.00000`, `.00001`, …) straight out of the PDF where it stands. A PDF no longer linked, and every
+   one when the switch goes off, goes on as **hollow** (empty pieces), which gives its room back wherever it was carried.
+3. **The library goes to the phone as it does today**: Export, "eureferences, everything", opened on the phone. That
+   file now says each PDF's hash and size, and carries the marks.
+4. **On the phone a file's row says where it is**: "On your computer, 3.2 MB. Not on this phone." with **Get the PDF**.
+   The first time, one question ("Let eusync bring it?"): yes opens eureferences' carry folder to eusync (`EuCarry`,
+   off until then). The hash goes on the phone's want list (`files/pdf/want.txt`, outside the carry folder: it is this
+   phone's alone and is never carried), and eusync is told to look now.
+5. **eusync brings the pieces of what is wanted, and of nothing else**, into the phone's carry folder
+   (`files/carry/files/<hash>.NNNNN`). The row shows "Coming: 2 of 7 parts", with Stop.
+6. **eureferences puts them together** (`PdfKeep.settle`): all pieces there, each of its size, and the whole hashing to
+   its name, or it is not kept. Kept as `files/pdf/<hash>.pdf`; the pieces are deleted and it is taken off the want list.
+   The row: "On this phone, 3.2 MB." and **Remove from this phone**. Settings, "PDFs on this phone": each one kept, its
+   size, the total, Remove, Remove all.
+7. **Marks follow the file's content**: `annotations.json` is keyed by the hash once it is known (`MarkFile.key`; what
+   stood under the path or Zotero's key moves over, `MarkFile.moved`). The library file carries them (`custom.eureferences.marks`),
+   and bringing a library file in merges them mark by mark (`MarkFile.merge`: a new one is added, a newer state wins, what
+   was marked here stays; a mark deleted on the other device is not deleted here). So what is marked on the phone
+   reaches the computer when the phone's library file is opened there, and the other way round.
+
+Said plainly on the row when it cannot be: eusync not on the phone; eusync not carrying a record yet; an eusync that
+does not know single files ("Update eusync": such an eusync is never let in, because it would bring every PDF); a
+library file from a computer that never read its PDFs ("Export the library there again"); what arrived broken; a file
+the computer no longer offers.
+
+**What eusync must do (a ready brief; nothing of this is in eusync yet, and no eusync file was touched)**
+
+eusync already carries `eusuite/eubooks/` in pieces with `BooksPass`. eureferences needs the same pass with one rule
+added: **a device takes a piece only if it wants it.**
+
+- *The computer (eusync-desktop).* Treat `<data>/eureferences/carry` like eubooks' carry folder: read `.lent` with
+  `CarryLent`, and send the pieces (full or hollow) to `<record>/eusuite/eureferences/files/`. Never write a piece
+  into that folder on a computer unless its base path is in `<data>/eureferences/carry/.want` (same lines as below;
+  the file is absent today, so a computer takes none). `.want`, like `.lent`, is never carried.
+- *The phone (eusync).* `carryList` on `com.eumeter.eureferences.family` answers `files`, `lent` and now **`want`**:
+  lines `files/<hash>⇥<size>`. The key being there, even empty, means "pieces on demand". For such an app: bring the
+  piece `files/<hash>.NNNNN` down (`carryWrite`) only when `files/<hash>` is in `want`; bring nothing else under
+  `files/`; never delete or send back what the app deletes there. A piece whose size already stands in `files` is
+  not brought again. Hollow pieces of a wanted file are brought too (empty), so the app can say it is no longer offered.
+- *Now, not in fourteen minutes.* A new seam method `carryNow`, arg = the app's name (`"eureferences"`): run that
+  app's pieces pass at once (as "something waits here" does for eubooks). Answer `ok`; only the app itself may ask
+  for its own name.
+- *Say so.* eusync's `hello` offers **`carryWant`** once all of the above holds. eureferences checks for `carrier`
+  and `carryWant` before it ever opens its carry folder, so an older eusync is told "Update eusync" and brings nothing.
+- *History.* "1 PDF brought for eureferences (3.2 MB)" in the digest; nothing per piece.
+- A test to copy: `PdfPhoneTest.Carrier` (eureferences-desktop) is this brief in thirty lines.
+
+**Built** (eureferences' side, phone and computer): all seven steps above; `PdfCarry.kt` (core: `PdfLend`, `PdfKeep`),
+`Store` (`pdfAt`, `getPdf`, `stopPdf`, `letGoPdf`, `lend`), the row on the work's page, the two Settings entries, the
+phone's door (`FamilyOffers`: the carry folder with `want`; fetched PDFs and pieces are left out of eusafe's backups,
+they can be fetched again).
+**Checked** (`PdfPhoneTest`, a computer's and a phone's library in temp folders and a stand-in for eusync that reads
+the computer's list with eu-common's own `CarryLent`): the list is in the family's form and a piece is read out of the
+PDF itself; nothing comes by itself; "no" to the question leaves the door shut; one file of three pieces comes alone,
+its progress, the bytes equal; a second without a second question, opened in the reader with the mark made on the
+computer; a mark made on the phone back on the computer; let go and asked again; Stop; a broken piece; a file no
+longer lent; a library without hashes; the phone-width screen through all four states.
+**Not checked, not built:** eusync's half (above), so on a real phone today "Get the PDF" answers "This eusync cannot
+bring a single PDF yet". Never run on a phone or the emulator. The library itself still goes over as a file (no
+automatic carrying of the library: two devices changing it need a journal form, a job of its own). A second computer
+cannot fetch yet (only the phone has "Get the PDF"). A fetched PDF is read here and is not handed to another program
+on the phone. A PDF changed on the computer under the same size is not noticed until it is opened there.
 
 ### Check online (the computer only, 2026-12-21)
 
@@ -462,17 +541,49 @@ internet permission and gets none (`Side.records` is empty there).
   answer said plainly, nothing changed.
 - **A work by its DOI** (Bring in, "By its DOI"): the address is shown as soon as what is typed is a DOI, asked on
   the button, the work shown as an entry in the chosen style, added only on "Add it to the library".
-- **More records later**: `RecordSource` (core, `Records.kt`) is one record: name, host, what it sends, the addresses
-  for a work, how its answer reads. `CrossrefSource` is the only one; PubMed, OpenAlex, DataCite or a national
-  library would each be one more, picked on the same page.
+- **Two records, picked on the page**: `RecordSource` (core, `Records.kt`) is one record: name, host, what it sends,
+  the addresses for a work, how its answer reads, the number it can be asked by. `CrossrefSource`, and since
+  2026-12-21 (Jim: PubMed next) `PubMedSource` (`PubMed.kt`): PubMed's public E-utilities, which answer in two steps
+  (a search gives its numbers, "esummary" the works behind them); the page says so before anything is sent and shows
+  the second address with "(the numbers it answered)" in the place of the numbers. It sends `tool=eureferences` in
+  the address and no contact address, no key (Jim, 2026-12-21: no contact address to Crossref either). PubMed gives
+  initials, not given names, so authors are compared by family name. OpenAlex, DataCite or a national library would
+  each be one more.
+- **A work by its number** (Bring in, "By its number"): a DOI goes to Crossref, a PubMed number ("PMID: 31452104"
+  or the digits) to PubMed, one address, shown as soon as what is typed is one; the PubMed number is kept with the
+  work. No ISBN: neither record answers by ISBN, and a books record (a national library, Open Library) is a third
+  `RecordSource` not built.
 
 **Checked** (`OnlineTest`, against a stand-in on 127.0.0.1 answering in Crossref's shape with made-up records): opening
 the page sends nothing; after Ask exactly the address shown is asked, with `User-Agent: eureferences` and no cookie,
 authorization, referer or from; year and pages proposed, one taken, the other left, a note kept; three works in turn;
 a work unknown to the record; a 503; the record not there at all; no entry where there is no record to ask; a typed
-DOI (not a DOI: nothing asked; unknown; found and added).
-**Not checked:** the real Crossref, ever (rule); so its real answers' oddities (several dates, titles in markup,
+DOI (not a DOI: nothing asked; unknown; found and added); PubMed in its own shape on the same stand-in: the two
+addresses for a DOI, the search by title when there is none, no summary asked when the search finds nothing, no
+"email=" and no key in any address, a number typed, a number PubMed does not know, a 503.
+**Not checked:** the real Crossref or the real PubMed, ever (rule); so its real answers' oddities (several dates, titles in markup,
 books in many editions) are known only from its documentation and the fixtures. Not tried in the installed program.
+
+### Saved from a page in eubrowser (the computer only, 2026-12-21)
+
+Jim, 2026-12-21: "zotero connector browser replacement- we can do better". The research, the design, what is
+built and what is not are in **docs/EUREFERENCES_CONNECTOR.md** (§5.1 is the state). In short, for this side:
+
+- eureferences still opens no connection. eubrowser fetches; the rules are here: `Catch.kt` (which work a page is
+  about, from the page's own metadata, its address, a selection), `CatchMerge.kt` (the page and the records laid
+  together field by field, each with its source), `CatchDesk.kt` (the words eubrowser asks: `catch.see`, `.asks`,
+  `.read`, `.have`, `.places`, `.save`, `.undo`; how a record's answer reads; "already yours"; the save),
+  `CatchHelper.kt` (the pipe). All new files; nothing of the library's own code was changed for it.
+- `eureferences --catch` is that helper: no window, started by eubrowser at the first question, gone after ten
+  idle minutes. It READS the library. A save goes to the open window (`catch.save` / `catch.undo` on the family
+  socket; `Store.caught` runs it on the library's own thread) so the file has one writer; the helper writes only
+  when no window is open, by the same safe write. One save is one `Shelf.bringIn` change, so Undo takes it back
+  whole, its PDF too.
+- What it keeps: the work in `library.json` like any other, with where each field came from under
+  `custom."eureferences-sources"`; folder and tags in `arrangement.json`; a PDF under `<library>/pdfs/` named
+  `Family Year Title.pdf`, linked like a file the person linked.
+- Tests: `:eureferences-core:test --tests '*Catch*'`; the whole way through a real headless eubrowser in
+  `eubrowser/desktop/tests/eureferences_catch_test.py`. No test asks Crossref, PubMed or any site.
 
 ### The window and the phone's screens (`eureferences/shared`, 2026-12-16, folders 2026-12-20)
 

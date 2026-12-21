@@ -1,6 +1,7 @@
 package com.eumeter.eureferences.desktop
 
 import com.eumeter.eureferences.CrossrefSource
+import com.eumeter.eureferences.PubMedSource
 import com.eumeter.eureferences.RecordSource
 import com.eumeter.eureferences.ZoteroFetch
 import com.eumeter.eureferences.shared.Side
@@ -28,6 +29,7 @@ class OnlineTest {
     private val now = Executor { it.run() }
     private lateinit var server: HttpServer
     private lateinit var base: String
+    private lateinit var pubmed: String
     /** Every request the stand-in got: its address as asked, and its headers. */
     private val got = ArrayList<Pair<String, Map<String, List<String>>>>()
     private var down = false
@@ -53,7 +55,27 @@ class OnlineTest {
             }
             val bytes = body.toByteArray(); x.sendResponseHeaders(code, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
         }
-        server.start(); base = "http://127.0.0.1:${server.address.port}/works"
+        // PubMed's two steps, in its shape: made-up numbers, made-up works
+        server.createContext("/eutils") { x ->
+            synchronized(got) { got += x.requestURI.toString() to x.requestHeaders.toMap() }
+            val path = x.requestURI.path; val q = x.requestURI.rawQuery.orEmpty()
+            fun list(vararg ids: String) = """{"header": {"type": "esearch"}, "esearchresult": {"count": "${ids.size}", "idlist": [${ids.joinToString(",") { "\"$it\"" }}]}}"""
+            val (code, body) = when {
+                down -> 503 to "busy"
+                path.endsWith("/esearch.fcgi") && q.contains("10.5555%2Fjcs.2019.0345%5Bdoi%5D") -> 200 to list("30000002")
+                path.endsWith("/esearch.fcgi") -> 200 to list()
+                path.endsWith("/esummary.fcgi") && q.contains("id=30000001&") -> 200 to """{"result": {"uids": ["30000001"], "30000001": {"uid": "30000001", "pubdate": "2021 Jun 4", "source": "Estuar Res", "fulljournalname": "Estuarine Research",
+                    "authors": [{"name": "Dubois M", "authtype": "Author"}, {"name": "The Tidal Consortium", "authtype": "CollectiveName"}], "title": "Salt marsh pulse.", "volume": "8", "issue": "2", "pages": "101-9",
+                    "articleids": [{"idtype": "pubmed", "value": "30000001"}, {"idtype": "doi", "value": "10.5555/er.2021.8.101"}], "pubtype": ["Journal Article"]}}}"""
+                path.endsWith("/esummary.fcgi") && q.contains("id=30000002&") -> 200 to """{"result": {"uids": ["30000002"], "30000002": {"uid": "30000002", "pubdate": "2019 Mar", "source": "J Coast Stud", "fulljournalname": "Journal of Coastal Studies",
+                    "authors": [{"name": "Okafor JA", "authtype": "Author"}, {"name": "Lindqvist B", "authtype": "Author"}, {"name": "Marchetti C", "authtype": "Author"}], "title": "Tidal memory in estuarine sediments.", "volume": "12", "issue": "3", "pages": "45-67",
+                    "articleids": [{"idtype": "pubmed", "value": "30000002"}, {"idtype": "doi", "value": "10.5555/jcs.2019.0345"}], "pubtype": ["Journal Article"]}}}"""
+                path.endsWith("/esummary.fcgi") -> 200 to """{"result": {"uids": ["39999999"], "39999999": {"uid": "39999999", "error": "cannot get document summary"}}}"""
+                else -> 404 to "not found"
+            }
+            val bytes = body.toByteArray(); x.sendResponseHeaders(code, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
+        }
+        server.start(); base = "http://127.0.0.1:${server.address.port}/works"; pubmed = "http://127.0.0.1:${server.address.port}/eutils"
     }
     @After fun stop() { server.stop(0) }
 
@@ -123,17 +145,42 @@ class OnlineTest {
         assertEquals("Crossref could not be reached. Is this computer online?", st.checked[by.getValue("Okafor").id]!!.failed)
     }
 
-    @Test fun `a typed DOI is asked for when the button is pressed, shown, and added only then`() {
-        val st = store(listOf(CrossrefSource(base))); val source = st.side.records[0]
-        assertNull("not a DOI: nothing to ask", st.doiAddress("tidal memory", source)); st.askDoi("tidal memory", source); assertEquals(0, got.size)
-        assertEquals("$base/10.5555/hlp.1999.1", st.doiAddress("https://doi.org/10.5555/HLP.1999.1", source)); assertEquals("typing asks no one", 0, got.size)
-        st.askDoi("10.5555/hlp.1999.1", source); assertEquals(listOf("/works/10.5555/hlp.1999.1"), got.map { it.first }); assertNull(st.doiFound!!.record); assertNull(st.doiFound!!.failed)
+    @Test fun `a typed DOI or PubMed number is asked for when the button is pressed, shown, and added only then`() {
+        val st = store(listOf(CrossrefSource(base), PubMedSource(pubmed)))
+        assertNull("no number of any record: nothing to ask", st.idAsk("tidal memory")); st.askId("tidal memory"); assertEquals(0, got.size)
+        assertEquals("$base/10.5555/hlp.1999.1", st.idAsk("https://doi.org/10.5555/HLP.1999.1")!!.second); assertEquals("typing asks no one", 0, got.size)
+        st.askId("10.5555/hlp.1999.1"); assertEquals(listOf("/works/10.5555/hlp.1999.1"), got.map { it.first }); assertNull(st.idFound!!.record); assertNull(st.idFound!!.failed)
         got.clear(); val before = st.rows.size
         st.remove(setOf(st.rows.first { it.work.title.startsWith("Tidal") }.id))
-        st.askDoi("doi:10.5555/JCS.2019.0345", source); assertEquals(listOf("/works/10.5555/jcs.2019.0345"), got.map { it.first })
-        val w = st.doiFound!!.record!!; assertEquals("Tidal memory in estuarine sediments", w.title); assertEquals(before - 1, st.rows.size)
-        st.addFound(); assertNull(st.doiFound); assertEquals(before, st.rows.size)
+        st.askId("doi:10.5555/JCS.2019.0345"); assertEquals(listOf("/works/10.5555/jcs.2019.0345"), got.map { it.first })
+        val w = st.idFound!!.record!!; assertEquals("Tidal memory in estuarine sediments", w.title); assertEquals(before - 1, st.rows.size)
+        st.addFound(); assertNull(st.idFound); assertEquals(before, st.rows.size)
         val r = st.rows.first { it.work.title.startsWith("Tidal") }; assertEquals(2019, r.work.year); assertEquals("45–67", r.work.pages); assertEquals("10.5555/jcs.2019.0345", r.work.doi); assertEquals("Lindqvist", r.work.authors[1].family)
+        // a PubMed number goes to PubMed, in one request, and the number is kept with the work
+        got.clear(); val (who, address) = st.idAsk("PMID: 30000001")!!; assertEquals("PubMed", who.name); assertEquals("$pubmed/esummary.fcgi?db=pubmed&retmode=json&id=30000001&tool=eureferences", address)
+        st.askId("PMID: 30000001"); assertEquals(listOf(address.removePrefix("http://127.0.0.1:${server.address.port}")), got.map { it.first })
+        assertEquals("Salt marsh pulse", st.idFound!!.record!!.title); st.addFound()
+        val m = st.rows.first { it.work.title == "Salt marsh pulse" }; assertEquals("30000001", m.item.csl["PMID"]); assertEquals(listOf("Dubois", "The Tidal Consortium"), m.work.authors.map { it.family }); assertEquals(2021, m.work.year)
+        st.askId("39999999"); assertNull(st.idFound!!.record); assertNull(st.idFound!!.failed)
+    }
+
+    @Test fun `PubMed is asked in two steps that the page says first, with the program's name and nothing of the person`() {
+        val st = store(listOf(CrossrefSource(base), PubMedSource(pubmed))); val source = st.side.records[1]
+        val okafor = st.rows.first { it.work.title.startsWith("Tidal") }; val dubois = st.rows.first { it.work.title.startsWith("Archives") }
+        val plan = st.planOnline(listOf(okafor.id), source).single().second
+        assertEquals(listOf("$pubmed/esearch.fcgi?db=pubmed&retmode=json&retmax=5&term=10.5555%2Fjcs.2019.0345%5Bdoi%5D&tool=eureferences",
+            "$pubmed/esearch.fcgi?db=pubmed&retmode=json&retmax=5&term=Tidal%20memory%20in%20estuarine%20sediments%5BTitle%5D%20AND%20Okafor%5BAuthor%5D%20AND%202018%5Bpdat%5D&tool=eureferences",
+            "$pubmed/esummary.fcgi?db=pubmed&retmode=json&id=(the numbers it answered)&tool=eureferences"), plan)
+        assertTrue(source.steps.contains("two steps")); assertEquals(0, got.size)
+        st.checkOnline(listOf(okafor.id, dubois.id), source)
+        // the DOI's search, then the summary of the number it answered; for the book a search that finds nothing, and no summary
+        assertEquals(listOf(plan[0].removePrefix("http://127.0.0.1:${server.address.port}"), "/eutils/esummary.fcgi?db=pubmed&retmode=json&id=30000002&tool=eureferences"), got.take(2).map { it.first })
+        assertEquals(3, got.size); assertTrue(got[2].first.contains("Archives%20of%20salt%5BTitle%5D"))
+        for ((_, h) in got) { val l = h.mapKeys { it.key.lowercase() }; assertEquals(listOf("eureferences"), l["user-agent"]); for (k in listOf("cookie", "authorization", "referer", "from")) assertNull(k, l[k]) }
+        for ((a, _) in got) assertFalse("no address of the person, no key", a.contains("email=") || a.contains("api_key="))
+        val res = st.checked[okafor.id]!!; assertNull(res.failed); assertEquals(listOf("year", "pages"), res.corrections.map { it.field }); assertEquals("45–67", res.corrections[1].new)
+        assertNull(st.checked[dubois.id]!!.record)
+        down = true; st.checkOnline(listOf(okafor.id), source); assertTrue(st.checked[okafor.id]!!.failed!!.contains("PubMed answered 503"))
     }
 
     @Test fun `where there is no record to ask, as on a phone, nothing offers to`() {

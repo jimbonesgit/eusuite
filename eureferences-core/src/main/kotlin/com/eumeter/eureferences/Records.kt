@@ -19,6 +19,15 @@ interface RecordSource {
     fun lookup(fetch: (String) -> String?): WorkLookup
     /** The one place a request leaves the program: the body of the answer, null for "not found". */
     fun get(address: String): String?
+    /** How it answers, where that is more than one address for a work; said on the page before anything is sent. */
+    val steps: String get() = ""
+    /** What this record calls the identifier it can be asked by ("DOI", "PubMed number"). */
+    val idName: String
+    /** The one address asked for a typed identifier of this record's; null when what is typed is none. Opens nothing. */
+    fun idAddress(typed: String): String?
+    /** The one work with that identifier, and what else the record says that a [Work] has no place for (CSL names: "PMID"). */
+    fun byId(typed: String, fetch: (String) -> String? = ::get): Found?
+    class Found(val work: Work, val more: Map<String, String> = emptyMap())
 }
 
 /** Crossref, the registry publishers file their DOIs with. [base] is another address only in tests (a stand-in on this computer). */
@@ -32,11 +41,14 @@ class CrossrefSource(val base: String = CrossrefLookup.BASE) : RecordSource {
         w.title.takeIf { it.isNotEmpty() }?.let { CrossrefLookup.searchAddress(it, w.authors.firstOrNull()?.family.orEmpty(), w.year, base = base) })
     override fun lookup(fetch: (String) -> String?): WorkLookup = CrossrefLookup(base, fetch)
     override fun get(address: String): String? { require(address.startsWith(base)) { "not ${name}'s address: $address" }; return CrossrefLookup.get(address) }
+    override val idName = "DOI"
+    override fun idAddress(typed: String): String? = if (OnlineCheck.isDoi(typed)) CrossrefLookup.doiAddress(typed, base) else null
+    override fun byId(typed: String, fetch: (String) -> String?): RecordSource.Found? = if (OnlineCheck.isDoi(typed)) CrossrefLookup(base, fetch).byDoi(typed)?.let { RecordSource.Found(it) } else null
 }
 
 object OnlineCheck {
     /** What asking came to for one work: what was really sent, the record found (null: the source has none it is sure of), and what it would change. */
-    class Result(val sent: List<String>, val record: Work?, val corrections: List<FieldCorrection>, /** Why it could not be asked, in words. */ val failed: String? = null)
+    class Result(val sent: List<String>, val record: Work?, val corrections: List<FieldCorrection>, /** Why it could not be asked, in words. */ val failed: String? = null, /** What the record says beside the work (CSL names). */ val more: Map<String, String> = emptyMap(), val source: String = "")
 
     /** Asks [source] about [mine]. [fetch] is the source's own unless a test hands in another. Never throws: what went wrong is in the result. */
     fun one(mine: Work, source: RecordSource, fetch: (String) -> String? = source::get): Result = asked(source, fetch) { l ->
@@ -44,15 +56,20 @@ object OnlineCheck {
     }
 
     /** The one work [source] has under [doi], to be added; nothing is searched for. */
-    fun byDoi(doi: String, source: RecordSource, fetch: (String) -> String? = source::get): Result = asked(source, fetch) { l -> l.byDoi(doi) to emptyList() }
+    fun byId(typed: String, source: RecordSource, fetch: (String) -> String? = source::get): Result {
+        var more = emptyMap<String, String>()
+        val r = asked(source, fetch, direct = { f -> source.byId(typed, f)?.also { more = it.more }?.work to emptyList() })
+        return Result(r.sent, r.record, r.corrections, r.failed, more, source.name)
+    }
 
     /** Whether what was typed can be a DOI at all ("10.", a registrant, a slash, something). */
     fun isDoi(typed: String): Boolean = Regex("""10\.\d{4,9}/\S+""").matches(bareDoi(typed))
 
-    private fun asked(source: RecordSource, fetch: (String) -> String?, ask: (WorkLookup) -> Pair<Work?, List<FieldCorrection>>): Result {
+    private fun asked(source: RecordSource, fetch: (String) -> String?, direct: (((String) -> String?) -> Pair<Work?, List<FieldCorrection>>)? = null, ask: (WorkLookup) -> Pair<Work?, List<FieldCorrection>> = { null to emptyList() }): Result {
         val sent = ArrayList<String>()
         return try {
-            val (record, corrections) = ask(source.lookup { a -> sent += a; fetch(a) })
+            val counted = { a: String -> sent += a; fetch(a) }
+            val (record, corrections) = if (direct != null) direct(counted) else ask(source.lookup(counted))
             Result(sent, record, corrections)
         } catch (e: Exception) {
             Result(sent, null, emptyList(), when (e) {

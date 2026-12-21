@@ -58,7 +58,7 @@ class CrossrefLookup(/** Another address only in tests: a stand-in on this compu
         }
 
         /** The one place a request leaves the program. No name, no address, no key: a generic program name only. */
-        fun get(address: String): String? {
+        fun get(address: String, who: String = "Crossref"): String? {
             val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build()
             val request = HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(30))
                 .header("User-Agent", "eureferences").header("Accept", "application/json").GET().build()
@@ -66,7 +66,7 @@ class CrossrefLookup(/** Another address only in tests: a stand-in on this compu
             return when (answer.statusCode()) {
                 200 -> answer.body()
                 404 -> null
-                else -> throw java.io.IOException("Crossref answered ${answer.statusCode()}")
+                else -> throw java.io.IOException("$who answered ${answer.statusCode()}")
             }
         }
     }
