@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -81,6 +80,7 @@ import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
 import com.eumeter.ui.cabinet.FoldGroup
@@ -196,7 +196,7 @@ private fun AddMenu(onPlayer: () -> Unit, onKeep: () -> Unit) {
 @Composable
 private fun KeptTile(k: Kept, players: Players, arranging: Boolean, onPlay: (Boolean) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(12.dp), color = c.surfaceContainer) {
+    Surface(Modifier.fillMaxSize(), shape = EuShapes.Card, color = c.surfaceContainer) {
         BoxWithConstraints(Modifier.fillMaxSize().clickable(enabled = !arranging, onClickLabel = "Play") { onPlay(false) }) {
             val wide = maxWidth >= 210.dp; val low = maxHeight < 60.dp
             Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -315,7 +315,7 @@ private fun PlayerTile(p: Player, players: Players, arranging: Boolean, onOpen: 
     val ctx = LocalContext.current
     val face = remember(p.id) { if (p.id in Prefs(ctx).faces) OwnWidgets.held(ctx, p.id) else null }
     if (face != null) { OwnWidgetView(face, Modifier.fillMaxSize()); return }
-    Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(12.dp), color = if (p.on) c.surfaceContainerHigh else c.surfaceContainer) {
+    Surface(Modifier.fillMaxSize(), shape = EuShapes.Card, color = if (p.on) c.surfaceContainerHigh else c.surfaceContainer) {
         BoxWithConstraints(Modifier.fillMaxSize().clickable(enabled = !arranging, onClick = onOpen)) {
             val third = maxWidth / 3; val wide = maxWidth >= 210.dp; val tall = maxHeight >= 96.dp; val tiny = maxHeight < 60.dp || maxWidth < 100.dp
             val picture = art[p.id]
@@ -324,7 +324,7 @@ private fun PlayerTile(p: Player, players: Players, arranging: Boolean, onOpen: 
                 Row(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (wide && picture != null) {
                         Image(picture.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.padding(vertical = 10.dp).widthIn(max = third).fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(8.dp)))
+                            modifier = Modifier.padding(vertical = 10.dp).widthIn(max = third).fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).clip(EuShapes.Small))
                         Spacer(Modifier.width(10.dp))
                     }
                     Column(Modifier.weight(1f)) {
@@ -372,7 +372,7 @@ private fun PlayerPage(p: Player, players: Players, chips: EuChips, kept: List<K
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         art[p.id]?.let { b ->
             Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
-                modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio((b.width.toFloat() / b.height).coerceIn(0.5f, 2f)).clip(RoundedCornerShape(12.dp)))
+                modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio((b.width.toFloat() / b.height).coerceIn(0.5f, 2f)).clip(EuShapes.Card))
             Spacer(Modifier.height(16.dp))
         }
         SelectionContainer {
