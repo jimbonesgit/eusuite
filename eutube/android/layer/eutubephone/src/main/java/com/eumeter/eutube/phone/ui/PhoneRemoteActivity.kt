@@ -47,6 +47,7 @@ class PhoneRemoteActivity : Activity() {
     private lateinit var again: TextView
     private lateinit var waiting: LinearLayout
     private lateinit var waitingText: TextView
+    private lateinit var ownRemote: TextView
     private lateinit var playing: LinearLayout
     private lateinit var title: TextView
     private lateinit var position: TextView
@@ -71,7 +72,7 @@ class PhoneRemoteActivity : Activity() {
     private lateinit var foundRows: LinearLayout
     private lateinit var logSwitch: TextView
     private lateinit var logText: TextView
-    private val find by lazy { com.eumeter.eutube.phone.data.CarrierFind(this) { drawFound(it) } }
+    private val find by lazy { com.eumeter.eutube.phone.data.CarrierFind(this, onChange = { drawFound(it) }) }
     private val dial by lazy { com.eumeter.eutube.phone.data.DialFind(this, { model.found(it) }, { onWifi, vpn -> model.looked(onWifi, vpn); lookLater() }) }
     private lateinit var tvRows: LinearLayout
     private lateinit var hint: TextView
@@ -123,6 +124,12 @@ class PhoneRemoteActivity : Activity() {
         page.addView(status, below(8))
         again = Look.button(this, getString(R.string.eutubephone_try_again)) { model.retry() }
         page.addView(again, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        // A TV found here that YouTube would not link: its own remote needs nothing of YouTube's, and takes what waits with it.
+        ownRemote = Look.button(this, getString(R.string.eutubephone_whole_instead)) {
+            val video = model.ui.waiting?.takeIf { it.address == null }?.videoId
+            if (video != null) { model.dropWaiting(); PhoneTvActivity.video(this, video) } else PhoneTvActivity.open(this)
+        }
+        page.addView(ownRemote, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         // Notifications were refused: said plainly, with the way to change it.
         notices = row()
@@ -187,6 +194,10 @@ class PhoneRemoteActivity : Activity() {
         undo.addView(undoText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         undo.addView(Look.button(this, getString(R.string.eutubephone_undo)) { forgotten?.let { (device, at) -> forgotten = null; model.putBack(device, at); draw(model.ui) } })
         page.addView(undo, below(20))
+
+        // Not only what eutube plays there: the whole TV, whatever app is on it.
+        page.addView(Look.button(this, getString(R.string.eutubephone_whole_open)) { PhoneTvActivity.open(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        page.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_whole_note); setTextIsSelectable(true) }, below(6))
 
         // The TVs, each one tap: linked before first, then found on this network now.
         tvRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -293,6 +304,7 @@ class PhoneRemoteActivity : Activity() {
             }
         }
         again.show(ui.link == Link.FAILED && (ui.device != null || ui.linkingFound != null))
+        ownRemote.show(ui.link == Link.FAILED && ui.linkingFound != null && !ui.screenGone)
         drawTvs(ui)
         // More opens by itself only when something in it has to be seen: a complaint about what was typed there.
         if (ui.addressProblem) moreOpen = true

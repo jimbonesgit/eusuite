@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The whole TV from the phone (ui/PhoneTvActivity, eutube/docs/remote.md §23) -->
+    <string name="eutubephone_whole">TV remote</string>
+    <string name="eutubephone_whole_open">Control the whole TV</string>
+    <string name="eutubephone_whole_instead">Use the TV\'s own remote</string>
+    <string name="eutubephone_whole_note">Arrows, volume, power, typing and any app on an Android TV or Google TV.</string>
+    <string name="eutubephone_whole_how">Choose the TV. The first time it shows a code to type here.</string>
+    <string name="eutubephone_whole_none">No Android TV or Google TV answered on this Wi-Fi. Check that the TV is on and on the same network, or type its address: on the TV, Settings › Network.\n\nA Fire TV, Roku, Apple TV, Samsung or LG does not answer to this remote.</string>
+    <string name="eutubephone_whole_address">TV\'s address, like 192.168.1.20</string>
+    <string name="eutubephone_whole_use">Use</string>
+    <string name="eutubephone_whole_others">Another TV</string>
+    <string name="eutubephone_whole_code">Type the code %1$s shows</string>
+    <string name="eutubephone_whole_code_hint">Six letters and numbers</string>
+    <string name="eutubephone_whole_pair">Pair</string>
+    <string name="eutubephone_whole_pair_again">Pair again</string>
+    <string name="eutubephone_whole_checking">Checking the code…</string>
+    <string name="eutubephone_whole_wrong_code">That is not the code the TV shows. Look again and type it once more.</string>
+    <string name="eutubephone_whole_wrong_code_end">The TV did not take the code. Pair again for a new one.</string>
+    <string name="eutubephone_whole_no_answer">%1$s does not answer. It may be off, or on another network than this phone.</string>
+    <string name="eutubephone_whole_no_answer_vpn">%1$s does not answer. This phone\'s VPN may keep it from the Wi-Fi: allow local network access in the VPN\'s own settings.</string>
+    <string name="eutubephone_whole_not_this">What answers at that address is not an Android TV or Google TV.</string>
+    <string name="eutubephone_whole_not_paired">%1$s does not know this phone. Pair it, and the TV shows a code.</string>
+    <string name="eutubephone_whole_another">Another device than %1$s answers at its address, so nothing was sent to it. If the TV was reset, pair it again.</string>
+    <string name="eutubephone_whole_lost">%1$s ended the connection.</string>
+    <string name="eutubephone_whole_asleep">The TV is off or asleep. The power button wakes it.</string>
+    <string name="eutubephone_whole_front">On the TV: %1$s</string>
+    <string name="eutubephone_whole_power">Power</string>
+    <string name="eutubephone_whole_up">Up</string>
+    <string name="eutubephone_whole_down">Down</string>
+    <string name="eutubephone_whole_left">Left</string>
+    <string name="eutubephone_whole_right">Right</string>
+    <string name="eutubephone_whole_ok">OK</string>
+    <string name="eutubephone_whole_home">Home</string>
+    <string name="eutubephone_whole_menu">Menu</string>
+    <string name="eutubephone_whole_mute">Mute</string>
+    <string name="eutubephone_whole_muted">Muted</string>
+    <string name="eutubephone_whole_rewind">Rewind</string>
+    <string name="eutubephone_whole_forward">Forward</string>
+    <string name="eutubephone_whole_play">Play / pause</string>
+    <string name="eutubephone_whole_type">Type on the TV</string>
+    <string name="eutubephone_whole_send">Send</string>
+    <string name="eutubephone_whole_delete">Delete</string>
+    <string name="eutubephone_whole_enter">Enter</string>
+    <string name="eutubephone_whole_type_note">Choose a text field on the TV first. Some apps draw a keyboard of their own and take nothing typed here; the arrows still work.</string>
+    <string name="eutubephone_whole_apps">Open on the TV</string>
+    <string name="eutubephone_whole_more_apps">Add or remove</string>
+    <string name="eutubephone_whole_this_app">The app on the TV now</string>
+    <string name="eutubephone_whole_by_package">By package name or web address</string>
+    <string name="eutubephone_whole_package_hint">com.example.tv, or https://…</string>
+    <string name="eutubephone_whole_shown">Shown</string>
+    <string name="eutubephone_whole_forget_ask">Forget “%1$s”? It asks for a code again the next time.</string>
+    <string name="eutubephone_whole_film">Open in %1$s on the TV</string>
+</resources>

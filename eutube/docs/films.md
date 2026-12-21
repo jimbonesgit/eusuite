@@ -18,6 +18,36 @@ key). The reading was checked on the catalogue's own published example answers.
 - On the computer (Jim, 2026-12-17: "eutube computer should absolutely have the feature too, not just show youtube"): a strip
   over the foot of the screen, below.
 
+## Looking around (2026-12-21)
+
+Jim, 2026-12-20: "should have better browsing, browsing around what one has access to, with intelligent searches like
+comedies or animated films or whatever right, so a user can see their options."
+
+- **Phone**: a film icon on home (once films are set up; otherwise Settings › Films and series › Browse films and series). It
+  opens on what is popular on the person's services. Chips say what is asked and change it: Popular / New / Best, Films /
+  Series, Years, Language, Service, then the kinds (Comedy, Drama … 21 of them). The grid goes on as it is scrolled.
+- **Words for a kind** are understood in every search, phone, TV and computer: "comedies", "animated films from the 90s",
+  "french thrillers on netflix", "the best sci-fi series", "films about the sea", "films since 2015". They become the same
+  chips, so what was understood is seen and changed. By a list, no guessing and no AI: the same words always ask the same.
+- **A title stays a title.** "Scary Movie", "The Great", "Top Gun" are looked up by name. Only words that can hardly be a title
+  ("comedies", or "films"/"series" beside something else) are browsed at once; "Comedy" alone is looked up as a title first
+  and browsed when no title of that name is on the person's services.
+- **TV**: the search's own settings › Films and series › Browse lists 21 ready searches (Popular films, New series, Comedies,
+  Animated films …); each runs as a search, so the same words can be said by voice. The row goes on at its end.
+- **Computer**: the strip opens on what is popular, with the same chips; the row goes on at its end.
+- A film opens in its service's app as before. With a TV paired for the whole-TV remote (remote.md §23) the phone also offers
+  "Open in <service> on the TV".
+
+What is sent for a browse: the kind (genres, film or series, years, language, order), the country, the services ticked and the
+key; one question a page. A page is kept a day in memory (the catalogue changes daily), a title an hour.
+
+Where: `common/…/films/FilmAsk.kt` (the words; `TABLE` is the list), `Films.browseAddress` / `readPage`, `FilmShelf.browse`,
+`eutubephone/…/ui/PhoneFilmsActivity.kt`, `TvFilms.more`; on the computer `EutubeFilmAsk.sys.mjs` holds the same table.
+One file of examples tests both: `eutubephone/src/test/resources/films/film_words.txt` (`FilmAskTest`, 27 lines; and
+`node eutube/desktop/tests/film_words_test.mjs`, which also checks that the two tables are the same text).
+`tv_screen_test.py` browses a made-up catalogue. **The catalogue's filter search was never asked live**: its field names
+(`genres`, `show_type`, `year_min`, `order_by`, `cursor` …) are from its published description.
+
 ## On the computer
 
 `desktop/layer/EutubeFilms.sys.mjs` (the rules of `Films.kt` in JavaScript, the settings, the asking) and
@@ -68,6 +98,8 @@ Wikidata (identifiers, but not what is on a service in a country now).
 
 ## Not built
 
-- From the phone, opening a film on the TV ("Play on TV"). It needs a new word in our own carrier, which is a security
-  decision (`eutube/CLAUDE.md`).
+- From the phone, opening a film on a TV through eutube's own carrier: it would need a new word there, which is a security
+  decision (`eutube/CLAUDE.md`). On an Android TV or Google TV it is done another way since 2026-12-21: the TV's own remote
+  opens the title's address (remote.md §23).
+- Runtime, age rating and cast as filters; a list of one's own ("to watch").
 - Typing the key on a TV once; the Google TV app on a phone can paste it there.

@@ -60,7 +60,13 @@ async function run(win, r) {
   $("input[type=password]").value = "good-key"; press("Keep key"); await waitFor("the services", () => $$("label input").length === 2);
   f.services = $$("label").filter(l => l.querySelector("input")).map(l => l.textContent); for (const x of $$("label input")) x.click();
   await picture(win, "settings");
-  press("Done"); $("input[type=search]").value = "a lamp"; press("Search"); await waitFor("cards", () => $$(".card").length);
+  const names = () => $$(".card .name").map(x => x.textContent);
+  press("Done"); await waitFor("what is popular", () => names().length); f.open = names();
+  $("input[type=search]").value = "animated films from the 90s"; press("Search"); await waitFor("a kind", () => names()[0]?.startsWith("animation")); f.kinds = names();
+  f.chips = $$(".chips button[aria-pressed=true]").map(x => x.textContent); f.years = $$(".chips select")[0].value; await picture(win, "browse");
+  $(".cards").scrollLeft = 99999; await waitFor("the next page", () => names().length > 8); f.more = names().length;
+  press("Comedy"); await waitFor("two kinds", () => /comedy/.test(names()[0])); f.chip = names()[0];
+  $("input[type=search]").value = "a lamp"; press("Search"); await waitFor("cards", () => names()[0] === "a lamp");
   f.cards = $$(".card").map(c => [c.querySelector(".name").textContent, c.querySelector(".line").textContent]);
   f.picture = await waitFor("a picture", () => $("img").naturalWidth > 0);
   $(".card button").click(); f.where = $$(".where:not([hidden]) button").map(x => x.textContent);

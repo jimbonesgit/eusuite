@@ -13,8 +13,9 @@ import com.eumeter.eutube.carrier.CarrierWire
  * discovery, mDNS): a TV says so only while its "Remote control from eutube" is on. Looking runs
  * only while the "Play on TV" screen is up. What is found is a name and an address to try; being
  * found proves nothing, the pairing does.
+ * With [type] it looks for another kind of service the same way: the remote every Android TV answers to (core/TvWire.kt).
  */
-class CarrierFind(context: Context, private val onChange: (List<Found>) -> Unit) {
+class CarrierFind(context: Context, private val type: String = CarrierWire.SERVICE_TYPE, private val onChange: (List<Found>) -> Unit) {
     /** [id]: what the announcement says the device's id is (the hash of its key, public). A claim, proven only by the key when linking. */
     data class Found(val name: String, val host: String, val port: Int, val id: String? = null) { val address: String get() = "$host:$port" }
 
@@ -38,7 +39,7 @@ class CarrierFind(context: Context, private val onChange: (List<Found>) -> Unit)
             override fun onServiceLost(info: NsdServiceInfo) { main.post { if (listener === this && found.remove(info.serviceName) != null) onChange(found.values.toList()) } }
         }
         listener = mine
-        try { nsd.discoverServices(CarrierWire.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, mine) } catch (e: Exception) { listener = null }
+        try { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, mine) } catch (e: Exception) { listener = null }
     }
 
     fun stop() {

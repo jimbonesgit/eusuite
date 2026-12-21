@@ -31,23 +31,38 @@ object TvFilms {
     @JvmStatic
     fun search(context: Context, title: String, onRow: OnRow) {
         stop()
-        asked = FilmShelf(context).search(title) { answer ->
-            when (answer) {
-                is FilmAnswer.Failed -> if (told.add(answer.why)) MessageHelpers.showMessage(context, context.getString(R.string.eutube_films) + ": " + FilmWords.trouble(context, answer.why))
-                is FilmAnswer.Found -> if (answer.films.isNotEmpty()) {
-                    shown = answer.films.associateBy { MARK + it.id }
-                    val group = VideoGroup.from(ArrayList(answer.films.map { card(context, it) }))
-                    group.id = ROW
-                    group.title = context.getString(R.string.eutube_films)
-                    onRow.row(group)
-                }
+        shown = emptyMap()
+        asked = FilmShelf(context).search(title, answered(context, onRow))
+    }
+
+    /** The row's end was reached: what was browsed for has more. */
+    @JvmStatic
+    fun more(context: Context, onRow: OnRow) {
+        val (ask, cursor) = further ?: return
+        further = null
+        asked = FilmShelf(context).browse(ask, cursor, answered(context, onRow))
+    }
+
+    private var further: Pair<FilmAsk, String>? = null
+
+    private fun answered(context: Context, onRow: OnRow): (FilmAnswer) -> Unit = { answer ->
+        when (answer) {
+            is FilmAnswer.Failed -> if (told.add(answer.why)) MessageHelpers.showMessage(context, context.getString(R.string.eutube_films) + ": " + FilmWords.trouble(context, answer.why))
+            is FilmAnswer.Found -> if (answer.films.isNotEmpty()) {
+                val ask = answer.ask; val next = answer.next
+                further = if (ask != null && next != null) ask to next else null
+                shown = shown + answer.films.associateBy { MARK + it.id }
+                val group = VideoGroup.from(ArrayList(answer.films.map { card(context, it) }))
+                group.id = ROW
+                group.title = context.getString(R.string.eutube_films)
+                onRow.row(group)
             }
         }
     }
 
     /** A new search, or the screen gone: an answer still under way is not wanted. */
     @JvmStatic
-    fun stop() { asked?.stop(); asked = null }
+    fun stop() { asked?.stop(); asked = null; further = null }
 
     private fun card(context: Context, film: Film) = Video().apply {
         playlistParams = MARK + film.id
@@ -90,6 +105,13 @@ object TvFilms {
 
     private fun show(context: Context, shelf: FilmShelf, services: List<Service>, why: FilmTrouble?) {
         val dialog = AppDialogPresenter.instance(context)
+        // Browsing starts as a search, so it is found here, in the search's own words, and by voice.
+        if (shelf.ready) {
+            val kinds = context.resources.getStringArray(R.array.eutube_films_kinds)
+            dialog.appendStringsCategory(context.getString(R.string.eutube_films_browse), kinds.map { words ->
+                UiOptionItem.from(words) { dialog.closeDialog(); com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(context).startSearch(words) }
+            })
+        }
         if (why != null) dialog.appendSingleButton(UiOptionItem.from(FilmWords.trouble(context, why)) { choose(context) })
         if (services.isNotEmpty()) {
             val have = shelf.ticked.mapTo(HashSet()) { it.id }

@@ -1,0 +1,28 @@
+# words | what is understood (only what differs from nothing asked) | left over | "sure" when the words can hardly be a title
+comedies | genres=comedy | | sure
+Comedy | genres=comedy | |
+animated films | genres=animation series=false | | sure
+animated films from the 90s | genres=animation series=false from=1990 to=1999 | | sure
+show me some French thrillers on Netflix | genres=thriller language=fr services=netflix | | sure
+romantic comedies | genres=comedy,romance | | sure
+comedies and thrillers | genres=comedy,thriller any=true | | sure
+horror or mystery films | genres=horror,mystery any=true series=false | | sure
+the best sci-fi series | genres=scifi series=true order=best rating=80 | | sure
+new documentaries | genres=documentary order=new | | sure
+films about the sea | series=false keyword=sea | | sure
+films from 1994 | series=false from=1994 to=1994 | | sure
+films since 2015 | series=false from=2015 | | sure
+series before 2000 | series=true to=1999 | | sure
+movies 2010 to 2015 | series=false from=2010 to=2015 | | sure
+classic westerns | genres=western to=1979 | | sure
+anime | genres=animation language=ja | | sure
+films and series on disney+ | services=disney | | sure
+1920s films | series=false from=1920 to=1929 | | sure
+20s films | series=false from=2020 to=2029 | | sure
+Scary Movie | genres=horror series=false | |
+The Great | rating=70 | |
+Top Gun | order=best rating=80 | gun |
+New Girl | order=new | girl |
+The Lamp | | lamp |
+films | series=false | |
+ | | |

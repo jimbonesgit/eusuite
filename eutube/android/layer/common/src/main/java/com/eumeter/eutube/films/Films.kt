@@ -17,7 +17,8 @@ enum class FilmTrouble { KEY_REFUSED, USED_UP, NOT_ANSWERING }
 
 /** An answer to one search. */
 sealed class FilmAnswer {
-    data class Found(val films: List<Film>) : FilmAnswer()
+    /** [next]: what the next page is asked with; null at the end. [ask]: what was browsed for, when it was not a title. */
+    data class Found(val films: List<Film>, val next: String? = null, val ask: FilmAsk? = null) : FilmAnswer()
     data class Failed(val why: FilmTrouble) : FilmAnswer()
 }
 
@@ -43,6 +44,27 @@ object Films {
 
     fun searchAddress(title: String, country: String, language: String): String =
         "$BASE/shows/search/title?title=${encode(title.trim())}&country=${country.lowercase()}&output_language=${spoken(language)}"
+
+    /** What is on the [have] services that [ask] describes; a page of it, [cursor] from the page before. The catalogue takes 32 services at most. */
+    fun browseAddress(ask: FilmAsk, country: String, language: String, have: List<String>, cursor: String? = null): String {
+        val on = (if (ask.services.any { it in have }) ask.services.filter { it in have } else have).take(16)
+        val parts = listOf("country" to country.lowercase(), "output_language" to spoken(language), "series_granularity" to "show",
+            "catalogs" to on.flatMap { listOf("$it.subscription", "$it.free") }.joinToString(","),
+            "genres" to ask.genres.joinToString(","), "genres_relation" to if (ask.genres.size > 1) (if (ask.any) "or" else "and") else "",
+            "show_type" to when (ask.series) { true -> "series"; false -> "movie"; null -> "" },
+            "year_min" to ask.from?.toString().orEmpty(), "year_max" to ask.to?.toString().orEmpty(), "rating_min" to ask.rating?.toString().orEmpty(),
+            "show_original_language" to ask.language.orEmpty(), "keyword" to ask.keyword.trim(),
+            "order_by" to ask.order.by, "order_direction" to "desc", "cursor" to cursor.orEmpty())
+        return "$BASE/shows/search/filters?" + parts.filter { it.second.isNotEmpty() }.joinToString("&") { (name, value) -> name + "=" + encode(value) }
+    }
+
+    /** A page of browsing; null when the text is not one. */
+    fun readPage(text: String, country: String, ticked: Set<String>, ask: FilmAsk): FilmAnswer.Found? {
+        val page = Json.obj(Json.parseOrNull(text)) ?: return null
+        val shows = Json.list(page["shows"]) ?: return null
+        val films = shows.mapNotNull { film(Json.obj(it) ?: return@mapNotNull null, country.lowercase(), ticked) }.distinctBy { it.id }
+        return FilmAnswer.Found(films, if (page["hasMore"] == true) Json.text(page["nextCursor"])?.takeIf { it.isNotEmpty() } else null, ask)
+    }
 
     fun servicesAddress(country: String, language: String): String = "$BASE/countries/${country.lowercase()}?output_language=${spoken(language)}"
 

@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 /**
  * What the person set for films and series, and the asking. Nothing is asked until there is a key
  * and a ticked service; then one question per search submitted (not per letter typed), carrying
- * the words searched, the country and the key, and nothing else of the person or of YouTube.
+ * the words or the kind of film searched, the country, the services ticked and the key, and nothing else of the person or of YouTube.
  * The key stays in the app's private store and is never written to a log.
  */
 class FilmShelf(context: Context) {
@@ -40,18 +40,32 @@ class FilmShelf(context: Context) {
 
     val ready: Boolean get() = key.isNotEmpty() && country.isNotEmpty() && ticked.isNotEmpty()
 
-    /** Answers on the main thread; nothing at all once [Asked.stop] was called. */
-    fun search(title: String, onAnswer: (FilmAnswer) -> Unit): Asked {
-        val asked = Asked()
-        if (!ready || title.isBlank()) return asked
+    /**
+     * Answers on the main thread; nothing at all once [Asked.stop] was called. Words that say a kind
+     * of film and no title ("comedies", "animated films from the 90s") are browsed for, not looked up as a name.
+     */
+    fun search(words: String, onAnswer: (FilmAnswer) -> Unit): Asked {
+        val heard = FilmAsks.hear(words, ticked)
+        if (heard.all && heard.sure) return browse(heard.ask, null, onAnswer)
+        if (words.isBlank()) return Asked()
         val where = country; val have = ticked.mapTo(HashSet()) { it.id }
-        val address = Films.searchAddress(title, where, Locale.getDefault().language)
-        synchronized(recent) { recent[address]?.takeIf { System.currentTimeMillis() - it.first < KEPT_MS }?.second }?.let { films -> main.post { if (!asked.stopped) onAnswer(FilmAnswer.Found(films)) }; return asked }
-        get(address, asked, { text ->
-            val films = Films.read(text, where, have, title)
-            if (films != null) synchronized(recent) { recent[address] = System.currentTimeMillis() to films }
-            films?.let { FilmAnswer.Found(it) } ?: FilmAnswer.Failed(FilmTrouble.NOT_ANSWERING)
-        }, { FilmAnswer.Failed(it) }, onAnswer)
+        return films(Films.searchAddress(words, where, Locale.getDefault().language), KEPT_MS, { answer ->
+            // No title of that name, and the words do say a kind ("horror film"): that is what was meant.
+            if (heard.all && answer is FilmAnswer.Found && answer.films.isEmpty()) browse(heard.ask, null, onAnswer) else onAnswer(answer)
+        }) { text -> Films.read(text, where, have, words)?.let { FilmAnswer.Found(it) } }
+    }
+
+    /** What [ask] describes on the person's services, a page at a time ([cursor]: the page before's [FilmAnswer.Found.next]). */
+    fun browse(ask: FilmAsk, cursor: String?, onAnswer: (FilmAnswer) -> Unit): Asked {
+        val where = country; val have = ticked.map { it.id }
+        return films(Films.browseAddress(ask, where, Locale.getDefault().language, have, cursor), DAY_MS, onAnswer) { text -> Films.readPage(text, where, have.toSet(), ask) }
+    }
+
+    private fun films(address: String, keep: Long, onAnswer: (FilmAnswer) -> Unit, read: (String) -> FilmAnswer.Found?): Asked {
+        val asked = Asked()
+        if (!ready) return asked
+        synchronized(recent) { recent[address]?.takeIf { System.currentTimeMillis() - it.first < keep }?.second }?.let { was -> main.post { if (!asked.stopped) onAnswer(was) }; return asked }
+        get(address, asked, { text -> read(text)?.also { synchronized(recent) { recent[address] = System.currentTimeMillis() to it } } ?: FilmAnswer.Failed(FilmTrouble.NOT_ANSWERING) }, { FilmAnswer.Failed(it) }, onAnswer)
         return asked
     }
 
@@ -106,10 +120,12 @@ class FilmShelf(context: Context) {
         const val MAX_BYTES = 8 * 1024 * 1024
         /** A search turned back to within the hour is not asked twice: the free key has a number of questions a month. */
         const val KEPT_MS = 60 * 60 * 1000L
+        /** What is on the services changes once a day in the catalogue, so a page browsed is as good all day. */
+        const val DAY_MS = 24 * KEPT_MS
         val workers = Executors.newFixedThreadPool(2)
         val main = Handler(Looper.getMainLooper())
-        val recent = object : LinkedHashMap<String, Pair<Long, List<Film>>>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<Film>>>) = size > 20
+        val recent = object : LinkedHashMap<String, Pair<Long, FilmAnswer.Found>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, FilmAnswer.Found>>) = size > 60
         }
     }
 }

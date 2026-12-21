@@ -127,6 +127,7 @@ class PhoneSettingsActivity : Activity() {
         val tvs = ArrayList<Row>()
         val linked = RemoteHub.model(this).ui.devices.size
         tvs += Row(getString(R.string.eutubephone_set_tvs), getString(R.string.eutubephone_set_tvs_note), if (linked > 0) linked.toString() else getString(R.string.eutubephone_none), words = "remote link cast") { startActivity(Intent(this, PhoneRemoteActivity::class.java)) }
+        tvs += Row(getString(R.string.eutubephone_whole_open), getString(R.string.eutubephone_whole_note), words = "remote volume arrows power keyboard netflix") { PhoneTvActivity.open(this) }
         if (Build.VERSION.SDK_INT >= 26) tvs += Row(getString(R.string.eutubephone_notifications_settings), getString(R.string.eutubephone_set_notifications_note)) {
             try { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) } catch (e: Exception) { }
         }
@@ -143,6 +144,7 @@ class PhoneSettingsActivity : Activity() {
         val shelf = com.eumeter.eutube.films.FilmShelf(this)
         val filmWords = "films movies series shows netflix disney prime streaming catalogue"
         val films = ArrayList<Row>()
+        films += Row(getString(R.string.eutubephone_films_browse), words = filmWords + " genre comedy") { PhoneFilmsActivity.open(this) }
         films += Row(getString(Shared.eutube_films_services), getString(R.string.eutubephone_films_services_note), shelf.ticked.joinToString(", ") { it.name }.ifEmpty { getString(R.string.eutubephone_none) }, words = filmWords) { chooseServices() }
         films += Row(getString(Shared.eutube_films_key), value = getString(if (shelf.key.isEmpty()) R.string.eutubephone_none else R.string.eutubephone_films_key_set), words = filmWords) { enterKey() }
         films += Row(getString(Shared.eutube_films_key_get), com.eumeter.eutube.films.Films.KEY_PAGE, words = filmWords) { Look.openOutside(this, com.eumeter.eutube.films.Films.KEY_PAGE) }

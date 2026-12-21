@@ -26,6 +26,10 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 def catalogue(u, me):
     def on(s, n, t, link): return {"service": {"id": s, "name": n}, "type": t, "link": link}
     if "/countries/" in u.path: return {"services": [{"id": "netflix", "name": "Netflix", "streamingOptionTypes": {"subscription": True}}, {"id": "shop", "name": "Shop", "streamingOptionTypes": {"buy": True}}, {"id": "disney", "name": "Disney+", "streamingOptionTypes": {"subscription": True}}]}
+    if "/filters" in u.path:                      # two pages of what the address asks for, named by it
+        a = {k: v[0] for k, v in U.parse_qs(u.query).items()}; first = "cursor" not in a
+        name = " ".join([a.get("genres", "anything"), a.get("show_type", "all"), a.get("year_min", "")]).strip()
+        return {"shows": [{"id": "b%d%s" % (i, name), "title": "%s %d" % (name, i), "showType": "movie", "releaseYear": 1994, "imageSet": {}, "streamingOptions": {"fr": [on("netflix", "Netflix", "subscription", me + "/title/%d" % i)]}} for i in (range(1, 9) if first else (9,))], "hasMore": first, "nextCursor": "n?1" if first else None}
     q = U.parse_qs(u.query)["title"][0]; n, d = on("netflix", "Netflix", "subscription", me + "/title/1"), on("disney", "Disney+", "subscription", me + "/title/2")
     return [{"id": i, "title": t, "showType": k, y: 2022, "imageSet": {"horizontalPoster": {"w480": me + "/p.png"}}, "streamingOptions": {"fr": o}} for i, t, k, y, o in
             [("1", q + " too", "movie", "releaseYear", [n]), ("2", q, "series", "firstAirYear", [n, n, d]), ("3", "bought", "movie", "releaseYear", [on("netflix", "Netflix", "buy", me + "/title/3")]), ("4", "unsafe", "movie", "releaseYear", [on("netflix", "Netflix", "free", "javascript:alert(1)")])]]
@@ -114,6 +118,10 @@ try:
     check(f["cards"] == [["a lamp", "Netflix, Disney+ · Series · 2022"], ["a lamp too", "Netflix · Film · 2022"]], "the titles, the one typed first", f["cards"])
     check(f["picture"], "with their pictures"); check(f["where"] == ["Open in Netflix", "Open in Disney+"], "on two services, it asks which", f["where"])
     check(looked == ["a lamp", "river"], "asked once for a search typed letter by letter, and not twice within the hour", looked)
+    check(f["open"][0] == "anything all 1", "it opens on what is popular on the services", f["open"])
+    check(f["kinds"][0] == "animation movie 1990 1" and f["chips"] == ["Popular", "Films", "Animation"] and f["years"] == "1990-1999", "words for a kind are understood, and stand as chips", [f["kinds"], f["chips"], f["years"]])
+    check(f["more"] == 9, "the row goes on at its end", f["more"]); check(f["chip"] == "animation,comedy movie 1990 1", "a chip changes what is asked", f["chip"])
+    check(not any("title=animated" in a for a in ASKED), "and is not looked up as a title")
     check(f["auto"] and not f["stole"], "a search on YouTube's page brings the strip and leaves the keys to the page", [f["auto"], f["stole"]])
     check(f["tab"] == "river", "Tab goes into it", f["tab"]); check(f["gone"], "it goes when the search is left")
     ua = [a for a in ASKED if a.startswith("UA ")]; title = json.loads(f["service"].split(" ", 1)[1])

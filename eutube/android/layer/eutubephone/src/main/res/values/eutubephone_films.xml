@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Browsing films and series (ui/PhoneFilmsActivity, eutube/docs/films.md) -->
+    <string name="eutubephone_films_browse">Browse films and series</string>
+    <string name="eutubephone_films_hint">A title, or a kind: animated films from the 90s</string>
+    <string name="eutubephone_films_setup">See what is on the services you have, by kind, year or language. It needs a free key and the services ticked, once.</string>
+    <string name="eutubephone_films_setup_open">Set it up</string>
+    <string name="eutubephone_films_nothing">Nothing like that on the services you ticked.</string>
+    <string name="eutubephone_films_no_title">Nothing called “%1$s” on the services you ticked.</string>
+    <string name="eutubephone_films_popular">Popular</string>
+    <string name="eutubephone_films_new">New</string>
+    <string name="eutubephone_films_best">Best</string>
+    <string name="eutubephone_films_films">Films</string>
+    <string name="eutubephone_films_series">Series</string>
+    <string name="eutubephone_films_years">Years</string>
+    <string name="eutubephone_films_language">Language</string>
+    <string name="eutubephone_films_service">Service</string>
+    <string name="eutubephone_films_any">Any</string>
+    <string name="eutubephone_films_all">All of them</string>
+    <string name="eutubephone_films_decade">%1$ds</string>
+    <string name="eutubephone_films_before">Before %1$d</string>
+    <string name="eutubephone_films_since">Since %1$d</string>
+    <string name="eutubephone_films_about_word">About “%1$s”</string>
+    <string name="eutubephone_films_clear">Clear</string>
+</resources>

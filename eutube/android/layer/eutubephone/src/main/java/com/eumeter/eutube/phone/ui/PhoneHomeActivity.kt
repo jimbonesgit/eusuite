@@ -64,6 +64,7 @@ class PhoneHomeActivity : Activity() {
     private lateinit var data: PhoneData
     private lateinit var outside: TextView
     private lateinit var chips: LinearLayout
+    private lateinit var films: View
     private lateinit var sources: Sources
     private lateinit var sourceModel: SourceModel
     /** The source open instead of one of YouTube's sections; null while a section is. */
@@ -193,6 +194,7 @@ class PhoneHomeActivity : Activity() {
     /** Back from the sources screen: the list may have changed under the chips, or under what is open. */
     override fun onResume() {
         super.onResume()
+        films.show(com.eumeter.eutube.films.FilmShelf(this).ready)
         if (!::sources.isInitialized) return
         // Back from signing in or out: what YouTube gives this place is another thing now.
         val signed = data.signedIn()
@@ -259,6 +261,9 @@ class PhoneHomeActivity : Activity() {
         // The name in plain type: there is no eutube mark yet.
         bar.addView(Look.text(this, 20f).apply { text = applicationInfo.loadLabel(packageManager); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // For whoever set films up; the others find it in Settings, and their bar stays as it is.
+        films = Look.icon(this, R.drawable.eutubephone_film, R.string.eutubephone_films_browse) { PhoneFilmsActivity.open(this) }
+        bar.addView(films)
         bar.addView(Look.icon(this, R.drawable.eutubephone_tv, R.string.eutubephone_play_on_tv) { startActivity(Intent(this, PhoneRemoteActivity::class.java)) })
         bar.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { refresh() })
         bar.addView(Look.icon(this, R.drawable.eutubephone_search, R.string.eutubephone_search) { startActivity(Intent(this, PhoneSearchActivity::class.java)) })

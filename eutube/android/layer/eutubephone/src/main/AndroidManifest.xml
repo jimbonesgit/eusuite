@@ -57,6 +57,20 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Eutube.Phone" />
+        <!-- What is on the person's services, to look around in (ui/PhoneFilmsActivity). -->
+        <activity
+            android:name=".ui.PhoneFilmsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="stateHidden|adjustResize"
+            android:theme="@style/Eutube.Phone" />
+        <!-- The remote of the whole TV, whatever app is on it (ui/PhoneTvActivity). -->
+        <activity
+            android:name=".ui.PhoneTvActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Eutube.Phone" />
         <activity
             android:name=".ui.PhoneArrangeActivity"
             android:exported="false"

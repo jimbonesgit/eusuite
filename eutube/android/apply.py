@@ -533,8 +533,8 @@ def main(src):
          "        if (com.eumeter.eutube.films.TvFilms.clicked(getContext(), item)) return; // eutube\n        VideoActionPresenter.instance(getContext()).apply(item);\n")
     edit(search, "films: a hold does the same", "        VideoMenuPresenter.instance(getContext()).showMenu(item);\n",
          "        if (com.eumeter.eutube.films.TvFilms.clicked(getContext(), item)) return; // eutube\n        VideoMenuPresenter.instance(getContext()).showMenu(item);\n")
-    edit(search, "films: the row has no next page", '        if (item.getGroup() == null) {\n            Log.e(TAG, "Can\'t scroll. Video group is null.");\n',
-         '        if (com.eumeter.eutube.films.TvFilms.isFilm(item)) return; // eutube\n        if (item.getGroup() == null) {\n            Log.e(TAG, "Can\'t scroll. Video group is null.");\n')
+    edit(search, "films: the row's next page is ours", '        if (item.getGroup() == null) {\n            Log.e(TAG, "Can\'t scroll. Video group is null.");\n',
+         '        if (com.eumeter.eutube.films.TvFilms.isFilm(item)) { com.eumeter.eutube.films.TvFilms.more(getContext(), group -> { if (getView() != null) getView().updateSearch(group); }); return; } // eutube\n        if (item.getGroup() == null) {\n            Log.e(TAG, "Can\'t scroll. Video group is null.");\n')
     edit(search, "films: their settings in the search's own", "        appendFilterByDateCategory(settingsPresenter);\n        appendFilterByDurationCategory(settingsPresenter);\n",
          "        com.eumeter.eutube.films.TvFilms.appendButton(getContext(), settingsPresenter); // eutube\n        appendFilterByDateCategory(settingsPresenter);\n        appendFilterByDurationCategory(settingsPresenter);\n")
     edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/SearchSettingsPresenter.java", "films: their settings in Settings > Search",

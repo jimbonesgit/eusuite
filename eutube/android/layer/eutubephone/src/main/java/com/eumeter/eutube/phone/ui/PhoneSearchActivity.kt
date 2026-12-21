@@ -22,10 +22,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.eumeter.eutube.films.Film
 import com.eumeter.eutube.films.FilmAnswer
-import com.eumeter.eutube.films.FilmOpen
 import com.eumeter.eutube.films.FilmShelf
 import com.eumeter.eutube.films.FilmWords
-import com.eumeter.eutube.films.Place
 import com.eumeter.eutube.phone.R
 import com.eumeter.eutube.phone.core.Card
 import com.eumeter.eutube.phone.core.SearchModel
@@ -129,11 +127,7 @@ class PhoneSearchActivity : Activity() {
         }
     }
 
-    private fun openFilm(film: Film) {
-        fun open(place: Place) { FilmWords.after(this, place, FilmOpen.open(this, place))?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() } }
-        film.places.singleOrNull()?.let { open(it); return }
-        Sheet.show(this, film.title, film.places.map { place -> Sheet.Row(getString(com.liskovsoft.smartyoutubetv2.common.R.string.eutube_films_open_in, place.service.name)) { open(place) } })
-    }
+    private fun openFilm(film: Film) = PhoneFilmsActivity.openFilm(this, film)
 
     private fun setField(text: String) {
         settingText = true

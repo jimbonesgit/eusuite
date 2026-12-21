@@ -39,7 +39,14 @@
     <string name="eutube_films_key_change">Change your key</string>
     <string name="eutube_films_key_get">Get a free key</string>
     <string name="eutube_films_how">How it works</string>
-    <string name="eutube_films_about">What you search for is also looked up on the services you have, like Netflix and Disney+. A title opens in the service\'s own app, where you watch it with your own subscription. Nothing of it plays in eutube.\n\nThe catalogue is kept by Movie of the Night (movieofthenight.com), which updates it every day. It needs a key of your own, free for 1,000 searches a month. Each search sends them the words you searched, your country and your key, and nothing about you or your YouTube account.</string>
+    <string name="eutube_films_about">What you search for is also looked up on the services you have, like Netflix and Disney+. You can also ask for a kind: “comedies”, “animated films from the 90s”, “french thrillers”. A title opens in the service\'s own app, where you watch it with your own subscription. Nothing of it plays in eutube.\n\nThe catalogue is kept by Movie of the Night (movieofthenight.com), which updates it every day. It needs a key of your own, free for 1,000 searches a month. Each search sends them the words you searched, your country and your key, and nothing about you or your YouTube account.</string>
+    <string name="eutube_films_browse">Browse</string>
+    <!-- Each is searched as it stands, so each must be words films/FilmAsk.kt understands. -->
+    <string-array name="eutube_films_kinds">
+        <item>Popular films</item><item>Popular series</item><item>New films</item><item>New series</item><item>Best films</item><item>Best series</item>
+        <item>Comedies</item><item>Dramas</item><item>Thrillers</item><item>Action films</item><item>Animated films</item><item>Documentaries</item><item>Romantic comedies</item>
+        <item>Family films</item><item>Science fiction</item><item>Crime series</item><item>Horror films</item><item>Mysteries</item><item>Fantasy films</item><item>History films</item><item>Classic films</item>
+    </string-array>
     <string name="eutube_films_open_in">Open in %1$s</string>
     <string name="eutube_films_key_refused">The catalogue did not accept your key. Check it in the settings, under Films and series.</string>
     <string name="eutube_films_used_up">This month\'s free searches are used up, or too many were made at once.</string>

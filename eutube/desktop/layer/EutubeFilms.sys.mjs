@@ -4,6 +4,7 @@
    YouTube or the account is sent. Nothing plays in eutube: a title opens on its service's own page. */
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { ORDERS, hear } from "resource://eubrowser-eutube/EutubeFilmAsk.sys.mjs";
 const env = k => Services.env.get(k);
 const base = () => env("EUTUBE_TV_FILMS") || "https://api.movieofthenight.com/v4";       // a test's own catalogue
 export const KEY_PAGE = "https://developers.movieofthenight.com/";
@@ -16,6 +17,14 @@ const safe = a => text(a) && (a.startsWith("https://") || env("EUTUBE_TV_FILMS")
 const spoken = l => LANGUAGES.includes(l) ? l : "en";
 export const cleanKey = pasted => { const k = pasted.replace(/\s/g, ""); return /^[!-~]+$/.test(k) ? k : ""; };
 export const searchAddress = (title, country, language) => `${base()}/shows/search/title?title=${encodeURIComponent(title.trim())}&country=${country}&output_language=${spoken(language)}`;
+/** A page of what [ask] describes on the [have] services; the catalogue takes 32 of its catalogues at most. */
+export function browseAddress(ask, country, language, have, cursor) {
+  const chosen = ask.services.filter(s => have.includes(s)), on = (chosen.length ? chosen : have).slice(0, 16);
+  const parts = { country, output_language: spoken(language), series_granularity: "show", catalogs: on.flatMap(s => [s + ".subscription", s + ".free"]).join(","), genres: ask.genres.join(","),
+    genres_relation: ask.genres.length > 1 ? ask.any ? "or" : "and" : "", show_type: ask.series === null ? "" : ask.series ? "series" : "movie", year_min: ask.from, year_max: ask.to, rating_min: ask.rating,
+    show_original_language: ask.language, keyword: ask.keyword.trim(), order_by: ORDERS[ask.order], order_direction: "desc", cursor };
+  return `${base()}/shows/search/filters?` + Object.entries(parts).filter(([, v]) => v).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+}
 export const servicesAddress = (country, language) => `${base()}/countries/${country}?output_language=${spoken(language)}`;
 
 /** The films on a ticked service, a title that is exactly what was typed first. Null when this is no answer. */
@@ -90,14 +99,23 @@ async function ask(address) {
     return JSON.parse(await new Blob(parts).text());
   } catch (e) { throw new Error(trouble(0)); } finally { clearTimeout(late); }
 }
-/** The films for these words; throws an Error whose message is for the person. */
-export async function search(title) {
-  const country = set.country, address = searchAddress(title, country, here().language), was = kept.get(address);
-  if (was && Date.now() - was.at < KEPT) return was.films;
-  const films = read(await ask(address), country, set.ticked.map(s => s.id), title);
-  if (!films) throw new Error(trouble(0));
-  kept.set(address, { at: Date.now(), films }); if (kept.size > 20) kept.delete(kept.keys().next().value);
-  return films;
+async function films(address, keep, make) {
+  const was = kept.get(address); if (was && Date.now() - was.at < keep) return was.page;
+  const page = make(await ask(address)); if (!page?.films) throw new Error(trouble(0));
+  kept.set(address, { at: Date.now(), page }); if (kept.size > 60) kept.delete(kept.keys().next().value);
+  return page;
+}
+/** A page of what [what] describes (EutubeFilmAsk): { films, next, ask }. What is on the services changes once a day in the catalogue, so a page is as good all day. */
+export function browse(what, cursor) {
+  const country = set.country, have = set.ticked.map(s => s.id);
+  return films(browseAddress(what, country, here().language, have, cursor), 24 * KEPT, got => ({ films: read(got?.shows, country, have), next: got?.hasMore === true && text(got.nextCursor) || null, ask: what }));
+}
+/** The films for these words, the same shape; words that say a kind and no title are browsed for. Throws an Error whose message is for the person. */
+export async function search(words) {
+  const heard = hear(words, set.ticked), country = set.country, have = set.ticked.map(s => s.id);
+  if (heard.all && heard.sure) return browse(heard.ask);
+  const page = await films(searchAddress(words, country, here().language), KEPT, got => ({ films: read(got, country, have, words), next: null, ask: null }));
+  return heard.all && !page.films.length ? browse(heard.ask) : page;
 }
 export async function services() {
   const list = readServices(await ask(servicesAddress(set.country, here().language)));
