@@ -114,7 +114,7 @@ fun SettingsScreen(
     val context             = LocalContext.current
     val pulseGraceMinutes   by viewModel.pulseGraceMinutes.collectAsStateWithLifecycle()
     val defaultEditLockMode by viewModel.defaultEditLockMode.collectAsStateWithLifecycle()
-    val isDarkTheme         by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+    val themeChoice         by viewModel.themeChoice.collectAsStateWithLifecycle()
     val followLayouts       by viewModel.followLayouts.collectAsStateWithLifecycle()
     val storageFolderUri    by viewModel.storageFolderUri.collectAsStateWithLifecycle()
     val syncMode            by viewModel.syncMode.collectAsStateWithLifecycle()
@@ -450,9 +450,9 @@ fun SettingsScreen(
         }
         },
         EuSettingsGroup(
-            "appearance", "Appearance", "Dark theme, tones, motion, theme colour, home picture, widgets.", Icons.Outlined.Palette,
+            "appearance", "Appearance", "Theme, tones, motion, theme colour, home picture, widgets.", Icons.Outlined.Palette,
             listOfNotNull(
-                EuSetting("Dark theme", "light night appearance"),
+                EuSetting("Theme", "dark light night appearance as the device phone system"),
                 EuSetting("Tones follow the day and seasons", "brightness warm cool apply to all family apps"),
                 EuSetting("Classic motion", "animation zoom drawers doors instant"),
                 EuSetting("Theme colour", "accent amber color"),
@@ -460,7 +460,7 @@ fun SettingsScreen(
                 EuSetting("Widgets", "widgets show look defaults"),
             ),
         ) {
-        EuSettingAnchor("Dark theme") {
+        EuSettingAnchor("Theme") {
         // ── Theme toggle (I9) ─────────────────────────────────────────────
         Text(
             text  = "Appearance",
@@ -468,13 +468,8 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(8.dp))
-        // The family's switch row (docs/FAMILY_UI.md §8): the whole row flips it.
-        EuSwitchRow(
-            // A fixed label: a flipping one read "Light theme" switched OFF.
-            "Dark theme",
-            isDarkTheme,
-            onChange = { viewModel.setIsDarkTheme(it) },
-        )
+        // The family's one theme control (eu-look; docs/SWEEP_2026-12-20.md E1): Dark, Light, As the device.
+        com.eumeter.look.EuThemeRow(themeChoice, { viewModel.setThemeChoice(it) })
         }
         EuSettingAnchor("Tones follow the day and seasons") {
         // ── Tones (Jim, 2026-11-18): the grounds drift with the day and

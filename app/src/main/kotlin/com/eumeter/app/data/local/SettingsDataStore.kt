@@ -10,7 +10,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -59,7 +61,7 @@ class SettingsDataStore @Inject constructor(
     private val followedLayoutSigsKey = stringPreferencesKey("followed_layout_sigs")
 
     val followLayouts: Flow<Boolean> = context.dataStore.data
-        // ON unless turned off (James, 2026-09-15): appearance follows wherever the change came from.
+        // ON unless turned off (Jim, 2026-09-15): appearance follows wherever the change came from.
         .map { prefs -> prefs[followLayoutsKey] ?: true }
 
     suspend fun setFollowLayouts(on: Boolean) {
@@ -78,27 +80,61 @@ class SettingsDataStore @Inject constructor(
         }
     }
 
-    val isDarkTheme: Flow<Boolean> = context.dataStore.data
-        .map { prefs -> prefs[isDarkThemeKey] ?: true }
+    // ── Theme: Dark, Light, As the device (docs/SWEEP_2026-12-20.md E1) ───
+    // It was a switch "Dark theme", which could not follow the phone. What was kept stays as it was
+    // (is_dark_theme); following the device is one more key beside it, absent on every phone until
+    // chosen, so nobody's look changes by itself.
+    private val themeFollowsDeviceKey = booleanPreferencesKey("theme_follows_device")
 
-    suspend fun setIsDarkTheme(dark: Boolean) {
-        context.dataStore.edit { it[isDarkThemeKey] = dark }
+    private fun deviceDarkNow(): Boolean =
+        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** Whether the phone itself is dark, and again each time that changes. */
+    private val deviceDark: Flow<Boolean> = kotlinx.coroutines.flow.callbackFlow {
+        trySend(deviceDarkNow())
+        val heard = object : android.content.ComponentCallbacks {
+            override fun onConfigurationChanged(c: android.content.res.Configuration) {
+                trySend((c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+            }
+            override fun onLowMemory() {}
+        }
+        context.registerComponentCallbacks(heard)
+        awaitClose { context.unregisterComponentCallbacks(heard) }
     }
 
-    // ── Home background image (James, 2026-10-25) ─────────────────────────
+    val themeChoice: Flow<com.eumeter.look.EuThemeChoice> = context.dataStore.data
+        .map { prefs -> themeChoiceOf(prefs[themeFollowsDeviceKey], prefs[isDarkThemeKey]) }
+
+    /** Whether to draw dark: the choice, and the phone's own look where the choice is to follow it. */
+    val isDarkTheme: Flow<Boolean> = kotlinx.coroutines.flow.combine(themeChoice, deviceDark) { choice, device -> drawDark(choice, device) }
+        .distinctUntilChanged()
+
+    suspend fun setThemeChoice(choice: com.eumeter.look.EuThemeChoice) {
+        context.dataStore.edit {
+            it[themeFollowsDeviceKey] = choice == com.eumeter.look.EuThemeChoice.SYSTEM
+            // Dark or Light is also what is kept beneath "As the device", and what comes back if that key is ever lost.
+            if (choice != com.eumeter.look.EuThemeChoice.SYSTEM) it[isDarkThemeKey] = choice == com.eumeter.look.EuThemeChoice.DARK
+        }
+    }
+
+    suspend fun setIsDarkTheme(dark: Boolean) =
+        setThemeChoice(if (dark) com.eumeter.look.EuThemeChoice.DARK else com.eumeter.look.EuThemeChoice.LIGHT)
+
+    // ── Home background image (Jim, 2026-10-25) ─────────────────────────
     // The path of a picture copied into this app's files, drawn behind the
     // home grid. DEVICE-LOCAL on purpose: the file lives on this device, and
     // a picture is not a record fact — nothing of it goes to the record.
     private val homeBackgroundPathKey = stringPreferencesKey("home_background_path")
 
-    // SWIPE DOWN ON HOME OPENS NOTIFICATIONS (James, 2026-10-28) — off until
+    // SWIPE DOWN ON HOME OPENS NOTIFICATIONS (Jim, 2026-10-28) — off until
     // switched on in Settings; it works through euhome, never a permission
     // of eumeter's own.
     private val homeSwipeDownKey = booleanPreferencesKey("home_swipe_down_notifications")
     val homeSwipeDownNotifications: Flow<Boolean> = context.dataStore.data.map { it[homeSwipeDownKey] ?: false }
     suspend fun setHomeSwipeDownNotifications(on: Boolean) { context.dataStore.edit { it[homeSwipeDownKey] = on } }
 
-    // SHOW UNLINKED APPS (James, 2026-10-31): per device — what is unlinked
+    // SHOW UNLINKED APPS (Jim, 2026-10-31): per device — what is unlinked
     // depends on what THIS device has. On by default (nothing hides until
     // asked); people switch it on to link, off again to see only linked ones.
     private val showUnlinkedKey = booleanPreferencesKey("show_unlinked_apps")
@@ -222,7 +258,7 @@ class SettingsDataStore @Inject constructor(
     // What the sync button asks eusync for. Values: "quick" | "full".
     //
     // WHEN it syncs is not here and never should be — that is eusync's job,
-    // through and through (James). eumeter has one convenience control that
+    // through and through (Jim). eumeter has one convenience control that
     // CALLS eusync, and this is the only knob it needs: which of the two
     // speeds that call means.
     //
@@ -300,7 +336,7 @@ class SettingsDataStore @Inject constructor(
     }
 
     // ── Motion (record-wide, synced) ──────────────────────────────────────
-    // How eumeter moves (James, 2026-10-30, chosen in the animation
+    // How eumeter moves (Jim, 2026-10-30, chosen in the animation
     // playground): "expressive" = apps zoom out of their panel, drawers grow
     // from theirs, rooms open through a door, cabinets pull open like a
     // filing drawer; "classic" = instant overlays and the plain crossfade.
@@ -671,7 +707,7 @@ class SettingsDataStore @Inject constructor(
      * grid (as before 2026-09-21) meant rearranging anything anywhere
      * re-stamped every room's row, every room's data.json changed, and
      * every room folder re-uploaded on every backup — "test rooms updated
-     * regularly" while nobody had entered them (James).
+     * regularly" while nobody had entered them (Jim).
      */
     private val roomLayoutSnapshotsKey = stringPreferencesKey("room_layout_snapshots")
 
@@ -761,7 +797,7 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[cabinetListViewKey] = list }
     }
 
-    // PER CABINET (James, 2026-11-06: "changing one cabinet view to list
+    // PER CABINET (Jim, 2026-11-06: "changing one cabinet view to list
     // shouldn't change where all others start, leave at what was last used
     // per cabinet"). Each cabinet you toggle remembers its own view here;
     // one you never toggled opens as the old device-wide choice above.
@@ -780,7 +816,7 @@ class SettingsDataStore @Inject constructor(
         }
     }
 
-    // LEFT WITHOUT A PANEL ON PURPOSE (James, 2026-11-07: removing a panel
+    // LEFT WITHOUT A PANEL ON PURPOSE (Jim, 2026-11-07: removing a panel
     // no longer archives or asks; the thing stays in the record with no
     // panel, findable under the gear's "No panel here"). Device-local like
     // panels themselves: the two repairs that supply a missing panel
@@ -905,5 +941,22 @@ class SettingsDataStore @Inject constructor(
      */
     fun lookNow(): Pair<Boolean, String?> = runCatching {
         kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(300) { context.dataStore.data.first() } }
-    }.getOrNull()?.let { p -> (p[isDarkThemeKey] ?: true) to p[themeColorKey]?.takeIf { it.isNotBlank() } } ?: (true to null)
+    }.getOrNull()?.let { p ->
+        drawDark(themeChoiceOf(p[themeFollowsDeviceKey], p[isDarkThemeKey]), deviceDarkNow()) to p[themeColorKey]?.takeIf { it.isNotBlank() }
+    } ?: (true to null)
+
+    companion object {
+        /** What is kept, as the family's choice: Dark where nothing is kept (docs/FAMILY_UI.md §19). */
+        fun themeChoiceOf(followsDevice: Boolean?, dark: Boolean?): com.eumeter.look.EuThemeChoice = when {
+            followsDevice == true -> com.eumeter.look.EuThemeChoice.SYSTEM
+            dark == false -> com.eumeter.look.EuThemeChoice.LIGHT
+            else -> com.eumeter.look.EuThemeChoice.DARK
+        }
+
+        fun drawDark(choice: com.eumeter.look.EuThemeChoice, deviceDark: Boolean): Boolean = when (choice) {
+            com.eumeter.look.EuThemeChoice.DARK -> true
+            com.eumeter.look.EuThemeChoice.LIGHT -> false
+            com.eumeter.look.EuThemeChoice.SYSTEM -> deviceDark
+        }
+    }
 }

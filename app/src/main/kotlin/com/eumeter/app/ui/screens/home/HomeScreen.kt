@@ -2761,8 +2761,9 @@ private fun HomeHeader(
                     onOpenSettings = { onNavigate("settings") },
                     style          = MaterialTheme.typography.labelLarge,
                 ) {
-                val darkTheme by settingsVm.isDarkTheme.collectAsStateWithLifecycle()
-                Switch("Dark theme", darkTheme) { settingsVm.setIsDarkTheme(it) }
+                // The family's one theme item (eu-look; docs/SWEEP_2026-12-20.md E1): it was a switch "Dark theme".
+                val themeChoice by settingsVm.themeChoice.collectAsStateWithLifecycle()
+                Theme(themeChoice) { settingsVm.setThemeChoice(it) }
                 // EDIT MODE BY NAME, as the desktop's gear has it: a hold
                 // nobody told you about is not a door.
                 // HOW HOME IS SHOWN, the family's view item (FAMILY_UI.md §12,

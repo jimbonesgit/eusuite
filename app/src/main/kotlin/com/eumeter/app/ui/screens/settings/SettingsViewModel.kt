@@ -75,6 +75,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setThemeColorHex(hex) }
     }
 
+    /** Dark, Light or As the device (eu-look's three; docs/SWEEP_2026-12-20.md E1). */
+    val themeChoice: StateFlow<com.eumeter.look.EuThemeChoice> = settings.themeChoice
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.eumeter.look.EuThemeChoice.DARK)
+
     val isDarkTheme: StateFlow<Boolean> = settings.isDarkTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
@@ -119,6 +123,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setDefaultEditLockMode(mode: String) {
         viewModelScope.launch { settings.setDefaultEditLockMode(mode) }
+    }
+
+    fun setThemeChoice(choice: com.eumeter.look.EuThemeChoice) {
+        viewModelScope.launch { settings.setThemeChoice(choice) }
     }
 
     fun setIsDarkTheme(dark: Boolean) {
