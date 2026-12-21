@@ -940,6 +940,13 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     /** Set by the window: its own close (Main.kt). */
     override var closeWindow: (() -> Unit)? = null
     override val widthCursor = androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))
+    /**
+     * The mouse's own back and forward buttons, by the numbers AWT gives them here (MouseNav). A sideways push, which Compose
+     * names "back" and "forward", is neither: it went back a folder for every step of the push (2026-12-21).
+     */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    override fun mouseNav(press: androidx.compose.ui.input.pointer.PointerEvent): Int =
+        com.eumeter.ui.filesmanager.MouseNav.awt((press.nativeEvent as? java.awt.event.MouseEvent)?.button)
 
     /** "Put on home": eumeter's family socket takes it and asks there. Offered while eumeter runs. */
     override val canPutOnHome: Boolean get() = com.eumeter.desk.XdgPaths.socket("eumeter").exists()

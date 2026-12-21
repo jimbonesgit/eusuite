@@ -1,5 +1,7 @@
 package com.eumeter.ui.filesmanager
 
+import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -252,6 +254,8 @@ interface FilesHost {
     val closeWindow: (() -> Unit)? get() = null
     /** The pointer over an edge that drags sideways; null where there is none. */
     val widthCursor: androidx.compose.ui.input.pointer.PointerIcon? get() = null
+    /** Which way a mouse press asks a folder to go: -1 back, +1 forward, 0 neither ([MouseNav]: a computer counts the buttons itself). */
+    fun mouseNav(press: androidx.compose.ui.input.pointer.PointerEvent): Int = MouseNav.named(press.buttons.isBackPressed, press.buttons.isForwardPressed)
 
     /** Small remembered choices (sort, view, bookmarks), device-local. */
     fun pref(key: String): String? = null

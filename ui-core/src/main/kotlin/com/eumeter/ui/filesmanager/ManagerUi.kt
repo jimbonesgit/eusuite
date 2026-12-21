@@ -53,8 +53,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isBackPressed
-import androidx.compose.ui.input.pointer.isForwardPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -493,7 +491,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
                             val e = awaitPointerEvent(PointerEventPass.Initial)
                             if (e.type == PointerEventType.Press) {
                                 tab.active = i
-                                when { e.buttons.isBackPressed -> p.back(); e.buttons.isForwardPressed -> p.forward() }
+                                // (which button is back is the host's to say: a sideways push is not one, MouseNav)
+                                when (lib.mouseNav(e)) { -1 -> p.back(); 1 -> p.forward() }
                             }
                         }
                     }
