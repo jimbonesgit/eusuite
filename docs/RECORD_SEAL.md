@@ -1,5 +1,7 @@
 # Sealing the record (design + codec, 2026-11-18) — BUILT, NOT DEPLOYED
 
+**Reviewed 2026-12-21:** [RECORD_SEAL_REVIEW_2026-12-21.md](RECORD_SEAL_REVIEW_2026-12-21.md), 48 findings, none refuted: not ready to deploy.
+
 Jim, 2026-11-18: sealed versioned backups first ([EUSAFE_PROTECT.md](EUSAFE_PROTECT.md)),
 and "work in how to seal the record, built but not deployed — behind a
 developer/testing switch that is off and hidden". This is that: the format,
