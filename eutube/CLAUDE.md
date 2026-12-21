@@ -91,7 +91,7 @@ away is Jim's call.
   network only for what is on screen: a source when it is opened or
   refreshed, the lounge while a TV is being linked or controlled, a sign-in
   code when "Get a code" is pressed, the films catalogue once per search
-  submitted and only with a key the person entered. Nothing in the background without
+  submitted or page of browsing looked at, and only with a key the person entered. Nothing in the background without
   Jim's say.
 - **A look at the network outside "Play on TV".** TVs are looked for on the
   local network (`data/DialFind`, docs/remote.md §17) once when that screen
@@ -106,6 +106,13 @@ away is Jim's call.
   it; adding one (or raising the target to a level that asks the person's
   leave for the local network) is Jim's call**, and `DialFind.ENABLED` is
   where the look is turned off meanwhile.
+
+- **A remote of the whole TV that reaches further.** `core/TvLink` (docs/remote.md
+  §24) speaks only to a private address on the local network, only while
+  its screen is up (and half a minute after), and never to a device whose
+  certificate is not the one kept from pairing. It opens what the person
+  put on a button: a package name or an https address, nothing else
+  (`TvApps.typed`, tested). No permission was added for it.
 
 Also: public source or releases only under GitHub user **jimbonesgit**, never
 the private account. Jim decided on 2026-12-18 to publish the source and releases there; he runs
@@ -129,7 +136,7 @@ uses); `32.80s` style tags are its stable line.
 | `fetch.sh` | Clones SmartTube with its submodules beside this repo if missing, fetches new tags, lists the newest. Does not move the pin. |
 | `android/apply.py` | **The layer.** Resets the SmartTube tree to the pin (git checkout/clean in that tree only; build output is kept), then makes each named edit and lays `android/layer/`. Fails loudly, naming the edit, if SmartTube moved the text an edit expects. Safe to run again and again. |
 | `android/layer/` | Files of our own, at the path they take in SmartTube's tree: the "eumeter" colour scheme (`smarttubetv/…/eutube_theme.xml`, tones filled from eu-look), its progress bar, the adaptive launcher icon (`smarttubetv/…/mipmap-anydpi-v26/app_icon.xml`, its ground in `values/eutube_icon.xml`), our texts (`common/…/eutube_strings.xml`). `{{Tone}}` is filled in `.xml` files only. |
-| `android/layer/eutubephone/` | **The phone interface**, a Gradle module of SmartTube's build (not of this repo's). `core/` is the rules, pure Kotlin, tested on the JVM with fakes (`src/test`); `data/` is the real adapters (onto SmartTube: `SmartTubeData`, `SmartTubeAccounts` (their sign-in), `PhonePlayback`, `Watched` for their stores and settings (resume, quality, speed, captions, SponsorBlock); `PlayerSession`, the phone player's media session; onto the network: `LoungeRemote` for a TV, `DialFind` for the TVs on this Wi-Fi, `WebFetch` for the person's sources; `PhoneStore`, `RemoteHub`); `ui/` is the screens (home, sign-in, search, player, Play on TV, Your sources, Arrange home as a list and, on home itself, as a board of dragged tiles (`ArrangeBoard`; its rules are `core/Tiles.kt`), the page view); `tv/` is the TV's end of our own carrier (`TvCarrier`, its settings screen, its start with the app). New rules go in `core/` with a test. |
+| `android/layer/eutubephone/` | **The phone interface**, a Gradle module of SmartTube's build (not of this repo's). `core/` is the rules, pure Kotlin, tested on the JVM with fakes (`src/test`); `data/` is the real adapters (onto SmartTube: `SmartTubeData`, `SmartTubeAccounts` (their sign-in), `PhonePlayback`, `Watched` for their stores and settings (resume, quality, speed, captions, SponsorBlock); `PlayerSession`, the phone player's media session; onto the network: `LoungeRemote` for a TV, `DialFind` for the TVs on this Wi-Fi, `TvHub` for the whole TV's own remote (rules: `core/TvWire`, `core/TvLink`), `WebFetch` for the person's sources; `PhoneStore`, `RemoteHub`); `ui/` is the screens (home, sign-in, search, player, Play on TV, Your sources, Arrange home as a list and, on home itself, as a board of dragged tiles (`ArrangeBoard`; its rules are `core/Tiles.kt`), the page view); `tv/` is the TV's end of our own carrier (`TvCarrier`, its settings screen, its start with the app). New rules go in `core/` with a test. |
 | `android/layer/common/…/com/eumeter/eutube/carrier/` | **Our own carrier's rules** (crypto, vocabulary, both ends' conversation, sockets): pure Kotlin and JDK, laid into SmartTube's `common` module so both ends can use it, tested from `eutubephone/src/test/…/carrier/`. Self-contained on purpose: it imports nothing of SmartTube's or of the phone module's. |
 | `android/banner/`, `android/make_banner.py` | The TV banner, the mark with the name beside it (two sizes), and the script that drew them (run by hand; the mark from `art/mark-T7.xml`, the word in Noto Sans, `#E4DACD` on `#0D0A08`). |
 | `android/icon/`, `android/make_icon.py` | The launcher icon and the TV-channel picture as PNGs, and the script that drew them from `art/mark-T7.xml` with `scripts/family_icons.py` (run by hand). `apply.py` lays them over SmartTube's, and lays the vector itself as the adaptive icon's foreground. |
@@ -139,9 +146,9 @@ uses); `32.80s` style tags are its stable line.
 | `docs/layer.md` | What the layer changes and why, edit by edit; what is not done. |
 | `docs/phone.md` | The phone interface: what SmartTube gives free of leanback and what is welded to TV, the architecture, what stage 1 built, the stages to come, the risks. §4d: why Home was empty on the first real run, sign-in, and what a blank place says. |
 | `docs/home-grid.md` | The plan for the home grid, naming SmartTube's classes that draw home today (TV: not built). Last section: the phone's home is arrangeable (built). |
-| `docs/remote.md` | One device controlling another: SmartTube's receiver (class by class), the phone as the TV's remote over YouTube's lounge (never run), **our own carrier** on the local network (§8: what makes it safe, the crypto, the threat model), the link in the background, **the first TV + phone test** (§10), what is not built, the defaults Jim may change; round 6 (§17 to §19): TVs found on the Wi-Fi with no setup (DIAL), the "Play on TV" screen made plain, the permission question, what Jim is to decide. |
+| `docs/remote.md` | One device controlling another: SmartTube's receiver (class by class), the phone as the TV's remote over YouTube's lounge (never run), **our own carrier** on the local network (§8: what makes it safe, the crypto, the threat model), the link in the background, **the first TV + phone test** (§10), what is not built, the defaults Jim may change; round 6 (§17 to §19): TVs found on the Wi-Fi with no setup (DIAL), the "Play on TV" screen made plain, the permission question, what Jim is to decide; 2026-12-21 (§23 to §26): why a found TV did not link, the phone as the remote of the whole TV, VPNs, what is designed and not built. |
 | `docs/desktop.md` | The window on the computer: what it is, why YouTube's ordinary page, what was wrong before, what is not proven. |
-| `docs/films.md` | Films and series from the services the person has (Netflix, Disney+ …) in the one search, phone, TV and computer: the catalogue, what is sent, how a title opens in its app, what no device has shown yet. |
+| `docs/films.md` | Films and series from the services the person has (Netflix, Disney+ …) in the one search, phone, TV and computer: the catalogue, what is sent, how a title opens in its app, looking around by kind and the words understood, what no device has shown yet. |
 | `docs/sources.md` | Past YouTube: the person's own sources (feeds and pages), what stage 1 built, what it does not do, the stages; §7: pages inside eutube, undo, our settings as a file. |
 
 ## Updating to a new SmartTube release

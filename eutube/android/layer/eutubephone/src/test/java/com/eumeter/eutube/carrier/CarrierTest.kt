@@ -462,4 +462,15 @@ class CarrierSocketTest {
         assertTrue(CarrierSocket.isLocal(java.net.InetAddress.getByName("127.0.0.1")))
         assertFalse(CarrierSocket.isLocal(java.net.InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))))
     }
+
+    @Test fun withAVpnOnTheTvListensOnItsWifiNotInTheTunnel() {
+        fun card(name: String, address: String, tunnel: Boolean = false) = CarrierSocket.Card(name, java.net.InetAddress.getByName(address), tunnel)
+        fun picked(vararg cards: CarrierSocket.Card) = CarrierSocket.pick(cards.toList())?.hostAddress
+        assertEquals("the tunnel's private address is not the room's", "192.168.1.20", picked(card("tun0", "10.8.0.2", true), card("wlan0", "192.168.1.20")))
+        assertEquals("known for a tunnel by its name too", "192.168.1.20", picked(card("wg0", "10.2.0.2"), card("wlan0", "192.168.1.20")))
+        assertEquals("Wi-Fi or cable before anything else", "192.168.1.20", picked(card("p2p0", "192.168.49.1"), card("eth0", "192.168.1.20")))
+        assertEquals("another network card when that is all there is", "192.168.49.1", picked(card("p2p0", "192.168.49.1")))
+        assertNull("only a tunnel: no local address at all", picked(card("tun0", "10.8.0.2", true)))
+        assertNull("never a public one", picked(card("wlan0", "8.8.8.8")))
+    }
 }

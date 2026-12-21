@@ -649,3 +649,22 @@ title opens in the service's app (on the computer, its own page). Built, never r
   its mark, a start page and YouTube's ordinary page; the TV screen is a mode. Causes, and what is not proven: `eutube/docs/desktop.md`.
 - The phone: a SmartTube TV that YouTube's app listed was not found. The look is wider and the TV's code is on the plain screen;
   SmartTube answers no look while its own switch is off: `eutube/docs/remote.md` §21.
+
+## Looking around films; a found TV that did not link; the whole TV; VPNs (2026-12-21)
+
+Jim, 2026-12-20 (docs/SWEEP_2026-12-20.md J33 to J35). Built, tests pass on the JVM and against stand-ins on this computer.
+**None of it was tried on a real TV or phone**, and neither YouTube, the film catalogue nor any service was asked anything.
+
+- **Films and series can be looked around in**, on the phone (a page of its own with chips), the TV (ready searches, and any
+  such words by voice) and the computer (the strip opens on what is popular, with chips): by kind, film or series, years,
+  language, service, what is popular, new or best. Words like "comedies" or "animated films from the 90s" are understood
+  everywhere a film is searched. `eutube/docs/films.md`, "Looking around".
+- **"It detected but could not reach"**: an Android TV answers for itself as well as for the app on it, and the TV's own
+  answer never links. One TV is one row now, the app is asked first, and where YouTube will not link there is a way that
+  needs nothing of YouTube. `eutube/docs/remote.md` §23.
+- **The phone is the remote of the whole TV** (Android TV, Google TV): arrows, OK, back, home, volume, power, typing, any app,
+  with nothing installed on the TV and no new permission. What other TVs would need: `remote.md` §24.
+- **VPNs**: the phone's links to a TV in the room go by the Wi-Fi itself, past a VPN on the phone; a TV with a VPN no longer
+  listens inside its tunnel. Reaching a TV from another network is designed, not built, and is Jim's to decide:
+  `remote.md` §25 and §26.
+

@@ -8,8 +8,10 @@ on top of it, what should carry a remote in the family and what should not,
 and the stages. Read from SmartTube 32.87 (`81ddec7b`).
 **Nothing here has been run: not against YouTube, not against a TV.**
 
-The newest part is at the end: round 6 (§17 to §19), finding a TV on the
-network with no setup and the "Play on TV" screen made plain.
+The newest part is at the end (2026-12-21): why a TV that was found did not
+link (§23), the phone as the remote of the whole TV (§24), and a link that
+holds with a VPN on either end (§25). Before it, round 6 (§17 to §19):
+finding a TV with no setup and the "Play on TV" screen made plain.
 
 ## 1. What SmartTube has: a receiver, and only a receiver
 
@@ -913,3 +915,154 @@ eutube on a TV (`apply.py`, SmartTube's DialServer) now names its screen in that
 
 **Not proven:** nothing was asked of YouTube and no TV was at hand. `DialTest`, `LoungeWireTest` cover the rules with made-up answers.
 **The sure way stays the TV's own code,** once.
+
+---
+
+# 2026-12-21: found and not linked, the whole TV, and VPNs
+
+Jim, 2026-12-20: "connect to tv doesnt work - just tried, it detected but could not reach, the tv answered but youtube did
+not link it in time. try again, or link with the tvs code. i think we want the tv to be a really thoroughly controlled by
+phone as remote, not only eutube even but also as taken to other apps like disney plus or what have you. might need a new tv
+app to enable this best? or on phone too? especially nice would be if either/both could be on a vpn and still connected
+because they are intrinsically linked. thats the optimal case indeed. but getting basics working is a start."
+
+**Nothing below was tried on a TV or a phone: none was at hand.** The rules run on the JVM against stand-ins on 127.0.0.1
+(a stand-in Android TV with real TLS both ways, a stand-in DIAL TV, a stand-in lounge). YouTube was never asked anything.
+
+## 23. Why a TV that was found did not link
+
+§22 gave the TV more time. That was a guess at the cause. Reading the path again, with what is known of the TVs themselves:
+
+**The cause that fits his words.** An Android TV or Google TV answers a look on the network **twice**. Once for SmartTube or
+eutube on it (their own small DIAL server, port 8090), and only while that app's "Show in YouTube cast list" is on, which in
+SmartTube it is not until the person turns it on. And once **for the TV itself**: its built-in cast receiver (port 8008) also
+says "I have a YouTube app". That second one takes our launch with a polite 201 and then nothing: it hands no pairing code to
+any app that would register it, and names no screen. YouTube's own TV app stopped taking a code from a launch (ytcast, a
+sender that is known to work, says so and links such TVs by the screen they name, or by the TV's code). So the phone showed
+"the TV", it "answered", and YouTube was asked forty seconds long for a code nobody had registered. No wait is long enough.
+
+Two things in our code made that the likely outcome:
+
+| Was | Now (`core/Dial.kt`) |
+|---|---|
+| Every program that answered was a row of its own, two rows for one television, named almost alike, the receiver's often first | **One TV, one row** (`Dial.oneEach`): what answers at one address is one television. The program whose link is sure (its maker is SmartTube, as eutube's is too, or it names its screen) gives the row its name and is asked first |
+| The row tapped was asked alone, for the whole wait | The TV's programs are asked **one after the other** (`DialLink.screen`, `FoundTv.also`): the sure one for about 11 s (an app that registers a code does it in two or three), then the other for the whole wait, each with a code of its own. The receiver is not launched at all when the app links: launching it would put another app in front |
+| "did not say within 40 seconds", and no way on | The sentence says what this is (many Android TVs answer for the TV itself and not for the app), and under it stands **Use the TV's own remote** (§24): the video that waits is opened by the TV itself, with no link through YouTube at all |
+
+With "one TV, one row" a TV that answers twice also counts as the one TV found, so a video waiting goes there without a tap.
+
+**What it does not fix.** A TV on which only the receiver answers (SmartTube with its switch off, no eutube) still cannot be
+linked by being found: nothing on it will ever register a code. For that TV the ways are the TV's code (once; then it is
+remembered and reached through YouTube from anywhere), turning the switch on in SmartTube, installing eutube (its switch is
+on from the first start and it names its screen, §22), or the TV's own remote (§24).
+
+**Not proven.** That this is what happened on his TV: it is the cause that fits the words and the code, read, not seen.
+Whether his TV's receiver answers the look at all, and with 201, is for the first try to show. The eubrowser remote on the
+computer (§5) speaks the same words in JavaScript and has **not** had this change: it is another app's file.
+
+Tests: `DialTest`, five new (a TV that answers twice is one row and SmartTube is asked, the receiver left alone; the receiver
+alone fails after the whole wait; an app that does not link gives way to the other with a code of its own; the failure said
+is the one that got furthest; SmartTube is known by its maker or by naming its screen).
+
+## 24. The phone as the remote of the whole TV (built 2026-12-21)
+
+"Play on TV" › **Control the whole TV**, or Settings › TVs. Arrows and OK (held: held on the TV), Back, Home, Menu, volume
+and mute (the phone's own volume keys too, while the screen is up), power, rewind / play-pause / forward, **typing** into the
+field the TV has open, Delete and Enter, and **Open on the TV**: a button per app (YouTube and the services ticked for films
+to begin with; any other by its package name or an https address; the app in front on the TV can be added by one tap). A
+film found in eutube's search or browsing (films.md) can be opened "in Netflix on the TV". The TV used last is connected to
+when the screen opens; the connection is held only while that screen is up and half a minute after.
+
+**How, and why not a TV app of ours.** Every Android TV and Google TV already carries a remote service (the one Google's own
+Home app and Google TV app speak to: "Android TV Remote", version 2). The phone speaks it: two TLS connections on the local
+network (pairing on port 6467, the remote on 6466), each side showing a certificate of its own making. The first time the TV
+shows six signs, typed on the phone; from then on the phone's certificate is known to the TV, and the TV's is kept by the
+phone (`WholeTv.seal`), so that what is typed for the TV (a password, say) is never sent to another device that took its
+address. **Nothing is installed on the TV, and no permission was added on the phone**: it is a plain connection under
+`INTERNET`, to a private address only (`Dial.local`), by the Wi-Fi itself where Android allows (§25).
+
+**What Android TV permits, honestly.**
+
+| | Without anything new | Would need |
+|---|---|---|
+| Keys, text, volume, power, opening an app or an address, on an Android TV / Google TV | Yes: the TV's own remote service (built) | |
+| Knowing which app is in front | Yes, the TV says its package | |
+| Listing the apps the TV has | No: the service does not say. The buttons are the person's own list; an app the TV lacks opens its store page or nothing | eutube on the TV asking Android for the apps a TV's home shows (a line in its manifest, not a permission) and a **new word in our own carrier** to tell the phone, which is closed on purpose: **Jim's call** |
+| The same from **eutube on the TV** instead (a TV app of ours as the receiver) | It could **start** another app while eutube is in front (an ordinary intent, no permission). It could **not** press a key inside that app: Android gives key injection to no ordinary app | An accessibility service the person turns on in the TV's settings (and only Android 13+ lets one press arrows), plus a keyboard of ours chosen on the TV for typing. Much asked of the person for less than the TV already does |
+| Fire TV | No: Amazon's TVs do not carry Google's remote service | Its own way in is ADB over the network, a developer switch on the TV: **Jim's call** |
+| Roku, Apple TV, Samsung (Tizen), LG (webOS) | No | A protocol each, written each |
+| Voice | Not built (the service takes a microphone stream) | The phone's microphone: a permission the phone face does not have |
+
+So the answer to "might need a new tv app?": **no, not for Android TV and Google TV**, and a TV app of ours could not do as
+much without the person granting it an accessibility service. A TV app would be the way only for Fire TV.
+
+Where: `core/TvWire.kt` (every word: the few lines of protobuf needed, the pairing's proof, the keys, `PhoneKey`: this
+phone's key and the certificate that carries it), `core/TvLink.kt` (the conversation, plain Java sockets), `core/TvApps.kt`,
+`data/TvHub.kt` (the key and the TVs kept; `TvFind`: TVs that announce `_androidtvremote2._tcp`, and the ones found by the
+look for TVs that answer on 6466), `ui/PhoneTvActivity.kt`.
+
+Tests: `TvLinkTest` (7), the whole conversation against a stand-in TV on 127.0.0.1 with real TLS and client certificates:
+pairing with the code (a slip of the finger is caught on the phone and the TV's code stays up), every state the TV reports,
+keys short and held, text into the field the TV named, an app opened, a dropped connection taken up again, another device at
+the kept address not spoken to, a TV that does not know the phone, the key read back from the store, messages that are not
+messages refused.
+
+**Not proven**: the protocol is Google's and is not published; the field numbers are the ones every open remote uses
+(`TvWire`), written from those, **never tried against a TV**. The places most likely to need mending on the first try: the
+code's proof (`TvWire.secret`), the typing message, and whether a given TV opens `market://launch?id=<package>` for an app
+it has. If pairing fails on his TV, the TV's screen and the phone's sentence together say where.
+
+## 25. A link of our own, and VPNs
+
+**What there is.** Three links, and which needs what:
+
+| Link | Carries | Goes through | Same network needed |
+|---|---|---|---|
+| YouTube's lounge (§2, §17) | YouTube's videos, to any YouTube screen | YouTube's servers | Only to **find** the TV. Once linked (found, or by the TV's code) it is reached from anywhere, VPN or not, on either end |
+| eutube's own carrier (§8) | Anything eutube plays, to a eutube TV | Nothing: phone to TV | Yes |
+| The TV's own remote (§24) | The whole TV, any Android TV | Nothing: phone to TV | Yes |
+
+So a link that does not depend on YouTube's pairing exists twice over. What was wrong with both was the VPN case.
+
+**Built now (safe: it narrows where traffic goes, it opens nothing).**
+
+- **Phone on a VPN.** A plain socket goes into the tunnel, and the TV in the room is not at the far end of it. The carrier's
+  connections now go out by a socket bound to the Wi-Fi itself (`LocalNetwork.socket`, handed to `CarrierTransport`), as the
+  look for TVs (§21) and the TV's own remote already did. Android allows an app this unless the VPN is set to "block
+  connections without VPN"; then nothing local can be reached by any app, and the screens say a VPN may be in the way.
+- **TV on a VPN.** The carrier chose "the first private address" to listen on. A tunnel has a private address too
+  (10.x.x.x as a rule), so with a VPN on, the TV could listen inside the tunnel, where no phone can come, and show that
+  address on its screen. It now never takes a tunnel's address and prefers Wi-Fi and cable (`CarrierSocket.pick`, tested).
+  Whether the TV's **answers** then leave by the Wi-Fi is the VPN app's choice ("allow local network", "LAN access", split
+  tunnelling: most have it, some default it off). An app cannot override that for a socket it accepts.
+
+**Not built: reaching the TV when the two are not on one network** (phone on mobile data, or the VPN on either end forbids
+the local network). What would do it, in the order recommended:
+
+1. **Pair once at home, then reach the TV wherever a path exists.** After pairing, each end holds the other's key, and every
+   session proves it (§8). So the address need not be trusted: it only has to lead somewhere. The phone would keep, beside
+   the TV's local address, any other address the TV reports for itself inside a sealed session (its address on a private
+   overlay such as WireGuard or Tailscale: 100.64.0.0/10, or an IPv6 one), and try them in turn. **What it costs**: the
+   carrier's two "local only" checks (`CarrierSocket.isLocal` on both ends, and "only a private IPv4 address may be typed")
+   would be loosened *for paired devices only*, and the TV would listen on more than its Wi-Fi address. `eutube/CLAUDE.md`
+   says never to loosen those without Jim. **Recommended, behind a switch on the TV that starts off** ("Also reachable
+   outside this network, by phones already paired"), pairing itself staying local for good.
+2. **The family's own carrier as the go-between** (eusync's device link is Bluetooth, phone to computer; its file carrier
+   is the cloud folder the person chose). A sealed line "play this" dropped there by the phone and picked up by the TV
+   would work across any network, slowly (seconds to a minute): fine for "play this", useless for arrows. It needs eusync or
+   its folder on a TV, which does not exist. **Not recommended now.**
+3. **A relay server of ours.** Fast and simple, and the family has no server on purpose. **Not recommended.**
+
+For YouTube's videos none of this is needed: the lounge is already "intrinsically linked" once the TV is linked, and that is
+what YouTube's own app relies on. The gap is only our own sources and the whole-TV remote.
+
+## 26. For Jim
+
+1. **§25.1**: may a TV that is already paired be reached at an address outside the home network (behind a switch on the TV,
+   off to begin with)? Recommended: yes.
+2. **Fire TV**: wanted? It needs the TV's developer switch (ADB). Recommended: only if you have one.
+3. **A list of the TV's apps** instead of a list you keep: needs eutube on the TV and a new word in our carrier's closed
+   vocabulary ("which apps have you"). Recommended: not yet; the app in front can be added by a tap.
+4. **eutube's own carrier on by default on a TV**: today the person turns it on (§8), so a eutube TV is found for YouTube
+   videos at once but for your own sources only after a visit to the TV's settings. Recommended: leave off; pairing is
+   consent at the screen.

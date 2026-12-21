@@ -20,7 +20,9 @@ class CarrierTransportTest {
         val posts = LinkedBlockingQueue<() -> Unit>()
         val store = FakeStore()
         val lounge = FakeTransport()
-        val carrier = CarrierTransport(store, { "phone" }, { posts.put(it) })
+        /** The sockets the phone opened to the TV: each must be the one it was given (on a phone, one bound to the Wi-Fi, past a VPN). */
+        val given = java.util.concurrent.atomic.AtomicInteger()
+        val carrier = CarrierTransport(store, { "phone" }, { posts.put(it) }, sockets = { given.incrementAndGet(); java.net.Socket() })
         val model = RemoteModel(Transports(lounge, carrier), store, { 0L }) { }
         val address get() = "127.0.0.1:${server.port}"
 
@@ -59,6 +61,7 @@ class CarrierTransportTest {
             assertNull(rig.model.ui.compare)
             assertEquals(1, rig.bench.screen.book.list.size)
             assertTrue(rig.lounge.pairings.isEmpty() && rig.lounge.sessions.isEmpty())   // nothing of this went by YouTube
+            assertEquals("pairing and the session both went out by the socket given, none by another", 2, rig.given.get())
         } finally { rig.close() }
     }
 

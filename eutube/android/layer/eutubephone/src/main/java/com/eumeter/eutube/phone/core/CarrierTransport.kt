@@ -31,6 +31,8 @@ class CarrierTransport(
     private val post: (() -> Unit) -> Unit,
     private val words: Words = Words(),
     private val log: (String) -> Unit = {},
+    /** A socket not yet connected, for the way to a TV: on the phone, one bound to the Wi-Fi itself (a VPN is then not in between). */
+    private val sockets: () -> java.net.Socket = { java.net.Socket() },
 ) : RemoteTransport {
     class Words(val noAnswer: String = "no answer at this address", val ended: String = "the link ended", val unknown: String = "this TV is not linked any more", val refused: String = "not linked: the TV did not allow it",
         val notSame: String = "what answered at the new address did not prove it is the TV this phone is linked to; nothing was changed")
@@ -46,7 +48,11 @@ class CarrierTransport(
     private val seen = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()   // where a paired screen says it is now, not yet proven
 
     private class Live(val link: CarrierRemote.Link, val socket: Closeable)
+
     @Volatile private var live: Live? = null
+
+    private fun dial(host: String, port: Int, events: CarrierRemote.Events, drive: (CarrierRemote.Link, Closeable) -> Unit) =
+        CarrierSocket.dial(remote, host, port, events, open = sockets, drive = drive)
 
     override fun pair(code: String, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit): Cancel { onError(""); return Cancel.NONE }
 
@@ -57,7 +63,7 @@ class CarrierTransport(
         var done = false
         thread("eutube-carrier-pair") {
             try {
-                CarrierSocket.dial(remote, host, port, object : CarrierRemote.Events {
+                dial(host, port, object : CarrierRemote.Events {
                     override fun code(code: String) {
                         log("pairing: code worked out, waiting for the person")
                         post { if (!cancelled) onCode(code) { same -> val now = mine; sender.execute { if (same) quiet { now?.link?.confirm() } else quiet { now?.socket?.close() } } } }
@@ -95,7 +101,7 @@ class CarrierTransport(
         thread("eutube-carrier-link") {
             var opened = false
             try {
-                CarrierSocket.dial(remote, at.first, at.second, object : CarrierRemote.Events {
+                dial(at.first, at.second, object : CarrierRemote.Events {
                     override fun code(code: String) {}
                     override fun opened(screen: Paired) {
                         opened = true

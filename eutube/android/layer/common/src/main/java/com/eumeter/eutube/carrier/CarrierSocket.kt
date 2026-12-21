@@ -25,9 +25,27 @@ object CarrierSocket {
 
     /** This device's address on the local network (a private IPv4 address of an interface that is up), or null when it has none. */
     fun localAddress(): InetAddress? = try {
-        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+        pick(NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { card ->
+            val tunnel = try { card.isPointToPoint } catch (e: Exception) { false }
+            card.inetAddresses.toList().map { Card(card.name.orEmpty(), it, tunnel) }
+        })
     } catch (e: Exception) { null }
+
+    /** An address of this device with the network card it is on; [tunnel]: the card is a line to one far end (a VPN), not a network of neighbours. */
+    class Card(val name: String, val address: InetAddress, val tunnel: Boolean = false)
+
+    /**
+     * Which of this device's addresses the local network reaches it at. A VPN's tunnel has a
+     * private address too (10.x.x.x as a rule) and nobody in the room can reach it: with a VPN on,
+     * the first private address found was often the tunnel's, and the TV listened where no phone
+     * could come (2026-12-21). So: never a tunnel; Wi-Fi and cable first; then any other.
+     */
+    fun pick(cards: List<Card>): InetAddress? {
+        val local = cards.filter { it.address is Inet4Address && it.address.isSiteLocalAddress && !it.tunnel && TUNNELS.none { t -> it.name.lowercase().startsWith(t) } }
+        return (local.firstOrNull { c -> NETWORKS.any { c.name.lowercase().startsWith(it) } } ?: local.firstOrNull())?.address
+    }
+    private val TUNNELS = listOf("tun", "tap", "ppp", "wg", "ipsec", "utun", "vpn", "clat", "rmnet", "ccmni", "pdp")
+    private val NETWORKS = listOf("wlan", "eth", "wl", "en")
 
     /** A peer on the same network, or this device itself: a private, link-local or loopback address. */
     fun isLocal(address: InetAddress): Boolean = address.isSiteLocalAddress || address.isLinkLocalAddress || address.isLoopbackAddress
@@ -99,10 +117,11 @@ object CarrierSocket {
     }
 
     /** A remote's connection: [drive] gets the link once the socket is up; lines are read on the calling thread until the end. */
-    fun dial(remote: CarrierRemote, host: String, port: Int, events: CarrierRemote.Events, connectMs: Int = 8_000, drive: (CarrierRemote.Link, Closeable) -> Unit) {
+    /** [open]: a socket not yet connected; the phone gives one that goes out by its Wi-Fi itself, so a VPN on the phone is not in between. */
+    fun dial(remote: CarrierRemote, host: String, port: Int, events: CarrierRemote.Events, connectMs: Int = 8_000, open: () -> Socket = { Socket() }, drive: (CarrierRemote.Link, Closeable) -> Unit) {
         val address = InetAddress.getByName(host)
         if (!isLocal(address)) throw java.io.IOException("not an address on the local network")
-        Socket().use { socket ->
+        open().use { socket ->
             socket.connect(InetSocketAddress(address, port), connectMs)
             socket.soTimeout = HANDSHAKE_MS
             socket.tcpNoDelay = true

@@ -51,6 +51,18 @@ internal object LocalNetwork {
         (via as? Via.On)?.let { manager?.getLinkProperties(it.network) }?.linkAddresses?.firstNotNullOfOrNull { a -> (a.address as? Inet4Address)?.let { it to a.prefixLength } }
     } catch (e: Exception) { null }
 
+    /**
+     * A socket not yet connected that goes out by the local network itself, not by whatever carries
+     * the phone's traffic: with a VPN on, a plain socket goes into the tunnel, and the TV in the same
+     * room is not at the other end of it. A plain socket where the system will not bind one.
+     */
+    fun socket(context: Context): java.net.Socket {
+        val socket = java.net.Socket()
+        val via = of(context)
+        if (via is Via.On && Build.VERSION.SDK_INT >= 21) try { via.network.bindSocket(socket) } catch (e: Exception) { /* as it is */ }
+        return socket
+    }
+
     /** A VPN carries this phone's traffic: Android may then refuse a socket of ours on the Wi-Fi itself. */
     fun behindVpn(context: Context): Boolean = Build.VERSION.SDK_INT >= 23 && try {
         val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -197,7 +209,7 @@ class DialFind(context: Context, private val onFound: (List<FoundTv>) -> Unit, p
                     going = { run == mine }, anyTv = { synchronized(found) { found.isNotEmpty() } }) { answer, from ->
                     pool.execute {
                         val tv = Dial.describe(http, answer, from) ?: return@execute
-                        val list = synchronized(found) { found[tv.usn] = tv; found.values.toList() }
+                        val list = synchronized(found) { found[tv.usn] = tv; Dial.oneEach(found.values) }
                         main.post { if (run == mine) onFound(list) }
                     }
                 }.run()

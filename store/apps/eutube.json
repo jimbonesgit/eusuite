@@ -49,7 +49,7 @@
     },
     {
      "title": "Films and series",
-     "text": "Search what is on the services you use; it opens in that service's own app."
+     "text": "Search what is on the services you use, or look around: comedies, animated films from the 90s, what is new. It opens in that service's own app."
     },
     {
      "title": "Hide",
@@ -63,6 +63,10 @@
     {
      "title": "Phone as remote",
      "text": "Found by itself on your Wi-Fi, or joined by a code. Play, pause, search, queue."
+    },
+    {
+     "title": "Remote for the whole TV",
+     "text": "On an Android TV or Google TV: arrows, OK, back, home, volume, power, typing, and any app such as Netflix or Disney+. Nothing to install on the TV; it shows a code once."
     },
     {
      "title": "On the TV",
@@ -182,6 +186,8 @@
   "The TV version in our colours has not been seen on a real television yet.",
   "On the computer it has been tried on a stand-in page only.",
   "The search for films and series has not been run with a real key yet. It allows 1,000 searches a month for free.",
+  "The remote for the whole TV has not been tried on a real television yet. It is for Android TV and Google TV; a Fire TV, Roku, Apple TV, Samsung or LG does not answer to it.",
+  "A TV can be reached from the phone only on the same network, unless it was linked through YouTube. With a VPN on the TV, the VPN must allow the local network.",
   "When YouTube changes something, playing can stop until SmartTube and we catch up."
  ],
  "source": "eutube",
@@ -199,6 +205,17 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-21",
+   "items": [
+    "Films and series can be looked around in: by kind, film or series, years, language and service, with what is popular, new or best first. On the phone it is the film icon on home, on the TV it is in the search's settings, on the computer the strip opens on it.",
+    "Words like comedies, animated films from the 90s or french thrillers on Netflix are understood wherever you search for a film.",
+    "The phone is a remote for the whole TV, not only for eutube on it: arrows, volume, power, typing, and opening Netflix, Disney+ or any other app. For Android TV and Google TV. Play on TV, then Control the whole TV.",
+    "A film you found can be opened in its app on the TV from the phone.",
+    "A TV that was found but would not link: an Android TV answers twice, and the wrong answer was the one asked. It is one row now, and the app on the TV is asked first. If YouTube still will not link it, Use the TV's own remote plays the video there anyway.",
+    "With a VPN on the phone, a TV in the same room is still reached. A TV with a VPN no longer listens where no phone can come."
+   ]
+  },
   {
    "date": "2026-12-20",
    "items": [

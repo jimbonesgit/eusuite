@@ -237,6 +237,64 @@ class DialTest {
         assertTrue(lounge.asked.isEmpty())
     }
 
+    // ── one TV that answers twice: its built-in cast receiver, and SmartTube or eutube on it (2026-12-21) ──
+
+    /** An Android TV: at :8008 the TV's own receiver, which takes a launch and never says a screen; at :8090 SmartTube, when [app]. */
+    private inner class AndroidTv(val app: Boolean = true, val appRegisters: Boolean = true) : LocalAsk {
+        val asked = ArrayList<String>()
+        var code: String? = null
+        override fun get(url: String): LocalAsk.Reply { asked += "GET $url"; return if (":8090" in url && !app) throw java.io.IOException("refused") else LocalAsk.Reply(200, state("running")) }
+        override fun post(url: String, body: String): LocalAsk.Reply {
+            asked += "POST $url"
+            if (":8090" in url) { if (!app) throw java.io.IOException("refused"); if (appRegisters) code = body.substringAfter("pairingCode=").substringBefore("&") }
+            return LocalAsk.Reply(201, "")
+        }
+    }
+    private val receiver = FoundTv("uuid:cast", "Living room", "http://192.168.1.20:8008/apps/YouTube")
+    private val smarttube = FoundTv("uuid:st", "Living room (SmartTube)", "http://192.168.1.20:8090/apps/YouTube", sure = true)
+    private var codes = 0
+    private fun linkEach(tv: LocalAsk, lounge: Lounge) = DialLink(tv, lounge::post, { "code-" + ++codes }, { pauses += it })
+
+    @Test fun `a TV that answers for itself and for SmartTube is one row, and SmartTube is the one asked`() {
+        val one = Dial.oneEach(listOf(receiver, smarttube, FoundTv("uuid:bed", "Bedroom", "http://192.168.1.21:8008/apps/YouTube")))
+        assertEquals(listOf("uuid:st", "uuid:bed"), one.map { it.usn })
+        assertEquals(listOf("http://192.168.1.20:8008/apps/YouTube"), one[0].also)
+        assertEquals("the same whichever answered first", one[0], Dial.oneEach(listOf(smarttube, receiver))[0])
+        val tv = AndroidTv()
+        assertEquals(RemoteDevice("screen-1", "Living room (SmartTube)"), linkEach(tv, Lounge({ tv.code })).screen(one[0]))
+        assertTrue("the TV's own receiver is left alone: launching it would put another app in front", tv.asked.none { ":8008" in it })
+    }
+
+    @Test fun `the TV's own receiver takes the launch and never links - said after the whole wait, not before`() {
+        val tv = AndroidTv(app = false)
+        val lounge = Lounge({ tv.code })
+        val failed = runCatching { linkEach(tv, lounge).screen(receiver) }.exceptionOrNull() as DialLink.Failed
+        assertEquals(DialLink.Why.NOT_LINKED, failed.why); assertEquals(DialLink.TRIES, lounge.asked.size)
+    }
+
+    @Test fun `an app that does not link in a short while gives way to the TV's other one, each with a code of its own`() {
+        val tv = AndroidTv(appRegisters = false)
+        val lounge = Lounge({ "code-2" })                 // the lounge comes to know the second program's code
+        assertEquals("screen-1", linkEach(tv, lounge).screen(Dial.oneEach(listOf(receiver, smarttube))[0]).id)
+        assertEquals(DialLink.QUICK_TRIES + 1, lounge.asked.size)
+        assertEquals(listOf("POST http://192.168.1.20:8090/apps/YouTube", "POST http://192.168.1.20:8008/apps/YouTube"), tv.asked.filter { it.startsWith("POST") })
+    }
+
+    @Test fun `an app that is gone gives way too, and when neither links the one that got furthest is said`() {
+        val tv = AndroidTv(app = false)
+        val failed = runCatching { linkEach(tv, Lounge({ "never" })).screen(Dial.oneEach(listOf(receiver, smarttube))[0]) }.exceptionOrNull() as DialLink.Failed
+        assertEquals(DialLink.Why.NOT_LINKED, failed.why)
+    }
+
+    @Test fun `what answers is known for SmartTube by its maker, or by naming its screen`() {
+        fun described(maker: String, extra: String = "") = Dial.describe(object : LocalAsk {
+            override fun get(url: String) = if (url.endsWith("/dd.xml")) LocalAsk.Reply(200, description.replace("SmartTube", maker), "http://192.168.1.20:8090/apps/") else LocalAsk.Reply(200, state("stopped", extra))
+            override fun post(url: String, body: String): LocalAsk.Reply = throw java.io.IOException()
+        }, Dial.answer(answer)!!, "192.168.1.20")!!
+        assertTrue(described("SmartTube").sure); assertFalse(described("Google Inc.").sure)
+        assertTrue(described("Sony", "<additionalData><screenId>abc</screenId></additionalData>").sure)
+    }
+
     // ── the look: what is sent, when, and to whom, with no network ──
 
     /** A network with a clock of its own: [reply] gets every packet sent and may put an answer on its way. */

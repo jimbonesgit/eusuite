@@ -5,7 +5,18 @@ package com.eumeter.eutube.phone.core
  * YouTube app answers ([appUrl], always http at a private address), and the id it announces
  * ([usn]), by which a TV linked before is known again. Being found proves nothing; the link does.
  */
-data class FoundTv(val usn: String, val name: String, val appUrl: String)
+data class FoundTv(
+    val usn: String, val name: String, val appUrl: String,
+    /**
+     * The same TV's other YouTube apps, asked after [appUrl] when that one does not link. An Android
+     * TV with SmartTube or eutube on it answers the search twice: once for the app, once for the TV
+     * itself (its built-in cast receiver), and the second takes a launch without ever saying which
+     * screen it is. Both are one TV and one row ([Dial.oneEach]).
+     */
+    val also: List<String> = emptyList(),
+    /** What answers is SmartTube or eutube, or names its screen already: its link is the quick and sure one. */
+    val sure: Boolean = false,
+)
 
 /**
  * The words of DIAL (dial-multiscreen.org), the way a TV's apps are found and started from a
@@ -28,6 +39,8 @@ object Dial {
     const val ST = "urn:dial-multiscreen-org:service:dial:1"
     const val APP = "YouTube"
     const val MAX_NAME = 80
+    /** What SmartTube's DIAL server, and so eutube's on a TV, writes as its maker. */
+    const val OURS = "SmartTube"
 
     /** The search, sent to [GROUP]:[PORT]. Answers come back to the socket that sent it. */
     fun search(): String = "M-SEARCH * HTTP/1.1\r\nHOST: $GROUP:$PORT\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: $ST\r\n\r\n"
@@ -74,6 +87,19 @@ object Dial {
         return if (private) "http://" + rest else null
     }
 
+    /** Who made what answers, as its description says ("SmartTube" for SmartTube and for eutube on a TV). */
+    fun maker(xml: String): String = clean(Xml.parse(xml)?.below()?.firstOrNull { it.lower == "manufacturer" }?.text.orEmpty())
+
+    /**
+     * One row a TV. What answered at the same address is the same television, however many of its
+     * programs answered: the one whose link is sure goes first and gives the row its name and id,
+     * the others are kept to be tried after it ([FoundTv.also]). The order found is kept otherwise.
+     */
+    fun oneEach(found: Collection<FoundTv>): List<FoundTv> = found.groupBy { authority(it.appUrl).substringBefore(':') }.values.map { same ->
+        val first = same.firstOrNull { it.sure } ?: same.first()
+        first.copy(also = (same.filter { it !== first }.flatMap { listOf(it.appUrl) + it.also } + first.also).distinct().filter { it != first.appUrl })
+    }
+
     /** The address's host and port: two answers that name the same one are the same device. */
     fun authority(url: String): String = url.substringAfter("://").substringBefore('/')
 
@@ -110,8 +136,8 @@ object Dial {
         val (description, reached) = first(answer.location, from) ?: return null
         val (name, app) = (if (description.code in 200..299) device(description.body, description.applicationUrl) else null) ?: return null
         val (state, appUrl) = first(app, authority(reached).substringBefore(':')) ?: return null
-        if (state.code !in 200..299 || app(state.body) == null) return null
-        return FoundTv(answer.usn, name.ifEmpty { authority(appUrl).substringBefore(':') }, appUrl)
+        val youtube = (if (state.code in 200..299) app(state.body) else null) ?: return null
+        return FoundTv(answer.usn, name.ifEmpty { authority(appUrl).substringBefore(':') }, appUrl, sure = youtube.screenId != null || maker(description.body).equals(OURS, ignoreCase = true))
     }
 
     /**
@@ -231,20 +257,38 @@ class DialLink(
 ) {
     /** [said]: the last thing YouTube answered, so a link that fails can be told apart from another. */
     class Failed(val why: Why, val said: String = "") : Exception(why.name)
-    enum class Why { NO_ANSWER, NOT_YOUTUBE, NOT_STARTED, NOT_LINKED, NO_YOUTUBE }
+    /** In the order of how far the link got: the further, the more it tells. */
+    enum class Why { NO_ANSWER, NOT_YOUTUBE, NOT_STARTED, NO_YOUTUBE, NOT_LINKED }
 
+    /**
+     * The TV's YouTube apps one after the other ([FoundTv.also]): the first is given a short while
+     * when another waits behind it (an app that registers a code does so within seconds), the last
+     * the whole wait. What is thrown is the last one's failure, or the one that got furthest.
+     */
     fun screen(found: FoundTv): RemoteDevice {
-        val appUrl = Dial.local(found.appUrl) ?: throw Failed(Why.NO_ANSWER)
+        val apps = (listOf(found.appUrl) + found.also).mapNotNull { Dial.local(it) }.distinct()
+        if (apps.isEmpty()) throw Failed(Why.NO_ANSWER)
+        var worst: Failed? = null
+        apps.forEachIndexed { i, appUrl ->
+            try { return RemoteDevice(screen(appUrl, if (i < apps.lastIndex) QUICK_TRIES else TRIES), found.name) } catch (e: Failed) {
+                if (cancelled()) throw e
+                if (worst == null || e.why.ordinal >= worst!!.why.ordinal) worst = e
+            }
+        }
+        throw worst!!
+    }
+
+    private fun screen(appUrl: String, tries: Int): String {
         val code = newCode()
         named(appUrl) { running ->
             // Its screen is known but the app is not on screen: asked to come forward, whatever it answers.
             if (!running) try { tv.post(appUrl, Dial.launchBody(code)) } catch (e: Exception) { }
-        }?.let { return RemoteDevice(it, found.name) }
+        }?.let { return it }
         val launched = try { tv.post(appUrl, Dial.launchBody(code)) } catch (e: Exception) { throw Failed(Why.NO_ANSWER) }
         if (launched.code !in 200..299) throw Failed(Why.NOT_STARTED)
         var said = ""
         var answered = false
-        for (attempt in 0 until TRIES) {
+        for (attempt in 0 until tries) {
             if (cancelled()) throw Failed(Why.NOT_LINKED)
             pause(if (attempt == 0) FIRST_PAUSE_MS else PAUSE_MS)
             if (cancelled()) throw Failed(Why.NOT_LINKED)
@@ -259,8 +303,8 @@ class DialLink(
                 if (said.startsWith("HTTP ")) answered = true
                 null
             }
-            if (screen != null) return RemoteDevice(screen.device.id, found.name)
-            try { named(appUrl)?.let { return RemoteDevice(it, found.name) } } catch (e: Failed) { /* the lounge is asked again */ }
+            if (screen != null) return screen.device.id
+            try { named(appUrl)?.let { return it } } catch (e: Failed) { /* the lounge is asked again */ }
         }
         throw Failed(if (answered) Why.NOT_LINKED else Why.NO_YOUTUBE, said)
     }
@@ -281,6 +325,8 @@ class DialLink(
     companion object {
         /** About 40 seconds: a TV that has to start YouTube first often needs more than ten (2026-12-20: 11 s were too few). */
         const val TRIES = 21
+        /** About 11 seconds, for an app with another behind it. */
+        const val QUICK_TRIES = 6
         const val AGAIN_AT = 7
         const val FIRST_PAUSE_MS = 800L
         const val PAUSE_MS = 2_000L
