@@ -1,5 +1,6 @@
 package com.eumeter.ui.data
 
+import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,24 +70,14 @@ fun DataBehindPage(
     val c = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     Column(modifier.fillMaxSize()) {
-        Row(barModifier, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = behind.title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = c.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21); a figure's name is a sentence and may take two lines
+        EuTopBar(behind.title, onBack = onBack, modifier = barModifier, titleLines = 2) {
             if (behind.groups.isNotEmpty()) IconButton(
                 onClick = { clipboard.setText(AnnotatedString(behind.asText(duration, alarm, whenText))) },
                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
             ) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy these entries", modifier = Modifier.size(20.dp)) }
         }
+        Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item(contentType = "how") {
                 SelectionContainer {

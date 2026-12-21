@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
@@ -165,7 +166,7 @@ fun PeriodReportsScreen(
             // at the offset the entry was logged at; the report's own where an old entry kept none
             whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, e.tzOffsetMin ?: tz, "yyyy/MM/dd HH:mm", "yyyy/MM/dd").substringBeforeLast(' ') },
             modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
-            barModifier = Modifier.euBarBleed(),
+            barModifier = Modifier.euBarBleed(16.dp, 16.dp),
         )
         return
     }
@@ -177,23 +178,10 @@ fun PeriodReportsScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = "Period reports",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "${state.reports.size} of ${state.total} — grouped by the periods YOU defined",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
+        EuTopBar("Period reports", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp),
+            sub = "${state.reports.size} of ${state.total} — grouped by the periods YOU defined")
+        Spacer(Modifier.height(8.dp))
 
         if (state.shapes.size > 1) {
             Row(

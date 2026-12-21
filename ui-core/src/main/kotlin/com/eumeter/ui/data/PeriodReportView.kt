@@ -1,5 +1,6 @@
 package com.eumeter.ui.data
 
+import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -99,23 +100,13 @@ fun PeriodReportPage(
     val clipboard = LocalClipboardManager.current
     val report = remember(text) { parsePeriodReport(text) }
     Column(modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21); a report's title may take two lines
+        EuTopBar(title, onBack = onBack, titleLines = 2) {
             IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                 Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy report", modifier = Modifier.size(20.dp))
             }
         }
+        Spacer(Modifier.height(8.dp))
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             PeriodReportBody(report, canOpen = canOpen, onFigure = onFigure)
             Spacer(Modifier.height(48.dp))

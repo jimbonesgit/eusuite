@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import com.eumeter.ui.log.BrowseCategory
@@ -186,16 +187,7 @@ fun LogScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Header ─────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text("Log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            // SEARCH EVERYTHING from here (Jim, 2026-11-18): home's search,
-            // one tap away from a screen you may be done with.
-            if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
-                Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
-            }
+        EuTopBar("Log", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp)) {
             // Backfill: add data you forgot to record at the time. Entries are
             // flagged isBackfill so analysis can tell them from live logging.
             TextButton(onClick = { showBackfillSheet = true }) {
@@ -203,8 +195,13 @@ fun LogScreen(
                 Spacer(Modifier.width(4.dp))
                 EuLabel("Past entry")
             }
+            // the page's own act first, search after it (the family's order, FAMILY_UI.md §5)
+            // SEARCH EVERYTHING from here (Jim, 2026-11-18): home's search,
+            // one tap away from a screen you may be done with.
+            if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
+            }
         }
-        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
 
         when (val state = uiState) {
             // A blank page read as a dead one while the record loaded.

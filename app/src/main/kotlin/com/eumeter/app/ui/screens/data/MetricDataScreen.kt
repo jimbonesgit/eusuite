@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.data
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import com.eumeter.app.ui.toPanelEntry
@@ -373,7 +374,7 @@ fun MetricDataScreen(
             onBack = { figure = null },
             whenText = { e -> entryWhenText(e.timestamp, e.tzOffsetMin, tzIds[e.id]) },
             modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
-            barModifier = Modifier.euBarBleed(),
+            barModifier = Modifier.euBarBleed(16.dp, 16.dp),
             annotationOf = { e -> annotations[e.id]?.text },
             // The list's own editor, for the entries the list offers it for.
             canOpen = { !isAlarm },
@@ -395,42 +396,31 @@ fun MetricDataScreen(
         // empty, so nothing moves when the metric and the count fill in.
         item(key = "header", contentType = "header") {
             Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text       = m?.label().orEmpty(),
-                            style      = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color      = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Text(
-                            text  = if (m == null) "" else buildString {
-                                append(m.inputType.displayName)
-                                m.unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                                // No count until the rows have landed:
-                                // "0 entries" would be a false reading.
-                                if (loaded != null) {
-                                    append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
-                                }
-                                goal?.let { append(" · goal ${it.summary}") }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // SEARCH EVERYTHING from here (James, 2026-11-18): home's search,
-                    // one tap away from a screen you may be done with.
-                    if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
-                    }
+                // the family's bar (eu-look EuTopBar; A2, 2026-12-21); the line under the name may take two lines, a goal's words are not cut
+                EuTopBar(
+                    m?.label().orEmpty(), onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), subLines = 2,
+                    sub = if (m == null) "" else buildString {
+                        append(m.inputType.displayName)
+                        m.unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                        // No count until the rows have landed:
+                        // "0 entries" would be a false reading.
+                        if (loaded != null) {
+                            append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
+                        }
+                        goal?.let { append(" · goal ${it.summary}") }
+                    },
+                ) {
                     // This metric in the log's Timeline: the log's own glyph (FAMILY_UI.md §4).
                     com.eumeter.ui.note.LabelTooltip("Timeline") {
                         IconButton(onClick = { onOpenTimeline(viewModel.metricId) }) {
                             Icon(com.eumeter.look.EuIcons.Timeline, contentDescription = "Timeline")
                         }
+                    }
+                    // the page's own act first, search after it (the family's order, FAMILY_UI.md §5)
+                    // SEARCH EVERYTHING from here (Jim, 2026-11-18): home's search,
+                    // one tap away from a screen you may be done with.
+                    if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
                     }
                 }
                 if (loaded == null || entries.isNotEmpty()) {

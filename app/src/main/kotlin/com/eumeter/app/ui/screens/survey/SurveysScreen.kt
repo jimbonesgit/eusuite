@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.verticalScroll
@@ -66,17 +67,7 @@ fun SurveysScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text     = "Surveys",
-                style    = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
+        EuTopBar("Surveys", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp))
         SurveysManageContent(
             onCreateSurvey = onCreateSurvey,
             onEditSurvey   = onEditSurvey,

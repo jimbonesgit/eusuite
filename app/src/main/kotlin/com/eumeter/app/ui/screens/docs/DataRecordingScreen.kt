@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.docs
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -210,16 +211,9 @@ fun DataRecordingScreen(onBack: () -> Unit) {
             .padding(horizontal = 16.dp)
             .padding(bottom = 112.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text  = "How data is recorded",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
+        EuTopBar("How data is recorded", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text  = "know thyself — starting with your own rows. This page states exactly what each action writes, so the data is yours to use however you like.",
             style = MaterialTheme.typography.bodySmall,

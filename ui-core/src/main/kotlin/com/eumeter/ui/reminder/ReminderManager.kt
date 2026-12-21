@@ -1,5 +1,6 @@
 package com.eumeter.ui.reminder
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -333,20 +334,8 @@ fun ReminderManagerContent(
         rowTops[at]?.let { scroll.animateScrollTo((it - 24f).toInt().coerceAtLeast(0)) }
     }
     Column(modifier.fillMaxSize()) {
-        if (bar) Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (showBack) IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            } else Spacer(Modifier.width(16.dp))
-            Text(
-                text     = title,
-                style    = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
+        if (bar) EuTopBar(title, onBack = if (showBack) onBack else null) {
             // The gear goes to the SAME metric editor as every other gear.
             IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Outlined.Settings, contentDescription = "Metric settings")

@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.layout.width
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.clickable
@@ -244,28 +245,16 @@ fun MetricDataScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Header ────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.handCursor()) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = metricRow.metricLabel(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = buildString {
-                        append(typeDisplayName(type))
-                        unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                        append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
-                        goal?.let { append(" · goal ${it.summary}") }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21), as on the phone; the line under the name may take two lines
+        com.eumeter.look.EuTopBar(
+            metricRow.metricLabel(), onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), subLines = 2,
+            sub = buildString {
+                append(typeDisplayName(type))
+                unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
+                goal?.let { append(" · goal ${it.summary}") }
+            },
+        ) {
             // This metric in the log's Timeline: the log's own glyph (FAMILY_UI.md §4).
             com.eumeter.ui.note.LabelTooltip("Timeline") {
                 androidx.compose.material3.IconButton(onClick = { onOpenTimeline(metricUid) }, modifier = Modifier.handCursor()) {

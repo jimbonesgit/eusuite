@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.note
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import com.eumeter.ui.note.*
@@ -463,18 +464,8 @@ fun TodoEditorScreen(
                 .imePadding()
                 .padding(horizontal = 12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed(12.dp).fillMaxWidth()) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    text     = metric?.name ?: "",
-                    style    = MaterialTheme.typography.titleLarge,
-                    color    = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+            // the family's bar (eu-look EuTopBar; A2, 2026-12-21); no rule under it, as in the note editor
+            EuTopBar(metric?.name ?: "", onBack = onBack, modifier = Modifier.euBarBleed(12.dp, 12.dp), divider = false) {
                 IconButton(enabled = canUndo, onClick = { commitEdit(); viewModel.undo() }) {
                     Icon(
                         imageVector        = Icons.AutoMirrored.Outlined.Undo,

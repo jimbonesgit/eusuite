@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.manage
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.app.ui.toPanelInputType
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import com.eumeter.look.EuLabel
@@ -141,15 +142,8 @@ fun ManageScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text     = "Manage",
-                style    = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21); no rule under it, the tabs draw their own
+        EuTopBar("Manage", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), divider = false) {
             if (section == "metrics") {
                 IconButton(onClick = onCreateMetric) {
                     Icon(Icons.Outlined.Add, contentDescription = "Add metric")
@@ -449,12 +443,7 @@ fun MetricDetailScreen(
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text("Edit metric", style = MaterialTheme.typography.titleLarge)
-        }
+        EuTopBar("Edit metric", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp))
 
         Spacer(Modifier.height(16.dp))
 

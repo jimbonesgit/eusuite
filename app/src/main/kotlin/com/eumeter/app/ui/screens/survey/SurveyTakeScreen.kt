@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
@@ -83,27 +84,16 @@ fun SurveyTakeScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Top bar ──────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text     = survey?.title ?: "",
-                style    = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        EuTopBar(survey?.title ?: "", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp)) {
             survey?.let {
                 Text(
                     text  = "${viewModel.answeredCount()}/${it.questions.size}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp),
                 )
             }
         }
-
-        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
 
         val current = survey ?: return
 

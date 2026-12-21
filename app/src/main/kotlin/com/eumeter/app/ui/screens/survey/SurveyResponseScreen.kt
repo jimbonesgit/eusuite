@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,25 +53,8 @@ fun SurveyResponseScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Top bar ──────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text     = state.surveyTitle,
-                    style    = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.completedAt > 0) {
-                    Text(
-                        text  = formatCompletedAt(state.completedAt),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        EuTopBar(state.surveyTitle, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp),
+            sub = if (state.completedAt > 0) formatCompletedAt(state.completedAt) else null) {
             state.likertScore?.let {
                 Text(
                     // a sum over some of the questions is not the survey's score: it says how many it is over
@@ -78,11 +62,10 @@ fun SurveyResponseScreen(
                     style      = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color      = MaterialTheme.colorScheme.primary,
+                    modifier   = Modifier.padding(end = 12.dp),
                 )
             }
         }
-
-        HorizontalDivider()
 
         if (state.notFound) {
             Box(

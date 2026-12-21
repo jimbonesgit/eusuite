@@ -240,19 +240,8 @@ fun MetricEditorScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.euBarBleed().fillMaxWidth(),
-            ) {
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    text = if (isNew) newTitleFor(lockedType) else "Edit metric",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            // the family's bar (eu-look EuTopBar; A2, 2026-12-21), as on the phone
+            com.eumeter.look.EuTopBar(if (isNew) newTitleFor(lockedType) else "Edit metric", onBack = onCancel, modifier = Modifier.euBarBleed(16.dp, 16.dp))
 
             Spacer(Modifier.height(12.dp))
 

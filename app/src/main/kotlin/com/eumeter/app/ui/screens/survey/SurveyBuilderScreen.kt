@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.layout.Arrangement
@@ -87,17 +88,7 @@ fun SurveyBuilderScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Top bar ──────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text     = if (title.isBlank()) "New survey" else title,
-                style    = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        EuTopBar(if (title.isBlank()) "New survey" else title, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp)) {
             IconButton(
                 onClick = { clipboard.setText(AnnotatedString(viewModel.exportString())) },
                 enabled = viewModel.canSave,
@@ -107,10 +98,9 @@ fun SurveyBuilderScreen(
             FilledTonalButton(
                 onClick = { viewModel.save { onBack() } },
                 enabled = viewModel.canSave,
+                modifier = Modifier.padding(end = 8.dp),
             ) { EuLabel("Save") }
         }
-
-        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
         if (viewModel.isEditing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.layout.size
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
@@ -187,23 +188,9 @@ fun RoomDetailScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 112.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = data.roomName,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "room — its own data space",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
+        EuTopBar(data.roomName, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), sub = "room — its own data space")
+        Spacer(Modifier.height(8.dp))
 
         // ── Sessions — shown only when this room USES them. Free-mode
         // rooms are just as first-class: their record is the sections below.

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortButton
@@ -221,25 +222,13 @@ fun QuickNotesScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = "Quick notes",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "${state.notes.size} of ${state.totalCount} — every loose thought in one place",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
+        EuTopBar("Quick notes", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp),
+            sub = "${state.notes.size} of ${state.totalCount} — every loose thought in one place") {
             // The family's sort button (eu-look, FAMILY_UI.md §12): one key, a tap flips it.
             EuSortButton(order.value, QUICK_NOTES_SORT, onSort = { order.set(it) })
         }
+        Spacer(Modifier.height(8.dp))
 
         OutlinedTextField(
             value         = filters.query,

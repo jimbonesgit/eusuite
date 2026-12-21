@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.app.ui.toPanelInputType
 import com.eumeter.app.ui.toPanelEntry
 import androidx.compose.ui.text.style.TextOverflow
@@ -226,7 +227,7 @@ fun SessionDetailScreen(
             // on the session's own clock, as its header is
             whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, tz, "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd").substringBeforeLast(' ') },
             modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
-            barModifier = Modifier.euBarBleed(),
+            barModifier = Modifier.euBarBleed(16.dp, 16.dp),
         )
         return
     }
@@ -240,23 +241,9 @@ fun SessionDetailScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 112.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = data.roomName,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "session",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
+        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
+        EuTopBar(data.roomName, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), sub = "session")
+        Spacer(Modifier.height(8.dp))
 
         if (sess == null) {
             Text(

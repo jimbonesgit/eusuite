@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.manage
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.background
@@ -229,28 +230,19 @@ fun CreateMetricScreen(
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.euBarBleed().fillMaxWidth()
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    text = when (lockedType) {
-                        Metric.InputType.ROOM   -> "New room"
-                        Metric.InputType.NOTE   -> "New standing note"
-                        Metric.InputType.TODO   -> "New to-do list"
-                        Metric.InputType.ALARM  -> "New alarm"
-                        Metric.InputType.TIMER  -> "New timer"
-                        Metric.InputType.REMINDER -> "New reminder"
-                        Metric.InputType.SPACER -> "New spacer"
-                        else                    -> "New metric"
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            EuTopBar(
+                when (lockedType) {
+                    Metric.InputType.ROOM   -> "New room"
+                    Metric.InputType.NOTE   -> "New standing note"
+                    Metric.InputType.TODO   -> "New to-do list"
+                    Metric.InputType.ALARM  -> "New alarm"
+                    Metric.InputType.TIMER  -> "New timer"
+                    Metric.InputType.REMINDER -> "New reminder"
+                    Metric.InputType.SPACER -> "New spacer"
+                    else                    -> "New metric"
+                },
+                onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp),
+            )
 
             Spacer(Modifier.height(12.dp))
 

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
@@ -56,20 +57,7 @@ fun ManageTagsScreen(onBack: () -> Unit) {
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.padding(end = 8.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text     = "Manage tags",
-                style    = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        HorizontalDivider()
+        EuTopBar("Manage tags", onBack = onBack)
         TagsManageContent()
     }
 }

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,11 +64,7 @@ fun ManageCabinetsScreen(onBack: () -> Unit, viewModel: ManageCabinetsViewModel 
     var renaming by remember { mutableStateOf<DrawerEntity?>(null) }
     var deleting by remember { mutableStateOf<DrawerEntity?>(null) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-            Text("Manage cabinets", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        }
-        HorizontalDivider()
+        EuTopBar("Manage cabinets", onBack = onBack)
         if (ordered.isEmpty()) {
             Text(
                 "No cabinets yet.", style = MaterialTheme.typography.bodyMedium,

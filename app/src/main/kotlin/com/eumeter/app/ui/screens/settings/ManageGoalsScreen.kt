@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,11 +70,7 @@ fun ManageGoalsScreen(
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-            Text("Manage goals", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        }
-        HorizontalDivider()
+        EuTopBar("Manage goals", onBack = onBack)
         // Nothing is said until the record has been read: an empty list would claim there are no goals.
         state?.let { s ->
             ManageGoalsList(
