@@ -282,7 +282,7 @@ details left open). v2 below closes them.
   with share-ed25519 under `eusafe-phone-unlock phone v1`. The computer checks it, makes W_1, wraps, sends
   `enrol-w {g = 1, RSA-OAEP(W_1 ‖ 1 ‖ ids)}` signed by Kc. Only two holders of this vault can enrol; nothing in between
   can swap a key. A forgotten phone's RSA key fingerprint is kept on the computer and refused for good.
-- **An ask** (computer locked): `ask {enrolment id, ask id, nonce, one-time X25519 public key, g (newest), the number,
+- **An ask** (computer locked): `ask {enrolment id, ask id, nonce, one-time X25519 public key, every generation it still accepts (newest last; naming only the newest locked out a phone whose newest W was lost), the number,
   expiry 120 s}` signed by **Kc** under `eusafe-phone-unlock ask v1`. The phone's eusafe checks the signature, the
   enrolment, the link peer's identity and the time BEFORE anything is shown; an ask that fails is dropped without a word
   (and logged). One waiting ask at a time; the number is picked from three.
@@ -295,8 +295,8 @@ details left open). v2 below closes them.
   W_g+1 to disk first, then sends `enrol-w {g+1, …}` signed by Kc. Generation g is dropped only when an unlock with g+1
   succeeds (a good AEAD unwrap is the proof). A new rotation replaces a pending one: never more than two. The phone
   keeps the newest two.
-- **Refusals** (`no {ask id, why}`: declined, wrong number, key gone, not enrolled, paused) are signed by the phone's
-  share key only when the phone's eusafe is unlocked; unsigned, they are shown but change nothing on the computer.
+- **Refusals** (`no {ask id, why}`: declined, wrong number, key gone, not enrolled, paused) are shown but change nothing on the computer
+  (built unsigned for now: a refusal only ends that one ask; signing them with the share key while the phone's eusafe is open is planned).
 - **eusync on both devices carries only signed or sealed bytes**, in memory only, never in its history, digest or log.
   On the phone the ask reaches eusafe through eusync's signature-guarded door; the notification is only a pointer (no
   extras that matter), and eusafe's activity is not exported.
