@@ -145,17 +145,9 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
     // a folder inside the archive is put away first, as an overlay is (the app's one back chain, NavStack.kt)
     ScreenBack(if (dir.isNotEmpty()) BackStep.CLOSE_OVERLAY else null) { dir = dir.substringBeforeLast('/', "") }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }) {
-                if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.look.EuIcons.Up, "Up to the folder above")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(archive.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                entries?.getOrNull()?.let { e ->
-                    Text(counted(e.count { !it.isDir }, "file") + " · ${humanSize(e.sumOf { it.size })} unpacked",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+        // THE FAMILY'S BAR (eu-look EuTopBar; A2, 2026-12-21); the rule is drawn below the path, as it was
+        com.eumeter.look.EuTopBar(archive.name, onBack = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }, up = dir.isNotEmpty(), divider = false, subLines = 2,
+            sub = entries?.getOrNull()?.let { e -> counted(e.count { !it.isDir }, "file") + " · ${humanSize(e.sumOf { it.size })} unpacked" }) {
             FilledTonalButton(onClick = { lib.extract(archive, here); onBack() }, modifier = Modifier.padding(end = 8.dp)) { EuLabel("Extract all") }
         }
         if (dir.isNotEmpty()) Text(dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall,

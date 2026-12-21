@@ -1670,21 +1670,14 @@ private fun BrowseTitleBar(lib: FilesHost, loc: Loc, readOnly: Boolean, count: I
                            /** The grid is being arranged: the bar's icons give way to Done, as on every home of the family. */
                            onDone: (() -> Unit)? = null,
                            menu: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        // THE BAR'S ARROW IS BACK, the history, as the system's Back is (2026-11-21): from the
-        // drawer's Pictures it returns to where you jumped from, never up through storage › 0 › …;
-        // going up is the crumbs' job
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        // and Forward beside it once Back has left something behind (home → Back → here → Forward → home)
-        if (onForward != null) IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
-        Column(Modifier.weight(1f)) {
-            Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            count?.let { n ->
-                Text(counted(n, "item") + (if (tracked) " · tracked" else "") + special?.note?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (onDone != null) { com.eumeter.ui.grid.EditDoneButton(onDone = onDone, modifier = Modifier.padding(end = 8.dp)); return@Row }
+    // THE FAMILY'S BAR (eu-look EuTopBar; A2, 2026-12-21); no rule under it, as before.
+    // THE BAR'S ARROW IS BACK, the history, as the system's Back is (2026-11-21): from the
+    // drawer's Pictures it returns to where you jumped from, never up through storage › 0 › …;
+    // going up is the crumbs' job. Forward beside it once Back has left something behind
+    // (home → Back → here → Forward → home)
+    com.eumeter.look.EuTopBar(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), onBack = onBack, onForward = onForward, divider = false, subLines = 2,
+        sub = count?.let { n -> counted(n, "item") + (if (tracked) " · tracked" else "") + special?.note?.let { " · $it" }.orEmpty() }) {
+        if (onDone != null) { com.eumeter.ui.grid.EditDoneButton(onDone = onDone, modifier = Modifier.padding(end = 8.dp)); return@EuTopBar }
         special?.bar?.invoke(count ?: 0)
         val tint = MaterialTheme.colorScheme.onSurfaceVariant
         // the places drawer's door, in every folder (U120: it used to exist only on Home)

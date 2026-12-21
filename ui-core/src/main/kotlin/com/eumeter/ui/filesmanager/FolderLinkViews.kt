@@ -124,15 +124,9 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { if (dir.isEmpty()) onDismiss() else dir = dir.substringBeforeLast('/', "") }) {
-                        if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.look.EuIcons.Up, "Up to the folder above")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(link.name.ifEmpty { "Folder" }, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        inv?.let { Text("${it.source.deviceName} · ${it.source.provider} · as of ${ago(it.source.indexedAt)}",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
+                // THE FAMILY'S BAR (eu-look EuTopBar; A2, 2026-12-21); the rule is drawn below the crumbs, as it was
+                com.eumeter.look.EuTopBar(link.name.ifEmpty { "Folder" }, onBack = { if (dir.isEmpty()) onDismiss() else dir = dir.substringBeforeLast('/', "") }, up = dir.isNotEmpty(), divider = false, subLines = 2,
+                    sub = inv?.let { "${it.source.deviceName} · ${it.source.provider} · as of ${ago(it.source.indexedAt)}" }) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
                 }
                 if (dir.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {

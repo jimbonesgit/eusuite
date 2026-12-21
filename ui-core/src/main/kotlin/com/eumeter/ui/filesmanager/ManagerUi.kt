@@ -1,5 +1,6 @@
 package com.eumeter.ui.filesmanager
 
+import com.eumeter.look.EuTopBar
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.heightIn
 import com.eumeter.look.EuLabel
@@ -679,21 +680,8 @@ internal fun HistoryArrows(onBack: (() -> Unit)?, onForward: (() -> Unit)?) {
 
 @Composable
 internal fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, up: Boolean = false, actions: @Composable () -> Unit = {}) {
-    // The family's bar (docs/FAMILY_UI.md, EuTopBar) with a quiet second line under the title: no band, a hairline below.
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // one icon per meaning (FAMILY_UI §4): [up] = the arrow leads to the parent folder, otherwise it is Back
-            if (onBack != null) IconButton(onClick = onBack) {
-                if (up) Icon(com.eumeter.look.EuIcons.Up, "Up to the folder above") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-            }
-            actions()
-        }
-        HorizontalDivider()
-    }
+    // THE FAMILY'S BAR ITSELF (eu-look EuTopBar; A2, 2026-12-21): it was a copy drawn here for the line under the title
+    EuTopBar(title, onBack = onBack, sub = subtitle, up = up) { actions() }
 }
 
 // ── home: everything, every device ──────────────────────────────────────────
@@ -745,18 +733,19 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
         // a phone has its own Back; there only the arrow back shows, a computer gets both (GNOME's Files)
         val computer = lib.deviceNoun != "phone"
         val history = onBack != null || (computer && onForward != null)
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onMenu != null || history) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // the drawer's door, top left, where every file explorer keeps it
-            if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Places", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            // BACK AND FORWARD, as in a folder's bar: home came from somewhere (or was left by Back), so the way there is one
-            // click (Alt+Left/Right and the mouse's side buttons do the same). Both stand while either has somewhere to go.
-            if (history) { if (computer) HistoryArrows(onBack, onForward) else IconButton(onClick = { onBack?.invoke() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }
-            // the name, and under it the family's line for it (eumeter's is "know thyself"; Jim, 2026-11-26)
-            Column(Modifier.weight(1f)) {
-                Text("eufiles", style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
-                Text(com.eumeter.common.EuApps.EUFILES.motto, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-            }
+        // THE FAMILY'S BAR (eu-look EuTopBar; A2, 2026-12-21). The name, and under it the family's line for it (eumeter's is
+        // "know thyself"; Jim, 2026-11-26). No rule under it: the search field and the tiles follow, as they did.
+        EuTopBar("eufiles", sub = com.eumeter.common.EuApps.EUFILES.motto, divider = false,
+            // a phone has its own Back; there only the arrow back shows
+            onBack = if (history && !computer) ({ onBack?.invoke(); Unit }) else null,
+            lead = if (onMenu != null || (history && computer)) ({
+                // the drawer's door, top left, where every file explorer keeps it
+                if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Places", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                // BACK AND FORWARD, as in a folder's bar: home came from somewhere (or was left by Back), so the way there is one
+                // click (Alt+Left/Right and the mouse's side buttons do the same). Both stand while either has somewhere to go.
+                if (history && computer) HistoryArrows(onBack, onForward)
+            }) else null,
+        ) {
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
             // while arranging, the bar's icons give way to eumeter's Done (the same component)
             if (arranging) com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false }, modifier = Modifier.padding(end = 8.dp)) else {

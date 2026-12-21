@@ -301,20 +301,16 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // the bar's arrow is BACK, the history; up is the crumbs' job (docs/EUFILES_RECORD_OPS.md §7.2)
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(RecordNav.title(m, place), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    if (m != null) Text(when {
-                            place == RecordNav.TOP -> "Your record: " + RecordNav.holdsWords(m, place)
-                            // a place: what is straight in it, and what with everything inside, told apart
-                            place.startsWith("room:") || place.startsWith("cab:") -> RecordNav.holdsWords(m, place)
-                            // a room's sessions, one session, one thing's sessions: whose they are
-                            else -> RecordNav.subtitle(m, place) ?: counted(rows.count { it.item != null }, "item")
-                        },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
+            // THE FAMILY'S BAR (eu-look EuTopBar; A2, 2026-12-21); the rule is drawn below the crumbs, as it was.
+            // The bar's arrow is BACK, the history; up is the crumbs' job (docs/EUFILES_RECORD_OPS.md §7.2)
+            com.eumeter.look.EuTopBar(RecordNav.title(m, place), onBack = onBack, divider = false,
+                sub = if (m == null) null else when {
+                    place == RecordNav.TOP -> "Your record: " + RecordNav.holdsWords(m, place)
+                    // a place: what is straight in it, and what with everything inside, told apart
+                    place.startsWith("room:") || place.startsWith("cab:") -> RecordNav.holdsWords(m, place)
+                    // a room's sessions, one session, one thing's sessions: whose they are
+                    else -> RecordNav.subtitle(m, place) ?: counted(rows.count { it.item != null }, "item")
+                }) {
                 val tint = MaterialTheme.colorScheme.onSurfaceVariant
                 // LIST OR GRID (FAMILY_UI §12): the family's one toggle; the grid is the family's one grid (§13)
                 com.eumeter.look.EuViewToggle(listView = !gridOn, onChange = { list -> prefs.chooseRecordGrid(!list) }, tint = tint)
