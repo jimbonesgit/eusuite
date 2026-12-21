@@ -139,6 +139,8 @@ interface VaultFolder {
     fun shareFiles(cid: String): List<String> = emptyList()
     fun readShare(cid: String, name: String): String? = null
     fun writeShare(cid: String, name: String, text: String) { throw java.io.IOException("this folder cannot hold shared collections") }
+    /** Take a collection's directory off this folder, whole ([VaultSession.travel]: a device's own copy only). */
+    fun dropShare(cid: String) { throw java.io.IOException("this folder cannot drop a shared collection") }
     fun appendShare(cid: String, name: String, lines: List<String>) {
         if (lines.isEmpty()) return
         val now = readShare(cid, name).orEmpty()
@@ -191,6 +193,7 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
     override fun shareFiles(cid: String): List<String> = shareDir(cid).listFiles()?.filter { it.isFile && Sharing.isShareFile(it.name) }?.map { it.name }?.sorted().orEmpty()
     override fun readShare(cid: String, name: String): String? = File(shareDir(cid), name).takeIf { it.isFile }?.readText()
     override fun writeShare(cid: String, name: String, text: String) { shareDir(cid).mkdirs(); atomicWrite(File(shareDir(cid), name), text) }
+    override fun dropShare(cid: String) { shareDir(cid).let { if (it.exists() && !it.deleteRecursively()) throw java.io.IOException("the collection's files could not be removed") } }
     override fun appendShare(cid: String, name: String, lines: List<String>) {
         if (lines.isEmpty()) return
         shareDir(cid).mkdirs()
@@ -1023,6 +1026,78 @@ class VaultSession(
 
     /** The same vault on this device, kept in another folder (call [refresh] next). */
     fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random, rules).also { it.roomsDir = roomsDir; it.shareFolders = shareFolders }
+
+    // ---- travel (2026-12-21; docs/EUSAFE.md §14.19) -------------------------------------
+
+    /** Why this device cannot leave for a trip now, in words that finish "Not yet: …"; null when it can ([travel]). */
+    fun travelRefusal(): String? = when {
+        readOnly -> "this vault was written by a newer eusafe. Update eusafe first"
+        folder == null -> "your vault is kept nowhere but on this device, so what you leave behind would be gone"
+        folderStatus !is FolderStatus.Ok -> "your backup folder couldn't be read just now" + ((folderStatus as? FolderStatus.Unavailable)?.let { " (${it.reason})" } ?: "")
+        pending -> "this device holds changes your backup folder does not have yet"
+        else -> null
+    }
+
+    /** What can go on a trip: the vault's own entries as the person sees them (archived ones too). Never eusafe's own records, never what is shared. */
+    fun travelChoices(): List<EntryHistory> = state.own.filter { !it.deleted && it.current.kind != EntryVersion.KIND_MADE && !Sharing.inner(it.current.kind) && !Sharing.reserved(it.uid) }
+
+    /**
+     * TRAVEL: EVERYTHING BUT [keep] IS TAKEN OFF THIS DEVICE, and a session that holds only [keep], with no
+     * folder, is returned. Nothing is lost by it: it is refused unless EVERY line and file this device holds is
+     * in the folder now (asked of the folder itself, line by line, after a fresh read), and the folder is never
+     * written by it.
+     *
+     * What is left here says nothing of the rest. This device's copy is made anew: one file, its own, holding
+     * one line per entry taken (the entry as it is now, said again by this device under the next numbers of its
+     * own), and the sealed files those entries keep. No line of another device, no earlier version, no person,
+     * collection, site setting, made password or breach answer, and no sealed file of anything left behind.
+     * The caller drops the folder from the device's record FIRST (a stop half-way then leaves a device that
+     * holds too much and says so by showing it, never one that quietly fetches everything back).
+     *
+     * COMING BACK is choosing the folder again: every line there is taken in ([refresh], line by line), and what
+     * was written on the trip goes there as this device's newer lines.
+     */
+    fun travel(keep: Set<String>): VaultSession {
+        refresh()
+        travelRefusal()?.let { throw IllegalStateException(it) }
+        val f = folder!!
+        // The folder holds it all: every sealed line here is a line there, and every kept file is there whole.
+        val there = HashSet<String>()
+        for (n in f.vaultFiles()) for (l in f.readVault(n).orEmpty().lineSequence()) if (l.isNotBlank()) there += l.trim().removePrefix("\uFEFF").trim()
+        for (n in local.vaultFiles()) for (l in local.readVault(n).orEmpty().lineSequence()) {
+            val t = l.trim().removePrefix("\uFEFF").trim()
+            if (t.isNotEmpty() && t !in there && Seal.open(keys, t).let { o -> (o as? Seal.Opened.Ok)?.plain?.fill(0); o is Seal.Opened.Ok })
+                throw IllegalStateException("a line this device holds is not in your backup folder")
+        }
+        val inFolder = f.blobs().associate { it.name to it.size }
+        val blobsHere = local.blobs().mapTo(HashSet()) { it.name }
+        for (ref in keptFiles().first.values) if (ref.blobName in blobsHere && inFolder[ref.blobName] == null)
+            throw IllegalStateException("a file kept with an entry is not in your backup folder yet")
+        for (cid in local.shareIds()) {
+            val theirs = f.shareFiles(cid).flatMap { n -> f.readShare(cid, n).orEmpty().lineSequence().map { it.trim() }.toList() }.toSet()
+            if (local.shareFiles(cid).any { n -> local.readShare(cid, n).orEmpty().lineSequence().any { it.isNotBlank() && it.trim() !in theirs } })
+                throw IllegalStateException("something shared with you is not in your backup folder yet")
+        }
+        val stay = travelChoices().filter { it.uid in keep }
+        var seq = state.maxSeq[deviceId] ?: 0L
+        val now = clock()
+        val lines = stay.map { h ->
+            val json = Edits.next(h.current, h.uid, deviceId, ++seq, now, null, false,
+                files = h.takeIf { it.fileSet !== FileSet.EMPTY }?.let { FileEdit(it.files, it.files) },
+                passkeys = h.takeIf { it.passkeys.isNotEmpty() }?.let { PasskeyEdit(it.passkeys, it.passkeys) })
+            val bytes = json.toString().toByteArray(Charsets.UTF_8)
+            try { Seal.seal(keys, bytes, random) } finally { bytes.fill(0) }
+        }
+        val blobsKept = stay.flatMap { it.files }.mapTo(HashSet()) { it.blobName }
+        // This device's copy, made anew. Its own file first (whole, in one safe write), then everything else goes.
+        if (lines.isEmpty()) local.deleteVault(own) else local.writeVault(own, lines.joinToString("\n", postfix = "\n"))
+        for (n in local.vaultFiles()) if (n != own) local.deleteVault(n)
+        for (b in local.blobs()) if (b.name !in blobsKept) local.deleteBlob(b.name)
+        for (cid in local.shareIds()) local.dropShare(cid)
+        val left = local.vaultFiles().filter { it != own } + local.blobs().map { it.name }.filter { it !in blobsKept } + local.shareIds()
+        if (left.isNotEmpty()) throw java.io.IOException("some files could not be removed from this device (${left.size})")
+        return VaultSession(keys, deviceId, local, null, clock, random, rules).also { it.refresh() }
+    }
 
     // ---- sharing (2026-12-15; docs/EUSAFE.md §14.11) ------------------------------------
 

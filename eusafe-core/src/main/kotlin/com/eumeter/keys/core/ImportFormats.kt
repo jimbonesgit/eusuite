@@ -170,6 +170,8 @@ internal object ImportFormats {
     fun json(text: String): Import.Batch {
         val root = JSONObject(text)
         val encrypted = root.opt("encrypted") == true
+        // an authenticator app's plain export (Aegis, 2FAS, Proton Authenticator): docs/EUSAFE.md §14.18
+        if (!root.has("accounts") && !root.has("items") && root.opt("vaults") == null) Authenticators.json(root)?.let { return it }
         return when {
             root.has("accounts") -> Import.onePuxData(root)
             encrypted && (root.has("passwordProtected") || root.has("kdfType")) -> throw IllegalArgumentException(
@@ -183,7 +185,7 @@ internal object ImportFormats {
             root.opt("items") is JSONArray && (root.has("folders") || root.has("collections") || root.has("encrypted")) -> bitwarden(root)
             root.opt("vaults") is JSONObject -> proton(root, 0)
             else -> throw IllegalArgumentException(
-                "this JSON file is not an export eusafe knows (it reads Bitwarden's and Proton Pass's unencrypted JSON, 1Password's export.data and its own exports)")
+                "this JSON file is not an export eusafe knows (it reads Bitwarden's and Proton Pass's unencrypted JSON, 1Password's export.data, the backups of Aegis, 2FAS, andOTP and Proton Authenticator, and its own exports)")
         }
     }
 

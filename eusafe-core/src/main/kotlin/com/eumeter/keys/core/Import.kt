@@ -83,6 +83,8 @@ object Import {
         val left: List<String> = emptyList(),
         /** Where the items' attached files are read from; null when the batch has none it can bring. */
         val files: Files? = null,
+        /** An authenticator app's one-time codes ([Authenticators]): each is placed in the vault by its key ([Authenticators.place]). */
+        val codes: Boolean = false,
     ) {
         /** How many files come with the items, and what the source says they weigh together (those it gives a size for). */
         val fileCount: Int get() = if (files == null) 0 else items.sumOf { it.files.size }
@@ -100,12 +102,19 @@ object Import {
         class Plain(val batch: Batch) : Read
         /** [files]: the export came with its files (a ZIP of the sealed export and the sealed files): where they are read from. */
         class Sealed(val text: String, val files: Files? = null) : Read
+        /**
+         * Another app's file that is protected with a password of its own ([Authenticators]): [what] it is and
+         * [ask] what to type, in the person's words; [open] gives its batch, null for a wrong password, and a
+         * refusal in words for a file that is damaged. The password is the caller's to wipe.
+         */
+        class Locked(val what: String, val ask: String, val open: (CharArray) -> Batch?) : Read
     }
 
     /** The file's batch; an encrypted eusafe export is refused here ([readAny] hands it over to be opened). */
     fun read(fileName: String, open: () -> InputStream): Batch = when (val r = readAny(fileName, open)) {
         is Read.Plain -> r.batch
         is Read.Sealed -> throw IllegalArgumentException("this is an encrypted eusafe export: it is opened with its passphrase")
+        is Read.Locked -> throw IllegalArgumentException("this file is protected with a password: it is opened with that")
     }
 
     /**
@@ -130,7 +139,7 @@ object Import {
                         "In KeePassXC: Database › Export › CSV. Bring that file in, then delete it")
                 else -> {
                     val text = decode(bounded(input))
-                    if (Export.isSealed(text)) Read.Sealed(text) else Read.Plain(readText(text))
+                    if (Export.isSealed(text)) Read.Sealed(text) else Authenticators.locked(text) ?: Read.Plain(readText(text))
                 }
             }
         }
@@ -154,7 +163,11 @@ object Import {
         return when {
             t.startsWith("-----BEGIN PGP") -> throw IllegalArgumentException(
                 "this file is encrypted (PGP). Export again without encryption, bring that file in, then delete it")
-            t.startsWith("{") || t.startsWith("[") -> ImportFormats.json(t)
+            t.startsWith("[") -> Authenticators.jsonList(org.json.JSONArray(t))
+            t.startsWith("{") -> ImportFormats.json(t)
+            Authenticators.isLinks(t) -> Authenticators.links(t)
+            t.startsWith("AUTHENTICATORPRO") || t.startsWith("AuthenticatorPro") -> throw IllegalArgumentException(
+                "this is an encrypted Stratum (Authenticator Pro) backup, which eusafe does not open. In that app choose Backup › URI list, bring that file in, then delete it")
             t.startsWith("<") -> ImportFormats.keepassXml(t)
             else -> csv(text)
         }
