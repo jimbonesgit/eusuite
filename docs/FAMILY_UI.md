@@ -80,9 +80,9 @@ Type scale (Material names): titleLarge 22/28 W500 · titleMedium 16/24 W500 ·
 bodyLarge 16/24 · bodyMedium 14/20 · labelLarge 14/20 W500 · labelSmall
 11/16 W500. The platform's font; no custom family.
 
-Corners: 4 dp chips and badges · 8 dp small · 12 dp tiles and cards ·
-20 dp sheets · 28 dp full sheets. Pills (chips, search fields) are fully
-round.
+Corners: five steps (4 · 8 · 12 · 20 · 28 dp), square, and the pill. Which
+thing takes which, the names they have in code (`EuShapes`) and the check
+that holds every app to them are §21.
 
 Page gutter: 16 dp.
 
@@ -1118,3 +1118,87 @@ Firefox and Thunderbird round their own, and a window whose tabs are its title b
 
 Checked by `EUT_PLAY=corners eushell/tests/run.sh [folder]`: euhome, eusync and eumeter as built, measured in pictures.
 The layer apps (eubrowser, eumail, euoffice) go the same way but were not in that measurement.
+
+## 21. Corners, and the check that holds the look
+
+Jim, 2026-12-21: "make sure the checks of all programs being rounded/sharp corner edges and consistent styling is
+validated too." A window's own four corners are §20 (eushell's). This section is every corner drawn INSIDE a window
+or a phone screen, in every app.
+
+### The rule
+
+What a thing IS decides its corner, never how large it happens to be drawn. The corners have names, eu-look
+`EuShapes` (`EuShapes.kt`), and a screen that draws a corner itself writes the name, never a number:
+
+| Name | Corner | For |
+|---|---|---|
+| `EuShapes.Square` | none | what reaches an edge: a top bar, a selection bar, a full-width row, a divider, a page, a picture that fills its page, a tab strip's band |
+| `EuShapes.Badge` | 4 dp | a badge, a tag, a count, a key cap, a small mark beside words |
+| `EuShapes.Small` | 8 dp | what sits INSIDE a card or a row: a row's own ground under a pointer or a press, a field drawn by hand, a thumbnail, a small square button, a cell of a grid of figures |
+| `EuShapes.Card` | 12 dp | a tile, a card, a panel on a page, a group's box, a picture shown as a thing of its own |
+| `EuShapes.Sheet` | 20 dp | what floats over the page and is not a dialog: a popup, an overlay, a sheet clear of the edges, a field that grows with what is written in it (a message being written) |
+| `EuShapes.Full` | 28 dp | a dialog, drawn by hand or Material's; `EuShapes.SheetTop` for a sheet rising from the foot of the screen (28 dp at its top, square where it meets the edges) |
+| `EuShapes.Pill` | half its height | a pill, a search field, a status tag, a button (Material's own), a slim bar (a progress line, a drag handle, a scroll thumb), a round control |
+
+- **A thing inside another never has a larger corner than what holds it.** A row in a card is `Small` in `Card`; a
+  card in a dialog is `Card` in `Full`.
+- **One side only** is the named shape cut: `EuShapes.top(…)`, `bottom(…)`, `start(…)`, `end(…)` (a card's head, the
+  two halves of a joined pair).
+- **Material's own parts keep the theme's shapes**, which are the same five numbers in every theme (`EuFamilyTheme.shapes`,
+  eumeter's `EumeterShapes` twice): a `FilterChip` 8, a menu and an outlined text field 4, a card 12, a dialog and a
+  bottom sheet 28, a button a pill. Nobody passes a `shape =` to one of them to make it differ.
+- **On the web and in the layers** the same numbers in px. eumaps has them as variables (`--r-xs` 4, `--r-sm` 8,
+  `--r-md` 12, `--r-lg` 20, `--r-xl` 28; a pill is `999px`); the layers over Firefox, Thunderbird and Collabora write
+  the number, and only these numbers.
+- **Where square is meant:** a window's content against the window's edge (the curve there is eushell's, §20), every
+  bar, every row that runs from edge to edge, a tab's foot (§16), a document's page, a table of figures, a
+  full-screen picture or video.
+
+### Where the old page and the code disagreed (2026-12-21), and what was taken
+
+- **§2 said "4 dp chips" and, in the next sentence, "pills (chips, search fields) are fully round".** What the apps
+  draw: Material's `FilterChip`, 8 dp, everywhere a choice is a chip (eumeter's log, euweather, eusync, eumessages'
+  settings); a pill only where a chip is drawn by hand (eumeter's tile composer, eumaps, eumessages' inbox filters).
+  Taken: the choice chip is Material's 8, a hand-drawn status pill is `Pill`, a badge is 4. One look for all chips
+  is Jim's call (below).
+- **A search field is a pill by §2 and is six things in the apps**: 12 dp outlined (eu-look's settings search: euhome,
+  eusync, eusafe, eumessages), 4 dp outlined (eubooks' find, euinstaller, eumeter's ingredient search, eureferences),
+  no outline (eumusic), an underline (eutube), a pill (eumaps, eumessages' home and thread). Left as found but for
+  eumessages' two, which were 26 dp on a 56 dp field and are now `Pill` (the same curve). One shared search field is
+  the fix, and Jim's call (below).
+- **10 dp was eumeter's most used corner after 8 and 12** (25 places on the phone, the desktop and ui-core; 48 in the
+  family) and is not on the scale. Each became what it is: a card or a strip of words on a page `Card` (12), a row,
+  a key of the pulse pad or a field inside something `Small` (8). 6 dp (21 places) became `Small`, 14 and 16 dp
+  `Card`, but a dialog drawn by hand at 16 (the tile composer, the goal builder) became `Full` (28) as Material's
+  dialogs are; 2, 3 and 5 dp on bars a few dp thick were already half the bar and are `Pill`.
+- **eumeter's themes repeated the palette's values by hand** on the desktop (and the family theme its light paper):
+  they read `EuPalette` now, as this page's opening already said they did.
+
+### The check
+
+`scripts/check-family-look.py` reads every app's source (the Compose modules, the layers' CSS and XML, eumaps' web
+CSS; nothing is built or started; about three seconds) and prints a table per app and one line. It exits 0 only
+when nothing is left. `--list` names each place as `app  file:line  kind  what is there -> the family's`.
+
+| Kind | What it finds |
+|---|---|
+| `corner` | `RoundedCornerShape(…)`, `CutCornerShape(…)` written anywhere but `EuShapes.kt` and a theme's five slots (which must hold 4, 8, 12, 20, 28); a drawn `CornerRadius(n.dp)` off the scale; in CSS a `border-radius` that is not a variable, a family number or half the thing's height; in XML an `android:radius` off the scale |
+| `colour` | `Color(0x…)` written where a role of the theme is meant; a palette value written out is told its `EuPalette` name |
+| `amber` | the accent or the mark's colours as a literal. **Listed, never counted**: whether amber is real news there is for a person to read (`--list --kind amber`) |
+| `topbar` | Material's `TopAppBar`, or a back arrow beside a `titleLarge` in a file with no `EuTopBar` (§5) |
+| `filled` | a filled `Button` (§10: tonal by default) or an `ElevatedButton` |
+| `emdash` | an em dash in words a person reads (a line that only writes to a log is passed over) |
+| `font` | a `fontSize` that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp) |
+
+**An excuse** is one line of `scripts/family-look-allow.txt`: `kind | path | text on the line, or * | the reason`.
+It is for a thing MEANT to differ (a mark, a dial's numerals, a graph's own colours, a message bubble, a widget's
+picture, a filled button that is a weighty commit by §10), and the reason is required. What is merely not done yet
+is never excused, so the count is honest. `--unused` names excuses that excuse nothing any more.
+
+**A release runs it** (`scripts/publish-release.sh`, beside the store's check): one line when good. Until the whole
+tree passes it is a warning line with the count, not a refusal; the line `LOOK_MUST_PASS=0` there becomes `1` on
+the day the check first says "family look good".
+
+What a machine cannot see, and a person still has to look at in pictures: a card inside a card, a sheet's top
+against what is under it, amber used for what is not news, a bar drawn by hand in a file that also has an
+`EuTopBar`, and anything the layers' upstream code draws by itself.

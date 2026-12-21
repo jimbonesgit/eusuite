@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""The family's look, checked: corners first, then what else a machine can see (docs/FAMILY_UI.md §21).
+
+  scripts/check-family-look.py              a table per app, then one line; exit 0 only when nothing is left
+  scripts/check-family-look.py --list       every finding as  app  file:line  kind  what is there -> what the family has
+  scripts/check-family-look.py --app eutime --kind corner --list      narrowed (both may be repeated)
+  scripts/check-family-look.py --release    one line only (scripts/publish-release.sh): "family look good: …" or the count
+  scripts/check-family-look.py --unused     the excuses in the allow-list that excuse nothing any more
+  scripts/check-family-look.py --name-corners --app eusafe
+                                            REWRITES that app's Kotlin: a corner already on the family's scale gets its
+                                            name (RoundedCornerShape(12.dp) -> EuShapes.Card, the import added). Nothing
+                                            a person can see changes; corners off the scale are left for a person.
+
+Reads source only (Kotlin, the layers' CSS and XML, eumaps' web CSS): nothing is built, started or fetched. About
+three seconds.
+
+WHAT IS A FINDING
+  corner   a corner written as a number where the family has a name: RoundedCornerShape(…), CutCornerShape(…),
+           a drawn CornerRadius(n.dp) off the scale, border-radius in CSS, android:radius in XML.
+           The family's corners are eu-look EuShapes: Square 0, Badge 4, Small 8, Card 12, Sheet 20, Full 28, Pill.
+  amber    the accent or the mark's colours written as a literal. LISTED ONLY, never counted: whether amber is real
+           news there cannot be judged by a machine, so a person reads the list (--list --kind amber)
+  colour   any other colour written as a literal where a role of the theme (or EuPalette) is meant
+  topbar   a bar drawn by hand (Material's TopAppBar, or a back arrow beside a titleLarge) where EuTopBar is the rule
+  filled   a filled Button (the rule is tonal; filled is the weighty commit, §10) or an ElevatedButton (never used)
+  emdash   an em dash in words a person reads
+  font     a font size that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp)
+
+AN EXCUSE is a line of scripts/family-look-allow.txt:   kind | path (glob) | text on the line, or * | the reason
+A reason is required. An excuse with no reason, or a kind that does not exist, stops the check.
+"""
+import bisect
+import fnmatch
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ALLOW = os.path.join(ROOT, "scripts", "family-look-allow.txt")
+KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font"]
+
+# app -> the folders that are its own. The longest matching folder decides, so ui-core's file manager is eufiles'.
+APPS = [
+    ("eumeter", ["app", "desktop", "ui-core", "core-sync", "eu-widget-kit"]),
+    ("eu-look", ["eu-look", "eu-common", "eu-seam", "eu-desk"]),
+    ("eusync", ["eusync", "eusync-desktop", "eusync-core"]),
+    ("euhome", ["euhome", "euhome-desktop"]),
+    ("euview", ["euview", "euview-desktop"]),
+    ("eufiles", ["eufiles", "eufiles-desktop", "ui-core/src/main/kotlin/com/eumeter/ui/filesmanager"]),
+    ("euweather", ["euweather", "euweather-desktop"]),
+    ("eumessages", ["eumessages", "eumessages-desktop"]),
+    ("eutime", ["eutime", "eutime-desktop"]),
+    ("eusafe", ["eusafe", "eusafe-ui", "eusafe-desktop", "eusafe-core"]),
+    ("eubooks", ["eubooks", "eubooks-desktop", "eubooks-core"]),
+    ("eustudio", ["eustudio", "eustudio-desktop", "eustudio-core"]),
+    ("eumusic", ["eumusic"]),
+    ("euinstaller", ["euinstaller", "euinstaller-desktop"]),
+    ("eureferences", ["eureferences", "eureferences-desktop", "eureferences-core"]),
+    ("eucalendar", ["eucalendar", "eucalendar-desktop"]),
+    ("eumaps", ["eumaps/web", "eumaps/android"]),
+    ("eubrowser", ["eubrowser/desktop/layer", "eubrowser/android/layer"]),
+    ("eumail", ["eumail/desktop/layer", "eumail/android/layer"]),
+    ("eutube", ["eutube/desktop/layer", "eutube/android/layer"]),
+    ("euoffice", ["euoffice/branding", "euoffice/android/layer"]),
+    ("eukeyboard", ["eukeyboard/android/layer"]),
+]
+SKIP_DIRS = {"build", "out", "node_modules", ".gradle", ".git", "test", "androidTest", "tests", "__pycache__", ".venv",
+             "art", "engine", "vendor", "dist", "debug", "preview"}
+
+SCALE = [(4, "Badge"), (8, "Small"), (12, "Card"), (20, "Sheet"), (28, "Full")]
+SCALE_DP = {n for n, _ in SCALE}
+THEME_SLOT = {"extraSmall": 4, "small": 8, "medium": 12, "large": 20, "extraLarge": 28}
+TYPE_SCALE = {45, 28, 22, 16, 14, 12, 11}  # display, headline, titleLarge, title/body, body/label, bodySmall, labelSmall
+AMBER = {"D4860A": "EuPalette.AmberGlow (colorScheme.primary)", "8A5500": "EuPalette.AmberGlowDim",
+         "E8B84B": "EuPalette.GoldBright", "FDD835": "EuPalette.ArcHigh", "FD5F3A": "EuPalette.LogoOrange (the mark only)",
+         "FBB82E": "EuPalette.LogoAmber (the mark only)"}
+TONES = {"14110E": "EuPalette.BackgroundDeep (colorScheme.background)", "1C1815": "EuPalette.SurfaceDark (surface)",
+         "262119": "EuPalette.SurfaceElevated (surfaceVariant)", "2E2820": "EuPalette.SurfaceOverlay (surfaceContainerHigh)",
+         "E4DACD": "EuPalette.OnSurfaceWarm (onSurface)", "9A8878": "EuPalette.OnSurfaceMuted (onSurfaceVariant)",
+         "332C26": "EuPalette.OutlineSubtle (outline)", "CF4A35": "EuPalette.WarmError (error)",
+         "F5EFE6": "EuPalette.LightPage", "E6DCCB": "EuPalette.LightTop", "1A130A": "EuPalette.LightInk"}
+
+
+def nearest(dp):
+    """The family's name(s) for a corner of dp: the step it is on, or the one or two it lies between."""
+    if dp <= 0:
+        return "EuShapes.Square"
+    for n, name in SCALE:
+        if abs(dp - n) < 0.01:
+            return "EuShapes.%s (the same corner)" % name
+    lower = [(n, s) for n, s in SCALE if n < dp]
+    upper = [(n, s) for n, s in SCALE if n > dp]
+    if dp < 4:
+        return "EuShapes.Pill for a slim bar, else EuShapes.Badge (4 dp)"
+    out = []
+    if lower:
+        out.append("EuShapes.%s (%d dp)" % (lower[-1][1], lower[-1][0]))
+    if upper:
+        out.append("EuShapes.%s (%d dp)" % (upper[0][1], upper[0][0]))
+    return " or ".join(out) + ", by what the thing is"
+
+
+RE_LEX = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def lex(text):
+    """Kotlin/Java source -> (the code with comments and string bodies blanked, {line: [string literal bodies]})."""
+    strs = {}
+    nl = [m.start() for m in re.finditer("\n", text)]
+
+    def blank(m):
+        t = m.group(0)
+        if t[0] == "/":
+            return re.sub(r"[^\n]", " ", t)
+        if t[0] == "'":
+            return "' '"
+        body = m.group(1) if m.group(1) is not None else m.group(2)
+        if "\u2014" in body:
+            strs.setdefault(bisect.bisect_left(nl, m.start()) + 1, []).append(" ".join(body.split()))
+        return '"' + "\n" * body.count("\n") + '"'
+
+    return RE_LEX.sub(blank, text), strs
+
+
+RE_SHAPE = re.compile(r"\b(RoundedCornerShape|AbsoluteRoundedCornerShape|CutCornerShape|AbsoluteCutCornerShape)\s*\(")
+RE_THEME = re.compile(r"\b(extraSmall|small|medium|large|extraLarge)\s*=\s*RoundedCornerShape\(\s*([\d.]+)\.dp\s*\)")
+RE_DRAWN = re.compile(r"\bCornerRadius\(\s*([\d.]+)\.dp")
+RE_COLOR = re.compile(r"\bColor\(\s*0x([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})\s*\)")
+RE_FONT = re.compile(r"\bfontSize\s*=\s*([\d.]+)\.sp\b")
+RE_BUTTON = re.compile(r"(?:(?<=[^\w.])|^)(Button|ElevatedButton) ?\(", re.M)
+RE_BAR = re.compile(r"\b(TopAppBar|CenterAlignedTopAppBar|MediumTopAppBar|LargeTopAppBar|SmallTopAppBar)\s*\(")
+RE_LOG = re.compile(r"\b(Log\.[a-z]\(|println\(|print\(|logger?\.|Diag\w*\.|diag\(|trace\(|error\(|require\(|check\(|throw\b|TODO\(|System\.err)")
+
+
+def args_of(code, start):
+    """The text between the parenthesis at start-1 and its partner on this line (or the line's end)."""
+    depth, j = 1, start
+    while j < len(code) and depth:
+        depth += code[j] == "("
+        depth -= code[j] == ")"
+        j += 1
+    return code[start:j - 1 if depth == 0 else j].strip()
+
+
+def shape_finding(name, args):
+    a = args.replace(" ", "").replace(".dp2p()", ".dp")  # (eusync-desktop writes its dp through a helper of that name)
+    if name.endswith("CutCornerShape"):
+        return "%s(%s)" % (name, args), "the family cuts no corner: a named EuShapes shape"
+    m = re.fullmatch(r"([\d.]+)\.dp", a)
+    if m:
+        return "%s dp" % m.group(1), nearest(float(m.group(1)))
+    if re.fullmatch(r"(percent=)?(50|100)", a) or a in ("50.percent",):
+        return "fully round, written out", "EuShapes.Pill (the same corner)"
+    m = re.fullmatch(r"topStart=([\d.]+)\.dp,topEnd=([\d.]+)\.dp", a)
+    if m and m.group(1) == m.group(2):
+        v = float(m.group(1))
+        if v == 28:
+            return "top corners 28 dp", "EuShapes.SheetTop (the same corner)"
+        return "top corners %s dp" % m.group(1), "EuShapes.SheetTop (28 dp) for a sheet at the foot, else EuShapes.top(…) of " + nearest(v)
+    if re.search(r"(top|bottom)(Start|End)=", a):
+        return "corners one by one: " + args[:60], "EuShapes.top / bottom / start / end of a named shape"
+    return "a computed corner: " + args[:60], "a named EuShapes shape, or an excuse saying what it follows"
+
+
+def scan_kotlin(rel, text, add, ui=True):
+    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "ArrowBack")):
+        return
+    code, strs = lex(text)
+    nl = [m.start() for m in re.finditer("\n", code)]
+
+    def line(pos):
+        return bisect.bisect_left(nl, pos) + 1
+
+    def text_of(no):
+        return code[(nl[no - 2] + 1) if no > 1 else 0:nl[no - 1] if no <= len(nl) else len(code)]
+
+    def found(regex, word):
+        return regex.finditer(code) if word in code else ()  # a plain search first: a regex over every file is slow
+
+    if not rel.endswith("eu-look/kotlin/com/eumeter/look/EuShapes.kt") and "Corner" in code:
+        theme_spans = [(t.start(), t.end(), t, THEME_SLOT[t.group(1)]) for t in found(RE_THEME, "Shapes(")]
+        for m in found(RE_SHAPE, "CornerShape"):
+            hit = next((x for x in theme_spans if x[0] <= m.start() < x[1]), None)
+            if hit:
+                t, want = hit[2], hit[3]
+                if abs(float(t.group(2)) - want) > 0.01:
+                    add("corner", rel, line(m.start()), "theme %s = %s dp" % (t.group(1), t.group(2)), "%d dp" % want)
+                continue
+            end = code.find("\n", m.end())
+            was, should = shape_finding(m.group(1), args_of(code[:end if end >= 0 else len(code)], m.end()))
+            add("corner", rel, line(m.start()), was, should)
+        for m in found(RE_DRAWN, "CornerRadius("):
+            v = float(m.group(1))
+            if v not in SCALE_DP and v != 0:
+                add("corner", rel, line(m.start()), "drawn corner %s dp" % m.group(1), nearest(v))
+    for m in found(RE_COLOR, "Color("):
+        h = m.group(1).upper()
+        rgb = h[-6:]
+        if rgb in AMBER:
+            add("amber", rel, line(m.start()), "#" + h, AMBER[rgb])
+        elif rgb in TONES:
+            add("colour", rel, line(m.start()), "#" + h, TONES[rgb])
+        else:
+            add("colour", rel, line(m.start()), "#" + h, "a role of the theme (not a family tone)")
+    for m in found(RE_FONT, "fontSize"):
+        if float(m.group(1)) not in TYPE_SCALE:
+            add("font", rel, line(m.start()), "%s sp" % m.group(1), "a size of the type scale (45, 28, 22, 16, 14, 12, 11)")
+    own_button = re.search(r"\bfun\s+Button\s*\(", code) is not None  # a file's own part of that name is not Material's
+    for m in found(RE_BUTTON, "Button"):
+        if own_button and m.group(1) == "Button":
+            continue
+        if m.group(1) == "ElevatedButton":
+            add("filled", rel, line(m.start()), "ElevatedButton", "not used in the family: FilledTonalButton")
+        elif not re.search(r"\bfun\s+$", code[max(0, m.start() - 12):m.start()]):
+            add("filled", rel, line(m.start()), "a filled Button", "FilledTonalButton, unless it is a weighty commit (§10)")
+    for m in found(RE_BAR, "TopAppBar"):
+        add("topbar", rel, line(m.start()), m.group(1), "EuTopBar")
+    if ui:
+        for no in sorted(strs):
+            if not RE_LOG.search(text_of(no)) and not (no > 1 and RE_LOG.search(text_of(no - 1)) and text_of(no - 1).rstrip().endswith(("(", ",", "+"))):
+                for s in strs[no]:
+                    add("emdash", rel, no, '"%s"' % s.strip()[:70], "a colon, a comma or two sentences")
+    if "EuTopBar" not in text and "titleLarge" in code and "/eu-look/" not in "/" + rel:
+        m = re.search(r"^(?!import ).*\bArrowBack\b", code, re.M)
+        if m:
+            add("topbar", rel, line(m.start()), "a back arrow and a titleLarge, no EuTopBar in the file", "EuTopBar")
+
+
+RE_RADIUS = re.compile(r"(?<![\w-])(border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius)\s*:\s*([^;}]+)")
+RE_HEX = re.compile(r"#([0-9A-Fa-f]{6})\b")
+
+
+def scan_css(rel, text, add, has_vars):
+    text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+    for m in RE_RADIUS.finditer(text):
+        no = text.count("\n", 0, m.start()) + 1
+        a, b = text.rfind("{", 0, m.start()), text.find("}", m.end())
+        block = text[a + 1:b if b >= 0 else len(text)]
+        heights = [float(h) for h in re.findall(r"(?<![\w-])(?:min-)?(?:height|width)\s*:\s*([\d.]+)px", block)]
+        low = min(heights) if heights else None
+        for tok in re.split(r"[\s/]+", m.group(2).replace("!important", "").strip()):
+            if not tok or tok.startswith(("var(", "calc(", "env(", "min(", "max(")) or tok[-1] == ")" or tok[0] == "-":
+                continue
+            if tok in ("0", "0px", "50%", "100%", "inherit", "initial", "unset", "999px", "9999px", "99px", "100px", "50vh", "100vh"):
+                continue
+            px = re.fullmatch(r"([\d.]+)px", tok)
+            if not px:
+                add("corner", rel, no, "%s: %s" % (m.group(1), tok), "a family corner in px (4, 8, 12, 20, 28) or a pill")
+                continue
+            v = float(px.group(1))
+            if low is not None and v * 2 >= low - 1:
+                continue  # a pill: the corner is half the thing's height
+            if v in SCALE_DP:
+                if has_vars and v in has_vars:
+                    add("corner", rel, no, "%s: %s" % (m.group(1), tok), "var(%s) (the same corner)" % has_vars[v])
+                continue
+            add("corner", rel, no, "%s: %s" % (m.group(1), tok), nearest(v).replace("EuShapes.", "").replace(" dp", " px"))
+    for no, line in enumerate(text.split("\n"), 1):
+        if re.match(r"\s*--[\w-]+\s*:", line):
+            continue
+        bare = re.sub(r"var\([^()]*\)", "", line)
+        for m in RE_HEX.finditer(bare):
+            if m.group(1).upper() in AMBER:
+                add("amber", rel, no, "#" + m.group(1).upper(), "the page's accent variable")
+
+
+RE_XML_RADIUS = re.compile(r"\b((?:android|app):(?:radius|cornerRadius|cardCornerRadius|(?:top|bottom)(?:Left|Right)Radius))\s*=\s*\"([\d.]+)(?:dp|dip)\"")
+RE_XML_STRING = re.compile(r"<string\b[^>]*>(.*?)</string>", re.S)
+
+
+def scan_xml(rel, text, add):
+    for no, line in enumerate(text.split("\n"), 1):
+        for m in RE_XML_RADIUS.finditer(line):
+            v = float(m.group(2))
+            if v not in SCALE_DP and v != 0:
+                add("corner", rel, no, "%s %s dp" % (m.group(1), m.group(2)), nearest(v))
+    if "/values" in rel:
+        for m in RE_XML_STRING.finditer(text):
+            if "\u2014" in m.group(1):
+                add("emdash", rel, text.count("\n", 0, m.start()) + 1, '"%s"' % " ".join(m.group(1).split())[:70],
+                    "a colon, a comma or two sentences")
+
+
+_Q = r"(?:androidx\.compose\.foundation\.shape\.)?RoundedCornerShape\(\s*"
+NAME_SAME = [(re.compile(_Q + r"%d\.dp(?:2p\(\))?\s*\)" % n), "EuShapes." + name) for n, name in SCALE] + [
+    (re.compile(_Q + r"(?:percent\s*=\s*)?50\s*\)"), "EuShapes.Pill"),
+    (re.compile(_Q + r"topStart\s*=\s*28\.dp,\s*topEnd\s*=\s*28\.dp\s*\)"), "EuShapes.SheetTop")]
+
+
+def name_corners(full):
+    """Gives a file's on-scale corners their names. True when the file was changed."""
+    with open(full, encoding="utf-8") as f:
+        old = f.read()
+    lines = old.split("\n")
+    for i, l in enumerate(lines):
+        if RE_THEME.search(l) or l.lstrip().startswith(("//", "*", "/*")):
+            continue
+        for pat, name in NAME_SAME:
+            l = pat.sub(name, l)
+        lines[i] = l
+    new = "\n".join(lines)
+    if new == old:
+        return False
+    imp = "import com.eumeter.look.EuShapes"
+    if imp not in new and not re.search(r"^package com\.eumeter\.look\s*$", new, re.M):
+        imps = list(re.finditer(r"^import .*$", new, re.M))
+        if imps:
+            at = next((m.start() for m in imps if m.group(0) > imp and not m.group(0).startswith(("import java", "import kotlin"))),
+                      imps[-1].end() + 1)
+            new = new[:at] + imp + "\n" + new[at:]
+        else:
+            m = re.search(r"^package .*$", new, re.M)
+            new = new[:m.end()] + "\n\n" + imp + new[m.end():]
+    if not re.search(r"(?<!import androidx\.compose\.foundation\.shape\.)\bRoundedCornerShape\b", new):
+        new = re.sub(r"^import androidx\.compose\.foundation\.shape\.RoundedCornerShape\n", "", new, flags=re.M)
+    with open(full, "w", encoding="utf-8") as f:
+        f.write(new)
+    return True
+
+
+def load_allow():
+    out, bad = [], []
+    if not os.path.exists(ALLOW):
+        return out, bad
+    with open(ALLOW, encoding="utf-8") as f:
+        for no, raw in enumerate(f, 1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = [p.strip() for p in line.split("|", 3)]
+            if len(parts) != 4:
+                bad.append("%d: four parts are needed: kind | path | text or * | reason" % no); continue
+            kind, path, needle, reason = parts
+            if kind not in KINDS:
+                bad.append("%d: no such kind: %s" % (no, kind)); continue
+            if len(reason) < 12:
+                bad.append("%d: an excuse needs its reason in words" % no); continue
+            out.append({"kind": kind, "path": path, "needle": needle, "reason": reason, "no": no, "used": 0})
+    return out, bad
+
+
+def main(argv):
+    want_apps, want_kinds = set(), set()
+    listing = release = unused = naming = False
+    it = iter(argv)
+    for a in it:
+        if a == "--list": listing = True
+        elif a == "--release": release = True
+        elif a == "--unused": unused = True
+        elif a == "--name-corners": naming = True
+        elif a == "--app": want_apps.add(next(it))
+        elif a == "--kind": want_kinds.add(next(it))
+        else:
+            print(__doc__); return 2
+    if naming and not want_apps:
+        print("--name-corners rewrites source: say which app with --app"); return 2
+    allow, bad = load_allow()
+    if bad:
+        print("family look NOT CHECKED: scripts/family-look-allow.txt line " + "; line ".join(bad)); return 2
+
+    roots = sorted(((r, app) for app, rs in APPS for r in rs), key=lambda x: -len(x[0]))
+
+    def app_of(rel):
+        for r, app in roots:
+            if rel == r or rel.startswith(r + "/"):
+                return app
+        return None
+
+    findings, excused, files = [], 0, 0
+    seen = set()
+    for r, _ in sorted(roots):
+        top = os.path.join(ROOT, r)
+        for dirpath, dirs, names in os.walk(top):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+            for name in sorted(names):
+                ext = os.path.splitext(name)[1]
+                if ext not in (".kt", ".java", ".css", ".xml"):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
+                if rel in seen:
+                    continue
+                seen.add(rel)
+                app = app_of(rel)
+                if want_apps and app not in want_apps:
+                    continue
+                try:
+                    with open(full, encoding="utf-8", errors="replace") as f:
+                        text = f.read()
+                except OSError:
+                    continue
+                if naming:
+                    if ext == ".kt" and "RoundedCornerShape(" in text and not rel.endswith("look/EuShapes.kt") and name_corners(full):
+                        print("named: " + rel)
+                    continue
+                files += 1
+                src = text.split("\n")
+
+                def add(kind, rel, no, was, should, app=app, src=src):
+                    nonlocal excused
+                    if want_kinds and kind not in want_kinds:
+                        return
+                    line = src[no - 1] if 0 < no <= len(src) else ""
+                    for e in allow:
+                        if e["kind"] == kind and fnmatch.fnmatch(rel, e["path"]) and (e["needle"] == "*" or e["needle"] in line):
+                            e["used"] += 1; excused += 1
+                            return
+                    findings.append((app, rel, no, kind, was, should))
+
+                if ext in (".kt", ".java"):
+                    # a module with no screen (a core, a store, the sync engine) has no words on a screen to judge
+                    ui = not re.search(r"(^|/)(core-sync|eu-common|eusync-core|eusafe-core|eubooks-core|eustudio-core|eureferences-core)/", rel)
+                    scan_kotlin(rel, text, add, ui)
+                elif ext == ".css":
+                    vars_ = {float(v): n for n, v in re.findall(r"(--r-[\w-]+)\s*:\s*([\d.]+)px", text)}
+                    scan_css(rel, text, add, vars_)
+                else:
+                    scan_xml(rel, text, add)
+
+    if not naming and files < (1 if want_apps else 500):
+        print("family look NOT CHECKED: only %d source files were found under %s (the family has well over a thousand)" % (files, ROOT))
+        return 2
+    if naming:
+        print("Corners on the scale now have their names. Compile the app, then run the check again for what is left.")
+        return 0
+    if unused:
+        for e in allow:
+            if not e["used"]:
+                print("excuses nothing: line %d: %s | %s | %s" % (e["no"], e["kind"], e["path"], e["needle"]))
+    listed = [f for f in findings if f[3] == "amber"]  # read by a person: whether amber is real news is not a machine's call
+    findings = [f for f in findings if f[3] != "amber"]
+    by_kind = {k: sum(1 for f in findings + listed if f[3] == k) for k in KINDS}
+    said = ", ".join("%s %d" % (k, by_kind[k]) for k in KINDS if by_kind[k] and k != "amber")
+    apps_hit = sorted({f[0] for f in findings})
+    if release:
+        if findings:
+            print("family look: %d to put right (%s) in %d apps; scripts/check-family-look.py --list" % (len(findings), said, len(apps_hit)))
+            return 1
+        print("family look good: %d files read, %d excused with a reason" % (files, excused))
+        return 0
+    if listing:
+        for app, rel, no, kind, was, should in sorted(findings + listed):
+            print("%-12s %s:%d  %s  %s  ->  %s" % (app, rel, no, kind, was, should))
+    print("%-13s" % "app" + "".join("%8s" % k for k in KINDS) + "%8s" % "all")
+    for app, _ in APPS:
+        row = [sum(1 for f in findings + listed if f[0] == app and f[3] == k) for k in KINDS]
+        if want_apps and app not in want_apps:
+            continue
+        total = sum(n for n, k in zip(row, KINDS) if k != "amber")
+        print("%-13s" % app + "".join("%8s" % (n or ".") for n in row) + "%8s" % (total or "."))
+    print("%-13s" % "all" + "".join("%8s" % (by_kind[k] or ".") for k in KINDS) + "%8s" % (len(findings) or "."))
+    if listed:
+        print("(amber: %d places write the accent or the mark's colours as a literal; listed with --list --kind amber, never counted)" % len(listed))
+    if findings:
+        print("family look: %d to put right (%s) in %d apps; %d excused with a reason; %d files read" % (
+            len(findings), said, len(apps_hit), excused, files))
+        return 1
+    print("family look good: %d files read, %d excused with a reason" % (files, excused))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

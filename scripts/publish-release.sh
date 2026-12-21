@@ -132,6 +132,13 @@ else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); 
 # THE STORE: every app's page, its pictures and what is new (store/README.md). No release goes out with a page missing or wrong.
 if st=$(store/build.py "$OUT" 2>&1); then IN+=("$st")
 else echo "NOT GATHERED WHOLE: $st"; exit 1; fi
+# THE FAMILY'S LOOK: the same corners and tones in every app (docs/FAMILY_UI.md §21). scripts/check-family-look.py reads
+# the source, about three seconds, and says one line. It refuses a release only once the whole tree has passed: make
+# LOOK_MUST_PASS 1 on the day it first says "family look good". Until then what is left is said here, not hidden.
+LOOK_MUST_PASS=0
+if lk=$(scripts/check-family-look.py --release 2>&1); then IN+=("$lk")
+elif [ "$LOOK_MUST_PASS" = 1 ]; then echo "NOT GATHERED WHOLE: $lk"; exit 1
+else echo "WARNING (not yet a refusal): $lk"; fi
 # THE LIST euinstaller reads on the phone and on the computer, signed (scripts/release/make-index.py)
 if [ "${#IN[@]}" -gt 0 ]; then
   if ix=$(scripts/release/make-index.py "$OUT" "$TAG" 2>&1); then IN+=("eu-index.json and its signature: $ix")

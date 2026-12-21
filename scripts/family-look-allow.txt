@@ -1,0 +1,101 @@
+# The family look's deliberate exceptions (scripts/check-family-look.py, docs/FAMILY_UI.md §21).
+#
+#   kind | path (a glob; * crosses folders) | text that is on the line, or * for the whole file | the reason, in words
+#
+# An excuse is for a thing that is MEANT to differ: a mark, a dial, a graph's own colours, a picture's own shape.
+# It is never for "not got to yet": what is merely not done stays a finding, so the count says so.
+# `scripts/check-family-look.py --unused` names the lines here that excuse nothing any more.
+
+# ── corners ──────────────────────────────────────────────────────────────────────────────────────────────────────
+corner | app/src/main/kotlin/com/eumeter/app/ui/screens/home/HomeScreen.kt | CutCornerShape(14.dp) | a super-room window is visibly not of the room: hard-cut corners against everything else's rounded ones (its own comment)
+corner | app/src/main/kotlin/com/eumeter/app/ui/motion/Motion.kt | cornerDp.dp | the door animation: the corner moves between a tile's and the screen's while it opens
+corner | app/src/main/kotlin/com/eumeter/app/ui/playground/AnimationPlayground.kt | cornerDp.dp | the animation playground tries the same moving corner as Motion.kt
+corner | ui-core/src/main/kotlin/com/eumeter/ui/panel/PanelCard.kt | size * 0.22f | an app's icon stand-in: the family's icon tile, corner 22 % of its side (FAMILY_UI §18)
+corner | eumessages-desktop/src/main/kotlin/com/eumeter/eumessages/desktop/HomeDesk.kt | size / 4 | an app's icon stand-in drawn at any size: its corner follows its side as an icon's does
+corner | eumessages/src/main/kotlin/com/eumeter/eumessages/MainActivity.kt | if (l.first) big else small | a message bubble: a run from one sender reads as one block, tight corners between its bubbles; the size is the person's "bubbles" choice
+corner | eumessages-desktop/src/main/kotlin/com/eumeter/eumessages/desktop/Main.kt | if (l.first) big else small | a message bubble, as on the phone
+corner | eu-widget-kit/src/main/kotlin/com/eumeter/widgetkit/EuWidgetConfigActivity.kt | * | a picture of a home-screen widget on a stand-in wallpaper, with the corners a launcher gives one; the kit stands alone and does not compile eu-look
+corner | ui-core/src/main/kotlin/com/eumeter/ui/data/MetricDataViews.kt | CornerRadius(2.dp | a graph's own bars
+corner | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExploreDive.kt | CornerRadius( | a graph's own boxes and bars
+corner | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExplorePictures.kt | CornerRadius( | a graph's own bars and the ground under a label drawn inside it
+
+# ── colours ──────────────────────────────────────────────────────────────────────────────────────────────────────
+colour | eu-look/kotlin/com/eumeter/look/EuPalette.kt | * | the family's colours are written here, once
+colour | eu-look/kotlin/com/eumeter/look/EuFamilyTheme.kt | * | the family theme: the light look's steps and the error containers are this theme's own roles
+colour | eu-look/kotlin/com/eumeter/look/EuOrb.kt | * | the orb's own light (FAMILY_UI §18)
+colour | eu-look/desktop/com/eumeter/look/desk/EuWindowBar.kt | "close" | the close button's red under the pointer, as the desktop's own window buttons have it
+colour | app/src/main/kotlin/com/eumeter/app/ui/theme/Theme.kt | * | eumeter's phone theme: the roles' own values are set here
+colour | desktop/src/main/kotlin/com/eumeter/desktop/ui/Theme.kt | * | eumeter's desktop theme: the roles' own values are set here
+colour | ui-core/src/main/kotlin/com/eumeter/ui/theme/*.kt | * | eumeter's shared tones (a note's paper and ink, a metric's own colours): named here, used by name
+colour | ui-core/src/main/kotlin/com/eumeter/ui/note/DiffColors.kt | * | added / removed / conflict / incoming in a note's diff: meanings of their own, named here
+colour | ui-core/src/phone/kotlin/com/eumeter/ui/phone/RingChoiceField.kt | BELL_IN_ORB | the bell drawn inside the orb on the alarm screen: part of that picture
+colour | app/src/main/kotlin/com/eumeter/app/ui/motion/Motion.kt | * | the door animation's own dark and its light edge: a drawn scene, not chrome
+colour | app/src/main/kotlin/com/eumeter/app/ui/screens/home/HomeScreen.kt | 0xFF070504 | the same door's dark, fading into the page
+colour | app/src/main/kotlin/com/eumeter/app/ui/playground/AnimationPlayground.kt | * | the animation playground: a workbench for Motion.kt's scenes, not a page of the app
+colour | eu-widget-kit/src/main/kotlin/com/eumeter/widgetkit/EuWidgetConfigActivity.kt | * | a widget's colours page: the tones being chosen, a stand-in wallpaper, and its own scheme (the kit does not compile eu-look)
+colour | euview/src/main/kotlin/com/eumeter/euview/Settings.kt | * | the accent colours a person may choose between: data, each with its light-look twin
+colour | euview-desktop/src/main/kotlin/com/eumeter/euview/desktop/PdfScreen.kt | * | a PDF annotation's ink on the page: the document's colours, not the window's
+colour | euview-desktop/src/main/kotlin/com/eumeter/euview/desktop/PdfAnnotate.kt | * | a struck-out annotation's red on the page: the document's colours
+colour | eumessages/src/main/kotlin/com/eumeter/eumessages/Theme.kt | * | eumessages' theme: its roles' own values
+colour | eumessages-desktop/src/main/kotlin/com/eumeter/eumessages/desktop/Theme.kt | * | eumessages' theme on the computer: its roles' own values
+colour | eusafe-ui/kotlin/com/eumeter/keys/ui/Theme.kt | * | eusafe's theme: its roles' own values (it outlines fields more visibly, FAMILY_UI's opening)
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/DataExplorer.kt | * | a graph's series colours: each line's own, to be told apart
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/Views.kt | * | the graph's warm / rain / good tones and the years' colours: data, light and dark twins
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExplorePictures.kt | * | a picture's temperature scale and warming stripes: data
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExploreStart.kt | * | each topic's colour and the sky glyph's: the pictures' own
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExploreDive.kt | * | each figure's colour in the deep view: data
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExploreMap.kt | * | a map mark's rain blue: data
+colour | euweather/src/main/kotlin/com/eumeter/euweather/shared/Screen.kt | Model. | a forecast model's own colour on the graph
+colour | eureferences/src/main/kotlin/com/eumeter/eureferences/shared/Reader.kt | * | a highlight's yellow and a selection's blue on a PDF page: the document's colours
+
+# ── filled buttons: each a weighty commit by FAMILY_UI §10, or the live alarm / timer case ─────────────────────────
+filled | app/src/main/kotlin/com/eumeter/app/ui/components/AddToRoomDialog.kt | Move it | the confirm of a warning the person was just shown (§10 table)
+filled | desktop/src/main/kotlin/com/eumeter/desktop/ui/AddToRoomFlow.kt | Move it | the confirm of a warning, as on the phone
+filled | app/src/main/kotlin/com/eumeter/app/ui/screens/home/HomeScreen.kt | Button(onClick = { | "Set it up (recommended)" (the record move: only the folder picker follows) and "Import" of a whole layout: §10 table, one per ask
+filled | app/src/main/kotlin/com/eumeter/app/ui/screens/manage/RoomsManageContent.kt | linkLauncher.launch | "Join a room from a folder": joins this record with other people's; only the picker follows
+filled | app/src/main/kotlin/com/eumeter/app/ui/screens/settings/RecordMoveFlow.kt | Button(onClick = { | "Pick again" / "Try again": the same commit as moving the record, one per ask
+filled | app/src/main/kotlin/com/eumeter/app/ui/screens/settings/SettingsScreen.kt | MoveNudge.request | "Move record to this phone…": the whole record; only the folder picker follows
+filled | app/src/main/kotlin/com/eumeter/app/ui/screens/settings/VaultImportDialogs.kt | Button( | "Import" in the vault preview: a batch into the record
+filled | app/src/main/kotlin/com/eumeter/app/ui/screens/settings/VoiceImportDialogs.kt | Button( | "Import" in the voice-note preview: a batch into the record
+filled | ui-core/src/main/kotlin/com/eumeter/ui/importing/HabitsImportDialogs.kt | Button( | "Import" in the Habits preview: a batch into the record
+filled | app/src/main/kotlin/com/eumeter/app/ui/playground/AnimationPlayground.kt | * | the animation playground: a workbench, not a page of the app
+filled | desktop/src/main/kotlin/com/eumeter/desktop/ui/Components.kt | weighty && !destructive | ConfirmDialog draws filled only when its caller says the confirm is a weighty commit
+filled | desktop/src/main/kotlin/com/eumeter/desktop/ui/EubrowserDataSection.kt | Button(enabled = count > 0 | "Bring in 12": a batch chosen in one go
+filled | desktop/src/main/kotlin/com/eumeter/desktop/ui/RoomsScreen.kt | Button(onClick = { | "Link a shared room folder…": joins this record with other people's; only the picker follows
+filled | ui-core/src/main/kotlin/com/eumeter/ui/panel/AlarmPanelContent.kt | Button( | "OFF" while snoozed and silent: filled in error, the live alarm case
+filled | ui-core/src/phone/kotlin/com/eumeter/ui/phone/RingScreen.kt | Button( | "OFF" on the alarm screen, snoozed and silent: the live alarm case
+filled | ui-core/src/main/kotlin/com/eumeter/ui/panel/TimerPanelContent.kt | Button( | "Stop and record" while a timer runs: the live timer case
+filled | eutime/src/main/kotlin/com/eumeter/euclock/shared/TimersTab.kt | TimerActs.OFF | "Off" of a ringing timer, filled in error: the live timer case
+filled | eumessages/src/main/kotlin/com/eumeter/eumessages/Sharing.kt | Button(enabled = !working | "Import" of a chat export: a batch of messages (§10 table)
+
+# ── bars ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+topbar | desktop/src/main/kotlin/com/eumeter/desktop/ui/App.kt | * | the window's strip on the computer: Back sits in it beside the tabs; a page in a tab has no bar of its own (§5)
+topbar | app/src/main/kotlin/com/eumeter/app/ui/screens/home/HomeScreen.kt | * | the header of an opened tile's card, inside the home: a card's own row, not a page's bar
+topbar | app/src/main/kotlin/com/eumeter/app/ui/playground/AnimationPlayground.kt | * | the animation playground: a workbench, not a page of the app
+
+# ── type ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+font | app/src/main/kotlin/com/eumeter/app/ui/components/pulse/internal/PulseArcCanvas.kt | 64.sp | the pulse dial's figure: a dial's own numeral
+font | ui-core/src/main/kotlin/com/eumeter/ui/capture/PulseArcCanvas.kt | 64.sp | the pulse dial's figure: a dial's own numeral
+font | eutime/src/main/kotlin/com/eumeter/euclock/shared/ClockTab.kt | 44.sp | the clock's own figures
+font | eutime/src/main/kotlin/com/eumeter/euclock/shared/MetronomeTab.kt | 64.sp | the metronome's tempo: a dial's own numeral
+font | eutime/src/main/kotlin/com/eumeter/euclock/shared/Watches.kt | 56.sp | a stopwatch's running time: a dial's own numeral
+font | eusync/src/main/kotlin/com/eumeter/eusync/nearby/NearbyScreen.kt | 40.sp | the pairing code, read across a room and typed on another device
+font | ui-core/src/main/kotlin/com/eumeter/ui/bell/Bell.kt | 9.sp | the count inside the bell's 14 dp badge: nothing of the scale fits in it
+font | euview/src/main/kotlin/com/eumeter/euview/Media.kt | 10.sp | the "10" inside the skip-ten-seconds glyph: part of the icon
+font | app/src/main/kotlin/com/eumeter/app/widget/PanelWidget.kt | 10.sp | a home-screen widget's smallest line, drawn by the launcher at widget sizes
+font | euweather/src/main/kotlin/com/eumeter/euweather/shared/RadarView.kt | 10.sp | the radar picture's scale labels, drawn on the map
+font | eumessages/src/main/kotlin/com/eumeter/eumessages/MainActivity.kt | Text(e, fontSize = 20.sp) | an emoji in the reaction picker: a picture, sized as one
+font | ui-core/src/main/kotlin/com/eumeter/ui/files/*.kt | fontSize = 13.sp | a text file's monospace body, one step under the page's so a line of code fits
+font | ui-core/src/main/kotlin/com/eumeter/ui/note/NoteMarkdown.kt | 19.sp | a list's bullet glyph, drawn larger than its line so it reads as a mark
+font | desktop/src/main/kotlin/com/eumeter/desktop/ui/StandingNotesScreen.kt | 17.sp | the note editor's own text size (the desktop editor's feel was tuned by hand: Noto, this size)
+font | eu-widget-kit/src/main/kotlin/com/eumeter/widgetkit/EuWidgetConfigActivity.kt | * | the picture of a widget is drawn at a launcher's widget sizes, not the page's type scale
+
+# ── filled buttons in eufiles, eusafe and eusync that FAMILY_UI §10's table names as weighty commits ───────────────
+filled | ui-core/src/main/kotlin/com/eumeter/ui/filesmanager/ManagerUi.kt | Back them up | "Back them up": a batch of files at once, after the warning (§10 table)
+filled | ui-core/src/main/kotlin/com/eumeter/ui/filesmanager/ManagerUi.kt | "Back up" | "Back up": the last press before a whole folder is copied into the eumeter folder (§10 table)
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Settings.kt | Bring in $writes | "Bring in 12": a batch chosen in one go (§10 table)
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | if (weighty) Button | eusafe's main button draws filled only when its caller says the act is a weighty commit
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | Label("Recover") | "Recover" in the "One slip found" ask: brings a whole vault onto this device (§10 table)
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | model.beginRecover() | "Yes, bring my vault here": the same commit as Recover, the confirm of its ask
+filled | eusync-desktop/src/main/kotlin/com/eumeter/eusync/desktop/Main.kt | onJoin(text | "Join": joins this record with other people's (§10 table)
+filled | eusync/src/main/kotlin/com/eumeter/eusync/MainActivity.kt | if (weighty) Button | eusync's ask draws filled only when its caller says the confirm is a weighty commit
