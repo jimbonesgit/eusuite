@@ -1,5 +1,6 @@
 package com.eumeter.eumessages
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import android.content.Context
@@ -42,7 +43,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -229,7 +229,7 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             item {
                 OutlinedTextField(
-                    query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50),
+                    query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = EuShapes.Pill,
                     placeholder = { Text("A name or a number") },
                 )
                 // WHAT HAPPENS, said before anyone is picked — it was a paragraph at the bottom of the list
@@ -334,7 +334,7 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
             }
         }.onFailure { chips.say("That contact's address couldn't be read. Type it instead.") }
     }
-    val field = RoundedCornerShape(12.dp)
+    val field = EuShapes.Card
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         if (mailApps.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (a in mailApps) Chip(appLabel(context, a), a, with == a, small = true) { mailApp = a }

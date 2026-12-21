@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.eumeter.look.EuShapes
 
 /**
  * EVERYTHING OF ONE KIND, across every conversation (or one app's, [pkg]), newest first: the
@@ -70,7 +70,7 @@ fun FoundList(store: Store, kind: String, pkg: String? = null, link: (String) ->
             val file = f.msg.media?.let { File(store.mediaDir, it) }
             val bmp by produceState<ImageBitmap?>(null, file) { value = file?.let { withContext(Dispatchers.IO) { decode(it, 360) } } }
             bmp?.let {
-                Image(it, f.title, Modifier.padding(3.dp).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable { shown = file }, contentScale = ContentScale.Crop)
+                Image(it, f.title, Modifier.padding(3.dp).aspectRatio(1f).clip(EuShapes.Small).clickable { shown = file }, contentScale = ContentScale.Crop)
             }
         }
     } else LazyColumn(Modifier.fillMaxSize()) {

@@ -1,5 +1,6 @@
 package com.eumeter.eumessages
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,8 +75,8 @@ fun Mirror(store: Store, open: ((conv: Long) -> Unit)? = null, back: () -> Unit)
         SelectionContainer {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
                 item {
-                    Text("${r.total} messages reached you in the last $WEEKS weeks,", Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = BehindKey("all") }.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyLarge)
-                    Text("in ${r.conversations} conversations.", Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = BehindKey("conversations") }.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text("${r.total} messages reached you in the last $WEEKS weeks,", Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = BehindKey("all") }.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text("in ${r.conversations} conversations.", Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = BehindKey("conversations") }.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyLarge)
                     Text("Tap any figure, square or bar to see what is behind it.", style = MaterialTheme.typography.bodySmall, color = muted)
                     Text("Counted on this phone from what arrived here. What you sent from the other apps is not in it.", style = MaterialTheme.typography.bodySmall, color = muted)
                     Spacer(Modifier.height(20.dp))
@@ -85,17 +85,17 @@ fun Mirror(store: Store, open: ((conv: Long) -> Unit)? = null, back: () -> Unit)
                     Spacer(Modifier.height(8.dp))
                     com.eumeter.look.EuWeekHours(Array(7) { d -> DoubleArray(24) { h -> r.byHour[d][h].toDouble() } }, onHour = { d, h -> behind = BehindKey("hour", d, h) })
                     Spacer(Modifier.height(8.dp))
-                    Text("${r.night} of them arrived between midnight and six.", Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = BehindKey("night") }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text("${r.night} of them arrived between midnight and six.", Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = BehindKey("night") }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(20.dp))
                     Text("Through", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                 }
                 items(r.byApp, key = { it.first }) { (pkg, n) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = BehindKey("through", pkg = pkg) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = BehindKey("through", pkg = pkg) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         AppIcon(pkg, 26); Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("${appLabel(context, pkg)} · $n", style = MaterialTheme.typography.bodyMedium)
-                            Box(Modifier.fillMaxWidth(n.toFloat() / r.byApp.first().second).height(6.dp).clip(RoundedCornerShape(3.dp)).background(accentBrush()))
+                            Box(Modifier.fillMaxWidth(n.toFloat() / r.byApp.first().second).height(6.dp).clip(EuShapes.Pill).background(accentBrush()))
                         }
                     }
                 }
@@ -140,7 +140,7 @@ private fun BehindList(b: MirrorBehind, context: android.content.Context, open: 
                 Spacer(Modifier.height(8.dp))
             }
             items(b.conversations, key = { "c${it.conv}" }) { c ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).then(if (open != null) Modifier.clickable { open(c.conv) } else Modifier).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(EuShapes.Small).then(if (open != null) Modifier.clickable { open(c.conv) } else Modifier).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(c.pkg, 26); Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c.title.ifBlank { "No name" }, style = MaterialTheme.typography.bodyLarge)
@@ -150,7 +150,7 @@ private fun BehindList(b: MirrorBehind, context: android.content.Context, open: 
             }
             items(b.arrivals.size, key = { "a$it" }) { i ->
                 val a = b.arrivals[i]
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).then(if (open != null) Modifier.clickable { open(a.conv) } else Modifier).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(EuShapes.Small).then(if (open != null) Modifier.clickable { open(a.conv) } else Modifier).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(a.pkg, 26); Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(a.title.ifBlank { "No name" }, style = MaterialTheme.typography.bodyLarge)

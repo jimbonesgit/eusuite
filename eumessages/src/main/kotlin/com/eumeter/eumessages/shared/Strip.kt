@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 
 /*
  * THE STRIP AND AN APP'S OWN PLACE (shared/Places.kt), one copy for the phone and the computer.
@@ -81,7 +81,7 @@ fun AppStrip(entries: List<StripEntry>, at: String, look: HomeLook, go: (String)
             for (e in entries) androidx.compose.runtime.key(e.place) {
                 val on = e.place == at
                 Column(
-                    Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) c.secondaryContainer else Color.Transparent)
+                    Modifier.clip(EuShapes.Card).background(if (on) c.secondaryContainer else Color.Transparent)
                         .combinedClickable(onClick = { go(e.place) }, onLongClick = { if (Places.isApp(e.place)) hold(e.place) })
                         .semantics { role = Role.Tab; selected = on }
                         .defaultMinSize(minWidth = 64.dp).widthIn(max = 92.dp).padding(horizontal = 8.dp, vertical = 6.dp),

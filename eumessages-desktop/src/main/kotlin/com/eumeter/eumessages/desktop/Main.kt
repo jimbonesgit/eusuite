@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.EuShapes
 import com.eumeter.look.desk.euMouseBack
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -659,7 +660,7 @@ private fun Inbox(
             }
         }
         if (!arranging) Row(
-            Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(EuShapes.Pill).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
@@ -834,7 +835,7 @@ private fun ListHead(text: String) {
 @Composable
 private fun MailClosed(openEumail: () -> Unit) {
     Row(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("eumail is closed", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -922,7 +923,7 @@ private fun MailSettings(store: Store, mail: DeskEumail) {
 @Composable
 private fun Notice(text: String) {
     SelectionContainer {
-        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -931,8 +932,8 @@ private fun Notice(text: String) {
 internal fun Chip(label: String, on: Boolean, small: Boolean = false, icon: String? = null, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(if (on) c.primary.copy(alpha = 0.20f) else c.surfaceVariant.copy(alpha = if (small) 0.6f else 1f))
-            .then(if (on) Modifier.border(1.dp, accentBrush(), RoundedCornerShape(50)) else Modifier)
+        Modifier.clip(EuShapes.Pill).background(if (on) c.primary.copy(alpha = 0.20f) else c.surfaceVariant.copy(alpha = if (small) 0.6f else 1f))
+            .then(if (on) Modifier.border(1.dp, accentBrush(), EuShapes.Pill) else Modifier)
             .clickable(onClick = onClick).padding(horizontal = if (small) 10.dp else 12.dp, vertical = if (small) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1316,7 +1317,7 @@ private fun ThreadPane(
                 Text(handLine, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 11.dp)) {
+                Box(Modifier.weight(1f).clip(EuShapes.Sheet).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 11.dp)) {
                     if (draft.isEmpty()) Text(if (viaPhone) "Message — sent by your phone" else "Message", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                     BasicTextField(
                         draft, { draft = it; store.setDraft(id, it) }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary), maxLines = 8,
@@ -1465,7 +1466,7 @@ private fun Picture(store: Store, name: String, app: String) {
     val bmp: ImageBitmap? = remember(name, stamp) {
         if (stamp > 0) runCatching { org.jetbrains.skia.Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }.getOrNull() else null
     }
-    if (bmp != null) Image(bmp, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 320.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Fit)
+    if (bmp != null) Image(bmp, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 320.dp).heightIn(max = 320.dp).clip(EuShapes.Small), contentScale = ContentScale.Fit)
     else SelectionContainer {
         Text(
             if (stamp > 0) "A picture eumessages cannot draw. Its file is ${file.path}."
@@ -1491,7 +1492,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) 
     }
     var open by remember(lines.firstOrNull()?.id) { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val chipMod = Modifier.clip(RoundedCornerShape(4.dp)).background(c.surfaceVariant).border(1.dp, c.outlineVariant, RoundedCornerShape(4.dp))
+        val chipMod = Modifier.clip(EuShapes.Badge).background(c.surfaceVariant).border(1.dp, c.outlineVariant, EuShapes.Badge)
             .clickable { open = !open }.padding(horizontal = 6.dp, vertical = 2.dp)
         if (chips.isEmpty()) Text("Reaction taken back", chipMod, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         for (ch in chips) Text(

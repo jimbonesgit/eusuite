@@ -25,12 +25,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -276,7 +276,7 @@ fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (c.remindAt > 0) Text("Set for ${momentLabel(context, c.remindAt)}.", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(note, { note = it }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(), placeholder = { Text("A word to yourself (optional)") })
+                OutlinedTextField(note, { note = it }, singleLine = true, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth(), placeholder = { Text("A word to yourself (optional)") })
                 if (eumeterHere) Row(Modifier.fillMaxWidth().clickable { inEumeter = !inEumeter }.padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Also in eumeter's reminders", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     EuSwitch(inEumeter, { inEumeter = it })

@@ -6,6 +6,7 @@ import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.eumessages.signal.SignalLink
 import com.eumeter.eumessages.signal.SignalWords
@@ -748,7 +749,7 @@ private fun Inbox(
         } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (!searching && (picking != null || archived || later || space != null || communities)) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(26.dp),
+                    value = query, onValueChange = { query = it }, singleLine = true, shape = EuShapes.Pill,
                     placeholder = { Text(if (inApp != null) "Search in ${appLabel(context, inApp)}" else "Search names and messages") }, modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, "Close search") }
@@ -942,7 +943,7 @@ private fun HeldBack(s: Source) {
     val context = LocalContext.current; val chips = LocalChips.current
     val app = appLabel(context, s.pkg)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable { if (!InboxService.open(context, s.pkg, "")) chips.say("$app didn't open.") }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1236,7 +1237,7 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
                 for (sp in spaces) Row(Modifier.fillMaxWidth().clickable { put(sp) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(sp, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (sp == c.space) FontWeight.Bold else FontWeight.Normal)
                 }
-                OutlinedTextField(name, { name = it }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("A new group's name") })
+                OutlinedTextField(name, { name = it }, singleLine = true, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("A new group's name") })
             }
         },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { put(name) }) { EuLabel("Add") } },
@@ -1294,7 +1295,7 @@ private fun Setup(store: Store, access: Boolean, askAccess: () -> Unit, deliver:
             style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(14.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth().clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(vertical = 4.dp)) {
             SetupRow(
                 "Read other apps' messages", if (access) "On" else "Off",
                 "WhatsApp, Signal and the rest, read from the notifications they show; replies go back through them. Needs Android's notification access.",
@@ -1357,7 +1358,7 @@ private fun SetupRow(title: String, state: String, about: String, act: String?, 
 @Composable
 private fun AccessLost(askAccess: () -> Unit, smsApp: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(EuShapes.Card)
             .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = askAccess).padding(14.dp),
     ) {
         Text(
@@ -1659,7 +1660,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
         // the find bar: the words, which match of how many, older / newer, close
         if (finding) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = find, onValueChange = { find = it; findAt = 0 }, singleLine = true, shape = RoundedCornerShape(26.dp),
+                value = find, onValueChange = { find = it; findAt = 0 }, singleLine = true, shape = EuShapes.Pill,
                 placeholder = { Text("Search in this conversation") }, modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
@@ -1726,7 +1727,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
         // written and waiting: for its time, or for the seconds in which it can still be taken back
         for (p in pending) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalAlignment = Alignment.End) {
             Text(
-                p.text, Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                p.text, Modifier.widthIn(max = 320.dp).clip(EuShapes.Card).border(1.dp, MaterialTheme.colorScheme.outline, EuShapes.Card).padding(horizontal = 12.dp, vertical = 7.dp),
                 style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1781,7 +1782,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
             }
             OutlinedTextField(
                 value = draft, onValueChange = { draft = it; failed = false }, modifier = Modifier.weight(1f), maxLines = 5,
-                shape = RoundedCornerShape(20.dp), placeholder = { Text(if (canReply) "Reply through $app" else "Write here, send in $app") },
+                shape = EuShapes.Sheet, placeholder = { Text(if (canReply) "Reply through $app" else "Write here, send in $app") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             val ready = draft.isNotBlank()
@@ -1948,7 +1949,7 @@ private fun BubbleBody(
             if (file != null) {
                 val bmp by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { decode(file, 1024) } }
                 bmp?.let {
-                    Image(it, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 296.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(8.dp)).clickable { show(file) }, contentScale = ContentScale.Fit)
+                    Image(it, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 296.dp).heightIn(max = 360.dp).clip(EuShapes.Small).clickable { show(file) }, contentScale = ContentScale.Fit)
                 }
             }
             // A WHATSAPP BACKUP'S FILE, shown where it lies (picture, video's poster frame, voice message): read when the
@@ -2047,7 +2048,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) 
     }
     var open by remember(lines.firstOrNull()?.id) { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val chipMod = Modifier.clip(RoundedCornerShape(4.dp)).background(c.surfaceVariant).border(1.dp, c.outlineVariant, RoundedCornerShape(4.dp))
+        val chipMod = Modifier.clip(EuShapes.Badge).background(c.surfaceVariant).border(1.dp, c.outlineVariant, EuShapes.Badge)
             .combinedClickable(onClick = { open = !open }, onLongClick = { open = !open }).padding(horizontal = 6.dp, vertical = 2.dp)
         if (chips.isEmpty()) Text("Reaction taken back", chipMod, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         for (ch in chips) Text(
@@ -2091,7 +2092,7 @@ private fun LinkedReact(doors: LinkedDoors, m: Msg, reactions: List<Msg>, tint: 
                 ) { Text(e, fontSize = 20.sp) }
             }
             OutlinedTextField(
-                value = typed, onValueChange = { typed = it }, singleLine = true, shape = RoundedCornerShape(12.dp), placeholder = { Text("Another emoji") },
+                value = typed, onValueChange = { typed = it }, singleLine = true, shape = EuShapes.Card, placeholder = { Text("Another emoji") },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).width(220.dp),
                 trailingIcon = { if (SignalWords.emoji(typed) != null) IconButton(onClick = { SignalWords.emoji(typed)?.let(::give) }) { Icon(Icons.Outlined.Check, "React with it") } },
             )

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -40,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import com.eumeter.look.EuShapes
 
 /** What a backup's file looks like in its bubble, once read ([waInline]); null = gone or out of reach: the named line stays. */
 class WaShown(val kind: WaMedia.Kind, val thumb: ImageBitmap?, val length: Long?)
@@ -76,7 +76,7 @@ fun WaInlineMedia(ref: String, shown: WaShown, showPicture: (Uri) -> Unit, say: 
         WaMedia.Kind.PICTURE, WaMedia.Kind.VIDEO -> Box(Modifier.padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
             Image(
                 shown.thumb!!, if (shown.kind == WaMedia.Kind.VIDEO) "Video" else "Picture",
-                Modifier.widthIn(max = 296.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                Modifier.widthIn(max = 296.dp).heightIn(max = 360.dp).clip(EuShapes.Small).clickable {
                     val uri = WaMedia.uri(context, ref) ?: return@clickable say("That file is out of reach now.")
                     if (shown.kind == WaMedia.Kind.PICTURE) showPicture(uri) else if (!play(context, uri, "video/*")) say("No app on this phone plays videos.")
                 },

@@ -60,6 +60,7 @@ import com.eumeter.look.EuDragColumn
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuViewOption
 
 /*
@@ -311,7 +312,7 @@ private fun Head(title: String, app: String, stamp: String) {
 fun ReactionLine(emoji: String, text: String, stamp: String, ring: Boolean) {
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
-        SelectionContainer(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(if (ring) c.primary.copy(alpha = 0.16f) else Color.Transparent).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        SelectionContainer(Modifier.clip(EuShapes.Card).background(if (ring) c.primary.copy(alpha = 0.16f) else Color.Transparent).padding(horizontal = 10.dp, vertical = 4.dp)) {
             Text((if (emoji in text) "" else "$emoji ") + text + (if (stamp.isEmpty()) "" else " · $stamp"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }

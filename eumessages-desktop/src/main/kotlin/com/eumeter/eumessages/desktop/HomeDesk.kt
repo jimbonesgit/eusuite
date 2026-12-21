@@ -70,6 +70,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
+import com.eumeter.look.EuShapes
 
 /*
  * THE COMPUTER'S SIDE OF THE HOME'S THREE VIEWS (the shared HomeParts, PeopleGrid, ByApp, Kinds): what an app's icon is
@@ -193,7 +194,7 @@ internal fun FoundList(store: Store, link: Link?, kind: String, pkg: String?, to
             val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file) {
                 value = withContext(Dispatchers.IO) { runCatching { org.jetbrains.skia.Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }.getOrNull() }
             }
-            bmp?.let { Image(it, f.title, Modifier.padding(3.dp).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable { open(f.conv, f.msg.id) }, contentScale = ContentScale.Crop) }
+            bmp?.let { Image(it, f.title, Modifier.padding(3.dp).aspectRatio(1f).clip(EuShapes.Small).clickable { open(f.conv, f.msg.id) }, contentScale = ContentScale.Crop) }
         }
     } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         items(found, key = { it.msg.id }) { f ->

@@ -1,5 +1,6 @@
 package com.eumeter.eumessages
 
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import android.content.Context
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -169,7 +169,7 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
                 Spacer(Modifier.height(18.dp))
                 Text("Conversation", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(title, { title = it }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(), placeholder = { Text("Its name") })
+                OutlinedTextField(title, { title = it }, singleLine = true, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Its name") })
                 Text("Joins the conversation of this name if eumessages already has one. Messages already here are not doubled.", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted)
                 Spacer(Modifier.height(18.dp))
                 Text("Which of these is you?", style = MaterialTheme.typography.titleMedium)

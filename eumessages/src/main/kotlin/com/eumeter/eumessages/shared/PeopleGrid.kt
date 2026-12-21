@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.grid.EditTileLook
 import com.eumeter.ui.grid.GridEdit
 import com.eumeter.ui.grid.PagedTile
@@ -189,7 +189,7 @@ private fun TileFace(doors: GridDoors, p: Placed, cell: TilePlacement.Cell, arra
     val unread = c?.unread ?: p.members.sumOf { it.unread }
     val colors = MaterialTheme.colorScheme
     val tint = c?.tint
-    val shape = RoundedCornerShape(12.dp)
+    val shape = EuShapes.Card
     val title = c?.title ?: p.tile.ref
     val size = faceSize(cell)
     val small = cell.rowSpan <= 2 || cell.colSpan <= 1
@@ -263,7 +263,7 @@ private fun TilePicker(on: List<Tile>, spaces: List<String>, convs: List<Person>
         title = { Text("On the grid") },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(spaces, key = { "s$it" }) { sp -> Line("space", sp, sp) { Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) } }
+                items(spaces, key = { "s$it" }) { sp -> Line("space", sp, sp) { Box(Modifier.size(38.dp).clip(EuShapes.Small).background(MaterialTheme.colorScheme.surfaceVariant)) } }
                 items(convs, key = { it.id }) { c -> Line("conv", c.id.toString(), c.title) { doors.face(c, 38, true) } }
             }
         },

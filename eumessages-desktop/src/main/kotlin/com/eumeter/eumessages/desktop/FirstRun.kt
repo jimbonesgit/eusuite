@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 
 /**
  * THE EMPTY INBOX, FIRST RUN (docs/USABILITY_2026-11-21.md F4, U27: it said
@@ -49,7 +49,7 @@ internal fun FirstRun(store: Store, bus: Bus?, link: Link?, new: () -> Unit, set
         return
     }
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceContainerHigh).padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
+        Column(Modifier.fillMaxWidth().clip(EuShapes.Card).background(c.surfaceContainerHigh).padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
             Text("Nothing has arrived yet", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text("Messages get here by any of these. Each is yours to set up or leave; all of them are in Settings too.",
