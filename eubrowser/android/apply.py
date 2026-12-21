@@ -545,7 +545,8 @@ def main(src):
     sheet = "src/main/java/org/mozilla/fenix/translations/TranslationsDialogBinding.kt"
     edit(sheet, "the sheet's to",
          "sessionTranslationsState.translationEngineState?.initialToLanguage(translateToLanguages)\n",
-         "sessionTranslationsState.translationEngineState?.let { it.initialToLanguage(translateToLanguages) ?: reading }\n")
+         # (also where Firefox has said nothing at all of the page yet: Jim, "even if browser hasnt detected")
+         "sessionTranslationsState.translationEngineState?.initialToLanguage(translateToLanguages) ?: reading\n")
     edit(sheet, "the sheet's from",
          """                val fromSelected =
                     sessionTranslationsState.translationEngineState?.initialFromLanguage(translateFromLanguages)

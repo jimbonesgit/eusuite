@@ -688,7 +688,17 @@ is shown and "to" is empty, "to" becomes the first of the person's languages the
 that same language it is emptied instead, so the one thing left to choose is what the page is in. A "to" the
 person or Firefox already set is never changed. Test: `python3 eubrowser/desktop/tests/translate_browser_test.py`
 (a copy of the engine, pages from files, nothing fetched): control and layer, 6 checks.
-Not done: the panel for selected text, and Firefox for Android (its translate sheet is Fenix code).
+Not done: the panel for selected text.
+
+**On the phone** (Firefox for Android): done as two named edits of the sheet's binding in `android/apply.py`
+("the sheet's to", "the sheet's from", 2026-12-17). "to" is the app's own language wherever Firefox leaves it at
+"Choose a language": a page it took to be in that language, a page it could not tell, and since 2026-12-21 also a
+page it has said nothing about yet (the engine's state still empty); "from" is then left open. A site translated
+once stays translated through its links and background tabs by `android/layer/translate/` (one line in Core.kt),
+the same rules as the desktop's `EubrowserTranslateSites.sys.mjs`. Tests: `android/tests/translate_site_test.sh`
+(the rules, on this computer: all passed 2026-12-21); the edits' anchors were checked against the fetched tree
+as Mozilla shipped it (160.0, each found once). The 2026-12-21 change to "to" is in no built APK yet, and none of
+this has been seen on a real phone.
 
 ## Waiting on Jim — small but noticeable
 
