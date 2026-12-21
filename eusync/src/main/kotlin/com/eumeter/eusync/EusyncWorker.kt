@@ -1058,7 +1058,10 @@ class EusyncWorker(
                 "eusync-quick-periodic",
                 ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<EusyncWorker>(15, TimeUnit.MINUTES)
-                    .setConstraints(NET_IDLE)
+                    // NOT held back by a low battery (2026-12-21): under about 15 to 20 % and off the charger
+                    // the phone made no timed look at all, Unrestricted or not, and what the computer had
+                    // recorded waited for a press. Two small requests; the six-hourly pass and books still wait.
+                    .setConstraints(NET)
                     .gentleRetry()
                     .setInputData(
                         androidx.work.Data.Builder()
