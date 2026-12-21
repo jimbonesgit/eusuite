@@ -861,6 +861,91 @@ against twenty before); contrasting places elsewhere (never a default country). 
 a question's page keeps "What this rests on" folded. `WorldTest`, `ExploreScreensPreview` (start, topic, two places, desk).
 Previewed with made-up data only; not seen on a phone.
 
+## Explore goes down (2026-12-21)
+
+Jim, 2026-12-21: "The map can be more interactive, and the quick visuals like month circle etc can be interactive like tap them
+again for details and get ranges sds more spread info than point estimates … keeping that initial level and letting it
+be explored deeper and deeper always … a bunch of rabbit holes but doesn't overwhelm too much info at once ever".
+
+**The first level is as it was.** What it gained: one quiet line with the fold's arrow under the dial ("July, year by
+year"), and one small button in the map's empty corner. Everything else is one tap down.
+
+**Going down** (`shared/ExploreDive.kt`, workings in `core/YearSpread.kt`). A picture pressed again opens ONE panel in
+place, under it. Every thing drawn in the panel is a way further down, one step at a time:
+
+| From | A tap opens | What it shows |
+|---|---|---|
+| the dial: the month picked, tapped again; the figures in its middle; the line under it (the small dials of compared places too) | **the month** | each figure (daytime high, night's low, precipitation, wet days; frost days, hottest day, coldest night, mean behind "More figures"; snow, sunshine, wind once fetched) as a line from the lowest year to the highest, the middle half as a box, the median across; compared places on one scale |
+| a figure's row | **its years** | a dot a year over the middle half and the median; the range with its years, the middle half, mean and standard deviation, how many years and which were left out; the years that stand apart, named; every year as a table; the source |
+| a year (tap it, or a year that stands apart) | **that month's days** | a dot a day, each over the same date in all the years (whisker, box); a day tapped is said against its date; the month's figure and how many years it beats; the days as a table |
+| "All of 2003" | **the year's course** | the year's twelve months, each over that month's spread; a month there opens its days, or its years |
+| "How often" | **the days counted by value** | a bar per round step, the dry days of a total counted apart; a bar tapped gives its count, share and in how many years |
+| a subject's big picture (Warmth, Rain, Frost, Sun, Wind) | **the twelve months as spreads** | whisker and box per month, the figure switchable; a month opens its years. "Is it changing" opens every year's mean |
+
+The way back is the trail at the top of the panel (every stop passed is a word to press), Back (Escape), and the fold's
+arrow, which closes it. A stop already passed is gone back to, so the trail never grows in circles, and the trail is
+kept scrolled to its end, so the stop one is at is always the word in sight. Each stop has one drawing and a few
+sentences of figures (selectable). The years, the days and "how often" also fold their table under them (sort, filter,
+CSV), and every stop but the month's first one folds its source (grid point, each request and when, how the figure is
+worked out).
+
+**Honest about short records.** One year is no spread: the figure is said, nothing is drawn. The middle half and the
+standard deviation are said from 5 years on, a year is called unusual (beyond 1.5 times the middle half's width from it)
+from 8 on, and the sentence always says "from N years" and names the years left out for having under 90% of their days
+known. The standard deviation is not said for counts of days (lopsided, whole numbers). `SpreadTest` has the made-up
+series: gaps, a one-year record, three years, leap days, years the table lacks.
+
+**The map** (`WorldMap` in `shared/ExplorePictures.kt`, `shared/ExploreMap.kt`, the arithmetic in `core/World.kt`
+`WorldView`). It had a tap and nothing else. Now: two fingers pinch it up to eight times closer; once closer than the
+whole world a finger (or the mouse) drags it, while at the whole world a drag is still the page's; Ctrl and the wheel
+come closer about the pointer, and the wheel alone goes back out. A tap on any saved place or any spot opens that
+place's year, as before (every saved place answers, wherever the map stands). A HOLD on a place or a spot puts it beside
+the place looked at (Compare goes on by itself). The button in the corner opens the tools: Closer, Further, Whole world,
+what a hold does, and the layers: Day and night; Now (each place's kept forecast); Usual high, Usual low, Usual rain for
+this month (each place's kept thirty years). A layer writes its figure at every place it has one for, and names appear
+at all saved places from twice closer. NOTHING IS FETCHED FOR A LAYER: a place never opened stays a ring and the layer
+says for how many of the places it could speak. No new service.
+
+Snow, sunshine and wind: the Sun and Wind pictures need the archive's extra columns, the one request more that a
+sunshine question already makes; it is made when the picture is pressed, and said while it runs.
+
+**Seen, and not seen.** Tests, all on made-up days and made-up kept answers, the network stood in to refuse:
+`SpreadTest` (the statistics, the map's arithmetic), `ExploreDiveTest` (the trail; the dial's second tap; the map
+tapped, held, dragged and wheeled with made-up fingers), `MapLayersTest` (a layer's figures come only from what is kept,
+an out-of-date forecast gives no "now", nothing is asked of the network), `ExploreScreensPreview` (every stop drawn at
+360 dp, the desktop width, two places, the map's tools: `build/preview/explore-dive-*.png`, `explore-map-tools.png`).
+Every one of those pictures was looked at; three faults were found that way and mended (the trail hid the stop one was
+at from the fourth step down, a line was cut short at phone width, a sentence began in lower case).
+
+NOT seen, by anyone: any of it on a real phone, or with real weather. The pinch with two real fingers (its arithmetic
+is tested, the gesture itself is not: the test harness sends one finger). How the map's drag sits inside the page's own
+scroll and the pager's swipe on a phone. A layer's figures drawn on the map (they are tested as figures; the one
+picture of the tools has no kept forecast, so it shows none). Snow, sunshine and wind fetched from the real archive.
+
+**The module's tests and memory** (found 2026-12-21, not mended). `:euweather-desktop:test` run whole peaks at about
+6.5 GB of the 7 GB a build may hold (`scripts/gb`), because it draws the app's screens many times in one go. It passed
+whole once on this day (after a separate compile); the other whole runs were ended by the kernel. A run so ended
+leaves NO result, while the result files of the last good run stay on disk and read as if they were new: nine builds
+went that way on this day (one of them a measuring test of mine that kept its pictures), two on 2026-12-20. A heap
+limit for the test JVM and a JVM per test class were each tried, but only in builds that were also compiling, so
+neither was given a fair trial; both were taken out again and the build file is as it was. What worked every time:
+compile first (`scripts/gb :euweather-desktop:compileKotlin :euweather-desktop:compileTestKotlin`), then run the
+classes in three parts with `--tests` (the parts peaked at 4.3, 2.7 and 1.0 GB), and read each run's own exit code
+and the result files' times, not only the files. So run, on the code as committed: 37 classes, 242 tests, none
+failed, 2 skipped (two store pictures, not of this work).
+
+**Figures that do not arrive in drawn scenes** (found 2026-12-21, open, older than this work). In the drawn test
+scenes the start page often stays at "Reading the years…": the dial and the cards' figures never come, however many
+frames are drawn. Measured on a made-up Berlin, thirty rounds each: on the commit before this work the figures came
+in 2 rounds of 30; on this work in 8, 5 and 6 of 30 in three runs; a bare stand-in doing the same "work it out off
+the main thread, then show it" came in 30 of 30 every time. Ruled out: slowness (the working-out takes 60 to 75 ms
+the first time, 2 to 8 ms after); a change notice not sent (sending it by hand brought none of 25 back); work still
+running (in a round that never arrives the worker threads stand idle). The cause is NOT found. Not known: whether the
+real app ever does this (there the days come from the store a moment after the page opens, which is another order of
+events). What it means for the pictures: of the thirteen Explore scenes drawn for
+this work, five (start, start-topic, start-two, dive-months, map-tools) were drawn without the dial's figures; the
+eight that show a stop gone down had them.
+
 ## Not built
 
 More map layers (satellite, model fields — the latter needs a bake of our

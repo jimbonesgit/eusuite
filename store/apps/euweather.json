@@ -56,6 +56,10 @@
      "text": "Thirty years of climate behind each date."
     },
     {
+     "title": "Spreads, not single figures",
+     "text": "From any picture in Explore, down a step at a time: the range, the middle half and the standard deviation over thirty years, each year, each day."
+    },
+    {
      "title": "Sun",
      "text": "Rise, set and length of the day."
     }
@@ -227,6 +231,16 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-21",
+   "items": [
+    "Explore goes deeper, a step at a time: tap the month on the dial again and its figures open as spreads over thirty years; tap a figure for every year, a year for its days, and on down.",
+    "Each step says the range and its years, the middle half, the standard deviation, how many years it rests on and which years stand apart, with the table and the source folded under it.",
+    "The pictures of warmth, rain, frost, sun and wind open month by month with every year's spread.",
+    "Explore's map comes closer with two fingers (Ctrl and the wheel on a computer) and can be dragged. Hold a place or a spot to put it beside the one you are looking at.",
+    "The map's corner button has layers: the temperature now, and the usual high, low and rain of the month, at every place you keep."
+   ]
+  },
   {
    "date": "2026-12-20",
    "items": [
