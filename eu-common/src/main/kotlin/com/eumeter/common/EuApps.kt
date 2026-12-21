@@ -97,7 +97,14 @@ object EuApps {
      */
     val EUINSTALLER = App("euinstaller", "com.eumeter.euinstaller", "euinstaller", "gets the family's apps and keeps them up to date", motto = "know thy updates")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC, EUINSTALLER)
+    /**
+     * eukeyboard (docs/EUKEYBOARD.md, 2026-12-21): the family's phone keyboard: HeliBoard under a layer of ours
+     * (eukeyboard/), swipe typing by an open engine, the person's learnt words as plain files eusync may carry.
+     * No internet permission, ever. Phone only.
+     */
+    val EUKEYBOARD = App("eukeyboard", "com.eumeter.eukeyboard", null, "a keyboard that learns your words and keeps them yours", motto = "know thy words")
+
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC, EUINSTALLER, EUKEYBOARD)
 
     /**
      * NAMES APPS HAD BEFORE A RENAME → the name now (Jim, 2026-11-22: eulock → eusafe, euclock → eutime).

@@ -38,6 +38,7 @@
         <package android:name="com.eumeter.eustudio" />
         <package android:name="com.eumeter.eureferences" />
         <package android:name="com.eumeter.eumusic" />
+        <package android:name="com.eumeter.eukeyboard" />
         <!-- an eu:// link is opened by whichever family app takes it -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

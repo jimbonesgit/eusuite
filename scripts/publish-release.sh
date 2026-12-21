@@ -18,7 +18,8 @@ PHONE=(app eusync euhome eumaps euweather euview eufiles eumessages eusafe eutim
 DESK=(desktop euhome-desktop eusync-desktop eufiles-desktop euview-desktop eumessages-desktop eusafe-desktop eutime-desktop
       euweather-desktop eubooks-desktop eucalendar-desktop eustudio-desktop eureferences-desktop euinstaller-desktop)
 LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk euoffice/android/out/euoffice.apk
-            eutube/android/out/eutube-universal.apk)   # (eutube's one file is for phones and TVs alike)
+            eutube/android/out/eutube-universal.apk    # (eutube's one file is for phones and TVs alike)
+            eukeyboard/android/out/eukeyboard.apk)
 name_of() { case "$1" in app|desktop) echo eumeter ;; *) echo "${1%-desktop}" ;; esac; }
 
 if [ "${1:-}" = build ]; then
@@ -30,7 +31,7 @@ if [ "${1:-}" = build ]; then
   echo "This release is number ${V% *}, named ${V#* } (gradle/eu-version.properties: commit it with the release)."
   echo "Building ${#PHONE[@]} phone apps (release key) and ${#DESK[@]} computer packages. The layer apps' phone builds:"
   echo "  eubrowser/android/build.sh --release, eumail/android/build.sh --release, euoffice/android/build.sh --release,"
-  echo "  eutube/android/build.sh --release (each long; one at a time)"
+  echo "  eutube/android/build.sh --release, eukeyboard/android/build.sh --release (each long; one at a time)"
   # Memory and the packing folder as the install scripts learned them (scripts/eu-build-report.sh: the whole family in
   # one build ran out of class space; /tmp is in memory and filled up, leaving cut-off packages). If it still fails,
   # what is missing is built once more, one thing at a time.

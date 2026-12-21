@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eusafe     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eusafe eutime eubooks eucalendar eustudio eureferences eumusic euinstaller eubrowser eumail euoffice eutube. Naming apps is how a new or risky one goes on by itself
+# eusafe eutime eubooks eucalendar eustudio eureferences eumusic euinstaller eubrowser eumail euoffice eutube eukeyboard. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -35,14 +35,14 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(euinstaller eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eureferences eumusic eubrowser eumail euoffice eutube)
+ALL_APPS=(euinstaller eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eureferences eumusic eubrowser eumail euoffice eutube eukeyboard)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eureferences|eumusic|euinstaller|eubrowser|eumail|euoffice|eutube) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eureferences|eumusic|euinstaller|eubrowser|eumail|euoffice|eutube|eukeyboard) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -64,6 +64,7 @@ task_of() {
     eumail)     ;;   # nor this one (eumail/CLAUDE.md)
     euoffice)   ;;   # nor this one (euoffice/CLAUDE.md)
     eutube)     ;;   # nor this one (eutube/CLAUDE.md)
+    eukeyboard) ;;   # nor this one (eukeyboard/CLAUDE.md)
     *)          echo ":$1:assembleDebug" ;;
   esac
 }
@@ -74,6 +75,7 @@ apk_of() {
     eubrowser)  echo "eubrowser/android/out/eubrowser.apk" ;;
     eumail)     echo "eumail/android/out/eumail.apk" ;;
     euoffice)   echo "euoffice/android/out/euoffice.apk" ;;
+    eukeyboard) echo "eukeyboard/android/out/eukeyboard.apk" ;;
     # eutube (Jim, 2026-12-07): its build makes one APK per kind of processor; the phone's own kind goes on,
     # else the one that fits every kind. The same APK is the TV's; this script installs to the phone it found.
     eutube)     abi=$("$ADB" -s "$TARGET" shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
@@ -188,7 +190,7 @@ install_to() { # install_to <app> <apk> <package>
   eu_result "$1" ok "installed, checked on the phone (the build of $(date -r "$2" '+%d %b %H:%M'))"
 }
 
-# eubrowser, eumail, euoffice and eutube are NOT Gradle modules of this repo (their CLAUDE.md): each is built by
+# eubrowser, eumail, euoffice, eutube and eukeyboard are NOT Gradle modules of this repo (their CLAUDE.md): each is built by
 # <app>/android/build.sh, which takes from minutes to hours, so they are never rebuilt here. This installs the
 # app that script last built and says how old that build is; with no build yet the report says so.
 for app in "${APPS[@]}"; do
