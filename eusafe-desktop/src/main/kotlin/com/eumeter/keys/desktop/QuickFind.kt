@@ -1,0 +1,224 @@
+package com.eumeter.keys.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.keys.core.EntryHistory
+import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Kinds
+import com.eumeter.keys.core.Totp
+import com.eumeter.keys.ui.Hint
+import com.eumeter.keys.ui.Label
+import com.eumeter.keys.ui.LockModel
+import com.eumeter.keys.ui.Section
+
+/**
+ * QUICK FIND (docs/EUSAFE.md §14.20): what is found and what is copied, apart from the window, so a test holds it.
+ * Nothing here reads a secret until the person picks a row.
+ */
+object QuickFinder {
+    const val SHOWN = 8
+
+    /**
+     * The rows for what was typed: nothing typed, the most recently used; else every kept entry that matches
+     * as home's search matches, those whose NAME begins with it first, then those whose name holds it, then the
+     * rest, each group in the order given (most recently used first). Never by alphabet.
+     */
+    fun hits(byUse: List<EntryHistory>, typed: String, max: Int = SHOWN): List<EntryHistory> {
+        val q = typed.trim().lowercase()
+        if (q.isEmpty()) return byUse.take(max)
+        val m = byUse.filter { Kinds.matches(it.current, q) }
+        fun rank(h: EntryHistory) = h.current.title.lowercase().let { t -> if (t.startsWith(q)) 0 else if (q in t) 1 else 2 }
+        return m.sortedBy(::rank).take(max)
+    }
+
+    /** What Enter copies: the password; for a kind without one, its first hidden value. Null: the entry keeps no secret. */
+    fun secretOf(v: EntryVersion): String? = v.password.takeIf { it.isNotEmpty() } ?: v.fields.firstOrNull { it.hidden && it.value.isNotEmpty() }?.value
+
+    /** The one-time code of now; null where the entry has no key. */
+    fun codeOf(v: EntryVersion, epochSeconds: Long): String? = Totp.parse(v.totp)?.let { Totp.code(it, epochSeconds) }
+
+    /** What the keys do on a row, said under the list: only what that row has. */
+    fun keysOf(v: EntryVersion): String = listOfNotNull(
+        "Enter: ${if (v.password.isNotEmpty()) "password" else "its secret"}".takeIf { secretOf(v) != null },
+        "Ctrl+B: user name".takeIf { v.user.isNotBlank() },
+        "Ctrl+T: code".takeIf { Totp.parse(v.totp) != null },
+        "Ctrl+O: open in eusafe",
+    ).joinToString("  ·  ")
+}
+
+/**
+ * The small window's page: a field with the caret in it, the rows, and the keys. Copying puts the window away;
+ * the copy is cleared from the clipboard as every copy of a secret is ([LockModel.copy]).
+ */
+@Composable
+fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var at by remember { mutableStateOf(0) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(shown) { query = ""; at = 0; runCatching { focus.requestFocus() } }
+    val all = remember(model.vault, model.record?.recent) { model.byUse(model.vault.kept) }
+    val hits = remember(all, query) { QuickFinder.hits(all, query) }
+    if (at >= hits.size) at = maxOf(0, hits.size - 1)
+    val cur = hits.getOrNull(at)
+
+    fun copySecret(h: EntryHistory) {
+        val s = QuickFinder.secretOf(h.current) ?: return
+        model.launch { if (model.confirmSecret()) { model.used(h.uid); model.copy(s, sensitive = true, what = "Copied"); close() } }
+    }
+    androidx.compose.runtime.SideEffect { keys.door = door@{ ev ->
+        if (ev.type != KeyEventType.KeyDown) return@door false
+        val ctrl = ev.isCtrlPressed || ev.isMetaPressed
+        when {
+            ev.key == Key.Escape -> { close(); true }
+            ev.key == Key.DirectionDown -> { if (hits.isNotEmpty()) at = (at + 1) % hits.size; true }
+            ev.key == Key.DirectionUp -> { if (hits.isNotEmpty()) at = (at - 1 + hits.size) % hits.size; true }
+            cur == null -> false
+            ctrl && ev.key == Key.O -> { openInMain(cur.uid); close(); true }
+            ctrl && ev.key == Key.B && cur.current.user.isNotBlank() -> { model.used(cur.uid); model.copy(cur.current.user, sensitive = false, what = "Copied"); close(); true }
+            ctrl && ev.key == Key.T -> QuickFinder.codeOf(cur.current, System.currentTimeMillis() / 1000)?.let { model.used(cur.uid); model.copy(it, sensitive = true, what = "Copied"); close(); true } ?: false
+            ev.key == Key.Enter || ev.key == Key.NumPadEnter -> { if (QuickFinder.secretOf(cur.current) != null) copySecret(cur) else { openInMain(cur.uid); close() }; true }
+            else -> false
+        }
+    } }
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.eumeter.look.EuOutlinedTextField(query, { query = it; at = 0 }, label = { Label("Find in eusafe") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (hits.isEmpty()) Hint(if (all.isEmpty()) "Nothing is kept in eusafe yet." else "Nothing kept matches that.")
+            hits.forEachIndexed { i, h ->
+                val c = h.current
+                Column(Modifier.fillMaxWidth()
+                    .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, RoundedCornerShape(8.dp))
+                    .clickable { at = i; if (QuickFinder.secretOf(c) != null) copySecret(h) else { openInMain(h.uid); close() } }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val under = c.user.ifBlank { Kinds.of(c.kind)?.one.orEmpty() }
+                    if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        SelectionContainer {
+            Text(cur?.let { QuickFinder.keysOf(it.current) + "  ·  Esc: close" } ?: "Esc: close", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+    }
+}
+
+/** The quick window's keys: the page on screen sets the door, the window hands every key there first. */
+class QuickKeys { var door: ((KeyEvent) -> Boolean)? = null }
+
+/**
+ * THE SHORTCUT. A program cannot take a key from the whole desktop by itself under Wayland; the desktop gives a
+ * key to a COMMAND. On GNOME that is a custom shortcut in the desktop's own keyboard settings, which this writes
+ * when the person presses the button (three `gsettings` calls, nothing of the vault in them) and removes again.
+ * Elsewhere the command is shown, to be given a key in that desktop's settings.
+ */
+class FindShortcut(private val run: (List<String>) -> String? = ::runTool, private val desktop: String = System.getenv("XDG_CURRENT_DESKTOP").orEmpty()) {
+    val gnome: Boolean get() = desktop.split(':').any { it.equals("GNOME", true) || it.equals("ubuntu", true) } && run(listOf("gsettings", "--version")) != null
+
+    private fun list(): List<String>? = run(listOf("gsettings", "get", SCHEMA, "custom-keybindings"))?.let { out -> Regex("'([^']+)'").findAll(out).map { it.groupValues[1] }.toList() }
+
+    /** The keys eusafe's shortcut has now, as the desktop writes them ("<Control><Shift>space"); null: there is none. */
+    fun bound(): String? {
+        if (list()?.contains(PATH) != true) return null
+        return run(listOf("gsettings", "get", "$ITEM:$PATH", "binding"))?.trim()?.trim('\'')?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Give eusafe's quick find [binding]; the other custom shortcuts stay as they are. False: the desktop refused. */
+    fun set(command: String = command(), binding: String = BINDING): Boolean {
+        val have = list() ?: return false
+        val ok = run(listOf("gsettings", "set", "$ITEM:$PATH", "name", "eusafe quick find")) != null &&
+            run(listOf("gsettings", "set", "$ITEM:$PATH", "command", command)) != null &&
+            run(listOf("gsettings", "set", "$ITEM:$PATH", "binding", binding)) != null
+        if (!ok) return false
+        return PATH in have || run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", (have + PATH).joinToString(", ", "[", "]") { "'$it'" })) != null
+    }
+
+    fun remove(): Boolean {
+        val have = list() ?: return false
+        if (PATH !in have) return true
+        val rest = have - PATH
+        val ok = run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", if (rest.isEmpty()) "@as []" else rest.joinToString(", ", "[", "]") { "'$it'" })) != null
+        for (k in listOf("name", "command", "binding")) run(listOf("gsettings", "reset", "$ITEM:$PATH", k))
+        return ok
+    }
+
+    companion object {
+        const val SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
+        const val ITEM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
+        const val PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/eusafe-find/"
+        const val BINDING = "<Control><Shift>space"
+        const val BINDING_WORDS = "Ctrl+Shift+Space"
+
+        /** What a key is given: this program as it was started, with `--find`. */
+        fun command(): String {
+            val me = ProcessHandle.current().info().command().orElse("")
+            val launcher = me.takeIf { java.io.File(it).name == "eusafe" } ?: "/opt/eusafe/bin/eusafe"
+            return "$launcher --find"
+        }
+
+        /** A desktop tool run to its end (2 s at most); its output, or null when it is not there, failed or was slow. Never a secret in what is run. */
+        fun runTool(cmd: List<String>): String? = runCatching {
+            val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); return null }
+            out.takeIf { p.exitValue() == 0 }
+        }.getOrNull()
+    }
+}
+
+/** Settings: what quick find is, its key, and what it honestly cannot do here. */
+@Composable
+fun QuickFindSection(model: LockModel, open: () -> Unit, shortcut: FindShortcut = remember { FindShortcut() }) {
+    var tick by remember { mutableStateOf(0) }
+    val gnome = remember { shortcut.gnome }
+    val bound = remember(tick) { if (gnome) shortcut.bound() else null }
+    Section("Quick find")
+    Hint("A small window, from anywhere on this computer: type a few letters, press Enter, and the password is copied, ready to paste. " +
+        "It opens only what eusafe's own window opens, asks for the unlock when eusafe is locked, and the copy is cleared from the clipboard after ${LockModel.clipWords(model.record?.clipSeconds ?: 45)}.")
+    if (gnome) {
+        if (bound != null) {
+            Hint("Its key: ${if (bound == FindShortcut.BINDING) FindShortcut.BINDING_WORDS else bound}. To change it: the computer's Settings › Keyboard › View and Customise Shortcuts › Custom Shortcuts.")
+            TextButton(onClick = { if (!shortcut.remove()) model.fail("The shortcut couldn't be removed: the desktop's settings refused."); tick++ }) { Label("Remove the key") }
+        } else FilledTonalButton(onClick = { if (!shortcut.set()) model.fail("The key couldn't be set: the desktop's settings refused. Nothing was changed."); tick++ }) { Label("Give it the key ${FindShortcut.BINDING_WORDS}") }
+    } else {
+        Hint("To open it with a key, give this command a shortcut in your desktop's keyboard settings:")
+        SelectionContainer { Text(FindShortcut.command(), style = MaterialTheme.typography.bodyMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
+    }
+    TextButton(onClick = open) { Label("Open quick find now") }
+    Hint("eusafe does not type into other programs' windows. On this desktop one program may not type into another without the desktop's " +
+        "remote-control permission, asked each time, and a password typed into whichever window happens to be in front can land in the wrong one. " +
+        "Paste it (Ctrl+V); in eubrowser, eusafe fills it for you.")
+}

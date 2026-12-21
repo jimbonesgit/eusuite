@@ -227,10 +227,17 @@ class DesktopPlatform(
     /** Set by main(): the eubrowser bridge this window controls. */
     var bridge: Bridge? = null
     var quit: () -> Unit = {}
+    /** Shows the quick-find window (set by main). */
+    var find: () -> Unit = {}
+    /** Set by main(): the SSH agent (docs/EUSAFE.md §14.21). */
+    var ssh: SshAgent? = null
 
     @Composable
     override fun ExtraSettings(model: LockModel) {
         bridge?.let { BridgeSection(it, quit) }
+        QuickFindSection(model, open = find)
+        val b = bridge; val a = ssh
+        if (b != null && a != null) SshSection(model, b, a)
     }
 
     /**
@@ -499,12 +506,17 @@ fun main(args: Array<String>) {
     // computer (~/.config/eulock: how it opens here; ~/.local/share/eulock: the vault's private copy, the
     // backups it carries) is renamed to eusafe's folders: a rename, never a copy or a delete (eu-desk
     // OldHome). Folders under both names are left exactly as they are, and said in the window.
+    // the command line's part of the SSH agent (docs/EUSAFE.md §14.21): words on the terminal, no window, no vault, nothing changed
+    SshAgent.commandLine(args)?.let { kotlin.system.exitProcess(it) }
     val adopted = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUSAFE)
     // One eusafe per person: opening it again brings the running one forward.
     // A link to an entry while eusafe runs: that window shows it (after its unlock) and comes forward; never a second window.
     val startWanted = wantedOf(com.eumeter.desk.FamilyOpen.linkArg(args))
     if (startWanted != null && com.eumeter.desk.FamilySocket.isRunning("eusafe") && com.eumeter.desk.FamilyOpen.handOver("eusafe", args)) return
-    if (Bridge.showRunning()) return
+    // quick find (docs/EUSAFE.md §14.20): the key's command. A running eusafe shows its small window; else this one starts with it.
+    val forFind = "--find" in args
+    if (forFind && com.eumeter.desk.FamilySocket.ask("eusafe", "find")?.optBoolean("ok") == true) return
+    if (!forFind && Bridge.showRunning()) return
     // eubrowser started it for a login box (EulockFill.sys.mjs "Open eusafe to fill"): out of the way again once unlocked
     val forFill = "--fill" in args
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusafe") { com.eumeter.look.EuTide.enabled = it }
@@ -525,8 +537,13 @@ fun main(args: Array<String>) {
             }
         }
         val scope = rememberCoroutineScope()
-        var visible by remember { mutableStateOf(true) }
+        var visible by remember { mutableStateOf(!forFind) }
         var raised by remember { mutableStateOf(0) }
+        // quick find: asked for (by the key, or in settings); showing; how many times it was shown (each starts it afresh)
+        var findWanted by remember { mutableStateOf(forFind) }
+        var finding by remember { mutableStateOf(false) }
+        var findShown by remember { mutableStateOf(0) }
+        var hideAfterFind by remember { mutableStateOf(false) }
         var awayAfter by remember { mutableStateOf(forFill) }
         val platform = remember { DesktopPlatform().also { it.use = ComputerUse(SteadyClock::now)::now } }
         val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
@@ -534,7 +551,7 @@ fun main(args: Array<String>) {
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.
         remember {
-            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + com.eumeter.common.SealedCarry.ASK) { op, req ->
+            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + "find" + com.eumeter.common.SealedCarry.ASK) { op, req ->
                 val runner = model.protect?.runner
                 if (runner != null) com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.keys.ui.ProtectSwitches.offers(runner) {
                     if (runner.deviceId.isNotEmpty()) Thread({ runCatching { runner.runDue() } }, "eusafe-protect-soon").apply { isDaemon = true }.start()
@@ -549,6 +566,8 @@ fun main(args: Array<String>) {
                 if (op == com.eumeter.common.SealedCarry.ASK) {
                     return@FamilySocket if (model.protect?.handCarryKeys() == true) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("locked")
                 }
+                // the quick-find key's command: nothing of the vault is asked or answered, only the small window shown
+                if (op == "find") { findWanted = true; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
                 if (op == "show") { awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
         }
@@ -562,15 +581,60 @@ fun main(args: Array<String>) {
                     if (b.settings.enabled) model.fail("eubrowser can't reach eusafe just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.")
                 }
                 platform.bridge = b
-                platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); exitApplication() }
+                platform.find = { findWanted = true }
+                // SSH (§14.21): there only once switched on. Asked while out of sight, the window comes up for the question.
+                val agent = SshAgent(model, raise = { visible = true; raised++ }, raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ })
+                platform.ssh = agent
+                if (b.settings.sshAgent) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
+                platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); exitApplication() }
             }
         }
         // Unlocked for eubrowser, and for nothing else: the window goes, eubrowser is in front again with its list, as a
         // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
         LaunchedEffect(model.screen) {
             if (awayAfter && model.screen !is LockModel.Screen.Loading) {
-                if (model.screen is LockModel.Screen.Open && bridge.settings.enabled && model.wanted == null && model.pairAsk == null) visible = false
+                if (model.screen is LockModel.Screen.Open && (bridge.settings.enabled || bridge.settings.sshAgent) && model.wanted == null && model.pairAsk == null && model.sshAsk == null) visible = false
                 if (model.screen !is LockModel.Screen.Locked) awayAfter = false
+            }
+        }
+        // QUICK FIND. Only an OPEN vault has a small window: locked, new or damaged, eusafe's own window comes up with the
+        // page that state needs (one place asks for the unlock, never two), and the small window follows the unlock.
+        LaunchedEffect(model.screen, findWanted) {
+            if (findWanted && model.screen !is LockModel.Screen.Loading) {
+                if (model.screen is LockModel.Screen.Open) {
+                    findWanted = false; finding = true; findShown++
+                    if (hideAfterFind) { hideAfterFind = false; visible = false }
+                } else { if (!visible) hideAfterFind = true; visible = true; raised++ }
+            }
+            if (finding && model.screen !is LockModel.Screen.Open) finding = false
+        }
+        // Started by the key alone, with nothing else keeping eusafe going: it ends once the copy has been cleared.
+        LaunchedEffect(finding, visible, findWanted) {
+            if (!finding && !visible && !findWanted && !bridge.settings.enabled && !bridge.settings.sshAgent) {
+                kotlinx.coroutines.delay(((model.record?.clipSeconds ?: 45) + 3) * 1000L)
+                platform.quit()
+            }
+        }
+        val quickKeys = remember { QuickKeys() }
+        Window(
+            onCloseRequest = { finding = false }, visible = finding, title = "eusafe quick find", undecorated = true, alwaysOnTop = true, resizable = false,
+            icon = painterResource("eusafe-icon.png"),
+            onPreviewKeyEvent = { model.touched(); quickKeys.door?.invoke(it) ?: false },
+            state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(520.dp, 430.dp)),
+        ) {
+            LaunchedEffect(findShown) { if (findShown > 0) { window.toFront(); window.requestFocus() } }
+            // losing the front is closing: a small window left open behind others would be a list of names on show
+            androidx.compose.runtime.DisposableEffect(window) {
+                val l = object : java.awt.event.WindowAdapter() { override fun windowLostFocus(e: java.awt.event.WindowEvent?) { finding = false } }
+                window.addWindowFocusListener(l); onDispose { window.removeWindowFocusListener(l) }
+            }
+            com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
+                com.eumeter.keys.ui.EuLockTheme {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        if (finding) QuickFindPage(model, findShown, quickKeys, close = { finding = false },
+                            openInMain = { uid -> model.wanted = "item:$uid"; awayAfter = false; visible = true; raised++ })
+                    }
+                }
             }
         }
         // the idle lock counts with no window to count in, too
@@ -580,8 +644,8 @@ fun main(args: Array<String>) {
             // background, locking by its own rules (or at once, where the person set that); otherwise it quits.
             onCloseRequest = {
                 awayAfter = false   // (closed instead of unlocked: opened again later, it is the person's window and stays)
-                if (bridge.settings.enabled) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
-                else { platform.clearCopied(); model.closeNow(); bridge.stop(); exitApplication() }
+                if (bridge.settings.enabled || bridge.settings.sshAgent) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
+                else platform.quit()
             },
             visible = visible,
             title = "eusafe",

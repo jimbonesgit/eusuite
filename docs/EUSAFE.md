@@ -710,7 +710,11 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
 | Passkeys | Built 2026-12-15 (§14.10): made, kept and used; eubrowser on the desktop, Android's credential provider (14+) on the phone, the phone compiled only. | Autofill-style (conditional) requests, RS256/EdDSA, the PRF and large-blob extensions, passkeys in another site's frame. |
 | Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Second round the same day: a shared entry stays one entry where it was (no row under Deleted, comes back as itself); between two PEOPLE through an eusync room both carry, nothing handed over after the room is chosen once. Not built: files and passkeys inside shared entries; a member other than the owner adding people (designed and found not sound enough, §14.11 second round); emergency access. |
-| Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person: not planned here. |
+| Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person (ask, wait, refuse): designed 2026-12-21 and found not sound without a server (§14.22); not built. The sound relative, the words split among trusted people, waits on Jim. |
+| One-time codes brought from another authenticator | Built 2026-12-21 (§14.18): Aegis and 2FAS backups (plain or with their password), andOTP, Proton Authenticator, lists of otpauth links, Google's migration link; no camera | Authy, Microsoft Authenticator and Duo write no file: said on the page. Files made here from the formats' descriptions; none written by the real apps was tried. |
+| Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder | Refused where eusync holds the vault on the device (Jim's own devices): needs a switch in eusync, proposed. |
+| Quick find from any program | Built 2026-12-21 (§14.20), the computer: one key, a small window, copy with the timed clear | Typing into other programs' windows: not built (Wayland), said on the page. |
+| SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands | A command that prints a secret: not built. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
 | Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
 
@@ -723,6 +727,8 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys
    (built 2026-12-15, §14.10), sharing (built 2026-12-15, §14.11), the breach check (built 2026-12-15, §14.9), cards and identities
    filled by eusafe (built 2026-12-15, §14.7).
+6. The 2026-12-21 round, in this order: codes from other authenticators' files (§14.18), Travel (§14.19), quick
+   find on the computer (§14.20), SSH keys and an agent (§14.21); emergency access designed and not built (§14.22).
 
 **Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
 eusafe, keep your identity safe you know. keep in mind no real users yet so all
@@ -3478,3 +3484,264 @@ eu-common, euhome. A second, fresh hostile read of the fixed code was run after.
   "there is none" before eusync has looked; it notices eusync installed meanwhile; door names updated.
 - *Smaller*: the kept-aside header is never listed for carrying; eubrowser's silent asks set no lasting notice, and
   opening clears it; the "different vault" message names a way out that works.
+
+### 14.18 One-time codes from another authenticator's file, 2026-12-21
+
+Jim, 2026-12-15: "if we can also replace things like duo etc even better." B16 item 3: the codes people already
+have in another app, brought over. Google Authenticator's transfer QR was read already (`OtpScan`, by the phone's
+scanner). This is the rest: the other apps' own export FILES, chosen like any export (Bring in passwords, and a door
+under Codes). No camera.
+
+**What is read** (`eusafe-core` `Authenticators.kt`; told by what the file holds, never by its name):
+
+| App | File | Protected with a password |
+|---|---|---|
+| Aegis | its vault/backup JSON | yes: scrypt (the file's own N, r, p) and AES-256-GCM, as Aegis's docs/vault.md and decrypt.py say |
+| 2FAS | its `.2fas` backup | yes: PBKDF2-HMAC-SHA256, 10 000 rounds, AES-256-GCM, `sealed+tag:salt:nonce` |
+| andOTP | plain JSON backup (a list) | no (its encrypted backup is not read, and is refused in words as not an export eusafe knows) |
+| Proton Authenticator | its JSON export | n/a |
+| Ente Auth, Stratum, FreeOTP+, Aegis "plain text" | a text file of `otpauth://` links, one a line | Ente's and Stratum's encrypted files are refused in words that say which plain export to choose |
+| Google Authenticator | no file exists; its transfer code as a line of text (`otpauth-migration://`) is read; the QR itself by the phone's scanner as before | |
+
+**What cannot be had, said in the app where the file is chosen.** Authy, Microsoft Authenticator and Duo give neither a
+file nor a code to scan: for those the site's two-step sign-in is switched off and on again and the new QR or setup key
+given to eusafe. Sign-ins approved by a tap (Duo's and Microsoft's pushes) belong to that company's server and cannot be
+moved by anyone. Counter-based keys (HOTP), Steam's, mOTP and Yandex's are named one by one with why, never taken as
+something they are not.
+
+**Where the codes go** (`Authenticators.place`, shown before the yes like every import): a key eusafe already holds
+(by the key itself, whatever it is called) is left alone; a key that plainly belongs to ONE login here (the same user
+name, and the app's name for it is that login's name or a label of its site's address, and that login has no code yet)
+goes into that login, each named on the page; the rest become logins of their own. The same key from the scanner and
+from a file is one entry (`otp:<sha256 of the key>`). The new logins are undone as a whole like any import; a code put
+into a login that was here is an ordinary edit of that login (its History keeps how it was), and the page says so.
+
+**A protected file's password** is asked on the import page ("the password you unlock Aegis with"), used once in
+memory and kept nowhere (`Import.Read.Locked`). A wrong password is said as that; a right password over a damaged body
+is said as damage.
+
+**Hostile-file pass on this stage's own diff (2026-12-21).** Read as someone who hands the person a file:
+- *A cost that lies.* A protected Aegis file names its own scrypt cost. Over 64 MiB (128·N·r), N not a power of two,
+  p over 4, or more than 4 password slots tried: refused when the file is chosen, before a password is asked for or a
+  byte of memory taken (`aHostileOrUselessFileIsRefusedInWordsBeforeAnyWork`). 2FAS's cost is fixed.
+- *Sizes.* The file is read under the importer's 64 MB bound; no length inside it is trusted (hex and base64 are read
+  from what is held; a salt over 1 KB, a key or tag of the wrong length is "damaged"). At most 5 000 keys; a name is
+  cut at 512 letters, a link at 16 KB; running out of memory or nesting too deep while a protected file is opened is
+  a sentence, not a crash (a `StackOverflowError` there would have ended the program: found in this pass, fixed).
+- *Names that are formulas or markup* stay text (Compose draws text). They go out again as written in the plain CSV
+  export, as every entry's does: that file is for another password manager, and a password may itself begin with "=".
+- *A file that aims a code at a login of yours* (same name and user name) can do it; it is named on the page before
+  the yes, shows a code that the site will not take, and gives the file's maker nothing of yours.
+- *Locked vault, races.* The waiting file and its codes are dropped at a lock with the rest of an import; opening runs
+  under the model's one lock. Nothing is logged; no message carries a key (only N, r, p and line numbers).
+- *What stays:* the typed password and the opened list are JVM text for a moment, as every import's is.
+
+**Run:** `AuthenticatorsTest` (5), with the import suite. **Not run:** a file written by Aegis, 2FAS, andOTP or
+Proton Authenticator themselves. The protected files in the tests are made by the test from the published formats
+(Aegis's own documentation and decrypt script; 2FAS's as its open backup decryptors read it). The first real file
+that does not open is a bug to fix, and the refusal will say "damaged", never guess. Not seen on a phone.
+
+### 14.19 Travel, 2026-12-21
+
+B16 item 6: "chosen entries taken off this device for a trip and brought back, with nothing on the device saying they
+exist." 1Password does it from its server. eusafe has none, so the design is about what a device alone can honestly do.
+
+**What it is for.** A device that may be looked through while its owner is made to open it. After Travel, eusafe on
+that device holds the ticked entries and nothing else, and no page, setting, count or file of eusafe's says there was
+more.
+
+**What it does** (`VaultSession.travel`, Settings › This vault › Travel):
+1. Refused unless nothing can be lost: the vault is kept in a backup folder, that folder was read just now, and EVERY
+   sealed line, kept file and shared line this device holds is in it (asked of the folder itself, line by line, not
+   believed from a flag); the 24 words are written down.
+2. The person ticks what comes along (favourites start ticked; All, None, a chip per tag, search), after a fresh
+   proof (PIN, passphrase or fingerprint), and confirms once.
+3. The device's record lets go of the folder FIRST. Then the device's copy is made anew: ONE file, this device's own,
+   with one sealed line per ticked entry (the entry as it is now, said again by this device) and the sealed files those
+   entries keep. Everything else is deleted from the copy: every other device's lines, every earlier version, people,
+   collections and what is shared, per-site settings, made passwords, breach answers, every other sealed file, the list
+   of recently used entries, an editor put away at a lock.
+4. Nothing is stored about it: no flag, no reminder, no list of what was left. The folder is never written.
+
+**Coming back** is choosing the same backup folder again (Settings › Recovery): the ordinary joining of a device and
+a folder, line by line. Everything returns, with its history; what was changed or added on the trip is there as this
+device's newer lines; what changed at home meanwhile wins or loses by its time as always (`TravelTest`). The page says
+this BEFORE the trip, because afterwards nothing may.
+
+**What it does not do, said on the page.**
+- The device still holds the vault's key (behind its PIN). Someone with the device unlocked AND the backup folder (or
+  the storage a sync tool keeps it in) can open the rest. The folder must not travel with the device; on a computer
+  whose backup folder is on its own disk, the page says to move it.
+- Deleted files are deleted, not scrubbed: flash storage and journalling file systems may keep old blocks.
+- A specialist holding the unlocked vault and knowing this format can see that this device's numbering of its lines
+  does not start at one (the new lines continue above its last, so they can never be confused with what is in the
+  folder). That says the device wrote before; not what, nor how many entries. Starting at one needs a new device
+  identity, which needs every way in (PIN wrap, fingerprint key) made again: not worth the risk of a locked-out
+  phone.
+- A `local-set-aside-…` folder (another vault's copy set aside when one was brought here) is not touched.
+
+**Refused where it would be half true: eusync on the device.** eusync keeps the locked whole vault in its own storage
+(and, on a computer, in eusafe's carry folder, which it would fill again). eusafe may not change eusync, and taking
+entries out of eusafe while eusync holds them hides nothing. So with the vault kept by eusync, or eusync on the device
+holding it, or eusync not answering, Travel is not offered: the page says why and what to do (a device without eusync,
+or the device taken out of the eusync record for the trip). **This is the open part, and Jim's own devices are in
+it.** What would close it is in eusync, not here: a per-device "this device does not carry the vault", which drops
+eusync's own copy. Proposed, not built (FOR_JIM).
+
+**Not built:** taking shared collections along (they are always left; they return); travel by a mark kept on entries
+("always take these"), because such a mark on the entries that stay would itself say that a trip was prepared.
+
+**Adversarial pass on this stage's own diff.** *Lost data:* the only removal is after the line-by-line look at the
+folder; the folder is opened read-only in effect (the test compares its tree before and after). A stop after the
+record let go and before the copy is remade leaves a device that shows everything and is joined to nothing: visible,
+and Travel again finishes it. A stop half-way through the removal: the own file is written whole first, so what is
+left is the ticked entries plus some of the rest; the page's failure text says to choose the folder again and start
+over. *What still says "more":* found and removed in this pass: the record's recently-used ids, the parked editor,
+files opened for viewing. *Locked vault:* nothing runs. *The other devices:* see nothing but, later, this device's
+new lines. *Races:* under the model's one lock; the question to eusync is asked outside it.
+
+**Run:** `TravelTest` (3: off the device and back with a second device writing meanwhile, with Recover's reader of
+the folder agreeing; refused where something would be lost; only the vault's own entries). The page was compiled and
+never seen; no real device, no real disk forensics.
+
+### 14.20 Quick find from anywhere on the computer, 2026-12-21
+
+**What a person does.** Presses one key combination (Ctrl+Shift+Space) in any program. A small window comes up in the
+middle of the screen with a search box and the most recently used entries. They type a few letters, press Enter, and
+the password is on the clipboard (cleared after the usual time); the window is gone and the program they were in is
+in front again, ready for a paste. Ctrl+B copies the user name, Ctrl+T the one-time code, Ctrl+O opens the entry in
+eusafe's own window, Esc closes. With eusafe locked, its own window comes up to be unlocked (one place asks for the
+unlock, never two) and the small window follows the unlock.
+
+**How.** `eusafe --find` is the key's command. A running eusafe is asked over the family socket (op `find`, which
+carries nothing and answers nothing but ok) and shows the window; when none runs, one starts with the small window
+and, if nothing else keeps it going (no filling in eubrowser, no SSH agent), ends once the copy has been cleared.
+The key itself is the desktop's: Settings › Quick find has "Set the key" on GNOME, which adds one custom shortcut
+beside the person's own through `gsettings` (and "Remove the key" takes away that one alone); on any other desktop
+the page gives the command to bind by hand. eusafe grabs no key of its own and reads no keyboard but its own window's.
+
+**What it does not do, said on the page.** *eusafe does not type into other programs' windows.* On a Wayland
+session (this computer's) a program cannot type into another's window without the desktop's own permission dialog
+(the RemoteDesktop portal), and the tools that do it on X11 (`xdotool`) are not on this computer; typing a password
+into whichever window happens to be in front is also the one part of this that can put a secret in the wrong place.
+So: copy, with the timed clear. Filling into other desktop programs stays not built; what it would take is the
+portal, asked once, and a check of the window that has the focus.
+
+**Adversarial pass on this stage's own diff.** *Process list:* `--find` and nothing else; never a search word.
+*Socket:* `find` only shows a window; nothing of the vault is asked or answered over it. *Screen:* names and user
+names only, as on home; no secret is drawn. The window closes when it loses the front, so a list of names is not
+left behind other windows; it is never shown over a locked, new or damaged vault. *Clipboard:* the model's own copy
+(marked sensitive, cleared by time, cleared at lock and at quit); an eusafe started by the key alone stays until
+the clear has run. *Disk and logs:* nothing written; the shortcut's settings hold the launcher's path and the words
+"eusafe quick find". *Another program of this account:* can run `eusafe --find`, which shows a window and gives it
+nothing. On an X11 session such a program can also press keys in any window, this one included, and read the
+clipboard: that was already so for eusafe's main window and is the X11 session's own property, not a new door; on
+Wayland it cannot. *Locked:* nothing but the unlock page.
+
+**Run:** `QuickFindTest` (3: what is found and in what order, what each key copies, the shortcut set beside the
+person's own and taken away alone against a stand-in for `gsettings`). **Never tried:** the window on a real screen;
+whether GNOME gives a window opened from a shortcut the keyboard focus at once; the real `gsettings` (Jim's
+desktop settings were not touched).
+
+### 14.21 SSH keys, an agent and two commands, 2026-12-21
+
+**What a person does.** An SSH key is the text of a private key in a Server entry's "Private key" field (pasted, or
+brought in from 1Password or Bitwarden, which already land there), or a new one made in Settings › SSH keys ("Make
+a new key": Ed25519). The entry's page shows its public key and fingerprint, both copyable, on the phone too: that
+is what a server or a git host asks for. On the computer, Settings › SSH keys has one switch, "Let ssh and git use
+the SSH keys kept in eusafe", and the two lines for `~/.ssh/config` (`IdentityAgent …/eusafe/ssh.sock`). From then
+on `ssh`, `git` and `ssh-keygen -Y sign` ask eusafe; eusafe's window asks the person before a program first signs
+with a key: which program (as the computer names it, not as it names itself), which key, and what is signed as far
+as the request says (the user name of a sign-in; "a git commit or tag"). "Sign" or "Don't sign"; a switch in the
+question, off unless set, stops it asking for that program and that key until eusafe locks.
+
+**The agent** (`SshAgent`, desktop). A Unix socket at `$XDG_RUNTIME_DIR/eusafe/ssh.sock` (folder 0700, socket 0600,
+the kernel asked whose account connects), there only while the switch is on. Two requests are answered: list the
+public keys, sign. Everything else (add a key, remove, lock, extensions) is refused: keys cannot be put in, taken
+out or read through it; a private key never leaves eusafe. Only the vault's own entries are offered, never an
+entry of a shared collection (a member could plant a key there). Locked: the window comes up for the unlock and
+the asker waits up to 45 s; no unlock, no keys. RSA keys sign with SHA-256 or SHA-512 only (the old SHA-1 way is
+refused); Ed25519 and ECDSA P-256/384/521 are read; a key with a passphrase of its own is kept but not used, and
+the page says how to remove the passphrase (eusafe is what protects it here).
+
+**The commands.** `eusafe --ssh-env` prints the line that points one terminal at the agent; `eusafe --ssh-keys`
+prints the public keys the agent offers (or why it gives none). Both start no window, open no vault and change
+nothing. **Not built: a command that prints a secret** (`op read` in 1Password). It needs its own design: every
+call asked about in the window, what the terminal's scroll-back and shell history then keep. Not half-built.
+
+**Limits, said plainly.** eusafe has to be running for ssh to find its keys (with the switch on, closing the window
+puts it away rather than quitting); it is not started at login by this stage. "Until eusafe locks" is for a
+program's file: allowed for `/usr/bin/ssh`, it covers everything run through ssh until the lock, an agent forwarded
+to a server (`ssh -A`) included, and an interpreter (`python3`) allowed covers every script it runs. The list of
+public keys with their entries' names is given to any program of this account while eusafe is open, as every agent
+does. The phone has no agent (Android has no place for one); it keeps the keys and shows their public halves.
+
+**Adversarial pass on this stage's own diff.** *Disk, logs, process list:* a key is only ever in the vault's sealed
+lines; nothing of it is written, logged or in a command line. *Memory:* the private halves read for a request are
+wiped when it ends, and the ones read for the settings page at once (fixed in this pass: they were kept as long as
+the page). *Who is asking:* the first draft named the processes at the other end of every connection it could see;
+a connection held by a process this account cannot see (another namespace) was simply left out, so it could have
+passed as the ssh beside it. Fixed: if any connection names no process, nobody is named and the person is asked
+every time, with nothing to remember. Several programs connected at once are all named and likewise never
+remembered. *Hostile requests:* a length over 256 KB or zero closes the connection before anything is read; a
+request cut short or with lying inner lengths is refused in the protocol's word; a connection that says nothing for
+30 s is closed; at most 16 at once. *Hostile key text* (`SshKeysTest`): sizes that lie, truncated, wrong check
+words, over 64 KB: refused in words, never an exception to the page. *Locked, and races:* the vault locking while
+the question is up answers it "no"; a yes that arrives after a lock signs nothing; what was allowed until the lock
+is void once the lock count has moved. *A question nobody answers:* no, after a minute, and off the screen.
+*Left open:* a program of this account can make the window come up to be unlocked by asking for the keys (as
+eubrowser's bridge already allows); it gains nothing by it.
+
+**Run:** `SshKeysTest` (4: OpenSSH's own keys of every kind read, public line and fingerprint equal to
+`ssh-keygen`'s, signatures `ssh-keygen -Y verify` accepts, damaged and protected keys refused in words; made keys
+read by `ssh-keygen`) and `SshAgentTest` (5: over the real socket in a temp folder with a vault of its own: the
+list, a signature only after a yes, until-lock per program and key, unnamed and several programs always asked, the
+unanswered question, locked and after the unlock, every other request refused, lying lengths, the two commands, and
+OpenSSH's own `ssh-add -L` and `ssh-keygen -Y sign` through the agent). **Never tried:** a sign-in to a real
+server or git host (no service is contacted from here); the question and the settings on a real screen; the phone
+(compiled only).
+
+### 14.22 Emergency access: the design, and why it is not built, 2026-12-21
+
+**What the paid ones do.** A trusted person asks for access; the owner is told and has a waiting time (days) to
+refuse; after it, the trusted person gets in. A server keeps the clock, holds the wrapped key, tells the owner, and
+releases the key. eusafe has no server and no internet, so each of those four jobs needs another holder.
+
+**Ways looked at.**
+- *(a) The owner's own device is the server.* The trusted person's request travels through an eusync room; the
+  owner's device shows it, counts the days, and if not refused writes the vault key sealed to the trusted person's
+  key. **Not sound.** It works only while the owner's device is on, open to its key store and syncing, which is
+  exactly what fails in the cases this is for (the device lost, broken, or locked for good with its owner in
+  hospital). To release without the owner there, the device would have to hold the vault key in a form it can use
+  while locked: then anyone holding the device (or its files and its clock) can release it too, and the wait is a
+  number on a clock they control. It weakens every day's protection to serve a rare day, and still fails on that day.
+- *(b) Hand the sealed key over now, trust the person to wait.* No wait is enforced by anything: it is plain
+  sharing of everything, under another name. Not built under this name.
+- *(c) A time-lock puzzle* (work that takes days to compute). The wait is then a guess about someone's hardware,
+  the owner cannot refuse once it is handed over, and the trusted person must burn a computer for a week. No.
+- *(d) The 24 words split among trusted people* (Shamir: any k of n pieces rebuild them, fewer say nothing). Sound
+  with no server and no device of the owner's: each person holds a printed piece (or a sealed one in their own
+  eusafe); together, and only together, they can open the backup folder's copy. But it is a different promise: there
+  is no asking, no waiting time and no refusing; what stands in for the wait is that k people must agree.
+- *What exists already:* the printed recovery sheet (§14.6), given to one person or put with a will, is (d) with
+  k = n = 1.
+
+**Decision here: nothing built.** The brief's rule was to build it only if sound without a server; the feature as
+named (ask, wait, refuse) is not. **Jim's call:** (d) as "trusted people" (recommended: the one sound design, a
+few days' work: the split, the pieces as printed sheets and as hand-over files, the page that rebuilds, a hostile
+pass), or (a) with its limits said on the page, or leave it at the recovery sheet.
+
+### 14.23 The first run and the locked pages, read once more as someone who does not know what a vault is, 2026-12-21
+
+Walked: the welcome page in each of its states (eusync found a vault, eusync silent, no eusync), "Set up eusafe"
+(the way in, then the 24 words in three steps, Later), "I already have a vault" (the folder or eusync, the way in
+for this device, the words, the one-slip repair, Leave?), the page that offers a PIN or fingerprint after the
+words, the locked page (PIN, passphrase, fingerprint, the words as the way back, why it locked), and the damaged
+record's page. Every question on them was found to name both of its choices by what they do ("Open my vault here"
+/ "Make a separate vault", "Leave" / "Stay", "Recover" / "Cancel"), and none offers a choice that cannot apply to
+the person in front of it. Changed:
+- The welcome page used the word "vault" on both its doors without ever saying what one is. Its first lines now
+  say it: "Your passwords, sign-in codes and notes, kept together and locked: that is your vault."
+- "I already have a vault" now says who it is for before where the vault may be: "You have used eusafe before: on
+  another device, on this phone before it was reset, or with a backup folder."
+Nothing else was changed: the doors' names stay as the set-up notes written for Jim the same day quote them.

@@ -1,0 +1,329 @@
+package com.eumeter.keys.desktop
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
+import com.eumeter.keys.core.EntryDraft
+import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Kinds
+import com.eumeter.keys.core.SshKeys
+import com.eumeter.keys.core.SshWire
+import com.eumeter.keys.core.VaultState
+import com.eumeter.keys.ui.Hint
+import com.eumeter.keys.ui.IconAction
+import com.eumeter.keys.ui.Label
+import com.eumeter.keys.ui.LockModel
+import com.eumeter.keys.ui.Section
+import com.eumeter.keys.ui.SwitchRow
+import java.io.File
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.ServerSocketChannel
+import java.nio.channels.SocketChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+
+/**
+ * EUSAFE AS THE SSH AGENT OF THIS COMPUTER (docs/EUSAFE.md §14.21): `ssh`, `git` and `ssh-keygen -Y sign` ask it
+ * to sign with the SSH keys kept in the vault. It speaks two requests of the agent protocol and refuses the
+ * rest: list the public keys (11 → 12), sign (13 → 14).
+ *
+ * WHAT IT WILL AND WON'T DO
+ *  - nothing unless the person switched it on; the socket is not even there while it is off;
+ *  - a private key never leaves eusafe: only signatures do. Keys cannot be added, removed or read through it;
+ *  - only the vault's own entries (never an entry of a shared collection: a member could plant a key there);
+ *  - locked: the window comes up to be unlocked and the asker waits ([UNLOCK_MS]); no unlock, no keys;
+ *  - EVERY PROGRAM IS ASKED ABOUT in eusafe's own window before its first signature with a key: which program
+ *    (as the kernel names it), which key, and what is being signed as far as the request says (the user name of
+ *    a sign-in; the namespace of a signed file). "Until eusafe locks" lasts until the next lock; a program the
+ *    kernel could not name is asked about every time;
+ *  - only this account may connect (the folder is 0700, and the kernel is asked who is at the other end);
+ *  - a request over [MAX_MESSAGE] bytes, a connection that says nothing for [IDLE_MS], more than
+ *    [MAX_CONNECTIONS] at once: closed.
+ */
+class SshAgent(
+    private val model: LockModel,
+    val socketPath: Path = defaultSocket(),
+    private val raise: () -> Unit = {},
+    private val raiseToUnlock: () -> Unit = {},
+    private val peerOf: (Path) -> String? = { Peers.of(it.toString()) },
+) {
+    @Volatile private var server: ServerSocketChannel? = null
+    private val serving = java.util.concurrent.atomic.AtomicInteger()
+    private val watch = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eusafe-ssh-watch").apply { isDaemon = true } }
+    /** "fingerprint|program file" the person allowed until the next lock, with the unlock they were allowed in. */
+    private val allowed = HashSet<String>()
+    private var allowedIn = -1
+    private val asking = Any()
+    @Volatile internal var unlockMs = UNLOCK_MS
+    @Volatile internal var askMs = ASK_MS
+    @Volatile internal var idleMs = IDLE_MS
+
+    val running: Boolean get() = server != null
+
+    @Synchronized fun start() {
+        if (server != null) return
+        val dir = socketPath.parent.toFile()
+        dir.mkdirs()
+        runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
+        Files.deleteIfExists(socketPath)
+        val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
+        s.bind(UnixDomainSocketAddress.of(socketPath))
+        runCatching { Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rw-------")) }
+        server = s
+        Thread({
+            while (true) {
+                val c = runCatching { s.accept() }.getOrNull() ?: break
+                if (!ownAccount(c)) { runCatching { c.close() }; continue }
+                if (serving.incrementAndGet() > MAX_CONNECTIONS) { serving.decrementAndGet(); runCatching { c.close() }; continue }
+                runCatching { Thread({ try { serve(c) } finally { serving.decrementAndGet() } }, "eusafe-ssh-client").apply { isDaemon = true }.start() }
+                    .onFailure { serving.decrementAndGet(); runCatching { c.close() } }
+            }
+        }, "eusafe-ssh-agent").apply { isDaemon = true }.start()
+    }
+
+    @Synchronized fun stop() {
+        server?.close(); server = null
+        runCatching { Files.deleteIfExists(socketPath) }
+        synchronized(allowed) { allowed.clear() }
+    }
+
+    private fun ownAccount(c: SocketChannel): Boolean = runCatching {
+        c.getOption(jdk.net.ExtendedSocketOptions.SO_PEERCRED).user.name == System.getProperty("user.name")
+    }.getOrDefault(true)
+
+    private fun serve(c: SocketChannel) = try {
+        c.use {
+            while (true) {
+                // each request must come whole within the idle time; an answer that is never read holds no thread
+                val late = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val msg = try { readMessage(c) } finally { late.cancel(false) } ?: break
+                val answer = try { handle(msg) { peerOf(socketPath) } } catch (e: Throwable) { FAILURE }
+                val out = ByteBuffer.wrap(SshWire.Writer().bytes(answer).done())
+                val slow = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                try { while (out.hasRemaining()) c.write(out) } finally { slow.cancel(false) }
+            }
+        }
+    } catch (_: Throwable) {}
+
+    private fun readFully(c: SocketChannel, n: Int): ByteArray? {
+        val buf = ByteBuffer.allocate(n)
+        while (buf.hasRemaining()) if (c.read(buf) < 0) return null
+        return buf.array()
+    }
+
+    private fun readMessage(c: SocketChannel): ByteArray? {
+        val head = readFully(c, 4) ?: return null
+        val len = SshWire.Reader(head).u32()
+        if (len < 1 || len > MAX_MESSAGE) return null     // (closed: no real request is that long, and none is empty)
+        return readFully(c, len.toInt())
+    }
+
+    /** One of the vault's own SSH keys, with the entry that keeps it. */
+    class Kept(val uid: String, val title: String, val key: SshKeys.Key)
+
+    /** The keys of an open vault, for showing (their private halves already let go): its own entries, not archived, each with a key eusafe reads; the most recently changed first. */
+    fun keys(state: VaultState = model.openState() ?: VaultState.EMPTY): List<Kept> = keysOf(state).onEach { it.key.wipe() }
+
+    /** Waits for the vault to be opened, bringing the window up once; null: it was not. A device with no vault is not asked. */
+    private fun opened(): VaultState? {
+        model.openState()?.let { return it }
+        if (model.screen !is LockModel.Screen.Locked) return null
+        raiseToUnlock()
+        val until = System.currentTimeMillis() + unlockMs
+        while (System.currentTimeMillis() < until) {
+            Thread.sleep(200)
+            model.openState()?.let { return it }
+            if (model.screen !is LockModel.Screen.Locked) return null
+        }
+        return null
+    }
+
+    internal fun handle(msg: ByteArray, peer: () -> String? = { null }): ByteArray {
+        val r = SshWire.Reader(msg)
+        return when (r.byte()) {
+            REQUEST_IDENTITIES -> {
+                val ks = opened()?.let(::keysOf).orEmpty()
+                val w = SshWire.Writer().byte(IDENTITIES_ANSWER).u32(ks.size.toLong())
+                for (k in ks) { k.key.wipe(); w.bytes(k.key.blob).string(k.title.ifBlank { k.key.comment }) }   // (only the public half is asked for)
+                w.done()
+            }
+            SIGN_REQUEST -> {
+                val blob = r.bytes(); val data = r.bytes(); val flags = r.u32().toInt()
+                val state = opened() ?: return FAILURE
+                val all = keysOf(state)
+                try {
+                    val k = all.firstOrNull { it.key.blob.contentEquals(blob) } ?: return FAILURE
+                    if (!allow(k, peer(), whatIsSigned(data))) return FAILURE
+                    // (asked while it was open; locked since: nothing is signed)
+                    if (model.openState() == null) return FAILURE
+                    val sig = k.key.sign(data, flags) ?: return FAILURE
+                    model.used(k.uid)
+                    SshWire.Writer().byte(SIGN_RESPONSE).bytes(sig).done()
+                } finally { all.forEach { it.key.wipe() } }   // the private halves read for this request are let go with it
+            }
+            else -> FAILURE
+        }
+    }
+
+    private fun allow(k: Kept, program: String?, what: String): Boolean {
+        // (the process number changes with every ssh; the program's file is what the person allowed)
+        val file = program?.substringBefore(" (process ")?.takeIf { it.startsWith("/") && ", " !in program }
+        val tag = file?.let { k.key.fingerprint + "|" + it }
+        synchronized(allowed) {
+            if (allowedIn != model.locks) { allowed.clear(); allowedIn = model.locks }
+            if (tag != null && tag in allowed) return true
+        }
+        val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val ask = LockModel.SshAsk(k.title.ifBlank { k.key.comment }, k.key.kindWords, k.key.fingerprint, program, what, mayRemember = tag != null, answer = answer)
+        synchronized(asking) {
+            // one question at a time: a second asker waits its turn (or its time)
+            val until = System.currentTimeMillis() + askMs
+            while (model.sshAsk != null && System.currentTimeMillis() < until) Thread.sleep(100)
+            if (model.sshAsk != null) return false
+            model.sshAsk = ask
+        }
+        raise()
+        val yes = try { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(askMs) { answer.await() } } == true } finally { if (model.sshAsk === ask) model.sshAsk = null }
+        if (yes && tag != null && ask.untilLock) synchronized(allowed) { if (allowedIn == model.locks) allowed += tag }
+        return yes
+    }
+
+    companion object {
+        const val REQUEST_IDENTITIES = 11
+        const val IDENTITIES_ANSWER = 12
+        const val SIGN_REQUEST = 13
+        const val SIGN_RESPONSE = 14
+        internal val FAILURE = byteArrayOf(5)
+        const val MAX_MESSAGE = 256 * 1024L
+        const val MAX_CONNECTIONS = 16
+        const val UNLOCK_MS = 45_000L
+        const val ASK_MS = 60_000L
+        const val IDLE_MS = 30_000L
+
+        fun defaultSocket(): Path = Bridge.defaultSocket().resolveSibling("ssh.sock")
+
+        internal fun keysOf(state: VaultState): List<Kept> = state.own.asSequence()
+            .filter { !it.deleted && !it.current.archived && !com.eumeter.keys.core.Sharing.inner(it.current.kind) }
+            .sortedByDescending { it.current.at }
+            .mapNotNull { h -> (SshKeys.of(h.current) as? SshKeys.Read.Ok)?.let { Kept(h.uid, h.current.title, it.key) } }
+            .distinctBy { it.key.fingerprint }.take(64).toList()
+
+        /**
+         * What a request asks to have signed, as far as the request itself says: a sign-in names its user (never its
+         * server: that is not in what is signed), a signed file its namespace ("git" for a commit).
+         */
+        internal fun whatIsSigned(data: ByteArray): String = runCatching {
+            if (data.size >= 6 && String(data, 0, 6, Charsets.US_ASCII) == "SSHSIG") {
+                val ns = SshWire.Reader(data, 6).string().filter { it.isLetterOrDigit() || it in "-_.@" }.take(40)
+                return if (ns == "git") "a git commit or tag" else "a file or message (as \u201c$ns\u201d)"
+            }
+            val r = SshWire.Reader(data)
+            r.bytes()
+            if (r.byte() != 50) return "something eusafe cannot read"
+            val user = r.string().filter { !it.isISOControl() }.take(64)
+            val service = r.string(); val method = r.string()
+            if (service == "ssh-connection" && method.startsWith("publickey")) "a sign-in as \u201c$user\u201d" else "something eusafe cannot read"
+        }.getOrDefault("something eusafe cannot read")
+
+        /** A new Server entry holding a new Ed25519 key; what is saved (the caller saves it). */
+        fun newKeyDraft(name: String): EntryDraft = EntryDraft(kind = Kinds.SERVER, title = name, fields = listOf(EntryVersion.Field("Private key", SshKeys.generate(name), true)))
+
+        /** The command line's part (`eusafe --ssh-env`, `--ssh-keys`): true when [args] were for it, with its exit code in [code]. Starts no window and opens no vault. */
+        fun commandLine(args: Array<String>, out: java.io.PrintStream = System.out, err: java.io.PrintStream = System.err, socket: Path = defaultSocket()): Int? {
+            when {
+                "--ssh-env" in args -> { out.println("SSH_AUTH_SOCK=$socket; export SSH_AUTH_SOCK;"); return 0 }
+                "--ssh-keys" in args -> {
+                    if (!Files.exists(socket)) { err.println("eusafe's SSH agent is not running: start eusafe and switch it on (Settings, SSH keys)."); return 1 }
+                    return runCatching {
+                        SocketChannel.open(UnixDomainSocketAddress.of(socket)).use { c ->
+                            c.write(ByteBuffer.wrap(SshWire.Writer().bytes(byteArrayOf(REQUEST_IDENTITIES.toByte())).done()))
+                            fun read(n: Int): ByteArray { val b = ByteBuffer.allocate(n); while (b.hasRemaining()) require(c.read(b) >= 0) { "cut short" }; return b.array() }
+                            val len = SshWire.Reader(read(4)).u32()
+                            require(len in 1..MAX_MESSAGE * 8)
+                            val r = SshWire.Reader(read(len.toInt()))
+                            require(r.byte() == IDENTITIES_ANSWER)
+                            val n = r.u32()
+                            if (n == 0L) { err.println("eusafe gave no keys: it is locked, or keeps no SSH key."); return@use 1 }
+                            repeat(n.toInt()) {
+                                val blob = r.bytes(); val comment = r.string()
+                                out.println(SshWire.Reader(blob).string() + " " + java.util.Base64.getEncoder().encodeToString(blob) + " " + comment.replace(Regex("[\\r\\n]"), " "))
+                            }
+                            0
+                        }
+                    }.getOrElse { err.println("eusafe's SSH agent did not answer."); 1 }
+                }
+                else -> return null
+            }
+        }
+    }
+}
+
+/**
+ * The programs connected to a socket right now, as the kernel says: "/path/to/program (process 1234)"; null where
+ * that cannot be told. Asked of `ss -Hxp`, which reads the kernel's own table of sockets; `/proc/<pid>/exe` is the
+ * file that process runs. None of it is said by the program itself. (Bridge.peers, for the bridge's socket, is this.)
+ */
+internal object Peers {
+    fun of(socket: String): String? = runCatching {
+        val ss = listOf("/usr/bin/ss", "/usr/sbin/ss", "/bin/ss", "/sbin/ss").firstOrNull { File(it).canExecute() } ?: return null
+        val p = ProcessBuilder(ss, "-Hxp").redirectErrorStream(true).start()
+        val reader = Thread { runCatching { p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) }; p.destroyForcibly() }.apply { isDaemon = true; start() }
+        val lines = p.inputStream.bufferedReader().readLines()
+        reader.interrupt()
+        val rows = lines.map { it.trim().split(Regex("\\s+")) }.filter { it.size >= 8 }
+        // (columns: kind, state, two queues, local name, local number, peer name, peer number, who holds it)
+        val others = rows.filter { it[4] == socket && it[1] == "ESTAB" }.map { it[7] }.toSet()
+        val held = rows.filter { it[5] in others }.map { r -> Regex("pid=(\\d+)").findAll(r.drop(8).joinToString(" ")).map { it.groupValues[1] }.toList() }
+        // a connection whose other end names no process (one this account cannot see): then nobody is named, and the
+        // person is asked every time. Naming only the others would let the unseen one pass as one of them.
+        if (held.size < others.size || held.any { it.isEmpty() }) return null
+        val pids = held.flatten().distinct()
+        pids.take(4).map { pid ->
+            val exe = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()
+            (exe ?: "a program whose file could not be read") + " (process $pid)"
+        }.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }.getOrNull()
+}
+
+/** Settings: the agent's switch, how ssh is pointed at it, the keys it offers, and a new key. */
+@Composable
+fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
+    var name by remember { mutableStateOf("") }
+    Section("SSH keys")
+    SwitchRow("Let ssh and git use the SSH keys kept in eusafe", bridge.settings.sshAgent,
+        detail = "eusafe signs for them; a key itself never leaves it. This window asks before a program first uses a key, and again after every lock.") { on ->
+        bridge.update { it.copy(sshAgent = on) }
+        if (on) runCatching { agent.start() }.onFailure { model.fail("The SSH agent couldn't start: ${it.message ?: it.javaClass.simpleName}.") } else agent.stop()
+    }
+    if (!bridge.settings.sshAgent) return
+    Hint("Point ssh at eusafe once: put these two lines in ~/.ssh/config. (For one terminal only: eval \"\$(${FindShortcut.command().removeSuffix(" --find")} --ssh-env)\".)")
+    SelectionContainer { Text("Host *\n    IdentityAgent ${agent.socketPath}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
+    val keys = remember(model.vault) { agent.keys(model.vault) }
+    if (keys.isEmpty()) Hint("No SSH key is kept yet. A key is the text of a private key in a Server entry's \u201cPrivate key\u201d field: paste one there, or make a new one here.")
+    keys.forEach { k ->
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f)) {
+                Text(k.title.ifBlank { "(no name)" } + " · " + k.key.kindWords, style = MaterialTheme.typography.bodyMedium)
+                SelectionContainer { Text(k.key.fingerprint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            IconAction(Icons.Outlined.ContentCopy, "Copy the public key of ${k.title}",
+                onClick = { model.copy(k.key.publicLine(k.title.ifBlank { k.key.comment }), sensitive = false, what = "Public key copied: paste it where the server or git host asks for your SSH key") })
+        }
+    }
+    com.eumeter.look.EuOutlinedTextField(name, { name = it.take(80) }, label = { Label("A name for a new key (this computer, a server)") }, singleLine = true, modifier = androidx.compose.ui.Modifier.fillMaxWidth())
+    FilledTonalButton(onClick = { val n = name.trim(); name = ""; model.save(null, SshAgent.newKeyDraft(n)) { model.notice = "A new SSH key is kept as \u201c$n\u201d. Copy its public key from the row above." } },
+        enabled = name.isNotBlank() && !model.busy && !model.readOnly) { Label("Make a new key") }
+}

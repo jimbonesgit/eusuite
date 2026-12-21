@@ -111,7 +111,7 @@ fun SettingsScreen(
             words.getValue(GROUP_MOVING),
         ) {
             com.eumeter.look.EuSettingAnchor("Bring in passwords") {
-                NavRow("Bring in passwords", "From 1Password, Bitwarden, KeePass, Proton Pass, a browser, or an eusafe export") { go(Route.Import()) }
+                NavRow("Bring in passwords", "From 1Password, Bitwarden, KeePass, Proton Pass, a browser, an authenticator app, or an eusafe export") { go(Route.Import()) }
             }
             com.eumeter.look.EuSettingAnchor("Export") {
                 NavRow("Export", "Take everything out: a file for another password manager, or an encrypted copy") { go(Route.Export) }
@@ -157,6 +157,9 @@ fun SettingsScreen(
                 NavRow("Known-breach check", if (model.breach.on) "On, on this ${p.deviceWord}. What is sent, to whom, and Check now" else "Off. Whether a password is in the lists found in breaches; what asking would send") {
                     go(Route.Breach())
                 }
+            }
+            com.eumeter.look.EuSettingAnchor("Travel") {
+                NavRow("Travel", "For a trip: take most of your vault off this ${p.deviceWord}, and bring it back after") { go(Route.Travel) }
             }
             com.eumeter.look.EuSettingAnchor("Remembered per site") {
                 NavRow("Remembered per site", "How passwords are made for each site where you changed a suggestion; Forget") { go(Route.Sites()) }
@@ -211,7 +214,7 @@ object SettingsWords {
                 if (problems) s("Lines that couldn't be read", "problems damaged") else null,
                 s("If eusafe itself is gone", "Recover.java README without the app"),
             ),
-            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions passkeys passkey") }),
+            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions passkeys passkey" + if (typedOnly) " quick find shortcut key anywhere small window ssh key agent git terminal sign" else "") }),
             GROUP_MOVING to listOfNotNull(
                 s("Bring in passwords", "import 1Password Bitwarden KeePass KeePassXC Proton Pass LastPass NordPass Dashlane Chrome Edge Firefox Safari browser csv undo eusafe export"),
                 s("Export", "csv encrypted copy take everything out another password manager"),
@@ -226,6 +229,7 @@ object SettingsWords {
                 s("Sharing", "share shared people person collection family send give code words sealed page without eusafe"),
                 s("Password health", "reused weak old strength duplicate same password check"),
                 s("Known-breach check", "breach breached leaked leak pwned hacked exposed known haveibeenpwned internet eubrowser"),
+                s("Travel", "trip border customs abroad take off remove hide leave behind journey flight"),
                 s("Remembered per site", "suggested password length symbols site settings forget generator"),
                 s(removeLabel(device), "forget delete uninstall"),
             ),
@@ -489,12 +493,24 @@ fun ImportPage(model: LockModel, back: () -> Unit, devices: (() -> Unit)? = null
         Hint("Export from the password manager you use now, then choose that file here. eusafe tells what the file is by itself and shows what it holds before anything is saved.")
         val preview = model.importPreview
         val sealed = model.importSealed
+        val locked = model.importLocked
         val done = model.lastImport
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be brought in until eusafe is updated.")
         if (sealed != null) {
             Text("An encrypted eusafe export", style = MaterialTheme.typography.titleSmall)
             val go = { if (pass.isNotEmpty() && !model.busy) { val s = pass.toCharArray(); pass = ""; model.openImport(s) } }
             SecretField(pass, { pass = it }, "The passphrase chosen for that export", onGo = go)
+            if (model.busy) Hint("Opening…")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = go, enabled = pass.isNotEmpty() && !model.busy) { Label("Open it") }
+                TextButton(onClick = { pass = ""; model.cancelImport() }) { Label("Cancel") }
+            }
+        } else if (locked != null) {
+            // another app's file with a password of its own (an authenticator's backup): its password is not eusafe's
+            Text(locked.what, style = MaterialTheme.typography.titleSmall)
+            Hint("It is protected with a password of its own, chosen in that app. eusafe uses it once, here, to read the file, and keeps it nowhere.")
+            val go = { if (pass.isNotEmpty() && !model.busy) { val s = pass.toCharArray(); pass = ""; model.openLocked(s) } }
+            SecretField(pass, { pass = it }, locked.ask, onGo = go)
             if (model.busy) Hint("Opening…")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = go, enabled = pass.isNotEmpty() && !model.busy) { Label("Open it") }
@@ -517,6 +533,16 @@ fun ImportPage(model: LockModel, back: () -> Unit, devices: (() -> Unit)? = null
                     "Chrome, Edge, Brave, Firefox, Safari, LastPass, NordPass, Dashlane: their password export (a CSV, Dashlane's a ZIP of them).\n" +
                     "Any other CSV with a header row is read by its column names. eusafe's own exports (Settings › Export) come back in here too.")
             }
+            Fold("Codes from an authenticator app", "Aegis, 2FAS, Google Authenticator and others") {
+                Hint("The six-digit codes another app makes come over from that app's own backup file, chosen above like any export.\n" +
+                    "Aegis: Settings › Import & Export › Export. Its own format, with or without its password, or plain text.\n" +
+                    "2FAS: Settings › 2FAS Backup › Export to file, with or without a password.\n" +
+                    "Ente Auth: Settings › Data › Export codes › Plain text. Stratum: Backup › URI list. andOTP: Backup › Plain-text. Proton Authenticator: Export.\n" +
+                    "Google Authenticator gives no file: Transfer accounts › Export shows a QR code, which eusafe on a phone reads: Codes › Scan a QR code.\n" +
+                    "Authy, Microsoft Authenticator and Duo give neither a file nor a code to scan. For those, switch two-step sign-in off and on again at each site and give the new QR code or setup key to eusafe. " +
+                    "Sign-ins that are approved by a tap in Duo or Microsoft's app (no digits) belong to that company's server and cannot be moved.\n" +
+                    "The codes keep working in the other app. Remove them there only once you have seen them work from eusafe.")
+            }
             ImportsList(model)
         } else ImportLook(model, preview)
     }
@@ -534,7 +560,8 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
     val notTaken = plan.filter { it.doing == VaultSession.Doing.NOT_TAKEN }
     val replaces = plan.count { it.replacesOwn }
     val unchecked = plan.count { it.doing != VaultSession.Doing.NOT_TAKEN && it.item.draft.kind == com.eumeter.keys.core.Sharing.KIND_PERSON && it.why != null }
-    val writes = fresh + beside + newer
+    val codes = model.importCodes
+    val writes = fresh + beside + newer + (codes?.into?.size ?: 0)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer { Text("${preview.source}: ${counted(preview.items.size, "item", "items")}", style = MaterialTheme.typography.titleSmall) }
@@ -543,8 +570,16 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
         // the files that come with entries: sealed as they are read, each with the entry it was on
         if (preview.fileCount > 0) Hint("${counted(preview.fileCount, "file", "files")} kept with entries" + (if (preview.fileBytes > 0) " (${com.eumeter.keys.core.FileRef.sizeWords(preview.fileBytes)})" else "") +
             ": ${if (preview.fileCount == 1) "it comes" else "they come"} in with ${if (preview.fileCount == 1) "its entry" else "their entries"}.")
-        if (preview.items.isEmpty()) Warning("Nothing to bring in: the file holds no entries.")
-        else {
+        if (codes != null) {
+            if (codes.into.isNotEmpty()) {
+                Hint("${counted(codes.into.size, "code goes", "codes go")} into a login you already have (the same name and user name, and no code yet):")
+                SelectionContainer { Column { codes.into.forEach { (h, _) -> Text("• " + h.current.title.ifBlank { "(no name)" } + " · " + h.current.user, style = MaterialTheme.typography.bodySmall) } } }
+            }
+            if (codes.already > 0) Hint("${counted(codes.already, "code is", "codes are")} already in eusafe: left alone.")
+            if (fresh > 0) Hint("The others each become a login of their own with the code. Add its password later, or move the code into a login you have (Edit › Authenticator code).")
+        }
+        if (preview.items.isEmpty() && codes == null) Warning("Nothing to bring in: the file holds no entries.")
+        else if (preview.items.isNotEmpty()) {
             Text("What bringing it in does", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
             if (fresh > 0) Hint("${counted(fresh, "new entry", "new entries")}.")
             if (beside > 0) Hint("$beside ${if (beside == 1) "has" else "have"} the name, user name and site of an entry already here but ${if (beside == 1) "differs" else "differ"} from it: both are kept, side by side.")
@@ -588,7 +623,7 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
                 }
             }
         }
-        if (preview.items.isNotEmpty() && writes == 0) Hint("Everything in this file is already here: there is nothing to bring in.")
+        if ((preview.items.isNotEmpty() || codes != null) && writes == 0) Hint("Everything in this file is already here: there is nothing to bring in.")
         else if (writes > 0) Hint("It is saved in one go, and can be undone as a whole afterwards, here.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = model::runImport, enabled = !model.busy && !model.readOnly && writes > 0) { Label("Bring in $writes") }
@@ -610,6 +645,9 @@ private fun ImportDoneCard(model: LockModel, done: LockModel.ImportDone) {
         Hint(listOfNotNull(counted(r.added, "new entry", "new entries"), "${r.updated} updated".takeIf { r.updated > 0 },
             "${r.beside} kept beside one already here".takeIf { r.beside > 0 }, "${r.unchanged + r.twins} already here, skipped".takeIf { r.unchanged + r.twins > 0 },
             "${counted(r.files, "file", "files")} with them".takeIf { r.files > 0 }).joinToString(" · "))
+        if (done.codesPlaced > 0) Hint("${counted(done.codesPlaced, "code was", "codes were")} put into logins you already had. Undoing the import below does not take those out: " +
+            "each login's Edit page does, and its History keeps how it was.")
+        if (done.codesHere > 0) Hint("${counted(done.codesHere, "code was", "codes were")} already in eusafe and left alone.")
         if (r.filesLeft.isNotEmpty()) {
             Warning("${counted(r.filesLeft.size, "file was", "files were")} not brought in. The entries themselves are in.")
             r.filesLeft.forEach { Hint("• $it") }
@@ -805,6 +843,7 @@ fun EulockApp(model: LockModel) {
                 )
             }
             model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
+            model.sshAsk?.let { ask -> SshAskDialog(model, ask) }
             model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
@@ -911,5 +950,31 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
                 else TextButton(onClick = { answer(true) }) { Label("Fill") }
             }
         },
+    )
+}
+
+/**
+ * A program wants a signature from an SSH key kept here (docs/EUSAFE.md §14.21). The default is no: nothing but the
+ * person's press on "Sign" lets it through, and a question nobody answers is a no after a minute.
+ */
+@Composable
+fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
+    var keep by remember(ask) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Sign with your SSH key \u201c${ask.key}\u201d?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("A program on this computer asks eusafe to sign ${ask.what} with this key. That is how ssh and git prove they are you; the key itself stays in eusafe.")
+                SelectionContainer {
+                    Text((if (ask.program != null) "What this computer says is asking: ${ask.program}." else "eusafe could not find out which program is asking.") +
+                        " The key: ${ask.kind}, ${ask.fingerprint}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Sign only if you started ssh or git just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (ask.mayRemember) SwitchRow("Don't ask again for this program and this key until eusafe locks", keep) { keep = it }
+            }
+        },
+        confirmButton = { TextButton(onClick = { ask.untilLock = keep; model.sshAsk = null; ask.answer.complete(true) }) { Label("Sign") } },
+        dismissButton = { TextButton(onClick = { model.sshAsk = null; ask.answer.complete(false) }) { Label("Don't sign") } },
     )
 }

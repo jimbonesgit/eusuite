@@ -271,6 +271,8 @@ sealed interface Route {
     class Collection(val cid: String) : Route
     /** "Share" on one entry. */
     class ShareEntry(val uid: String, val from: Route = List) : Route
+    /** Travel (docs/EUSAFE.md §14.19): most of the vault taken off this device for a trip. */
+    data object Travel : Route
     /** A sealed page for someone without eusafe, holding [uids] (none: chosen on the page). [from]: where Back goes. */
     class SealedPage(val uids: kotlin.collections.List<String>, val from: Route) : Route
 }
@@ -358,7 +360,7 @@ fun OpenVault(model: LockModel) {
                 saved != null -> Route.View(saved)
                 else -> r.from
             } })
-        Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it, Route.Codes) })
+        Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it, Route.Codes) }, bringIn = { route = Route.Import(fromHome = true) })
         Route.Settings -> SettingsScreen(model, back = { while (settingsPages.back()) Unit; home() }, go = { route = it }, pages = settingsPages)
         is Route.Device -> DevicePage(model, r.fingerOn, back = if (r.fromHome) home else settings, words = { route = Route.Words() })
         Route.Recovery -> LaunchedEffect(Unit) { recovery() }
@@ -383,6 +385,7 @@ fun OpenVault(model: LockModel) {
         is Route.Collection -> CollectionPage(model, r.cid, back = sharing, go = { route = it })
         is Route.ShareEntry -> ShareEntryPage(model, r.uid, back = { route = Route.View(r.uid, r.from) }, go = { route = it })
         is Route.SealedPage -> SealedPagePage(model, r.uids, back = { route = r.from })
+        Route.Travel -> TravelPage(model, back = settings, done = home, backup = { route = Route.Backup() })
         Route.PlaceCode -> when {
             batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
                 cancel = { hadBatch = false; model.scannedBatch = null; route = Route.List })
@@ -461,7 +464,7 @@ fun NextAsk(model: LockModel, go: (Route) -> Unit) {
  * empty it. [requester]/[onFocus]: for the page that sends the keyboard there.
  */
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, label: String = "Search",
+internal fun SearchField(query: String, onChange: (String) -> Unit, label: String = "Search",
                         requester: androidx.compose.ui.focus.FocusRequester? = null, onFocus: (Boolean) -> Unit = {}) {
     com.eumeter.look.EuOutlinedTextField(query, onChange, label = { Label(label) }, singleLine = true,
         modifier = Modifier.fillMaxWidth().let { if (requester != null) it.focusRequester(requester) else it }.onFocusChanged { onFocus(it.isFocused) },
@@ -788,7 +791,7 @@ private fun RowCopy(word: String, what: String, onClick: () -> Unit) {
  * code could only be seen inside its entry). Most recently used first.
  */
 @Composable
-fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit) {
+fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit, bringIn: (() -> Unit)? = null) {
     val scan = model.platform.codeScanner { model.offerCode(it) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; delay(1000) } }
@@ -822,6 +825,8 @@ fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit) {
         }
         if (withCode.isNotEmpty()) Hint("A tap copies the code; it is cleared from the clipboard like a password." +
             (if (scan == null) " To add another: open a login, press Edit, and paste the setup key into \"Authenticator code\"." else ""))
+        // (docs/EUSAFE.md §14.18) the codes another authenticator app makes, from that app's backup file
+        if (bringIn != null && can) NavRow("Bring codes from another app", "From the backup file of Aegis, 2FAS and others. You see what comes in before anything is kept.", onClick = bringIn)
     }
 }
 
@@ -944,6 +949,16 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         Totp.parse(shown.totp)?.let { TotpRow(model, it) }
         shown.urls.forEach { ValueRow(model, "Website", it, secret = false) }
         shown.fields.forEach { ValueRow(model, it.name.ifBlank { "Field" }, it.value, secret = it.hidden) }
+        }
+        // An SSH private key in a field (docs/EUSAFE.md §14.21): its public half and fingerprint, which are what a server
+        // or a git host asks for and are no secret; or why eusafe cannot read it.
+        when (val k = remember(shown) { runCatching { com.eumeter.keys.core.SshKeys.of(shown) }.getOrNull() }) {
+            is com.eumeter.keys.core.SshKeys.Read.Ok -> {
+                ValueRow(model, "SSH public key (${k.key.kindWords}): give this to the server or git host", k.key.publicLine(shown.title.ifBlank { k.key.comment }), secret = false)
+                ValueRow(model, "Its fingerprint", k.key.fingerprint, secret = false)
+            }
+            is com.eumeter.keys.core.SshKeys.Read.No -> Hint("The private key here is kept, but eusafe cannot use it for ssh: ${k.why}.")
+            null -> Unit
         }
         // A secret that is not a login is its text: hidden until asked for, like a password.
         if (kind != null) Unit

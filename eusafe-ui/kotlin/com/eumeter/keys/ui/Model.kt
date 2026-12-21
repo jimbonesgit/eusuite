@@ -1172,13 +1172,15 @@ class LockModel(
      * ([com.eumeter.keys.core.Import.readAny]). eusafe's own encrypted export waits for its passphrase.
      */
     fun readImport(name: String, open: () -> java.io.InputStream) = work {
-        importSealed = null; importSealedFiles = null; importPlan = emptyList(); lastImport = null
+        importSealed = null; importSealedFiles = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null
         importFile = platform.pickedFile()
         val batch = try {
             when (val r = com.eumeter.keys.core.Import.readAny(name, open)) {
                 is com.eumeter.keys.core.Import.Read.Plain -> r.batch
                 // eusafe's own encrypted export: its passphrase is asked for first (openImport).
                 is com.eumeter.keys.core.Import.Read.Sealed -> { importSealed = r.text; importSealedFiles = r.files; null }
+                // another app's file with a password of its own (an authenticator's backup): asked for first (openLocked)
+                is com.eumeter.keys.core.Import.Read.Locked -> { importLocked = r; null }
             }
         } catch (e: Exception) {
             fail("Couldn't read that file: ${e.message ?: e.javaClass.simpleName}."); null
@@ -1186,9 +1188,33 @@ class LockModel(
         look(batch)
     }
 
-    private fun look(batch: com.eumeter.keys.core.Import.Batch?) {
+    private fun look(given: com.eumeter.keys.core.Import.Batch?) {
+        // an authenticator's codes are placed by their keys first: what is here already, what goes into a login here
+        val placed = given?.takeIf { it.codes }?.let { com.eumeter.keys.core.Authenticators.place(it, vault) }
+        val batch = placed?.fresh ?: given
+        importCodes = placed
         importPlan = batch?.let { b -> session?.planImport(b.items, strangers = true) }.orEmpty()
         importPreview = batch
+    }
+
+    /** Where the codes of an authenticator's file go ([com.eumeter.keys.core.Authenticators.place]); null for any other file. */
+    var importCodes by mutableStateOf<com.eumeter.keys.core.Authenticators.Placing?>(null); private set
+
+    /** Another app's protected file that was chosen (an authenticator's backup), waiting for its password; memory only. */
+    var importLocked by mutableStateOf<com.eumeter.keys.core.Import.Read.Locked?>(null); private set
+
+    fun openLocked(password: CharArray) = work {
+        val l = importLocked ?: run { password.fill(' '); return@work }
+        val b = try { l.open(password) } catch (e: OutOfMemoryError) {
+            fail("Couldn't open that file: it asks for more memory than this device has free."); return@work
+        } catch (e: StackOverflowError) {
+            fail("Couldn't open that file: what is inside is nested too deeply to be a list of codes."); return@work
+        } catch (e: Exception) {
+            fail("Couldn't open that file: ${e.message ?: e.javaClass.simpleName}."); return@work
+        } finally { password.fill(' ') }
+        if (b == null) { fail("That password doesn't open this file."); return@work }
+        importLocked = null
+        look(b)
     }
 
     /** An encrypted eusafe export that was chosen, waiting for its passphrase; memory only. */
@@ -1206,7 +1232,7 @@ class LockModel(
         look(b)
     }
 
-    fun cancelImport() { importPreview = null; importSealed = null; importSealedFiles = null; importPlan = emptyList() }
+    fun cancelImport() { importPreview = null; importSealed = null; importSealedFiles = null; importLocked = null; importCodes = null; importPlan = emptyList() }
 
     // ---- taking a vault out ---------------------------------------------------
 
@@ -1317,17 +1343,29 @@ class LockModel(
     }
 
     /** What the last import of this sitting did, with the file it came from: shown until the page is left or another file chosen. */
-    class ImportDone(val source: String, val report: VaultSession.ImportReport, val file: LockPlatform.PickedFile?, val fileGone: Boolean = false, val undone: VaultSession.UndoReport? = null)
+    class ImportDone(val source: String, val report: VaultSession.ImportReport, val file: LockPlatform.PickedFile?, val fileGone: Boolean = false, val undone: VaultSession.UndoReport? = null,
+                     /** From an authenticator's file: codes put into logins that were here, and codes left alone because they were here. */
+                     val codesPlaced: Int = 0, val codesHere: Int = 0)
     var lastImport by mutableStateOf<ImportDone?>(null); private set
 
     /** The yes after the look: one write ([VaultSession.importItems]), exactly what [importPlan] said. */
     fun runImport() = work {
         val s = session ?: return@work
         val b = importPreview ?: return@work
-        val r = try { s.importItems(b.items, from = b.source, strangers = true, files = b.files) } finally { adopt(s) }
-        importPreview = null; importPlan = emptyList()
-        lastImport = ImportDone(b.source, r, importFile)
-        notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins} already here",
+        val codes = importCodes
+        var placed = 0
+        val r = try {
+            (if (b.items.isEmpty() && codes != null) VaultSession.ImportReport(0, 0, 0) else s.importItems(b.items, from = b.source, strangers = true, files = b.files)).also {
+                // a code that plainly belongs to a login here goes into it, as an edit of that login (its history keeps how it was)
+                codes?.into?.forEach { (h, item) ->
+                    val cur = s.state.entry(h.uid)?.takeIf { !it.deleted && it.share == null }?.current
+                    if (cur != null && cur.totp.isBlank()) { s.save(h.uid, EntryDraft.of(cur).copy(totp = item.draft.totp)); placed++ }
+                }
+            }
+        } finally { adopt(s) }
+        importPreview = null; importPlan = emptyList(); importCodes = null
+        lastImport = ImportDone(b.source, r, importFile, codesPlaced = placed, codesHere = codes?.already ?: 0)
+        notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "$placed put into logins you have".takeIf { placed > 0 }, "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins + (codes?.already ?: 0)} already here",
             counted(r.files, "file", "files").takeIf { r.files > 0 }).joinToString(", ") + "."
         if (r.filesLeft.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(r.filesLeft.size, "file was", "files were")} not: ${r.filesLeft.take(3).joinToString("; ")}${if (r.filesLeft.size > 3) "; …" else ""}. The entries themselves are in.")
         importDone = true
@@ -1338,7 +1376,7 @@ class LockModel(
         val s = session ?: return@work
         val r = try { s.undoImport(id) } catch (e: Exception) { fail("Couldn't undo that import: ${e.message ?: e.javaClass.simpleName}."); return@work }
         adopt(s)
-        lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r) } ?: lastImport
+        lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r, it.codesPlaced, it.codesHere) } ?: lastImport
         notice = "Import undone: ${counted(r.removed, "entry", "entries")} moved to Deleted" + (if (r.putBack > 0) ", ${r.putBack} put back as before" else "") +
             (if (r.leftChanged > 0) ", ${r.leftChanged} changed since and left as ${if (r.leftChanged == 1) "it is" else "they are"}" else "") + "."
     }
@@ -1348,7 +1386,7 @@ class LockModel(
         val d = lastImport ?: return@work
         val delete = d.file?.delete ?: return@work
         val why = withContext(Dispatchers.IO) { try { delete() } catch (e: Exception) { e.message ?: e.javaClass.simpleName } }
-        if (why == null) { lastImport = ImportDone(d.source, d.report, d.file, true, d.undone); notice = "The export file is deleted." }
+        if (why == null) { lastImport = ImportDone(d.source, d.report, d.file, true, d.undone, d.codesPlaced, d.codesHere); notice = "The export file is deleted." }
         else fail("Couldn't delete ${d.file.where}: $why. Delete it yourself.")
     }
 
@@ -1532,6 +1570,66 @@ class LockModel(
         if (!isOpen || busy || editor != null || !withEusync) return
         val now = withContext(Dispatchers.IO) { carryNow(r) } ?: return
         if (now != carrySeen) { carrySeen = now; refresh() }
+    }
+
+    // ---- travel (docs/EUSAFE.md §14.19) --------------------------------------
+
+    /** What can go on a trip, the most recently used first. */
+    fun travelChoices(): List<com.eumeter.keys.core.EntryHistory> = byUse(session?.travelChoices().orEmpty())
+
+    /**
+     * Why most of the vault can't be taken off this device now, as a whole sentence; null when it can. Asked
+     * of eusync too where eusync is here: a device on which eusync keeps the locked vault hides nothing by
+     * travelling, and is refused rather than half done.
+     */
+    suspend fun travelRefusal(): String? = travelEusync() ?: mutex.withLock { withContext(Dispatchers.IO) { travelVault() } }
+
+    private suspend fun travelEusync(): String? {
+        val d = platform.deviceWord
+        if (platform.eusyncHere) {
+            val st = if (withEusync) null else askEusync(carry = false)
+            if (withEusync || st == null || st.stored != false) return (if (withEusync || st?.stored == true) "eusync on this $d keeps a locked copy of your whole vault in its own storage, and would fetch it again."
+                else "eusync is on this $d and hasn't said whether it holds your vault.") +
+                " Taking entries out of eusafe would hide nothing from someone who looks at this $d closely, so eusafe doesn't pretend to. " +
+                "For a trip, take a $d that has no eusync, or take this one out of your eusync record before you leave and put it back after."
+        }
+        return null
+    }
+
+    /** (under the vault's lock) */
+    private fun travelVault(): String? {
+        val r = record ?: return "eusafe is locked."
+        val s = session ?: return "eusafe is locked."
+        if (!r.wordsKept) return "Not yet: you haven't written down your 24 words. If your backup folder were lost while you are away, nothing else opens what you leave behind. Write them down first (Settings › Recovery)."
+        runCatching { s.refresh() }
+        adopt(s)
+        return s.travelRefusal()?.let { "Not yet: $it. " + (if (r.folderRef.isEmpty()) "Keep a copy of your vault in a backup folder first: that is where everything you leave behind stays, and where it comes back from." else "Open eusafe where the folder can be reached, wait for it to be in step, then try again.") }
+    }
+
+    /**
+     * Take everything but [keep] off this device ([VaultSession.travel]). The record lets go of the folder
+     * FIRST; if the vault then refuses (nothing was removed), the record is put back as it was.
+     */
+    fun travel(keep: Set<String>, then: () -> Unit) = work {
+        val s = session ?: return@work
+        val r = record ?: return@work
+        (travelEusync() ?: travelVault())?.let { fail(it); return@work }
+        val away = r.copy(folderRef = "", folderLabel = "", recent = r.recent.filter { it in keep })
+        platform.saveDevice(away); record = away
+        val t = try { s.travel(keep) } catch (e: IllegalStateException) {
+            platform.saveDevice(r); record = r
+            fail("Not done, and nothing was taken off: ${e.message}."); return@work
+        } catch (e: Exception) {
+            adopt(s)
+            fail("Not finished: ${e.message ?: e.javaClass.simpleName}. This ${platform.deviceWord} may still hold more than you chose, and is no longer joined to your backup folder. " +
+                "Choose the folder again (Settings › Recovery) and start over."); return@work
+        }
+        session = t
+        dropParked(); clearOpened()
+        importPreview = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedCode = null; scannedBatch = null
+        adopt(t)
+        notice = "Done. This ${platform.deviceWord} now holds ${counted(t.state.kept.size + t.state.archived.size, "entry", "entries")}."
+        withContext(Dispatchers.Main) { then() }
     }
 
     // ---- sharing (docs/EUSAFE.md §14.11) ------------------------------------
@@ -1805,8 +1903,9 @@ class LockModel(
 
     /** The questions another program waits on: with eusafe locked or going nobody can answer them here, so each is a no, at once. */
     private fun closeAsks() {
-        pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false)
-        pairAsk = null; passkeyAsk = null; fillAsk = null
+        pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false); sshAsk?.answer?.complete(false)
+        pairAsk = null; passkeyAsk = null; fillAsk = null; sshAsk = null
+        locks++
     }
 
     /** Why it locked, in the person's words; null when they locked it themselves or eusafe has only just started. */
@@ -1851,7 +1950,7 @@ class LockModel(
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
-        importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
+        importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
         confirmedAt = null; freshAt = null
         protect?.locked()
         breach.locked()
@@ -1861,7 +1960,7 @@ class LockModel(
             mutex.withLock { session?.lock(); session = null; dropFirstWords(); dropShown() }
             // (again, after running work let go: a file that was being opened as the vault locked)
             if (openedAny) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() }; openedAny = false }
-            vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null
+            vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null
             if (record != null) screen = Screen.Locked
         }
     }
@@ -1879,6 +1978,18 @@ class LockModel(
     class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>, val program: String? = null,
         /** The filling is off: this yes switches it on as well, and the question says so. */ val switchesOn: Boolean = false)
     var pairAsk by mutableStateOf<PairAsk?>(null)
+
+    /**
+     * A program asking eusafe's SSH agent to sign with a key kept here (the desktop; docs/EUSAFE.md §14.21). [key] is
+     * the entry's name, [program] which program is at the other end as the computer says it (null: it could not be
+     * told), [what] what the request says is being signed. [untilLock]: the person's tick, read after a yes; offered
+     * only when [mayRemember] (one program, named by the computer).
+     */
+    class SshAsk(val key: String, val kind: String, val fingerprint: String, val program: String?, val what: String, val mayRemember: Boolean,
+        val answer: kotlinx.coroutines.CompletableDeferred<Boolean>) { @Volatile var untilLock = false }
+    var sshAsk by mutableStateOf<SshAsk?>(null)
+    /** Counts every lock and close: what was allowed "until eusafe locks" is void once this has moved. */
+    @Volatile var locks = 0; private set
 
     /**
      * A browser asking for a login the asking site has no claim to (docs/EUSAFE.md §14.12): one saved for another
@@ -2074,7 +2185,7 @@ class LockModel(
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; filesHere = emptyMap(); filesOpened = false
         // at once and on this thread: the process may be gone before another thread runs
         if (openedAny) runCatching { platform.clearOpened(); openedAny = false }
-        importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null; scannedWifi = null
+        importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null; scannedWifi = null
     }
 
     // ---- an unsaved editor, kept through a lock ---------------------------------

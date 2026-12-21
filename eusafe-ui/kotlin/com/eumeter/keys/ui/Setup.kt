@@ -321,7 +321,7 @@ fun WelcomeScreen(model: LockModel) {
         Spacer(Modifier.height(12.dp))
         Wordmark()
         Text("The safe of the eu family.", style = MaterialTheme.typography.titleLarge)
-        Hint("What you keep here is locked, stays yours, and only you can open it. eusafe has no internet.")
+        Hint("Your passwords, sign-in codes and notes, kept together and locked: that is your vault. It stays yours, and only you can open it. eusafe has no internet.")
         Spacer(Modifier.height(4.dp))
         // Asked again and again while this page shows: eusync may be signed in, finish its first pass or be installed
         // while the person waits, and the page follows (a one-time look settled on "set up" for good).
@@ -346,7 +346,7 @@ fun WelcomeScreen(model: LockModel) {
             Hint("Everything you keep in eusafe is in that vault. Don't set up a new one here: it would be a second, separate vault.")
             Door(Icons.Outlined.Lock, "Start a separate new vault instead", "Only if you really want a second vault, with its own 24 words.") { newVault(null) }
         } else {
-            Door(Icons.Outlined.Devices, "I already have a vault", "On another device, on this $d before it was reset, or in a backup folder: bring it here with your 24 words.", onClick = model::beginRecover)
+            Door(Icons.Outlined.Devices, "I already have a vault", "You have used eusafe before: on another device, on this $d before it was reset, or with a backup folder. Bring what you kept here with your 24 words.", onClick = model::beginRecover)
             Door(Icons.Outlined.Lock, "Set up eusafe", "New to eusafe: how it opens on this $d, then 24 recovery words on paper. Have a pen ready.") { newVault(null) }
             when (state) {
                 LockModel.Elsewhere.LOOKING -> if (model.platform.eusyncHere) Hint("Looking in eusync for a vault of yours…")

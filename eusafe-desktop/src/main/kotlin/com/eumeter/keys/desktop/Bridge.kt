@@ -53,10 +53,12 @@ data class BridgeSettings(
     /** Closing eusafe's window locks it at once, rather than by its own rules (2026-12-20). */
     val lockOnClose: Boolean = false,
     val clients: List<Client> = emptyList(),
+    /** eusafe is this computer's SSH agent (2026-12-21, docs/EUSAFE.md §14.21). Off until switched on. */
+    val sshAgent: Boolean = false,
 ) {
     data class Client(val name: String, val tokenHash: String, val added: Long)
 
-    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("lockOnClose", lockOnClose)
+    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("lockOnClose", lockOnClose).put("sshAgent", sshAgent)
         .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
         .toString(2) + "\n"
 
@@ -65,7 +67,7 @@ data class BridgeSettings(
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
             BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true), o.optBoolean("passkeys", true), o.optBoolean("lockOnClose"),
-                List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } })
+                List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } }, o.optBoolean("sshAgent"))
         }.getOrDefault(BridgeSettings())
     }
 }

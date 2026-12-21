@@ -64,6 +64,14 @@
      "text": "Shows weak, repeated and old ones."
     },
     {
+     "title": "Quick find on the computer",
+     "text": "One key from any program opens a small window: type a few letters, press Enter, and the password is copied. The copy is cleared after the time you set."
+    },
+    {
+     "title": "SSH keys",
+     "text": "Keeps your SSH keys and shows the public half to give to a server. On the computer ssh and git can sign with them through eusafe, which asks you first; the key never leaves it."
+    },
+    {
      "title": "Known leaks",
      "text": "Off until you switch it on: asks whether a password has appeared in a leak, without ever sending the password."
     }
@@ -79,6 +87,14 @@
     {
      "title": "Export",
      "text": "Your entries can leave again whenever you want."
+    },
+    {
+     "title": "Codes from another authenticator",
+     "text": "From a backup file of Aegis, 2FAS, andOTP or Proton Authenticator, or a list of links. Each code goes to the login it belongs to when eusafe can tell, and you see where before it happens."
+    },
+    {
+     "title": "Travel",
+     "text": "Before a trip, choose what stays on this device. The rest leaves it, with nothing here saying it exists, and comes back when you choose your backup folder again."
     },
     {
      "title": "Share an entry",
@@ -188,7 +204,12 @@
   "Filling in apps, and passkeys, have not been tried on a real phone.",
   "On the computer passkeys work in eubrowser only.",
   "Sharing and importing are new and little tried. Keep your old password manager until you have checked what came over.",
-  "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password."
+  "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password.",
+  "Authy, Microsoft Authenticator and Duo cannot write their codes to a file, so those codes cannot be brought over; set each one up again from the site.",
+  "Travel is not offered on a device where eusync keeps your vault: eusync would still hold all of it there.",
+  "Quick find copies; it does not type into other programs' windows.",
+  "No emergency access for another person yet. The printed recovery sheet is what you can leave with someone you trust.",
+  "Codes from other apps, Travel, quick find and SSH keys are new: tested by program, not yet used on a real phone or seen on a real screen."
  ],
  "source": "eusafe",
  "builton": "",
@@ -228,6 +249,11 @@
   {
    "date": "2026-12-21",
    "items": [
+    "One-time codes can come over from another authenticator app: choose its backup file (Aegis, 2FAS, andOTP, Proton Authenticator, or a list of links) under Bring in passwords. Each code goes into the login it belongs to where eusafe can tell, shown before you say yes.",
+    "Travel, in Settings: choose the entries to keep on this device for a trip. The others leave it and come back when you choose your backup folder again.",
+    "On the computer, quick find: Ctrl+Shift+Space from any program opens a small window to find an entry and copy its password, user name or code. Set the key in Settings.",
+    "SSH keys: a private key in a Server entry shows its public key and fingerprint. On the computer, eusafe can be the SSH agent for ssh and git, asking before a program first signs with a key. Settings can make a new key.",
+    "The first page says what a vault is before it asks about one.",
     "Bringing your vault to a phone or another computer asks for its PIN or passphrase (and the fingerprint) before the 24 words, and sets both in one step: you type the words once, never at every opening.",
     "Already brought here with only the words? The next time they open eusafe it asks for a PIN or fingerprint first, until you choose one.",
     "The locked page says your vault is on this device and how it is kept in step with your others, as eusync says it.",
