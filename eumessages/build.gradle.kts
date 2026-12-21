@@ -31,8 +31,9 @@ android {
         manifestPlaceholders["euFamilyName"] = "eumessages"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 1
-        versionName   = "0.1.0"
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode   = rootProject.extra["euVersionCode"] as Int
+        versionName   = rootProject.extra["euVersionName"] as String
         // libsignal ships native code for each phone architecture: the 64-bit phone and the emulator only
         // (an armv7 phone would need "armeabi-v7a" added here).
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }

@@ -508,8 +508,14 @@ this build of eusync".
        cd ~/Documents/GitHub/measure
        scripts/publish-release.sh build
 
+   Its first line is "This release is number 2026122201, named 2026-12-22": the family's one version number, moved on
+   in `gradle/eu-version.properties` before anything is built (the day and that day's count). Every phone app built
+   from now on carries it, so a phone refuses any older build over this one. Commit that file with the release
+   (`git add gradle/eu-version.properties && git commit -m "the release's number" -- gradle/eu-version.properties`),
+   before the source is published. Always this step first, then the layer apps: they read the same file.
 2. The layer apps' phone builds, one after another, each with the release key. Only the ones that changed since they
-   were last built; the list in point 3 says which are too old:
+   were last built; the list in point 3 says which are too old. One built before 2026-12-21 still carries a number of
+   its own until it is built again; gathering names those ("Still carrying a version number of their own"):
 
        JBR=~/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
        eubrowser/android/build.sh --release                                    # about 20 minutes

@@ -25,8 +25,9 @@ android {
         manifestPlaceholders["euFamilyName"] = "eumaps"
         minSdk        = 28
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 1
-        versionName   = "0.1.0"
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode   = rootProject.extra["euVersionCode"] as Int
+        versionName   = rootProject.extra["euVersionName"] as String
     }
 
     // The baked food layer (bake/out/food, from bake/bake.py) rides along when it has been baked:

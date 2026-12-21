@@ -9,6 +9,15 @@ plugins {
     alias(libs.plugins.ksp) apply false
 }
 
+// THE FAMILY'S VERSION NUMBER (gradle/eu-version.properties says what it is and who moves it; docs/EUINSTALLER.md,
+// "One number"). Every phone module takes its versionCode and versionName from here and writes none of its own, so
+// the whole family rises together with each release and Android refuses an older build over a newer one.
+run {
+    val v = java.util.Properties().apply { file("gradle/eu-version.properties").inputStream().use { load(it) } }
+    extra["euVersionCode"] = v.getProperty("code").trim().toInt()
+    extra["euVersionName"] = v.getProperty("name").trim()
+}
+
 // THE FAMILY'S DESKTOP MEMORY RULE (docs/DESKTOP_INSTALL.md, "Memory budgets").
 // With no -Xmx a desktop JVM may grow to a quarter of RAM (7.75 GB on a 30 GB
 // machine) and G1 hands almost none of it back: on 2026-11-20 eusync sat at

@@ -20,9 +20,9 @@ android {
         manifestPlaceholders["euFamilyName"] = "eumeter"
         minSdk         = libs.versions.minSdk.get().toInt()
         targetSdk      = libs.versions.targetSdk.get().toInt()
-        versionCode    = 3
-        versionName    = "0.3.0"
-
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode    = rootProject.extra["euVersionCode"] as Int
+        versionName    = rootProject.extra["euVersionName"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

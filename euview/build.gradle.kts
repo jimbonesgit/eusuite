@@ -34,8 +34,9 @@ android {
         manifestPlaceholders["euFamilyName"] = "euview"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 2
-        versionName   = "0.2.0"
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode   = rootProject.extra["euVersionCode"] as Int
+        versionName   = rootProject.extra["euVersionName"] as String
         // The office engine (OpenDocument.core) is native and ships per ABI: phones (arm64) and the
         // emulator (x86_64) only, as eumessages does.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }

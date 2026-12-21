@@ -171,6 +171,8 @@ install_to() { # install_to <app> <apk> <package>
         else eu_result "$1" no "the phone's copy carries the family's key and this checkout has no keystore.properties to sign with it"; fi ;;
       *INSTALL_FAILED_INSUFFICIENT_STORAGE*)
         eu_result "$1" no "not enough space on the phone" ;;
+      *INSTALL_FAILED_VERSION_DOWNGRADE*)
+        eu_result "$1" no "the phone holds a newer build than this checkout makes (a higher version number: gradle/eu-version.properties). Update the checkout, or take the phone's off first: $ADB -s $TARGET uninstall $3" ;;
       *) eu_result "$1" no "the phone refused it: $(echo "$out" | tail -1 | cut -c1-140)" ;;
     esac
     return 1

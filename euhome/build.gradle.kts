@@ -48,8 +48,9 @@ android {
         // never shipped through Play, so Play's target floor does not
         // apply (the matching lint check is switched off below).
         targetSdk     = 32
-        versionCode   = 2
-        versionName   = "0.2.0"
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode   = rootProject.extra["euVersionCode"] as Int
+        versionName   = rootProject.extra["euVersionName"] as String
     }
 
     val keystoreProps = Properties().apply {

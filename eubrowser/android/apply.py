@@ -91,6 +91,14 @@ def rename_firefox(res):
             n, _, _ = sweep(f); total += n; files += bool(n)
     print(f"  · the name in every text ({total} texts in {files} files; {len(KEEP_FIREFOX)} kept as Firefox on purpose)")
 
+def family_code():
+    """The family's one version number (gradle/eu-version.properties; docs/EUINSTALLER.md, "One number")."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gradle", "eu-version.properties")
+    m = re.search(r"^code=(\d+)$", open(path, encoding="utf-8").read(), re.M)
+    if not m: sys.exit(f"no code= line in {path}")
+    return int(m.group(1))
+
+
 def main(src):
     app = os.path.join(src, FENIX, "app")
     if not os.path.isfile(os.path.join(app, "build.gradle")):
@@ -117,6 +125,10 @@ def main(src):
     edit("build.gradle", "app id base", 'applicationId "org.mozilla"', 'applicationId "com.eumeter"')
     edit("build.gradle", "app id", 'applicationIdSuffix ".firefox"', 'applicationIdSuffix ".eubrowser"', release)
     edit("build.gradle", "deep link scheme", 'def deepLinkSchemeValue = "fenix"', 'def deepLinkSchemeValue = "eubrowser"', release)
+    # The family's one version number in place of Fenix's clock-made one (2016203026 on 2026-12-20), so every app of
+    # the family rises together with each release. The name stays Firefox's own (160.0…): it says which engine this is.
+    edit("build.gradle", "the family's version number", 'def versionCodeOverride = Config.generateFennecVersionCode(abi)',
+         f'def versionCodeOverride = {family_code()} // eubrowser: gradle/eu-version.properties')
     edit("build.gradle", "no shared user id (gradle)", '"sharedUserId": "org.mozilla.firefox.sharedID",', '', release)
     edit("src/release/AndroidManifest.xml", "no shared user id (manifest)", '    android:sharedUserId="${sharedUserId}"\n', '')
     edit("src/release/res/values/static_strings.xml", "name",

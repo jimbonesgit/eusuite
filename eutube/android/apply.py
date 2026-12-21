@@ -114,6 +114,14 @@ def png_size(path):
 _STRING = re.compile(r'<!--.*?-->|(<string\s[^>]*>)(.*?)(</string>)', re.S)
 
 
+def family_code():
+    """The family's one version number (gradle/eu-version.properties; docs/EUINSTALLER.md, "One number")."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gradle", "eu-version.properties")
+    m = re.search(r"^code=(\d+)$", open(path, encoding="utf-8").read(), re.M)
+    if not m: stop(f"no code= line in {path}")
+    return int(m.group(1))
+
+
 def main(src):
     src = os.path.abspath(src)
     if not os.path.isfile(os.path.join(src, "smarttubetv", "build.gradle")) or not os.path.isdir(os.path.join(src, ".git")):
@@ -138,8 +146,20 @@ def main(src):
     # ── IDENTITY ──────────────────────────────────────────────────────────────────────────────
     # Its own app id, on SmartTube's F-Droid flavour, so eutube installs beside any real SmartTube
     # (org.smarttube.beta / .stable, app.smarttube.fdroid) and never over one.
+
+    def number(rel, name, pattern):
+        """The one versionCode line of `rel` (whatever number upstream has there today) takes the family's number."""
+        path = os.path.join(src, rel); text = open(path, encoding="utf-8").read()
+        found = re.findall(pattern, text, re.M)
+        if len(found) != 1: stop(f"edit '{name}' expected one versionCode line in {rel}, found {len(found)}. SmartTube changed here.")
+        open(path, "w", encoding="utf-8").write(re.sub(pattern, lambda m: m.group(1) + str(family_code()), text, flags=re.M))
+        print("  ·", name)
+
     gradle = "smarttubetv/build.gradle"
     edit(gradle, "app id", 'applicationId "app.smarttube.fdroid"', f'applicationId "{APP_ID}"')
+    # The family's one version number in place of SmartTube's own count (2477 at 32.87), so every app of the family
+    # rises together with each release. The name stays SmartTube's (32.87): it says which SmartTube this is.
+    number(gradle, "the family's version number", r"^(\s*versionCode )\d+$")
     edit(gradle, "apk file name", 'def project = "SmartTube"', f'def project = "{NAME}"')
     # The search provider's authority is written out per flavour (SmartTube's own note: "values
     # linked with applicationId"); it must follow the id or two installs would collide.

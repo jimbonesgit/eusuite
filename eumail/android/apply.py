@@ -136,6 +136,14 @@ KEEP_MODULES = ("feature/funding/", "components/ui/catalog/")
 _STRING = re.compile(r'<!--.*?-->|(<string\s+name="([^"]+)"[^>]*>)(.*?)(</string>)', re.S)
 
 
+def family_code():
+    """The family's one version number (gradle/eu-version.properties; docs/EUINSTALLER.md, "One number")."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gradle", "eu-version.properties")
+    m = re.search(r"^code=(\d+)$", open(path, encoding="utf-8").read(), re.M)
+    if not m: sys.exit(f"no code= line in {path}")
+    return int(m.group(1))
+
+
 def main(src):
     if not os.path.isdir(os.path.join(src, APP)):
         sys.exit(f"no Thunderbird for Android source at {src} (see eumail/CLAUDE.md)")
@@ -157,6 +165,14 @@ def main(src):
         if source: shutil.copyfile(source, path)
         else: open(path, "w", encoding="utf-8").write(content)
 
+
+    def number(rel, name, pattern):
+        """The one versionCode line of `rel` (whatever number upstream has there today) takes the family's number."""
+        path = os.path.join(src, rel); text = open(path, encoding="utf-8").read()
+        found = re.findall(pattern, text, re.M)
+        if len(found) != 1: sys.exit(f"edit '{name}': expected one versionCode line in {rel}, found {len(found)}. Upstream moved it; mend this edit.")
+        open(path, "w", encoding="utf-8").write(re.sub(pattern, lambda m: m.group(1) + str(family_code()), text, flags=re.M))
+
     gradle = f"{APP}/build.gradle.kts"
     # the app's line under the mark as it opens (scripts/family_splash.py; Jim, 2026-11-26)
     overlay(f"{APP}/src/main/res/drawable-xxhdpi/splash_branding.png", source=os.path.join(os.path.dirname(os.path.abspath(__file__)), "layer", "splash", "splash_branding.png"))
@@ -166,6 +182,9 @@ def main(src):
          '        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n    </style>\n')
     # 2 · identity
     edit(gradle, "app id", 'applicationId = "net.thunderbird.android"', f'applicationId = "{APP_ID}"')
+    # The family's one version number in place of Thunderbird's own count (34 at 25.0), so every app of the family
+    # rises together with each release. The name stays Thunderbird's (25.0): it says which Thunderbird this is.
+    number(gradle, "the family's version number", r"^(\s*versionCode = )\d+$")
     edit(gradle, "client name sent to servers", '"\\"Thunderbird for Android\\""', f'"\\"{NAME}\\""')
     edit(gradle, "release signing is build.sh's",
          "            signingConfig = signingConfigs.getByType(SigningType.TB_RELEASE)\n",

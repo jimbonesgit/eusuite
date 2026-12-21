@@ -113,7 +113,13 @@ if [ -L missing ] && [ ! -e missing ]; then
   ./autogen.sh
   rm -f .euoffice-configured
 fi
-STAMP="$NAME|$APP_ID|$VENDOR|$INFO_URL|$BRANDING|$ABI"
+# The family's one version number (gradle/eu-version.properties; docs/EUINSTALLER.md, "One number"), the way
+# Collabora's configure takes one: its own version, a dash, the number. The version is read from its configure.ac so
+# the name stays Collabora's (26.04.5.3). A new number configures the app again (minutes; the engine is not touched).
+EU_CODE=$(python3 -I "$REPO/scripts/release/eu-version.py" code) || { echo "the family's version number could not be read" >&2; exit 1; }
+UP_VERSION=$(sed -n 's/^AC_INIT(\[coolwsd\], *\[\([0-9.]*\)\].*/\1/p' configure.ac | head -1)
+[ -n "$UP_VERSION" ] || { echo "Collabora's version is not where it was in configure.ac; mend euoffice/android/build.sh" >&2; exit 1; }
+STAMP="$NAME|$APP_ID|$VENDOR|$INFO_URL|$BRANDING|$ABI|$UP_VERSION-$EU_CODE"
 if [ ! -f config.status ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "$STAMP" ]; then
   ./configure --enable-androidapp \
               --with-lo-builddir="$TREE/engine" \
@@ -122,7 +128,8 @@ if [ ! -f config.status ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "$ST
               --with-app-package-name="$APP_ID" \
               --with-vendor="$VENDOR" \
               --with-info-url="$INFO_URL" \
-              --with-app-branding="$BRANDING"
+              --with-app-branding="$BRANDING" \
+              --with-android-package-versioncode="$UP_VERSION-$EU_CODE"
   printf '%s' "$STAMP" > .euoffice-configured
 fi
 make -j "$JOBS"

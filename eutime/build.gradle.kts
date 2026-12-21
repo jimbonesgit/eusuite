@@ -40,8 +40,9 @@ android {
         manifestPlaceholders["euFamilyName"] = "eutime"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 2
-        versionName   = "0.2.0"
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode   = rootProject.extra["euVersionCode"] as Int
+        versionName   = rootProject.extra["euVersionName"] as String
     }
 
     val keystoreProps = Properties().apply {

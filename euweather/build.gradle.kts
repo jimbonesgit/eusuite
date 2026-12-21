@@ -27,8 +27,9 @@ android {
         manifestPlaceholders["euFamilyName"] = "euweather"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 1
-        versionName   = "0.1.0"
+        // (the family's one number: gradle/eu-version.properties)
+        versionCode   = rootProject.extra["euVersionCode"] as Int
+        versionName   = rootProject.extra["euVersionName"] as String
     }
 
     val keystoreProps = Properties().apply {
