@@ -186,6 +186,9 @@ highlight serve them all. The person's file is never changed.
   edge to edge, as a comic's are; held, or with the glass at the top, a page is seen large. No text recognition.
 - **Highlights in a PDF** are looked for by their words (`Refind`): phone and computer read a PDF with two libraries, and a letter
   more or less moves everything after it.
+- **A whole folder at once** (2026-12-21, Jim: "full import any file type"): "Add a folder of books" (the empty shelf, and
+  the gear) takes every book in a folder and the folders inside it (eight deep, up to 20,000 files), of every kind above,
+  known by what is in it; the rest is left alone. `Books.kt` `addFolder`.
 - **Not opened, and said why:** KFX, Topaz, CBR/CB7, DjVu, LIT, CHM, old .doc, and any book with a lock. No lock is ever touched.
 - **Known limits:** tables in a PDF become lines of text; formulas are read as letters; a two-line footnote under two columns
   may leave its last words in the text. On the phone, seen on an emulator (2026-12-20): PDFs and a Word file made ready, a PDF read as a book, "Aa" with the switch. Not seen there: a PDF's own pages and a scan opened, and no real phone.

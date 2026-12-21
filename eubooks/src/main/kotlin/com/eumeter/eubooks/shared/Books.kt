@@ -136,6 +136,20 @@ fun LibraryScreen(
             said = gathered(words).joinToString("\n"); version++
         }
     }
+    // A WHOLE FOLDER at once (2026-12-21, Jim: "couldn't even get my books all in yet"): every book in it and in the
+    // folders inside it, each known by what it is; what can't be read is named with why. Kindle's notes stay the Kindle door's.
+    fun addFolder() = host.chooseFolder { folder ->
+        if (folder == null) return@chooseFolder
+        scope.launch {
+            said = "Looking in ${folder.label}…"; version++
+            val words = withContext(Dispatchers.IO) {
+                val found = folder.files(depth = 8, limit = 20_000).filter { com.eumeter.eubooks.core.BookFiles.named(it.name) }
+                if (found.isEmpty()) listOf("No books in ${folder.label}: ${com.eumeter.eubooks.core.BookFiles.WORDS} are taken.")
+                else found.map { f -> runCatching { store.add(f.name, f.open) }.getOrElse { "${f.name}: ${it.message}" } }
+            }
+            said = gathered(words).joinToString("\n"); version++
+        }
+    }
     host.Back(query != null) { onQuery(null) }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -151,6 +165,7 @@ fun LibraryScreen(
             EuGearMenu(onOpenSettings = onSettings) {
                 Choice("Order", ShelfOrder.entries.map { it.label }, store.order.ordinal) { store.chooseOrder(ShelfOrder.entries[it]) }
                 Choice("Theme", EuThemeChoice.entries.map { it.label(host.device) }, EuTheme.choice.ordinal) { EuTheme.set(EuThemeChoice.entries[it]) }
+                Action("Add a folder of books") { addFolder() }
                 if (kindle != null) Action("Bring your Kindle") { onKindle() }
             }
         }
@@ -211,6 +226,7 @@ fun LibraryScreen(
                 Text("Books you own, of every kind: ${com.eumeter.eubooks.core.BookFiles.WORDS}." + if (host.pointer) " Add them, or drop them on this window." else "", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 FilledTonalButton(onClick = { add() }) { Text("Add books") }
+                FilledTonalButton(onClick = { addFolder() }) { Text("Add a folder of books") }
                 TextButton(onClick = onKindle) { Text("Bring your Kindle") }
                 if (host.pointer) TextButton(onClick = { host.libraryDir.mkdirs(); host.showFolder(host.libraryDir) }) { Text("Open the library's folder") }
             }
