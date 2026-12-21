@@ -43,6 +43,54 @@ which work is meant and puts it right, in the text and in the bibliography.
 and no permission. A phone has no Zotero beside it, so the library comes in as a file (Zotero's export, or
 eureferences' own from the computer), shared to it or opened from it.
 
+## Beside Zotero's library, row by row (2026-12-21)
+
+Jim, 2026-12-21: "eureferences needs full support for like tags and the way folders work and pdf reader and all
+that. we are going full out here." What Zotero's library does, against what eureferences does today on the phone and
+the computer. **yes** = there and tested; **partly** = there with the gap named; **no** = not there. Kept honest: a row
+changes only when the code and its test are in.
+
+| Zotero's library | eureferences | What exactly |
+|---|---|---|
+| Collections inside collections | yes | Folders in folders, any depth (`Arrangement`, `ArrangementTest`). |
+| An item in several collections | yes | "Also in", ticks in Folders…, drag onto a folder; Shift-drag moves. |
+| The person's own order of collections | yes | Zotero sorts them by name; here they stand as left: drag before / into / after (computer), Move up / down / to (both). |
+| Drag items onto a collection | yes (computer) | The phone has the menu and the selection bar instead. |
+| Unfiled items | yes | "In no folder". |
+| Trash, with restore | yes | "Bin": works with their folders, tags, notes; Put back; Empty. A deleted folder is not kept in the bin (its works stay), only the Undo chip brings it back. |
+| Tags on items; automatic tags told apart | yes | Zotero's tags are marked "From Zotero". |
+| Tag selector: filter by one or several | yes | Chips in the side list, every chosen tag must hold. |
+| Tag selector: only the tags of what is shown, filter box, "show automatic" | no | The side list shows the coloured and the most used; "All tags" has the search. |
+| Coloured tags, at the top, a dot on the item | yes | Eight colours. No number keys 1 to 9 to assign them. |
+| Rename, merge, delete a tag everywhere | partly | Rename and delete yes; merging is "rename to the other's name", no "merge these" by name. |
+| Tags read from imports, written on export | yes | Zotero live and RDF, BibTeX/BibLaTeX `keywords`, RIS `KW`; written back to each, and our own file. Plain CSL JSON has no place for tags (as from Zotero). |
+| Saved searches | yes | A folder that fills itself: words, tags, kinds, years, folder, with file / note. |
+| Advanced search (any field, is / contains / before, match any or all, nested) | partly | Only the conditions above, all of which must hold. |
+| Quick search: titles-creators-year / all fields and tags / everything | partly | One mode: every field, tags, notes and file names. No search inside the PDFs' text. |
+| My Publications | no | |
+| Duplicates, and merging them | yes | By DOI, ISBN, or title + first name + year; keep one, it takes what only the others knew; "Merge all". No field-by-field choice of which version wins. |
+| Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
+| Notes standing alone | no | Zotero's are counted and left out when bringing in. |
+| Attachments: linked files | yes | By path; opened in the person's own program. |
+| Attachments: stored copies, web snapshots, links to pages | no | Zotero's stored files are linked where Zotero keeps them, not copied. |
+| Related items | yes | Both ways; come over from Zotero. |
+| Every item type and field | yes | CSL's 45 kinds, every field of each (`Fields`), which is what Zotero's own kinds become; "Extra" lines are read. Zotero-only fields with no CSL name (e.g. "Library catalog" variants) stay in Extra. |
+| Creators of every role, one or two fields | partly | Every CSL role; an organisation as a single name. Typed one a line as "Family, Given", not Zotero's row per creator with a switch. |
+| Sorting, columns chosen per collection | yes (computer) | Seven columns, remembered per folder; the phone has two-line rows and a sort choice. No drag to reorder or resize columns; no secondary sort. |
+| PDF reader inside the program | no | Files open in another program. |
+| Highlights, notes, area annotations | no | |
+| Annotations into a note | no | |
+| Zotero's own annotations shown | no | |
+| Retrieve metadata for a PDF | no | |
+| Rename files from metadata | no | |
+| Add by identifier (DOI, ISBN, PMID), check against the record | no | `CrossrefLookup` and `Compare` are in the core, on no screen. |
+| Import: BibTeX, BibLaTeX, RIS, CSL JSON, Zotero RDF | yes | |
+| Import: EndNote XML, MEDLINE/nbib, MODS, MARC, RefWorks, Mendeley/Citavi databases | no | |
+| Export: the same five, and our own file with folders | yes | No Zotero-RDF "with files" bundle, no CSV, no COinS/MODS/TEI/Wikipedia. |
+| Citation styles: any CSL style and language | yes | "The styles" above. |
+| Quick copy | partly | Copy citation / entry / list in the chosen style from the menu and the selection bar, with italics. No keyboard shortcut, no drag into a document, no per-site style. |
+| Timeline, reports, feeds, groups, sync | no | Not planned here: the library goes over as a file. |
+
 ## The parts
 
 - **Reading references by rule.** Recognise the common styles (author–date,
