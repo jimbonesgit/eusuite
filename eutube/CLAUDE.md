@@ -79,7 +79,11 @@ away is Jim's call.
 - **A carrier that listens unasked, or says more.** The TV's end of our
   own carrier (docs/remote.md §8) listens only while the person has turned
   "Remote control from eutube" on, on the local address only, and answers
-  a phone never seen only while that screen is open. Its vocabulary is the
+  a phone never seen only while that screen is open. From outside the
+  local network it answers only the knock of a phone already paired, and
+  only while "Away from this network" is on at the TV (docs/remote.md §27;
+  Jim, 2026-12-21); that switch never starts on, and pairing is never
+  answered from outside. Its vocabulary is the
   closed list in `carrier/CarrierWire.kt`: never add a word that names an
   intent, a file, a setting or a command, and never loosen a check there
   without a test in `CarrierTest.kt` for what it now lets through. The
@@ -146,7 +150,7 @@ uses); `32.80s` style tags are its stable line.
 | `docs/layer.md` | What the layer changes and why, edit by edit; what is not done. |
 | `docs/phone.md` | The phone interface: what SmartTube gives free of leanback and what is welded to TV, the architecture, what stage 1 built, the stages to come, the risks. §4d: why Home was empty on the first real run, sign-in, and what a blank place says. |
 | `docs/home-grid.md` | The plan for the home grid, naming SmartTube's classes that draw home today (TV: not built). Last section: the phone's home is arrangeable (built). |
-| `docs/remote.md` | One device controlling another: SmartTube's receiver (class by class), the phone as the TV's remote over YouTube's lounge (never run), **our own carrier** on the local network (§8: what makes it safe, the crypto, the threat model), the link in the background, **the first TV + phone test** (§10), what is not built, the defaults Jim may change; round 6 (§17 to §19): TVs found on the Wi-Fi with no setup (DIAL), the "Play on TV" screen made plain, the permission question, what Jim is to decide; 2026-12-21 (§23 to §26): why a found TV did not link, the phone as the remote of the whole TV, VPNs, what is designed and not built. |
+| `docs/remote.md` | One device controlling another: SmartTube's receiver (class by class), the phone as the TV's remote over YouTube's lounge (never run), **our own carrier** on the local network (§8: what makes it safe, the crypto, the threat model), the link in the background, **the first TV + phone test** (§10), what is not built, the defaults Jim may change; round 6 (§17 to §19): TVs found on the Wi-Fi with no setup (DIAL), the "Play on TV" screen made plain, the permission question, what Jim is to decide; 2026-12-21 (§23 to §26): why a found TV did not link, the phone as the remote of the whole TV, VPNs, what is designed and not built; §27: a TV already paired reached from outside its network, behind a switch on the TV, and the hostile pass on it. |
 | `docs/desktop.md` | The window on the computer: what it is, why YouTube's ordinary page, what was wrong before, what is not proven. |
 | `docs/films.md` | Films and series from the services the person has (Netflix, Disney+ …) in the one search, phone, TV and computer: the catalogue, what is sent, how a title opens in its app, looking around by kind and the words understood, what no device has shown yet. |
 | `docs/sources.md` | Past YouTube: the person's own sources (feeds and pages), what stage 1 built, what it does not do, the stages; §7: pages inside eutube, undo, our settings as a file. |
