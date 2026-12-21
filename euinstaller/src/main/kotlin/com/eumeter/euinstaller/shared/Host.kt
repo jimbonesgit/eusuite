@@ -55,6 +55,10 @@ data class StoreUi(
     val lastCheck: Long = 0,
     /** Android has not yet been told that euinstaller may install; null where there is no such question. */
     val mayInstall: Boolean = true,
+    /** Something said once about how this device asks (the phone: why Android asked about an update); null: nothing. */
+    val said: String? = null,
+    /** What was put on or updated lately, one quiet line each, the newest first. */
+    val lately: List<String> = emptyList(),
 ) {
     val updates: List<Item> get() = items.filter { it.kind == Kind.UPDATE && !it.whenClosed }
     val have: List<Item> get() = items.filter { it.installed }

@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.eumeter.euinstaller.core.Kind
 import com.eumeter.euinstaller.core.Picture
+import com.eumeter.euinstaller.core.latelyLine
 import com.eumeter.euinstaller.shared.Device
 import com.eumeter.euinstaller.shared.Item
 import com.eumeter.euinstaller.shared.StoreApp
@@ -67,8 +68,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); Updater.foreground = true; back++ }
-    override fun onPause() { Updater.foreground = false; super.onPause() }
+    override fun onResume() { super.onResume(); Updater.resumed(); back++ }
+    override fun onPause() { Updater.paused(this); super.onPause() }
 
     /** One Back = one step (the family's fix, found in eufiles 2026-11-18). */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -116,6 +117,8 @@ private class PhoneHost(private val ctx: Context, override val device: Device) :
             if (on && Build.VERSION.SDK_INT >= 33) askTell.launch(Manifest.permission.POST_NOTIFICATIONS)
             else { tell = on; store.tell = on }
         }, modifier = Modifier.seen(tv), about = "Android asks before some updates. Off: they wait here for you.")
+        // what is still asked, and by whom, in one place (Jim, 2026-12-21)
+        com.eumeter.euinstaller.shared.AsksWords(tv, Build.VERSION.SDK_INT >= 31)
     }
 
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
@@ -151,11 +154,12 @@ private fun storeUi(up: Updater.Ui, mayInstall: Boolean, lastCheck: Long, device
         Item(app = r.name, pkg = b.pkg, name = r.name, line = up.book?.pages?.get(r.name)?.line ?: r.what, kind = kind,
             built = b.built, size = b.size, version = b.versionName,
             installed = r.have != null, installedVersion = r.have?.versionName, installedAt = r.have?.lastUpdate ?: 0, canOpen = r.canOpen && r.have != null && r.name != "euinstaller",
-            waiting = b.pkg in up.waiting, canExchange = kind == Kind.NEWER_HERE)
+            waiting = b.pkg in up.waiting, note = r.asksNote, canExchange = kind == Kind.NEWER_HERE)
     }
     val known = here.map { it.app }.toSet()
     val elsewhere = if (device == Device.TV) emptyList() else up.book?.let { k -> k.order.mapNotNull { k.pages[it] } }.orEmpty()
         .filter { it.app !in known && "phone" !in it.platforms }.map { Item(it.app, null, it.app, it.line, kind = null) }
     return StoreUi(here + elsewhere, up.book, up.index?.release.orEmpty(), up.checking, up.now?.let(::nameOf), up.doing, up.progress, up.queued.map(::nameOf), up.canStop,
-        trouble = up.trouble, quiet = up.trouble == NOT_PUBLISHED, lastCheck = lastCheck, mayInstall = mayInstall)
+        trouble = up.trouble, quiet = up.trouble == NOT_PUBLISHED, lastCheck = lastCheck, mayInstall = mayInstall,
+        said = up.said, lately = up.lately.map(::latelyLine))
 }

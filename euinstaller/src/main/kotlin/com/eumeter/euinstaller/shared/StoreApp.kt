@@ -245,6 +245,11 @@ private fun Updates(ui: StoreUi, host: StoreHost, scroll: ScrollState, first: Fo
         if (rest.isNotEmpty()) {
             Spacer(Modifier.height(8.dp)); EuSection("On ${host.device.here}"); rest.forEach { i -> AppRow(i, ui, host) { onApp(i.app) } }
         }
+        // what went on, and when: updates that go on by themselves say so here and nowhere else (no notification, no mark)
+        if (ui.lately.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp)); EuSection("Lately")
+            Copyable(tv) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { ui.lately.forEach { Quiet(it) } } }
+        }
     }
 }
 
@@ -286,6 +291,7 @@ private fun Notices(ui: StoreUi, host: StoreHost) {
         HorizontalDivider()
     }
     ui.trouble?.let { Copyable(tv) { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (ui.quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) } }
+    ui.said?.let { Copyable(tv) { Quiet(it) } }
 }
 
 @Composable
@@ -412,4 +418,18 @@ internal fun lastLooked(ui: StoreUi): String {
     if (ui.lastCheck == 0L) return "Not checked yet"
     val min = (System.currentTimeMillis() - ui.lastCheck) / 60_000
     return when { min < 1 -> "Checked just now"; min < 60 -> "Checked $min min ago"; min < 48 * 60 -> "Checked ${min / 60} h ago"; else -> "Checked ${day(ui.lastCheck)}" }
+}
+
+/** A phone's or a TV's Settings: what is still asked at an install, and by whom ([quiet]: this Android updates unasked, 12 on). */
+@Composable
+fun AsksWords(tv: Boolean, quiet: Boolean) {
+    Copyable(tv) {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Quiet("A new app: Android asks, every time.")
+            Quiet(if (quiet) "An update: no question once euinstaller is the app's installer. An app put on another way asks once, and not again."
+                  else "An update: this Android asks every time. From Android 12 on, updates go on by themselves.")
+            Quiet("Play Protect is Google's, not Android's: it may still ask to scan a build it has not seen before. No app can answer that for you, and euinstaller never switches it off.")
+            Quiet("Every file is checked against the family's signed list and the family's key first, asked or not. What went on is under Updates, Lately.")
+        }
+    }
 }

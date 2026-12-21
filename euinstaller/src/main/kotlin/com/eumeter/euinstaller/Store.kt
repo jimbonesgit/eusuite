@@ -1,6 +1,8 @@
 package com.eumeter.euinstaller
 
 import android.content.Context
+import com.eumeter.euinstaller.core.Done
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** euinstaller's own settings and memory on this phone. */
@@ -44,4 +46,35 @@ class Store(ctx: Context) {
     fun setSameAs(pkg: String, at: Long, sum: String) = p.edit().putString("same.$pkg", "$sum|$at").apply()
 
     fun putHash(pkg: String, path: String, at: Long, sum: String) = p.edit().putString("hash.$pkg", "$path|$at|$sum").apply()
+
+    /**
+     * The line that says why Android asked about an update (core ONCE_WORDS) is said once on this phone, not at every
+     * update: 0 never called for, 1 to be said, 2 said and seen.
+     */
+    var once: Int get() = p.getInt("once", 0); set(v) = p.edit().putInt("once", v).apply()
+
+    /** What was handed to Android and is not answered yet, by session: euinstaller's own update ends it before the answer comes. */
+    fun going(session: Int): Done? = p.getString("going.$session", null)?.let { runCatching { done(JSONObject(it)) }.getOrNull() }
+    fun setGoing(session: Int, d: Done) {
+        val e = p.edit()
+        // (sessions never answered: nothing older than a week is kept)
+        p.all.keys.filter { it.startsWith("going.") }.forEach { k -> if ((going(k.removePrefix("going.").toIntOrNull() ?: -1)?.at ?: 0) < d.at - 7 * 86_400_000L) e.remove(k) }
+        e.putString("going.$session", json(d).toString()).apply()
+    }
+    fun endGoing(session: Int) = p.edit().remove("going.$session").apply()
+
+    /** What was put on or updated lately, the newest first (the quiet lines under Updates). */
+    fun lately(): List<Done> = runCatching {
+        val a = JSONArray(p.getString("lately", "[]")); (0 until a.length()).map { done(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun addLately(d: Done) {
+        val a = JSONArray(); com.eumeter.euinstaller.core.lately(lately() + d).forEach { a.put(json(it)) }
+        p.edit().putString("lately", a.toString()).apply()
+    }
+
+    private fun json(d: Done) = JSONObject().put("pkg", d.pkg).put("name", d.name).put("at", d.at).put("version", d.version)
+        .put("byItself", d.byItself).put("fresh", d.fresh).put("perms", JSONArray(d.newPermissions))
+    private fun done(o: JSONObject) = Done(o.getString("pkg"), o.getString("name"), o.getLong("at"), o.optString("version"), o.optBoolean("byItself"),
+        o.optBoolean("fresh"), o.optJSONArray("perms")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
 }

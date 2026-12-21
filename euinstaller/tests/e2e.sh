@@ -13,7 +13,11 @@
 #   2. Update: Android asks once (the shell installed it), and the family-signed build goes on over the debug one,
 #      euinstaller now its installer;
 #   3. a newer list, the daily check: the next build goes on by itself, with no question;
-#   4. Get: a new app goes on after Android's question.
+#   4. Get: a new app goes on after Android's question;
+#   6. an app the computer put on naming euinstaller (install-phone.sh's way, `adb install -i`): its first update
+#      through euinstaller already goes on with no question, and adb still installs over euinstaller's with none.
+# Every question Android puts is printed with its words, and the Android it ran on. Play Protect is switched off for
+# the run (below): what Google asks is NOT seen here.
 # The emulator is ended at the end, however the script ends.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -80,6 +84,7 @@ allow_android() { # Android's own question ("Update this app?" / "Do you want to
   while [ $n -lt 30 ]; do
     x=$(ui)
     if grep -q -E 'text="(Update this app\?|Do you want to install this app\?|Install this app\?)"' <<<"$x"; then
+      echo "       Android's question: $(grep -o 'text="[^"]\+"' <<<"$x" | sed 's/^text="//; s/"$//' | paste -sd'|' | cut -c1-300)"
       for w in Update Install; do
         k=$(grep -o "text=\"$w\"" <<<"$x" | wc -l); [ "$k" -gt 0 ] && { tap "$w" "$k"; return 0; }
       done
@@ -89,6 +94,8 @@ allow_android() { # Android's own question ("Update this app?" / "Do you want to
   return 1
 }
 
+echo "Android $("$ADB" shell getprop ro.build.version.release | tr -d '\r') (level $("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')), $("$ADB" shell getprop ro.product.model | tr -d '\r'); Play Protect switched off for the run"
+source_of() { "$ADB" shell dumpsys package "$1" | sed -n 's/.*packageSource=//p' | head -1 | tr -d '\r'; }
 echo "== 1. what the page shows"
 "$ADB" shell am start -n com.eumeter.euinstaller/.MainActivity >/dev/null
 if wait_text "Update of " 40; then ok "eumusic (debug key on the phone) shows its update"; else bad "eumusic shows its update"; fi
@@ -103,6 +110,10 @@ n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $
 [ "$(sum_on_phone com.eumeter.eumusic)" = "$(sha256sum "$REL/eumusic-$DAY.apk" | cut -d' ' -f1)" ] && ok "  with the list's file" || bad "  with the list's file"
 "$ADB" shell dumpsys package com.eumeter.eumusic | grep -q -E "past signatures:\[[0-9a-f]+ flags: [0-9]+, [0-9a-f]+ flags" && ok "  carrying the move from the debug key" || bad "  carrying the key move"
 [ "$(installer_of com.eumeter.eumusic)" = com.eumeter.euinstaller ] && ok "  euinstaller is now its installer" || bad "  installer is $(installer_of com.eumeter.eumusic)"
+[ "$(source_of com.eumeter.eumusic)" = 2 ] && ok "  Android keeps it as put on by a store (package source 2)" || bad "  package source is $(source_of com.eumeter.eumusic), not a store's (2)"
+wait_text "Android asks once for each app" 20 && ok "  why Android asked is said, once" || bad "  why Android asked is said"
+tap "Updates"; sleep 2
+ui | grep -q 'text="eumusic updated, ' && ok "  Lately: eumusic updated, with the time" || bad "  Lately says eumusic was updated"
 
 echo "== 3. a newer build, the daily check, no question"
 rm -f "$REL/eumusic-$DAY.apk"
@@ -119,14 +130,37 @@ n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $
 "$ADB" shell dumpsys package com.eumeter.eumusic | grep -q "pkgFlags=\[.*DEBUGGABLE" && bad "  (still the debug build)" || ok "  (the release build, not debuggable)"
 
 "$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto false >/dev/null
+"$ADB" shell am start -n com.eumeter.euinstaller/.MainActivity >/dev/null
+wait_text 'text="Lately"' 30; sleep 1
+ui | grep -q 'text="eumusic updated by itself, ' && ok "  Lately: eumusic updated by itself, with the time" || bad "  Lately says eumusic was updated by itself"
+ui | grep -q "Android asks once for each app" && bad "  (the line said once is said again)" || ok "  the line said once is not said again"
 echo "== 4. Get"
 "$ADB" shell am start -n com.eumeter.euinstaller/.MainActivity >/dev/null
+tap "Apps"; sleep 2
 wait_text 'text="Get"' 30
 tap "Get"; sleep 4
 allow_android && ok "Android asked about the new app" || bad "Android's question for a new app"
 n=0; until "$ADB" shell pm path com.eumeter.euclock >/dev/null 2>&1; do n=$((n+1)); [ $n -gt 60 ] && break; sleep 1; done
 "$ADB" shell pm path com.eumeter.euclock >/dev/null 2>&1 && ok "eutime is on the phone" || bad "eutime is on the phone"
 "$ADB" shell dumpsys package com.eumeter.euclock | grep -q "FAMILY_SEAM: granted=true" && ok "  and holds the family's door permission" || bad "  the family's door permission"
+
+echo "== 6. put on from the computer naming euinstaller (install-phone.sh), then updated with no question"
+"$ADB" shell input keyevent KEYCODE_HOME
+scripts/release/family-sign.sh eumusic/build/outputs/apk/debug/eumusic-debug.apk "$T/eumusic-own.apk"
+# adb over an app euinstaller installed: no question, and without -i the app is no longer euinstaller's
+out=$("$ADB" install -r "$T/eumusic-own.apk" 2>&1) && ok "adb installs over an app euinstaller put on, unasked" || bad "adb over euinstaller's app: $(tail -1 <<<"$out")"
+[ "$(installer_of com.eumeter.eumusic)" != com.eumeter.euinstaller ] && ok "  (plain adb: its installer is now $(installer_of com.eumeter.eumusic))" || bad "  plain adb left euinstaller as installer"
+out=$("$ADB" install -r -i com.eumeter.euinstaller "$T/eumusic-own.apk" 2>&1) && ok "adb install -i com.eumeter.euinstaller is taken" || bad "adb install -i: $(tail -1 <<<"$out")"
+[ "$(installer_of com.eumeter.eumusic)" = com.eumeter.euinstaller ] && ok "  euinstaller is its installer of record" || bad "  installer is $(installer_of com.eumeter.eumusic)"
+touch -d '+60 minutes' "$REL/eumusic-$DAY.apk"; sleep 1
+scripts/release/make-index.py "$REL" test --base "http://10.0.2.2:$PORT/" >/dev/null
+"$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto true >/dev/null
+before=$(updated com.eumeter.eumusic)
+"$ADB" shell cmd jobscheduler run -f com.eumeter.euinstaller 1 >/dev/null
+n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $n -gt 90 ] && break; sleep 1; done
+[ "$(updated com.eumeter.eumusic)" != "$before" ] && ok "its first update through euinstaller went on with no question" || bad "its first update through euinstaller went on with no question"
+[ "$(sum_on_phone com.eumeter.eumusic)" = "$(sha256sum "$REL/eumusic-$DAY.apk" | cut -d' ' -f1)" ] && ok "  the list's file" || bad "  the list's file"
+"$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto false >/dev/null
 
 echo "== 5. a list with a changed byte is refused"
 sed -i 's/"test"/"tEst"/' "$REL/eu-index.json"

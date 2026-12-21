@@ -13,17 +13,23 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import com.eumeter.common.EuApps
+import com.eumeter.euinstaller.core.Asks
+import com.eumeter.euinstaller.core.Done
 import com.eumeter.euinstaller.core.Family
 import com.eumeter.euinstaller.core.Family.hex
 import com.eumeter.euinstaller.core.FamilyIndex
 import com.eumeter.euinstaller.core.IndexReader
 import com.eumeter.euinstaller.core.Installed
 import com.eumeter.euinstaller.core.Kind
+import com.eumeter.euinstaller.core.ONCE_WORDS
 import com.eumeter.euinstaller.core.OnTv
 import com.eumeter.euinstaller.core.PhoneBuild
 import com.eumeter.euinstaller.core.StoreBook
 import com.eumeter.euinstaller.core.StoreShelf
+import com.eumeter.euinstaller.core.asks
 import com.eumeter.euinstaller.core.decide
+import com.eumeter.euinstaller.core.everyTimeWhy
+import com.eumeter.euinstaller.core.newPermissions
 import com.eumeter.euinstaller.core.signedByFamily
 import java.io.File
 import java.io.IOException
@@ -48,7 +54,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * One install at a time. Everything it downloads is checked against the signed list before Android sees it.
  */
 object Updater {
-    data class Row(val build: PhoneBuild, val kind: Kind, val have: Installed?, val name: String, val what: String, val canOpen: Boolean)
+    data class Row(val build: PhoneBuild, val kind: Kind, val have: Installed?, val name: String, val what: String, val canOpen: Boolean,
+        /** Why Android asks at every update of this app here; empty in the ordinary case (core/Asking.kt). */
+        val asksNote: String = "")
 
     data class Ui(
         val rows: List<Row> = emptyList(),
@@ -69,6 +77,10 @@ object Updater {
         val waiting: Set<String> = emptySet(),
         /** The last thing that went wrong, said plainly. */
         val trouble: String? = null,
+        /** Why Android asked about an update, said once on this phone ([ONCE_WORDS]); null when there is nothing to say. */
+        val said: String? = null,
+        /** What was put on or updated lately, the newest first. */
+        val lately: List<Done> = emptyList(),
     )
 
     val ui = MutableStateFlow(Ui())
@@ -94,6 +106,31 @@ object Updater {
         val rows = rowsFor(ctx, ix)
         val book = StoreShelf(File(ctx.cacheDir, "store")) { _, _ -> throw IOException("not asked") }.book(ix)
         ui.update { if (it.index != null) it else it.copy(index = ix, rows = rows, book = book) }
+        remembered(ctx)
+    }
+
+    /** What this phone remembers beside the list: what went on lately, and the one line that is said once. */
+    private fun remembered(ctx: Context) {
+        val store = Store(ctx)
+        val lately = store.lately(); val once = store.once == 1
+        ui.update { it.copy(lately = lately, said = if (saidOver) null else if (once) ONCE_WORDS else it.said) }
+        if (foreground && ui.value.said != null) saidShown = true
+    }
+
+    /** The line said once has been on the screen with the page in front; it has been left since, and is not said again. */
+    @Volatile private var saidShown = false
+    @Volatile private var saidOver = false
+
+    /** The page is in front again. */
+    fun resumed() {
+        foreground = true
+        if (saidOver) ui.update { it.copy(said = null) } else if (ui.value.said != null) saidShown = true
+    }
+
+    /** The page is left. (Android's own question covers the page too: that is not leaving, the line has not been read yet.) */
+    fun paused(ctx: Context) {
+        foreground = false
+        if (saidShown && confirmations.isEmpty()) { Store(ctx).let { if (it.once == 1) it.once = 2 }; saidOver = true }
     }
 
     /** Reads the newest list; on success the page's rows follow it. */
@@ -129,6 +166,7 @@ object Updater {
     suspend fun refresh(ctx: Context) = withContext(Dispatchers.IO) {
         val ix = ui.value.index ?: return@withContext
         ui.update { it.copy(rows = rowsFor(ctx, ix), waiting = it.waiting.filter { p -> confirmations.containsKey(p) }.toSet()) }
+        remembered(ctx)
     }
 
     private fun rowsFor(ctx: Context, ix: FamilyIndex): List<Row> {
@@ -141,7 +179,11 @@ object Updater {
             val kind = decide(b, have, ix.commit, Build.VERSION.SDK_INT)
             // found the same by its source: the list's builds are followed from here on, whatever the next list's commit
             if (kind == Kind.UP_TO_DATE && have != null && have.sha256 != b.sha256) Store(ctx).setSameAs(b.pkg, have.lastUpdate, b.sha256)
-            Row(b, kind, have, app?.name ?: b.app, app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "", front(ctx, b.pkg) != null)
+            val name = app?.name ?: b.app
+            // made for an Android too old for this one to update unasked (euhome, on purpose): said on its page, once, not at every update
+            val why = if (have == null) "" else runCatching { ctx.packageManager.getApplicationInfo(b.pkg, 0).targetSdkVersion }.getOrNull()
+                ?.let { everyTimeWhy(Build.VERSION.SDK_INT, it, name) }.orEmpty()
+            Row(b, kind, have, name, app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "", front(ctx, b.pkg) != null, why)
         }.sortedBy { r -> order.indexOf(r.build.pkg).let { if (it < 0) Int.MAX_VALUE else it } }   // the family's own order, never alphabetical
     }
 
@@ -213,14 +255,21 @@ object Updater {
                 download(ctx, ix.urlOf(b), file, b.size) { f -> if (stopping == b.pkg) throw Stopped(); ui.update { it.copy(progress = f) } }
                 ui.update { it.copy(canStop = false, doing = "Checking", progress = null) }
                 if (file.length() != b.size || fileSha(file) != b.sha256) throw IOException("the download is not the file the list names")
-                checkArchive(ctx, file, b.pkg)
+                val archive = checkArchive(ctx, file, b.pkg)
                 ui.update { it.copy(doing = "Installing") }
                 // (written before: an install the person confirms later is this file too; it counts only while the app IS this file)
                 Store(ctx).setPublicFile(b.pkg, b.sha256)
-                val (status, message) = commit(ctx, file, b.pkg)
+                val here = runCatching { ctx.packageManager.getPackageInfo(b.pkg, PackageManager.GET_PERMISSIONS) }.getOrNull()
+                val (installer, owner) = cameBy(ctx, b.pkg)
+                val what = Done(b.pkg, name, System.currentTimeMillis(), archive.versionName ?: b.versionName, byItself = quiet, fresh = here == null,
+                    newPermissions = if (here == null) emptyList() else newPermissions(here.requestedPermissions.orEmpty().toList(), archive.requestedPermissions.orEmpty().toList()))
+                val (status, message) = commit(ctx, file, b.pkg, what)
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> Outcome.INSTALLED
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        // why Android asked, said once on this phone: the app came another way, and after this it will not ask
+                        if (here != null && asks(Build.VERSION.SDK_INT, b.pkg, installer, owner, archive.applicationInfo?.targetSdkVersion ?: 0, ctx.packageName) == Asks.THIS_ONCE)
+                            Store(ctx).let { if (it.once == 0) it.once = 1 }
                         ui.update { it.copy(waiting = it.waiting + b.pkg) }
                         if (quiet) tellWaiting(ctx, name)
                         Outcome.WAITS_FOR_YOU
@@ -240,11 +289,34 @@ object Updater {
             }
         }
 
-    /** The archive's package must be the list's, and its signer the family's. */
-    private fun checkArchive(ctx: Context, file: File, pkg: String) {
+    /** The app's installer of record and, from Android 14, the app that owns its updates. */
+    private fun cameBy(ctx: Context, pkg: String): Pair<String?, String?> = runCatching {
+        val pm = ctx.packageManager
+        if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).let { it.installingPackageName to (if (Build.VERSION.SDK_INT >= 34) it.updateOwnerPackageName else null) }
+        else @Suppress("DEPRECATION") (pm.getInstallerPackageName(pkg) to null)
+    }.getOrDefault(null to null)
+
+    /**
+     * Is [pkg] being used right now (on the screen, playing, ringing, recording)? Android 14 on says so to an app's
+     * installer of record. An update ends the app it replaces, so the daily check leaves such an app for the next
+     * day: an alarm that is ringing is never cut off by an update nobody asked for.
+     */
+    private suspend fun inUse(ctx: Context, pkg: String): Boolean {
+        if (Build.VERSION.SDK_INT < 34 || pkg == ctx.packageName) return false
+        val said = CompletableDeferred<Boolean>()
+        try {
+            ctx.packageManager.packageInstaller.checkInstallConstraints(listOf(pkg), PackageInstaller.InstallConstraints.GENTLE_UPDATE, { it.run() }) {
+                said.complete(!it.areAllConstraintsSatisfied())
+            }
+        } catch (e: Exception) { return false }   // (not its installer of record: Android will ask the person anyway)
+        return withTimeoutOrNull(10_000L) { said.await() } ?: false
+    }
+
+    /** The archive's package must be the list's, and its signer the family's. Returns what Android reads of it. */
+    private fun checkArchive(ctx: Context, file: File, pkg: String): PackageInfo {
         val pm = ctx.packageManager
         @Suppress("DEPRECATION")
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val flags = PackageManager.GET_PERMISSIONS or (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
         val info = (if (Build.VERSION.SDK_INT >= 33) pm.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(flags.toLong()))
                     else @Suppress("DEPRECATION") pm.getPackageArchiveInfo(file.path, flags))
             ?: throw IOException("Android cannot read the download as an app")
@@ -253,9 +325,19 @@ object Updater {
         val certs = (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures).orEmpty()
         val sums = certs.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).hex() }
         if (!signedByFamily(sums, Build.VERSION.SDK_INT)) throw IOException("the download is not signed with the family's key")
+        return info
     }
 
-    private suspend fun commit(ctx: Context, file: File, pkg: String): Pair<Int, String?> {
+    /**
+     * Hands the checked file to Android in a session of euinstaller's own, which makes euinstaller the app's installer
+     * of record. Everything that is ours to say is said (core/Asking.kt has Android's rules):
+     *   - no question, where Android allows that (12 on: an update of an app euinstaller installed, or of itself);
+     *   - the file comes from a store (13 on): Android keeps that with the install, and Play Protect treats a file
+     *     opened from a browser, a chat or a file manager more harshly than one a store put on;
+     *   - the person asked for it (the reason kept with the install).
+     * Nothing here, and nothing an app may set, answers Play Protect's own question for the person.
+     */
+    private suspend fun commit(ctx: Context, file: File, pkg: String, what: Done): Pair<Int, String?> {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(pkg)
@@ -263,8 +345,10 @@ object Updater {
             setInstallReason(PackageManager.INSTALL_REASON_USER)
             // an update of an app euinstaller put on goes on without asking (Android 12 on); anything else Android asks about
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (Build.VERSION.SDK_INT >= 33) setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
         }
         val id = pi.createSession(params)
+        Store(ctx).setGoing(id, what)   // (kept on the phone: euinstaller's own update ends it before Android answers)
         val done = CompletableDeferred<Pair<Int, String?>>()
         results[id] = done
         try {
@@ -277,6 +361,7 @@ object Updater {
             return withTimeoutOrNull(10 * 60_000L) { done.await() } ?: (PackageInstaller.STATUS_FAILURE to "Android did not answer")
         } catch (e: Exception) {
             runCatching { pi.abandonSession(id) }
+            Store(ctx).endGoing(id)
             throw e
         } finally { results.remove(id) }
     }
@@ -285,10 +370,17 @@ object Updater {
     fun answered(ctx: Context, session: Int, pkg: String, status: Int, message: String?, confirm: Intent?) {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && confirm != null) {
             confirmations[pkg] = confirm
+            // (the person is asked: whatever started it, it will not have gone on by itself)
+            Store(ctx).let { st -> st.going(session)?.takeIf { it.byItself }?.let { st.setGoing(session, it.copy(byItself = false)) } }
             if (foreground) confirm(ctx, pkg)
         } else {
             confirmations.remove(pkg)
             ui.update { it.copy(waiting = it.waiting - pkg) }
+            // it went on: the quiet line under Updates, with the time it did
+            val store = Store(ctx)
+            if (status == PackageInstaller.STATUS_SUCCESS) store.going(session)?.let { store.addLately(it.copy(at = System.currentTimeMillis())) }
+            store.endGoing(session)
+            remembered(ctx)
         }
         val waited = results[session]
         if (waited != null) { waited.complete(status to message); return }
@@ -312,7 +404,10 @@ object Updater {
         if (!Store(ctx).auto || !ctx.packageManager.canRequestPackageInstalls()) return
         val due = ui.value.rows.filter { it.kind == Kind.UPDATE }
         // euinstaller itself last: its own update ends this run
-        for (r in due.sortedBy { it.build.pkg == ctx.packageName }) install(ctx, r.build, ix, quiet = true)
+        for (r in due.sortedBy { it.build.pkg == ctx.packageName }) {
+            if (inUse(ctx, r.build.pkg)) continue   // (in use now: tomorrow, or when Update is pressed)
+            install(ctx, r.build, ix, quiet = true)
+        }
     }
 
     fun schedule(ctx: Context) {
