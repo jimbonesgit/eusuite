@@ -207,7 +207,7 @@ private fun MonthScreen(
                 if (store.eumeterHere) Switch("eumeter's alarms and reminders", store.settings.eumeterLayer) { on -> store.set { copy(eumeterLayer = on) } }
                 Divider()
                 Choice("Week starts on", DAY_NAMES, Shelf.DAYS.indexOf(store.settings.weekStart).coerceAtLeast(0)) { i -> store.set { copy(weekStart = Shelf.DAYS[i]) } }
-                Choice("Theme", EuThemeChoice.entries.map { it.label(host.device) }, EuThemeChoice.entries.indexOf(EuTheme.choice)) { EuTheme.set(EuThemeChoice.entries[it]) }
+                Theme()
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {

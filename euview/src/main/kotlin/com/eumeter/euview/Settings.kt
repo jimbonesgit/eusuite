@@ -45,7 +45,11 @@ import com.eumeter.ui.files.FileViewerPrefs
  * shared viewers as [FileViewerPrefs]; theme and accent colour euview itself.
  */
 // Dark first and the default (docs/FAMILY_UI.md §19); kept by name, so the order is free.
-enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("As the phone") }
+// The words are the family's (eu-look EuThemeChoice), not a copy of them.
+enum class ThemeMode { DARK, LIGHT, SYSTEM;
+    val label: String get() = choice.label
+    val choice: com.eumeter.look.EuThemeChoice get() = com.eumeter.look.EuThemeChoice.valueOf(name)
+}
 
 /** An accent: its tone on the dark ground and on the light one. */
 enum class Accent(val label: String, val dark: Color, val light: Color) {
@@ -147,7 +151,7 @@ fun EuviewGear(controls: EuviewControls, withWrap: Boolean) {
     com.eumeter.look.EuGearMenu(onOpenSettings = controls.openSettings) {
         if (withWrap) Switch("Wrap code and data", s.wrapCode) { v -> controls.settings.update { it.copy(wrapCode = v) } }
         Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> controls.settings.update { it.copy(textSize = TextSize.entries[i]) } }
-        Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> controls.settings.update { it.copy(theme = ThemeMode.entries[i]) } }
+        Theme(s.theme.choice) { c -> controls.settings.update { it.copy(theme = ThemeMode.valueOf(c.name)) } }
     }
 }
 
@@ -174,10 +178,9 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
             ),
         ) {
             com.eumeter.look.EuSettingAnchor("Theme") {
-                Section("Theme") {
-                    Chips(ThemeMode.entries, s.theme, { it.label }) { v -> store.update { it.copy(theme = v) } }
-                    com.eumeter.look.EuTonesRow()
-                }
+                // the family's one theme control (eu-look): its own heading "Theme", Dark, Light, As the device
+                com.eumeter.look.EuThemeRow(s.theme.choice, { c -> store.update { it.copy(theme = ThemeMode.valueOf(c.name)) } })
+                com.eumeter.look.EuTonesRow()
             }
             gap()
             com.eumeter.look.EuSettingAnchor("Accent") {

@@ -162,6 +162,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "The theme choice reads the same in every eu app: Dark, Light, As the device."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "On the phone, PDFs and EPUB books open again. They had come up blank.",

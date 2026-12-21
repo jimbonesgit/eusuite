@@ -1058,10 +1058,13 @@ always is in the dark mode style."
   its widgets.
 - **Light is a choice, and so is following the system.** Where an app has a
   theme setting, Dark is listed first and is the default; Light and "As the
-  phone" / "As the computer" stay offered. An app without a setting of its
-  own uses the shared one: eu-look `EuTheme` + `EuThemeRow` (Dark · Light ·
-  As the system) beside the tones switch, kept by eu-seam / eu-desk
-  `ThemePref`; the app draws with `EuFamily(euDark())`. A choice a person
+  device" stay offered. The words and the control are one everywhere
+  (2026-12-21, SWEEP E1): "Theme: Dark · Light · As the device", drawn by
+  eu-look's `EuThemeRow` on a settings page and by the gear's `Theme` item,
+  never by an app's own chips, radio buttons or switch. An app without a
+  setting of its own also keeps the choice there (`EuTheme`, kept by
+  eu-seam / eu-desk `ThemePref`) and draws with `EuFamily(euDark())`; an
+  app that keeps its own hands the choice to the same two parts. A choice a person
   made is never changed by a new default.
 - **Content stays as it was made.** A web page, a mail, a document, a
   picture, a map's own colours are shown as their authors made them: nothing

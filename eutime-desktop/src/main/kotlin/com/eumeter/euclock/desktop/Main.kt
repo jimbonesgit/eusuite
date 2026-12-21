@@ -333,7 +333,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                                 if (tab == Tab.STOPWATCH && history.runs.isNotEmpty()) Action("Earlier runs") { page = Page.History }
                                 Action("Data") { page = Page.Data }
                                 Divider()
-                                Choice("Theme", listOf("Dark", "Light", "As the computer"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
+                                Theme(com.eumeter.look.EuThemeChoice.valueOf(theme.name)) { setTheme(ThemeMode.valueOf(it.name)) }
                                 Switch("Show in notifications", notificationsOn) { prefs.notifications = it; notificationsOn = it }
                             }
                         }
@@ -387,12 +387,8 @@ private fun DeskSettingsPage(theme: ThemeMode, setTheme: (ThemeMode) -> Unit, no
     EuTopBar("Settings", onBack = onBack)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
         com.eumeter.look.EuSection("Look")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { m ->
-                androidx.compose.material3.FilterChip(selected = theme == m, onClick = { setTheme(m) },
-                    label = { EuLabel(m.name.lowercase().replaceFirstChar { it.uppercase() }) })
-            }
-        }
+        // the family's one theme control (eu-look): Dark, Light, As the device
+        com.eumeter.look.EuThemeRow(com.eumeter.look.EuThemeChoice.valueOf(theme.name), { setTheme(ThemeMode.valueOf(it.name)) })
         Spacer(Modifier.height(16.dp))
         com.eumeter.look.EuSection("Alarms and timers")
         Text(when (eumeter) {

@@ -168,6 +168,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "The theme choice reads the same in every eu app: Dark, Light, As the device."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "On the phone, a touch on a comment opens that comment, not the whole list.",

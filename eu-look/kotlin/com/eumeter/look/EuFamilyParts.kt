@@ -383,6 +383,16 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
     }
 
     /**
+     * THE THEME, in the gear: "Theme   Dark", unfolding Dark, Light, As the device, the same words and
+     * order as [EuThemeRow] on the settings page (docs/SWEEP_2026-12-20.md E1). With nothing given it is
+     * [EuTheme]'s own choice; an app that keeps the choice itself gives what is chosen and takes the pick.
+     */
+    @Composable
+    fun Theme(choice: EuThemeChoice = EuTheme.choice, onChoose: (EuThemeChoice) -> Unit = { EuTheme.set(it) }) {
+        Choice("Theme", EuThemeChoice.entries.map { it.label }, EuThemeChoice.entries.indexOf(choice)) { onChoose(EuThemeChoice.entries[it]) }
+    }
+
+    /**
      * HOW A LIST IS SHOWN, in the gear: "View" and the two view glyphs at
      * the end, the chosen one lit ([EuViewPick]). Never the words "List" /
      * "Grid" — the family shows a view by its icon everywhere (FAMILY_UI.md §12).

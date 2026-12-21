@@ -929,8 +929,7 @@ class MainActivity : ComponentActivity() {
                 if (atHome) Column(Modifier.fillMaxSize()) {
                     com.eumeter.look.EuTopBar("euhome", onBack = null) {
                         com.eumeter.look.EuGearMenu(onOpenSettings = { settings = true }) {
-                            Choice("Theme", com.eumeter.look.EuThemeChoice.entries.map { it.label("phone") },
-                                com.eumeter.look.EuThemeChoice.entries.indexOf(com.eumeter.look.EuTheme.choice)) { com.eumeter.look.EuTheme.set(com.eumeter.look.EuThemeChoice.entries[it]) }
+                            Theme()
                             Divider()
                             Action("Turn everything off\u2026") { focusOn("off") }
                         }

@@ -135,7 +135,7 @@ fun StudioApp(s: Studio, act: PhoneDoor) {
 /** The gear, last in every bar: the theme at hand, and all settings behind it. */
 @Composable
 private fun Gear(onOpen: () -> Unit) = EuGearMenu(onOpenSettings = onOpen) {
-    Choice("Theme", EuThemeChoice.entries.map { it.label("phone") }, EuThemeChoice.entries.indexOf(EuTheme.choice)) { EuTheme.set(EuThemeChoice.entries[it]) }
+    Theme()
 }
 
 @Composable

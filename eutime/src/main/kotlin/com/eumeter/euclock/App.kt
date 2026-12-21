@@ -265,7 +265,7 @@ fun ClockApp(
                                 if (tab == Tab.STOPWATCH && history.runs.isNotEmpty()) Action("Earlier runs") { page = Page.History }
                                 Action("Data") { page = Page.Data }
                                 Divider()
-                                Choice("Theme", listOf("Dark", "Light", "As the phone"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
+                                Theme(com.eumeter.look.EuThemeChoice.valueOf(theme.name)) { setTheme(ThemeMode.valueOf(it.name)) }
                                 Switch("Show in notifications", notificationsOn) { prefs.notifications = it; notificationsOn = it; Notifier.sync(ctx, store.keeper.book.value) }
                             }
                         }

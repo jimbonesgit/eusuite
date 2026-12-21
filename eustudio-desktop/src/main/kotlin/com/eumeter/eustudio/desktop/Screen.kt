@@ -116,7 +116,7 @@ fun StudioScreen(s: Studio) {
 /** The gear, last in the bar: the theme at hand, and all settings behind it. */
 @Composable
 private fun Gear(onOpen: () -> Unit) = EuGearMenu(onOpenSettings = onOpen) {
-    Choice("Theme", EuThemeChoice.entries.map { it.label("computer") }, EuThemeChoice.entries.indexOf(EuTheme.choice)) { EuTheme.set(EuThemeChoice.entries[it]) }
+    Theme()
 }
 
 @Composable

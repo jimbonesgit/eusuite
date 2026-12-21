@@ -1693,10 +1693,12 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
             }
             com.eumeter.look.EuSettingAnchor("Appearance", "Compact rows", com.eumeter.look.EuTones.LABEL) {
                 Head("Appearance")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Dark first and the default (docs/FAMILY_UI.md §19); the numbers are what is kept (Look.mode)
-                    listOf("Dark" to 1, "Light" to 2, "As the desktop" to 0).forEach { (s, m) -> Chip(s, look.mode == m) { Look.set(store) { it.copy(mode = m) } } }
-                }
+                // the family's one theme control (eu-look); Dark first and the default (docs/FAMILY_UI.md §19);
+                // what is kept stays the number (Look.mode: 1 dark, 2 light, 0 as the device)
+                com.eumeter.look.EuThemeRow(
+                    when (look.mode) { 1 -> com.eumeter.look.EuThemeChoice.DARK; 2 -> com.eumeter.look.EuThemeChoice.LIGHT; else -> com.eumeter.look.EuThemeChoice.SYSTEM },
+                    { c -> Look.set(store) { it.copy(mode = when (c) { com.eumeter.look.EuThemeChoice.DARK -> 1; com.eumeter.look.EuThemeChoice.LIGHT -> 2; com.eumeter.look.EuThemeChoice.SYSTEM -> 0 }) } },
+                )
                 Spacer(Modifier.height(12.dp))
                 ColourRow(look.accent) { hex -> Look.set(store) { it.copy(accent = hex) } }
                 Spacer(Modifier.height(12.dp))

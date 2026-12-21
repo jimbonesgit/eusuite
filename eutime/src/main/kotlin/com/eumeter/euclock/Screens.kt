@@ -98,19 +98,8 @@ fun SettingsPage(
     val ctx = LocalContext.current
     EuTopBar("Settings", onBack = onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        EuSection("Theme")
-        Spacer(Modifier.height(4.dp))
-        listOf(ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light", ThemeMode.SYSTEM to "As the phone").forEach { (mode, label) ->
-            Row(
-                Modifier.fillMaxWidth().selectable(selected = theme == mode, onClick = { setTheme(mode) }, role = Role.RadioButton)
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = theme == mode, onClick = null)
-                Spacer(Modifier.width(12.dp))
-                Text(label, style = MaterialTheme.typography.bodyLarge)
-            }
-        }
+        // the family's one theme control (eu-look): Dark, Light, As the device
+        com.eumeter.look.EuThemeRow(com.eumeter.look.EuThemeChoice.valueOf(theme.name), { setTheme(ThemeMode.valueOf(it.name)) })
         com.eumeter.look.EuTonesRow()
         Spacer(Modifier.height(20.dp))
         EuSwitchRow(

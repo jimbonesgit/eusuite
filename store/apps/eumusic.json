@@ -121,6 +121,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-21",
+   "items": [
+    "The theme choice reads the same in every eu app: Dark, Light, As the device."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "Keep playlists, albums and links from Spotify, YouTube and others as tiles, with play and, where it can be had, shuffle.",

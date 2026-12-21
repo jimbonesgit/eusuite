@@ -211,7 +211,7 @@ private fun Family(tabs: HostTabs, onSettings: () -> Unit) {
     EuTopBar("euhome", onBack = null, start = { Image(painterResource("euhome-icon.png"), null, Modifier.size(28.dp)) }) {
         if (all.isNotEmpty()) FilledTonalButton(onClick = { gather() }) { EuLabel("Bring every tab here") }
         EuGearMenu(onOpenSettings = onSettings, tint = MaterialTheme.colorScheme.onSurfaceVariant) {
-            Choice("Theme", EuThemeChoice.entries.map { it.label("computer") }, EuTheme.choice.ordinal) { EuTheme.set(EuThemeChoice.entries[it]) }
+            Theme()
         }
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

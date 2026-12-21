@@ -115,7 +115,11 @@ fun AppearanceSettings() {
     }
     Column {
         Heading("Appearance")
-        Choice(listOf("Dark" to 1, "Light" to 2, "As the phone" to 0), look.mode) { v -> set { it.copy(mode = v) } }
+        // the family's one theme control (eu-look); what is kept stays the number (Look.mode: 1 dark, 2 light, 0 as the device)
+        com.eumeter.look.EuThemeRow(
+            when (look.mode) { 1 -> com.eumeter.look.EuThemeChoice.DARK; 2 -> com.eumeter.look.EuThemeChoice.LIGHT; else -> com.eumeter.look.EuThemeChoice.SYSTEM },
+            { c -> set { it.copy(mode = when (c) { com.eumeter.look.EuThemeChoice.DARK -> 1; com.eumeter.look.EuThemeChoice.LIGHT -> 2; com.eumeter.look.EuThemeChoice.SYSTEM -> 0 }) } },
+        )
         Label("Theme colour")
         Sub("The family's amber, or your own. A conversation can also have a colour of its own, from its menu.")
         ColourRow(look.accent) { hex -> set { it.copy(accent = hex) } }

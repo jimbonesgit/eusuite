@@ -39,7 +39,15 @@ import androidx.compose.ui.unit.dp
 enum class EuThemeChoice(val key: String) {
     DARK("dark"), LIGHT("light"), SYSTEM("system");
 
-    fun label(device: String): String = when (this) { DARK -> "Dark"; LIGHT -> "Light"; SYSTEM -> "As the $device" }
+    /**
+     * The one wording, in every app and on every device (docs/SWEEP_2026-12-20.md E1; Jim, 2026-12-20:
+     * "a lot of lingering inconsistencies"): Dark, Light, As the device. It was "As the phone", "As the
+     * computer", "As the desktop", "As the system" and "System" by app; [device] is no longer read and
+     * stays only so that older callers compile.
+     */
+    val label: String get() = when (this) { DARK -> "Dark"; LIGHT -> "Light"; SYSTEM -> "As the device" }
+    @Suppress("UNUSED_PARAMETER")
+    fun label(device: String): String = label
 
     companion object {
         val DEFAULT = DARK
@@ -75,14 +83,25 @@ fun euDark(): Boolean = when (EuTheme.choice) {
     EuThemeChoice.SYSTEM -> isSystemInDarkTheme()
 }
 
-/** The family's theme choice for an app's appearance settings: Dark · Light · As the [device]. */
+/**
+ * The family's theme choice for an app's appearance settings: Dark · Light · As the device. This one is
+ * for the apps whose choice is [EuTheme]'s; an app that keeps its own gives it to the other [EuThemeRow].
+ */
 @Composable
-fun EuThemeRow(modifier: Modifier = Modifier, device: String = "system") {
+fun EuThemeRow(modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") device: String = "device") =
+    EuThemeRow(EuTheme.choice, { EuTheme.set(it) }, modifier)
+
+/**
+ * THE ONE THEME CONTROL (docs/SWEEP_2026-12-20.md E1), for an app that keeps the choice itself
+ * (eumeter, eutime, euview, eumessages): the same heading, chips, words and order as everywhere.
+ */
+@Composable
+fun EuThemeRow(choice: EuThemeChoice, onChoose: (EuThemeChoice) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text("Theme", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (c in EuThemeChoice.entries) {
-                FilterChip(selected = EuTheme.choice == c, onClick = { EuTheme.set(c) }, label = { EuLabel(c.label(device)) })
+                FilterChip(selected = choice == c, onClick = { onChoose(c) }, label = { EuLabel(c.label) })
             }
         }
     }
