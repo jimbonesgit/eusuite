@@ -380,6 +380,7 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
                             if (from != null && from.find == null) { m("Move to…") { ask(Ask.MoveTo(ids, from.id)) }; m("Take out of “${from.name}”") { store.unfile(ids, from.id); selection.clear() } }
                             if (ids.size > 1) m("Merge into one") { val best = shown.filter { it.id in ids }.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }
                             if (ids.size > 1) m("Mark as related") { for (i in ids.take(40)) store.relate(i, ids.take(40).toSet()); selection.clear() }
+                            if (store.side.records.isNotEmpty() && ids.size <= 40) m("Check online…") { open(Page.Online(shown.filter { it.id in ids }.map { it.id })) }
                             m("Export…") { ask(Ask.Export(ids, null)) }
                         } }
                 }
@@ -482,6 +483,7 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
                             if (here != null) { m("Move to…") { ask(Ask.MoveTo(ids, here)) }; m("Take out of this folder") { store.unfile(ids, here) } }
                             m("Tags…") { ask(Ask.Tags(ids)) }
                             if (ids.size == 1) { m("Edit") { open(Page.Edit(r.id)) }; m("Select") { selection.toggle(r.id) } }
+                            if (store.side.records.isNotEmpty() && ids.size <= 40) m("Check online…") { open(Page.Online(shown.filter { it.id in ids }.map { it.id })) }
                             m("Export…") { ask(Ask.Export(ids, null)) }
                             HorizontalDivider(); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask(Ask.Delete(ids)) })
                         }

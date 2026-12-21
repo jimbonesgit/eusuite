@@ -4,12 +4,19 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // in eureferences-core. The library in one plain file, "bring in from Zotero",
 // and the live citations of Word documents.
 //
-// NO INTERNET: the one address it ever asks is the person's own Zotero on this
-// computer (localhost), and only when they press "From Zotero".
+// THE INTERNET ONLY WHEN ASKED: it asks the person's own Zotero on this computer
+// (localhost) when they press "From Zotero", and a public record of works (Crossref)
+// only when they press "Check online" and then "Ask", after the page has shown to
+// whom and every address that is sent. Nothing else, ever, and nothing by itself.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.jetbrains.compose)
+}
+
+val eubooksPdf = tasks.register<Sync>("eubooksPdf") {
+    from("../eubooks-desktop/src/main/kotlin/com/eumeter/eubooks/desktop/PdfDesk.kt")
+    into(layout.buildDirectory.dir("eubooks-pdf"))
 }
 
 kotlin {
@@ -18,12 +25,18 @@ kotlin {
     sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     // every screen and the store, the phone's too (eureferences/)
     sourceSets["main"].kotlin.srcDir("../eureferences/src/main/kotlin/com/eumeter/eureferences/shared")
+    // the family's PDF reading, eubooks' (what a PDF holds: :eubooks-core PdfSource; PDFBox behind it: eubooks-desktop
+    // PdfDesk.kt), compiled here as it stands and never written a second time
+    sourceSets["main"].kotlin.srcDir(eubooksPdf)
 }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
 dependencies {
     implementation(project(":eureferences-core"))
+    // a PDF's pages, letters and outline, as eubooks reads them (PdfSource), and the library behind it
+    implementation(project(":eubooks-core"))
+    implementation(libs.pdfbox)
     implementation(project(":ui-core"))
     implementation(project(":eu-common"))
     implementation(project(":eu-desk"))
@@ -96,7 +109,7 @@ compose.desktop {
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
-            // asking Zotero on this computer goes through java.net.http, which the small packaged Java leaves out unless named
+            // asking Zotero on this computer, and a public record when the person asks, goes through java.net.http, which the small packaged Java leaves out unless named
             modules("java.net.http", "jdk.unsupported")
             packageName = "eureferences"
             packageVersion = "0.1.0"

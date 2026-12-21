@@ -46,6 +46,23 @@ class ArrangementTest {
         s.arrange { it.retagged("to read", "read next") }; assertTrue(s.arrangement.of(id("CCCC3333")).tagged("read next"))
     }
 
+    @Test fun `what was marked in Zotero's reader comes over to be shown, follows Zotero, and leaves the person's own marks alone`() {
+        val z = Fake("[]", "[${item("AAAA1111", "Salt", emptyList(), emptyList())}]", files = """[{"key":"FILE1111","links":{"enclosure":{"href":"file:///z/storage/FILE1111/salt.pdf"}},"data":{"key":"FILE1111","itemType":"attachment","parentItem":"AAAA1111","title":"Full text"}}]""",
+            marks = """[{"key":"ANNO1111","data":{"key":"ANNO1111","itemType":"annotation","parentItem":"FILE1111","annotationType":"highlight","annotationText":"salt keeps","annotationComment":"<p>use this</p>","annotationColor":"#ffd400","annotationPageLabel":"12","annotationPosition":"{\"pageIndex\":2,\"rects\":[[100,700,300,712]]}"}},
+                {"key":"ANNO2222","data":{"key":"ANNO2222","itemType":"annotation","parentItem":"FILE1111","annotationType":"ink","annotationPosition":"{\"pageIndex\":0,\"paths\":[[1,2,3,4]]}"}}]""")
+        val s = shelf(); s.bringIn(ZoteroLibrary.gather(z), now)
+        val key = MarkFile.key(s.arrangement.of(id("AAAA1111")).files.single()); assertEquals("zotero/FILE1111", key)
+        val m = s.marks.of(id("AAAA1111"), key).single()
+        assertEquals("highlight", m.kind); assertEquals(2, m.page); assertEquals("salt keeps", m.text); assertEquals("use this", m.comment); assertEquals("12", m.label); assertTrue(m.theirs)
+        // Zotero counts from the page's foot; a page 792 points high has it 80 from the top
+        assertEquals(listOf(listOf(100f, 80f, 200f, 12f)), m.boxes(792f))
+        // the person's own mark beside it stays when Zotero's goes
+        s.marks.keep(id("AAAA1111"), key, Mark("m-1", "highlight", 0, listOf(listOf(10f, 10f, 50f, 12f)), "mine", made = now))
+        z.marks = "[]"; s.bringIn(ZoteroLibrary.gather(z), now)
+        assertEquals(listOf("m-1"), shelf().marks.of(id("AAAA1111"), key).map { it.id })
+        assertTrue("\"mine\"" in File(tmp.root, "annotations.json").readText())
+    }
+
     @Test fun `tags are merged everywhere, and go out and come back in every kind of file`() {
         val s = shelf(); s.bringIn(listOf(work("AAAA1111", "Salt"), work("BBBB2222", "Tides"), work("CCCC3333", "Mud")), now)
         s.arrange { it.with(id("AAAA1111"), About(tags = listOf(Tag("estuary"), Tag("to read")))).with(id("BBBB2222"), About(tags = listOf(Tag("estuaries", zotero = true)))).with(id("CCCC3333"), About(tags = listOf(Tag("Estuary; river")))).copy(colours = mapOf("estuaries" to "#3E9A94")) }
@@ -89,9 +106,9 @@ class ArrangementTest {
 
     // ── Zotero's local API, in the shape it answers (server_localAPI.js, Zotero 10) ──
 
-    private class Fake(var folders: String, var items: String, var notes: String = "[]", var files: String = "[]") : ZoteroFetch {
+    private class Fake(var folders: String, var items: String, var notes: String = "[]", var files: String = "[]", var marks: String = "[]") : ZoteroFetch {
         val asked = ArrayList<String>()
-        override fun get(address: String): ZoteroAnswer { asked += address; require(address.startsWith(ZoteroLibrary.BASE)); val all = when { "/collections" in address -> folders; "itemType=note" in address -> notes; "itemType=attachment" in address -> files; else -> items }
+        override fun get(address: String): ZoteroAnswer { asked += address; require(address.startsWith(ZoteroLibrary.BASE)); val all = when { "/collections" in address -> folders; "itemType=annotation" in address -> marks; "itemType=note" in address -> notes; "itemType=attachment" in address -> files; else -> items }
             val l = Json.list(Json.parse(all)); val start = Regex("start=(\\d+)").find(address)!!.groupValues[1].toInt(); return ZoteroAnswer(200, Json.line(l.drop(start).take(100)), l.size) }
     }
     private fun folder(k: String, name: String, parent: String? = null) = """{"key":"$k","data":{"key":"$k","name":"$name","parentCollection":${parent?.let { "\"$it\"" } ?: "false"}}}"""

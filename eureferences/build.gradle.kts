@@ -58,10 +58,23 @@ android {
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
     // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
     sourceSets["main"].kotlin.srcDir("../eu-look/android")
+    // the family's PDF reading, eubooks' (:eubooks-core PdfSource; the phone's side of it: eubooks PdfPhone.kt), compiled
+    // here as it stands and never written a second time
+    sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("eubooks-pdf"))
 }
+
+val eubooksPdf = tasks.register<Sync>("eubooksPdf") {
+    from("../eubooks/src/main/kotlin/com/eumeter/eubooks/PdfPhone.kt")
+    into(layout.buildDirectory.dir("eubooks-pdf"))
+}
+tasks.named("preBuild") { dependsOn(eubooksPdf) }
 
 dependencies {
     implementation(project(":eureferences-core"))
+    // a PDF's pages, letters and outline, as eubooks reads them (PdfSource); PDFBox's Android port reads the letters,
+    // Android's own renderer draws the pages. Bouncy Castle left out as in eubooks (only for certificate-locked PDFs)
+    implementation(project(":eubooks-core"))
+    implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
     // the family seam: one permission, one provider, one client (eu-seam)
     implementation(project(":eu-seam"))
     // the family's plain shared code: the safe write, links, the shapes shared with eumeter

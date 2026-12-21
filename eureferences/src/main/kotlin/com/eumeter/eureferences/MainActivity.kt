@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.eumeter.eureferences.shared.Backs
@@ -63,6 +64,16 @@ class MainActivity : ComponentActivity(), Side {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, contentResolver.getType(u) ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { store.chips.say("No app on this phone opens it.") }
         return true
     }
+    // ── reading a PDF here: the family's own reading (eubooks' PdfPhone.kt, compiled here too) ──
+    override val pdf: com.eumeter.eubooks.core.PdfOpener by lazy { com.eumeter.eubooks.PdfPhone(this) }
+    /** The file Android lets this app read, copied to where the reader can open it; it goes when the app is next started. */
+    override fun fileOf(path: String): File? {
+        if (!path.startsWith("content:")) return null
+        val f = File(File(cacheDir, "read").apply { mkdirs() }, Integer.toHexString(path.hashCode()) + ".pdf")
+        return runCatching { contentResolver.openInputStream(Uri.parse(path))!!.use { s -> f.outputStream().use { s.copyTo(it) } }; f }.getOrNull()
+    }
+    override fun picture(bytes: ByteArray) = runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+
     /** What is picked is copied in, so nothing stands beside it. */
     override fun beside(file: File) = ""
 
@@ -135,7 +146,7 @@ class MainActivity : ComponentActivity(), Side {
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         // no Zotero beside a phone: its way in is not shown, and nothing is ever asked
         store = Store(File(filesDir, "library"), this, work, ContextCompat.getMainExecutor(this), zotero = { throw ZoteroUnavailable(ZoteroUnavailable.Why.NOT_RUNNING, "Zotero is on your computer. Export your library there and open the file here.") })
-        if (savedInstanceState == null) take(intent)
+        if (savedInstanceState == null) { Thread({ File(cacheDir, "read").deleteRecursively() }, "eureferences-tidy").start(); take(intent) }
         val backs = object : Backs { @Composable override fun Register(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack) }
         setContent {
             val dark = euDark()

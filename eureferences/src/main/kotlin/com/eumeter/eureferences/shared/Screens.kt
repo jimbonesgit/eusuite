@@ -100,6 +100,10 @@ sealed interface Page {
     /** A style of the person's own: [own] changes [id], else a new one is made from it. */
     data class OwnStyle(val id: String, val own: Boolean) : Page
     data class Cite(val ids: List<String>) : Page
+    /** A work's PDF, read here. */
+    data class Read(val id: String, val path: String) : Page
+    /** Works held against a public record (a computer only). */
+    data class Online(val ids: List<String>) : Page
 }
 
 /** EUREFERENCES, every screen, on a computer and a phone alike. Back is the device's (Escape, Android's Back), handed in as [backs]. */
@@ -117,7 +121,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
     fun back() {
         val top = stack.lastOrNull() ?: return
         if (top == Page.Settings && settings.back()) return
-        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
+        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
         if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
@@ -144,6 +148,8 @@ fun ReferencesApp(store: Store, backs: Backs) {
             Page.Styles -> StylesScreen(store, back = ::back)
             is Page.OwnStyle -> OwnStyleScreen(store, p.id, p.own, { dirty[0] = it }, back = ::back, saved = { dirty[0] = false; stack.removeAt(stack.lastIndex) })
             is Page.Cite -> CiteScreen(store, p.ids, back = ::back)
+            is Page.Read -> ReaderScreen(store, p, back = ::back)
+            is Page.Online -> OnlineScreen(store, p.ids, back = ::back)
         }
         EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
     } }
@@ -220,6 +226,27 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             EuSection("From text", "Paste BibTeX, RIS, or a reference list as it stands in a paper, one work a line.")
             EuOutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), minLines = 4, maxLines = 12, placeholder = { Text("Okafor, J. A. (2019). Tidal memory in…") })
             FilledTonalButton({ store.fromText(text) }, enabled = free && text.isNotBlank()) { EuLabel("Bring this in") }
+            // a computer only: a phone has no record to ask
+            store.side.records.firstOrNull()?.let { source ->
+                var doi by remember { mutableStateOf("") }
+                HorizontalDivider()
+                EuSection("By its DOI", "${source.name} (${source.host}) is asked for the one work with this DOI, when you press the button and not before. ${source.sends}")
+                EuOutlinedTextField(doi, { doi = it; store.forgetDoi() }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("10.1234/abcd.5678") })
+                val address = store.doiAddress(doi, source)
+                if (address != null) SelectionContainer { Quiet("What is sent: $address") }
+                FilledTonalButton({ store.askDoi(doi, source) }, enabled = free && address != null) { EuLabel("Ask ${source.name} for it") }
+                store.doiFound?.let { res ->
+                    val w = res.record
+                    when {
+                        res.failed != null -> SelectionContainer { Text(res.failed!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                        w == null -> Quiet("${source.name} knows no work with this DOI.")
+                        else -> {
+                            SelectionContainer { Text(store.listOf(listOf(w)).firstOrNull()?.text ?: w.title, style = MaterialTheme.typography.bodyLarge) }
+                            FilledTonalButton({ store.addFound() }, enabled = free) { EuLabel("Add it to the library") }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -301,7 +328,7 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
         EuSettingsGroup("about", "About", "What it reaches, and what it never does.", Icons.Outlined.Info, listOf(EuSetting("No internet", "network offline privacy zotero"))) {
             EuSettingAnchor("No internet") {
                 Column { Text("No internet", style = MaterialTheme.typography.bodyMedium)
-                    Quiet((if (store.side.phone) "eureferences has no internet on this phone, and asks for no permission. " else "eureferences asks one address only: your own Zotero on this computer, when you press “Read my Zotero library”. ") + "Opening a work's page in the browser is the browser's doing. Citations are matched by rules, and what is not sure is left for you.") }
+                    Quiet((if (store.side.phone) "eureferences has no internet on this phone, and asks for no permission. " else "eureferences asks your own Zotero on this computer, when you press “Read my Zotero library”. Beyond this computer it asks only when you press “Check online” and then “Ask”, after showing to whom and every address that is sent. ") + "Opening a work's page in the browser is the browser's doing. Citations are matched by rules, and what is not sure is left for you.") }
             }
         },
     ), pages, onBack = back)

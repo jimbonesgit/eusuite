@@ -13,7 +13,7 @@ class Gathered(
     val colours: Map<String, String> = emptyMap(),
 ) {
     class Holder(val key: String, val name: String, val parent: String = "", val find: Find? = null)
-    class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList())
+    class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList(), /** What that place marked in each file ([MarkFile.key]): shown here, never changed. */ val marks: Map<String, List<Mark>> = emptyMap())
 
     companion object {
         fun of(items: List<Map<String, Any?>>): Gathered = Gathered(items.map { One(it) })

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -56,6 +57,10 @@ private object DeskSide : Side {
     override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) = aside { val l = Native.pickFiles(title, several, Store.home()); onWindow.execute { done(l) } }
     override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = aside { val f = Native.saveFile(title, suggested); onWindow.execute { done(f) } }
     override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
+    // the family's PDF reading, eubooks' own (eubooks-desktop PdfDesk.kt, compiled here too)
+    override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf
+    override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource())
+    override fun picture(bytes: ByteArray) = runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
     override fun open(address: String) = aside { runCatching { ProcessBuilder("xdg-open", address).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }
 }
 

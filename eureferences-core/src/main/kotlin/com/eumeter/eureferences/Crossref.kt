@@ -14,15 +14,15 @@ import java.time.Duration
  * the body of the answer, or null for "not found"; the default asks over the network, tests pass fixtures and
  * never do. The request carries a generic program name and nothing about the person or the machine.
  */
-class CrossrefLookup(private val fetch: (String) -> String? = ::get) : WorkLookup {
+class CrossrefLookup(/** Another address only in tests: a stand-in on this computer. */ private val base: String = BASE, private val fetch: (String) -> String? = ::get) : WorkLookup {
     override fun byDoi(doi: String): Work? {
-        val body = fetch(doiAddress(doi)) ?: return null
+        val body = fetch(doiAddress(doi, base)) ?: return null
         val message = Json.obj(Json.obj(Json.parse(body))?.get("message")) ?: return null
         return work(message)
     }
 
     override fun search(title: String, author: String, year: Int?): List<Work> {
-        val body = fetch(searchAddress(title, author, year)) ?: return emptyList()
+        val body = fetch(searchAddress(title, author, year, base = base)) ?: return emptyList()
         val message = Json.obj(Json.obj(Json.parse(body))?.get("message"))
         return Json.list(message?.get("items")).mapNotNull { Json.obj(it) }.map(::work)
     }
@@ -31,10 +31,10 @@ class CrossrefLookup(private val fetch: (String) -> String? = ::get) : WorkLooku
         const val BASE = "https://api.crossref.org/works"
         private fun enc(s: String) = URLEncoder.encode(s, Charsets.UTF_8).replace("+", "%20")
 
-        fun doiAddress(doi: String): String = BASE + "/" + enc(normalDoi(doi)).replace("%2F", "/")
+        fun doiAddress(doi: String, base: String = BASE): String = base + "/" + enc(normalDoi(doi)).replace("%2F", "/")
 
-        fun searchAddress(title: String, author: String, year: Int?, rows: Int = 5): String {
-            val sb = StringBuilder(BASE).append("?query.bibliographic=").append(enc(title))
+        fun searchAddress(title: String, author: String, year: Int?, rows: Int = 5, base: String = BASE): String {
+            val sb = StringBuilder(base).append("?query.bibliographic=").append(enc(title))
             if (author.isNotBlank()) sb.append("&query.author=").append(enc(author))
             if (year != null) sb.append("&filter=from-pub-date:").append(year).append(",until-pub-date:").append(year)
             return sb.append("&rows=").append(rows).toString()

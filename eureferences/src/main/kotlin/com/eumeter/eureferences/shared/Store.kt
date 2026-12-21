@@ -5,12 +5,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
 import com.eumeter.eureferences.About
+import com.eumeter.eureferences.Compare
+import com.eumeter.eureferences.FieldCorrection
+import com.eumeter.eureferences.OnlineCheck
+import com.eumeter.eureferences.RecordSource
 import com.eumeter.eureferences.Arrangement
 import com.eumeter.eureferences.DocumentReport
 import com.eumeter.eureferences.Doubles
 import com.eumeter.eureferences.Find
 import com.eumeter.eureferences.Gathered
 import com.eumeter.eureferences.Linked
+import com.eumeter.eureferences.Mark
 import com.eumeter.eureferences.Note
 import com.eumeter.eureferences.Out
 import com.eumeter.eureferences.Placed
@@ -58,6 +63,18 @@ interface Side {
     fun linkFile(title: String, done: (path: String, name: String) -> Unit) = pickFiles(title, false) { l -> l.firstOrNull()?.let { done(it.absolutePath, it.name) } }
     /** Opens a linked file in the program the person uses for its kind; false when there is no such file here. */
     fun openFile(path: String): Boolean { val f = File(path); if (!f.exists()) return false; open(f.toURI().toString()); return true }
+    /** The family's PDF reading (eubooks'); null where there is none, and a file then opens in the person's own program only. */
+    val pdf: com.eumeter.eubooks.core.PdfOpener? get() = null
+    /** A linked file as a file that can be read: itself on a computer, a copy on a phone. Null when it is not there. Not called on the window's thread. */
+    fun fileOf(path: String): File? = File(path).takeIf { it.isFile }
+    /** A JPEG or PNG as a picture to draw. */
+    fun picture(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? = null
+    /** The public records that can be asked from here when the person asks (a computer only): none on a phone, which has no internet. */
+    val records: List<com.eumeter.eureferences.RecordSource> get() = emptyList()
+    /** Between one request and the next; tests do not wait. */
+    fun pause() = Thread.sleep(1000)
+    /** One thread for one open file; tests run it where they stand. */
+    fun worker(name: String): Executor = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, name).apply { isDaemon = true } }
     /** An address dropped or opened may name a folder the files of an export stand in ([File.getParent]); a phone copies files in and has none. */
     fun beside(file: File): String = file.absoluteFile.parent.orEmpty()
 }
@@ -241,6 +258,88 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             catch (e: Throwable) { ui.execute { problem = "Something went wrong in eureferences itself (${e.javaClass.simpleName}${e.message?.let { m -> ": $m" }.orEmpty()})." } }
             finally { ui.execute { busy = null } }
         }
+    }
+
+    // ── reading a file here ──────────────────────────────────────────────
+
+    /** The PDF that is open to read. */
+    var reading by mutableStateOf<Reading?>(null); private set
+    var readAsked by mutableStateOf(0); private set
+    /** Whether [f] can be read here, and not only handed to another program. */
+    fun reads(f: Linked): Boolean = side.pdf != null && f.name.endsWith(".pdf", ignoreCase = true)
+    /** Opens a work's linked PDF on the reading page. */
+    fun read(id: String, f: Linked) {
+        val opener = side.pdf ?: return
+        closeReading(); busy = "Opening ${f.name}…"; problem = null; readAsked++
+        val aside = side.worker("pdf")
+        aside.execute {
+            try {
+                val file = side.fileOf(f.path) ?: throw java.io.IOException(if (side.phone && !f.path.startsWith("content:")) "That file is on the computer it was linked on: ${f.path}" else "It is not there any more: ${f.path}")
+                val source = opener.open(file)
+                ui.execute { busy = null; reading = Reading(this, id, f, source, aside, ui) }
+            } catch (e: Throwable) {
+                // the family's reader says "eubooks opens it once…": here it is this program that would
+                ui.execute { busy = null; problem = (e.message ?: "This file could not be opened.").replace("eubooks", "eureferences") }
+                (aside as? java.util.concurrent.ExecutorService)?.shutdown()
+            }
+        }
+    }
+    fun closeReading() { reading?.close(); reading = null }
+    internal fun marks(id: String, key: String, then: (List<Mark>) -> Unit) = work.execute { val l = shelf?.marks?.of(id, key).orEmpty(); ui.execute { then(l) } }
+    internal fun keepMark(id: String, key: String, m: Mark) = work.execute { runCatching { shelf?.marks?.keep(id, key, m) } }
+    internal fun dropMark(id: String, key: String, mark: String) = work.execute { runCatching { shelf?.marks?.remove(id, key, mark) } }
+    /** Small things remembered between one time and the next (the page a file was left at). */
+    internal fun kept(k: String): String = Json.text(kept[k])
+    internal fun keep(k: String, v: String) { if (Json.text(kept[k]) != v) keepPref(k, v) }
+    internal fun stamp() = now()
+
+    // ── checking against a public record (a computer only; nothing leaves before the person presses Ask) ──
+
+    /** What asking came to, by work, since the page was opened. */
+    var checked by mutableStateOf<Map<String, OnlineCheck.Result>>(emptyMap()); private set
+    /** Said while it asks: "2 of 5". */
+    var checking by mutableStateOf<String?>(null); private set
+    private var asking: java.util.concurrent.atomic.AtomicBoolean? = null
+    /** The works meant, each with the addresses that would be asked for it. Opens nothing. */
+    fun planOnline(ids: List<String>, source: RecordSource): List<Pair<Row, List<String>>> = ids.mapNotNull { row(it) }.map { it to source.asks(it.work) }
+    /** Asks [source] about each of [ids], one after another and no faster than a person would. */
+    fun checkOnline(ids: List<String>, source: RecordSource) {
+        stopOnline(); checked = emptyMap()
+        val mine = planOnline(ids, source).filter { it.second.isNotEmpty() }.map { it.first }; if (mine.isEmpty()) return
+        val go = java.util.concurrent.atomic.AtomicBoolean(true); asking = go; checking = "1 of ${mine.size}"
+        side.worker("online").let { aside -> aside.execute {
+            for ((n, r) in mine.withIndex()) {
+                if (!go.get()) break
+                if (n > 0) side.pause()
+                val res = OnlineCheck.one(r.work, source)
+                ui.execute { if (go.get()) { checked = checked + (r.id to res); checking = if (n + 1 < mine.size) "${n + 2} of ${mine.size}" else null } }
+            }
+            ui.execute { if (asking === go) { asking = null; checking = null } }
+            (aside as? java.util.concurrent.ExecutorService)?.shutdown()
+        } }
+    }
+    /** What asking for a typed DOI came to (Bring in, a computer only). */
+    var doiFound by mutableStateOf<OnlineCheck.Result?>(null); private set
+    /** The one address that would be asked for what is typed; null while it is no DOI. Opens nothing. */
+    fun doiAddress(typed: String, source: RecordSource): String? = if (OnlineCheck.isDoi(typed)) source.asks(Work(doi = typed)).firstOrNull() else null
+    fun forgetDoi() { doiFound = null }
+    fun askDoi(typed: String, source: RecordSource) {
+        if (doiAddress(typed, source) == null) return
+        doiFound = null; busy = "Asking ${source.name}…"; problem = null
+        side.worker("online").let { aside -> aside.execute {
+            val res = OnlineCheck.byDoi(typed, source)
+            ui.execute { busy = null; doiFound = res }
+            (aside as? java.util.concurrent.ExecutorService)?.shutdown()
+        } }
+    }
+    /** The work found is added as it stands in the record. */
+    fun addFound(then: (String) -> Unit = {}) { val w = doiFound?.record ?: return; doiFound = null; keep(null, w) { id -> chips.say("Added to the library"); then(id) } }
+    fun stopOnline() { asking?.set(false); asking = null; checking = null }
+    /** One field taken from the record; every other field of the work stays as it was. */
+    fun acceptOnline(id: String, c: FieldCorrection) {
+        val record = checked[id]?.record ?: return; val r = row(id) ?: return
+        val was = r.item.csl
+        run("Keeping it…") { s -> s.keep(id, Compare.take(r.work, record, listOf(c)), now()); show { chips.offer("${OnlineCheck.label(c.field)} taken from the record") { run("Putting back…") { it.keepCsl(id, was, now()); show() } } } }
     }
 
     private fun now() = Instant.now().toString().substringBefore('.').removeSuffix("Z") + "Z"

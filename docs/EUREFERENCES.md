@@ -14,8 +14,8 @@ writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
 tests (`scripts/gb :eureferences-core:test`), beside Zotero's own citeproc.js on made-up works, and, once, on Jim's own Zotero
 library ("The real library" below); never on a real manuscript. A phone app since 2026-12-20 ("The phone" below).
-Not built: the add-ons' store listings (Jim's, docs/DEVELOPER_STEPS.md step 14). The Crossref client is written but has never
-spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
+Not built: the add-ons' store listings (Jim's, docs/DEVELOPER_STEPS.md step 14). "Check online" is a page on the computer since 2026-12-21, but it has never
+spoken to the real Crossref (a stand-in on this computer only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
 R8: "always some icon element, some dots playing a role"). Its source is
@@ -77,13 +77,14 @@ changes only when the code and its test are in.
 | Every item type and field | yes | CSL's 45 kinds, every field of each (`Fields`), which is what Zotero's own kinds become; "Extra" lines are read. Zotero-only fields with no CSL name (e.g. "Library catalog" variants) stay in Extra. |
 | Creators of every role, one or two fields | partly | Every CSL role; an organisation as a single name. Typed one a line as "Family, Given", not Zotero's row per creator with a switch. |
 | Sorting, columns chosen per collection | yes (computer) | Seven columns, remembered per folder; the phone has two-line rows and a sort choice. No drag to reorder or resize columns; no secondary sort. |
-| PDF reader inside the program | no | Files open in another program. |
-| Highlights, notes, area annotations | no | |
-| Annotations into a note | no | |
-| Zotero's own annotations shown | no | |
+| PDF reader inside the program | yes | "Reading a PDF" below: pages one under another, zoom, find, the file's contents, the page it was left at. No two pages side by side, no rotating, no page thumbnails, no following a link inside the PDF. "Open with my default program" stays beside it. |
+| Highlights, notes, area annotations | partly | Highlights in six colours with a comment, a note at a point, an area; kept in `annotations.json`, never in the PDF. No underline of our own, no ink, no text boxes, no picture of an area, and marks are not written into the PDF for other programs. A highlight is within one page. |
+| Annotations into a note | yes | "Copy the marks into a note": each quotation with its page and comment, as plain text (no link back to the place). |
+| Zotero's own annotations shown | partly | Read from Zotero when it is open (highlight, underline, note, area), shown and never changed; ink is left out. Tested on made-up answers in Zotero's shape, never against a real Zotero. Not carried by a Zotero RDF file. |
 | Retrieve metadata for a PDF | no | |
 | Rename files from metadata | no | |
-| Add by identifier (DOI, ISBN, PMID), check against the record | no | `CrossrefLookup` and `Compare` are in the core, on no screen. |
+| Check a work against the public record, take corrections field by field | yes (computer) | "Check online" below: Crossref, asked only when pressed, after showing what is sent. Not on the phone, which has no internet. Never run against the real Crossref. |
+| Add by identifier (DOI, ISBN, PMID) | partly (computer) | A typed DOI: "By its DOI" on Bring in asks Crossref when the button is pressed, shows the work, adds it when told to. No ISBN, no PMID, no arXiv id (each needs its own record). |
 | Import: BibTeX, BibLaTeX, RIS, CSL JSON, Zotero RDF | yes | |
 | Import: EndNote XML, MEDLINE/nbib, MODS, MARC, RefWorks, Mendeley/Citavi databases | no | |
 | Export: the same five, and our own file with folders | yes | No Zotero-RDF "with files" bundle, no CSV, no COinS/MODS/TEI/Wikipedia. |
@@ -292,7 +293,7 @@ Every kind of difference left:
 | Formatted and HTML copy; BibTeX, BibLaTeX, RIS, CSL-JSON, Zotero RDF in and out | yes | yes |
 | Other formats in (EndNote XML, MEDLINE, MARC, MODS…) | yes | **no** |
 | Folders, saved searches, coloured tags, notes, related works, duplicates, bin | yes | yes |
-| Works caught from a web page, or by DOI or ISBN | yes | **no**: no internet. What Zotero caught comes over |
+| Works caught from a web page, or by DOI or ISBN | yes | **no**. What Zotero caught comes over; a work already here can be checked against Crossref on the computer |
 | PDFs kept, read and marked; full text searched | yes | links to files only |
 | Synced between devices; shared groups | yes | **no**: the library goes over as a file |
 
@@ -405,6 +406,74 @@ in milliseconds: bring in 699, file all into folders 70, open 388, rows 12,
 fold for search (once) 603, one search 11, find duplicates 34, change one tag
 28, delete one 202, move a thousand 14, undo it 21. Not measured on a phone.
 
+### Reading a PDF (2026-12-21)
+
+Jim, 2026-12-21: "pdf reader and all that"; his test: "browse the library and open a pdf". A work's linked PDF opens inside
+eureferences on the phone and the computer (`shared/Reader.kt`); the button for the person's own program stays beside
+it on the work's page and in the reader's menu, and a file that is not a PDF opens there as before.
+
+- **Nothing draws a PDF a second time.** The pages, the letters where they stand and the outline are eubooks' own PDF
+  reading: `PdfSource` in `:eubooks-core`, with PDFBox behind it on the computer (`eubooks-desktop/…/PdfDesk.kt`) and
+  PDFBox's Android port plus Android's own renderer on the phone (`eubooks/…/PdfPhone.kt`). Those two files are compiled
+  into eureferences as they stand (a `Sync` of the one file in each build script); nothing of eubooks was changed or
+  moved. The phone app grows by PDFBox's Android port.
+- **Reading.** Pages one under another, as wide as the room; larger and smaller by the buttons, two fingers, or Ctrl
+  and the wheel, then sideways scrolling; "3 of 12" goes to a page; the page it was left at is remembered per file.
+- **Find** looks through the whole file, four pages at a time off the window's thread, capitals or not, also across a
+  line's end; the places are listed with the words around them and stepped through.
+- **Contents**: the file's own outline, with the page of each line.
+- **Selecting**: drag over words with a mouse; on a phone hold a word, then drag. A double press takes a word. The
+  words are read in the order the file wrote them, so a column is not mixed with its neighbour (`PageText`), and a word
+  cut at a line's end is whole again when copied.
+- **Marks** (`Mark`, `MarkFile`): Highlight in one of six colours, Highlight and write, "Mark an area of a page", "Put
+  a note on a page". A press on a mark opens it: its words, what was written about it, its colour, Delete (with Undo).
+  They are kept in `annotations.json` beside the library, by work and file, as points on the page; **the PDF itself is
+  never written**, and Zotero's storage neither.
+- **Zotero's own annotations** come with "Read my Zotero library" (`items?itemType=annotation`), are shown beside
+  the person's own, marked "from Zotero", and cannot be changed here. Each bringing in replaces them with what Zotero
+  says now.
+- **Copy with citation**: “the words” (Okafor et al., 2019, p. 51), in the chosen style, with italics for a word
+  processor. The page is the printed one when the work's pages ("45–67") fit the file's page count (or one more, a
+  cover sheet); else the page counted from 1 (`PageLabel`). A PDF's own page labels are not read.
+- **Copy the marks into a note** puts every quotation with its page and comment into a note on the work.
+
+Checked (`MarksTest`, `ArrangementTest`, `ReaderTest`): a made-up three-page PDF opened from the work's page off
+screen, drawn, selected by dragging, quoted, highlighted, an area, the outline, find, zoom, the marks as a note, all of
+it there after a restart, the PDF's bytes unchanged; a missing and a broken file said plainly; the phone's width.
+**Not checked:** on a real phone or the emulator (the phone app compiles; Android's renderer and the copy of a
+`content:` file were never run); a real paper of two columns, a scan (no words: nothing to select or find, and it says
+so), a PDF of hundreds of pages, a rotated page (Zotero's marks would stand wrong on one); the installed program.
+Known: marks stay on the device they were made on (they are keyed to the linked file, which is another path there).
+
+### Check online (the computer only, 2026-12-21)
+
+Jim, 2026-12-04: "able to check internet to confirm and correct". On the computer a work's menu, a selection's menu
+and the list's right-click menu have "Check online…" (up to 40 works at once). The phone has no such entry: it has no
+internet permission and gets none (`Side.records` is empty there).
+
+- **Nothing leaves before "Ask".** The page (`shared/Online.kt`) first says to whom (the record's name and host),
+  what goes with a request (the address, and that the program is called "eureferences": no name, no account, no
+  cookie), and shows every address that would be asked, selectable: the DOI's address for a work that has one, the
+  address with title, first family name and year only when there is no DOI or the DOI is not known there.
+- **One after another**, a second apart, with Stop. For each work: the record's differences field by field ("Yours",
+  "The record", why), each with its own "Take it"; nothing is taken together, a taken field can be put back from the
+  chip, and what the form does not show of a work stays. Under each work: the addresses that were really sent.
+- "has no record that is surely this work" when a search gives none or several; "could not be reached" and a bad
+  answer said plainly, nothing changed.
+- **A work by its DOI** (Bring in, "By its DOI"): the address is shown as soon as what is typed is a DOI, asked on
+  the button, the work shown as an entry in the chosen style, added only on "Add it to the library".
+- **More records later**: `RecordSource` (core, `Records.kt`) is one record: name, host, what it sends, the addresses
+  for a work, how its answer reads. `CrossrefSource` is the only one; PubMed, OpenAlex, DataCite or a national
+  library would each be one more, picked on the same page.
+
+**Checked** (`OnlineTest`, against a stand-in on 127.0.0.1 answering in Crossref's shape with made-up records): opening
+the page sends nothing; after Ask exactly the address shown is asked, with `User-Agent: eureferences` and no cookie,
+authorization, referer or from; year and pages proposed, one taken, the other left, a note kept; three works in turn;
+a work unknown to the record; a 503; the record not there at all; no entry where there is no record to ask; a typed
+DOI (not a DOI: nothing asked; unknown; found and added).
+**Not checked:** the real Crossref, ever (rule); so its real answers' oddities (several dates, titles in markup,
+books in many editions) are known only from its documentation and the fixtures. Not tried in the installed program.
+
 ### The window and the phone's screens (`eureferences/shared`, 2026-12-16, folders 2026-12-20)
 
 - **The side list** (the phone's first page): All works, Recently added, In no
@@ -431,7 +500,7 @@ fold for search (once) 603, one search 11, find duplicates 34, change one tag
   same two things and does not yet.
 
 Data: `~/.local/share/eureferences/` (the `Shelf` above, and `settings.json`).
-No internet; the one address it speaks to is Zotero on this computer. Checked:
+No internet by itself: it speaks to Zotero on this computer, and to Crossref only from "Check online" above. Checked:
 its own tests; the packaged program started once in a private headless GNOME,
 a second start handing its file to the first. Not checked: the button against
 a real Zotero from the installed program (the same reader was run on Jim's
@@ -713,7 +782,8 @@ library) says so. `InText.read(text)` alone reads none of these;
   list as one edit (its order changes); entries the library does not know are
   kept word for word.
 - `CrossrefLookup` sends `User-Agent: eureferences` and nothing personal. It
-  has only ever been run against hand-written fixtures in Crossref's shape.
+  has only ever been run against hand-written fixtures and a stand-in on this
+  computer, in Crossref's shape.
   It uses `java.net.http`, which Android lacks: a phone passes its own fetch.
 
 ## To settle when it is taken up

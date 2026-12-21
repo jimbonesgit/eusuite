@@ -75,6 +75,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
             Box { var more by remember { mutableStateOf(false) }
                 EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
                 DropdownMenu(more, { more = false }) {
+                    if (store.side.records.isNotEmpty()) EuMenuItem(text = { EuLabel("Check online…") }, onClick = { more = false; open(Page.Online(listOf(r.id))) })
                     EuMenuItem(text = { EuLabel("Export…") }, onClick = { more = false; ask(Ask.Export(one, null)) })
                     EuMenuItem(text = { EuLabel("Folders…") }, onClick = { more = false; ask(Ask.Folders(one)) })
                     EuMenuItem(text = { EuLabel("Tags…") }, onClick = { more = false; ask(Ask.Tags(one)) })
@@ -114,9 +115,11 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 }
 
                 Part("Files") { TextButton({ store.side.linkFile("Link a file to this work") { p, n -> store.link(r.id, p, n) } }) { EuLabel("Link a file") } }
-                for (f in r.about.files) LayoutRow(Modifier.fillMaxWidth().clickable { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, verticalAlignment = Alignment.CenterVertically) {
+                for (f in r.about.files) LayoutRow(Modifier.fillMaxWidth().clickable { if (store.reads(f)) { store.read(r.id, f); open(Page.Read(r.id, f.path)) } else if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    // read here, and beside it always the person's own program for it
+                    if (store.reads(f)) EuIconAction(EuIcons.OpenWith, "Open with my default program", { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, tooltip = tip(store))
                     EuIconAction(EuIcons.Close, "No longer link it", { store.unlink(r.id, f.path) }, tooltip = tip(store))
                 }
 

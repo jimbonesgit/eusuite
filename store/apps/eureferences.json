@@ -31,6 +31,14 @@
      "text": "On each work's page, with every field of its kind."
     },
     {
+     "title": "Read the PDF here",
+     "text": "A work's PDF opens in the app: find, contents, zoom, highlights, notes and areas, a quotation copied with its citation. Your own program for PDFs is one press away."
+    },
+    {
+     "title": "Check online (computer)",
+     "text": "A work held against Crossref's public record, only when you ask. You see to whom and every address that is sent first, then each difference with yours and the record's side by side, and take what you want."
+    },
+    {
      "title": "Duplicates and a bin",
      "text": "Two copies become one that knows what both knew. What you delete can be put back, and every change undone."
     },
@@ -137,7 +145,7 @@
   }
  ],
  "needs": {
-  "internet": "None. On the computer, Zotero is read from your own computer.",
+  "internet": "Phone: none. Computer: none by itself. Zotero is read from your own computer, and Crossref is asked only when you press “Check online” and then Ask.",
   "permissions": [],
   "account": "None.",
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
@@ -195,6 +203,19 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-21",
+   "items": [
+    "A work's PDF opens inside eureferences: read it, find words in it, jump by its contents, zoom.",
+    "Highlight in colours, write about a passage, mark an area or put a note on a page. Your marks are kept beside the library, and the PDF is never changed.",
+    "Copy a quotation with its citation and page, or all your marks into a note on the work.",
+    "What you marked in Zotero's own reader is shown too, when you read your Zotero library.",
+    "The tags at the side are those of the folder you are in; a tag can be merged into another.",
+    "“Open with my default program” stays beside it.",
+    "On the computer: “Check online” holds a work, or several, against Crossref's public record. It asks only when you press Ask, after showing exactly what is sent, and you take each correction field by field.",
+    "On the computer: type a DOI on Bring in, and the work is fetched from Crossref and added when you say so."
+   ]
+  },
   {
    "date": "2026-12-20",
    "items": [

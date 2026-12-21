@@ -126,10 +126,14 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
             all(fetch, "items?itemType=attachment&sort=dateAdded&direction=asc") { o -> val d = Json.obj(o["data"]) ?: return@all; val p = Json.text(d["parentItem"])
                 val path = Json.text(Json.obj(Json.obj(o["links"])?.get("enclosure"))?.get("href")).let(::path).ifEmpty { Json.text(d["path"]).takeIf { it.startsWith("/") } ?: "" }
                 if (p.isNotEmpty() && path.isNotEmpty()) files.getOrPut(p) { ArrayList() } += Linked(path, Json.text(d["title"]), "zotero/" + Json.text(d["key"])) }
+            // what was marked in each file, in Zotero's own reader: shown here beside the person's own, never changed
+            val marked = HashMap<String, ArrayList<Mark>>()
+            all(fetch, "items?itemType=annotation&sort=dateAdded&direction=asc") { o -> val d = Json.obj(o["data"]) ?: return@all; val p = Json.text(d["parentItem"])
+                if (p.isNotEmpty() && d["deleted"] != true) MarkFile.zotero(d)?.let { marked.getOrPut("zotero/$p") { ArrayList() } += it } }
             val works = raw.map { r ->
                 val d = r.data; val key = Json.text(d?.get("key")).ifEmpty { ZoteroAddress.key(Json.text(r.csl["id"])) ?: "" }
                 val rel = Json.obj(d?.get("relations"))?.get("dc:relation").let { if (it is String) listOf(it) else Json.list(it).map { x -> Json.text(x) } }
-                Gathered.One(r.csl, key, Json.list(d?.get("collections")).map { "zotero/" + Json.text(it) }, Json.list(d?.get("tags")).mapNotNull { Json.obj(it) }.map { Tag(Json.text(it["tag"]), true) }.filter { it.name.isNotEmpty() }, notes[key].orEmpty(), files[key].orEmpty(), rel.mapNotNull { ZoteroAddress.key(it) })
+                Gathered.One(r.csl, key, Json.list(d?.get("collections")).map { "zotero/" + Json.text(it) }, Json.list(d?.get("tags")).mapNotNull { Json.obj(it) }.map { Tag(Json.text(it["tag"]), true) }.filter { it.name.isNotEmpty() }, notes[key].orEmpty(), files[key].orEmpty(), rel.mapNotNull { ZoteroAddress.key(it) }, files[key].orEmpty().mapNotNull { f -> marked[f.from]?.let { f.from to it } }.toMap())
             }
             return Gathered(works, folders, whole = true, left = if (lone[0] > 0) listOf("${lone[0]} ${if (lone[0] == 1) "note or file that belongs" else "notes or files that belong"} to no work") else emptyList())
         }

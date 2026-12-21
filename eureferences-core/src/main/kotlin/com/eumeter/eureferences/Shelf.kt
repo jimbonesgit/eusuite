@@ -65,6 +65,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     private class AllHeard(val works: Map<String, Heard> = emptyMap(), val folders: Map<String, HeardFolder> = emptyMap())
     private var heard = AllHeard()
     private var held: ListLibrary? = null
+    /** What was marked in the files the person read here (`annotations.json`). */
+    val marks = MarkFile(dir, save)
 
     init {
         if (file.exists()) {
@@ -199,6 +201,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             index(put(raw + ("id" to id) + ("custom" to custom(raw, now, false)))); if (id in removed) removed = removed - id; bin.remove(id); added++; at(id)
         }
         val p = placing(from, placed, ours, now, again, into)
+        // what that place marked in its files, as it stands there now
+        for ((id, one) in placed) for (f in one.files) { val k = MarkFile.key(f); val l = one.marks[k].orEmpty(); if (l.isNotEmpty() || (from.whole && marks.of(id, k).any { it.theirs })) marks.theirs(id, k, l) }
         val c = change(if (changed) items else this.items, p.arranged, if (bin.size == this.bin.size) this.bin else bin, removed, p.heard)
         return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing })
     }
