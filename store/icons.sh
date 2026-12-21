@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir -p store/icons
 for a in $(python3 -c 'import sys; sys.path.insert(0, "store"); import build; print(*build.APPS)'); do
   m=$a; [ "$a" = eutube ] && m=eutube/art/mark-T7.xml
+  [ "$a" = eukeyboard ] && m=eukeyboard/art/mark-Q1.xml   # Q1 stands in until Jim picks
   python3 scripts/family_icons.py sizes "$m" "$T" --name "$a" --sizes 192 >/dev/null
   python3 - "$T/$a-192.png" "store/icons/$a.webp" <<'PY'
 import sys

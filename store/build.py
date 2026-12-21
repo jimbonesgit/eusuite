@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # the order shown, and the headings it is shown under: never alphabetical
 SECTIONS = (
     ("Start here", "eumeter euhome eusync eusafe"),
-    ("People and the web", "eumessages eumail eubrowser"),
+    ("People and the web", "eumessages eumail eubrowser eukeyboard"),
     ("Files, reading and work", "eufiles euview euoffice eubooks eureferences"),
     ("Days, weather and places", "eucalendar eutime euweather eumaps"),
     ("Music and video", "eumusic eustudio eutube"),

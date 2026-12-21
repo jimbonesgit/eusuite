@@ -1,0 +1,144 @@
+{
+ "app": "eukeyboard",
+ "line": "A keyboard that learns your words, keeps them yours, and has no way to reach the internet.",
+ "about": [
+  "eukeyboard is a full phone keyboard: tap or swipe, English and French together, suggestions and correction, a clipboard, a number row, one-handed mode and the rest.",
+  "What it learns from you is yours. Every word it has kept or learnt is on a page you can read, as plain text in the keyboard's own storage. Keep a new word for good with one press; forget one just as fast.",
+  "It has no internet permission and never will. A keyboard sees everything you type, so this one cannot send any of it anywhere."
+ ],
+ "platforms": [
+  "phone"
+ ],
+ "groups": [
+  {
+   "title": "Typing",
+   "items": [
+    {
+     "title": "Swipe typing",
+     "text": "Slide a finger across the letters. Done by an open engine inside the app; no closed library is downloaded or loaded, ever."
+    },
+    {
+     "title": "English and French at once",
+     "text": "Both dictionaries are inside. Type either without switching; add more languages from dictionary files."
+    },
+    {
+     "title": "Suggestions and correction",
+     "text": "Next-word suggestions, autocorrect you can turn down or off, and a bin on any suggestion you never want again."
+    },
+    {
+     "title": "The usual tools",
+     "text": "Clipboard history, emoji, a number row, one-handed and split layouts, key sounds and vibration, a toolbar you arrange."
+    }
+   ]
+  },
+  {
+   "title": "Your words",
+   "items": [
+    {
+     "title": "Keep a word in one press",
+     "text": "When you type a word no dictionary knows, it appears at the start of the row above the keys with a + beside it. Press it and the word is kept for good, at once, and never corrected away again."
+    },
+    {
+     "title": "A typo is not learnt",
+     "text": "A word you did not keep is only learnt after you have typed it and left it standing three times. Deleting or correcting it counts against it."
+    },
+    {
+     "title": "A page of everything it knows",
+     "text": "Settings, Your words: kept, learnt, seen and forgotten, with how often and when. Keep or Forget on every one, search, and add by hand."
+    },
+    {
+     "title": "Plain files",
+     "text": "The words are lines of text, one file per device. Nothing is hidden in a format only the keyboard can read."
+    }
+   ]
+  }
+ ],
+ "custom": [
+  {
+   "title": "How soon a word is learnt",
+   "text": "After one to ten uses; three to start."
+  },
+  {
+   "title": "Colours",
+   "text": "The family's dark tones to start. Every colour scheme the keyboard is built on is still there, and you can make your own."
+  },
+  {
+   "title": "Layouts",
+   "text": "QWERTY, AZERTY and many more; change any key, the toolbar, the height and the spacing."
+  },
+  {
+   "title": "Correction",
+   "text": "How eager autocorrect is, whether to suggest at all, and which languages share a keyboard."
+  },
+  {
+   "title": "Carry with eusync",
+   "text": "A switch, off to start. On, your words travel to your other devices; off, they never leave the phone."
+  }
+ ],
+ "together": [
+  {
+   "app": "eusync",
+   "text": "Carries your words between your devices once you switch that on. The keyboard itself never touches a network."
+  },
+  {
+   "app": "euinstaller",
+   "text": "Gets the keyboard and keeps it up to date."
+  }
+ ],
+ "needs": {
+  "internet": "None. The app has no internet permission.",
+  "permissions": [
+   {
+    "name": "Vibrate",
+    "why": "The small buzz under a key, if you want it."
+   },
+   {
+    "name": "Your personal dictionary",
+    "why": "Android's own list of personal words, so words you keep are offered here."
+   },
+   {
+    "name": "Start with the phone",
+    "why": "So the keyboard is ready after a restart."
+   }
+  ],
+  "account": "None.",
+  "system": "Phone: Android 5 or newer. You choose it as your keyboard in Android's settings; Android then warns, as for any keyboard, that it can see what you type."
+ },
+ "notyet": [
+  "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
+  "Swiping reads the shape of your stroke only, until the trained model for it is added to the build. French swiping is weaker than English.",
+  "No Japanese yet.",
+  "It does not read your contacts' names. Keep a name with the + the first time you type it.",
+  "It cannot bring in your words from Gboard yet.",
+  "No voice typing of its own. There is no computer version."
+ ],
+ "source": "eukeyboard",
+ "builton": "HeliBoard (GPL-3.0), which is built on Android's open keyboard. Swipe engine: OpenSwipe (MIT).",
+ "shots": [
+  {
+   "file": "eukeyboard-keep.webp",
+   "where": "phone",
+   "caption": "A word no dictionary knows: press the + and it is kept for good"
+  },
+  {
+   "file": "eukeyboard-words.webp",
+   "where": "phone",
+   "caption": "Everything the keyboard has kept, learnt or only seen, each with Keep and Forget"
+  },
+  {
+   "file": "eukeyboard-settings.webp",
+   "where": "phone",
+   "caption": "Its settings, in the family's tones"
+  }
+ ],
+ "new": [
+  {
+   "date": "2026-12-21",
+   "items": [
+    "The first version: tap and swipe typing in English and French.",
+    "Keep a word for good with one press, and a page of everything the keyboard has learnt.",
+    "No internet permission."
+   ]
+  }
+ ]
+}
