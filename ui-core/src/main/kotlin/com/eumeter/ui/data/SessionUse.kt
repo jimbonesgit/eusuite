@@ -2,7 +2,7 @@ package com.eumeter.ui.data
 
 /**
  * WHAT HAPPENED ON THE DEVICE DURING A SESSION (docs/INTEGRATION.md §3.5;
- * James, 2026-11-16: "very valuable for a session to be able to know about
+ * Jim, 2026-11-16: "very valuable for a session to be able to know about
  * phone usage during that session … these don't necessarily need to be
  * stored there but can get access to").
  *
@@ -80,7 +80,7 @@ object SessionUse {
         return Summary(screen, unlocks, apps, msgs, w, pausedInside = w.pausedUnplaced)
     }
 
-    // ── The rows behind each figure of the line (James, 2026-12-07; the pattern of DataBehind.kt) ──
+    // ── The rows behind each figure of the line (Jim, 2026-12-07; the pattern of DataBehind.kt) ──
 
     /** Everything [summarise] read: the phone's events, the session's span, the message arrivals (null = no stream answered). */
     data class Window(

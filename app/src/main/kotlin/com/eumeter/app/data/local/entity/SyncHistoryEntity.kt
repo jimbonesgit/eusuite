@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 
 /**
  * Superseded row versions — the near-at-hand history layer
- * (SYNC_ENGINE_SPEC.md §4a; James: "some basic form of history seems
+ * (SYNC_ENGINE_SPEC.md §4a; Jim: "some basic form of history seems
  * worthwhile already"). One row per version that stopped being current:
  * recorded by funneled edit paths (reason "edit") and, from sync stage 2, by
  * every LWW-losing version at ingestion (reason "lww-loss"). Journal archives

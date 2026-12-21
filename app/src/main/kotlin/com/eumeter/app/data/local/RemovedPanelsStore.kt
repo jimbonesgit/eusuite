@@ -15,7 +15,7 @@ import javax.inject.Singleton
 
 /**
  * THIS DEVICE'S COPY OF THE RECORD'S `removedPanels` TABLE (LayoutDiff,
- * James 2026-11-09): rows this device noticed (HomeViewModel's layout diff)
+ * Jim 2026-11-09): rows this device noticed (HomeViewModel's layout diff)
  * and rows harvested from the folder (BackupUseCase), LWW by uid, exported
  * with every backup so the other devices see the same shelf. Not a Room
  * table — the settings table's shape: a small file, whole.

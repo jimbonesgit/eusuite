@@ -251,7 +251,7 @@ class RoutineEngine @Inject constructor(
     }
 
     /**
-     * RUN NOW (James, 2026-11-21): [routine]'s steps at once, through [fire] —
+     * RUN NOW (Jim, 2026-11-21): [routine]'s steps at once, through [fire] —
      * the very path a scheduled slot takes — under a by-hand slot
      * (Routines.handSlotLabel), so each press records its own rows and no
      * scheduled slot is spent. The schedule and its "handled through" mark

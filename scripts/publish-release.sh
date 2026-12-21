@@ -159,6 +159,10 @@ echo "Gathered in $OUT:"; for x in "${IN[@]}"; do echo "  $x"; done
 [ "${#LEFT[@]}" -gt 0 ] && { echo "Left out:"; for x in "${LEFT[@]}"; do echo "  $x"; done; }
 echo "In all $(du -sh "$OUT" | cut -f1)."
 [ "${#IN[@]}" -gt 0 ] || { echo "NOTHING GATHERED: nothing is built yet."; exit 1; }
+# NO NAME GOES OUT: the owner is Jim in everything public. Every file gathered is opened and read for the other name
+# (scripts/release/check-artifacts.py); one hit and nothing is published.
+if nm=$(python3 -I scripts/release/check-artifacts.py "$OUT" 2>&1); then echo "No name in any file gathered."
+else echo "$nm" | tail -40; echo "NOT PUBLISHED: a name is in the files above. Take it out of the source, build again."; exit 1; fi
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then

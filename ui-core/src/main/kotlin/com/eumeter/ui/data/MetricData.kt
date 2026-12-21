@@ -36,7 +36,7 @@ enum class DataAgg(val label: String) {
  * One period (a day, a week, a month, one of the metric's own periods) and what it holds.
  *
  * EVERY PERIOD FROM THE FIRST ENTRY TO NOW IS ONE OF THESE, logged in or not
- * (James, 2026-12-07: a yes/no that had stood at "no" untouched for over a
+ * (Jim, 2026-12-07: a yes/no that had stood at "no" untouched for over a
  * month read "115/124 periods with a yes"; the month of no was simply not
  * there, because a period used to exist only where an entry fell). Two
  * readings follow from that, and a view must take the one its metric is:
@@ -704,7 +704,7 @@ fun booleanSeries(entries: List<PanelEntry>): List<Pair<Long, Boolean>> =
     booleanEntries(entries).map { it.timestamp to it.valueBool!! }
 
 /**
- * WHERE THE STANDING ANSWER BEGAN (James, 2026-12-07): the first entry of the
+ * WHERE THE STANDING ANSWER BEGAN (Jim, 2026-12-07): the first entry of the
  * unbroken run of the newest answer, so "yes for / no for" counts from when
  * the answer last CHANGED. An entry that repeats the standing answer does not
  * restart it. [series] is oldest first; the index into it, or null when empty.

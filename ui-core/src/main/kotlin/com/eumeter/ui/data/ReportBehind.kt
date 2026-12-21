@@ -4,7 +4,7 @@ import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.time.periodAnchorMs
 
 /**
- * THE ENTRIES BEHIND A PERIOD REPORT'S FIGURES (James, 2026-12-07: the same
+ * THE ENTRIES BEHIND A PERIOD REPORT'S FIGURES (Jim, 2026-12-07: the same
  * "rows behind" as the data pages, for the period reports).
  *
  * A period report is written text, kept as a note when its period ends

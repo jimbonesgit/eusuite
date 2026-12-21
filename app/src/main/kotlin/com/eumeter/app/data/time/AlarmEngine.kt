@@ -80,7 +80,7 @@ class AlarmEngine @Inject constructor(
          *  whatever plays it (the ring service's player, or the in-process
          *  fallback). Null = no sound was ever confirmed. This is what lets
          *  the record tell "rang, nobody answered" from "was due and never
-         *  made a sound" (James, 2026-11-17: a snooze that never came back
+         *  made a sound" (Jim, 2026-11-17: a snooze that never came back
          *  was written down as "no response"). */
         val heardAt: Long? = null,
     ) {
@@ -215,7 +215,7 @@ class AlarmEngine @Inject constructor(
      * clears those too); just passed — it rings now; long passed — the ring
      * is written off as missed, which is what it was.
      *
-     * NOT WHEN THE PHONE WAS OFF at the moment the snooze ended (James,
+     * NOT WHEN THE PHONE WAS OFF at the moment the snooze ended (Jim,
      * 2026-11-17): a phone switched on afterwards does not ring late — the
      * ring is written down as did not ring, phone was off, with the notice.
      * Ringing late is for a phone that was running and lost the signal.
@@ -285,7 +285,7 @@ class AlarmEngine @Inject constructor(
      * A SNOOZE IS ARMED TWICE, by two signals that share nothing: the alarm
      * clock signal that ends it, and the ring guard a little after. Either
      * alone rings the alarm; the guard, finding the snooze over and nothing
-     * rung, rings it itself (James, 2026-11-17: the one signal a snooze had
+     * rung, rings it itself (Jim, 2026-11-17: the one signal a snooze had
      * did not bring the ring back, and nothing else was watching).
      * Caller must hold [mutex].
      */
@@ -325,7 +325,7 @@ class AlarmEngine @Inject constructor(
 
     /**
      * ONE-TIME: alarms still on the old default — the calm tone the create
-     * form pre-filled — move to RANDOM, the new default (James,
+     * form pre-filled — move to RANDOM, the new default (Jim,
      * 2026-09-24). A sound someone picked by hand stays. Blank already
      * means random. The config edit syncs like any other; a second phone
      * making the same move converges on the same value.
@@ -423,7 +423,7 @@ class AlarmEngine @Inject constructor(
      * confuse: it is written into the alarm's history as "did not ring",
      * and a notice says so out loud.
      *
-     * THE PHONE WAS OFF at the alarm's time (James, 2026-11-17): it NEVER
+     * THE PHONE WAS OFF at the alarm's time (Jim, 2026-11-17): it NEVER
      * rings late, however soon it is switched on again. It is written down
      * as did not ring, phone was off, and the notice says the same.
      *
@@ -904,7 +904,7 @@ class AlarmEngine @Inject constructor(
             // Anything this timer left up goes, so the ring is posted NEW
             // and its full-screen intent opens.
             cancelAlarmNotification(context, metricId)
-            // a timer's own default: the timer beeps, not an alarm sound (James, 2026-12-08)
+            // a timer's own default: the timer beeps, not an alarm sound (Jim, 2026-12-08)
             val (soundUri, soundTitle) = AlarmSounds.resolve(context, config, avoid = lastSound[metricId], timer = true)
             soundUri?.let { lastSound[metricId] = it }
             val f = PendingFire(metricId, now, label, soundUri = soundUri, soundTitle = soundTitle, timer = true)
@@ -944,7 +944,7 @@ class AlarmEngine @Inject constructor(
      * The unanswered ring's one entry. "NO RESPONSE" IS ONLY EVER WRITTEN
      * FOR A RING THAT SOUNDED: one that was due and never made a sound — a
      * snooze that did not come back, a ring whose sound never started — is
-     * written as "did not ring", and a notice says so out loud. James
+     * written as "did not ring", and a notice says so out loud. Jim
      * learned of a silent snooze from the silence, and the history called
      * it "no response" (2026-11-17).
      */
@@ -1037,7 +1037,7 @@ internal typealias LateFire = com.eumeter.ui.time.LateFire
 
 /**
  * A phone that was OFF at the alarm's time never rings late — found at boot,
- * it is recorded and announced, nothing more (James, 2026-11-17). A phone
+ * it is recorded and announced, nothing more (Jim, 2026-11-17). A phone
  * that was running and lost the signal rings late within [LATE_FIRE_RING_MS];
  * later than that it too is only recorded and announced.
  */

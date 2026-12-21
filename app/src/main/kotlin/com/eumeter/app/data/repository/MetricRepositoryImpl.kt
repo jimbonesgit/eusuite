@@ -32,7 +32,7 @@ class MetricRepositoryImpl @Inject constructor(
 
     /**
      * THE METRICS OF DELETED ROOMS, by id. A deleted room keeps its content
-     * tied to it (James, 2026-12-14: "tied to dead room and restorable"):
+     * tied to it (Jim, 2026-12-14: "tied to dead room and restorable"):
      * the rows stay, with their tiles inside the room, and are in the
      * room's record and folder. They are not general: [observeActive] and
      * [observeAll], which every list, picker, search and engine (alarms,

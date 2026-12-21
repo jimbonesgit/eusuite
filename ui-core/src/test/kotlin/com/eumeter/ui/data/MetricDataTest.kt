@@ -238,7 +238,7 @@ class MetricDataTest {
     }
 
     @Test fun `a no left untouched for a month is a month of days at no`() {
-        // James, 2026-12-07: a yes/no that holds stood at no for over a month; the days read "115/124 periods with a yes".
+        // Jim, 2026-12-07: a yes/no that holds stood at no for over a month; the days read "115/124 periods with a yes".
         val entries = listOf(
             entry(at(2026, 0, 5, hour = 12), bool = true),
             entry(at(2026, 0, 7, hour = 12), bool = false),

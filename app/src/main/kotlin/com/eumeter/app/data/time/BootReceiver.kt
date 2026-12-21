@@ -15,7 +15,7 @@ import javax.inject.Inject
  * Re-arm everything so the next metric alarm still rings.
  *
  * AN ALARM WHOSE TIME PASSED WHILE THE PHONE WAS OFF DOES NOT RING NOW
- * (James, 2026-11-17): [AlarmEngine.restore] writes it into the history as
+ * (Jim, 2026-11-17): [AlarmEngine.restore] writes it into the history as
  * did not ring, phone was off, and posts the "did not ring" notice; the
  * alarm is armed for its next time. See lateFireVerdict in AlarmEngine.kt.
  *

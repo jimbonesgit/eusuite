@@ -76,7 +76,7 @@ fun dataViewFor(
         isAlarm -> DataView.ALARM
         isNumeric && raw && isEvent -> DataView.EVENT_RAW
         isNumeric && raw -> DataView.NUMERIC_RAW
-        // BY PERIOD FOLLOWS THE SAME SPLIT AS "EACH ENTRY" (James, 2026-12-07): a value that holds until changed
+        // BY PERIOD FOLLOWS THE SAME SPLIT AS "EACH ENTRY" (Jim, 2026-12-07): a value that holds until changed
         // stands through the periods nothing was logged in; only an event's empty period is an empty period.
         isNumeric && !isEvent -> DataView.NUMERIC_STATE_BUCKETS
         isNumeric -> DataView.NUMERIC_BUCKETS

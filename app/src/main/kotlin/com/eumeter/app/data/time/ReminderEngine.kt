@@ -65,7 +65,7 @@ class ReminderEngine @Inject constructor(
         // MISSED, NOT DROPPED: an armed dated one-off whose moment passed
         // while no signal could fire it (phone off through it, or the
         // reminder arrived by sync after its moment) had no next — so no
-        // signal, and no notification ever (James, 2026-11-30: "a reminder
+        // signal, and no notification ever (Jim, 2026-11-30: "a reminder
         // passed, i didnt get the reminder"). One that never fired here is
         // fired now, late; one that did (its row exists) is left overdue.
         if (hasUnfiredMissed(metricId, config, now)) {
@@ -184,7 +184,7 @@ class ReminderEngine @Inject constructor(
                 )
             }
             // One-offs disarm themselves — the row stays on the panel with
-            // its switch off, ready to tap back on (James: nothing silently
+            // its switch off, ready to tap back on (Jim: nothing silently
             // disappears).
             if (sched.spec is AlarmSpec.Once) disarm += index to schedIndex
         }
@@ -212,7 +212,7 @@ class ReminderEngine @Inject constructor(
                 // ONCE IT HAS PASSED, THE PANEL GOES — when asked for: a
                 // single reminder that just fired with nothing left to come
                 // is archived and taken off home (the two always agree); its
-                // firing stays in the record (James, 2026-10-01).
+                // firing stays in the record (Jim, 2026-10-01).
                 if (com.eumeter.ui.time.reminderClearsWhenPassed(next) &&
                     com.eumeter.ui.time.reminderMode(next) == "single" &&
                     nextReminderAt(parseReminders(next), now) == null
@@ -284,7 +284,7 @@ class ReminderEngine @Inject constructor(
      * answered by hand (valueInt 0, the way an answered nudge carries its
      * latency), which is what the manager's history shows as "done". Done
      * and deleted look the same; done can be undone ([restoreDone]), and
-     * the record keeps the row (James, 2026-10-01).
+     * the record keeps the row (Jim, 2026-10-01).
      */
     suspend fun markDone(metricId: Long, index: Int, entryUid: String) = mutex.withLock {
         val metric = metricRepository.getMetricById(metricId) ?: return@withLock
@@ -379,7 +379,7 @@ class ReminderEngine @Inject constructor(
         // DONE MEANS DONE, from the notification too. A reminder with
         // nothing left to come (every time it has is a one-off) was marked
         // answered in the history but stayed in the active list, so the
-        // manager showed it in both (James, 2026-10-22). It now leaves the
+        // manager showed it in both (Jim, 2026-10-22). It now leaves the
         // set exactly as the manager's check takes it out, kept aside under
         // this firing's uid so Restore brings it back. A repeating reminder
         // stays: Done answered this occurrence, not the habit.
@@ -389,7 +389,7 @@ class ReminderEngine @Inject constructor(
             // day and time among those with these words — and only once
             // none of its times is still to come: Done on an early "also"
             // answers that nudge alone, and the main time still fires
-            // (James, 2026-11-21). Shared: ui-core reminderIndexDoneTakesOut.
+            // (Jim, 2026-11-21). Shared: ui-core reminderIndexDoneTakesOut.
             val next = com.eumeter.ui.time.configAfterReminderAnswered(
                 metric.config, entry.valueText, entry.timestamp, fireUid, now,
             ) ?: return@withLock

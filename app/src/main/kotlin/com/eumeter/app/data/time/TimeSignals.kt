@@ -38,7 +38,7 @@ const val ALARM_CHANNEL_ID = "alarm-rings-v2"
 const val ALARM_SNOOZED_CHANNEL_ID = "alarm-snoozed"
 
 /**
- * AN ALARM THAT DID NOT RING SAYS SO, OUT LOUD (James, 2026-11-17: a snooze
+ * AN ALARM THAT DID NOT RING SAYS SO, OUT LOUD (Jim, 2026-11-17: a snooze
  * never came back and the only sign was the silence). Its own channel,
  * high importance WITH sound and vibration — unlike the ring's channel,
  * which is silent because the ring service makes the sound.
@@ -52,7 +52,7 @@ private const val OLD_ALARM_CHANNEL_ID = "alarm-rings"
 
 /**
  * Reminder nudges: HIGH importance — a banner that drops down over whatever
- * is on screen (James, 2026-10-02: "reminders should have banners"; at
+ * is on screen (Jim, 2026-10-02: "reminders should have banners"; at
  * DEFAULT one could fire with nobody noticing). Still a notification, not
  * a ring: the device's own sound and Do-Not-Disturb rules decide the rest.
  */
@@ -148,7 +148,7 @@ fun ensureTimeChannel(context: Context) {
  * respond/snooze/dismiss stop it. The sound-setting previews play once;
  * the engine's fallback ring (when Android refused the ring service) LOOPS
  * — a single short tone in a process about to end was a silent alarm
- * (James, 2026-10-27).
+ * (Jim, 2026-10-27).
  */
 object AlarmSoundPlayer {
     private var player: android.media.MediaPlayer? = null
@@ -483,7 +483,7 @@ fun buildAlarmNotification(
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        // NO ONE-TAP OFF OR SNOOZE ON A SOUNDING ALARM (James, 2026-11-17).
+        // NO ONE-TAP OFF OR SNOOZE ON A SOUNDING ALARM (Jim, 2026-11-17).
         // The buttons that used to sit here ("Off", "Snooze 10m") ended a
         // ring on a single stray tap, exactly what the alarm screen no
         // longer allows. The one button, like a tap on the notification

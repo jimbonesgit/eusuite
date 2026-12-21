@@ -23,7 +23,7 @@ class PanelRepositoryImpl @Inject constructor(
     private val db: com.eumeter.app.data.local.EumeterDatabase,
 ) : PanelRepository {
 
-    // ONE CONSISTENT PICTURE, ALWAYS (James, 2026-11-09). This used to be a
+    // ONE CONSISTENT PICTURE, ALWAYS (Jim, 2026-11-09). This used to be a
     // `combine` of three table flows, and each table reported its change on
     // its own: after a transaction that rewrote every panel (a layout
     // adopted from another device) one emission carried the NEW panels with

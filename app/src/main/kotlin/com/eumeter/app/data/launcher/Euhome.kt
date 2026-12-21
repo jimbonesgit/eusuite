@@ -9,9 +9,9 @@ import kotlinx.coroutines.asCoroutineDispatcher
 /**
  * EUHOME (was eulock; renamed — label, module, seam, authorities — while
  * the applicationId stays com.eumeter.eulock so it is the SAME app to
- * Android; James, 2026-10-29), from eumeter's side. Locking the
+ * Android; Jim, 2026-10-29), from eumeter's side. Locking the
  * screen and opening the power menu need an accessibility service, and eumeter will never hold one
- * (James, 2026-10-28: "goes against the whole app"). euhome is the
+ * (Jim, 2026-10-28: "goes against the whole app"). euhome is the
  * separate, tiny app that does — the only thing it does — and eumeter
  * asks it through the signature-level HOME_SEAM broadcast, the same seam
  * it has with eusync. Nothing here is a permission a person is asked for.
@@ -22,7 +22,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
  */
 object Euhome {
     /** The applicationId is still com.eumeter.eulock — the SAME APP, renamed
-     *  (James, 2026-10-29), so every access already granted keeps standing;
+     *  (Jim, 2026-10-29), so every access already granted keeps standing;
      *  its two services keep their old class names for the same reason. The
      *  seam's authorities and actions are euhome's. */
     const val PACKAGE = "com.eumeter.eulock"
@@ -72,7 +72,7 @@ object Euhome {
     }.getOrDefault(false)
     fun power(context: Context): Boolean = ask(context, ACTION_POWER)
 
-    // ── NOTIFICATION PRESENCE (James, 2026-10-29) — read over the seam from
+    // ── NOTIFICATION PRESENCE (Jim, 2026-10-29) — read over the seam from
     // euhome's provider: which packages have a notification, never what.
     val NOTIFS_URI: android.net.Uri = android.net.Uri.parse("content://$AUTHORITY_BASE.notifs/packages")
     private const val NOTIF_SERVICE = "$PACKAGE/com.eumeter.eulock.NotifService"
@@ -104,7 +104,7 @@ object Euhome {
         NotifState(b.getBoolean("enabled"), b.getBoolean("connected"), b.getInt("count"))
     }.getOrNull()
 
-    // ── THE SHADE'S SWITCHES (James, 2026-11-03) — the ones that take a
+    // ── THE SHADE'S SWITCHES (Jim, 2026-11-03) — the ones that take a
     // permission to read (Wi-Fi, Bluetooth, NFC, mobile data) are read by
     // euhome, which holds it; eumeter holds none.
     val QUICK_URI: android.net.Uri = android.net.Uri.parse("content://$AUTHORITY_BASE.quick")
@@ -128,7 +128,7 @@ object Euhome {
      *  [need]s ("bluetooth" | "dnd" | "settings" | "service"). */
     class QuickResult(val done: Boolean, val need: String?)
 
-    /** Flip "bluetooth" or "dnd" through euhome (James, 2026-11-07: "tap to
+    /** Flip "bluetooth" or "dnd" through euhome (Jim, 2026-11-07: "tap to
      *  turn on off"). Null = euhome absent, or too old to know how. */
     fun quickSwitch(context: Context, key: String): QuickResult? = quickCall(context, "switch", key, null)
 
@@ -157,7 +157,7 @@ object Euhome {
         true
     }.getOrDefault(false)
 
-    // ── PHONE USE (James, 2026-10-29) — Android's usage access lives in
+    // ── PHONE USE (Jim, 2026-10-29) — Android's usage access lives in
     // euhome; eumeter asks its provider for closed stretches and unlocks.
     val USAGE_URI: android.net.Uri = android.net.Uri.parse("content://$AUTHORITY_BASE.usage/stretches")
 
@@ -180,7 +180,7 @@ object Euhome {
         } ?: emptyList()
     }.getOrDefault(emptyList())
 
-    // ── OTHER APPS' WIDGETS (James, 2026-10-30) — euhome hosts them and
+    // ── OTHER APPS' WIDGETS (Jim, 2026-10-30) — euhome hosts them and
     // hands back a live surface; eumeter holds no widget access itself.
     private val WIDGETS_URI: android.net.Uri = android.net.Uri.parse("content://$AUTHORITY_BASE.widgets")
 
@@ -307,7 +307,7 @@ object Euhome {
         list.split(':').any { it.equals(BLOCK_SERVICE, ignoreCase = true) }
     }.getOrDefault(false)
 
-    // ── HIDE THE CLOCK IN OTHER APPS (docs/ROUTINES.md §11.4; James,
+    // ── HIDE THE CLOCK IN OTHER APPS (docs/ROUTINES.md §11.4; Jim,
     // 2026-11-22) — euhome's third, separate accessibility service draws a
     // cover over the system's clock. eumeter only reads whether it is on.
     private const val CLOCK_SERVICE = "$PACKAGE/com.eumeter.euhome.ClockCoverService"
@@ -324,7 +324,7 @@ object Euhome {
             com.eumeter.common.AppBlocks.toJson(b).toString(), timeoutMs = 4_000)
 
     /**
-     * END A GENTLE BLOCK, THE WAY EUHOME ENDS IT (James, 2026-12-07, H4):
+     * END A GENTLE BLOCK, THE WAY EUHOME ENDS IT (Jim, 2026-12-07, H4):
      * eumeter no longer ends one at once. This opens euhome's page on the
      * running blocks with that block's own ask up ("End … now?", its action
      * waiting out the same pause as "Open anyway"): the very thing End on
@@ -372,7 +372,7 @@ object Euhome {
         if (!ok) Toast.makeText(context, "euhome isn't on this phone. It installs beside eumeter, from the same place eumeter came from.", Toast.LENGTH_LONG).show()
     }
 
-    /** The notification shade — a launcher's swipe-down (James, 2026-10-28). */
+    /** The notification shade — a launcher's swipe-down (Jim, 2026-10-28). */
     fun notifications(context: Context): Boolean = ask(context, ACTION_NOTIFICATIONS)
 
     /** The shade back up — a pull taken back within the same press. */

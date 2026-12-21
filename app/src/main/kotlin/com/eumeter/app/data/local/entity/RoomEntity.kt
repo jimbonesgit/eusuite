@@ -36,7 +36,7 @@ data class RoomEntity(
     val isArchived: Boolean = false,
     val deletedAt: Long? = null,
     /**
-     * CONTAINMENT (James): the room this room lives INSIDE, by uid — null =
+     * CONTAINMENT (Jim): the room this room lives INSIDE, by uid — null =
      * a top-level room. A room contains everything below it, exactly like a
      * folder: its folder physically holds its children's folders
      * (`rooms/A/rooms/B/`), so whoever can reach A's folder can reach B's,

@@ -19,7 +19,7 @@ import android.os.VibratorManager
 
 /**
  * THE RINGING SOUND LIVES HERE, in a foreground service — the way every
- * alarm clock does it (James, 2026-09-24: "the alarm WOULD NOT TURN OFF …
+ * alarm clock does it (Jim, 2026-09-24: "the alarm WOULD NOT TURN OFF …
  * had to turn off my phone").
  *
  * It used to be a Ringtone held in a plain object of whichever process the
@@ -33,7 +33,7 @@ import android.os.VibratorManager
  * which every Off, Snooze and "no response" does FIRST and without
  * conditions — always ends the sound.
  *
- * AN ARMED ALARM RINGS (James, 2026-10-27: one put its screen up and never
+ * AN ARMED ALARM RINGS (Jim, 2026-10-27: one put its screen up and never
  * made a sound). So this service never gives up quietly:
  *  - the sound is tried down a chain — the chosen sound, the phone's
  *    default alarm, its default ringtone, its default notification sound,
@@ -304,7 +304,7 @@ class AlarmRingService : Service() {
         private const val EXTRA_SNOOZES = "snoozes"
         private const val EXTRA_SOUND_URI = "soundUri"
         /** An unanswered ring falls silent after this — an hour, not ten
-         *  minutes (James, 2026-10-27). */
+         *  minutes (Jim, 2026-10-27). */
         const val MAX_RING_MS = 60 * 60_000L
 
         /** What is sounding right now, in this process — for the guard and

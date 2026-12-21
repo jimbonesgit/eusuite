@@ -208,7 +208,7 @@ interface MetricEntryDao {
     // device. Five minutes after a desktop version landed, the phone had
     // signed it as its own: the merge review then called the desktop's
     // text "this device" ("make sure devices actually reflect what they
-    // claim to", James, 2026-10-09), and the bumped stamp could carry the
+    // claim to", Jim, 2026-10-09), and the bumped stamp could carry the
     // phone's stale copy over a concurrent edit elsewhere. The lock is a
     // local reading of the row's own age; every device computes it for
     // itself, so it travels nowhere and touches nothing but its own column.

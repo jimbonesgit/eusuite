@@ -6,7 +6,7 @@ import com.eumeter.ui.reminder.reminderNoteText
 import com.eumeter.ui.reminder.reminderRowText
 
 /**
- * ONE ENTRY OF ANY METRIC, SAID AS WHAT HAPPENED (James, 2026-12-20: "chaotic
+ * ONE ENTRY OF ANY METRIC, SAID AS WHAT HAPPENED (Jim, 2026-12-20: "chaotic
  * numbers and uninterpretable … nonsense shown to the user"). Some types keep
  * something else than what the person would say: a reminder's row its answer
  * time in seconds and the engine's stamp, an alarm's the seconds it rang, a

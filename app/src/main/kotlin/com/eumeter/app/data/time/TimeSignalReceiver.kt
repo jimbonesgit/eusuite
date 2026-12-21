@@ -34,7 +34,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
         if (action == ACTION_ALARM_FIRE || action == ACTION_ALARM_SNOOZE_FIRE ||
             action == ACTION_TIMER_DUE || action == ACTION_ALARM_SNOOZE_REQUEST || action == ACTION_ALARM_RESPOND
         ) AlarmLog.append(context, "signal: ${action.substringAfterLast('.')} metric $metricId")
-        // A SOUNDING ALARM IS NOT ANSWERED FROM A NOTIFICATION BUTTON (James,
+        // A SOUNDING ALARM IS NOT ANSWERED FROM A NOTIFICATION BUTTON (Jim,
         // 2026-11-17: any choice on a ringing alarm must be intentional — a
         // drag on the alarm screen). The ring's own notification no longer
         // has such buttons; what can still arrive is the SNOOZED
@@ -79,7 +79,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
                         ?.takeIf { it.isNotBlank() }
                         ?.let {
                             reminderEngine.respond(it)
-                            // DONE GOES OUT AT ONCE (James, 2026-11-30: "marking a notif reminder done on
+                            // DONE GOES OUT AT ONCE (Jim, 2026-11-30: "marking a notif reminder done on
                             // mobile, never seemed to sync back to desktop"): the Done button is pressed
                             // with eumeter closed, so nothing else would write the journal until the app
                             // was next opened or eusync's periodic pass asked.

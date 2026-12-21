@@ -42,7 +42,7 @@ import javax.inject.Singleton
  *    the guard that restarts a ring that is not sounding, the alarm log.
  *    The countdown this replaces only ever posted an ordinary notification
  *    and played its sound from the home screen — silent whenever eumeter
- *    was off screen or the phone locked (James, 2026-11-14).
+ *    was off screen or the phone locked (Jim, 2026-11-14).
  *  - A RUN IN FLIGHT IS IN SIGHT: a quiet ongoing notification with what is
  *    left and Pause / Stop, so it does not depend on the home being open.
  *  - ONE ROW PER RUN in the timer's own metric, and — when the run is
@@ -333,7 +333,7 @@ class TimerEngine @Inject constructor(
         // the same act under the word that says what it does: a linked run's Stop IS its record (see [record])
         val linked = !(run.link ?: timerLink(metric?.config)).isNullOrBlank()
         b.addAction(0, if (linked) "Record" else if (run.isCountdown) "Stop" else "Stop and record", action(TimeSignalReceiver.ACTION_TIMER_STOP, 0x3000000))
-        // DISCARD (James, 2026-11-22: "a discard button for timers and stopwatches running is useful yes"):
+        // DISCARD (Jim, 2026-11-22: "a discard button for timers and stopwatches running is useful yes"):
         // the tile's own "discard" — [discard], the run let go and nothing recorded — without opening eumeter.
         b.addAction(0, "Discard", action(TimeSignalReceiver.ACTION_TIMER_DISCARD, 0x4000000))
         runCatching { NotificationManagerCompat.from(context).notify(id, b.build()) }

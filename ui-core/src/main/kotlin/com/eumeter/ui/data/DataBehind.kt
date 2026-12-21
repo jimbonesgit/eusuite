@@ -4,7 +4,7 @@ import com.eumeter.ui.model.PanelEntry
 import java.util.Calendar
 
 /**
- * THE ENTRIES BEHIND A FIGURE on a metric's data page (James, 2026-12-06, of
+ * THE ENTRIES BEHIND A FIGURE on a metric's data page (Jim, 2026-12-06, of
  * eutime's data page and then "the other apps' data pages": "curious about
  * stuff it's saying and no way to get yet more info"). The pattern is
  * eutime's `core/Behind.kt`: every figure, bar, square and line of the page

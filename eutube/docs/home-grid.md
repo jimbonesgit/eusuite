@@ -76,7 +76,7 @@ has no notion of is one page showing several sources at chosen sizes.
 
 ## Built on the phone (round 4, 2026-12-04): home is arrangeable
 
-Decided by the lead session from jim's words of 2026-12-04; the lead's defaults, his to change.
+Decided by the lead session from Jim's words of 2026-12-04; the lead's defaults, his to change.
 
 The phone's home is a strip of places (YouTube's sections, then the
 person's sources) over the open place's content. Since round 4 the strip

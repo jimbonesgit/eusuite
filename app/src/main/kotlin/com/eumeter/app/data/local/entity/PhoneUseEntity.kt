@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 /**
  * One raw phone-use event from Android's usage log: a screen-on stretch, an
  * unlock (start == end), or a stretch one app was in front. Kept OUT of
- * metric_entries on purpose (2026-10-22, James): a few hundred a day would
+ * metric_entries on purpose (2026-10-22, Jim): a few hundred a day would
  * be ten times the whole record within a year, and every view that scans
  * entries would pay for it. Locked by nature — what the phone counted is
  * not edited — so it never merges; it travels as sealed daily files

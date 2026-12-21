@@ -122,6 +122,9 @@ CTL
   find "$d" -type d -exec chmod 0755 {} +; chmod -R go-w "$d"; chmod -R a+rX "$d"
   find "$d" -exec touch -h -d "@$at" {} +
   deb="$out/${app}_${ver}_all.deb"
+  # what goes out is our files as they are, comments and all: cleaned as the public source is (no given name, no
+  # private account, no home folder), and refused if a name is still there
+  python3 -I "$repo/scripts/release/clean-tree.py" "$d" || { echo "$app: a name is left in its files" >&2; exit 1; }
   SOURCE_DATE_EPOCH="$at" dpkg-deb --root-owner-group -Zxz --build "$d" "$deb" >/dev/null
   touch -d "@$at" "$deb"
   echo "$deb"
@@ -147,5 +150,6 @@ Description: GNOME only: any program's window as a tab in the family's windows
  gnome-extensions enable eushell@eumeter.com
 CTL
 find "$d" -type d -exec chmod 0755 {} +; chmod -R go-w "$d"; chmod -R a+rX "$d"; find "$d" -exec touch -h -d "@$at" {} +
+python3 -I "$repo/scripts/release/clean-tree.py" "$d" || { echo "eushell: a name is left in its files" >&2; exit 1; }
 deb="$out/eushell_${ver}_all.deb"
 SOURCE_DATE_EPOCH="$at" dpkg-deb --root-owner-group -Zxz --build "$d" "$deb" >/dev/null; touch -d "@$at" "$deb"; echo "$deb"

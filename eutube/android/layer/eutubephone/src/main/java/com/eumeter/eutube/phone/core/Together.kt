@@ -15,7 +15,7 @@ sealed class TileState {
 }
 
 /**
- * Home as one page of tiles (jim, 2026-12-04: "a customizable home grid for like recommended,
+ * Home as one page of tiles (Jim, 2026-12-04: "a customizable home grid for like recommended,
  * followed creators, so on"; eutube/docs/home-grid.md): a tile for each place the person shows,
  * in their order, at the size they gave it. These are the rules; ui/TogetherView draws them.
  */

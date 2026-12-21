@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * THE SILENT SNOOZE (James, 2026-11-17): the morning alarm rang, was
+ * THE SILENT SNOOZE (Jim, 2026-11-17): the morning alarm rang, was
  * snoozed, and never rang again — and the history wrote it down as
  * "snoozed … no response", as if it had rung and been slept through.
  *

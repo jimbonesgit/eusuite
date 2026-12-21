@@ -37,7 +37,7 @@ data class DrawerEntity(
     /** Sync: install id that produced the current version. */
     val writerId: String = com.eumeter.app.domain.sync.SyncStamp.writerId,
     /**
-     * A FOLDER SHOWN IN THIS CABINET (James, 2026-11-13: "both cabinets and
+     * A FOLDER SHOWN IN THIS CABINET (Jim, 2026-11-13: "both cabinets and
      * rooms should be navigable within the eufiles system … adding a field to
      * cabinets in the synced record is fine"): JSON `{deviceId, folderUid,
      * name}` naming one of eufiles' tracked folders (any device). The cabinet

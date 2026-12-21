@@ -4,7 +4,7 @@ import android.content.Context
 import java.io.File
 
 /**
- * THE ALARM LOG (James, 2026-10-27: an armed alarm put its screen up and
+ * THE ALARM LOG (Jim, 2026-10-27: an armed alarm put its screen up and
  * never made a sound — "make sure alarms ring when they're armed"). Every
  * step of a ring is written here, in plain words, so the next silent
  * alarm can be read rather than reasoned about: the signal arriving, the
@@ -40,7 +40,7 @@ object AlarmLog {
     /**
      * The log as it is SHARED: newest line first, the last [lines] lines.
      * Oldest-first put this morning at the far end of 60 000 characters, and
-     * the receiving app cut the message long before it (James, 2026-11-17:
+     * the receiving app cut the message long before it (Jim, 2026-11-17:
      * the share stopped two weeks short of the day he needed). Whatever a
      * target truncates now, it truncates the oldest part.
      */
