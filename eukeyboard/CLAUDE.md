@@ -20,9 +20,10 @@ it takes in their tree).
 Prefer what survives their updates: a file of ours and one line of theirs
 pointing at it. Add beside what HeliBoard offers (our colour scheme sits beside
 theirs, our words page beside their dictionary pages); taking something of
-theirs away is Jim's call. Two things were taken away on his word (the doc's
-decisions 2 and 5): the loader for a closed swipe library, and the Contacts
-permission.
+theirs away is Jim's call. Three things were taken away on his word (the doc's
+decisions 2 and 5, and his yes of 2026-12-22): the loader for a closed swipe
+library, the Contacts permission, and the door that opened a dictionary file
+with the keyboard from outside (adding one from inside the settings stays).
 
 ## Unlike every other eu app
 
@@ -94,13 +95,16 @@ LeanBitLab/LeanType-Swipe-Plugin), `MODEL_SHA256` (the swipe model, MIT,
 
 | Path | What |
 |---|---|
-| `fetch.sh` | Clones HeliBoard and the swipe engine beside this repo at their pins and checks their licences. `fetch.sh --model` also downloads the swipe model (one file, from huggingface.co, checked by sha256): **only Jim runs that**, it is the one download past the two clones. |
+| `fetch.sh` | Clones HeliBoard and the swipe engine beside this repo at their pins and checks their licences. `fetch.sh --model` also downloads the swipe model (one file, from huggingface.co, checked by sha256) and `fetch.sh --mozc` the tools Mozc is built with (bazelisk, the Android NDK): both were run once on Jim's word (2026-12-22); **run either again only on his word**. Nothing in the built app ever fetches anything. |
 | `android/apply.py` | **The layer.** Resets the HeliBoard tree to the pin, makes each named edit, lays `android/layer/`, copies the swipe engine's source and its licences in, the model too when it is there. Fails loudly, naming the edit, if HeliBoard moved the text an edit expects. |
 | `android/layer/app/src/main/java/com/eumeter/eukeyboard/swipe/` | `EuSwipe` (the open swipe engine: word lists from the bundled dictionaries and the person's words, made in the background per layout) and its JNI face. Native side: `layer/app/src/main/jni/euswipe/`. |
 | `android/layer/app/src/main/java/com/eumeter/eukeyboard/words/` | **The person's words.** `WordStore` (the rules and the plain files, pure Kotlin, tested on the JVM), `EuWords` (the keyboard's side: counted, kept, forgotten, given to the engine), `EuStrip` (the + on the strip: keep for good in one press), `WordsScreen` (Settings › Your words), `EuKeyboardFamilyProvider` (the family door for eusync). |
 | `android/layer/app/src/main/java/com/eumeter/eukeyboard/look/` | The family's tones for the settings pages. The keys' colours are the "eumeter" scheme `apply.py` adds beside HeliBoard's. |
 | `android/layer/app/src/test/` | JVM tests of our rules, made-up words only. |
 | `android/build.sh` | Lays the layer, runs our JVM tests, builds → `android/out/eukeyboard.apk` (not in git), then `tests/apk_test.py`. Runs under `scripts/eu-run --heavy` by itself. `--release` signs the family's way (`scripts/release/family-sign.sh`). |
+| `android/mozc-build.sh`, `MOZC_PIN` | Builds Mozc (Japanese) at its pin from the clone beside this repo, under `scripts/eu-run --heavy`, into `../eukeyboard-mozc-out/` (`libmozc.so`, `mozc.data`, licences); `--host` builds Mozc's own session tool for the desk tests. A release build stops without it. |
+| `android/layer/app/src/main/java/com/eumeter/eukeyboard/japanese/` | Japanese: the client of Mozc, the two keyboards (rōmaji, 12 keys), composing text and the candidates row. Plan and what was typed: `docs/EUKEYBOARD.md` §10. |
+| `android/tests/swipe_desk.sh`, `android/tests/mozc_desk.sh` | Desk tests: the swipe engine with the model as the keyboard reads it; Mozc's session tool with scenarios of ours. Made-up input only. |
 | `android/tests/apk_test.py` | Reads the built APK: no network permission, no Contacts, only known native libraries, the licences and the English and French dictionaries inside. |
 | `art/mark-Q1.xml`, `android/icon/`, `android/make_icon.py` | The stand-in mark and its launcher pictures (run by hand). |
 
