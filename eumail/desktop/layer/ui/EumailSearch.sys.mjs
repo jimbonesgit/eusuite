@@ -71,7 +71,7 @@ function sql(text, binds, cols) {
   if (!c) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
     let st;
-    try { st = c.createAsyncStatement(text); } catch (e) { reject(new Error(e + " — " + c.lastErrorString)); return; }
+    try { st = c.createAsyncStatement(text); } catch (e) { reject(new Error(e + ": " + c.lastErrorString)); return; }
     (binds || []).forEach((v, i) => st.bindByIndex(i, v));
     const rows = [];
     st.executeAsync({

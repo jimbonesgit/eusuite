@@ -337,9 +337,9 @@ def main():
     co = cm.get("corner") or {}
     check("compose: at the bottom right, over the mail area", 0 <= co.get("right", -1) <= 40 and 0 <= co.get("gapBottom", -1) <= 40 and co.get("overMail") is True, co)
     check("compose: typing in it writes, and the mail list does not move (no single keys)", cm.get("typed") == "jk" and cm.get("listStill") is True, cm)
-    check("compose: the bar says “Pane test — to Anna”; folds to a bar", cm.get("title") == "Pane test — to Anna" and cm.get("folded") is True, cm)
+    check("compose: the bar says “Pane test, to Anna”; folds to a bar", cm.get("title") == "Pane test, to Anna" and cm.get("folded") is True, cm)
     t = cm.get("tab") or {}
-    check("compose: into a tab (never a window) and back to the corner", t.get("mode") == "eumailCompose" and t.get("title") == "Pane test — to Anna" and t.get("inside") is True
+    check("compose: into a tab (never a window) and back to the corner", t.get("mode") == "eumailCompose" and t.get("title") == "Pane test, to Anna" and t.get("inside") is True
           and t.get("windows") is True and cm.get("back") is True, [t, cm.get("back")])
     check("compose: saved in Drafts, saved again = one copy", cm.get("draft1") == 1 and cm.get("draft2") == 1, [cm.get("draft1"), cm.get("draft2")])
     check("compose: a second pane stands to the left; Discard removes it", cm.get("stacked") is True and cm.get("afterDiscard") == 1, cm)
@@ -427,7 +427,7 @@ def main():
     check("eumeter: the mail's link", fm.get("link") == "eu://eumail/thread/lunch1%40example.invalid", fm)
     cap = next((a for a in asked if isinstance(a, dict) and a.get("op") == "capture"), None)
     check("eumeter: Remind me sends eumeter's capture (reminder, text, time, link) and says it was taken",
-          bool(cap) and cap.get("app") == "eumail" and cap.get("kind") == "reminder" and cap.get("text", "") == "Lunch on Friday? — Anna"
+          bool(cap) and cap.get("app") == "eumail" and cap.get("kind") == "reminder" and cap.get("text", "") == "Lunch on Friday? (Anna)"
           and cap.get("link") == "eu://eumail/thread/lunch1%40example.invalid" and isinstance(cap.get("at"), int) and "eumeter has the reminder" in (fm.get("reply") or ""), [asked, fm])
     check("eumeter / labels: on a mail's menu", fm.get("menu") == [True, True, True, True], fm.get("menu"))
     ow = r.get("openWith") or {}

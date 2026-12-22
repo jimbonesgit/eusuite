@@ -1558,7 +1558,7 @@ function familyMenu(win) {
 
 /** A reminder in eumeter for this mail (the capture op; eumeter asks the person the first time). */
 export async function remindInEumeter(hdr, at) {
-  const who = hdr.mime2DecodedAuthor ? " — " + hdr.mime2DecodedAuthor.replace(/\s*<[^>]*>\s*$/, "") : "";
+  const who = hdr.mime2DecodedAuthor ? " (" + hdr.mime2DecodedAuthor.replace(/\s*<[^>]*>\s*$/, "") + ")" : "";
   const req = { op: "capture", app: "eumail", kind: "reminder", text: (hdr.mime2DecodedSubject || "A mail") + who, link: mailLink(hdr) };
   if (at) req.at = at;
   const r = await askFamily("eumeter", req, 10 * 60 * 1000);

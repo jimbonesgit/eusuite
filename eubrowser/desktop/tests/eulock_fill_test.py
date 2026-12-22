@@ -789,7 +789,7 @@ def main():
         check(r.get("onNow") and r.get("after") == ["Test siteme"], "one yes in eusafe: the filling is on, the button there, and the list comes under the same box, no restart (%s)" % r.get("after"))
         check(r.get("filled") == "filled:me|pw-123", "and fills (%s)" % r.get("filled"))
         check(r.get("noSecondList"), "no list comes up again after it filled")
-        check(r.get("lockedRow") == ["eusafe is locked — unlock to fill"] and r.get("afterUnlock") == ["Test siteme"], "locked: unlocked in eusafe's window, the list comes by itself though the first one had closed (%s)" % r.get("afterUnlock"))
+        check(r.get("lockedRow") == ["eusafe is locked. Unlock to fill"] and r.get("afterUnlock") == ["Test siteme"], "locked: unlocked in eusafe's window, the list comes by itself though the first one had closed (%s)" % r.get("afterUnlock"))
         check(r.get("downRow") == ["Open eusafe to fill"] and r.get("started") == "--fill" and r.get("afterStart") == ["Test siteme"], "not running: one line starts it, and the list comes once it is open (%s, %r)" % (r.get("afterStart"), r.get("started")))
         check(r.get("down") and r.get("up") and r.get("escaped"), "down goes into the list and along it, up back, Esc closes it")
         check(sum(1 for q in seen if q.get("op") == "pair") == 1, "eusafe was asked to connect once")

@@ -461,7 +461,7 @@ async function fill(win, popup, into = null) {
   if (!a?.ok) { item(a?.error === "unknown" ? "Needs eushell 2 (log out and in after installing it)" : "Needs eushell, the family's GNOME extension", null); return; }
   const list = (a.windows || []).filter(d => !d.guest);
   if (!list.length) { item("No other program's window is open", null); return; }
-  for (const d of list) item(`${title(d.title) || d.program}${d.program && d.program !== d.title ? " — " + title(d.program) : ""}`, () => bringIn(win, d, into).catch(e => report("bring in", e)), iconUrl(d.icon));
+  for (const d of list) item(`${title(d.title) || d.program}${d.program && d.program !== d.title ? " (" + title(d.program) + ")" : ""}`, () => bringIn(win, d, into).catch(e => report("bring in", e)), iconUrl(d.icon));
 }
 
 /** The new tab's "Bring in a window" button (newtab/EubrowserNewtab `Windows`): the list under it; the one picked becomes that tab. */

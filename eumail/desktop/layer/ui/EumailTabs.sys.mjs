@@ -508,7 +508,7 @@ function routeAlerts() {
       const hdr = folder.msgDatabase.getMsgHdrForKey(keys[0]);
       const title = this._getAlertTitle(folder, keys.length);
       this._saveNotificationTime(folder, keys);
-      tellHost(title, [hdr?.mime2DecodedAuthor, hdr?.mime2DecodedSubject].filter(Boolean).join(" — "), hdr, keys.map(key => ({ folder, key })));
+      tellHost(title, [hdr?.mime2DecodedAuthor, hdr?.mime2DecodedSubject].filter(Boolean).join(": "), hdr, keys.map(key => ({ folder, key })));
     } catch (e) { report("alert", e); }
   };
   if (typeof show !== "function" || typeof custom !== "function") report("alerts", new Error("Thunderbird's alert code moved: lent eumail's alerts stay its own"));

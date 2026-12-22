@@ -713,7 +713,7 @@ export async function openMenu(win, opts) {
 
   // Under a login box while locked: one quiet line, not eusafe leaping forward.
   if (opts.screen && status.locked && !opts.force) {
-    const go = el(doc, "button", "eulock-row", "eusafe is locked — unlock to fill");
+    const go = el(doc, "button", "eulock-row", "eusafe is locked. Unlock to fill");
     go.onclick = () => openMenu(win, Object.assign({}, opts, { force: true }));
     render(go);
     return show();
@@ -1311,7 +1311,7 @@ async function openForms(win, opts) {
     return true;
   }
   if (status.locked && !opts.force) {
-    const go = el(doc, "button", "eulock-row", "eusafe is locked — unlock to fill");
+    const go = el(doc, "button", "eulock-row", "eusafe is locked. Unlock to fill");
     go.onclick = () => openForms(win, Object.assign({}, opts, { force: true, status: null }));
     render(go);
     show();

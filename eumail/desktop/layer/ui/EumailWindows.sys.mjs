@@ -321,7 +321,7 @@ async function fill(win, popup) {
   if (!a?.ok) { item("Needs eushell, the family's GNOME extension", null); return; }
   const list = (a.windows || []).filter(d => !d.guest);
   if (!list.length) { item("No other program's window is open", null); return; }
-  for (const d of list) item(`${title(d.title) || d.program}${d.program && d.program !== d.title ? " — " + title(d.program) : ""}`, () => bringIn(win, d).catch(e => report("bring in", e)), iconUrl(d.icon));
+  for (const d of list) item(`${title(d.title) || d.program}${d.program && d.program !== d.title ? " (" + title(d.program) + ")" : ""}`, () => bringIn(win, d).catch(e => report("bring in", e)), iconUrl(d.icon));
 }
 
 const realClose = new WeakMap();

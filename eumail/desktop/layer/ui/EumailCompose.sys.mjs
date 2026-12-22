@@ -555,7 +555,7 @@ class Pane {
         name = a.length ? (a[0].name || a[0].email) + (a.length > 1 ? ` +${a.length - 1}` : "") : "";
       } catch (e) { name = to; }
     }
-    return (subject || "New mail") + (name ? " — to " + name : "");
+    return (subject || "New mail") + (name ? ", to " + name : "");
   }
 
   retitle() {
