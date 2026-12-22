@@ -117,7 +117,7 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
     private fun plusMenu(): List<Pair<String, () -> Unit>> {
         val list = EuShell.others() ?: return listOf("Bringing in a window needs eushell (the family's GNOME extension)" to {})
         if (list.isEmpty()) return listOf("No other program's window is open" to {})
-        return list.map { o -> "Bring in: ${o.title.ifEmpty { o.program }}${if (o.program.isNotEmpty() && o.program != o.title) " — ${o.program}" else ""}" to {
+        return list.map { o -> "Bring in: ${o.title.ifEmpty { o.program }}${if (o.program.isNotEmpty() && o.program != o.title) " (${o.program})" else ""}" to {
             lane.execute { val a = EuShell.adopt(newKey(), o.id); EventQueue.invokeLater { if (a != null) addWin(a) else say("That window couldn't be brought in.") } }
         } }
     }

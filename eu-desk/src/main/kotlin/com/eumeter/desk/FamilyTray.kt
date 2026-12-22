@@ -126,7 +126,7 @@ class FamilyTray(
             }
             register()
         } catch (e: Throwable) {
-            set(State.NO_TRAY, "tray: no session bus — ${e.javaClass.simpleName}: ${e.message}")
+            set(State.NO_TRAY, "tray: no session bus (${e.javaClass.simpleName}: ${e.message})")
         }
     }
 
@@ -140,7 +140,7 @@ class FamilyTray(
             c.getRemoteObject(WATCHER, WATCHER_PATH, Watcher::class.java).RegisterStatusNotifierItem(busName)
             set(State.UP, "tray: in the desktop's tray")
         } catch (e: Throwable) {
-            set(State.NO_TRAY, "tray: the watcher did not take the icon — ${e.javaClass.simpleName}: ${e.message}")
+            set(State.NO_TRAY, "tray: the watcher did not take the icon (${e.javaClass.simpleName}: ${e.message})")
         }
     }
 
@@ -206,7 +206,7 @@ class FamilyTray(
 
     private fun signal(make: () -> DBusSignal) {
         val c = conn ?: return
-        runCatching { c.sendMessage(make()) }.onFailure { note("tray: could not tell the desktop — ${it.message}") }
+        runCatching { c.sendMessage(make()) }.onFailure { note("tray: could not tell the desktop: ${it.message}") }
     }
 
     override fun close() {
@@ -323,7 +323,7 @@ class FamilyTray(
 
     /** Off the bus's thread: an app's callback must never hold up the desktop's call. */
     private fun later(r: () -> Unit) {
-        Thread({ runCatching(r).onFailure { note("tray: a click failed — ${it.message}") } }, "eu-tray-$id-click").apply { isDaemon = true; start() }
+        Thread({ runCatching(r).onFailure { note("tray: a click failed: ${it.message}") } }, "eu-tray-$id-click").apply { isDaemon = true; start() }
     }
 
     companion object {

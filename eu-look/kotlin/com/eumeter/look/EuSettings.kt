@@ -238,14 +238,7 @@ private fun FirstPage(
     Column(Modifier.fillMaxSize()) {
         EuTopBar(title, onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            EuOutlinedTextField(
-                value = state.query, onValueChange = { state.query = it },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Search settings", maxLines = 1) },
-                leadingIcon = { Icon(EuIcons.Search, contentDescription = null) },
-                trailingIcon = if (state.query.isEmpty()) null else ({ IconButton(onClick = { state.query = "" }) { Icon(EuIcons.Close, contentDescription = "Clear search") } }),
-                shape = EuShapes.Card,
-            )
+            EuSearchField(state.query, { state.query = it }, Modifier.fillMaxWidth(), placeholder = "Search settings")
             Spacer(Modifier.height(8.dp))
             val words = state.query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
             val leadFound = lead != null && words.isNotEmpty() && words.all { it in leadWords.lowercase() }

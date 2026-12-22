@@ -203,7 +203,7 @@ private fun LentPageWindow(owner: OwnerTabs, item: OwnerTabs.Item, icon: Painter
             state.size = DpSize(r.width.dp, r.height.dp)
         }
     }
-    Window(onCloseRequest = { owner.bringHome(item) }, visible = p?.shown == true, title = "${item.title} — ${owner.app}", icon = icon, undecorated = true, state = state, onPreviewKeyEvent = { onKey(item, it) }) {
+    Window(onCloseRequest = { owner.bringHome(item) }, visible = p?.shown == true, title = "${item.title} · ${owner.app}", icon = icon, undecorated = true, state = state, onPreviewKeyEvent = { onKey(item, it) }) {
         DisposableEffect(window) { com.eumeter.desk.WindowGround.lay(window); onDispose {} }
         val follow = remember { arrayOfNulls<WindowFollow>(1) }
         LaunchedEffect(p, item.how) {
