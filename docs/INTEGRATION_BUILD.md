@@ -46,7 +46,7 @@ ordinary module (JetBrains Compose and AndroidX Compose jars collide).
 | `eu-common` | plain Kotlin module | `SafeFile` (the safe write), `Csv`, `ConflictNames`, `Match` (search), `EuApps` (the family listed once), `EuLink` (`eu://` links), `UseRows` (use streams), `FamilyContext` (rooms told to the family) | `core-sync` (`api`), `eusafe-core` (`api`), `eu-seam`, `eu-desk`, euview, eufiles, eufiles-desktop |
 | `eu-look` | source folder, package `com.eumeter.look` | `EuPalette`, `EuFamilyTheme`, `EuFamilyParts`, `EuGlyphs` | ui-core, eumeter phone, euview, eufiles, eumessages, euhome, eusync, euweather, eusync-desktop, eusafe (both) |
 | `eu-seam` | Android library | `FAMILY_SEAM`; the provider `com.eumeter.<name>.family` (`EuFamilyProvider`, answering `hello` itself and the rest through the app's `EuOffers`); the client `EuSeam.call` (null = absent, timeout 1.5 s); `EuSeam.open`; `EuPin` (Put on home) | all nine phone apps |
-| `eu-desk` | plain Kotlin module | `FamilySocket` (socket + single instance), `X11` (windows), `SelfWindow`, `XdgPaths`, `EumeterDesktop` (eumeter's folder), `Autostart` | all five desktop apps |
+| `eu-desk` | plain Kotlin module | `FamilySocket` (socket + single instance), `X11` (windows), `SelfWindow`, `XdgPaths`, `EumeterDesktop` (eumeter's folder), `Autostart`, `DragOut` (a thing dragged out of a window into another program, the one way: docs/FILES_ROADMAP.md 10.6; a Compose window starts it with eu-look's `Modifier.dragOut`) | all five desktop apps |
 
 Rules kept: `eu-common` depends on nothing in the repo; no part reads the
 record; each old copy was removed (or made a one-line call) in the change

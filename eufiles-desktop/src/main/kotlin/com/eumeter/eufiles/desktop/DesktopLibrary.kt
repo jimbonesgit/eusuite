@@ -2,7 +2,7 @@ package com.eumeter.eufiles.desktop
 
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
-import androidx.compose.foundation.draganddrop.dragAndDropSource
+import com.eumeter.look.desk.dragOut
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -1243,29 +1243,17 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         val density = androidx.compose.ui.platform.LocalDensity.current
         val look by androidx.compose.runtime.rememberUpdatedState(Triple(colors, type, density))
-        return androidx.compose.ui.Modifier.dragAndDropSource(drawDragDecoration = {}) {
-            // A DRAG STARTS ONCE THE POINTER HAS REALLY MOVED (8 dp). Compose's own drag starts a mouse drag within a pixel, so a
-            // click with the least tremble in it became a drag that went nowhere, and the file was never opened.
-            detectFileDrag { ctrl, shift ->
-                val things = items()
-                val files = things.mapNotNull(::fileToDrag)
-                if (files.isNotEmpty()) {
-                    val (c, t, d) = look
-                    val card = runCatching { FileDrag.card(things, c, t.bodyMedium, t.labelMedium, measurer, d) }.getOrNull()
-                    FileDrag.starting(files, ctrl && !copyOnly, shift && !copyOnly, copyOnly)
-                    val began = runCatching {
-                        startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
-                            transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
-                            // all three offered, so Shift (move) and Ctrl+Shift (link) work anywhere; FileDrag makes copy the suggestion
-                            // (offering copy alone left AWT's drag hanging under X: from a place never changed here, a drop
-                            // in eufiles copies (FileDrag.keys) and other apps are suggested a copy, as GNOME's Files does)
-                            supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy,
-                                androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move,
-                                androidx.compose.ui.draganddrop.DragAndDropTransferAction.Link),
-                        ))
-                    }.isSuccess
-                    if (began) FileDrag.started(card, d.density) else FileDrag.abandoned()
-                }
+        val copies by androidx.compose.runtime.rememberUpdatedState(copyOnly)
+        val asked by androidx.compose.runtime.rememberUpdatedState(items)
+        // the family's one starter (eu-look dragOut, eu-desk DragOut): it begins once the pointer has really moved (8 dp)
+        return androidx.compose.ui.Modifier.dragOut("eufiles") { _, _ ->
+            val things = asked()
+            val files = things.mapNotNull(::fileToDrag)
+            if (files.isEmpty()) null else {
+                val (c, t, d) = look
+                val card = runCatching { FileDrag.card(things, c, t.bodyMedium, t.labelMedium, measurer, d) }.getOrNull()
+                FileDrag.carrying(files)
+                com.eumeter.desk.DragOut.files(files, copyOnly = copies, picture = card, pictureScale = d.density)
             }
         }
     }
@@ -1281,22 +1269,6 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         } else File(i.loc.path)
         f?.takeIf { '\u0000' !in it.path && it.isAbsolute && (it.exists() || Files.isSymbolicLink(it.toPath())) }
     }.getOrNull()
-
-    private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectFileDrag(start: (ctrl: Boolean, shift: Boolean) -> Unit) {
-        val slop = 8 * density
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
-            while (true) {
-                val e = awaitPointerEvent()
-                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                if (!c.pressed || c.isConsumed) break
-                if ((c.position - down.position).getDistance() > slop) {
-                    c.consume(); start(e.keyboardModifiers.isCtrlPressed, e.keyboardModifiers.isShiftPressed); break
-                }
-            }
-        }
-    }
 
     // ── eumeter's cabinets and rooms (read-only) ──
     override val recordAccess: com.eumeter.ui.files.core.RecordAccess? get() = eumeter?.let { root ->

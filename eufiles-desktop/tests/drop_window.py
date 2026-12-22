@@ -1,6 +1,6 @@
 """A plain GTK 4 window (a Wayland program of its own, as GNOME's apps are) that takes whatever is dropped on it and
 writes what it was offered and what it got to the file named: {"enter": [types], "drops": [{"types": [...], "action":
-"copy", "uris": [...]}]}. Run by drag_out_test.sh inside its private desktop; nothing here reads a file's contents."""
+"copy", "uris": [...]}]}; where words and no file are offered, "text" in place of "uris". Run by drag_out_test.sh inside its private desktop; nothing here reads a file's contents."""
 import json, sys
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Gdk", "4.0")
@@ -29,10 +29,13 @@ def on_drop(target, drop, x, y):
     got = {"types": types, "offered": names(drop.get_actions()), "uris": None}
     seen["drops"].append(got); write()
     buf = []
+    words = [] if "text/uri-list" in types else [t for t in ("text/plain;charset=utf-8", "text/plain") if t in types]
     def end(error=None):
         data = b"".join(buf).decode("utf-8", "replace")
-        got["raw_crlf"] = "\r\n" in data
-        got["uris"] = [l for l in data.replace("\r", "").split("\n") if l and not l.startswith("#")]
+        if words: got["text"] = data
+        else:
+            got["raw_crlf"] = "\r\n" in data
+            got["uris"] = [l for l in data.replace("\r", "").split("\n") if l and not l.startswith("#")]
         if error: got["error"] = error
         drop.finish(0 if error else Gdk.DragAction.COPY); write()
     def more(stream, res):
@@ -50,6 +53,8 @@ def on_drop(target, drop, x, y):
         except Exception as e:  # noqa: BLE001
             end(str(e))
     if "text/uri-list" in types: got["state"] = "asked"; write(); drop.read_async(["text/uri-list"], GLib.PRIORITY_DEFAULT, None, done)
+    # (words dragged out of a family window, where no file is offered: what a document or a message box would take)
+    elif words: got["state"] = "asked"; write(); drop.read_async(words[:1], GLib.PRIORITY_DEFAULT, None, done)
     else: end("no text/uri-list offered")
     return True
 

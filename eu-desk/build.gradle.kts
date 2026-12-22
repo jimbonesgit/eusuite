@@ -5,6 +5,8 @@
 //     $XDG_RUNTIME_DIR/eu/<app>.sock (folder 0700, socket 0600), one JSON
 //     line in, one out; doubles as the single-instance lock;
 //   - X11: list the open windows and bring one forward (Xlib through JNA);
+//   - DragOut: a file, a picture or words dragged out of a window into
+//     another program, the one way for every app;
 //   - XdgPaths, EumeterDesktop (where eumeter's folder is), Autostart.
 //
 // Plain Kotlin on the JVM, no Compose. org.json is compileOnly: every
