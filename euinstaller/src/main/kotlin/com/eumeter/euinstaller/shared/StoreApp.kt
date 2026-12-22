@@ -70,6 +70,7 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuThemeRow
 import com.eumeter.look.EuTonesRow
 import com.eumeter.look.EuTopBar
@@ -304,7 +305,7 @@ internal fun AppRow(i: Item, ui: StoreUi, host: StoreHost, modifier: Modifier = 
     val tv = host.device == Device.TV
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).seen(tv).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open ${i.name}'s page", onClick = onPage).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).seen(tv).clip(EuShapes.Card).clickable(onClickLabel = "Open ${i.name}'s page", onClick = onPage).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(i, ui, host, 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -361,10 +362,10 @@ internal fun Going(i: Item, ui: StoreUi, modifier: Modifier = Modifier) {
 @Composable
 internal fun AppIcon(i: Item, ui: StoreUi, host: StoreHost, side: Dp) {
     val image = picture(ui.book?.pages?.get(i.app)?.icon, host)
-    val shape = RoundedCornerShape(side * 0.24f)
+    val shape = RoundedCornerShape(side * 0.22f)   // the family's icon tile (FAMILY_UI §18)
     Box(Modifier.size(side).clip(shape).background(Color(0xFF0D0A08)).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape), contentAlignment = Alignment.Center) {
         if (image != null) Image(image, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(i.name.removePrefix("eu").take(2), style = MaterialTheme.typography.titleMedium, color = Color(0xFFE8B45A))
+        else Text(i.name.removePrefix("eu").take(2), style = MaterialTheme.typography.titleMedium, color = com.eumeter.look.EuPalette.LogoAmber)
     }
 }
 
@@ -396,7 +397,7 @@ internal fun Modifier.seen(tv: Boolean): Modifier {
     if (!tv) return this
     var on by remember { mutableStateOf(false) }
     return onFocusChanged { on = it.hasFocus }
-        .border(2.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(20.dp)).padding(4.dp)
+        .border(2.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, EuShapes.Sheet).padding(4.dp)
 }
 
 /** Text that can be copied; on a TV something the remote can stop at instead, so a long page scrolls under it. */

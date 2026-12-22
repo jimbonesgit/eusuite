@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -66,6 +65,7 @@ import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.launch
 
@@ -149,7 +149,7 @@ private fun Shots(shots: List<Picture>, host: StoreHost, onLarge: (Int) -> Unit)
                 Column(Modifier.width(wide).seen(tv)) {
                     val image = picture(s, host)
                     Box(Modifier.fillMaxWidth().height(high), contentAlignment = Alignment.BottomCenter) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(s.width.toFloat() / s.height).clip(RoundedCornerShape(12.dp))
+                        Box(Modifier.fillMaxWidth().aspectRatio(s.width.toFloat() / s.height).clip(EuShapes.Card)
                             .background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClickLabel = "Larger") { onLarge(n) }) {
                             if (image != null) Image(image, s.caption, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         }
@@ -177,7 +177,7 @@ private fun Large(shots: List<Picture>, at: Int, host: StoreHost, onClose: () ->
     val keys = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { keys.requestFocus() } }
     fun step(by: Int) { scope.launch { pager.animateScrollToPage((pager.currentPage + by).coerceIn(shots.indices)) } }
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).focusRequester(keys).onKeyEvent { e ->
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(keys).onKeyEvent { e ->
         if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
         when (e.key) { Key.DirectionLeft -> { step(-1); true }; Key.DirectionRight -> { step(1); true }; else -> false }
     }.focusable()) {
@@ -185,16 +185,16 @@ private fun Large(shots: List<Picture>, at: Int, host: StoreHost, onClose: () ->
             val s = shots[n]
             Column(Modifier.fillMaxSize().clickable(onClickLabel = "Close", onClick = onClose).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    picture(s, host)?.let { Image(it, s.caption, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: Text("This picture is not here yet.", color = Color(0xFFE9DFD3))
+                    picture(s, host)?.let { Image(it, s.caption, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: Text("This picture is not here yet.", color = MaterialTheme.colorScheme.onSurface)
                 }
-                Text(caption(s, host), Modifier.padding(top = 12.dp), color = Color(0xFFE9DFD3), style = MaterialTheme.typography.bodyMedium)
-                Text("${n + 1} of ${shots.size}", color = Color(0xFFA8998A), style = MaterialTheme.typography.bodySmall)
+                Text(caption(s, host), Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                Text("${n + 1} of ${shots.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (host.device != Device.TV) IconButton(onClose, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(EuIcons.Close, "Close", tint = Color(0xFFE9DFD3)) }
+        if (host.device != Device.TV) IconButton(onClose, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(EuIcons.Close, "Close", tint = MaterialTheme.colorScheme.onSurface) }
         if (host.device == Device.COMPUTER) {
-            IconButton({ step(-1) }, Modifier.align(Alignment.CenterStart).padding(8.dp), enabled = pager.currentPage > 0) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Earlier", tint = Color(0xFFE9DFD3)) }
-            IconButton({ step(1) }, Modifier.align(Alignment.CenterEnd).padding(8.dp), enabled = pager.currentPage < shots.lastIndex) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Further", tint = Color(0xFFE9DFD3)) }
+            IconButton({ step(-1) }, Modifier.align(Alignment.CenterStart).padding(8.dp), enabled = pager.currentPage > 0) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Earlier", tint = MaterialTheme.colorScheme.onSurface) }
+            IconButton({ step(1) }, Modifier.align(Alignment.CenterEnd).padding(8.dp), enabled = pager.currentPage < shots.lastIndex) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Further", tint = MaterialTheme.colorScheme.onSurface) }
         }
     }
 }
