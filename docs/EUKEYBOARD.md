@@ -5,9 +5,13 @@ said "go ahead with all recs": the ten decisions of §4 are decided as
 recommended (§6). `eukeyboard/` now stands as a layer over HeliBoard v4.2 and
 builds an APK: tap and swipe typing in English and French, swiping by an open
 engine, the person's words as plain files with Keep in one press, Forget and a
-page of them, the family door for eusync. **Japanese is not built. Nothing has
-been tried on a real phone, and nobody has typed on it for a day yet.** What
-is built, how it was tested and what is not known: §7 to §11. The research
+page of them, the family door for eusync. A second round (2026-12-22)
+polished the strip and the words, read the layer with hostile eyes and mended
+what that found (§13), added a copy of the words as a file, and proved the
+release build and the install script on an emulator. **Japanese is decided
+(Mozc) and not built: §10 says exactly where it stands. Nothing has been
+tried on a real phone, and nobody has typed on it for a day yet.** What is
+built, how it was tested and what is not known: §7 to §13. The research
 (§1 to §5) is kept as it was written, before any source was read.
 
 The research was read from the projects' own public pages on 2026-12-21; each
@@ -683,15 +687,27 @@ builds it in the family's one build queue. Its rules: `eukeyboard/CLAUDE.md`.
   gains a network permission, and `android/tests/apk_test.py` reads the built
   APK and fails on any permission outside a short list, on Contacts, and on
   any native library it does not know. The permissions that remain: vibrate,
-  start with the phone, read and write Android's personal dictionary.
+  start with the phone, read and write Android's personal dictionary (HeliBoard
+  reads it; nothing of ours is written there, §9).
 - **The family look**: a colour scheme "eumeter" (eu-look's tones, read when
   the layer is laid) is the default by day and by night, beside every scheme
   HeliBoard has; the settings pages are dark by default in the same tones.
-  Amber is used once: the + beside a new word.
+  The + beside a new word is quiet, and amber only when that word has been
+  typed before and is still unknown (§9). The welcome screens are in the same
+  tones (they were HeliBoard's blue on pale blue until 2026-12-22).
+- **Nothing leaves by Android's backup**: `allowBackup` is off (HeliBoard has
+  it on), so the system copies neither the learnt words, the typing history
+  nor the clipboard to an account's cloud or to a computer over a cable. The
+  APK test fails a build where it is on.
 - **English and French**: HeliBoard's own dictionaries for French, English
   (US) and English (UK) are in the APK (and fifteen other languages'); nothing
   is downloaded. Typing both without switching is HeliBoard's "multilingual
-  typing", set per layout in Languages & Layouts.
+  typing", set per layout in Languages & Layouts. One rule of HeliBoard's is
+  changed for it: a word typed exactly that one of the person's languages
+  knows well is never corrected into the other language's nearest word ("the"
+  had become "thé"; §12, question 5). To know: switching a second language on
+  in the list switches the first off unless it is switched on too; both on
+  one layout is the way to type them together.
 - **Swiping**: §8.
 - **The person's words**: §9.
 - **In the family**: a row in CLAUDE.md, `EuApps.EUKEYBOARD`, eu-seam's
@@ -747,10 +763,15 @@ has at the foot of Your words. Whether to do that is Jim's (§12).
 
 **What that means.** Most misses in the bench are words that share a stroke
 (to and too, a word and its accented twin): shape cannot tell them apart, the
-sentence can. HeliBoard's sentence context (which word follows which) is
-**not** given to this engine yet: the suggestions after a swipe are ordered by
-shape and frequency only. That is the first thing to add, and the likeliest
-reason it will feel worse than Gboard in French. Stage 0's fair comparison of
+sentence can. **Since 2026-12-22 the sentence has a say** (`EuSwipeOrder`,
+7 JVM tests): at each swipe HeliBoard's own dictionaries, the language's and
+the person's history, are asked what they expect after the words before, and
+a swiped candidate they expect is moved up. Kept small on purpose: only
+candidates within 3 nats of the best path can be moved, by at most 1.5, so
+the sentence breaks ties and never brings in a word the finger did not draw.
+Those two numbers are a first setting, not measured on real swipes. The same
+day's emulator run showed the limit of shape without it: "être" swiped along
+its ideal path gave "été" (the path passes the same keys). Stage 0's fair comparison of
 several engines on public data was not done: one engine was taken because it
 is the only one found that is open, small, alive and already has French.
 Honest summary: **it swipes; it is not shown to be as good as Gboard, and
@@ -770,41 +791,74 @@ one journal instead of §3.4's three CSV files: the carrier's form is what
 eusync already carries without conflicts, and "forgotten" is a state of the
 same word, not a second list.
 
-**The rule** (`WordStore`, pure Kotlin, 17 JVM tests with made-up words):
+**The rule** (`WordStore`, pure Kotlin, 26 JVM tests with made-up words):
 
 - A word no dictionary knows, typed and left standing, is a candidate. At the
   third time (the setting) it is learnt: offered, swipeable, no longer
   corrected.
 - Deleting or correcting it afterwards counts against it; a candidate at
   nothing leaves no line.
-- **Keep** makes it `kept` at once, under no language (a name belongs to all).
-- **Forget** makes it `forgotten`: not offered, and not relearnt by any device
-  that reads the line. Typing it again three times starts it again.
-- Several devices' files read together: what a person decided (kept,
-  forgotten) beats what a keyboard observed; the newer decision wins; counts
-  take the largest, never the sum, so reading a file twice changes nothing.
+- **Keep** and **Forget** are the person's word about the WORD, whatever the
+  language it was typed in: each is one line under no language, and the newest
+  of them decides. Kept: that line alone stands. Forgotten: not offered, and
+  not relearnt by any device that reads the line; typing it again afterwards
+  starts it again from nothing. A word is never listed as kept and forgotten
+  at once (it was, on the emulator, 2026-12-22: the lines of one word under
+  two languages were read apart).
+- **Undo of a Forget** puts the word back as it was (kept, learnt or seen).
+- Several devices' files read together: what a person decided beats what a
+  keyboard observed; the newer decision wins; counts take the largest, never
+  the sum, so reading a file twice changes nothing.
 - A word the keyboard capitalised by itself counts only toward a word already
   seen, never starts one.
+- What is not a word is never counted: anything with a digit in it (a code, a
+  number plate), anything but letters, marks, an apostrophe, a hyphen or a
+  full stop inside.
+- What was only seen once or twice and never again is let go after 90 days,
+  when the file is next written down.
 
 **In the keyboard.**
 
-- *Keep in one press*: when the word being typed is unknown, the strip above
-  the keys begins with a button of its own, an amber + and the word. Press
-  it: kept, and put in the text as typed. The suggestions beside it do what
-  they always did. (When HeliBoard is about to correct the word it shows the
-  typed word too, so it is there twice and the strip is crowded: to tidy.)
-- *Forget*: HeliBoard's long-press on a suggestion and its bin, which now
-  also writes `forgotten` for a word of the person's.
+- *One clear strip, one +*: when the word being typed is unknown, there is one
+  + beside it and the word is shown once. If HeliBoard is about to correct
+  the word it already shows the typed word at the start of the strip, and the
+  + sits on that; otherwise the strip begins with a small button of ours, the
+  + and the word. Press: kept, and put in the text as typed. **The + is quiet
+  (the key text's colour, dimmed) on a word seen for the first time, and
+  amber only when this word has been typed before and is still unknown**: an
+  unknown word is usually a slip, and amber is for news; "you keep typing
+  this and I still do not know it" is news. In an incognito or password field
+  there is no +.
+- *Forget, and Undo*: HeliBoard's long-press on a suggestion and its bin, which
+  now also writes `forgotten` for a word of the person's. For eight seconds
+  the strip then begins with "Undo: word"; pressing it puts the word back as
+  it was and takes it off HeliBoard's block list.
 - *Settings › Your words*: kept, learnt, seen and forgotten, newest first in
   each, with the count, the language and the last day; Keep and Forget on
   each; one field that searches and adds by hand; the learn-after number; the
   Carry with eusync switch; the file this phone writes; what the swipe engine
   has.
-- *The engine's copy*: a kept or learnt word is also written to Android's own
-  personal dictionary, which is where HeliBoard's typing engine reads personal
-  words. The files are the record; that is the cache.
+- *Save a copy / Bring in a copy* (for use without eusync): one plain text
+  file through the system's own file chooser, no permission. A copy holds
+  every device's lines as they stand. Bringing one in puts each device's
+  lines into that device's file here, under the same checks as a carried
+  file; where both speak of a word the newer stands; a file with nothing the
+  store would believe is refused in words.
+- *The engine's copy*: a kept or learnt word reaches HeliBoard's typing engine
+  through a dictionary of HeliBoard's own kind held INSIDE the app
+  (`EuWordsDictionary`, one per language typed, made again when the files
+  change). The first version wrote the words into Android's shared personal
+  dictionary instead: every other keyboard and spell checker enabled on the
+  phone can read that list, the system backs it up, and it stays after an
+  uninstall. Nothing of ours is written there now.
+- *HeliBoard's own backup and restore* (Advanced): its backup file now holds
+  the words files too, and its restore, which empties the folder first, folds
+  what stood here into what came back, so words are never lost by it.
 - *Not learnt*: password fields, incognito, personalised suggestions off. The
-  hooks sit inside HeliBoard's own learning, which is not reached then.
+  hooks sit inside HeliBoard's own learning, which is not reached then; the
+  one hook that was reached there (a word taken back) is now closed too.
+  Watched on the emulator: three typings in a real password field and three
+  under forced incognito left no line.
 
 **The door** (`EuKeyboardFamilyProvider`, authority
 `com.eumeter.eukeyboard.family`, the family's signature permission): `hello`,
@@ -829,79 +883,187 @@ it):
    answers absent, which eusync should read as "not mine to write", not as a
    failure of the pass.
 3. On the computer there is no eukeyboard: the folder is only carried through.
-4. Not built: eusafe's sealed backup of this folder; "Save a copy" / "Bring in
-   a copy" for use without eusync (HeliBoard's own backup of its settings and
-   learnt history is still there meanwhile).
+4. Not built: eusafe's sealed backup of this folder. It is not a
+   declaration: the family's backup is a stream the app's door gives to
+   eusafe and takes back (eu-seam `EuBackup`), and eukeyboard's door is a
+   small one of its own that answers eusync alone. Offering it means a second
+   caller at the door, a writer of the tar and a staged restore. Until then:
+   Save a copy, and HeliBoard's own backup.
+5. A device's file may now also be named `<device>.conflict-copy.jsonl`
+   (lines of this device's older self, brought in from a copy).
 
 **Not built of §3.4**: `pairs.csv` (which word follows which stays in
-HeliBoard's own binary history, on the device only); undo after Forget; "one
+HeliBoard's own binary history, on the device only); "one
 letter from a common word needs more evidence"; bringing in Gboard's exported
 dictionary; HeliBoard's history as a cache rebuilt from our files (it is still
 its own, beside ours).
 
-## 10. Japanese: not built
+## 10. Japanese: decided (Mozc), not built, and exactly where it stands
 
-Nothing of Japanese is in the build: no layout, no conversion. HeliBoard v4.2
-has none to start from. Mozc needs a Bazel build and a session protocol
-between keyboard and engine, composing text shown while a word is being
-converted, and 12-key keys HeliBoard does not have; that is a stage of its
-own and was not begun in the first evening. Found while looking: LeanBitLab's
-CJK plugin (GPL-3.0) does romaji to kana to kanji from an SKK dictionary in
-about 10 MB, a third route beside Mozc and Sumire, lighter than both and
-weaker than Mozc on sentences (their words; not tried). Until then Japanese
-needs another keyboard beside this one, switched with the globe key.
+Jim, 2026-12-22: Japanese by Mozc is decided; he uses both romaji on QWERTY
+and the 12-key flick, neither often. **Nothing of Japanese is in the build:
+no layout, no conversion.** A half-working layout was not shipped. The time
+given to it in the second round was 45 minutes of reading Mozc's source,
+because the build itself could not be started under the round's rules (below).
+
+**What was done.** Mozc's source was fetched once, beside the repo
+(`~/Documents/GitHub/eukeyboard-mozc/`, google/mozc at `09af99ec`, 2026-12-21,
+194 MB) and read. No build tool was downloaded and nothing was compiled.
+
+**What Mozc gives today** (its `docs/build_mozc_for_android.md` and
+`src/android/jni/`):
+
+- Google builds only the engine for Android now, as `libmozc.so`
+  (`bazelisk build package --config oss_android --config release_build`).
+  The Android keyboard that used to sit on it was removed from the tree
+  ("Client code for Android apk is deprecated", last at their commit
+  `afb03dd`). So the engine is theirs; the keyboard side is ours to write.
+- The engine's door is three calls (`mozcjni.cc`): `onPostLoad(profile
+  folder, data file)`, `evalCommand(bytes) -> bytes`, `getDataVersion()`,
+  registered on a Java class named
+  `com.google.android.apps.inputmethod.libs.mozc.session.MozcJni`. Every key,
+  every candidate chosen, every conversion goes through `evalCommand` as one
+  message of Mozc's protocol (`src/protocol/commands.proto`) and comes back
+  as one: the composing text with its segments, the candidates, the result.
+- Both of Jim's input ways are tables Mozc already has
+  (`src/data/preedit/`): `romanji-hiragana.tsv`, `qwerty_mobile-hiragana.tsv`
+  for romaji on QWERTY; `12keys-hiragana.tsv`, `flick-hiragana.tsv`,
+  `toggle_flick-hiragana.tsv` for the 12 keys. The composing is Mozc's, not
+  ours: the keyboard sends keys and draws what comes back.
+- Offline: yes, entirely; the dictionary is built into the data file.
+- **Licence**: Mozc is BSD-3-Clause (Google). Its open dictionary is not
+  Google Japanese Input's: the vocabulary is IPAdic's (NAIST's own permissive
+  licence, to be reproduced with any copy) with the Okinawa dictionary and
+  Google's additions (`src/data/dictionary_oss/README.txt`). All are
+  compatible with a GPL-3.0 app; each notice must travel in the APK, as the
+  swipe engine's does.
+
+**What the build needs that this computer does not have**, each a download
+the round's rules did not cover ("no other network use" beyond fetching
+source by git and what Gradle fetches):
+
+1. bazelisk (one program, from github.com/bazelbuild/bazelisk), which then
+   downloads Bazel 9.0.2 (Mozc's `.bazeliskrc`);
+2. Android NDK r30, about 700 MB, from dl.google.com (Mozc's
+   `build_tools/update_deps.py`; the NDKs here are r27 and r29, and whether
+   r29 would do was not tried);
+3. the libraries Bazel fetches as it builds (abseil, protobuf and others
+   named in `src/MODULE.bazel`), and three small data archives from
+   github.com (a usage dictionary, Japan Post's postcode lists).
+
+Python 3.12 or later is asked and 3.14 is here. The build is heavy (all of
+Mozc for each processor kind): it goes through `scripts/eu-run --heavy`, and
+Bazel's server is ended with it.
+
+**What remains to write once the library exists**, in order:
+
+1. `fetch.sh --mozc` and a build step that makes `libmozc.so` for the phone's
+   processors (and for the emulator's, or it cannot be tested here), pinned
+   by commit; the licences into `assets/`.
+2. A small Kotlin client: the three calls, Mozc's messages (generated from
+   its `.proto` files by the protobuf Gradle plugin, lite), one session per
+   text field, ended with it. On the JVM this is testable without a phone
+   only as far as the messages go; the engine itself needs a device.
+3. A Japanese subtype in HeliBoard with two layouts: QWERTY that sends its
+   letters to Mozc instead of to HeliBoard's own composer, and a 12-key
+   layout with flick (HeliBoard has no 12-key keys: the flick directions are
+   its popup keys or a key view of ours).
+4. The strip showing Mozc's candidates, the composing text drawn in the
+   field with the segment being converted marked, space to convert, enter to
+   commit, the arrows to move and resize a segment.
+5. Password and incognito fields: Mozc's own learning switched off there
+   (its settings have `incognito_mode`), and its user history kept in the
+   keyboard's private storage, listed beside the person's words or cleared
+   with them.
+6. Tested on an emulator in both ways, then on his phone, before the store
+   page says Japanese.
+
+That is a stage of several days, most of it items 3 and 4. LeanBitLab's CJK
+plugin (GPL-3.0, romaji to kana to kanji from an SKK dictionary in about
+10 MB) remains a lighter route, weaker on sentences by its makers' own words;
+it was not taken, because Mozc is what was decided. Until Japanese is built
+it needs another keyboard beside this one, switched with the globe key.
 
 ## 11. How it was tested, and what was never tried
 
-**On the desk** (2026-12-21 and the night after):
+**On the desk** (2026-12-21 and 2026-12-22):
 
 - `eukeyboard/android/build.sh` builds the APK from a clean layer: HeliBoard
   v4.2 with every named edit applied, the swipe engine compiled by the NDK for
-  four processor kinds, shrunk, signed. It carries the family's one version
-  number (2026122100).
-- 20 JVM tests of our own rules pass in HeliBoard's test run: 17 of the words
-  store (a typo typed once is not learnt; three uses learn; keep is at once
-  and for every language; forget holds on another device; reading files twice
-  or in any order changes nothing; a torn or lying line is skipped; a long
-  file is written down), 3 of the family door's checks (only a words file may
-  be named; no path steps outside; a write in flight is not listed).
-- `apk_test.py` on the built APK: no network permission, no Contacts, five
-  permissions in all, only known native libraries, the licences and the
-  English and French dictionaries inside, the family's version number.
-- eu-common's tests and the desktop's family-marks test pass with eukeyboard
-  in the app list; `store/build.py` says the store is good.
+  four processor kinds, shrunk, made neutral (no path of this computer
+  inside: `scripts/release/neutral-apk.py`), aligned, signed. It carries the
+  family's one version number.
+- `build.sh --release` signs it the family's one way
+  (`scripts/release/family-sign.sh`); the signature verifies (scheme v3).
+  `python3 -I scripts/release/check-artifacts.py <folder with the APK>` passes:
+  no name inside.
+- 36 JVM tests of our own rules pass in HeliBoard's test run: 26 of the words
+  store (§9's rules, and §13's: a line from the future, a file speaking for
+  another device, too many or too large files, a code with digits, a word
+  kept and forgotten in turn), 7 of the swipe ordering, 3 of the family
+  door's checks.
+- `apk_test.py` on the built APK: §13, row 14.
+- eu-common's tests and the desktop's family-marks test passed with
+  eukeyboard in the app list (first round); `store/build.py` says the store
+  is good.
 
-**On an emulator** (Pixel 8 image, network off, the keyboard chosen as the
-input method, made-up words; ended afterwards):
+**On an emulator** (Pixel 8 image, network off, made-up words; ended
+afterwards). First round: settings, tapping, eight English swipes, Keep, the
+learn-after rule. Second round, 2026-12-22:
 
-- Settings open in the family's tones; About carries the credit and licence.
-- Tapping types, with suggestions. Swiping types: eight common English words
-  swiped along straight ideal paths gave seven right first time and the
-  eighth was cut off by the field's length, not misread; "hello" twice. The
-  page said "159298 words, by shape alone".
-- An unknown word shows the amber + button; one press kept it, put it in the
-  text, and it stood under "Kept by you" at once. Typed again it was not
-  corrected. A second word typed three times stood under "Learnt"; a third
-  typed once under "Seen, not yet learnt". Keep from the page's field worked.
-- The store's three pictures are from that run.
+- `./install-phone.sh eukeyboard` with only the emulator attached: "installed,
+  checked on the phone", twice, the second over the first.
+- **The strip**: an unknown word shows one quiet +, with the word once,
+  whether or not HeliBoard is about to correct it; at the third typing the +
+  is amber; one press keeps it, and its beginning then offers it.
+- **Forget from the bin**: long-press, bin, the word is gone from the
+  suggestions and stands under Forgotten; "Undo: word" shows for eight
+  seconds; pressed, the word is offered again.
+- **A password field** (Android's own "set a screen lock" password, typed
+  three times, never set) and **forced incognito** (three times): no line,
+  no +; the same word typed once in an ordinary field afterwards stood at
+  "typed 1 time".
+- **The learn-after number** at 2: seen after one, learnt after two.
+- **French on AZERTY**: tapped "l'ecole", "qu'il", "francais", "deja",
+  "aujourd'hui" came out with their accents and apostrophes; none of them was
+  counted as a new word. Swiped "bonjour", "merci", "maison", "école",
+  "français", "aujourd'hui", "déjà" right first time; "être" gave "été".
+- **French and English on one layout**: swiped "weather", "bonjour", "house",
+  "maison", "thanks", "merci", "because", "parce", "que", "school", "école"
+  all right. Tapped "the weather est tres beau" first gave "thé weather est
+  très beau"; after the mend (§7's layer edit of HeliBoard's rule) "the"
+  stands, "très" is still corrected, and in "je bois du the" the strip
+  offers "thé" one press away.
+- **Save a copy** wrote the file the chooser named; **Bring in a copy** of
+  another device's made-up line listed its word as kept; a text file that is
+  no copy, and a copy dated ahead of the clock, were refused in words.
+- The welcome screens are in the family's tones (their sample picture of a
+  keyboard in the middle is still HeliBoard's light one).
+- Found and mended in this run: a word listed as kept and forgotten at once;
+  the + vanishing at the third typing; words cut off beside the +.
+- During the last session another helper's eumeter and eusync appeared on
+  the same emulator (it was the only device attached). The keyboard's checks
+  were repeated where a picture showed their screen instead.
 
 **Never tried at all:**
 
 - **A real phone, and a real thumb.** Everything about how typing and swiping
   feel, how fast the engine is made on first use, memory, battery, the lock
-  screen, other apps' text fields, autocorrect in French.
-- **French and both languages together** on any device: the dictionaries are
-  in the APK and the desk bench swiped French, but no French word was typed
-  or swiped in the app.
-- **Forget from the strip's bin**, the learn-after setting changed, a password
-  or incognito field (reasoned from HeliBoard's code, not watched).
+  screen and where the words are before first unlock (§13), other apps' text
+  fields. The emulator's "swipes" are straight lines between key centres.
+- **Whether the sentence ordering helps on real swipes**, and its two numbers.
+- **The two-language rule in daily use**: it was watched on five sentences.
 - **The family door with a real eusync**: only its checks are tested. No
-  second device, no carry, no reconcile after a carry.
-- **The release signing** (`build.sh --release`) and installing over an older
-  build; `install-phone.sh eukeyboard` (it has never been run).
+  second device, no carry, no reconcile after a carry, no hostile eusync but
+  on paper.
+- **HeliBoard's own backup and restore** with the words in it: built, never
+  run.
+- **Installing over the first round's debug-signed build on a phone** (the
+  release signature carries the rotation for that; on the emulator both
+  installs were of the same key).
 - **The swipe model**: no build has had it.
-- A hostile reading of the layer by fresh eyes, which a keyboard deserves
-  before it is his daily one (§3.5).
+- **Japanese**: nothing built (§10).
+- TalkBack on the + and the Undo button (they have spoken names; not heard).
 
 ## 12. Still Jim's to decide
 
@@ -910,19 +1072,87 @@ input method, made-up words; ended afterwards):
    built into the app? Recommended: yes. Its makers' figures on real swipes
    (91.5% English, 68% French) are with it; without it nobody has measured
    real swipes at all. It is fetched once by hand on the computer, never by
-   the keyboard.
-2. **The mark**: which of Q1 to Q6 (`docs/marks/eukeyboard-candidates.png`)?
+   the keyboard. (Asked by the lead; not fetched.)
+2. **Mozc's build tools**: may the computer download bazelisk and Bazel
+   9.0.2, Android NDK r30 (about 700 MB) and the libraries Mozc's build
+   fetches (§10), so that Japanese can be built? Recommended: yes; it is the
+   only way to build the engine he chose, all from their makers' own
+   addresses, and nothing of it goes into the keyboard but the built engine
+   and its dictionary.
+3. **The mark**: which of Q1 to Q6 (`docs/marks/eukeyboard-candidates.png`)?
    No recommendation: it is his eye.
-3. **Where the words files live before the phone is first unlocked.**
-   HeliBoard keeps everything in storage that is readable before the first
-   unlock after a restart (so the keyboard works on the lock screen), and the
-   words files are there too. Moving them to storage that opens only after
-   unlock means no personal words on the lock screen's password field, which
-   is no loss. Recommended: move them; it was not done today because Android
-   gives no public way to reach that storage from an app set up as HeliBoard
-   is, and it needs care.
-4. **The fifteen other dictionaries HeliBoard bundles** (German, Spanish,
+4. **HeliBoard's "open a dictionary file with the keyboard"**: any app can
+   hand the keyboard's settings a file to add as a dictionary; the keyboard
+   copies it in and asks before using it (§13, row 8). Keep it, or take it
+   away so dictionaries are only added from inside the settings?
+   Recommended: take it away; it is a door a keyboard does not need, and
+   adding from the settings stays.
+5. **A real word of the other language is never corrected** (decided here so
+   that "the" stops becoming "thé"; one line of the layer). The cost: with
+   French and English on one layout, a French word typed without its accent
+   that happens to be an English word ("the", "cafe", "resume", "pate") is
+   left as typed, with the accented word one press away. Keep this rule?
+   Recommended: yes.
+6. **The + on every unknown word**: it is now quiet, and amber only from the
+   second typing. Should the quiet + be there at all on a first typing, or
+   only from the second? Recommended: keep it; keeping a name the first time
+   it is typed is the point, and quiet it does not shout.
+7. **The fifteen other dictionaries HeliBoard bundles** (German, Spanish,
    Russian and so on, about 20 MB together): keep them, or only English and
    French with the rest as files to add? Recommended: keep; taking away is
    easy later.
-5. **The motto** in the family's app list is "know thy words". His to change.
+8. **eusafe's sealed backup of the words**: build it (a second caller at the
+   keyboard's door, a day's work with its tests), or is Save a copy enough?
+   Recommended: build it after eusync has carried the words once on his
+   devices, so the door is changed once.
+9. **The motto** in the family's app list is "know thy words". His to change.
+
+## 13. A hostile reading (2026-12-22), and what it changed
+
+A fresh reader was given the layer, the patched HeliBoard tree and one
+question: what can another app on the phone, a stranger holding the phone, a
+false eusync, or a bad file arriving by carry read or cause? It was read-only.
+What it found, worst first, and what was done:
+
+| # | Found | Done |
+|---|---|---|
+| 1 | HeliBoard has `android:allowBackup="true"`: Android's backup (to the account's cloud, or `adb backup` on older phones) would carry out the learnt words, the typing history and the clipboard history. | Off, in `apply.py`; `apk_test.py` fails a build where it is on. |
+| 2 | Our first version copied kept and learnt words into Android's shared personal dictionary. Every other enabled keyboard and spell checker can read that list; it is backed up; it stays after uninstall. And un-teaching a word deleted the person's own row of the same word. | Nothing is written there now. The words reach the engine through a dictionary inside the app (§9). |
+| 3 | "A word taken back" was counted in password and incognito fields too (HeliBoard's unlearning does not look at the field). It only ever lowered a count, but it wrote a line with the time. | The hook is behind the same incognito test as learning. Watched on the emulator. |
+| 4 | A file arriving by carry could lie: lines stamped far in the future would win for ever; a file named for one device could carry lines "by" another; one device's deletion could erase another's learnt word. | A line more than a day ahead of this phone's clock is not believed; a file speaks only for the device it is named for; a deletion withdraws only its own device's line. Tested. |
+| 5 | HeliBoard's own Restore empties the files folder first, so it deleted every word. | Its backup now holds the words files, and after a restore what stood here is folded into what came back. |
+| 6 | Flooding: thousands of files or very large ones through the door would be read at every change. | At most 32 files of at most 512 KB are read, at most 20,000 words stand; the door refuses a new file past 32. Tested. |
+| 7 | "A word" was anything without a space: a code or a card number typed three times in an ordinary field would be learnt and then carried. Language and dates in a line were unbounded text. | Only letters, marks, apostrophe, hyphen and a full stop inside make a word; anything with a digit is never counted (Keep by hand still takes it); language and dates must have their forms. Tested. |
+| 8 | HeliBoard's settings can be opened by any app with a file to "view" as a dictionary (`SettingsActivity2`), and copy it into the cache before asking. No size limit. | **Not changed: it is HeliBoard's feature (adding a dictionary from the file manager) and removing one is Jim's call** (§12). The person still has to confirm before it is used. |
+| 9 | A fault in our strip code or swipe code would take the keyboard down with it. | Both are caught: the strip is left as HeliBoard drew it, the swipe gives nothing. A bad allocation inside the native engine still cannot be caught (it is built without exceptions). |
+| 10 | The door's check of who is calling rested on the family permission and the package name Android gives. | A second lock: the caller must be signed with the same key as the keyboard. |
+| 11 | This device's file past 512 KB would no longer be read by the others. | Seen-only words older than 90 days are let go when the file is written down. |
+| 12 | A "forgotten" arriving from another device did not reach HeliBoard's own history, which could go on offering the word. | It is taken out of that history when the files are read again. |
+| 13 | The swipe engine could miss a change of words made while it was being built. | It is built once more when that happens. |
+| 14 | `apk_test.py` checked permissions only. | It now also fails on backup on, a debuggable build, a part open to other apps that it does not know by name (eight are known: the keyboard and spell checker, open to the system only; three settings screens; the boot receiver; AndroidX's profile receiver, DUMP only; our door), and the family permission at any level but signature. |
+
+**Where the words are before the first unlock.** HeliBoard asks for storage
+that is readable before the first unlock after a restart, but Android honours
+that request only for apps that are part of the system. So on a normal
+install the keyboard's files, the words among them, are most likely in the
+ordinary storage that opens with the first unlock, which is where one would
+want them. That is read from Android's rules, not seen: it is to be confirmed
+on a phone (does the keyboard work on the lock screen straight after a
+restart, and are the person's words absent there). It changes §12's old
+question 3 from "move them" to "check".
+
+**What the learnt words reveal, and to whom.** The files are names, places,
+jargon, and the days they were first and last typed. They are readable by:
+the keyboard; eusync, only while Carry is on (then also by whatever eusync
+carries them to: the person's own folder and devices); anyone with root or a
+forensic image of an unlocked phone; and anyone handed a copy by Save a copy.
+Not by other apps, not by Android's backup, not over a network (there is no
+network permission). They are not encrypted at rest beyond the phone's own
+storage encryption.
+
+**Found sound**: no network path; the closed-library loader off; the door's
+path checks; HeliBoard's other providers not open; `used()` not reached in
+password or incognito fields; the native engine's reading of the word list;
+writes whole or not at all; no word written to the log by the layer in a
+release build. A debug build of HeliBoard logs what is typed: never type real
+text on `build.sh --debug`.

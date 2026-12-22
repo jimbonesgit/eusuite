@@ -15,15 +15,15 @@
    "items": [
     {
      "title": "Swipe typing",
-     "text": "Slide a finger across the letters. Done by an open engine inside the app; no closed library is downloaded or loaded, ever."
+     "text": "Slide a finger across the letters. Done by an open engine inside the app; no closed library is downloaded or loaded, ever. Between two words with nearly the same stroke, the words before decide."
     },
     {
      "title": "English and French at once",
-     "text": "Both dictionaries are inside. Type either without switching; add more languages from dictionary files."
+     "text": "Both dictionaries are inside. Put both on one layout and type either without switching: a real word of one language is never corrected into the other. Add more languages from dictionary files."
     },
     {
      "title": "Suggestions and correction",
-     "text": "Next-word suggestions, autocorrect you can turn down or off, and a bin on any suggestion you never want again."
+     "text": "Next-word suggestions, autocorrect you can turn down or off, and a bin on any suggestion you never want again, with Undo for a few seconds after."
     },
     {
      "title": "The usual tools",
@@ -36,7 +36,7 @@
    "items": [
     {
      "title": "Keep a word in one press",
-     "text": "When you type a word no dictionary knows, it appears at the start of the row above the keys with a + beside it. Press it and the word is kept for good, at once, and never corrected away again."
+     "text": "When you type a word no dictionary knows, a small + stands beside it in the row above the keys. Press it and the word is kept for good, at once, and never corrected away again. The + is quiet the first time and amber when you have typed the word before."
     },
     {
      "title": "A typo is not learnt",
@@ -49,6 +49,14 @@
     {
      "title": "Plain files",
      "text": "The words are lines of text, one file per device. Nothing is hidden in a format only the keyboard can read."
+    },
+    {
+     "title": "A copy of your own",
+     "text": "Save a copy writes every word to one text file wherever you choose; Bring in a copy reads one back, on this phone or another. No account, no permission."
+    },
+    {
+     "title": "Kept to the keyboard",
+     "text": "Your words are not put in Android's shared personal dictionary, which other keyboards can read, and Android's backup does not copy them, the typing history or the clipboard anywhere."
     }
    ]
   }
@@ -94,7 +102,7 @@
    },
    {
     "name": "Your personal dictionary",
-    "why": "Android's own list of personal words, so words you keep are offered here."
+    "why": "Android's own list of personal words: words you put there in Android's settings are offered here. eukeyboard writes none of its own there."
    },
    {
     "name": "Start with the phone",
@@ -106,10 +114,12 @@
  },
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
-  "Swiping reads the shape of your stroke only, until the trained model for it is added to the build. French swiping is weaker than English.",
-  "No Japanese yet.",
+  "Swiping reads the shape of your stroke and the words before it, until the trained model for it is added to the build. French swiping is weaker than English.",
+  "No Japanese yet. It is planned on the Mozc engine, with romaji and the 12-key flick; until then it needs another keyboard beside this one.",
+  "Switching on a second language in Languages & Layouts switches the first off unless you switch that on too, or put both on one layout.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "It cannot bring in your words from Gboard yet.",
+  "eusafe's sealed backups do not include the words yet: use Save a copy.",
   "No voice typing of its own. There is no computer version."
  ],
  "source": "eukeyboard",
@@ -132,6 +142,18 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-22",
+   "items": [
+    "One clear row above the keys: the word you typed is shown once, with one quiet +, amber only for a word you have typed before.",
+    "Undo after the bin, for a few seconds.",
+    "Save a copy and Bring in a copy of your words, as one plain file.",
+    "Swiping listens to the sentence: between two words with nearly the same stroke, the words before decide.",
+    "English and French on one layout: \"the\" is no longer turned into \"thé\".",
+    "Your words are no longer written to Android's shared personal dictionary, and Android's backup no longer copies anything the keyboard holds.",
+    "Codes and numbers are never learnt as words."
+   ]
+  },
   {
    "date": "2026-12-21",
    "items": [

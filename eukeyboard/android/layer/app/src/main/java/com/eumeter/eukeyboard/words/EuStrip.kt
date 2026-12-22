@@ -74,6 +74,8 @@ object EuStrip {
             }
             if (shown != null) onShownWord(shown, icon, side, (10 * density).toInt(), spoken, keep)
             else row.addView(button(strip, info.mWord, icon, text, density, spoken) { keep() }, 0)
+            // HeliBoard fitted each word to its column before the + took its room: fitted again, or words are cut
+            row.post { runCatching { wordViews.forEach { if (it.parent === row) fit(it) } } }
         } catch (e: Throwable) {
             helium314.keyboard.latin.utils.Log.w("EuStrip", "the strip is left as it was: ${e.javaClass.simpleName}")
         }
@@ -105,7 +107,7 @@ object EuStrip {
             setCompoundDrawables(icon, null, null, null)
             compoundDrawablePadding = (4 * density).toInt()
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (strip.width * 2 / 5).coerceAtLeast((96 * density).toInt())
+            maxWidth = (strip.width / 3).coerceAtLeast((96 * density).toInt())
             minWidth = 0
             contentDescription = spoken
             isClickable = true
@@ -113,6 +115,18 @@ object EuStrip {
             setOnClickListener { press() }
             Settings.getValues().mColors.setBackground(this, ColorType.STRIP_BACKGROUND)
         }
+
+    /** Narrows a word's letters, as HeliBoard itself does, until it fits the room its column now has. */
+    private fun fit(v: TextView) {
+        val left = v.compoundDrawables[0]?.let { it.bounds.width() + v.compoundDrawablePadding } ?: 0
+        val room = v.width - v.paddingLeft - v.paddingRight - left
+        val word = v.text?.toString().orEmpty()
+        if (room <= 0 || word.isEmpty()) return
+        val wide = v.paint.measureText(word)
+        if (wide <= room) return
+        v.textScaleX = (v.textScaleX * room / wide).coerceAtLeast(0.6f)
+        if (v.paint.measureText(word) > room) v.ellipsize = TextUtils.TruncateAt.END
+    }
 
     private fun undo(strip: SuggestionStripView, row: ViewGroup, word: String) {
         val density = strip.resources.displayMetrics.density
