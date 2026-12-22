@@ -529,6 +529,9 @@ this build of eusync".
    eukeyboard's release build stops if the swipe model is not beside the repo
    (`~/Documents/GitHub/eukeyboard-swipe-model/swipe-model.bin`). It is there on this computer since 2026-12-22; on
    another computer, once: `eukeyboard/fetch.sh --model` (one 2.1 MB file from huggingface.co, checked by SHA-256).
+   It also stops if Japanese's engine is not built beside the repo (`~/Documents/GitHub/eukeyboard-mozc-out/`, there on
+   this computer since 2026-12-22). On another computer, once: `eukeyboard/fetch.sh --mozc` (Mozc's source and its
+   build tools, about 5 GB beside the repo), then `eukeyboard/android/mozc-build.sh` (about 15 minutes).
 3. Gather, publishing nothing yet:
 
        scripts/publish-release.sh

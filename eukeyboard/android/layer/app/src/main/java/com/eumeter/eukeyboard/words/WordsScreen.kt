@@ -185,6 +185,7 @@ fun WordsScreen(onClickBack: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        com.eumeter.eukeyboard.japanese.JapaneseSection()
                     }
                 }
             }

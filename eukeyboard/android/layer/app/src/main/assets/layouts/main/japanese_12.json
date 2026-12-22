@@ -1,0 +1,22 @@
+[
+  [
+    { "label": "あ", "width": 0.2, "popup": { "relevant": [{ "label": "い" }, { "label": "う" }, { "label": "え" }, { "label": "お" }] } },
+    { "label": "か", "width": 0.2, "popup": { "relevant": [{ "label": "き" }, { "label": "く" }, { "label": "け" }, { "label": "こ" }] } },
+    { "label": "さ", "width": 0.2, "popup": { "relevant": [{ "label": "し" }, { "label": "す" }, { "label": "せ" }, { "label": "そ" }] } }
+  ],
+  [
+    { "label": "た", "width": 0.2, "popup": { "relevant": [{ "label": "ち" }, { "label": "つ" }, { "label": "て" }, { "label": "と" }] } },
+    { "label": "な", "width": 0.2, "popup": { "relevant": [{ "label": "に" }, { "label": "ぬ" }, { "label": "ね" }, { "label": "の" }] } },
+    { "label": "は", "width": 0.2, "popup": { "relevant": [{ "label": "ひ" }, { "label": "ふ" }, { "label": "へ" }, { "label": "ほ" }] } }
+  ],
+  [
+    { "label": "ま", "width": 0.2, "popup": { "relevant": [{ "label": "み" }, { "label": "む" }, { "label": "め" }, { "label": "も" }] } },
+    { "label": "や", "width": 0.2, "popup": { "relevant": [{ "label": "（" }, { "label": "ゆ" }, { "label": "）" }, { "label": "よ" }] } },
+    { "label": "ら", "width": 0.2, "popup": { "relevant": [{ "label": "り" }, { "label": "る" }, { "label": "れ" }, { "label": "ろ" }] } }
+  ],
+  [
+    { "label": "゛゜小", "code": 12443, "width": 0.2 },
+    { "label": "わ", "width": 0.2, "popup": { "relevant": [{ "label": "を" }, { "label": "ん" }, { "label": "ー" }, { "label": "〜" }] } },
+    { "label": "、", "width": 0.2, "popup": { "relevant": [{ "label": "。" }, { "label": "？" }, { "label": "！" }, { "label": "…" }] } }
+  ]
+]

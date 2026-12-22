@@ -20,8 +20,11 @@ What the layer is (eukeyboard/CLAUDE.md has the rules):
   - the family's look: one more colour scheme, "eumeter", the default by day and by night; HeliBoard's stay
   - the person's words as plain files (layer/.../words), Keep in one press, Forget, the page "Your words"
   - no dictionary file taken from another app: dictionaries are added from inside the settings only
+  - Japanese by Mozc (layer/.../japanese; docs/EUKEYBOARD.md §10): two keyboards (romaji on the letters, the 12
+    keys with flicks), Mozc's library and dictionary laid from ../eukeyboard-mozc-out when mozc-build.sh made them
+    from the pinned commit, their licences beside them; without them the app is built without Japanese conversion
 """
-import hashlib, io, os, re, shutil, subprocess, sys, tarfile
+import hashlib, html, io, os, re, shutil, subprocess, sys, tarfile
 
 # THE PINS. HeliBoard 4.2 (the newest release marked Latest when eukeyboard started, 2026-12-21; 4.3 was in beta).
 PIN_TAG = "v4.2"
@@ -36,6 +39,11 @@ MODEL_SHA256 = "941272a7017229a73e07d1c0bd766757e739174db3a42fb622c26256b8c46110
 # Mozc (github.com/google/mozc, BSD-3-Clause), the Japanese converter: built beside the repo by mozc-build.sh from
 # this commit (2026-12-21), never in the HeliBoard tree.
 MOZC_PIN = "09af99ec7bc6626a9b48a04a10cdf97f35b5ac1e"
+# The processors Mozc's library is laid for. A release carries the two kinds phones have; every other build carries
+# the emulator's two as well, so that Japanese can be tried there (Jim, 2026-12-22: "all recommendations good").
+MOZC_KINDS_RELEASE = ("arm64-v8a", "armeabi-v7a")
+MOZC_KINDS_ALL = MOZC_KINDS_RELEASE + ("x86", "x86_64")
+MOZC_LICENCES = ("LICENSE-mozc.txt", "LICENSE-mozc-dictionary.txt", "mozc-credits.html")
 
 APP_ID = "com.eumeter.eukeyboard"
 NAME = "eukeyboard"
@@ -81,7 +89,18 @@ def palette():
     return tones
 
 
-def main(src, swipe, model_dir):
+def plain_text(page):
+    """A page of licences (Mozc's credits) as plain text, for the app's own page: the texts kept, the tags gone."""
+    page = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", "", page)
+    page = re.sub(r"(?i)<br\s*/?>|</(p|div|h\d|li|tr|pre|title|span)>", "\n", page)
+    lines = [l.rstrip() for l in html.unescape(re.sub(r"<[^>]+>", "", page)).splitlines()]
+    out = []
+    for l in lines:
+        if l.strip() or (out and out[-1]): out.append(l if l.strip() else "")
+    return "\n".join(out).strip() + "\n"
+
+
+def main(src, swipe, model_dir, mozc_out, release):
     src = os.path.abspath(src)
     if not os.path.isfile(os.path.join(src, "app", "build.gradle.kts")) or not os.path.isdir(os.path.join(src, ".git")):
         stop(f"not a HeliBoard source tree: {src} (run eukeyboard/fetch.sh)")
@@ -445,6 +464,141 @@ def main(src, swipe, model_dir):
     for rel in (R + "values/platform-theme.xml", R + "values-v31/platform-theme.xml"):
         must(rel, "the settings window's theme", '<style name="platformActivityTheme"')
 
+    # ── Japanese, composed by Mozc (layer/.../japanese; docs/EUKEYBOARD.md §10) ──
+    # Every hook is one line into our own code; where there is no Japanese keyboard on the screen, or no Mozc in the
+    # build, each of them answers "not mine" and HeliBoard goes on exactly as it did.
+    JA = "com.eumeter.eukeyboard.japanese.EuJapanese"
+    A = J + "keyboard/KeyboardActionListenerImpl.kt"
+    edit(A, "a key on a Japanese keyboard goes to Mozc first",
+         "        latinIME.onEvent(event)\n        metaAfterCodeInput(primaryCode)\n",
+         f"        if ({JA}.key(latinIME, connection, primaryCode)) {{ // eukeyboard: composed by Mozc\n"
+         "            keyboardSwitcher.onEvent(event, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)\n"
+         "            metaAfterCodeInput(primaryCode)\n            return\n        }\n"
+         "        latinIME.onEvent(event)\n        metaAfterCodeInput(primaryCode)\n")
+    edit(A, "text put in whole comes after what is being composed",
+         "    override fun onTextInput(text: String?) = latinIME.onTextInput(text)\n",
+         f"    override fun onTextInput(text: String?) {{\n        {JA}.beforeText(connection) // eukeyboard\n        latinIME.onTextInput(text)\n    }}\n")
+    L = J + "latin/LatinIME.java"
+    edit(L, "the strip can be reached to show Mozc's candidates",
+         "    private void setSuggestedWords(final SuggestedWords suggestedWords) {\n",
+         "    /** eukeyboard: the strip above the keys, or null when there is none. */\n"
+         "    public SuggestionStripView euStrip() { return hasSuggestionStripView() ? mSuggestionStripView : null; }\n\n"
+         "    private void setSuggestedWords(final SuggestedWords suggestedWords) {\n")
+    edit(L, "a caret moved by someone else ends what Mozc was composing",
+         "        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,\n                composingSpanStart, composingSpanEnd);\n",
+         "        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,\n                composingSpanStart, composingSpanEnd);\n"
+         f"        {JA}.selection(mInputLogic.mConnection, oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd); // eukeyboard\n")
+    edit(L, "a new field starts Mozc afresh",
+         "        super.onStartInputView(editorInfo, restarting);\n\n        setGestureDataGatheringMode(editorInfo, restarting);\n",
+         "        super.onStartInputView(editorInfo, restarting);\n\n"
+         f"        {JA}.fieldStarted(mInputLogic.mConnection); // eukeyboard\n"
+         "        setGestureDataGatheringMode(editorInfo, restarting);\n")
+    edit(L, "a field left keeps what was composed as it reads",
+         "        mInputLogic.finishInput();\n        mKeyboardActionListener.resetMetaState();\n",
+         f"        {JA}.fieldFinished(mInputLogic.mConnection); // eukeyboard\n"
+         "        mInputLogic.finishInput();\n        mKeyboardActionListener.resetMetaState();\n")
+    IL = J + "latin/inputlogic/InputLogic.java"
+    edit(IL, "no capitals by themselves while Mozc composes",
+         "        if (!settingsValues.mAutoCap) return Constants.TextUtils.CAP_MODE_OFF;\n\n        final EditorInfo ei = getCurrentInputEditorInfo();\n",
+         "        if (!settingsValues.mAutoCap) return Constants.TextUtils.CAP_MODE_OFF;\n"
+         f"        if ({JA}.typing()) return Constants.TextUtils.CAP_MODE_OFF; // eukeyboard\n\n"
+         "        final EditorInfo ei = getCurrentInputEditorInfo();\n")
+    edit(IL, "HeliBoard does not take up a word under the caret while Mozc composes",
+         "            final String currentKeyboardScript) {\n        // HACK: We may want to special-case some apps that exhibit bad behavior in case of\n",
+         "            final String currentKeyboardScript) {\n"
+         f"        if ({JA}.typing()) return; // eukeyboard\n"
+         "        // HACK: We may want to special-case some apps that exhibit bad behavior in case of\n")
+    # Without this, deleting back through "hello" on a Japanese keyboard taught the keyboard "hell", "hel" and "he":
+    # HeliBoard notes the word under the caret at each key so as to learn it when the caret leaves, and relies on
+    # having taken that word up to compose, which it does not do while Mozc composes (the edit above).
+    edit(IL, "a word the caret passes through on a Japanese keyboard is not learnt",
+         "        if (!mConnection.hasSlowInputConnection() && !mWordComposer.isComposingWord()\n"
+         "                && (settingsValues.isWordCodePoint(processedEvent.getCodePoint())\n",
+         f"        if (!mConnection.hasSlowInputConnection() && !mWordComposer.isComposingWord() && !{JA}.typing() // eukeyboard\n"
+         "                && (settingsValues.isWordCodePoint(processedEvent.getCodePoint())\n")
+    edit(S, "Mozc's candidates stay on the strip until Mozc takes them off",
+         "    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {\n        clear()\n",
+         f"    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {{\n        if ({JA}.keepsStrip()) return // eukeyboard\n        clear()\n")
+    edit(J + "keyboard/KeyboardSwitcher.java", "a keyboard shown says whether it is a Japanese one",
+         f"            {W}.EuWords.start(mLatinIME); // eukeyboard\n",
+         f"            {W}.EuWords.start(mLatinIME); // eukeyboard\n            {JA}.keyboardShown(mLatinIME, newKeyboard); // eukeyboard\n")
+    edit(J + "keyboard/internal/GestureEnabler.java", "nothing is swiped on a Japanese keyboard",
+         "        return mShouldHandleGesture;\n", f"        return mShouldHandleGesture && !{JA}.shown(); // eukeyboard\n")
+    # the 12 keys' flick: the finger stays on the key it came down on, and the way it went when lifted chooses
+    PT = J + "keyboard/PointerTracker.java"
+    edit(PT, "a flick key is remembered",
+         "    private int mStartX;\n", "    private Key mEuFlickKey; // eukeyboard: the key of the 12 this finger came down on, while it is down\n    private int mStartX;\n")
+    edit(PT, "from where the finger comes down",
+         "        Key key = onDownKey(x, y, eventTime);\n        // Key selection by dragging finger is allowed when 1) key selection by dragging finger is\n",
+         "        Key key = onDownKey(x, y, eventTime);\n"
+         f"        mEuFlickKey = key != null && {JA}.flickKey(key.getCode()) ? key : null; // eukeyboard\n"
+         "        // Key selection by dragging finger is allowed when 1) key selection by dragging finger is\n")
+    edit(PT, "a flick does not slide onto the next key, and is no long press",
+         "    private void onMoveEventInternal(final int x, final int y, final long eventTime) {\n        final Key oldKey = mCurrentKey;\n",
+         "    private void onMoveEventInternal(final int x, final int y, final long eventTime) {\n        final Key oldKey = mCurrentKey;\n"
+         "        if (mEuFlickKey != null && oldKey == mEuFlickKey) { // eukeyboard\n"
+         "            mLastX = x;\n            mLastY = y;\n"
+         f"            if ({JA}.flickBegun(x - mStartX, y - mStartY, oldKey.getWidth(), oldKey.getHeight()))\n"
+         "                sTimerProxy.cancelKeyTimersOf(this);\n"
+         "            return;\n        }\n")
+    edit(PT, "the way the finger went chooses the kana",
+         "        detectAndSendKey(currentKey, mKeyX, mKeyY, eventTime);\n        if (isInSlidingKeyInput) {\n",
+         "        if (mEuFlickKey != null && currentKey == mEuFlickKey) { // eukeyboard\n"
+         "            mEuFlickKey = null;\n"
+         f"            final int flicked = {JA}.flicked(currentKey.getCode(), x - mStartX, y - mStartY, currentKey.getWidth(), currentKey.getHeight());\n"
+         "            if (flicked != currentKey.getCode()) {\n"
+         "                callListenerOnCodeInput(currentKey, flicked, mKeyX, mKeyY, eventTime, false);\n"
+         "                callListenerOnRelease(currentKey, currentKey.getCode(), false);\n"
+         "                return;\n            }\n        }\n"
+         "        detectAndSendKey(currentKey, mKeyX, mKeyY, eventTime);\n        if (isInSlidingKeyInput) {\n")
+    # a password is typed in letters: the 12 keys, which have none, give way to the plain letters there, as HeliBoard
+    # already does for a field that asks for letters (the romaji keyboard is letters, and stays)
+    edit(J + "keyboard/KeyboardLayoutSet.kt", "no kana keyboard for a password",
+         "            val forceAscii = (params.editorInfo.imeOptions and EditorInfo.IME_FLAG_FORCE_ASCII) != 0\n",
+         "            val forceAscii = (params.editorInfo.imeOptions and EditorInfo.IME_FLAG_FORCE_ASCII) != 0\n"
+         '                || (subtype.locale.language == "ja" && InputTypeUtils.isAnyPasswordInputType(params.editorInfo.inputType)) // eukeyboard\n')
+    # switching Japanese on does not say "without a dictionary...": Mozc's dictionary is inside
+    edit(J + "settings/screens/LanguageScreen.kt", "Japanese is not told it lacks a dictionary",
+         "                if (it && !dictsAvailable(subtype.locale(), ctx))\n",
+         '                if (it && !dictsAvailable(subtype.locale(), ctx)\n'
+         '                    && !(subtype.locale().language == "ja" && com.eumeter.eukeyboard.japanese.MozcEngine.inApk(ctx))) // eukeyboard\n')
+    edit(J + "keyboard/internal/keyboard_parser/KeyboardParser.kt", "the 12 keys carry no digits under their kana",
+         '        "pcqwerty" -> true\n', '        "pcqwerty", "japanese_12" -> true // eukeyboard\n')
+    # the two Japanese keyboards, listed with the other languages. The first is the letters the person already has
+    # (QWERTY here; any other letters layout can be chosen for it in Languages & Layouts), the second the 12 keys.
+    def subtype(label, ident, layouts, ascii):
+        return ('    <subtype android:icon="@drawable/ic_ime_switcher"\n'
+                f'        android:label="@string/{label}"\n        android:subtypeId="{ident}"\n'
+                '        android:imeSubtypeLocale="ja"\n        android:languageTag="ja"\n        android:imeSubtypeMode="keyboard"\n'
+                f'        android:imeSubtypeExtraValue="KeyboardLayoutSet={layouts},EmojiCapable"\n'
+                f'        android:isAsciiCapable="{ascii}"\n    />\n')
+    KO = ('    <subtype android:icon="@drawable/ic_ime_switcher"\n        android:label="@string/subtype_generic"\n'
+          '        android:subtypeId="0x456d04f2"\n        android:imeSubtypeLocale="ko"\n')
+    must(R + "xml/method.xml", "no Japanese upstream", 'android:languageTag="ja"', present=False)
+    edit(R + "xml/method.xml", "Japanese: romaji on the letters, and the 12 keys", KO,
+         subtype("eu_subtype_japanese_romaji", "0x65750a01", "MAIN:qwerty", "true")
+         + subtype("eu_subtype_japanese_12", "0x65750a02", "MAIN:japanese_12|FUNCTIONAL:functional_keys_japanese_12", "false") + KO)
+    edit("app/proguard-rules.pro", "Mozc finds its door by name",
+         "# Keep native methods\n",
+         "# eukeyboard: libmozc.so ties itself to this class and these methods by their names\n"
+         "-keep class com.google.android.apps.inputmethod.libs.mozc.session.MozcJni { *; }\n\n# Keep native methods\n")
+    # the licences of the parts, shown from the files the APK carries (About, under HeliBoard's own licence)
+    AB = J + "settings/screens/AboutScreen.kt"
+    edit(AB, "About lists the licences of the parts",
+         "        SettingsWithoutKey.LICENSE,\n        SettingsWithoutKey.HIDDEN_FEATURES,\n",
+         '        SettingsWithoutKey.LICENSE,\n        "eu_licences", // eukeyboard\n        SettingsWithoutKey.HIDDEN_FEATURES,\n')
+    edit(AB, "and opens their page",
+         "    Setting(context, SettingsWithoutKey.HIDDEN_FEATURES, R.string.hidden_features_title, R.string.hidden_features_summary) {\n",
+         '    Setting(context, "eu_licences", R.string.eu_licences_title, R.string.eu_licences_summary) { // eukeyboard\n'
+         "        Preference(\n            name = it.title,\n            description = it.description,\n"
+         '            onClick = { helium314.keyboard.settings.SettingsDestination.navigateTo("eu_licences") },\n'
+         "            icon = R.drawable.ic_settings_about_license\n        ) { helium314.keyboard.latin.utils.NextScreenIcon() }\n    },\n"
+         "    Setting(context, SettingsWithoutKey.HIDDEN_FEATURES, R.string.hidden_features_title, R.string.hidden_features_summary) {\n")
+    edit(N, "the licences have a page",
+         f"        composable(\"eu_words\") {{ {W}.WordsScreen(onClickBack = ::goBack) }} // eukeyboard\n",
+         f"        composable(\"eu_words\") {{ {W}.WordsScreen(onClickBack = ::goBack) }} // eukeyboard\n"
+         "        composable(\"eu_licences\") { com.eumeter.eukeyboard.look.LicencesScreen(onClickBack = ::goBack) } // eukeyboard\n")
+
     # ── the layer's own files, at the path they take in HeliBoard's tree; {{Tone}} is filled in .xml and .kt ──
     laid = 0
     for root, dirs, fs in os.walk(layer):
@@ -501,6 +655,31 @@ def main(src, swipe, model_dir):
     else:
         print(f"  · swipe engine laid ({n} files at {SWIPE_PIN[:10]}), NO MODEL: this build swipes by shape alone (eukeyboard/fetch.sh --model)")
 
+    # ── Mozc's library, its dictionary and their licences, when mozc-build.sh made them from the pinned commit ──
+    # Laid whole or not at all: a build with the library and no dictionary, or either without its licence, stops.
+    pin_file = os.path.join(mozc_out, "PIN")
+    if os.path.isfile(pin_file):
+        if open(pin_file, encoding="utf-8").read().strip() != MOZC_PIN:
+            stop(f"{mozc_out} was built from another commit of Mozc than the pinned {MOZC_PIN[:10]}. Run eukeyboard/android/mozc-build.sh again.")
+        kinds = MOZC_KINDS_RELEASE if release else MOZC_KINDS_ALL
+        need = [os.path.join("libs", k, "libmozc.so") for k in kinds] + ["mozc.data"] + [os.path.join("licences", f) for f in MOZC_LICENCES]
+        lacks = [n for n in need if not os.path.isfile(os.path.join(mozc_out, n)) or os.path.getsize(os.path.join(mozc_out, n)) == 0]
+        if lacks: stop(f"{mozc_out} lacks {', '.join(lacks)}. Run eukeyboard/android/mozc-build.sh again.")
+        for k in kinds:
+            dst = os.path.join(src, "app", "src", "main", "jniLibs", k); os.makedirs(dst, exist_ok=True)
+            shutil.copyfile(os.path.join(mozc_out, "libs", k, "libmozc.so"), os.path.join(dst, "libmozc.so"))
+        ma = os.path.join(src, "app", "src", "main", "assets", "mozc"); os.makedirs(ma, exist_ok=True)
+        shutil.copyfile(os.path.join(mozc_out, "mozc.data"), os.path.join(ma, "mozc.data"))
+        for f in MOZC_LICENCES: shutil.copyfile(os.path.join(mozc_out, "licences", f), os.path.join(ma, f))
+        credits = plain_text(open(os.path.join(mozc_out, "licences", "mozc-credits.html"), encoding="utf-8").read())
+        if len(credits) < 2000: stop("Mozc's credits came out nearly empty as plain text. Mozc changed here.")
+        open(os.path.join(ma, "CREDITS-mozc.txt"), "w", encoding="utf-8").write(credits)
+        print(f"  · Mozc laid ({MOZC_PIN[:10]}): its library for {', '.join(kinds)}, its dictionary, three licences")
+    elif release:
+        stop(f"a release carries Japanese: no Mozc at {mozc_out}. Run eukeyboard/fetch.sh --mozc, then eukeyboard/android/mozc-build.sh (docs/EUKEYBOARD.md §10).")
+    else:
+        print(f"  · NO MOZC at {mozc_out}: this build has the Japanese keyboards without conversion (eukeyboard/android/mozc-build.sh)")
+
     # ── the mark: Q1 stands in (eukeyboard/CLAUDE.md); the pictures are made by make_icon.py ──
     mark = open(os.path.join(here, "..", "art", MARK), encoding="utf-8").read()
     for rel in ("drawable/ic_launcher_foreground.xml", "drawable-v24/ic_launcher_background.xml"):
@@ -527,7 +706,10 @@ def main(src, swipe, model_dir):
     # ── last: what must never ship ──
     must(M, "no INTERNET", "android.permission.INTERNET", present=False)
     must(M, "no Contacts", "READ_CONTACTS", present=False)
-    for rel in ("app/src/main/jni/euswipe/jni_euswipe.cpp", J.replace("helium314/keyboard/", "com/eumeter/eukeyboard/swipe/EuSwipe.kt")):
+    for rel in ("app/src/main/jni/euswipe/jni_euswipe.cpp", J.replace("helium314/keyboard/", "com/eumeter/eukeyboard/swipe/EuSwipe.kt"),
+                J.replace("helium314/keyboard/", "com/eumeter/eukeyboard/japanese/EuJapanese.kt"),
+                "app/src/main/java/com/google/android/apps/inputmethod/libs/mozc/session/MozcJni.java",
+                "app/src/main/assets/layouts/main/japanese_12.json"):
         if not os.path.isfile(os.path.join(src, rel)): stop(f"{rel} was not laid.")
     print("eukeyboard layer laid.")
 
@@ -536,4 +718,6 @@ if __name__ == "__main__":
     a = [x for x in sys.argv[1:] if not x.startswith("-")]
     main(a[0] if a else os.environ.get("EUKEYBOARD_HELIBOARD", os.path.join(beside, "eukeyboard-heliboard")),
          os.environ.get("EUKEYBOARD_SWIPE", os.path.join(beside, "eukeyboard-swipe")),
-         os.environ.get("EUKEYBOARD_SWIPE_MODEL", os.path.join(beside, "eukeyboard-swipe-model")))
+         os.environ.get("EUKEYBOARD_SWIPE_MODEL", os.path.join(beside, "eukeyboard-swipe-model")),
+         os.environ.get("EUKEYBOARD_MOZC_OUT", os.path.join(beside, "eukeyboard-mozc-out")),
+         bool(os.environ.get("EUKEYBOARD_RELEASE")))

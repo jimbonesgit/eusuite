@@ -13,10 +13,11 @@ day, on Jim's "All recommendations good" (§12): the swipe engine's trained
 model is fetched, checked and in the build (§8); HeliBoard's door for a
 dictionary file handed in by another app is shut (§13, row 8); Mozc's build
 tools are fetched and its engine is built for Android and answers on the desk
-in both of his ways of typing. **Japanese is still not in the app: the
-keyboard's side of it is not written, and §10 says exactly where it stands.
-Nothing has been tried on a real phone, and nobody has typed on it for a day
-yet.** What is
+in both of his ways of typing. A fourth round the same day, on his "Undone
+stuff should be done": **Japanese is in the app**, two keyboards (rōmaji on
+QWERTY, the 12 keys with flicks) typing through Mozc inside the keyboard,
+both typed correctly on the emulator (§10). **Nothing has been tried on a
+real phone, and nobody has typed on it for a day yet.** What is
 built, how it was tested and what is not known: §7 to §13. The research
 (§1 to §5) is kept as it was written, before any source was read.
 
@@ -936,17 +937,20 @@ letter from a common word needs more evidence"; bringing in Gboard's exported
 dictionary; HeliBoard's history as a cache rebuilt from our files (it is still
 its own, beside ours).
 
-## 10. Japanese: the engine is built and answers on the desk; the keyboard does not use it yet
+## 10. Japanese: built, by Mozc, in both of Jim's ways of typing
 
 Jim, 2026-12-22: Japanese by Mozc is decided; he uses both romaji on QWERTY
 and the 12-key flick, neither often. The same day he said yes to downloading
-Mozc's build tools ("All recommendations good"). **Where it stands: Mozc's
-engine is built for Android, for all four processor kinds, with its open
-dictionary, and on the computer it turns romaji and 12-key input into the
-right Japanese. Nothing of Japanese is in the app: no layout, no conversion,
-no library. A half-working layout was not shipped, and the APK is as it was
-without Japanese.** What is missing is the keyboard's side, which is most of
-the work (below).
+Mozc's build tools and to building Japanese ("All recommendations good",
+"Undone stuff should be done"). **Where it stands: Japanese is in the app.
+Two keyboards are offered in Languages & Layouts, "Japanese (rōmaji)" and
+"Japanese (12 keys)"; both type through Mozc, inside the keyboard, with the
+text being composed underlined in the field and Mozc's candidates on the row
+above the keys. Both typed correctly on the emulator (§10.3). Neither has
+been tried on a real phone, and the phone's kinds of the engine (arm64-v8a,
+armeabi-v7a) have never run anywhere: the emulator runs the x86_64 kind of
+the same source.** The first half of this section is how the engine was
+fetched and built; "As built in the keyboard" is the second half.
 
 **What was fetched, once, on the computer** (2026-12-22; nothing of it is in
 git, all of it beside the repo, by `eukeyboard/fetch.sh --mozc` and then by
@@ -980,13 +984,16 @@ computer at four jobs. It leaves, in `~/Documents/GitHub/eukeyboard-mozc-out/`:
   the libraries built into it with theirs;
 - `PIN`, the commit it was built from.
 
-**What that will cost the app** (measured by packing the files as an APK
-packs them): the dictionary is 13 MB packed and the engine about 3.5 to 4 MB
-for each processor kind. The APK today holds all four kinds in one file and
-is 23 MB; with Japanese as built it would be about 52 MB, or about 43 MB with
-only the two kinds phones use (arm64-v8a and armeabi-v7a), the emulator's two
-left to debug builds. On the phone it takes about 31 MB more (the dictionary
-and one engine, unpacked). That choice is in "What remains".
+**What it costs the app** (measured): the plain build, with all four
+processor kinds for the emulator, is 45.5 MB (25.0 before Japanese). The
+release build carries the two kinds phones use, arm64-v8a and armeabi-v7a,
+and is 41.5 MB. On the phone Japanese takes about 24 MB more than the download: the engine
+is about 5 MB for a phone's kind once Gradle has taken its debugging names
+out, and the dictionary (18.9 MB), which Mozc reads from a file, is copied
+once out of the APK into the keyboard's own storage, the first time a
+Japanese keyboard is shown. A person who never switches
+Japanese on pays the download and nothing else: the engine is not loaded and
+the dictionary is not copied.
 
 **What Mozc gives today** (its `docs/build_mozc_for_android.md` and
 `src/android/jni/`):
@@ -1035,47 +1042,170 @@ ours, made-up sentences, `tests/mozc/*.txt`:
 - The second build of Mozc, for the computer's tool, took under five minutes
   after the first; it left the Android files byte for byte the same.
 
-What this shows: this commit and this dictionary convert, in both of Jim's
-ways of typing. What it does not show: the Android library itself running (it
-is the same source built for another processor; it has never been loaded on a
-phone or an emulator), and anything about the keyboard, which does not exist
-yet for Japanese.
+What the desk shows: this commit and this dictionary convert, in both of
+Jim's ways of typing. The Android library itself is shown by the emulator
+(§10.3).
 
-**What remains to write**, in order. Items 1 and 2 are small; 3 and 4 are
-the work, several days of it, and were not begun in this sitting because they
-could not have been finished well in it:
+### 10.1 As built in the keyboard
 
-1. The engine into the APK: `apply.py` lays `libmozc.so` and `mozc.data` from
-   `eukeyboard-mozc-out` (checked against `PIN`), the licences into `assets/`,
-   and `apk_test.py` learns the library's name. To decide then: all four
-   processor kinds or the two phones use (above).
-2. A small Kotlin client: the three calls of `mozcjni.cc` on a class named as
-   Mozc expects (`com.google.android.apps.inputmethod.libs.mozc.session.MozcJni`),
-   Mozc's messages (generated from its `.proto` files by the protobuf Gradle
-   plugin, lite), one session per text field, ended with it. Testable on the
-   JVM as far as the messages go, and against the real engine only on an
-   emulator.
-3. A Japanese language in HeliBoard, which has none at the pin (no `ja` in
-   its languages, no kana script, no 12-key layout): a subtype with two
-   layouts, QWERTY that sends its letters to Mozc instead of to HeliBoard's
-   own composer, and a 12-key layout with flick (HeliBoard has no 12-key
-   keys: the flick directions are its popup keys or a key view of ours). The
-   scenarios above already hold what each key and flick must send.
-4. The strip showing Mozc's candidates, the composing text drawn in the
-   field with the segment being converted marked, space to convert, enter to
-   commit, the arrows to move and resize a segment.
-5. Password and incognito fields: Mozc's own learning switched off there
-   (its settings have `incognito_mode`), and its user history kept in the
-   keyboard's private storage, listed beside the person's words or cleared
-   with them.
-6. Tested on an emulator in both ways, then on his phone, before the store
-   page says Japanese.
+Everything is in the layer (`eukeyboard/android/layer/…/japanese/` and named
+edits in `apply.py`); HeliBoard's tree is not touched outside it.
+
+- **In the APK** (`apply.py`, from `eukeyboard-mozc-out`, refused unless its
+  `PIN` is the pinned commit): `lib/<kind>/libmozc.so`, `assets/mozc/mozc.data`,
+  and Mozc's licence, its dictionary's notices and the list of what Mozc is
+  built on, as text. Release builds get the two phone kinds and stop if Mozc
+  is not built; other builds get all four, or none (and say NO MOZC) when
+  Mozc is not beside the repo. `apk_test.py` holds this: Mozc whole or
+  absent, never half; a release with exactly the two kinds.
+- **Without Mozc, or where Mozc cannot start** (a build without it, a phone
+  kind it was not built for, a failure to load): the Japanese keyboards type
+  their letters or kana as they are and the rest of the keyboard works. The
+  page Your words says which it is.
+- **The client** (`MozcJni.java` on the class name Mozc's library registers
+  on, `MozcWire.kt`, `MozcMessages.kt`): Mozc's messages are written and read
+  by a small reader of our own, under 300 lines, instead of a generated
+  protobuf library; only the fields used are known, the numbers are those of
+  Mozc's `commands.proto` at the pin, and the JVM tests hold them against
+  bytes made by Mozc's own tools. One session per text field, ended with it.
+  Mozc is made on its own thread the first time a Japanese keyboard is
+  shown; a key pressed before it stands waits for it, briefly.
+- **The phone's settings of Mozc**, set once in its profile: the mobile
+  keymap (without it Mozc on Android takes the desktop's), no selection
+  shortcuts, usage statistics off (Mozc has no network code in this build;
+  the switch is set off all the same).
+- **Rōmaji**: HeliBoard's QWERTY. Letters, and `- , . ! ?`, go to Mozc with
+  its `qwerty_mobile-hiragana` table; a digit or a sign from the symbols page
+  goes to Mozc while something is being composed (so だい２かい can become
+  第２回) and is written as it is otherwise. Swipe typing is off on it.
+- **12 keys**: a layout of ours (`japanese_12.json`, with its own side
+  columns: emoji, left, language, ?123 on the left; delete, right, space,
+  enter on the right), Mozc's `toggle_flick-hiragana` table. A press writes
+  the key's first kana, repeated presses go through its row (か five times is
+  こ; a second's pause starts a new kana), a flick left, up, right or down
+  writes the second to fifth, the ゛゜小 key turns the last kana (こ to ご).
+  Holding a key shows the four other kana to choose from. **Not built: a
+  picture of the flick's direction while the finger moves.**
+- **Composing and candidates**: the text being composed is underlined in the
+  field, the part being converted marked; Mozc's candidates (up to 60) are a
+  row of our own in place of HeliBoard's suggestions, scrolled sideways, the
+  chosen one marked. Space converts and steps through the candidates, a
+  press on a candidate takes it, enter commits, delete takes a kana back,
+  the arrows move inside the composition. Space with nothing composed writes
+  a full-width space, as Japanese keyboards do. Moving to another field or
+  another keyboard commits what was being composed as it stands.
+- **Where it is off**: a password field never reaches Mozc; with the 12 keys
+  chosen, a password field gets a letters keyboard. On the rōmaji keyboard an
+  e-mail or web-address field takes its letters as they are.
+- **Incognito**: where HeliBoard learns nothing (its "Force incognito mode",
+  or a field that asks not to be learnt from, as a browser's private tab
+  does), every request to Mozc carries Mozc's own incognito mark: it neither
+  learns from what is chosen nor uses what it learnt before.
+- **What Mozc learns** (which candidate was chosen for which reading, and
+  what it predicts from that) is kept in Mozc's own files in
+  `no_backup/mozc/profile`, inside the keyboard's private storage: no other
+  app can read it, no backup takes it (the app allows none), and the app has
+  no internet permission. **It does not travel as the learnt words do**:
+  the files are Mozc's own binary kind, written for one copy of Mozc, with
+  no way to merge two phones' histories, so they are not put through the
+  family door and are in no "Save a copy". What can be done with it is on
+  the page Your words, under "Japanese": **Forget what Japanese has learnt**
+  (asked first), which clears Mozc's history and predictions and leaves its
+  dictionary. To make it travel would take a reader and writer of ours for
+  Mozc's history and a merge rule; not built, and not recommended before
+  Japanese has been used for a while.
+- **Licences**: About, "Licences of the parts", a page of ours: the swipe
+  engine's, the swipe model's data notice, Mozc's, its dictionary's
+  (IPAdic's with the others), and what Mozc itself is built on. Each opens
+  in place and can be selected and copied.
+
+### 10.2 Known limits
+
+- No picture of the flick while the finger moves (above).
+- The segment being converted cannot be made longer or shorter from the
+  keyboard (Mozc can; no key is given to it yet). A wrong split is mended by
+  typing the phrase in two parts.
+- No half-width katakana, no kana-direct typing on a JIS layout, no
+  handwriting; romaji typing does not offer English words.
+- Mozc's own user dictionary (words the person adds by hand with a reading)
+  has no page. The person's kept words are not given to Mozc.
+- On the 12 keys the space key shows the language's name wider than the key.
+- An x86 or x86_64 device gets no Mozc in a release build: its Japanese
+  keyboards type kana and letters as they are.
+
+### 10.3 Typed on the emulator (2026-12-22)
+
+Pixel 8 image (x86_64, Android 17), a throw-away copy through
+`scripts/eu-run`, airplane mode, made-up text, ended afterwards. Typed by
+taps and strokes at the keys' places into the field of Your words; read back
+from the field itself.
+
+| Keyboard | Typed | Came out |
+|---|---|---|
+| rōmaji | `nihongo` | にほんご underlined; row: 日本語, ニホンゴ, 日本語と英語, … |
+| rōmaji | Space, enter | 日本語 |
+| rōmaji | `kyouhaiitenkidesu.` | きょうはいいてんきです。 row: 今日はいい天気です。 first, 今日は良い天気です。 second |
+| rōmaji | Space, enter | 今日はいい天気です。 |
+| rōmaji | `konpyuta`, delete twice, enter | こんぴゅた, then こんぴ |
+| rōmaji | `konpyu`, Space | コンピュ |
+| rōmaji | `gakkou`, Space, enter | 学校 |
+| rōmaji | `dai`, the symbols page, `2`, back, `kai`, Space | だい２かい, then 第２回 |
+| rōmaji | `sou`, then `!` `?` from the symbols page | そう！？ |
+| rōmaji | `7` `@` from the symbols page with nothing composed | 7@ |
+| rōmaji | Space with nothing composed | a full-width space |
+| rōmaji | delete after a commit, three times | the last three characters gone |
+| rōmaji | `neko`, then the 12 keys chosen from the language list | ねこ left in the text as it stood |
+| 12 keys | a press on あ | あ underlined; row: ある, あ, ぁ, あり, 亜, ア, あの |
+| 12 keys | flicks: な left, は down, わ up, か down; then ゛゜小 | にほんこ, then にほんご; row: 日本語, ニホンゴ, … |
+| 12 keys | a press on 日本語 in the row | 日本語 |
+| 12 keys | か five times; a pause; か; あ; →; あ | こ; こか; こかああ |
+| 12 keys | Space; Space again; enter | 固化ああ; コカああ (コカ marked in the row); committed |
+| 12 keys | あ, ら flicked left, か, ゛゜小, た flicked down, あ flicked up | ありがとう |
+| 12 keys | さ, か flicked up, ら, Space | さくら, then 桜 |
+| 12 keys | た flicked right, ゛゜小, さ flicked up, 、 flicked left, enter | です。 after 桜, which was committed by the next key |
+| 12 keys | か, さ, a pause, か; ← twice; delete; enter | かさか; then さか (the first か taken from inside) |
+| 12 keys | ?123, then ABC | the symbols page and back, nothing typed |
+| English (US) | `hello world`, between the two Japanese keyboards | hello world, with HeliBoard's own suggestions |
+| 12 keys | delete eleven times, back through `hello world` | the eleven characters gone; nothing added to Your words |
+| rōmaji, at once after the keyboard's process was started afresh | `neko`, Space, enter | 猫 (the first key waited for Mozc) |
+
+Learning and its limits, on the same emulator:
+
+- **It learns.** こか converted gives 固化 first. After コカ was chosen once,
+  こか gave コカ first.
+- **Forget works.** Your words, "Forget what Japanese has learnt", Forget:
+  "Forgotten"; こか gave 固化 first again.
+- **Incognito learns nothing and uses nothing.** With HeliBoard's "Force
+  incognito mode" on (its mark shows on the row): こか, Space twice, enter
+  committed コカ; こか again gave 固化 first; with incognito off again, こか
+  still gave 固化 first.
+- **A password field.** Android's "Set a password" screen, with the 12 keys
+  as the chosen keyboard: the five letters n, i, h, o, n tapped at a letters
+  keyboard's places gave five characters, and Android accepted `nihon`
+  typed from the computer as the same password. So a letters keyboard was
+  shown and the letters went in as they are. (That screen cannot be
+  pictured; the lock was removed afterwards.)
+- **Switching Japanese on** in Languages & Layouts no longer brings
+  HeliBoard's "no dictionary, download one" question.
+- **Licences of the parts** opens from About; Mozc's licence and its
+  dictionary's were opened and read on the screen.
+- The log held no crash of the keyboard.
+
+Found by this typing and mended before it was called done: the ?123 key of
+the 12 keys sat where a digit is on the symbols page, so one press typed a
+"2" (it is now bottom-left, under ABC); the line in Your words that says
+whether Mozc is running did not follow it; switching from English left
+English suggestions on the row until the first kana; and deleting back
+through "hello world" with a Japanese keyboard put "hell", "hel", "he",
+"worl", "wor" and "wo" among the seen words, as Japanese (HeliBoard notes
+the word under the caret at each key to learn it when the caret leaves, and
+counts on having taken that word up to compose, which it does not do while
+Mozc composes). Each was typed again after its mending.
 
 LeanBitLab's CJK
 plugin (GPL-3.0, romaji to kana to kanji from an SKK dictionary in about
-10 MB) remains a lighter route, weaker on sentences by its makers' own words;
-it was not taken, because Mozc is what was decided. Until Japanese is built
-it needs another keyboard beside this one, switched with the globe key.
+10 MB) was the lighter route, weaker on sentences by its makers' own words;
+it was not taken, because Mozc is what was decided.
 
 ## 11. How it was tested, and what was never tried
 
@@ -1160,7 +1290,45 @@ learn-after rule. Second round, 2026-12-22:
   by name with a file attached opens as plain settings and asks nothing.
 - `tests/mozc_desk.sh`: §10.
 
+**Fourth round, 2026-12-22** (Japanese in the keyboard):
+
+- 51 JVM tests of the layer pass (36 before): Mozc's messages as the
+  keyboard writes and reads them, against bytes made by the protocol-buffer
+  compiler from Mozc's own `commands.proto` (7); the 12 keys' table and
+  flick directions (4); which keys go to Mozc, and where the caret is in a
+  text with characters outside the basic plane (4).
+- `apply.py` alone: every named edit finds its anchor the counted number of
+  times; Mozc is laid only from an output whose `PIN` is the pinned commit.
+- The plain build (four processor kinds): 45.5 MB. `build.sh --release`
+  (two kinds, family-signed, v3 verifies): 41.5 MB. For both `apk_test.py`
+  says: no network permission, no system backup, 7 parts open to other apps
+  (all known), the same five permissions as before, swipe engine with its
+  model, "Japanese by Mozc" with the kinds it holds and its licences. The
+  permissions read from the release APK itself by `aapt2`: no INTERNET,
+  nothing of a network. `check-artifacts.py` on it: nothing found.
+- On the emulator, the plain build: §10.3, with what was typed and what
+  came out, in both keyboards, and learning, Forget, incognito, a password
+  field and the licences page.
+
 **Never tried at all:**
+
+- **Japanese on a real phone.** The engine's two phone kinds (arm64-v8a,
+  armeabi-v7a) have never been loaded anywhere; the emulator ran the x86_64
+  kind. How a flick feels under a thumb, how long Mozc takes to start on a
+  phone (the first Japanese key waits for it, at most two and a half
+  seconds, and after that is typed as it is), memory with Mozc loaded.
+- **Japanese in other apps' fields**: only the keyboard's own Your words
+  field and Android's password screen were typed into. A browser's address
+  bar and its private tab, a chat app that sends on enter, a field that
+  changes its own text while one composes: not tried.
+- **Japanese typed for long**: no long sentence with several segments was
+  walked candidate by candidate; segment by segment choosing was not tried.
+- **Choosing among a 12-key's other kana by holding it**: the popup is
+  HeliBoard's own popup keys. On the emulator わ was held once and let go,
+  which wrote を, the first of its four; sliding to another was not tried.
+- **Mozc after an update of the app** (the dictionary copied again), and
+  before the phone's first unlock (Mozc waits for the unlock by design):
+  neither was walked.
 
 - **A real phone, and a real thumb.** Everything about how typing and swiping
   feel, how fast the engine is made on first use, memory, battery, the lock
@@ -1179,9 +1347,6 @@ learn-after rule. Second round, 2026-12-22:
 - **The swipe model under a real thumb**: it is in the build and reads on
   the emulator; the only real swipes it has met are its makers'. French with
   the model was not swiped on the emulator in this round.
-- **Japanese in the keyboard**: nothing built. The Android engine
-  (`libmozc.so`) has never been loaded on a phone or an emulator; what was
-  tried is the same engine built for the computer (§10).
 - **Adding a dictionary from inside the settings** after the door was shut:
   the code path was not touched and was not walked on the emulator.
 - TalkBack on the + and the Undo button (they have spoken names; not heard).
@@ -1195,7 +1360,7 @@ it was asked, and what the answer did:
    it in? **Yes. Done**: §8.
 2. **Mozc's build tools**: download bazelisk and Bazel 9.0.2, Android NDK r30
    and the libraries Mozc's build fetches, so that Japanese can be built?
-   **Yes. Done as far as the engine**: §10.
+   **Yes. Done**, and Japanese is built on it: §10.
 4. **HeliBoard's "open a dictionary file with the keyboard"**: keep it, or
    take it away so dictionaries are only added from inside the settings?
    **Taken away**: §13, row 8.
@@ -1210,7 +1375,29 @@ it was asked, and what the answer did:
    carried the words once on his devices**, so the door is changed once.
    Not built. Until then: Save a copy.
 
+**Taken as recommended in the fourth round** (Jim: every recommendation
+stands), each one line to change if he wants it otherwise:
+
+- Release builds carry Mozc for the two processor kinds phones use; the
+  emulator's kinds are in other builds only. An x86 device gets no Japanese
+  conversion from a release.
+- Space with nothing being composed writes a full-width space on the
+  Japanese keyboards.
+- A digit typed while composing joins the composition (and comes out
+  full-width when Mozc's first candidate is so: 第２回); typed alone it is a
+  plain digit.
+- What Mozc learns does not travel and is in no copy; it can be forgotten.
+
 **Still open:**
+
+10. **A picture of the flick while the finger moves** on the 12 keys (the
+    key's five kana around the finger, as Gboard draws them)? Recommended:
+    yes, as the next piece of Japanese, once he has typed on it and said
+    what else is wrong; today holding the key shows them.
+11. **Should what Japanese learns travel with eusync, as the words do?**
+    Recommended: not yet. It needs a reader, a writer and a merge rule of
+    ours for Mozc's history files; worth it only once he types Japanese
+    enough to miss it on a second phone.
 
 3. **The mark**: which of Q1 to Q6 (`docs/marks/eukeyboard-candidates.png`)?
    No recommendation: it is his eye. Q1 stands in.

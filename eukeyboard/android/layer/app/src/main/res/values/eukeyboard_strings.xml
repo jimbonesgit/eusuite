@@ -39,4 +39,27 @@
         <item quantity="one">typed %d time</item>
         <item quantity="other">typed %d times</item>
     </plurals>
+    <!-- Japanese (docs/EUKEYBOARD.md, section 10) -->
+    <string name="eu_subtype_japanese_romaji">%s (rōmaji)</string>
+    <string name="eu_subtype_japanese_12">%s (12 keys)</string>
+    <string name="layout_japanese_12">12 keys</string>
+    <string name="layout_functional_keys_japanese_12">Functional keys (12 keys)</string>
+    <string name="eu_japanese_title">Japanese</string>
+    <string name="eu_japanese_about">Japanese is converted by Mozc, inside the keyboard. What it learns from the words you choose stays in this phone, in the keyboard\'s own storage, in files of Mozc\'s own kind: eusync does not carry it and it is in no copy. Nothing is learnt in a password field, in a field that asks not to be learnt from, or while incognito.</string>
+    <string name="eu_japanese_ready">Mozc, dictionary %1$s</string>
+    <string name="eu_japanese_waiting">Mozc is started the first time a Japanese keyboard is shown</string>
+    <string name="eu_japanese_failed">Mozc could not be started on this phone. A Japanese keyboard types its letters or kana as they are.</string>
+    <string name="eu_japanese_forget">Forget what Japanese has learnt</string>
+    <string name="eu_japanese_forget_ask">Forget every choice Japanese has learnt from? Its dictionary stays, and your words above are not touched.</string>
+    <string name="eu_japanese_forgotten">Forgotten</string>
+    <string name="eu_japanese_not_forgotten">Could not be forgotten</string>
+    <string name="eu_licences_title">Licences of the parts</string>
+    <string name="eu_licences_summary">What the keyboard carries beside HeliBoard, each under its own licence</string>
+    <string name="eu_licences_swipe">Swipe engine (OpenSwipe, with LeanBitLab\'s changes)</string>
+    <string name="eu_licences_swipe_data">Swipe model: the data it was trained on</string>
+    <string name="eu_licences_mozc">Mozc, the Japanese converter</string>
+    <string name="eu_licences_mozc_dictionary">Mozc\'s dictionary</string>
+    <string name="eu_licences_mozc_credits">What Mozc itself is built on</string>
+    <string name="eu_licences_show">Show</string>
+    <string name="eu_licences_hide">Hide</string>
 </resources>

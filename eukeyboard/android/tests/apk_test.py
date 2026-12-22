@@ -101,7 +101,8 @@ def main(apk):
     if not any(n == "lib/arm64-v8a/libeuswipe.so" for n in libs): bad.append("no lib/arm64-v8a/libeuswipe.so: this build cannot swipe")
     if not any(n == "lib/arm64-v8a/libjni_latinime.so" for n in libs): bad.append("no lib/arm64-v8a/libjni_latinime.so")
     # ours, HeliBoard's, and AndroidX's own path library (open, Apache-2.0, part of the Compose toolkit the settings use)
-    strange = [n for n in libs if os.path.basename(n) not in ("libeuswipe.so", "libjni_latinime.so", "libandroidx.graphics.path.so")]
+    # and Mozc's (open, BSD-3-Clause, built by mozc-build.sh from the pinned commit)
+    strange = [n for n in libs if os.path.basename(n) not in ("libeuswipe.so", "libjni_latinime.so", "libandroidx.graphics.path.so", "libmozc.so")]
     if strange: bad.append(f"a library the layer does not know: {strange}")
     if any("latinimegoogle" in n for n in names): bad.append("Google's glide library is in the APK")
     for need in ("assets/euswipe/LICENSE-swipe-engine.txt", "assets/euswipe/FUTO-SWIPE-DATA-LICENSE.txt",
@@ -115,9 +116,32 @@ def main(apk):
         if not pin or got_model != pin.group(1): bad.append("the swipe model in the APK is not the pinned file (apply.py MODEL_SHA256)")
     elif os.environ.get("EUKEYBOARD_NEEDS_MODEL"):
         bad.append("no swipe model in a release build: run eukeyboard/fetch.sh --model first")
+    # Japanese: the two keyboards are always there; Mozc is there whole or not at all. Whole is its library for both
+    # kinds of processor phones have, its dictionary, the class it ties itself to, and every licence it comes under.
+    for need in ("assets/layouts/main/japanese_12.json", "assets/layouts/functional/functional_keys_japanese_12.json"):
+        if need not in names: bad.append(f"{need} is not in the APK")
+    mozc_libs = sorted(n.split("/")[1] for n in libs if os.path.basename(n) == "libmozc.so")
+    MOZC = ("assets/mozc/mozc.data", "assets/mozc/LICENSE-mozc.txt", "assets/mozc/LICENSE-mozc-dictionary.txt",
+            "assets/mozc/mozc-credits.html", "assets/mozc/CREDITS-mozc.txt")
+    mozc = bool(mozc_libs) or any(n.startswith("assets/mozc/") for n in names)
+    if mozc:
+        for need in MOZC:
+            if need not in names: bad.append(f"Mozc is in the APK without {need}")
+        for kind in ("arm64-v8a", "armeabi-v7a"):
+            if kind not in mozc_libs: bad.append(f"Mozc is in the APK without its library for {kind}")
+        with zipfile.ZipFile(apk) as z:
+            dex = b"".join(z.read(n) for n in names if re.fullmatch(r"classes\d*\.dex", n))
+            if "assets/mozc/mozc.data" in names and z.getinfo("assets/mozc/mozc.data").file_size < 10_000_000: bad.append("Mozc's dictionary in the APK is too small to be it")
+        for word in (b"Lcom/google/android/apps/inputmethod/libs/mozc/session/MozcJni;", b"evalCommand", b"onPostLoad", b"getDataVersion"):
+            if word not in dex: bad.append(f"the shrunk app lost {word.decode()}: Mozc's library could not tie itself to it")
+        if os.environ.get("EUKEYBOARD_NEEDS_MOZC") and mozc_libs != ["arm64-v8a", "armeabi-v7a"]:
+            bad.append(f"a release carries Mozc for the two kinds of processor phones have, not {mozc_libs}")
+    elif os.environ.get("EUKEYBOARD_NEEDS_MOZC"):
+        bad.append("no Mozc in a release build: run eukeyboard/fetch.sh --mozc, then eukeyboard/android/mozc-build.sh")
     if bad: sys.exit("eukeyboard's APK is not right:\n  " + "\n  ".join(bad))
     print(f"apk good: no network permission, no system backup, {sum(len(v) for v in seen.values())} parts open to other apps (all known), {len(perms)} permissions ({', '.join(sorted(p.split('.')[-1] for p in perms))}), "
-          f"swipe engine {'with its model' if model else 'WITHOUT a model (shape alone)'}, French and English dictionaries inside")
+          f"swipe engine {'with its model' if model else 'WITHOUT a model (shape alone)'}, French and English dictionaries inside, "
+          f"Japanese {'by Mozc (' + ', '.join(mozc_libs) + ') with its licences' if mozc else 'WITHOUT Mozc (keys as they are)'}")
 
 
 if __name__ == "__main__":

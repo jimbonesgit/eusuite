@@ -22,6 +22,10 @@
      "text": "Both dictionaries are inside. Put both on one layout and type either without switching: a real word of one language is never corrected into the other. Add more languages from dictionary files, in the settings."
     },
     {
+     "title": "Japanese",
+     "text": "Two Japanese keyboards, switched on in Languages & Layouts: rōmaji on the usual letters, and the 12 keys with flicks or repeated presses. What you type is turned into kana and kanji by Mozc, an open converter, inside the app with its dictionary: nothing is sent anywhere. Space converts, the row above the keys shows the choices."
+    },
+    {
      "title": "Suggestions and correction",
      "text": "Next-word suggestions, autocorrect you can turn down or off, and a bin on any suggestion you never want again, with Undo for a few seconds after."
     },
@@ -115,7 +119,8 @@
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
   "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
-  "No Japanese yet. Its engine (Mozc) is built and answers on the computer, in romaji and on the 12 keys; the keyboard does not use it yet. Until then Japanese needs another keyboard beside this one.",
+  "Japanese is new and has only been typed on an emulator, never on a real phone. On the 12 keys no picture shows the flick while your finger moves: hold a key to see its other kana. The length of the part being converted cannot be changed from the keyboard yet.",
+  "What Japanese learns from your choices stays on the phone: it is not in Save a copy and eusync does not carry it. You can make it forget, in Your words.",
   "Switching on a second language in Languages & Layouts switches the first off unless you switch that on too, or put both on one layout.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "It cannot bring in your words from Gboard yet.",
@@ -123,7 +128,7 @@
   "No voice typing of its own. There is no computer version."
  ],
  "source": "eukeyboard",
- "builton": "HeliBoard (GPL-3.0), which is built on Android's open keyboard. Swipe engine: OpenSwipe (MIT).",
+ "builton": "HeliBoard (GPL-3.0), which is built on Android's open keyboard. Swipe engine: OpenSwipe (MIT). Japanese: Mozc (BSD-3-Clause) with its open dictionary.",
  "shots": [
   {
    "file": "eukeyboard-keep.webp",
@@ -145,6 +150,8 @@
   {
    "date": "2026-12-22",
    "items": [
+    "Japanese: two keyboards, rōmaji and the 12 keys with flicks, converted by Mozc inside the app. Nothing is learnt in a password field or while incognito, and what it learns can be forgotten in Your words.",
+    "About has a page with the licence of every part the keyboard carries.",
     "Swiping now reads your stroke with the engine's trained model, which is inside the app.",
     "Another app can no longer hand the keyboard a dictionary file. Dictionaries are added from the settings, as before.",
     "One clear row above the keys: the word you typed is shown once, with one quiet +, amber only for a word you have typed before.",

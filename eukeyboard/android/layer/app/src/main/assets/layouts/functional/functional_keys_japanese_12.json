@@ -1,0 +1,29 @@
+[
+  [
+    { "$": "keyboard_state_selector", "alphabet": { "label": "emoji", "width": 0.2 } },
+    { "type": "placeholder" },
+    { "$": "keyboard_state_selector", "alphabet": { "label": "delete", "width": 0.2 } }
+  ],
+  [
+    { "$": "keyboard_state_selector", "alphabet": { "label": "left", "type": "function", "width": 0.2 } },
+    { "type": "placeholder" },
+    { "$": "keyboard_state_selector", "alphabet": { "label": "right", "type": "function", "width": 0.2 } }
+  ],
+  [
+    { "$": "keyboard_state_selector", "alphabet": { "label": "language_switch", "width": 0.2 }, "default": { "label": "shift", "width": 0.15 } },
+    { "type": "placeholder" },
+    { "$": "keyboard_state_selector", "alphabet": { "label": "space", "width": 0.2 }, "default": { "label": "delete", "width": 0.15 } }
+  ],
+  [
+    { "$": "keyboard_state_selector", "alphabet": { "label": "symbol_alpha", "width": 0.2 }, "default": { "label": "symbol_alpha", "width": 0.2 } },
+    { "$": "keyboard_state_selector", "symbols": { "label": "comma", "labelFlags": 1073741824 }, "moreSymbols": { "label": "comma", "labelFlags": 1073741824 }, "dpad": { "label": "comma", "labelFlags": 1073741824 } },
+    { "$": "keyboard_state_selector", "symbols": { "label": "numpad" } },
+    { "$": "keyboard_state_selector", "alphabet": { "type": "placeholder" }, "default": { "label": "space" } },
+    { "$": "keyboard_state_selector",
+      "symbols": { "$": "keyboard_state_selector", "dpadKeyEnabled": { "label": "dpad" } },
+      "dpad": { "label": "symbol" }
+    },
+    { "$": "keyboard_state_selector", "symbols": { "label": "period", "labelFlags": 1073741824 }, "moreSymbols": { "label": "period", "labelFlags": 1073741824 }, "dpad": { "label": "period", "labelFlags": 1073741824 } },
+    { "$": "keyboard_state_selector", "alphabet": { "label": "action", "width": 0.2, "labelFlags": 1073741824 }, "default": { "label": "action", "width": 0.15, "labelFlags": 1073741824 } }
+  ]
+]

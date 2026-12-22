@@ -7,7 +7,9 @@
 #                       not debuggable, shrunk (HeliBoard's "nouserlib" kind), signed with Android's debug key
 #   build.sh --release  the same, signed the family's one way (scripts/release/family-sign.sh: the release key,
 #                       carrying the move from the debug key): what a public release and euinstaller carry
-#                       It must hold the swipe model (eukeyboard/fetch.sh --model, once) and stops without it
+#                       It must hold the swipe model (eukeyboard/fetch.sh --model, once) and Mozc for Japanese
+#                       (eukeyboard/fetch.sh --mozc, then mozc-build.sh), and stops without either. It carries
+#                       Mozc for the two kinds of processor phones have; the other builds for the emulator's too
 #   build.sh --debug    a debuggable build that is not shrunk (HeliBoard's "debugNoMinify"), debug key: for looking
 #                       inside on an emulator. The same app id; never for typing on (it is slower)
 #   EUKEYBOARD_TESTS_ONLY=1 build.sh
@@ -38,6 +40,11 @@ JDK="${EUKEYBOARD_JDK:-$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2}"
 # said before the build, not after it (tests/apk_test.py checks the built APK for the same)
 [ "$RELEASE" = 0 ] || [ -n "$PACK" ] || [ -f "${EUKEYBOARD_SWIPE_MODEL:-$(cd "$REPO/.." && pwd)/eukeyboard-swipe-model}/swipe-model.bin" ] \
   || { echo "a release build needs the swipe model: run eukeyboard/fetch.sh --model once (docs/EUKEYBOARD.md §8)" >&2; exit 1; }
+# the same for Japanese: a release carries Mozc, built beside the repo (apply.py checks it is the pinned commit)
+MOZC="${EUKEYBOARD_MOZC_OUT:-$(cd "$REPO/.." && pwd)/eukeyboard-mozc-out}"
+[ "$RELEASE" = 0 ] || [ -n "$PACK" ] || [ -f "$MOZC/PIN" ] \
+  || { echo "a release build needs Mozc: run eukeyboard/fetch.sh --mozc, then eukeyboard/android/mozc-build.sh (docs/EUKEYBOARD.md §10)" >&2; exit 1; }
+[ "$RELEASE" = 0 ] || export EUKEYBOARD_RELEASE=1
 export JAVA_HOME="$JDK"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
@@ -95,5 +102,6 @@ fi
 "$BT/apksigner" verify "$OUT" >/dev/null 2>&1   # (its warnings about unsigned META-INF notes are of no account)
 # what must never ship, read from the APK itself
 [ "$RELEASE" = 0 ] || export EUKEYBOARD_NEEDS_MODEL=1   # what goes out to people swipes with the model
+[ "$RELEASE" = 0 ] || export EUKEYBOARD_NEEDS_MOZC=1    # and converts Japanese
 python3 -I "$HERE/tests/apk_test.py" "$OUT"
 echo "built: $OUT ($KIND$([ "$RELEASE" = 1 ] && echo ', family-signed'))"
