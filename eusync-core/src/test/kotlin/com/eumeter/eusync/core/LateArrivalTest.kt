@@ -200,7 +200,7 @@ class LateArrivalTest {
         fun shown(note: String, pulled: Int = 0, pushed: Int = 0, ok: Boolean = true) = SyncNote.shown(note, ok, true, pulled, pushed, 0, 0, skipped = true)
         assertEquals(quiet, shown(quiet))
         // until 2026-12-21 each of these three was shown as "nothing had changed here or in the folder"
-        assertEquals("waiting for the network \u2014 the phone has no network connection; nothing carried", shown("waiting for the network \u2014 the phone has no network connection; nothing carried"))
+        assertEquals("waiting for the network: the phone has no network connection; nothing carried", shown("waiting for the network: the phone has no network connection; nothing carried"))
         assertEquals("could not look in the folder for other devices' changes, trying again soon", shown("could not look in the folder for other devices' changes, trying again soon"))
         assertEquals("no look in the folder for 1 h 52 min before this one", shown(SyncNote.gapNote(112 * 60_000L)))
         assertEquals("1 up, 1 in the folder not taken yet", shown("1 up, 1 in the folder not taken yet", pushed = 1))

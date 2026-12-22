@@ -48,9 +48,9 @@ class LastCarriedLineTest {
 
     @Test
     fun `stops, removals and waits are trouble, summaries are not`() {
-        assertTrue(SyncNote.isTrouble("stopped by you at x — the next run carries on"))
-        assertTrue(SyncNote.isTrouble("stopped syncing — this device was removed"))
-        assertTrue(SyncNote.isTrouble("interrupted by the system — the next run carries on"))
+        assertTrue(SyncNote.isTrouble("stopped by you at x; the next run carries on"))
+        assertTrue(SyncNote.isTrouble("stopped syncing: this device was removed"))
+        assertTrue(SyncNote.isTrouble("interrupted by the system; the next run carries on"))
         assertTrue(SyncNote.isTrouble("sync failed: boom"))
         assertFalse(SyncNote.isTrouble(SyncNote.summarise(2, 1, 0, 0)))
         assertFalse(SyncNote.isTrouble(SyncNote.summarise(0, 0, 0, 0, skipped = true)))
@@ -60,8 +60,8 @@ class LastCarriedLineTest {
     @Test
     fun `a plain fact with no carry is shown as it is`() {
         assertEquals(
-            "shared in place — eumeter's backup keeps it fresh",
-            SyncNote.lastCarriedLine(0L, "shared in place — eumeter's backup keeps it fresh", now),
+            "shared in place: eumeter's backup keeps it fresh",
+            SyncNote.lastCarriedLine(0L, "shared in place: eumeter's backup keeps it fresh", now),
         )
         assertEquals("", SyncNote.lastCarriedLine(0L, "", now))
     }

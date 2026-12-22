@@ -125,7 +125,7 @@ object RefsPass {
 
     /** One line for the history; null when there is nothing to say. Never a line per piece. */
     fun note(o: Outcome): String? = when {
-        o.failed -> "eureferences: stopped \u2014 ${o.books.pass.error?.message ?: "it could not go on"}; the next run carries on"
+        o.failed -> "eureferences: stopped, ${o.books.pass.error?.message ?: "it could not go on"}; the next run carries on"
         o.whole.isNotEmpty() -> "${o.whole.size} PDF${if (o.whole.size == 1) "" else "s"} brought for eureferences (${mb(o.whole.values.sum())})" + (library(o)?.let { "; $it" } ?: "")
         o.libraryIn || o.libraryOut -> library(o)
         o.more -> "eureferences: part of your PDFs carried; the next run carries on"

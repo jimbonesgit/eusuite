@@ -21,7 +21,7 @@ object VaultDoor {
         return VaultCarry.State(
             carrying = true, running = running && offline == null, waiting = waiting, at = store.vaultAt(room.key),
             why = offline ?: store.revoked(room.key)?.let { "this device was removed from the record" } ?: store.vaultWhy(room.key),
-            line = if (RoomSync.vaultRunning) RoomSync.currentOp.substringAfter(" \u2014 ", "") else "",
+            line = if (RoomSync.vaultRunning) RoomSync.lastStep else "",
             stored = runCatching { VaultPass.stored(store.loadSyncState(SuitePass.stateKey(room.key)), store.vaultAt(room.key)) }.getOrNull(),
             left = runCatching { VaultPass.left(elsewhere) && !VaultPass.keeps(elsewhere) }.getOrDefault(false),
         )

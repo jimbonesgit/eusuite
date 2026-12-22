@@ -107,7 +107,7 @@ class RecordFolderMissingTest {
         )) {
             val failed = runCatching { run(mirror()) }
             assertTrue("the run stops", failed.exceptionOrNull() is RecordFolderMissingException)
-            assertTrue(failed.exceptionOrNull()!!.message!!.contains("is the drive mounted"))
+            assertTrue(failed.exceptionOrNull()!!.message!!.contains("Is the drive mounted"))
         }
         assertEquals("nothing deleted or changed on the far side", remoteBefore, remote.files.mapValues { it.value.toString(Charsets.UTF_8) })
         assertEquals("agreements kept", stateBefore, state.toMap())

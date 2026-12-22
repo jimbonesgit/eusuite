@@ -78,7 +78,7 @@ internal fun DevicesSection(
                         color = Eu.OnSurfaceWarm,
                     )
                     DeviceHint(
-                        "Once this computer — or anything else of yours — carries " +
+                        "Once this computer, or anything else of yours, carries " +
                             "the record, it appears here by name.",
                     )
                 }
@@ -251,14 +251,14 @@ internal fun DevicesSection(
                 DeviceHint(
                     "Removing a device tells it to stop. The next time it syncs it " +
                         "stands down, says it was removed, and stops carrying your " +
-                        "record — wherever it is.",
+                        "record, wherever it is.",
                 )
                 DeviceHint(
                     "That works because the device cooperates, which covers the " +
                         "ordinary cases: a phone you sold, a laptop you retired, " +
                         "someone who left. If you think a device is in the wrong " +
-                        "hands, also change the folder's own access — remove it " +
-                        "from the Drive share, or change the WebDAV password — " +
+                        "hands, also change the folder's own access (remove it " +
+                        "from the Drive share, or change the WebDAV password), " +
                         "because a device that has been tampered with can ignore " +
                         "this.",
                 )
@@ -289,7 +289,7 @@ internal fun DevicesSection(
                 DeviceHint(
                     "For the bad day: a device was lost, or something wrote to " +
                         "your record that shouldn't have. This removes everything " +
-                        "that device ever wrote, everywhere — your own entries are " +
+                        "that device ever wrote, everywhere. Your own entries are " +
                         "untouched.",
                 )
                 DeviceHint(
@@ -369,7 +369,7 @@ internal fun DevicesSection(
                     )
                     DeviceHint(
                         "This cannot be undone. If that device still has access " +
-                            "to the folder it can write again — cut it off first.",
+                            "to the folder it can write again: cut it off first.",
                     )
                 }
             },

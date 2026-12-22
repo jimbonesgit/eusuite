@@ -153,9 +153,9 @@ object ConflictSet {
                     name == "data.json" && room != null ->
                         "everything recorded in $room"
                     name == "data.json" ->
-                        "your whole eumeter record — every metric, entry and note"
+                        "your whole eumeter record: every metric, entry and note"
                     dir.endsWith("sessions") || name.startsWith("sessions.") ->
-                        "a list of the visits$inRoom — every session recorded there"
+                        "a list of the visits$inRoom: every session recorded there"
                     name.endsWith(".csv") && dir.endsWith("exports") ->
                         "a spreadsheet eumeter writes out of your record$inRoom"
                     name.endsWith(".csv") ->

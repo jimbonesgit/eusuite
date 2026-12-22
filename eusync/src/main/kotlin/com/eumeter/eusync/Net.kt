@@ -88,14 +88,14 @@ object Net {
                 cm.restrictBackgroundStatus ==
                 ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
             ) {
-                return "Data Saver is blocking eusync's background data — " +
+                return "Data Saver is blocking eusync's background data: " +
                     "allow “unrestricted data” for eusync in Android settings"
             }
             if (Build.VERSION.SDK_INT >= 28 &&
                 context.getSystemService(ActivityManager::class.java)
                     ?.isBackgroundRestricted == true
             ) {
-                return "Android is restricting eusync in the background — " +
+                return "Android is restricting eusync in the background: " +
                     "remove the battery/background restriction for eusync in settings"
             }
         }

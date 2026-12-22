@@ -235,7 +235,7 @@ class SuitePass(
 
         /** One line for the sync history. */
         fun note(): String = when {
-            error != null -> "family apps: stopped \u2014 ${error.message ?: error.javaClass.simpleName}; the next run carries on"
+            error != null -> "family apps: stopped, ${error.message ?: error.javaClass.simpleName}; the next run carries on"
             else -> "family apps: " + (digest() ?: result?.note() ?: "nothing to carry")
         }
     }

@@ -123,7 +123,7 @@ enum class TrayKind { IDLE, SYNCING, ERROR, OFFLINE }
  *  from a real error wherever they surface (DriveRest's fail-fast cause,
  *  syncAll's first error, the tray). */
 const val OFFLINE_MARK = "No internet connection"
-const val OFFLINE_NOTE = "Offline — waiting for a connection"
+const val OFFLINE_NOTE = "Offline, waiting for a connection"
 
 /** One cheap question, asked the same way everywhere: can this machine
  *  reach Google's API host right now? A bare TCP connect, 3 s at most; an
@@ -150,7 +150,7 @@ class Outcome(val note: String, val failed: Boolean = false, val offline: Boolea
 fun trayStatusText(kind: TrayKind, status: String): String = when (kind) {
     // The live line while carrying — the same words the window shows.
     TrayKind.SYNCING -> status.ifBlank { "Syncing…" }
-    TrayKind.ERROR -> ("Error — " + status.ifBlank { "sync failed" }).take(90)
+    TrayKind.ERROR -> ("Error: " + status.ifBlank { "sync failed" }).take(90)
     TrayKind.OFFLINE -> status.ifBlank { OFFLINE_NOTE }.take(90)
     TrayKind.IDLE -> status.ifBlank { "Idle" }.take(90)
 }
@@ -386,7 +386,7 @@ class SyncManager {
                     val r = mirror.syncOnePath(state, rel) ?: run {
                         // SAY WHY. A silent decline became a full walk that
                         // looked random from outside (Jim).
-                        val why = "quick pass couldn't carry $rel — running a full check"
+                        val why = "quick pass couldn't carry $rel, running a full check"
                         status.value = why
                         Forensics.note("${room.name}: $why")
                         DeskPrefs.addSyncEvent(room.name, ok = true, note = why)
@@ -427,7 +427,7 @@ class SyncManager {
             }
         // THEIRS: whatever changed remotely in journal/, in one listing.
         val got = (if (far) mirror.pullRecentChanges(state, eumeterWriterId()) else MirrorSync.Result(0, 0, 0, 0, skipped = true, looked = true)) ?: run {
-            val why = "quick pass couldn't list recent changes — running a full check"
+            val why = "quick pass couldn't list recent changes, running a full check"
             status.value = why
             Forensics.note("${room.name}: $why")
             DeskPrefs.addSyncEvent(room.name, ok = true, note = why)
@@ -544,7 +544,7 @@ class SyncManager {
                     com.eumeter.common.SafeFile.writeText(File(room.localDir, Revocations.FILE_NAME), Revocations.render(updated))
                 }
             }
-            throw IllegalStateException("stopped syncing — this device was removed$who")
+            throw IllegalStateException("stopped syncing: this device was removed$who")
         }
         carryDepth.incrementAndGet()
         com.eumeter.eusync.core.SyncInterrupt.reset()
@@ -625,7 +625,7 @@ class SyncManager {
             DeskPrefs.saveSyncState(room.key, state)
             DeskPrefs.addSyncEvent(
                 room.name, ok = true,
-                note = "stopped by you \u2014 nothing lost; the next run carries on",
+                note = "stopped by you, nothing lost; the next run carries on",
             )
             throw e
         } catch (e: Throwable) {
@@ -700,7 +700,7 @@ class SyncManager {
         }.getOrDefault(0L)
         val heavy = movedBytes >= HEAVY_SYNC_BYTES
         val note = if (heavy) {
-            result.note() + " · ${movedBytes / 1_048_576} MB — large transfer, " +
+            result.note() + " · ${movedBytes / 1_048_576} MB: large transfer, " +
                 "other devices will be slow until it finishes"
         } else result.note()
         DeskPrefs.putRoom(room.copy(lastSyncNote = note, lastSyncAt = System.currentTimeMillis()))
@@ -842,7 +842,7 @@ class SyncManager {
         val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() } ?: return Outcome("your record isn't carried yet", failed = true)
         val me = eumeterWriterId()
         val revoked = runCatching { File(main.localDir, Revocations.FILE_NAME).takeIf { it.isFile }?.readText() }.getOrNull()
-        if (Revocations.entryFor(Revocations.parse(revoked), me) != null) return Outcome("stopped syncing \u2014 this device was removed", failed = true)
+        if (Revocations.entryFor(Revocations.parse(revoked), me) != null) return Outcome("stopped syncing: this device was removed", failed = true)
         carryDepth.incrementAndGet()
         com.eumeter.eusync.core.SyncInterrupt.reset()
         try {
@@ -1065,7 +1065,7 @@ class SyncManager {
             return syncRoom(room, thorough = thorough, quick = !thorough)
         }
         val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
-            ?: return "\u201C${room.name}\u201D is shared in place \u2014 it travels with your record, " +
+            ?: return "\u201C${room.name}\u201D is shared in place: it travels with your record, " +
                 "which eusync is not carrying here yet"
         // the run stamps the room's own row and history itself (syncRoom, in-place rooms)
         val note = syncRoom(main, thorough = thorough, scope = recordRoomScope(room.name))
@@ -1124,7 +1124,7 @@ class SyncManager {
         val failed = !stopped && ok != list.size
         lookPlan = null
         carryDepth.decrementAndGet()
-        if (stopped) return Outcome("stopped by you \u2014 the next run carries on")
+        if (stopped) return Outcome("stopped by you; the next run carries on")
         // THE CONNECTION WENT mid-run: offline, not an error.
         if (failed && firstError?.contains(OFFLINE_MARK) == true) {
             error.value = null
@@ -1137,7 +1137,7 @@ class SyncManager {
             (if (roomsTotal == 1) "" else "s")
         return Outcome(
             parts.joinToString(", ").ifBlank { "nothing to carry" } +
-                (firstError?.let { " — $it" } ?: "") + (vaultProblem?.takeIf { recordOk }?.let { " — $it" } ?: ""),
+                (firstError?.let { ": $it" } ?: "") + (vaultProblem?.takeIf { recordOk }?.let { "; $it" } ?: ""),
             // the record went and the vault did not: said, and never shown as a plain success
             failed || (recordOk && vaultProblem != null),
             offline = !failed && recordOk && vaultProblem?.contains(OFFLINE_MARK) == true,
@@ -1156,7 +1156,7 @@ class SyncManager {
         val raw = e.message.orEmpty()
         return if (raw.contains("404")) {
             "eusync couldn't open that room on Drive. Being given access isn't " +
-                "enough on its own \u2014 open the room's Drive link once in your " +
+                "enough on its own: open the room's Drive link once in your " +
                 "browser, with the same Google account eusync uses, then join again. " +
                 "Check too that the host really shared it with this account."
         } else {
@@ -1355,7 +1355,7 @@ class SyncManager {
             key = resolved.id, name = roomName, recipe = "gdrive",
             endpoint = JSONObject().put("folderId", resolved.id),
             localDir = "", hosting = true,
-            lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
+            lastSyncNote = "shared in place: eumeter's backup keeps it fresh",
             displayName = yourName.trim(),
             displayNameAt = if (yourName.isNotBlank()) System.currentTimeMillis() else 0L,
         )
@@ -2152,7 +2152,7 @@ private fun runApp(args: Array<String>) = application {
         // Guarded end to end (PlainTray.kt): an icon that cannot be drawn never ends eusync.
         PlainTray(
             iconResource = trayIconName(),
-            tooltip = "eusync — ${trayStatusText(kind, status)}",
+            tooltip = "eusync: ${trayStatusText(kind, status)}",
             statusLine = trayStatusText(kind, status),
             windowVisible = windowVisible,
             onQuickSync = doQuickSync,
@@ -2322,7 +2322,7 @@ private fun EusyncWindow(manager: SyncManager) {
             Text("eusync", style = MaterialTheme.typography.headlineMedium,
                 color = Eu.OnSurfaceWarm)
             Text(
-                "all of eumeter's backup and sync — your record across devices, " +
+                "all of eumeter's backup and sync: your record across devices, " +
                     "shared rooms across people. eumeter itself never touches " +
                     "the internet; eusync is the only thing that does.",
                 style = MaterialTheme.typography.bodyMedium, color = Eu.OnSurfaceMuted,
@@ -2336,11 +2336,11 @@ private fun EusyncWindow(manager: SyncManager) {
             // as a choice that mattered. The carrier is picked next either way;
             // a record already there flows down, one here goes up.
             ChoiceCard(
-                title = "I already use eumeter — here or on another device",
+                title = "I already use eumeter, here or on another device",
                 sub = "eusync finds eumeter's home on this computer, then you pick " +
                     "where your record is carried: Drive or your own server. A " +
                     "record already there flows down onto this computer, one here " +
-                    "goes up — and from then on both ways.",
+                    "goes up, and from then on both ways.",
                 onClick = {
                     wizardLocalDir = DeskPrefs.ensureEumeterHome()
                     recordWizard = 2
@@ -2355,7 +2355,7 @@ private fun EusyncWindow(manager: SyncManager) {
             )
             Spacer(Modifier.height(4.dp2p()))
             Text(
-                "Shared rooms — joining, sharing — live on the next screen, once " +
+                "Shared rooms (joining, sharing) live on the next screen, once " +
                     "you're set up.",
                 style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
             )
@@ -2393,7 +2393,7 @@ private fun EusyncWindow(manager: SyncManager) {
             text = {
                 Text(
                     "Your eumeter home is ready at $path, and the eumeter app is " +
-                        "pointed at it. Open it and start recording — come back here " +
+                        "pointed at it. Open it and start recording. Come back here " +
                         "whenever you want syncing or shared rooms.",
                 )
             },
@@ -2441,12 +2441,12 @@ private fun EusyncWindow(manager: SyncManager) {
                     // your phone already made, or makes it.
                     Text(
                         if (DeskPrefs.driveClientReady()) {
-                            "Sign in and you're done — eusync finds the " +
+                            "Sign in and you're done: eusync finds the " +
                                 "\u201Ceumeter\u201D folder your phone already made " +
                                 "(or makes it) and starts carrying your record. " +
                                 "It can never see anything else in your Drive."
                         } else {
-                            "Unavailable in this build \u2014 it was packaged without " +
+                            "Unavailable in this build: it was packaged without " +
                                 "a Google sign-in key. Your own server works, and " +
                                 "needs no account."
                         },
@@ -2465,7 +2465,7 @@ private fun EusyncWindow(manager: SyncManager) {
                             "On your phone, open eusync: its \u201CYour record\u201D card " +
                                 "says drive or server. Match it here and the two devices " +
                                 "meet in the same place. Starting completely fresh? " +
-                                "Either choice works — your phone can join later.",
+                                "Either choice works: your phone can join later.",
                             style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                         )
                     }
@@ -2591,7 +2591,7 @@ private fun EusyncWindow(manager: SyncManager) {
                         if (candidates.isEmpty()) {
                             Text(
                                 "No unshared rooms in your eumeter folder yet. Make the " +
-                                    "room in eumeter first — it appears here by itself.",
+                                    "room in eumeter first: it appears here by itself.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Eu.OnSurfaceMuted,
                             )
@@ -2631,7 +2631,7 @@ private fun EusyncWindow(manager: SyncManager) {
                                     "record as well. Sharing TAKES IT OUT of your personal " +
                                     "data: from then on this room's content lives only in " +
                                     "the room, visible to everyone you share it with. " +
-                                    "Nothing already recorded is deleted — but it stops " +
+                                    "Nothing already recorded is deleted, but it stops " +
                                     "being part of your private record, and undoing it " +
                                     "later does not put it back automatically.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -2642,7 +2642,7 @@ private fun EusyncWindow(manager: SyncManager) {
                             val leaf = picked!!.substringAfterLast('/')
                             Text(
                                 "\u201C$leaf\u201D is inside \u201C$parentPath\u201D. Anyone " +
-                                    "already in \u201C$parentPath\u201D can reach it already — " +
+                                    "already in \u201C$parentPath\u201D can reach it already: " +
                                     "that is what being inside means. This invite ADDS " +
                                     "people who get \u201C$leaf\u201D and nothing above it.",
                                 style = MaterialTheme.typography.labelSmall,
@@ -2652,7 +2652,7 @@ private fun EusyncWindow(manager: SyncManager) {
                             Text(
                                 "This room's folder becomes reachable by whoever you give " +
                                     "the invite to. Your record and your other rooms stay " +
-                                    "private — they are never part of it. Rooms inside this " +
+                                    "private: they are never part of it. Rooms inside this " +
                                     "one come with it, the way a shared folder works.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Eu.OnSurfaceMuted,
@@ -2663,10 +2663,10 @@ private fun EusyncWindow(manager: SyncManager) {
                             singleLine = true, modifier = Modifier.fillMaxWidth())
                         Text(
                             if (hadDefault) {
-                                "Filled in from your default name — change it here to go " +
+                                "Filled in from your default name. Change it here to go " +
                                     "by something else in this room only."
                             } else {
-                                "Pseudonym here, full name there — each room keeps its " +
+                                "Pseudonym here, full name there: each room keeps its " +
                                     "own name for you."
                             },
                             style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
@@ -2715,7 +2715,7 @@ private fun EusyncWindow(manager: SyncManager) {
                         }
                     }) {
                         EuLabel(
-                            if (leavesPersonal) "Share — take it out of personal"
+                            if (leavesPersonal) "Share: take it out of personal"
                             else "Share this room",
                             color = if (leavesPersonal) MaterialTheme.colorScheme.error
                             else Eu.AmberGlow,
@@ -2758,7 +2758,7 @@ private fun EusyncWindow(manager: SyncManager) {
                         label = { EuLabel("Your name here") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "Stamped on what you record in THIS room only — every " +
+                        "Stamped on what you record in THIS room only: every " +
                             "room keeps its own name for you.",
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
@@ -2788,7 +2788,7 @@ private fun EusyncWindow(manager: SyncManager) {
         } else InviteCodec.encodeDrive(room.name, room.endpoint.optString("folderId"))
         AlertDialog(
             onDismissRequest = { inviteFor = null },
-            title = { Text("Invite — ${room.name}") },
+            title = { Text("Invite: ${room.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -2796,14 +2796,14 @@ private fun EusyncWindow(manager: SyncManager) {
                     }
                     Text(
                         if (room.recipe == "webdav") {
-                            "This invite doesn't expire and it CARRIES access — treat " +
+                            "This invite doesn't expire and it CARRIES access: treat " +
                                 "it like a key, not a link. Send it privately, and " +
                                 "change the server password/token to revoke every one " +
                                 "you've handed out."
                         } else {
                             "This invite doesn't expire, but it opens nothing by " +
                                 "itself: it only names the room. Drive permissions " +
-                                "decide who gets in — manage them from the phone's " +
+                                "decide who gets in: manage them from the phone's " +
                                 "Access card.\n\nWhoever you send it to taps the room " +
                                 "once in Google's own chooser (under \u201CShared with me\u201D) to finish joining; " +
                                 "Google requires that and an invite can't do it for " +
@@ -3063,7 +3063,7 @@ private fun MainView(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (paused) "Paused \u2014 nothing runs on its own" else "Runs on its own",
+                    if (paused) "Paused: nothing runs on its own" else "Runs on its own",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
@@ -3079,7 +3079,7 @@ private fun MainView(
             color = Eu.OnSurfaceWarm)
         if (mainEntry == null) {
             Text(
-                "Your record stays on this computer until it's carried — set up " +
+                "Your record stays on this computer until it's carried: set up " +
                     "where it syncs and eusync keeps it flowing in the background.",
                 style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted,
             )
@@ -3327,7 +3327,7 @@ private fun MainView(
                                             paths.size > 60 ->
                                                 "+ ${paths.size - 60} more not listed"
                                             shown > paths.size && paths.isNotEmpty() ->
-                                                "+ ${shown - paths.size} more — the list is " +
+                                                "+ ${shown - paths.size} more: the list is " +
                                                     "capped at 200 per run"
                                             shown > 0 && paths.isEmpty() ->
                                                 "File names weren't kept for this run"
@@ -3374,7 +3374,7 @@ private fun MainView(
                                                     "Checked this computer and the folder. Only files " +
                                                         "that had changed were opened" + (
                                                         if (e.movedCount > 0) {
-                                                            " \u2014 ${e.movedCount} needed carrying."
+                                                            ": ${e.movedCount} needed carrying."
                                                         } else "; none had."
                                                         )
                                                 },
@@ -3495,9 +3495,9 @@ private fun RoomCard(
             if (conflictCount > 0) {
                 Text(
                     if (conflictCount == 1) {
-                        "Both versions of a file were kept — see Conflicts below."
+                        "Both versions of a file were kept. See Conflicts below."
                     } else {
-                        "Both versions of $conflictCount files were kept — " +
+                        "Both versions of $conflictCount files were kept: " +
                             "see Conflicts below."
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -3563,7 +3563,7 @@ private fun RoomCard(
                     EuLabel(
                         when {
                             confirmRemove && room.kind == "main" ->
-                                "Sure? Stops syncing only — your record stays"
+                                "Sure? Stops syncing only: your record stays"
                             confirmRemove -> "Sure? Stops carrying only"
                             room.kind == "main" -> "Stop carrying"
                             else -> "Remove"
@@ -3621,7 +3621,7 @@ private fun NamesCard() {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
             Text("Names & identity", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Names live here in eusync — eumeter itself stays nameless. " +
+                "Names live here in eusync: eumeter itself stays nameless. " +
                     "The default name is what rooms suggest; every room can " +
                     "override it with its own.",
                 style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
@@ -3651,15 +3651,15 @@ private fun DriveCard(manager: SyncManager, job: (String, suspend () -> Unit) ->
             Text(
                 when {
                     connected -> "Connected. eusync sees only the " +
-                        "\u201Ceumeter\u201D folder it created \u2014 nothing else in " +
+                        "\u201Ceumeter\u201D folder it created, nothing else in " +
                         "your Drive."
                     // A keyless build must not promise a wizard that will
                     // dead-end the moment it's opened.
                     !DeskPrefs.driveClientReady() ->
-                        "Not available in this build \u2014 it was packaged " +
+                        "Not available in this build: it was packaged " +
                             "without a Google sign-in key. Syncing to your own " +
                             "server works and needs no account."
-                    else -> "Only needed when something syncs via Drive \u2014 " +
+                    else -> "Only needed when something syncs via Drive: " +
                         "you'll be asked at the moment it's required, and " +
                         "signing in is the whole step."
                 },
@@ -3716,7 +3716,7 @@ private fun DriveCard(manager: SyncManager, job: (String, suspend () -> Unit) ->
                             val text = String(manager.driveRest().download(id), Charsets.UTF_8)
                             "Reads: \u201C$text\u201D \u2192 FACT 4 (the desktop inherits the phone's pick): YES"
                         }.getOrElse {
-                            "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
+                            "Failed: ${it.message} \u2192 FACT 4: NO: each device must pick for itself"
                         }
                     }
                 }) { EuLabel("Read it here") }
@@ -3733,7 +3733,7 @@ private fun HowItRuns() {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
             var interval by remember { mutableStateOf(DeskPrefs.syncIntervalMin.toString()) }
             Text(
-                "Rooms live inside your eumeter folder (rooms/) — they appear " +
+                "Rooms live inside your eumeter folder (rooms/): they appear " +
                     "in the eumeter app by themselves.",
                 style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
             )
@@ -3854,7 +3854,7 @@ private fun ConnectDriveDialog(
                     )
                     Text(
                         "eusync only ever sees the one \u201Ceumeter\u201D folder it " +
-                            "creates itself — never the rest of your Drive.",
+                            "creates itself, never the rest of your Drive.",
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
                 } else {
@@ -3864,13 +3864,13 @@ private fun ConnectDriveDialog(
                     Text(
                         "Whoever packaged this copy of eusync left out its Google " +
                             "sign-in key, so the Drive button can't work here. " +
-                            "Nothing you did — and nothing you can fix from inside " +
+                            "Nothing you did, and nothing you can fix from inside " +
                             "the app.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
                         "What you can do now: go back and choose \u201CMy own " +
-                            "server\u201D, which needs no Google account at all — or " +
+                            "server\u201D, which needs no Google account at all, or " +
                             "ask whoever gave you eusync for a build with Drive " +
                             "switched on.",
                         style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted,
@@ -4098,7 +4098,7 @@ private fun JoinDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp2p()),
                 ) {
                 Text(
-                    "Paste the invite — a eusync code, a Drive folder link, or a " +
+                    "Paste the invite: a eusync code, a Drive folder link, or a " +
                         "server URL all work.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -4108,7 +4108,7 @@ private fun JoinDialog(
                     label = { EuLabel("Your name in this room") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(
-                    "Pseudonym here, full name there — this room keeps its own " +
+                    "Pseudonym here, full name there: this room keeps its own " +
                         "name for you.",
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )

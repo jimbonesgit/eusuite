@@ -246,11 +246,11 @@ class EusyncWorker(
                 // and eumeter is told it is a wait, not a failed carry.
                 store.addSyncEvent(
                     main.name, ok = true, skipped = true,
-                    note = "waiting for the network — $why; nothing carried",
+                    note = "waiting for the network: $why; nothing carried",
                 )
                 reportToEumeter(
                     applicationContext, false,
-                    "waiting to sync — $why (carries itself when the network is back)",
+                    "waiting to sync: $why (carries itself when the network is back)",
                     waiting = true,
                 )
             }
@@ -392,7 +392,7 @@ class EusyncWorker(
             val rev = store.revoked(room.key)
             if (rev != null) {
                 val who = rev.byName.takeIf { it.isNotBlank() }?.let { " by $it" } ?: ""
-                val why = "stopped syncing — this device was removed$who"
+                val why = "stopped syncing: this device was removed$who"
                 store.putRoom(room.copy(lastSyncNote = why))
                 store.addSyncEvent(room.name, ok = false, note = why)
                 reportToEumeter(
@@ -413,12 +413,12 @@ class EusyncWorker(
                 if (room.kind == "main") {
                     reportToEumeter(
                         applicationContext, false,
-                        "not signed in — open eusync once to reconnect the account",
+                        "not signed in: open eusync once to reconnect the account",
                     )
                 }
                 store.putRoom(room.copy(lastSyncNote = "failed: not signed in"))
                 // The history must say what eumeter is told (Jim).
-                store.addSyncEvent(room.name, ok = false, note = "not signed in — open eusync once to reconnect the account")
+                store.addSyncEvent(room.name, ok = false, note = "not signed in: open eusync once to reconnect the account")
                 // Same class of problem as a consent bounce, same answer: it
                 // will never clear on its own, so say so once rather than
                 // retry in silence forever.
@@ -502,9 +502,9 @@ class EusyncWorker(
                     val who = e.message ?: com.eumeter.eusync.core.SyncInterrupt.STOPPED_BY_YOU
                     // WHERE IT STOOD, so the screen can answer "where was
                     // it?" after the live line is gone.
-                    val at = RoomSync.lastOp.substringAfter(" \u2014 ", "").ifBlank { null }
+                    val at = RoomSync.lastStep.ifBlank { null }
                     store.putRoom(room.copy(
-                        lastSyncNote = who + (at?.let { " at $it" } ?: "") + " — the next run carries on",
+                        lastSyncNote = who + (at?.let { " at $it" } ?: "") + "; the next run carries on",
                     ))
                     stopped = true
                 } else if (e !is SyncBusyException) {
@@ -848,12 +848,12 @@ class EusyncWorker(
         store.addSyncEvent(main.name, ok = false, note = "nothing has synced for $days days")
         reportToEumeter(
             applicationContext, false,
-            "nothing has synced for $days days — open eusync to check",
+            "nothing has synced for $days days: open eusync to check",
         )
         notifyNeedsAttention(
             applicationContext,
             title = "eusync hasn't synced in $days days",
-            body = "Tap to check — it may have been stopped by battery settings.",
+            body = "Tap to check: it may have been stopped by battery settings.",
             since = main.lastSyncAt,
         )
     }
@@ -883,7 +883,7 @@ class EusyncWorker(
     private fun notifyNeedsAttention(
         context: Context,
         title: String = "eusync has stopped syncing",
-        body: String = "Google needs you to sign in again — tap to reconnect.",
+        body: String = "Google needs you to sign in again. Tap to reconnect.",
         /** When the record was last carried, so the notification can say
          *  since when — "stopped" with no date left people guessing
          *  whether it meant an hour or a month. 0 = never carried. */

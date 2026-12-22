@@ -79,7 +79,7 @@ object DriveAuth {
                 val json = JSONObject(it.body?.string() ?: "{}")
                 if (!it.isSuccessful) throw IOException("token exchange failed: $json")
                 return json.optString("refresh_token").takeIf { t -> t.isNotBlank() }
-                    ?: throw IOException("Google sent no refresh token — remove the app at " +
+                    ?: throw IOException("Google sent no refresh token: remove the app at " +
                         "myaccount.google.com/permissions and connect again")
             }
         }

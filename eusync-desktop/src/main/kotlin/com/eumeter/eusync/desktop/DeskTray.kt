@@ -93,7 +93,7 @@ fun DeskTray(
             onQuit = { SwingUtilities.invokeLater { quit() } },
         )
         withContext(Dispatchers.IO) {
-            guarded { tray.setTooltip("eusync — $statusLine"); tray.setMenu(menu) }
+            guarded { tray.setTooltip("eusync: $statusLine"); tray.setMenu(menu) }
         }
     }
 

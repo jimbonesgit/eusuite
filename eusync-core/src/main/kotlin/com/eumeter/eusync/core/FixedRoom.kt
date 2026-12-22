@@ -197,7 +197,7 @@ class FixedRoomEndpoint(
             }
         }
         throw IllegalStateException(
-            "This room has no free journal slot for a new device — the host adds more from the room's page in eusync.",
+            "This room has no free journal slot for a new device: the host adds more from the room's page in eusync.",
         )
     }
 

@@ -135,7 +135,7 @@ class ShareTest(private val store: EusyncStore) {
         out.appendLine("  fact 2 (joiner \u2192 host through a host-created file): YES")
         out.appendLine("  fact 3 (several files in one pick): " + (if ("fact3=yes" in verdict) "YES" else "NO"))
         out.appendLine("  listing shows picked files: " + (if ("list=yes" in verdict) "YES" else "NO"))
-        out.appendLine("  unpicked file invisible: " + (if ("unpicked=invisible" in verdict) "YES" else "NO \u2014 it was readable"))
+        out.appendLine("  unpicked file invisible: " + (if ("unpicked=invisible" in verdict) "YES" else "NO: it was readable"))
         return out.toString()
     }
 
@@ -155,21 +155,21 @@ class ShareTest(private val store: EusyncStore) {
         val a = named.firstOrNull { it.second == "a.txt" }?.first
         val slot = named.firstOrNull { it.second == "slot.txt" }?.first
         if (a == null || slot == null) {
-            out.appendLine("a.txt and slot.txt were not both picked \u2014 run again and select both.")
+            out.appendLine("a.txt and slot.txt were not both picked: run again and select both.")
             return out.toString()
         }
         save(JSONObject().put("role", "joiner").put("aId", a).put("slotId", slot))
 
         progress("Reading a.txt\u2026")
         val a1 = runCatching { String(rest.download(a), Charsets.UTF_8) }
-            .getOrElse { return out.appendLine("Reading a.txt FAILED: ${it.message} \u2014 a picked file is not readable at all.").toString() }
+            .getOrElse { return out.appendLine("Reading a.txt FAILED: ${it.message}: a picked file is not readable at all.").toString() }
         out.appendLine("a.txt reads: \u201C${a1.lines().first()}\u201D (baseline: a picked file is readable)")
         val bId = a1.lines().firstOrNull { it.startsWith("b=") }?.removePrefix("b=")?.trim()
 
         progress("Trying b.txt, which was never picked\u2026")
         val unpicked = if (bId.isNullOrBlank()) "unknown (no b id in a.txt)" else {
             runCatching { String(rest.download(bId), Charsets.UTF_8) }
-                .fold({ "READABLE \u2014 unexpected" }, { "invisible (${it.message?.take(60)})" })
+                .fold({ "READABLE: unexpected" }, { "invisible (${it.message?.take(60)})" })
         }
         out.appendLine("b.txt (never picked): $unpicked")
 
@@ -198,8 +198,8 @@ class ShareTest(private val store: EusyncStore) {
         }
         val fact1 = when {
             v2 == null -> "unknown (the host never rewrote within ${waitMs / 60_000} minutes)"
-            v2.isEmpty() -> "NO \u2014 a.txt became unreadable after the host's rewrite"
-            else -> "YES \u2014 now reads \u201C${v2.lines().first()}\u201D"
+            v2.isEmpty() -> "NO: a.txt became unreadable after the host's rewrite"
+            else -> "YES: now reads \u201C${v2.lines().first()}\u201D"
         }
         out.appendLine("\nFACT 1 (picked file readable after in-place rewrite): $fact1")
         val verdict = findings + "fact1=${if (fact1.startsWith("YES")) "yes" else "no"}\n"
@@ -207,7 +207,7 @@ class ShareTest(private val store: EusyncStore) {
         out.appendLine("Verdict written to slot.txt for the host to read.")
         out.appendLine()
         out.appendLine("SUMMARY")
-        out.appendLine("  fact 1: " + fact1.substringBefore(" \u2014"))
+        out.appendLine("  fact 1: " + fact1.substringBefore(": "))
         out.appendLine("  fact 2 (upload into a host-owned picked file): YES (the host's screen confirms it read it)")
         out.appendLine("  fact 3 (several files in one pick): " + (if (fact3) "YES" else "NO"))
         out.appendLine("  listing shows picked files: " + (if (!listed.isNullOrEmpty()) "YES" else "NO"))

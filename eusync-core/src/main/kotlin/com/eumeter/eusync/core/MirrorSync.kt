@@ -97,7 +97,7 @@ interface LocalTree {
  * message is what the sync status says.
  */
 class RecordFolderMissingException : java.io.IOException(
-    "the record folder is missing \u2014 is the drive mounted? Nothing was changed.",
+    "the record folder is missing. Is the drive mounted? Nothing was changed.",
 )
 
 class MirrorSync(
@@ -347,8 +347,8 @@ class MirrorSync(
         // listing) — the counters MUST move on screen, or a long walk is
         // indistinguishable from a hang.
         onProgress(
-            "listing ${prefix.ifEmpty { "the folder" }} \u2014 " +
-                "${dirs.size} folders, ${files.size} files so far",
+            "listing ${prefix.ifEmpty { "the folder" }} (" +
+                "${dirs.size} folders, ${files.size} files so far)",
         )
         listRequests++
         // Between listings is a safe place to stop: nothing is half-written.
@@ -817,7 +817,7 @@ class MirrorSync(
                     return
                 }
                 if (known == null || mineMd5 != known.localMd5) {
-                    onProgress("$path changed here and in the folder — left for the full check")
+                    onProgress("$path changed here and in the folder, left for the full check")
                     untaken += "$path: changed here and in the folder, left for the full check"
                     return
                 }
@@ -982,7 +982,7 @@ class MirrorSync(
         // it deleted HERE — and the walk would delete them THERE. No walk on
         // a listing with a hole in it; the next run looks again.
         val localFiles = (local.listedFiles() ?: throw java.io.IOException(
-            "a local folder could not be listed \u2014 nothing was changed; the next sync tries again",
+            "a local folder could not be listed: nothing was changed; the next sync tries again",
         )).filterTo(mutableSetOf()) {
             inScope(it) && !ConflictSet.isConflictName(it.substringAfterLast('/'))
         }
@@ -1180,11 +1180,11 @@ class MirrorSync(
                 return local.stat(path) != nowStat
             }
             fun leftForNextRun() {
-                onProgress("$path changed here during the check \u2014 left for the next run")
+                onProgress("$path changed here during the check, left for the next run")
                 skippedUnreadable++
             }
             if (hasLocal && !localUsable) {
-                onProgress("could not read $path — left for the next run")
+                onProgress("could not read $path (left for the next run)")
                 skippedUnreadable++
                 continue
             }
@@ -1265,7 +1265,7 @@ class MirrorSync(
                         // SECOND LOOK before a deletion travels: the file is
                         // here after all (a listing that came back short — SAF
                         // providers do). Nothing is deleted; next run decides.
-                        onProgress("$path is still here \u2014 left for the next run")
+                        onProgress("$path is still here, left for the next run")
                         skippedUnreadable++
                     } else {
                         // Locally healed away, remote unchanged — propagate.

@@ -79,7 +79,7 @@ object BooksPass {
 
     /** One line for the history; null when there is nothing to say. */
     fun note(o: Outcome): String? = when {
-        o.failed -> "eubooks: stopped \u2014 ${o.pass.error?.message?.take(200) ?: "it could not go on"}; the next run carries on"
+        o.failed -> "eubooks: stopped, ${o.pass.error?.message?.take(200) ?: "it could not go on"}; the next run carries on"
         o.more -> "eubooks: part of your books carried; the next run carries on"
         o.moved -> "eubooks: " + listOfNotNull("sent".takeIf { o.sent > 0 }, "brought here".takeIf { o.brought > 0 }).joinToString(", ").ifEmpty { "settled" }
         else -> null

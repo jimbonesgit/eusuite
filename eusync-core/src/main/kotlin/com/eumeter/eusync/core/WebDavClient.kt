@@ -87,10 +87,10 @@ class WebDavClient(
                     if (resp.code == 401) {
                         "server rejected the username/password (HTTP 401). Note: " +
                             "many providers (Koofr, Nextcloud with 2FA…) require an " +
-                            "APP password generated in their settings — the normal " +
+                            "APP password generated in their settings: the normal " +
                             "login password won't work over WebDAV."
                     } else {
-                        "server refused listing (HTTP ${resp.code}) — check URL and credentials"
+                        "server refused listing (HTTP ${resp.code}): check URL and credentials"
                     },
                 )
             }
@@ -223,7 +223,7 @@ class WebDavClient(
             .build()
         http.newCall(req).execute().use { resp ->
             if (resp.code !in 200..299) {
-                throw HttpRefused(resp.code, "upload failed: HTTP ${resp.code} — the invite may be view-only")
+                throw HttpRefused(resp.code, "upload failed: HTTP ${resp.code}: the invite may be view-only")
             }
             return cleanSig(resp.header("ETag")) ?: runCatching { stat(url)?.sig }.getOrNull()
         }

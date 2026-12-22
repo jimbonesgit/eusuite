@@ -430,10 +430,10 @@ private fun EusyncApp(store: EusyncStore) {
                 // account first, and leave the developer detail after it.
                 10 -> "Google sign-in isn't switched on in this build of " +
                     "eusync, so Drive can't be used here. You can still sync " +
-                    "with your own server, which needs no account \u2014 or ask " +
+                    "with your own server, which needs no account, or ask " +
                     "whoever gave you eusync for an updated build.\n\n" +
                     "(Developer: register this package + signing SHA-1 as an " +
-                    "Android OAuth client \u2014 eusync/README.md.)"
+                    "Android OAuth client: eusync/README.md.)"
                 12501 -> null  // user backed out — not an error
                 else -> "Sign-in failed: ${it.message}"
             }
@@ -531,7 +531,7 @@ private fun EusyncApp(store: EusyncStore) {
     fun roomsDir(): androidx.documentfile.provider.DocumentFile {
         val base = baseFolder ?: throw IllegalStateException("Confirm your eumeter folder first.")
         val baseDir = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, Uri.parse(base))
-            ?: throw IllegalStateException("The eumeter folder is gone — re-confirm it.")
+            ?: throw IllegalStateException("The eumeter folder is gone: re-confirm it.")
         return baseDir.findFile("rooms")?.takeIf { it.isDirectory }
             ?: baseDir.createDirectory("rooms")
             ?: throw IllegalStateException("Cannot create rooms folder.")
@@ -693,7 +693,7 @@ private fun EusyncApp(store: EusyncStore) {
         if (room.kind == "main") { syncOneRoom(room, thorough); return }
         if (room.mirrored) { syncOneRoom(room, thorough); return }
         val main = rooms.firstOrNull { it.kind == "main" && it.mirrored } ?: run {
-            error = "\u201C${room.name}\u201D is shared in place — it travels with your record, " +
+            error = "\u201C${room.name}\u201D is shared in place: it travels with your record, " +
                 "which eusync is not carrying yet."
             return
         }
@@ -999,7 +999,7 @@ private fun EusyncApp(store: EusyncStore) {
                     .putExtra(extraKey, roomUid)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }.onFailure { error = "Couldn't reach eumeter — is it installed?" }
+        }.onFailure { error = "Couldn't reach eumeter. Is it installed?" }
     }
 
     /** Identity flows eusync → eumeter as a quiet broadcast (a name save
@@ -1046,7 +1046,7 @@ private fun EusyncApp(store: EusyncStore) {
         val raw = e.message.orEmpty()
         return if (raw.contains("404")) {
             "eusync couldn't open that room. On Google Drive, being given " +
-                "access isn't enough on its own — you also have to point " +
+                "access isn't enough on its own: you also have to point " +
                 "eusync at the folder once, in Google's own chooser, and " +
                 "that step is what lets it read the room. Try joining again; " +
                 "when the chooser opens, look under “Shared with me” (not " +
@@ -1085,7 +1085,7 @@ private fun EusyncApp(store: EusyncStore) {
                     val folderId = payload.folderId
                         ?: throw IllegalStateException("Invite has no folder id.")
                     val acct = currentAccount() ?: throw IllegalStateException(
-                        "This room lives on Google Drive — sign in first.",
+                        "This room lives on Google Drive: sign in first.",
                     )
                     val client = DriveClient(context, acct)
                     // The folder was created by the HOST's eusync, so under
@@ -1129,7 +1129,7 @@ private fun EusyncApp(store: EusyncStore) {
                             "Google let eusync open “${meta.name}” (the pick worked, " +
                                 "and this account is in) but shows nothing inside it, " +
                                 "after four tries over ten seconds.\n\n" +
-                                "If the host has never synced this room, that is why — " +
+                                "If the host has never synced this room, that is why: " +
                                 "ask them to press Quick sync in eusync, then join again.\n\n" +
                                 "If they have, this is Google's permission model: eusync " +
                                 "asks only for files you pick or it creates, and picking " +
@@ -1191,8 +1191,8 @@ private fun EusyncApp(store: EusyncStore) {
                     }
                     if (!ok) throw IllegalStateException(
                         "One of the files you picked isn't in the room from the invite. Choose " +
-                            "the folder the host shared — it is usually called " +
-                            "\u201C${pending.payload.name.ifBlank { "the room's name" }}\u201D — and pick inside it.",
+                            "the folder the host shared (it is usually called " +
+                            "\u201C${pending.payload.name.ifBlank { "the room's name" }}\u201D) and pick inside it.",
                     )
                 }
             }
@@ -1209,7 +1209,7 @@ private fun EusyncApp(store: EusyncStore) {
     fun finishPickedJoin(pending: PickerJoin, picked: DrivePicker.Picked) {
         if (!DrivePicker.matches(pending.payload.folderId, picked.folderId)) {
             error = "That isn't the room in the invite. Choose the folder the " +
-                "host shared with you — it is usually called " +
+                "host shared with you: it is usually called " +
                 "\u201C${pending.payload.name.ifBlank { "the room's name" }}\u201D."
             return
         }
@@ -1333,7 +1333,7 @@ private fun EusyncApp(store: EusyncStore) {
                                     // silently, with no picker and no pick.
                                     error = "Google returned without showing the " +
                                         "folder chooser, so eusync still can't read " +
-                                        "the room. Try joining again — if it keeps " +
+                                        "the room. Try joining again. If it keeps " +
                                         "happening, a room on your own server needs " +
                                         "no Google step at all."
                                 }
@@ -1452,7 +1452,7 @@ private fun EusyncApp(store: EusyncStore) {
                     endpoint = JSONObject().put("folderId", onDrive.id),
                     localDirUri = "",
                     hosting = true,
-                    lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
+                    lastSyncNote = "shared in place: eumeter's backup keeps it fresh",
                     displayName = yourName,
                 )
                 store.putRoom(room)
@@ -1728,7 +1728,7 @@ private fun EusyncApp(store: EusyncStore) {
             onShowDoor = {
                 roomUidOf(openRoom)?.let { uid ->
                     sendToEumeter("eusync_add_door_room_uid", uid)
-                } ?: run { error = "Sync the room once first — its record names it." }
+                } ?: run { error = "Sync the room once first: its record names it." }
             },
             onLeaveRoom = {
                 roomUidOf(openRoom)?.let { uid ->
@@ -1758,7 +1758,7 @@ private fun EusyncApp(store: EusyncStore) {
             busy = busy ?: bgOp.takeIf { it.isNotBlank() },
             queuedNote = when {
                 quickQueued && RoomSync.runningSince != 0L ->
-                    "Quick sync will run as soon as this finishes \u2014 Stop lets it through now."
+                    "Quick sync will run as soon as this finishes. Stop lets it through now."
                 else -> null
             },
             error = error,
@@ -1898,11 +1898,11 @@ private fun EusyncApp(store: EusyncStore) {
             title = { Text("eumeter records. eusync carries.") },
             text = {
                 Text(
-                    "Your record still writes straight into your cloud folder — " +
+                    "Your record still writes straight into your cloud folder, " +
                         "the old way. One guided minute moves it onto this phone; " +
                         "eusync then carries it (to a folder it keeps in your " +
                         "Drive, or your own server).\n\nYour old cloud folder is " +
-                        "never touched — it stays as a safe snapshot. \u201CStart " +
+                        "never touched: it stays as a safe snapshot. \u201CStart " +
                         "the move\u201D opens eumeter with everything prepared.",
                 )
             },
@@ -1939,7 +1939,7 @@ private fun EusyncApp(store: EusyncStore) {
                     Text(
                         if (changingCarrier) {
                             "Pick the new place. Your record on this phone is never " +
-                                "touched \u2014 the first sync fills the new carrier from it " +
+                                "touched: the first sync fills the new carrier from it " +
                                 "(differences heal as conflict copies, never by " +
                                 "deletion). The old folder stays as a snapshot."
                         } else {
@@ -1958,7 +1958,7 @@ private fun EusyncApp(store: EusyncStore) {
                         modifier = Modifier.fillMaxWidth(),
                     ) { EuLabel("Google Drive") }
                     Hint(
-                        "Sign in and you're done \u2014 eusync finds the " +
+                        "Sign in and you're done: eusync finds the " +
                             "\u201Ceumeter\u201D folder your other device already made " +
                             "(or makes it) and starts carrying your record. It can " +
                             "never see or touch anything else in your Drive.",
@@ -2019,16 +2019,16 @@ private fun EusyncApp(store: EusyncStore) {
     if (showFolderExplainer) {
         AlertDialog(
             onDismissRequest = { showFolderExplainer = false; pendingAfterFolder = null },
-            title = { Text("One-time step — your eumeter folder") },
+            title = { Text("One-time step: your eumeter folder") },
             text = {
                 Text(
                     if (store.pendingFolderHint != null) {
-                        "Android asks you to confirm your eumeter folder — once, " +
+                        "Android asks you to confirm your eumeter folder, once, " +
                             "ever. The next screen opens right on the folder your " +
                             "record just moved to: simply tap " +
                             "\u201CUse this folder\u201D at the bottom."
                     } else {
-                        "Android asks you to confirm your eumeter folder — once, ever. " +
+                        "Android asks you to confirm your eumeter folder, once, ever. " +
                             "On the next screen, pick the SAME folder eumeter uses " +
                             "(eumeter \u2192 Settings shows it; usually called " +
                             "\u201Ceumeter\u201D). Shared rooms live inside it, each in its " +
@@ -2393,7 +2393,7 @@ private fun HomeScreen(
                         Hint(
                             "Files that ended up with two versions, or that went " +
                                 "missing and can be brought back. Nothing has been " +
-                                "deleted — these are the ones only you can answer.",
+                                "deleted: these are the ones only you can answer.",
                         )
                     }
                     TextButton(onClick = onOpenConflicts) { EuLabel("Sort out") }
@@ -2413,14 +2413,14 @@ private fun HomeScreen(
             mainEntry != null -> Unit  // the card below carries everything
             !folderConnected -> {
                 Hint(
-                    "Confirm eumeter's storage folder first — then this section " +
+                    "Confirm eumeter's storage folder first, then this section " +
                         "can tell you whether your record is already taken care of.",
                 )
                 TextButton(onClick = onConnectEumeter) { EuLabel("Confirm eumeter folder…") }
             }
             folderIsCloud -> {
                 Hint(
-                    "Your record still writes straight into your cloud folder — " +
+                    "Your record still writes straight into your cloud folder, " +
                         "the old way. One guided minute moves it onto this phone; " +
                         "eusync then does the carrying. " +
                         "Nothing is deleted; other devices keep working.",
@@ -2429,7 +2429,7 @@ private fun HomeScreen(
             }
             else -> {
                 Hint(
-                    "eumeter's folder is on this phone — local and private. Set " +
+                    "eumeter's folder is on this phone, local and private. Set " +
                         "up carrying to have eusync sync it to Drive or your own " +
                         "server in the background.",
                 )
@@ -2520,7 +2520,7 @@ private fun HomeScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (paused) "Paused — nothing runs on its own" else "Runs on its own",
+                            if (paused) "Paused: nothing runs on its own" else "Runs on its own",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Hint(
@@ -2533,13 +2533,13 @@ private fun HomeScreen(
                     EuSwitch(checked = !paused, onCheckedChange = { onSetPaused(!it) })
                 }
                 Hint(
-                    "Quick sync exchanges just what changed recently — a few " +
+                    "Quick sync exchanges just what changed recently: a few " +
                         "seconds, and it runs on its own every so often too. " +
                         "A full check compares every file here and in the folder; use it " +
                         "when you want to be certain nothing is missing.",
                 )
                 Hint(
-                    "Private — carried only between your own devices, never shared.",
+                    "Private: carried only between your own devices, never shared.",
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = onChangeCarrier) {
@@ -2582,7 +2582,7 @@ private fun HomeScreen(
             Hint(
                 "Optional, whenever you want them: share one of your eumeter " +
                     "rooms with someone, or join theirs with an invite. Rooms " +
-                    "always live inside eumeter — eusync just carries them.",
+                    "always live inside eumeter: eusync just carries them.",
             )
         }
         if (roomEntries.any { it.mirrored }) {
@@ -2748,7 +2748,7 @@ private fun HomeScreen(
                         if (candidates.isEmpty()) {
                             Hint(
                                 "No unshared rooms in your eumeter folder yet. Make the " +
-                                    "room in eumeter first — it appears here by itself.",
+                                    "room in eumeter first: it appears here by itself.",
                             )
                         } else {
                             Text("Which room?",
@@ -2778,7 +2778,7 @@ private fun HomeScreen(
                                     "as well. Sharing TAKES IT OUT of your personal " +
                                     "data: from then on this room's content lives only " +
                                     "in the room, visible to everyone you share it with. " +
-                                    "Nothing already recorded is deleted — but it stops " +
+                                    "Nothing already recorded is deleted, but it stops " +
                                     "being part of your private record, and undoing it " +
                                     "later does not put it back automatically.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -2792,7 +2792,7 @@ private fun HomeScreen(
                             val leaf = picked!!.substringAfterLast('/')
                             Hint(
                                 "“$leaf” is inside “$parentPath”. Anyone already in " +
-                                    "“$parentPath” can reach it already — that is what " +
+                                    "“$parentPath” can reach it already: that is what " +
                                     "being inside means. This invite ADDS people who " +
                                     "get “$leaf” and nothing above it: not " +
                                     "“$parentPath”, not your record.",
@@ -2800,7 +2800,7 @@ private fun HomeScreen(
                             if (!recordOnDrive) {
                                 Hint(
                                     "On your own server there is no member list to " +
-                                        "check later — whoever holds this invite is in. " +
+                                        "check later: whoever holds this invite is in. " +
                                         "On Google Drive you can see and remove members " +
                                         "per room.",
                                 )
@@ -2809,7 +2809,7 @@ private fun HomeScreen(
                             Hint(
                                 "This room's folder becomes reachable by whoever you " +
                                     "give the invite to. Your record and your other " +
-                                    "rooms stay private — they are never part of it.",
+                                    "rooms stay private: they are never part of it.",
                             )
                             Hint(
                                 "Rooms inside this one come with it: anyone you invite " +
@@ -2826,10 +2826,10 @@ private fun HomeScreen(
                         )
                         Hint(
                             if (defaultYourName.isBlank()) {
-                                "Pseudonym here, full name there — each room keeps " +
+                                "Pseudonym here, full name there: each room keeps " +
                                     "its own name for you."
                             } else {
-                                "Filled in from your default name — change it here to " +
+                                "Filled in from your default name. Change it here to " +
                                     "go by something else in this room only."
                             },
                         )
@@ -2849,12 +2849,12 @@ private fun HomeScreen(
                         if (!recordOnDrive) {
                             Hint(
                                 if (mainEntry == null) {
-                                    "Tap-to-share needs your record carried on Drive — " +
+                                    "Tap-to-share needs your record carried on Drive, " +
                                         "or host the room on a server instead."
                                 } else {
                                     "Your record lives on your own server, so a shared " +
-                                        "room gets its OWN server folder and credentials — " +
-                                        "the record's stay yours alone."
+                                        "room gets its OWN server folder and credentials. " +
+                                        "The record's stay yours alone."
                                 },
                             )
                         }
@@ -2879,7 +2879,7 @@ private fun HomeScreen(
                         }
                     }) {
                         EuLabel(
-                            if (leavesPersonal) "Share — take it out of personal"
+                            if (leavesPersonal) "Share: take it out of personal"
                             else "Share this room",
                             color = if (leavesPersonal) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.primary,
@@ -2948,7 +2948,7 @@ private fun HomeScreen(
                         else "The overnight check may use mobile data.",
                     )
                 }
-                EuSettingAnchor("Quick sync") { EuNavRow("Quick sync", onClick = { onSettingsOpen(false); onQuickSync() }, about = "Exchanges what changed recently — a few seconds.") }
+                EuSettingAnchor("Quick sync") { EuNavRow("Quick sync", onClick = { onSettingsOpen(false); onQuickSync() }, about = "Exchanges what changed recently: a few seconds.") }
                 EuSettingAnchor("Full check") { EuNavRow("Full check", onClick = { onSettingsOpen(false); onSyncRecord() }, about = "Compares every file here and in the folder.") }
                 EuSettingAnchor("What gets synced") { EuNavRow("What gets synced", onClick = onOpenWhatSynced, about = "Your record, and what other eu apps add to it or have carried.") }
             },
@@ -3054,7 +3054,7 @@ private fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                     Hint(
-                        "Names live here in eusync — eumeter itself stays " +
+                        "Names live here in eusync: eumeter itself stays " +
                             "nameless. The default name is what rooms suggest; " +
                             "every room can override it with its own.",
                     )
@@ -3281,7 +3281,7 @@ internal fun SyncHistoryDialogs(
                             )
                         }
                         Hint(
-                            "eusync keeps trying on its own schedule — nothing " +
+                            "eusync keeps trying on its own schedule: nothing " +
                                 "recorded is lost while a carry is owed.",
                         )
                     }
@@ -3331,7 +3331,7 @@ internal fun SyncHistoryDialogs(
                                 paths.size > 60 -> Hint("+ ${paths.size - 60} more not listed")
                                 // Counted more than we kept names for.
                                 shown > paths.size && paths.isNotEmpty() ->
-                                    Hint("+ ${shown - paths.size} more — the list is capped at 200 per run")
+                                    Hint("+ ${shown - paths.size} more: the list is capped at 200 per run")
                                 shown > 0 && paths.isEmpty() ->
                                     Hint("File names weren't kept for this run")
                             }
@@ -3397,7 +3397,7 @@ internal fun SyncHistoryDialogs(
                                         "were opened" +
                                         (
                                             if (e.movedCount > 0) {
-                                                " — ${e.movedCount} needed carrying."
+                                                ": ${e.movedCount} needed carrying."
                                             } else {
                                                 "; none had."
                                             }
@@ -3565,16 +3565,16 @@ private fun RoomScreen(
             Hint(
                 when {
                     room.recipe == "gdrive" && room.hosting ->
-                        "Lives in YOUR Google Drive — you own the data; members " +
+                        "Lives in YOUR Google Drive: you own the data; members " +
                             "reach only this room's folder, nothing else."
                     room.recipe == "gdrive" ->
-                        "Lives in the host's Google Drive — they hold the room's " +
+                        "Lives in the host's Google Drive: they hold the room's " +
                             "files; your own copy stays inside your eumeter."
                     room.hosting ->
-                        "Lives on the server you set up — whoever runs that server " +
+                        "Lives on the server you set up: whoever runs that server " +
                             "holds the room's files."
                     else ->
-                        "Lives on the host's server — whoever runs it holds the " +
+                        "Lives on the host's server: whoever runs it holds the " +
                             "room's files; your own copy stays inside your eumeter."
                 },
             )
@@ -3613,13 +3613,13 @@ private fun RoomScreen(
                     !room.mirrored ->
                         "This room lives in the same Drive folder your record is " +
                             "carried to; nothing is copied. Quick sync carries this " +
-                            "room's folder both ways in seconds \u2014 only this room, " +
-                            "whatever else is queued \u2014 so the people in it get " +
+                            "room's folder both ways in seconds (only this room, " +
+                            "whatever else is queued) so the people in it get " +
                             "your changes now. A full check compares every file in " +
                             "the room."
                     else ->
                         "Quick sync carries this room's recent changes both ways " +
-                            "in seconds \u2014 only this room, whatever else is queued. " +
+                            "in seconds: only this room, whatever else is queued. " +
                             "A full check compares every file in the room."
                 },
             )
@@ -3685,7 +3685,7 @@ private fun RoomScreen(
                     TextButton(onClick = { onSetYourName(nameDraft) }) { EuLabel("Save") }
                 }
                 Hint(
-                    "Stamped on what you record in THIS room only — every room " +
+                    "Stamped on what you record in THIS room only: every room " +
                         "keeps its own name for you.",
                 )
             }
@@ -3706,7 +3706,7 @@ private fun RoomScreen(
                 Hint(
                     "On Drive, a joiner can only read files you made. Each device that " +
                         "joins writes into one of the journal slots this room carries " +
-                        "(six to begin with). If a room fills up, add more — anyone " +
+                        "(six to begin with). If a room fills up, add more: anyone " +
                         "already in picks the new files once in Google's chooser.",
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -3726,7 +3726,7 @@ private fun RoomScreen(
                             val made = com.eumeter.eusync.core.FixedRoom.addSlots(
                                 DriveEndpoint(client.rest, room.key), room.key, 3,
                             )
-                            slotsSaid = "Added " + made.joinToString() + " — joiners pick them once to use them."
+                            slotsSaid = "Added " + made.joinToString() + ". Joiners pick them once to use them."
                         }
                     }) { EuLabel("Add 3 slots", style = MaterialTheme.typography.labelSmall) }
                 }
@@ -3740,7 +3740,7 @@ private fun RoomScreen(
                     style = MaterialTheme.typography.titleMedium)
                 if (room.kind != "main") Hint(
                     "Who can reach this room is decided at the server (share expiry, " +
-                        "tokens, passwords) — the invite below carries the room's " +
+                        "tokens, passwords). The invite below carries the room's " +
                         "credentials, so share it like a key, not like a link.",
                 )
                 Hint("Server: " + room.endpoint.optString("url"))
@@ -3828,15 +3828,15 @@ private fun RoomScreen(
                                 "itself: it only names the room. People get in while " +
                                 "the invite window (in Access, above) is OPEN, or if " +
                                 "you invited them by email. Close the window once " +
-                                "everyone is in — members already in keep their " +
+                                "everyone is in: members already in keep their " +
                                 "access.\n\nOn Drive, whoever you send this to picks " +
                                 "the room's files once in Google's own chooser to finish " +
-                                "joining — under “Shared with me”, since it lives in " +
+                                "joining, under “Shared with me”, since it lives in " +
                                 "your Drive, not theirs. Google requires that, and it " +
                                 "is the only step an invite can't do for them."
                         } else {
                             "This code doesn't expire and it CARRIES access to the " +
-                                "room — treat it like a key, not a link. Send it " +
+                                "room: treat it like a key, not a link. Send it " +
                                 "privately, and change the password/token on your " +
                                 "server to revoke every code you've handed out."
                         },
@@ -3926,7 +3926,7 @@ private fun RoomScreen(
         if (showSyncLog) {
             SyncHistoryDialogs(
                 events = roomHistory(syncLog(), room),
-                title = "Sync history \u2014 ${room.name}",
+                title = "Sync history: ${room.name}",
                 onDismiss = { showSyncLog = false },
             )
         }
@@ -3962,9 +3962,9 @@ private fun DriveAccessCard(
                 Column(Modifier.weight(1f)) {
                     Text("Invite window", style = MaterialTheme.typography.bodyMedium)
                     Hint(
-                        if (linkOn) "OPEN — anyone with the invite can join. Close it once " +
+                        if (linkOn) "OPEN: anyone with the invite can join. Close it once " +
                             "everyone is in; members keep access."
-                        else "Closed — only listed members can reach the room.",
+                        else "Closed: only listed members can reach the room.",
                     )
                 }
                 EuSwitch(
@@ -4073,7 +4073,7 @@ private fun JoinDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Paste the invite the host sent you — a eusync code, a Drive " +
+                    "Paste the invite the host sent you: a eusync code, a Drive " +
                         "folder link, or a server URL all work.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -4083,7 +4083,7 @@ private fun JoinDialog(
                 Hint(
                     "If the room is on Google Drive, the last step is Google's own " +
                         "file chooser. It opens on YOUR Drive, and the room isn't " +
-                        "there — open “Shared with me”, then the room's folder. Select " +
+                        "there: open “Shared with me”, then the room's folder. Select " +
                         "data.json, revoked.json and the “journal” folder (tap once, " +
                         "don't open it), then open “journal” and select every file in " +
                         "it. Those picks are what let eusync read the room; an invite " +
@@ -4114,12 +4114,12 @@ private fun JoinDialog(
                                     code.rawValue?.takeIf { it.isNotBlank() }?.let { text = it }
                                 }
                                 .addOnFailureListener {
-                                    scanError = "Couldn't open the scanner — " +
-                                        "paste the invite code instead."
+                                    scanError = "Couldn't open the scanner. " +
+                                        "Paste the invite code instead."
                                 }
                         }.onFailure {
-                            scanError = "Couldn't open the scanner — " +
-                                "paste the invite code instead."
+                            scanError = "Couldn't open the scanner. " +
+                                "Paste the invite code instead."
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -4150,10 +4150,10 @@ private fun JoinDialog(
                 )
                 Hint(
                     if (defaultYourName.isBlank()) {
-                        "Pseudonym here, full name there — this room keeps its own " +
+                        "Pseudonym here, full name there: this room keeps its own " +
                             "name for you. Change it any time inside the room."
                     } else {
-                        "Filled in from your default name — change it here to go by " +
+                        "Filled in from your default name. Change it here to go by " +
                             "something else in this room only."
                     },
                 )

@@ -77,7 +77,7 @@ fun PlainTray(
             val nearbyItems = listOf(item("Send clipboard to phone") { sendClip() }, item("Send a file to phone\u2026") { sendFile() })
             Parts(icon, status, window, menu, nearbyItems)
         }.onFailure {
-            Forensics.note("tray: no tray icon at all — ${it.javaClass.simpleName}: ${it.message}; the window is shown instead and syncing goes on")
+            Forensics.note("tray: no tray icon at all (${it.javaClass.simpleName}: ${it.message}); the window is shown instead and syncing goes on")
         }.getOrNull()
     }
 

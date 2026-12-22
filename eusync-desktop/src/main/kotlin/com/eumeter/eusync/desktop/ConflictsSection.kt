@@ -160,7 +160,7 @@ internal fun ConflictsSection(
                                 if (item.whenMs > 0L) {
                                     append(" (").append(whenText(item.whenMs)).append(")")
                                 }
-                                append(". Both were kept — nothing was lost.")
+                                append(". Both were kept. Nothing was lost.")
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = Eu.OnSurfaceWarm,
@@ -168,7 +168,7 @@ internal fun ConflictsSection(
                         )
                         // WHAT DIFFERS, in shape, before opening.
                         val shape = remember(item.conflictPath) {
-                            if (!item.isText) "not a text file — one version or the other"
+                            if (!item.isText) "not a text file: one version or the other"
                             // Too large to compare line by line: say THAT,
                             // with plain sizes. The capped diff's coarse
                             // pieces read as "they agree on 2 lines,
@@ -177,7 +177,7 @@ internal fun ConflictsSection(
                             else if (ConflictSet.lineDiffIsCoarse(item.mine ?: "", item.theirs ?: "")) {
                                 val a = (item.mine ?: "").lines().size
                                 val b = (item.theirs ?: "").lines().size
-                                "Too large to compare line by line — " +
+                                "Too large to compare line by line: " +
                                     "$a ${lines(a)} here, $b in the other copy."
                             } else {
                                 val p = ConflictSet.piecesOf(item.mine ?: "", item.theirs ?: "")
@@ -257,12 +257,12 @@ internal fun ConflictsSection(
                 Muted(
                     "Normal after devices sync out of step for a while: both " +
                         "kept writing, so both versions were kept. Nothing is " +
-                        "lost and there is nothing to decide — eumeter's merge " +
+                        "lost and there is nothing to decide: eumeter's merge " +
                         "engine combines the two automatically, and the phone's " +
                         "next backup tidies the extra copy away.",
                 )
                 healing.forEach { item ->
-                    Muted("${item.conflictPath} — ${item.whereText}")
+                    Muted("${item.conflictPath} · ${item.whereText}")
                 }
             }
         }
@@ -281,7 +281,7 @@ internal fun ConflictsSection(
                 )
                 Muted(
                     "eusync had kept a second copy of each of these, and then the " +
-                        "original disappeared — removed or renamed somewhere else, " +
+                        "original disappeared: removed or renamed somewhere else, " +
                         "and that change reached here. The copy below is all that " +
                         "survives of what it said.",
                 )
@@ -293,7 +293,7 @@ internal fun ConflictsSection(
                 Muted(
                     "Most of the time this is a mistake rather than something " +
                         "meant, so nothing has been deleted and restoring is the " +
-                        "safe answer — it brings the file back everywhere. Only " +
+                        "safe answer: it brings the file back everywhere. Only " +
                         "clear a copy if you know the file was meant to go.",
                 )
                 survivors.forEach { item ->
@@ -363,7 +363,7 @@ internal fun ConflictsSection(
                 Muted(
                     "eusync could not open these, so it has drawn no conclusion " +
                         "and changed nothing. Usually a permissions problem or a " +
-                        "file that moved mid-check — try again.",
+                        "file that moved mid-check. Try again.",
                 )
                 unreadable.forEach { item ->
                     Text(
@@ -446,7 +446,7 @@ private fun ConflictResolver(
 
     Muted(
         "The whole file is below. Plain grey lines are in both versions and " +
-            "stay. Only the boxed lines differ — tick the ones that belong. " +
+            "stay. Only the boxed lines differ: tick the ones that belong. " +
             "Everything is ticked to begin with, so nothing is lost unless " +
             "you choose to drop it.",
     )

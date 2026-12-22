@@ -41,6 +41,9 @@ class RoomSync(
          *  history note where it got to. "I want to know where it was"
          *  (Jim, 2026-10-09). */
         @Volatile var lastOp: String = ""
+
+        /** The step alone, without the subject that heads it: what a stopped run was doing, and the vault's own line. */
+        @Volatile var lastStep: String = ""
             private set
 
         /** The family's pass, on the live line and in the history. */
@@ -176,7 +179,7 @@ class RoomSync(
                 room.kind == "main" -> "Your record"
                 else -> "Room \u201C${room.name}\u201D"
             }
-            currentOp = "$subject \u2014 starting"
+            currentOp = "$subject: starting"; lastStep = "starting"
             lastOp = currentOp
             // A LONG SILENCE IS A ROW OF ITS OWN (Jim, 2026-12-21: nothing in the history from 18:00 to 19:39, and
             // no way to tell passes that found nothing from passes that never ran). The first run after more than
@@ -203,7 +206,7 @@ class RoomSync(
                 // changes"), never "Your record" — nothing may read as a
                 // room being part of the record (Jim).
                 val (lineSubject, op) = com.eumeter.eusync.core.ChangeSummary.subjectAndWords(subject, rawOp)
-                currentOp = "$lineSubject \u2014 $op"
+                currentOp = "$lineSubject: $op"; lastStep = op
                 lastOp = currentOp
                 onProgress(op)
                 // Keep eumeter's line current during a long carry, without
@@ -213,7 +216,7 @@ class RoomSync(
                     lastPing = now
                     // The whole line, subject included, so eumeter's own
                     // status never reads a room's file as the record's.
-                    reportRunning(context, room.name, "$lineSubject \u2014 $op")
+                    reportRunning(context, room.name, "$lineSubject: $op")
                 }
             }
             // EVERY run is recorded, including the ones that ended on the
@@ -308,7 +311,7 @@ class RoomSync(
             store.addSyncEvent(
                 room.name, ok = true,
                 note = (e.message ?: com.eumeter.eusync.core.SyncInterrupt.STOPPED_BY_YOU) +
-                    " \u2014 nothing lost; the next run carries on",
+                    ", nothing lost; the next run carries on",
                 tookMs = System.currentTimeMillis() - runningSince,
             )
             throw e
@@ -415,7 +418,7 @@ class RoomSync(
                 com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
                 com.eumeter.eusync.core.PeoplePass.run(
                     eusafe, room.key, elsewhere, endpoint, state,
-                    onProgress = { op -> currentOp = "Room \u201C${room.name}\u201D, eusafe \u2014 $op"; lastOp = currentOp },
+                    onProgress = { op -> currentOp = "Room \u201C${room.name}\u201D, eusafe: $op"; lastStep = op; lastOp = currentOp },
                     onCheckpoint = { store.saveSyncState(key, it) },
                     onRefused = { leftOut += it },
                 )
@@ -457,7 +460,7 @@ class RoomSync(
         try {
             runningSince = System.currentTimeMillis()
             vaultRunning = true
-            currentOp = "$VAULT_SUBJECT \u2014 looking"
+            currentOp = "$VAULT_SUBJECT: looking"; lastStep = "looking"
             lastOp = currentOp
             val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
             val state = store.loadSyncState(key)
@@ -465,7 +468,7 @@ class RoomSync(
             val outcome = try {
                 com.eumeter.eusync.core.VaultPass.run(
                     SeamCarryPort.vault(context), elsewhere, endpoint, state,
-                    onProgress = { op -> currentOp = "$VAULT_SUBJECT \u2014 $op"; lastOp = currentOp },
+                    onProgress = { op -> currentOp = "$VAULT_SUBJECT: $op"; lastStep = op; lastOp = currentOp },
                     onCheckpoint = { store.saveSyncState(key, it) },
                 )
             } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
@@ -517,11 +520,11 @@ class RoomSync(
         try {
             runningSince = System.currentTimeMillis()
             booksRunning = true
-            currentOp = "$BOOKS_SUBJECT \u2014 looking"
+            currentOp = "$BOOKS_SUBJECT: looking"; lastStep = "looking"
             lastOp = currentOp
             val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })
             val outcome = pass.run(tree, elsewhere, endpoint, state, budgetMs,
-                onProgress = { op -> currentOp = "$BOOKS_SUBJECT \u2014 $op"; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) },
+                onProgress = { op -> currentOp = "$BOOKS_SUBJECT: $op"; lastStep = op; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) },
                 // the record never waits for a library: asked before every piece
                 giveWay = { giveWay() })
             RunLog.note(context, "$runKind | eubooks | sent ${outcome.sent}, brought ${outcome.brought}" +
@@ -570,11 +573,11 @@ class RoomSync(
         try {
             runningSince = System.currentTimeMillis()
             booksRunning = true
-            currentOp = "$REFS_SUBJECT \u2014 looking"
+            currentOp = "$REFS_SUBJECT: looking"; lastStep = "looking"
             lastOp = currentOp
             val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })
             val outcome = pass.run(refs.tree, refs.want, elsewhere, endpoint, state, budgetMs,
-                onProgress = { op -> currentOp = "$REFS_SUBJECT \u2014 $op"; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) },
+                onProgress = { op -> currentOp = "$REFS_SUBJECT: $op"; lastStep = op; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) },
                 giveWay = { !wait && giveWay() })
             RunLog.note(context, "$runKind | eureferences | wanted ${refs.want.size} file(s), brought ${outcome.result?.pulled ?: 0} piece(s), ${outcome.whole.size} whole, sent ${outcome.result?.pushed ?: 0}" +
                 (if (outcome.more) ", more to carry" else "") + (if (outcome.failed) ", stopped: ${outcome.books.pass.error?.message?.take(160)}" else "") +
@@ -603,7 +606,7 @@ class RoomSync(
         if (!LOCK.tryLock()) return null
         try {
             runningSince = System.currentTimeMillis()
-            currentOp = "$SUITE_SUBJECT \u2014 starting"
+            currentOp = "$SUITE_SUBJECT: starting"; lastStep = "starting"
             lastOp = currentOp
             val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
             val state = store.loadSyncState(key)
@@ -613,7 +616,7 @@ class RoomSync(
             )
             val outcome = com.eumeter.eusync.core.SuitePass(
                 SeamCarryPort.suite(context, elsewhere), endpoint,
-                onProgress = { op -> currentOp = "$SUITE_SUBJECT \u2014 $op"; lastOp = currentOp },
+                onProgress = { op -> currentOp = "$SUITE_SUBJECT: $op"; lastStep = op; lastOp = currentOp },
                 onCheckpoint = { store.saveSyncState(key, it) },
                 // eubooks and eureferences have passes of their own: a library is never carried by the hour
                 leaveOut = { com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) || com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) },
@@ -683,7 +686,7 @@ class RoomSync(
     ): MirrorSync.Result {
         require(room.mirrored) { "room has no local mirror" }
         val root = DocumentFile.fromTreeUri(context, android.net.Uri.parse(room.localDirUri))
-            ?: throw IllegalStateException("local mirror folder is gone — re-choose the rooms folder")
+            ?: throw IllegalStateException("local mirror folder is gone: re-choose the rooms folder")
 
         // REVOKED? Asked BEFORE anything is read or written, because a
         // device that has been removed must not push one last time on its
@@ -754,7 +757,7 @@ class RoomSync(
                 // periodic pass escalates and reconciles on its own.
                 if (quick && !(escalate && walkRetryOk(room))) {
                     throw java.io.IOException(
-                        "couldn't exchange quickly — the next full pass will catch up",
+                        "couldn't exchange quickly: the next full pass will catch up",
                     )
                 }
                 onProgress("that file needs a full check")
@@ -927,7 +930,7 @@ class RoomSync(
             // so honestly instead.
             if (!escalate || !walkRetryOk(room)) {
                 if (escalate && Net.holdFullCheck(context)) throw java.io.IOException(
-                    "couldn't exchange quickly — the full check waits for Wi-Fi",
+                    "couldn't exchange quickly: the full check waits for Wi-Fi",
                 )
                 // A hand-pressed "Quick sync" (or eumeter's opportunistic
                 // poke) whose exchange declined must NOT silently become
@@ -940,10 +943,10 @@ class RoomSync(
                 // the ordinary failure surfacing show it, and the periodic
                 // pass escalates and reconciles on its own.
                 throw java.io.IOException(
-                    "couldn't exchange quickly — the next full pass will catch up",
+                    "couldn't exchange quickly: the next full pass will catch up",
                 )
             }
-            onProgress("couldn't exchange quickly — checking properly")
+            onProgress("couldn't exchange quickly, checking properly")
         }
         // Hand back last run's signature: when nothing local changed and the
         // remote root looks the same, the whole recursive listing is skipped.

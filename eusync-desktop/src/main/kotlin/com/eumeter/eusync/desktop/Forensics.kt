@@ -63,7 +63,7 @@ object Forensics {
 
     fun dumpThreads(why: String) {
         runCatching {
-            val sb = StringBuilder("${fmt.format(Date())} THREAD DUMP — $why\n")
+            val sb = StringBuilder("${fmt.format(Date())} THREAD DUMP: $why\n")
             Thread.getAllStackTraces().toSortedMap(compareBy { it.name }).forEach { (t, frames) ->
                 sb.append("  \"${t.name}\" ${t.state}\n")
                 frames.take(24).forEach { sb.append("      at $it\n") }

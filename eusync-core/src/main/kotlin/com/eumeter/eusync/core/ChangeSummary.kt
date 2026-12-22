@@ -112,7 +112,7 @@ object ChangeSummary {
      */
     fun progressLine(runSubject: String, op: String): String {
         val (subject, words) = subjectAndWords(runSubject, op)
-        return "$subject \u2014 $words"
+        return "$subject: $words"
     }
 
     /** The subject a progress line belongs to, and the line in the

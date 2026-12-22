@@ -55,7 +55,7 @@ object SyncNote {
         if (isQuiet(pulled, pushed, conflicts, deleted)) {
             if (left != null) return left
             return if (skipped) "nothing had changed here or in the folder"
-            else "checked everything — already in step"
+            else "checked everything: already in step"
         }
         val parts = mutableListOf<String>()
         if (pulled > 0) parts += "$pulled down"
@@ -96,7 +96,7 @@ object SyncNote {
         // Counts say work happened but the paths are gone.
         val total = pulled + pushed + conflicts + deleted
         return "This run moved $total file${if (total == 1) "" else "s"}, but the " +
-            "list of which ones wasn't kept — either the entry predates " +
+            "list of which ones wasn't kept: either the entry predates " +
             "file-level history, or the list was trimmed. The counts above are " +
             "still accurate."
     }

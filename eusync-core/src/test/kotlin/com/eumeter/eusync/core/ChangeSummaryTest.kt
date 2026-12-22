@@ -69,38 +69,38 @@ class ProgressWordingTest {
     @org.junit.Test
     fun `inside a room folder the line is headed by the room, never the record`() {
         org.junit.Assert.assertEquals(
-            "Room \u201CGym\u201D \u2014 pushing recent changes",
+            "Room \u201CGym\u201D: pushing recent changes",
             line("pushing rooms/Gym/journal/abc.jsonl"),
         )
         org.junit.Assert.assertEquals(
-            "Room \u201CA/B\u201D \u2014 pulling the record",
+            "Room \u201CA/B\u201D: pulling the record",
             line("pulling rooms/A/rooms/B/data.json"),
         )
         org.junit.Assert.assertEquals(
-            "Room \u201CGym\u201D \u2014 listing cabinets/box \u2014 3 folders, 9 files so far",
-            line("listing rooms/Gym/cabinets/box \u2014 3 folders, 9 files so far"),
+            "Room \u201CGym\u201D: listing cabinets/box (3 folders, 9 files so far)",
+            line("listing rooms/Gym/cabinets/box (3 folders, 9 files so far)"),
         )
         org.junit.Assert.assertEquals(
-            "Room \u201CGym\u201D \u2014 listing the folder \u2014 3 folders, 9 files so far",
-            line("listing rooms/Gym \u2014 3 folders, 9 files so far"),
+            "Room \u201CGym\u201D: listing the folder (3 folders, 9 files so far)",
+            line("listing rooms/Gym (3 folders, 9 files so far)"),
         )
         org.junit.Assert.assertEquals(
-            "Room \u201CGym\u201D \u2014 could not read quick-notes/a.md \u2014 left for the next run",
-            line("could not read rooms/Gym/quick-notes/a.md \u2014 left for the next run"),
+            "Room \u201CGym\u201D: could not read quick-notes/a.md (left for the next run)",
+            line("could not read rooms/Gym/quick-notes/a.md (left for the next run)"),
         )
     }
 
     @org.junit.Test
     fun `at the top level the record keeps its own name`() {
-        org.junit.Assert.assertEquals("Your record \u2014 sending the record", line("sending data.json"))
+        org.junit.Assert.assertEquals("Your record: sending the record", line("sending data.json"))
         org.junit.Assert.assertEquals(
-            "Your record \u2014 pushing standing note \u201Cdiary\u201D",
+            "Your record: pushing standing note \u201Cdiary\u201D",
             line("pushing standing-notes/diary.md"),
         )
         org.junit.Assert.assertEquals(
-            "Your record \u2014 listing the folder \u2014 1 folders, 2 files so far",
-            line("listing the folder \u2014 1 folders, 2 files so far"),
+            "Your record: listing the folder (1 folders, 2 files so far)",
+            line("listing the folder (1 folders, 2 files so far)"),
         )
-        org.junit.Assert.assertEquals("Your record \u2014 nothing changed", line("nothing changed"))
+        org.junit.Assert.assertEquals("Your record: nothing changed", line("nothing changed"))
     }
 }

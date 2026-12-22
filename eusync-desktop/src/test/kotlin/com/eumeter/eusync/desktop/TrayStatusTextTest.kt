@@ -13,14 +13,14 @@ class TrayStatusTextTest {
 
     @Test
     fun `an error names itself`() {
-        assertEquals("Error — record FAILED — no network", trayStatusText(TrayKind.ERROR, "record FAILED — no network"))
-        assertEquals("Error — sync failed", trayStatusText(TrayKind.ERROR, ""))
+        assertEquals("Error: record FAILED: no network", trayStatusText(TrayKind.ERROR, "record FAILED: no network"))
+        assertEquals("Error: sync failed", trayStatusText(TrayKind.ERROR, ""))
     }
 
     @Test
     fun `offline is neither syncing nor an error`() {
         assertEquals(OFFLINE_NOTE, trayStatusText(TrayKind.OFFLINE, ""))
-        assertEquals("Offline — waiting for a connection", trayStatusText(TrayKind.OFFLINE, ""))
+        assertEquals("Offline, waiting for a connection", trayStatusText(TrayKind.OFFLINE, ""))
     }
 
     @Test

@@ -93,7 +93,7 @@ internal fun DevicesScreen(
                 mine.isEmpty() && old.isEmpty() -> {
                     Text("Nothing has written yet.", style = MaterialTheme.typography.titleMedium)
                     Hint(
-                        "Once this phone — or anything else of yours — carries the record, " +
+                        "Once this phone, or anything else of yours, carries the record, " +
                             "it appears here by name.",
                     )
                 }
@@ -264,14 +264,14 @@ internal fun DevicesScreen(
                 Hint(
                     "Removing a device tells it to stop. The next time it syncs it " +
                         "stands down, says it was removed, and stops carrying your " +
-                        "record — wherever it is.",
+                        "record, wherever it is.",
                 )
                 Hint(
                     "That works because the device cooperates, which covers the " +
                         "ordinary cases: a phone you sold, a laptop you retired, " +
                         "someone who left. If you think a device is in the wrong " +
-                        "hands, also change the folder's own access — remove it from " +
-                        "the Drive share, or change the WebDAV password — because a " +
+                        "hands, also change the folder's own access (remove it from " +
+                        "the Drive share, or change the WebDAV password), because a " +
                         "device that has been tampered with can ignore this.",
                 )
                 removable.filter { it.status != DeviceRoster.Status.REMOVED }.forEach { d ->
@@ -296,7 +296,7 @@ internal fun DevicesScreen(
                 Hint(
                     "For the bad day: a device was lost, or something wrote to your " +
                         "record that shouldn't have. This removes everything that " +
-                        "device ever wrote, everywhere — your own entries are " +
+                        "device ever wrote, everywhere. Your own entries are " +
                         "untouched.",
                 )
                 Hint("It cannot be undone. Cut the device off first, or it may write again.")
@@ -376,7 +376,7 @@ internal fun DevicesScreen(
                         )
                         Hint(
                             "This cannot be undone. If that device still has access " +
-                                "to the folder it can write again — cut it off first.",
+                                "to the folder it can write again: cut it off first.",
                         )
                     }
                 },
