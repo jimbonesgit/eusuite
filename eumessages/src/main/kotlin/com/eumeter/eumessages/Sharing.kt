@@ -105,7 +105,8 @@ fun readExport(context: Context, store: Store, uris: List<Uri>): Shared.Export? 
                         val base = e.name.substringAfterLast('/')
                         when {
                             e.isDirectory -> {}
-                            base.endsWith(".txt", true) && lines == null -> { lines = zip.bufferedReader(Charsets.UTF_8).readLines(); textName = base }
+                            // the entry's bytes, read without closing the zip (a reader's readLines closed it, and the pictures after the text were lost)
+                            base.endsWith(".txt", true) && lines == null -> { lines = String(zip.readBytes(), Charsets.UTF_8).lines(); textName = base }
                             ChatExportParser.isPicture(base) -> keep(zip, base)
                         }
                     }
@@ -131,7 +132,6 @@ private fun displayName(context: Context, uri: Uri): String = runCatching {
 }.getOrNull() ?: uri.lastPathSegment.orEmpty()
 
 const val SIGNAL = "org.thoughtcrime.securesms"
-private const val NOBODY = "\u0000nobody"
 
 /**
  * The one question an export cannot answer itself: which of the names in
@@ -139,74 +139,24 @@ private const val NOBODY = "\u0000nobody"
  */
 @Composable
 fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val export = shared.export
-    val two = export.participants.size == 2
-    // the answer chosen and the name typed stay through a rotation
-    var me by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(when {
-            export.signal && "You" in export.participants -> "You"       // Signal's export says who the person is
-            two && export.title in export.participants -> export.participants.first { it != export.title }
-            else -> null
-        })
-    }
-    var title by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(export.title ?: "") }
     var working by remember { mutableStateOf(false) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun cancel() { shared.pictures.values.forEach { File(store.mediaDir, it).delete() }; done(null) }
     BackHandler(enabled = !working) { cancel() }
-
-    Column(Modifier.fillMaxSize()) {
-        EuTopBar("Import a chat", onBack = { if (!working) cancel() })
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
-            item {
-                Text(
-                    "${export.messages.size} messages, ${com.eumeter.common.EuDate.date(export.messages.first().time)} to ${com.eumeter.common.EuDate.date(export.messages.last().time)}" +
-                        if (shared.pictures.isNotEmpty()) ", ${shared.pictures.size} pictures." else ".",
-                    style = MaterialTheme.typography.bodyMedium, color = muted,
-                )
-                Spacer(Modifier.height(18.dp))
-                Text("Conversation", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(title, { title = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Its name") })
-                Text("Joins the conversation of this name if eumessages already has one. Messages already here are not doubled.", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted)
-                Spacer(Modifier.height(18.dp))
-                Text("Which of these is you?", style = MaterialTheme.typography.titleMedium)
+    // the screen itself is the computer's too (shared/ImportView.kt); what lands where is the phone's
+    ImportView(export, shared.pictures.size, working, ::cancel) { me, title ->
+        working = true
+        scope.launch {
+            val id = withContext(Dispatchers.IO) {
+                val pkg = if (export.signal) SIGNAL else store.sources().firstOrNull { "whatsapp" in it.pkg }?.pkg ?: "com.whatsapp"
+                val conv = store.convForImport(pkg, title, group = export.participants.size > 2)
+                val used = HashSet<String>()
+                store.importMessages(conv, ImportWords.messages(export, me, shared.pictures, used) { sender, text, time, out, media -> Incoming(sender, text, time, out, media) })
+                shared.pictures.values.filter { it !in used }.forEach { File(store.mediaDir, it).delete() }
+                conv
             }
-            items(export.participants + NOBODY) { name ->
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        me = name
-                        if (title.isBlank() && two && name != NOBODY) title = export.participants.first { it != name }
-                    }.padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = me == name, onClick = null, modifier = Modifier.padding(10.dp))
-                    Text(if (name == NOBODY) "None of them" else name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (name == NOBODY) muted else MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(enabled = !working, onClick = { cancel() }) { EuLabel("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            Button(enabled = !working && me != null && title.isNotBlank(), onClick = {
-                working = true
-                scope.launch {
-                    val id = withContext(Dispatchers.IO) {
-                        val pkg = if (export.signal) SIGNAL else store.sources().firstOrNull { "whatsapp" in it.pkg }?.pkg ?: "com.whatsapp"
-                        val conv = store.convForImport(pkg, title.trim(), group = export.participants.size > 2)
-                        val used = HashSet<String>()
-                        store.importMessages(conv, export.messages.map { m ->
-                            val out = m.sender == me
-                            Incoming(if (out) "" else m.sender, m.text, m.time, out, m.attachment?.let { shared.pictures[it] }?.also { used += it })
-                        })
-                        shared.pictures.values.filter { it !in used }.forEach { File(store.mediaDir, it).delete() }
-                        conv
-                    }
-                    done(id)
-                }
-            }) { EuLabel(if (working) "Importing…" else "Import") }
+            done(id)
         }
     }
 }

@@ -263,6 +263,17 @@ in", people first in a search (both). The side-by-side list, what is shared,
 what the computer still lacks and what was never tried in a real window:
 docs/EUMESSAGES_CLIENTS.md, "The computer caught up with the phone".
 
+**Second round, the same day:** a long conversation by pages, a picture full
+size, a file attached and files or words dropped or shared in, "Also in
+eumeter's reminders", the Messages switch, Notifications passed over, "Let
+eumeter record these" (eumeter's desktop reads `messages-use` now), Earlier
+messages from a file, the picture behind and classic motion, and a
+conversation's program held in the window through eushell (Jim: "desktop can
+hold windows of other apps just like how mobile can in app specific views").
+Not built because the computer has no source or client for them: Edited /
+Deleted marks, suggested replies, sending a reaction, the linked Signal
+device's doors. The table is in the same section.
+
 ## eubrowser
 
 Firefox plus our layer on both. Governed by `eubrowser/CLAUDE.md`; no gap

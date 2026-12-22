@@ -241,7 +241,7 @@ val LocalFrame = staticCompositionLocalOf<java.awt.Frame?> { null }
  * ([AppWindows]); without eushell it comes forward in its own window, and this says so. Leaving gives the window back as it was.
  */
 @Composable
-internal fun ProgramPane(store: Store, pkg: String, close: () -> Unit) {
+internal fun ProgramPane(store: Store, pkg: String, back: String = "Back to eumessages (Esc)", close: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val frame = LocalFrame.current
     val density = LocalDensity.current.density
@@ -274,7 +274,7 @@ internal fun ProgramPane(store: Store, pkg: String, close: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             ProgramIcon(pkg, 28.dp); Spacer(Modifier.width(10.dp))
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            EuIconAction(androidx.compose.material.icons.Icons.Outlined.Close, "Back to eumessages (Esc)", close, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
+            EuIconAction(androidx.compose.material.icons.Icons.Outlined.Close, back, close, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
         }
         HorizontalDivider(color = c.outlineVariant)
         Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { val p = it.positionInWindow(); corner = kotlin.math.round(p.x / density).toInt() to kotlin.math.round(p.y / density).toInt() }) {

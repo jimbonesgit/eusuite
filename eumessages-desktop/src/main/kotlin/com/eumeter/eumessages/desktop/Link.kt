@@ -359,7 +359,7 @@ class Link(
                 val now = System.currentTimeMillis()
                 val old = now - time > 20_000
                 // mail the phone tells of is taken only while this computer shows mail by itself (Settings › Mail), as from the desktop's own notifications
-                val landed = if (DeskEumail.isMailSource(pkg) && !store.mailAlone) Landed(-1, 0) else store.ingest(pkg, Parsed(o.optString("key"), o.optString("title"), o.optBoolean("group"), styled = true,
+                val landed = if ((DeskEumail.isMailSource(pkg) && !store.mailAlone) || !store.records(pkg)) Landed(-1, 0) else store.ingest(pkg, Parsed(o.optString("key"), o.optString("title"), o.optBoolean("group"), styled = true,
                     messages = listOf(Incoming(o.optString("sender"), o.optString("text"), time, o.optBoolean("out"))), addr = o.optString("addr")), twin = old)
                 // only what is arriving now is announced; what the phone already had is history
                 if (landed.fresh > 0 && !old && bus != null && (store.deliver || bus.throughWhileQuiet(landed.conv)) && bus.mayDeliver(landed.conv)) bus.announce(landed.conv)

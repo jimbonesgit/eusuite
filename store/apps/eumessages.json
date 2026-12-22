@@ -224,8 +224,10 @@
   "WhatsApp's page has been tried only against a stand-in page, not the real one.",
   "Both eumessages and the original app may notify you. Turn one of them off.",
   "Calls open in the app they belong to.",
-  "On the computer, a long conversation is read whole each time it changes, a picture cannot be opened full size, and earlier messages cannot be brought in from a file.",
-  "On the computer, Answer later, Send later, rounds and the mirror have been tried only in tests with made-up people, not in a real window with real notifications."
+  "On the computer, eumessages cannot show that a message was edited or deleted by its sender, cannot send a reaction and offers no suggested replies: nothing it reads there carries them.",
+  "On the computer, a picture or file is handed to the conversation's own program to paste and send; eumessages itself sends words only.",
+  "On the computer, Answer later, Send later, rounds, the mirror, attaching, dropping files in and earlier messages from a file have been tried only in tests with made-up people, not in a real window with real notifications and programs.",
+  "Holding another program's window inside eumessages on the computer has not been tried with a real WhatsApp or Signal window."
  ],
  "source": "eumessages",
  "builton": "The link to Signal uses libsignal, by Signal.",
@@ -288,6 +290,17 @@
     "On the computer an open conversation says where else the same person writes (Also in), and a message that did not go offers Put back in the box and Remove.",
     "On the computer, Settings, Appearance has the phone's choices under the phone's words: Theme colour, Text size, Rows, Messages.",
     "On the phone, taking back a waiting message while something is typed joins its words to the box. They were dropped before.",
+    "On the computer a long conversation opens at once: the newest messages first, older ones as you scroll up.",
+    "On the computer a picture in a conversation opens full size with a click: zoom with the wheel, save a copy, or open it in the program your computer uses for pictures.",
+    "On the computer the paperclip attaches a picture or file. eumessages sends words only, so it copies the file and brings the conversation's own program forward for you to paste and send. The conversation keeps a line saying what was handed over.",
+    "Files or text dropped on the computer's window wait above the list until you pick a conversation. A chat export dropped there is offered as earlier messages.",
+    "On the computer, Settings has Earlier messages: bring in a WhatsApp chat export, a Signal chat export or Signal's whole history from a file you already have. The same file again adds nothing.",
+    "On the computer, Answer later can also put the reminder in eumeter (Also in eumeter's reminders), where eumeter is installed. If eumeter is closed, the reminder stays in eumessages and a line says so.",
+    "On the computer, Settings has the Messages switch (off: chats and texts are not recorded, earlier ones are kept, hidden) and Notifications passed over, which shows how a program described a notification that was not taken as a message, never its words.",
+    "On the computer, Let eumeter record these (Settings, What is kept) gives eumeter the time and the program of each message that arrives, never who or what. Off until you switch it on.",
+    "On the computer you can choose a picture to stand behind eumessages and how dim it is, and panes now slide into each other. Classic motion turns the sliding off.",
+    "On the computer a conversation opened in its own program (Open in WhatsApp, Open in Signal, a file handed over) shows that program's window inside eumessages, beside the list, and gives it back when you go back. A switch in Settings, Reading and sending turns it off.",
+    "Holding a program's window takes eushell. Without it the program comes forward in its own window, and eumessages says so once.",
     "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it. The fields for a space's name and for words have the same corners as every other field."
    ]
   },

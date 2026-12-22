@@ -105,6 +105,7 @@ object LaterWords {
     const val TITLE = "Answer later"
     const val NOTE_HINT = "A word to yourself (optional)"
     const val PICK = "Pick a time…"
+    const val IN_EUMETER = "Also in eumeter's reminders"
     const val DEALT_WITH = "Dealt with"
     const val SEND_LATER = "Send later"
     const val WAITED = "Its time came, and it could not go from here"

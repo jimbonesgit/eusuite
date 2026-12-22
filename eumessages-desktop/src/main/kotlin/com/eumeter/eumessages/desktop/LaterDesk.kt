@@ -122,7 +122,16 @@ internal fun TimeAsk(title: String, close: () -> Unit, chosen: (hour: Int, minut
 internal fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
     var note by remember(c.id) { mutableStateOf(c.remindNote) }
     var asking by remember { mutableStateOf(false) }
-    fun set(at: Long) { close(); store.setRemind(c.id, at, note) }
+    // ALSO AS AN EUMETER REMINDER (the phone's switch), where eumeter is on this computer: asked over the family
+    // socket off this thread; eumeter asks the person in its own window the first time. The last choice is kept.
+    val eumeterHere = remember { DeskEumeter.installed() }
+    var inEumeter by remember { mutableStateOf(eumeterHere && store.laterInEumeter) }
+    val chips = LocalChips.current
+    fun set(at: Long) {
+        close(); store.setRemind(c.id, at, note)
+        if (eumeterHere) store.laterInEumeter = inEumeter
+        if (inEumeter && at > 0) Thread({ DeskEumeter.add(c, note, at)?.let { chips.say(it) } }, "eumessages-eumeter").apply { isDaemon = true }.start()
+    }
     if (asking) { TimeAsk(LaterWords.TITLE, { asking = false }) { h, m -> set(Moments.next(h, m)) }; return }
     AlertDialog(
         onDismissRequest = close, title = { Text(LaterWords.TITLE) },
@@ -130,6 +139,10 @@ internal fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (c.remindAt > 0) Text("Set for ${momentLabel(c.remindAt)}.", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 EuOutlinedTextField(note, { note = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text(LaterWords.NOTE_HINT) })
+                if (eumeterHere) Row(Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { inEumeter = !inEumeter }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(LaterWords.IN_EUMETER, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    com.eumeter.look.EuSwitch(inEumeter, { inEumeter = it })
+                }
                 Spacer(Modifier.height(6.dp))
                 for ((label, t) in Moments.later()) Row(Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { set(t) }.padding(vertical = 11.dp)) {
                     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

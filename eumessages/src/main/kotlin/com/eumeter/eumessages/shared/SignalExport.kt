@@ -24,16 +24,17 @@ object SignalExport {
     private fun JSONObject.under(vararg wrappers: String): JSONObject = wrappers.firstNotNullOfOrNull { optJSONObject(it) } ?: this
     private fun JSONObject.words(vararg keys: String): String = keys.map { optString(it).trim() }.filter { it.isNotEmpty() && it != "null" }.joinToString(" ")
 
-    fun import(input: InputStream, store: Store, pkg: String): Imported =
-        import(input, { title, group, addr -> store.convForImport(pkg, title, group, addr) }, store::importMessages)
-
-    /** [convFor] names the conversation a chat lands in; [land] puts messages there and says how many were new. */
-    fun import(input: InputStream, convFor: (title: String, group: Boolean, addr: String) -> Long, land: (Long, List<Incoming>) -> Int): Imported {
+    /**
+     * [convFor] names the conversation a chat lands in; [make] makes a message as the store that takes it keeps one
+     * (sender, words, time, mine); [land] puts messages there and says how many were new. (The phone and the
+     * computer each have a store of their own, so this reader holds neither.)
+     */
+    fun <M> import(input: InputStream, convFor: (title: String, group: Boolean, addr: String) -> Long, make: (String, String, Long, Boolean) -> M, land: (Long, List<M>) -> Int): Imported {
         val names = HashMap<Long, String>(); val addrs = HashMap<Long, String>(); val groups = HashSet<Long>()
         var self = -1L
         val chatRecipient = HashMap<Long, Long>()
         val convOf = HashMap<Long, Long>()
-        val waiting = HashMap<Long, MutableList<Incoming>>()
+        val waiting = HashMap<Long, MutableList<M>>()
         var total = 0
 
         fun flush(chat: Long) {
@@ -75,7 +76,7 @@ object SignalExport {
                     val out = author == self || ci.under("directionalDetails").has("outgoing")
                     if (chat < 0 || time <= 0) return@let
                     val list = waiting.getOrPut(chat) { ArrayList() }
-                    list += Incoming(if (out) "" else names[author].orEmpty(), text, time, out)
+                    list += make(if (out) "" else names[author].orEmpty(), text, time, out)
                     if (list.size >= 500) flush(chat)
                 }
             }

@@ -137,6 +137,8 @@ class Store(val home: File) {
         x("CREATE INDEX IF NOT EXISTS msg_conv_time ON msg(conv, time)")
         x("CREATE TABLE IF NOT EXISTS grid(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 1, UNIQUE(kind, ref))")
         x("CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, text TEXT NOT NULL, due INTEGER NOT NULL, waiting INTEGER NOT NULL DEFAULT 0)")
+        // notifications that looked like a message and were not taken as one: how the program described them, never their text
+        x("CREATE TABLE IF NOT EXISTS skipped(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, pkg TEXT NOT NULL, why TEXT NOT NULL, what TEXT NOT NULL)")
         x("CREATE TABLE IF NOT EXISTS source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
         // 7: reaction lines kept as they came, marked with their emoji and the message they are about (the phone's v8);
         // a store from before has its lines read the same way, once.
@@ -325,7 +327,56 @@ class Store(val home: File) {
     @Synchronized private fun saidABrowserIsMail(): Boolean =
         prefs.stringPropertyNames().any { it.startsWith("browser.") && DeskEumail.isMailSource(prefs.getProperty(it).orEmpty()) }
     /** " AND …" for a query over conv: mail programs' conversations only while mail shows here by itself. */
-    private fun mailClause() = if (mailAlone) "" else " AND pkg NOT IN (" + DeskEumail.mailSources.joinToString(",") { "'" + it.replace("'", "''") + "'" } + ")"
+    private fun mailClause() = mailSet().let { mail -> (if (mailAlone) "" else " AND pkg NOT IN ($mail)") + (if (showMessages) "" else " AND pkg IN ($mail)") }
+    private fun mailSet() = DeskEumail.mailSources.joinToString(",") { "'" + it.replace("'", "''") + "'" }
+
+    /**
+     * MESSAGES (Settings › Mail and messages; the phone's switch): chats and texts are recorded and shown. Off:
+     * none are recorded, and nothing is filled in when it is switched back on; earlier ones are kept, hidden
+     * (the same clause that hides mail hides them, so every list, count and search agrees).
+     */
+    var showMessages: Boolean
+        get() = pref("showMessages", "1") != "0"
+        set(v) { setPref("showMessages", if (v) "1" else "0"); bump() }
+
+    /** May a message of [pkg] be recorded now? (Mail has its own switch, asked where mail is taken.) */
+    fun records(pkg: String): Boolean = DeskEumail.isMailSource(pkg) || showMessages
+
+    // ── what was passed over (the phone's page) ─────────────────────────────
+
+    class Skipped(val time: Long, val pkg: String, val why: String, val what: String)
+
+    /** Keeps the last forty notifications that looked like messages and were not taken as one, so the person can see how a program described them. */
+    fun noteSkipped(pkg: String, why: String, what: String, now: Long = System.currentTimeMillis()) {
+        val same = q("SELECT what FROM skipped WHERE pkg=? ORDER BY id DESC LIMIT 1", pkg) { it.next() && it.getString(1) == what }
+        if (same) return
+        x("INSERT INTO skipped(time, pkg, why, what) VALUES(?, ?, ?, ?)", now, pkg, why, what)
+        x("DELETE FROM skipped WHERE id NOT IN (SELECT id FROM skipped ORDER BY id DESC LIMIT 40)")
+    }
+    fun skipped(): List<Skipped> = q("SELECT time, pkg, why, what FROM skipped ORDER BY id DESC") {
+        buildList { while (it.next()) add(Skipped(it.getLong(1), it.getString(2), it.getString(3), it.getString(4))) }
+    }
+
+    /** A conversation opened in its own program holds that program's window here (AppFrame ProgramHold); on unless switched off. */
+    var holdPrograms: Boolean
+        get() = pref("holdPrograms", "1") != "0"
+        set(v) { setPref("holdPrograms", if (v) "1" else "0") }
+
+    // ── eumeter (DeskFamily.kt) ─────────────────────────────────────────────
+
+    /** "Let eumeter record these" (Settings › What is kept › Mirror): off until switched on, as on the phone. */
+    var shareWithEumeter: Boolean
+        get() = pref("shareWithEumeter") == "1"
+        set(v) { setPref("shareWithEumeter", if (v) "1" else "0"); bump() }
+
+    /** The last choice of "Also in eumeter's reminders" (Answer later). */
+    var laterInEumeter: Boolean
+        get() = pref("later.inEumeter") == "1"
+        set(v) = setPref("later.inEumeter", if (v) "1" else "0")
+
+    /** Every message that ARRIVED in [from, to): its time and its program, nothing else (the mirror's rows, for eumeter). */
+    fun arrivals(from: Long, to: Long): List<Pair<Long, String>> = arrivalRows(from).filter { it.time < to }.map { it.time to it.pkg }
+
     /** Closing the window leaves eumessages listening. */
     var stayListening: Boolean get() = pref("stay", "1") == "1"; set(v) = setPref("stay", if (v) "1" else "0")
 
@@ -452,6 +503,41 @@ class Store(val home: File) {
         }
         if (last != null) x("UPDATE conv SET last_text=?, last_time=?, last_sender=?, last_out=? WHERE id=?", last.first, last.second.first, last.second.second, last.second.third, conv)
         else x("UPDATE conv SET last_text='', last_sender='', last_out=0 WHERE id=?", conv)
+    }
+
+    // ── earlier messages, from a file (ImportDesk; the phone's Store.convForImport / importMessages) ──
+
+    /** The conversation an import should land in: an existing one, or a new one known by its name until its program names it. */
+    fun convForImport(pkg: String, title: String, group: Boolean, addr: String = ""): Long = tx {
+        x("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", pkg)
+        val have = long("SELECT id FROM conv WHERE pkg=? AND (key=? OR title=?) ORDER BY last_time DESC LIMIT 1", pkg, "t:$title", title)
+        if (have >= 0) have else x("INSERT INTO conv(pkg, key, title, grp, addr) VALUES(?, ?, ?, ?, ?)", pkg, "t:$title", title, group, addr)
+    }
+
+    /**
+     * Lands an exported chat's messages in [conv]. The file's clock is coarse (to the minute) and a message
+     * already taken from a notification carries its exact time, so "the same message" is the same words from the
+     * same side within a minute and a half, one row answering for one message (shared HeldOnce). Nothing becomes
+     * unread and nothing is raised: this is history. Returns how many were new.
+     */
+    fun importMessages(conv: Long, messages: List<Incoming>): Int {
+        val added = tx {
+            val have = com.eumeter.eumessages.wabackup.HeldOnce()
+            q("SELECT id, text, time, out FROM msg WHERE conv=?", conv) { while (it.next()) have.held(it.getLong(1), it.getString(2), it.getLong(3), it.getInt(4) != 0) }
+            var n = 0
+            var newest: Incoming? = null
+            for (m in messages) {
+                if (have.find(m.text, m.time, m.out) != null) continue
+                x("INSERT INTO msg(conv, sender, text, time, out, media) VALUES(?, ?, ?, ?, ?, ?)", conv, m.sender, m.text, m.time, m.out, m.media)
+                n++
+                if (newest == null || m.time >= newest.time) newest = m
+            }
+            val lastTime = long("SELECT last_time FROM conv WHERE id=?", conv, none = 0)
+            newest?.takeIf { it.time >= lastTime }?.let { x("UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=?", it.time, it.text, it.sender, it.out, conv) }
+            n
+        }
+        bump()
+        return added
     }
 
     // ── calls (the shared Calls rules: routed, never carried) ───────────────
@@ -778,7 +864,7 @@ class Store(val home: File) {
     }
 
     fun deleteAll() {
-        tx { x("DELETE FROM msg"); x("DELETE FROM conv"); x("DELETE FROM gone_conv"); x("DELETE FROM grid"); x("DELETE FROM outbox"); x("DELETE FROM used") }
+        tx { x("DELETE FROM msg"); x("DELETE FROM conv"); x("DELETE FROM gone_conv"); x("DELETE FROM grid"); x("DELETE FROM outbox"); x("DELETE FROM used"); x("DELETE FROM skipped") }
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }
         bump()
     }
@@ -996,15 +1082,40 @@ class Store(val home: File) {
     }
 
     /** Oldest first. */
-    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen FROM msg WHERE conv=? ORDER BY time, id", conv) {
-        buildList {
-            while (it.next()) add(Msg(
-                it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
-                it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11), com.eumeter.eumessages.Calls.decode(it.getString(12)),
-                it.getString(13), it.getString(14), it.getLong(15), it.getLong(16),
-            ))
-        }
+    fun messages(conv: Long): List<Msg> = q("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", conv) { buildList { while (it.next()) add(msg(it)) } }
+    private val msgCols = "id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen"
+    private fun msg(it: ResultSet) = Msg(
+        it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
+        it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11), com.eumeter.eumessages.Calls.decode(it.getString(12)),
+        it.getString(13), it.getString(14), it.getLong(15), it.getLong(16),
+    )
+
+    /**
+     * THE NEWEST [max] MESSAGES a conversation shows as bubbles, oldest first, with the reaction lines that belong
+     * under them, and whether older ones are left ([more]); [asked] = the [max] it was read for. The phone's rule
+     * (its Store.page): a reaction line whose message is in the conversation is never a bubble of its own, so a page
+     * counts bubbles only. The thread shows a screenful and reads further back as it is scrolled; [messages] reads
+     * the whole history and is for looking through all of it.
+     */
+    class Page(val msgs: List<Msg>, val more: Boolean, val asked: Int)
+    fun page(conv: Long, max: Int): Page {
+        val newest = q(
+            "SELECT $msgCols FROM msg WHERE conv=? AND NOT (react IS NOT NULL AND react_to IS NOT NULL AND react_to IN (SELECT id FROM msg WHERE conv=?)) " +
+                "ORDER BY time DESC, id DESC LIMIT ${max.toLong() + 1}", conv, conv,
+        ) { buildList { while (it.next()) add(msg(it)) } }
+        val more = newest.size > max
+        val msgs = newest.take(max).asReversed()
+        if (msgs.isEmpty()) return Page(msgs, more, max)
+        val ids = msgs.mapTo(HashSet()) { it.id }
+        val reactions = q(
+            "SELECT ${msgCols.split(", ").joinToString(", ") { "r.$it" }} FROM msg r JOIN msg t ON t.id=r.react_to WHERE r.conv=? AND r.react IS NOT NULL AND t.conv=? AND t.time>=? ORDER BY r.time, r.id",
+            conv, conv, msgs.first().time,
+        ) { buildList { while (it.next()) add(msg(it)) } }.filter { it.reactTo in ids }
+        return Page(if (reactions.isEmpty()) msgs else (msgs + reactions).sortedWith(compareBy({ it.time }, { it.id })), more, max)
     }
+
+    /** How many of the conversation's newest rows have to be read for [msg] to be among them (a thread opened at a message). */
+    fun countFrom(conv: Long, msg: Long): Int = long("SELECT COUNT(*) FROM msg WHERE conv=? AND time>=(SELECT time FROM msg WHERE id=?)", conv, msg, none = 0).toInt()
 
     /**
      * Every source seen, most recently heard from first (never A–Z). A mail program is among them only while mail

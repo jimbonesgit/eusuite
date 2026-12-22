@@ -734,21 +734,58 @@ shortcuts, senders' faces in groups and several photos (a desktop notification c
 there too" switch (the phone follows its own rule), the "a tap opens here" switch (the computer always opens
 here: "Where a tap in the shared inbox goes", rule 3).
 
-**Still lacking on the computer (not built in this pass):**
+### Second round, the same day: what was still lacking
 
-- a long conversation is read whole at each change (the phone reads it by pages);
-- a picture opened full size;
-- "Also in eumeter's reminders" in Answer later;
-- the Messages switch (the app's own messages off), Notifications passed over, "Let eumeter record these";
-- Earlier messages brought in from a file (Signal's, a WhatsApp chat export);
-- the picture behind, and the classic motion (the computer has no transitions);
-- Edited / Deleted by the sender marks, reactions, a file attached, suggested replies, sharing into eumessages;
-- the linked Signal device's doors (answer, edit, take back), which the phone itself has never run for real.
+Jim's word stood ("Undone stuff should be done"), so the list that closed the first pass was built, in its order.
+
+| The phone has | The computer now |
+|---|---|
+| A long conversation read by pages (80, then 200 more near the oldest shown) | **built.** `Store.page` reads the newest bubbles with their reaction lines, the thread asks further back as it is scrolled, a thread opened at a message reads far enough to hold it. The sizes and the rule are the phone's own (`shared/ThreadPages.kt`, the phone uses it too) |
+| A picture opened full size, pinch to zoom, Save, Share | **built.** The phone's viewer moved to `shared/PictureView.kt` and both draw it; the computer adds the wheel, and its two acts are "Save a copy…" (the system's own dialog) and "Open in another program" (`xdg-open`: whatever the person's computer opens pictures with, never a family app chosen for them) |
+| Attach (the paperclip); files or words shared into eumessages | **built** (`FilesDesk.kt`). eumessages sends words only, here as there, so a file is HANDED: asked first, then copied to the clipboard as files (eu-desk `DragOut`'s form) and the conversation's program brought forward to paste into. The thread keeps "[file: name]" as handed, never as sent, and only when the copy and the program both happened. Files or text dropped on the window, or named when eumessages is started (a second copy hands them to the running one over the family socket, op `share`), wait above the list for a conversation to be picked; words go into its box |
+| "Also in eumeter's reminders" (Answer later) | **built** (`DeskFamily.kt` `DeskEumeter`): eumeter's own `capture` door on the family socket, with the conversation's `eu://` link. Shown only where eumeter is installed; eumeter closed, busy or declining is said in a line and the reminder in eumessages stands either way |
+| The Messages switch; Notifications passed over | **built.** Off: nothing of a chat or text is recorded (bus and phone link alike), earlier ones are kept and hidden by the one clause every list, count and search already uses, nothing is filled in afterwards. Passed over keeps the last forty with how the program described itself and the LENGTH of its text, never its words. Words shared: `shared/KindSwitch.kt` |
+| "Let eumeter record these" | **built** (`DeskUse`): op `use` on the family socket answers one row per message that arrived, its time and its program, never who or what; off until switched on, and eumeter's "What is recorded" turns the same switch. eumeter's desktop gained the `messages-use` source (`desktop/…/DesktopFamilyUse.kt`) and seals it into the phone's own metrics ("Messages arrived", "Messages: Signal") |
+| Earlier messages from a file | **built** (`ImportDesk.kt`, Settings › Earlier messages, or a chat export dropped on the window): a WhatsApp chat export (text or zip with pictures), a Signal chat export, Signal's whole history (`main.jsonl`). The readers and the import screen are the phone's (`shared/ChatExport.kt`, `SignalExport.kt`, `ImportView.kt`, `BackupMerge.kt` `HeldOnce`); a date is read day first or month first as THIS computer writes one, never assumed. The same file again adds nothing |
+| The picture behind; classic motion | **built** (`MoreSettings.kt`): a picture of the person's choosing, kept as eumessages' own copy, dimmed by a slider; panes slide and fade into each other, and "Classic motion" turns that off |
+| Edited / Deleted by the sender | **not built: no source on the computer carries it.** A desktop notification is a title and a text; the phone link's carried message (`ThreadCarry.Msg`) has neither mark; WhatsApp's page is read for messages, ticks and reactions only. Nothing false is shown |
+| Reactions | received ones were already shown (chips under the message, from a notification's line and from WhatsApp's page) and now come with their page. Sending one: no door on the computer |
+| Suggested replies | **not built: no source.** They are Android's, on a notification; the desktop's bus has none |
+| The linked Signal device's doors (answer, edit, take back) | **not built: the computer has no such client.** libsignal and the linked device are the phone's; the computer's Signal is Signal's own program, kept and typed into (`Own.kt`). Building these would be a second linked device, which is its own piece of work and Jim's to ask for |
+
+### A conversation's program, held in the window
+
+Jim, 2026-12-22: "desktop can hold windows of other apps just like how mobile can in app specific views." The
+computer already held a program's window in its own place (the strip's "Open WhatsApp", `AppFrame.kt`
+`AppWindows`, through eushell: SHARED_TABS.md, any window as a tab). Now a CONVERSATION opened in its own
+program is held the same way, by the same code: "Open in Signal" in a thread's bar, or a message or file handed
+to its program, shows that program's window beside the list, and Back (or Esc) returns to the conversation.
+
+- **When it holds:** the switch is on (Settings › Reading and sending, "Programs open inside eumessages"; on
+  unless switched off, as the phone's view is simply there) AND eushell answers on this session.
+- **When it lets go:** Back, Esc, another pane, the program's window closing, eumessages quitting. The window
+  is given back as it was, never closed; nothing is started that the person did not open.
+- **Without eushell** (another desktop, the extension off): the program comes forward in its own window as
+  before, and the window says so once (`ProgramHold.cannot`). With the switch off nothing is said or held.
+- eushell is reached only through `WindowShell`, so tests give it a made-up desktop.
+
+**Still lacking on the computer:** sending a reaction, Edited / Deleted marks, suggested replies and the linked
+Signal device's doors, each for the reason in the table.
 
 **Never tried:** everything above was run in tests on made-up people with a clock of the test's own, and drawn
 off-screen; never in Jim's own window with real notifications, never with a real phone link, a real WhatsApp
 or Signal page, or GNOME's own do-not-disturb. A round's "Open now" on the computer brings what was held
 without a notification (the window is already in front); the phone posts one.
+
+Of the second round: holding a program's window was tested only against a made-up desktop in code
+(`CaughtUpTest`): this machine has no Xvfb, so no stand-in window was ever mapped, and it has NEVER been tried
+on GNOME Wayland with eushell and a real WhatsApp or Signal window (the older "Open WhatsApp" pane stands on
+the same calls and carries the same caveat). Never tried either: a real drop from a file manager or a browser;
+a paste of the copied files into the real WhatsApp page or Signal; the system's file dialogs; eumeter really
+answering `capture` and reading `use` over the socket (both ends are tested, each against a stand-in for the
+other); a real export file from WhatsApp or Signal (the tests write made-up ones in the documented form); the
+picture behind and the motion in a real window (drawn off-screen only). A message that reaches both the
+computer and the phone is counted by each when both have "Let eumeter record these" on: the switch says so.
 
 ## Notifications from eumessages itself
 

@@ -51,6 +51,8 @@ object DesktopFamilyUse {
         val stream: UseRows.Stream,
         val app: EuApps.App,
         val about: String,
+        /** The metrics a row belongs to, by their keys (most streams: its kind; messages-use: all arrivals, and its program's). */
+        val keys: (UseRows.Row) -> List<String> = { listOf(it.kind) },
         val form: (kind: String) -> MetricForm?,
     )
 
@@ -74,7 +76,29 @@ object DesktopFamilyUse {
         }
     }
 
-    val SOURCES: List<Source> = listOf(CLOCK, WEATHER)
+    /**
+     * The phone's metrics for eumessages' rows (FamilyUseImportUseCase.messages): "Messages arrived" for all of
+     * them and one per program ("Messages: WhatsApp"), under the same derived uids, so the phone's and this
+     * computer's rows land on one metric. A row is a message that ARRIVED: its time and its program, never who,
+     * never what. What a program is called comes with eumessages' answer ([names]); without it, its id.
+     */
+    val MESSAGES = Source(
+        UseRows.MESSAGES, EuApps.EUMESSAGES,
+        "From eumessages (Settings › What is kept › Let eumeter record these).",
+        keys = { listOf(MESSAGES_ALL, MESSAGES_APP + it.subject) },
+    ) { key ->
+        when {
+            key == MESSAGES_ALL -> MetricForm(name = "Messages arrived", inputType = PanelInputType.NUMERIC, accumulate = true)
+            key.startsWith(MESSAGES_APP) -> key.removePrefix(MESSAGES_APP).let { pkg -> MetricForm(name = "Messages: " + (names[pkg] ?: pkg), inputType = PanelInputType.NUMERIC, accumulate = true) }
+            else -> null
+        }
+    }
+    const val MESSAGES_ALL = "arrivals"
+    const val MESSAGES_APP = "app:"
+    /** What an app calls the subjects of its rows (a program's id → its name), as its answers said. */
+    internal val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    val SOURCES: List<Source> = listOf(CLOCK, WEATHER, MESSAGES)
 
     /** Every hour while the record is open; the first look a minute after start. Cancelled with the record. */
     suspend fun loop(store: DesktopStore) {
@@ -82,7 +106,7 @@ object DesktopFamilyUse {
         while (true) {
             for (src in SOURCES) {
                 val kinds = withContext(Dispatchers.IO) {
-                    runCatching { seal(src.stream, store.folder, store.writerId, System.currentTimeMillis()) { f, t -> askApp(src.app, f, t) } }.getOrDefault(emptySet())
+                    runCatching { seal(src.stream, store.folder, store.writerId, System.currentTimeMillis(), src.keys) { f, t -> askApp(src.app, f, t) } }.getOrDefault(emptySet())
                 }
                 if (kinds.isNotEmpty()) runCatching { ensureMetrics(store, src, kinds) }
             }
@@ -99,7 +123,14 @@ object DesktopFamilyUse {
      * the kinds of row seen (for their metrics). Nothing when [ask] answers
      * null (the app isn't running or its switch is off).
      */
-    internal fun seal(stream: UseRows.Stream, folder: File, writer: String, now: Long, ask: (from: Long, to: Long) -> String?): Set<String> {
+    internal fun seal(stream: UseRows.Stream, folder: File, writer: String, now: Long, ask: (from: Long, to: Long) -> String?): Set<String> =
+        seal(stream, folder, writer, now, { listOf(it.kind) }, ask)
+
+    /** …the same, naming the metrics each row belongs to by [keys] (a [Source]'s own). */
+    internal fun seal(
+        stream: UseRows.Stream, folder: File, writer: String, now: Long,
+        keys: (UseRows.Row) -> List<String>, ask: (from: Long, to: Long) -> String?,
+    ): Set<String> {
         val dir = File(File(folder, stream.dir), writer)
         val have = dir.listFiles { f -> f.isFile }.orEmpty().mapNotNull { UseRows.dateOfFile(it.name) }.toSet()
         val last = lastOver(now)
@@ -116,7 +147,7 @@ object DesktopFamilyUse {
             if (rows.isNotEmpty() && date !in have) {
                 dir.mkdirs()
                 SafeFile.writeText(File(dir, UseRows.fileName(date)), UseRows.file(rows))
-                rows.mapTo(kinds) { it.kind }
+                rows.flatMapTo(kinds, keys)
             }
             day = day.plusDays(1)
         }
@@ -125,7 +156,9 @@ object DesktopFamilyUse {
 
     private fun askApp(app: EuApps.App, from: Long, to: Long): String? =
         FamilySocket.ask(app, JSONObject().put("op", "use").put("arg", "$from..$to"), 4_000)
-            ?.takeIf { it.optBoolean("ok") }?.optString("rows")
+            ?.takeIf { it.optBoolean("ok") }
+            ?.also { r -> r.optJSONObject("names")?.let { n -> for (k in n.keys()) n.optString(k).takeIf { it.isNotBlank() }?.let { names[k] = it.take(80) } } }
+            ?.optString("rows")
 
     /** One archived metric per kind, under the phone's derived uid; a deleted one stays deleted. */
     fun ensureMetrics(store: DesktopStore, src: Source, kinds: Set<String>) {

@@ -1483,7 +1483,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
     // its newest [THREAD_PAGE] messages, more as the list nears its oldest, and reads again only when this
     // conversation's messages changed (Store.msgsTick), the day turned (Today / Yesterday), or more were asked for.
     // Looking for words in it reads it all, so every match is found.
-    var wanted by remember(id) { mutableStateOf(THREAD_PAGE) }
+    var wanted by remember(id) { mutableStateOf(ThreadPages.FIRST) }
     val everything = finding && find.isNotBlank()
     val msgsTick = remember(version, id) { store.msgsTick(id) }
     val today = remember(version) { dayOf(System.currentTimeMillis()) }
@@ -1528,7 +1528,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
     // OPENED AT ONE MESSAGE (Sent, Reactions, Pictures…): read back as far as it, shown there, marked for a moment
     var wentTo by rememberSaveable(id, opening) { mutableStateOf(at < 0) }
     var marked by remember(id, opening) { mutableStateOf(if (wentTo) -1L else at) }
-    LaunchedEffect(id, opening) { if (!wentTo) { val n = withContext(Dispatchers.IO) { store.countFrom(id, at) }; if (n == 0) wentTo = true else wanted = maxOf(wanted, n + 20) } }
+    LaunchedEffect(id, opening) { if (!wentTo) { val n = withContext(Dispatchers.IO) { store.countFrom(id, at) }; if (n == 0) wentTo = true else wanted = ThreadPages.toReach(wanted, n) } }
     LaunchedEffect(lines, wentTo) {
         if (wentTo) return@LaunchedEffect
         val i = lines.indexOfFirst { (it as? Line.Bubble)?.m?.id == at }
@@ -1538,7 +1538,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
     // nearing the oldest message read so far: the page before it (once the last one asked for has come)
     LaunchedEffect(listState, shownPage) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-            if (shownPage.more && shownPage.asked == wanted && last >= shownPage.lines.size - 15) wanted += THREAD_PAGE_MORE
+            if (ThreadPages.due(shownPage.more, shownPage.asked, wanted, shownPage.lines.size - last)) wanted += ThreadPages.MORE   // (the rule is the computer's too: shared/ThreadPages.kt)
         }
     }
     // Typed text is kept as it is typed (quietly), and the inbox is told when the thread is left.
@@ -1843,8 +1843,6 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
 /** What a conversation shows (newest first, as the list runs), whether older messages are left, and how many were asked for. */
 private class ThreadPage(val lines: List<Line>, val more: Boolean, val asked: Int)
 /** Messages a conversation reads at first (a few screens' worth), and how many more each time it is scrolled near their start. */
-private const val THREAD_PAGE = 80
-private const val THREAD_PAGE_MORE = 200
 
 private fun threadPage(context: Context, page: Store.Page, group: Boolean, asked: Int, conv: Long = -1): ThreadPage {
     // A reaction line whose message is here is shown as a chip under that message, not as a bubble of its own (Store.page).
@@ -2153,8 +2151,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 runCatching { context.contentResolver.openInputStream(uri)?.use { SignalExport.import(it, store, SIGNAL) } }.getOrNull()
             }
             importing = false
-            imported = if (r == null || r.conversations == 0) "Nothing readable was found in that file."
-            else "Brought in ${r.messages} new messages across ${r.conversations} conversations."
+            imported = ImportWords.signalSaid(r)
         }
     }
     // SETTINGS, ORGANISED (Jim, 2026-11-23: "great to be so extensive but overwhelming and hard to navigate"): the
@@ -2183,7 +2180,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 )
                 TextButton(onClick = askAccess, contentPadding = PaddingValues(0.dp)) { EuLabel(if (access) "Open system setting" else "Allow notification access") }
                 EuNavRow("What eumessages can and cannot see", { seeing = true }, about = "Read receipts, reactions, edits, deleted messages, pictures: what a notification carries and what it does not.")
-                EuNavRow("Notifications passed over", { scope.launch { passedOver = withContext(Dispatchers.IO) { store.skipped() } } }, about = "Ones that looked like a message and were not taken as one, with how the app described them.")
+                EuNavRow(KindSwitch.PASSED_TITLE, { scope.launch { passedOver = withContext(Dispatchers.IO) { store.skipped() } } }, about = KindSwitch.PASSED_ABOUT)
             }
             gap()
             // WHERE MESSAGES COME FROM, together: notifications (above), then the SMS app and Signal, then each app
@@ -2261,8 +2258,8 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             ),
         ) {
             EuSettingAnchor("Messages") {
-                EuSection("Messages", "One that is off is not recorded at all, and nothing is filled in when it is switched back on.")
-                EuSwitchRow("Messages", showMessages, { store.showMessages = it }, about = "Chats and texts. Off: none are recorded; earlier ones are kept, hidden.")
+                EuSection(KindSwitch.TITLE, KindSwitch.ABOUT)
+                EuSwitchRow(KindSwitch.TITLE, showMessages, { store.showMessages = it }, about = KindSwitch.SWITCH_ABOUT)
             }
             gap()
             EuSettingAnchor(MailView.SETTINGS_TITLE, MailView.ALONE_TITLE, MailView.EUMAIL_TITLE, MailView.HOW_TITLE, "Which inboxes") { MailSettings(store) }
@@ -2347,12 +2344,12 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     passedOver?.let { list ->
         AlertDialog(
             onDismissRequest = { passedOver = null },
-            title = { Text("Passed over") },
+            title = { Text(KindSwitch.PASSED_HEAD) },
             text = {
                 // newest first; field names and titles only, no message text — all of it can be selected and copied
                 SelectionContainer {
                     Text(
-                        if (list.isEmpty()) "Nothing yet. When an app eumessages listens to posts a notification that looks like a message and is not taken as one (a community's announcements, say), it is listed here with how the app described it."
+                        if (list.isEmpty()) KindSwitch.passedNone("an app")
                         else list.joinToString("\n\n") { k -> "${appLabel(context, k.pkg)} · ${DateFormat.format(com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), k.time)}\n${k.why}\n${k.what.trim()}" },
                         Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall,
                     )

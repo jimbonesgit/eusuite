@@ -64,7 +64,7 @@ class DesktopFamilyUseTest {
 
     @Test fun theMetricsAreThePhones() {
         val sources = DesktopFamilyUse.SOURCES.map { it.stream.dir }
-        assertEquals(listOf("clock-use", "weather-use"), sources)
+        assertEquals(listOf("clock-use", "weather-use", "messages-use"), sources)
         val w = com.eumeter.common.WeatherKind.entries.first()
         val form = DesktopFamilyUse.WEATHER.form(w.id)!!
         assertEquals("Weather: " + w.label.lowercase(), form.name)
@@ -72,5 +72,27 @@ class DesktopFamilyUseTest {
         assertEquals(w.accumulate, form.accumulate)
         assertEquals(null, DesktopFamilyUse.WEATHER.form("no-such-kind"))
         assertEquals("s", DesktopFamilyUse.CLOCK.form("run")!!.unit)
+    }
+
+    /** eumessages' rows (made-up): one metric for all arrivals and one per program, by the phone's keys and names. */
+    @Test fun messagesSealByThePhonesKeys() {
+        val folder = Files.createTempDirectory("fam-use").toFile()
+        val now = java.time.LocalDate.parse("2026-11-20").toEpochDay() * day + 6 * hour
+        val d1 = java.time.LocalDate.parse("2026-11-18").toEpochDay() * day + 9 * hour
+        val all = listOf("com.whatsapp", "com.whatsapp", "org.signal").mapIndexed { i, pkg -> UseRows.Row("arrival", pkg, d1 + i * 60_000, d1 + i * 60_000, 60, "Europe/Paris") }
+        val src = DesktopFamilyUse.MESSAGES
+        val keys = DesktopFamilyUse.seal(src.stream, folder, "desk1", now, src.keys) { from, to -> UseRows.file(all.filter { it.start in from until to }) }
+        assertEquals(setOf("arrivals", "app:com.whatsapp", "app:org.signal"), keys)
+        assertEquals(3, UseRows.parse(File(folder, "messages-use/desk1/2026-11-18.csv").readText()).size)
+        assertEquals("Messages arrived", src.form("arrivals")!!.name)
+        // a program is called what eumessages said it is called; without that, by its id
+        assertEquals("Messages: org.signal", src.form("app:org.signal")!!.name)
+        DesktopFamilyUse.names["org.signal"] = "Signal"
+        assertEquals("Messages: Signal", src.form("app:org.signal")!!.name)
+        DesktopFamilyUse.names.remove("org.signal")
+        assertEquals(null, src.form("something-else"))
+        // every key answers to the rows it stands for, as the record's reader matches them (UseRows.matches)
+        assertTrue(all.all { UseRows.matches(src.stream, "arrivals", it) })
+        assertEquals(2, all.count { UseRows.matches(src.stream, "app:com.whatsapp", it) })
     }
 }

@@ -257,10 +257,10 @@ object Rules {
      * store, and nothing is filled in afterwards — switching the category
      * back on records from then. What was recorded before stays, hidden.
      */
-    fun taken(kind: Int, messagesOn: Boolean, emailsOn: Boolean): Boolean = if (kind == EMAILS) emailsOn else messagesOn
+    fun taken(kind: Int, messagesOn: Boolean, emailsOn: Boolean): Boolean = KindSwitch.taken(kind, messagesOn, emailsOn)   // (the computer's rule too: shared/KindSwitch.kt)
 
     /** Why a notification of a switched-off category was passed over (the "Notifications passed over" page; it holds no message text). */
-    fun offReason(kind: Int): String = if (kind == EMAILS) "Emails are switched off." else "Messages are switched off."
+    fun offReason(kind: Int): String = KindSwitch.offReason(kind)
 
     // ── communities ─────────────────────────────────────────────────────────
 

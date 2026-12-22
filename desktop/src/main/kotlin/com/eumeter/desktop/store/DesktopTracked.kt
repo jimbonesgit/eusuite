@@ -179,6 +179,9 @@ class DesktopTracked(private val store: DesktopStore, private val openSettings: 
             }
             stated("eumessages.inbox", TrackedGroup.MESSAGES, EuApps.EUMESSAGES, "Chats in eumessages",
                 "eumessages · read from the desktop's notifications (the programs you switched on there) into its own store on this computer.", null)
+            theirs("eumessages.use", TrackedGroup.MESSAGES, EuApps.EUMESSAGES, "When messages arrived, and through which program",
+                "eumessages hands eumeter · one row per message that arrived: its time and its program, never who, never what; kept in your record (messages-use/). In eumessages: Settings › What is kept.",
+                "use", read = offersUse(EuApps.EUMESSAGES))
             // which programs it reads, each eumessages' own switch (its Settings › Messages come from / Other programs that notify)
             val read = "eumessages · what this program's notifications say is gathered into eumessages on this computer."
             out += com.eumeter.ui.tracked.Tracked.eachNamed("eumessages.", TrackedGroup.MESSAGES, named(EuApps.EUMESSAGES, "from:").orEmpty(),

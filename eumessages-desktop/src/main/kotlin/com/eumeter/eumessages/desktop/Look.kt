@@ -23,6 +23,12 @@ data class Look(
     val home: Int = 0,
     /** The shared inbox is one of the home's places, first in the strip (shared Places). Off: each app for itself only. */
     val inbox: Boolean = true,
+    /** When the picture behind was set (0 = none); its file is Wallpaper.file. */
+    val wallpaperAt: Long = 0,
+    /** How far the picture behind is dimmed towards the background, 0..1. */
+    val wallpaperDim: Float = 0.72f,
+    /** Panes slide and fade into each other; off ("Classic motion") = they just change. */
+    val motion: Boolean = true,
 ) {
     companion object {
         private val flow = MutableStateFlow(Look())
@@ -35,6 +41,8 @@ data class Look(
                 bubbles = store.pref("look.bubbles", "0").toIntOrNull() ?: 0,
                 home = com.eumeter.eumessages.HomeView.of(store.pref("look.home", "0").toIntOrNull() ?: 0),
                 inbox = store.pref("look.inbox", "1") != "0",
+                wallpaperAt = store.pref("look.wallpaperAt", "0").toLongOrNull() ?: 0, wallpaperDim = store.pref("look.wallpaperDim", "0.72").toFloatOrNull() ?: 0.72f,
+                motion = store.pref("look.motion", "1") != "0",
             )
             // "Each app as itself" (2026-12-18..20) was a switch, then "By app" a third view (to 2026-12-21): each app
             // for itself is the home now for everyone (shared Places), so neither is kept
@@ -47,6 +55,8 @@ data class Look(
             store.setPref("look.mode", l.mode.toString()); store.setPref("look.accent", l.accent.orEmpty()); store.setPref("look.textScale", l.textScale.toString())
             store.setPref("look.compact", if (l.compact) "1" else "0"); store.setPref("look.bubbles", l.bubbles.toString()); store.setPref("look.home", l.home.toString())
             store.setPref("look.inbox", if (l.inbox) "1" else "0")
+            store.setPref("look.wallpaperAt", l.wallpaperAt.toString()); store.setPref("look.wallpaperDim", l.wallpaperDim.toString())
+            store.setPref("look.motion", if (l.motion) "1" else "0")
         }
     }
 }

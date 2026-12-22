@@ -130,6 +130,17 @@ object Parse {
      * a sender and their words, because a message between two people may
      * itself begin "Dinner: 7pm".
      */
+    const val NOT_A_MESSAGE = "It had no title or no text, so it was not taken as a message."
+
+    /** How a notification described itself, WITHOUT its words: the program, its title, and only how long its text was. */
+    fun describe(n: Note): String = buildString {
+        append("program: ").append(n.app.ifBlank { "(unnamed)" }).append('\n')
+        if (n.entry.isNotBlank()) append("desktop entry: ").append(n.entry).append('\n')
+        if (n.category.isNotBlank()) append("category: ").append(n.category).append('\n')
+        append("title: ").append(n.summary).append('\n')
+        append("text: ").append(n.body.length).append(" characters")
+    }
+
     fun parse(src: Src, n: Note, now: Long, isGroup: (String) -> Boolean): Parsed? {
         var title = plain(n.summary)
         var text = plain(if (src.browser) Sources.splitSite(n.body).second else n.body)
@@ -372,6 +383,9 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         if (src.pkg in off) return
         // mail is taken only while "Show mail here by itself" is on (Settings › Mail; off unless asked for): not recorded otherwise
         if (DeskEumail.isMailSource(src.pkg) && !store.mailAlone) return
+        // MESSAGES SWITCHED OFF (Settings; the phone's switch): nothing of it is recorded, its program's own notification
+        // is left alone, and only how it described itself (no message text) is noted, under "Notifications passed over"
+        if (!store.records(src.pkg)) { store.noteSkipped(src.pkg, com.eumeter.eumessages.KindSwitch.offReason(com.eumeter.eumessages.KindSwitch.MESSAGES), Parse.describe(n)); return }
         if (mine == null) store.noteExe(src.pkg, n.exe)
         // A CALL (shared Calls): routed, never carried. Its row in the person's conversation, one per call; the
         // program's own notification is never taken down, and eumessages raises none of its own (it rings there).
@@ -384,7 +398,9 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         }
         val now = System.currentTimeMillis()
         if (Parse.withheld(src, n)) { store.noteHidden(src.pkg, now); return }
-        val p = Parse.parse(src, n, now) { title -> store.conversations(src.pkg, "", false, false).any { it.conv.title == title && it.conv.group } } ?: return
+        val p = Parse.parse(src, n, now) { title -> store.conversations(src.pkg, "", false, false).any { it.conv.title == title && it.conv.group } }
+        // from a program that carries messages, and not taken as one: how it described itself is kept for the person to see
+        if (p == null) { store.noteSkipped(src.pkg, Parse.NOT_A_MESSAGE, Parse.describe(n)); return }
         val landed = store.ingest(src.pkg, p)
         kept?.let { id -> bell?.setRef(id, "conv:${landed.conv}") }
         if (landed.fresh > 0) news[landed.conv] = now

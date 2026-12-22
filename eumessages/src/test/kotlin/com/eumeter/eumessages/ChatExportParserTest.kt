@@ -100,6 +100,7 @@ class ChatExportParserTest {
         val r = SignalExport.import(
             lines.joinToString("\n").byteInputStream(),
             { t, g, a -> convs += Triple(t, g, a); convs.size.toLong() },
+            { sender, text, time, out -> Incoming(sender, text, time, out) },
             { c, l -> landed.getOrPut(c) { ArrayList() } += l; l.size },
         )
         assertEquals(2, r.conversations); assertEquals(3, r.messages)

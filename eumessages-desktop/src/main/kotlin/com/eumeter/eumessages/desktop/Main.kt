@@ -43,6 +43,8 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -170,8 +172,9 @@ private object Instance {
         return true
     }
     /** The running copy comes forward (with a link to open, if one was given): over the family socket, else (an older copy) its "show" file. */
-    fun ask(home: File, link: String? = null) {
-        val req = if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
+    fun ask(home: File, link: String? = null, files: List<String> = emptyList()) {
+        val req = if (files.isNotEmpty()) org.json.JSONObject().put("op", DeskFiles.OP_SHARE).put("paths", org.json.JSONArray(files))
+            else if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
         if (com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMESSAGES, req) == null)
             File(home, "show").writeText("")
     }
@@ -185,9 +188,11 @@ private object Instance {
               switches: () -> List<com.eumeter.common.FamilySwitches.Offer> = { emptyList() },
               tab: (org.json.JSONObject) -> org.json.JSONObject? = { null },
               linkIn: (org.json.JSONObject) -> org.json.JSONObject? = { null },
-              carry: DeskCarry? = null) {
+              carry: DeskCarry? = null,
+              /** What else is answered (files shared in, eumeter's `use`), and what of it is on offer now. */
+              more: (String, org.json.JSONObject) -> org.json.JSONObject? = { _, _ -> null }, moreOffers: () -> List<String> = { emptyList() }) {
         File(home, "show").delete()
-        com.eumeter.desk.FamilySocket("eumessages", liveOffers = { carry?.offers().orEmpty() }, offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE, com.eumeter.desk.TabWire.OP) + DeskBellKeeper.OPS + com.eumeter.desk.DeskSwitches.OPS + com.eumeter.common.LinkFamily.IN) { op, req ->
+        com.eumeter.desk.FamilySocket("eumessages", liveOffers = { carry?.offers().orEmpty() + moreOffers() }, offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE, com.eumeter.desk.TabWire.OP) + DeskBellKeeper.OPS + com.eumeter.desk.DeskSwitches.OPS + com.eumeter.common.LinkFamily.IN) { op, req ->
             // eumeter's "What is recorded": which programs' notifications are read (DeskSwitchOffers)
             com.eumeter.desk.DeskSwitches.answer(op, req, switches())?.let { return@FamilySocket it }
             when (op) {
@@ -204,7 +209,7 @@ private object Instance {
                 com.eumeter.common.LinkFamily.IN -> linkIn(req)
                 // eusafe handing eumessages its carry key (DeskCarry; docs/EUSAFE_PROTECT.md P4)
                 com.eumeter.common.SealedCarry.KEY_IN -> carry?.keyIn(req) ?: com.eumeter.desk.FamilySocket.err("off")
-                else -> null
+                else -> more(op, req)
             }
         }.start()
     }
@@ -217,7 +222,10 @@ fun main(args: Array<String>) {
     // a family link handed in at launch (eumeter's tile, when eumessages wasn't running)
     // (`--link=eu://…` or a bare link, eu-desk FamilyOpen; a running eumessages switches to that conversation, never a second window)
     val linkArg = com.eumeter.desk.FamilyOpen.linkArg(args)
-    if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg); return }
+    // files named at the start are shared in: a conversation is picked for them (FilesDesk)
+    val fileArgs = DeskFiles.readable(com.eumeter.desk.FamilyOpen.pathArgs(args)).map { it.absolutePath }
+    if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg, fileArgs); return }
+    if (fileArgs.isNotEmpty()) DeskFiles.shared.value = DeskFiles.SharedIn(DeskFiles.readable(fileArgs))
     // this copy holds the folder: what the last run left half-done is put straight (a send cut short says so; a delete never undone is final)
     store.resume()
     Look.load(store)
@@ -265,7 +273,21 @@ fun main(args: Array<String>) {
     // a message come in while its page is lent: the host's tab wears the family's orb until chosen, down once all is read (§16)
     Thread({ kotlinx.coroutines.runBlocking { store.version.collect { runCatching { pageTabs.news(store.newestUnread()) } } } }, "eumessages-orb").apply { isDaemon = true }.start()
     Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup,
-        switches = { DeskSwitchOffers.offers(store) }, tab = pageTabs::answer, linkIn = link::linkIn, carry = link.carry,
+        switches = { DeskSwitchOffers.offers(store) + DeskUse.switch(store) }, tab = pageTabs::answer, linkIn = link::linkIn, carry = link.carry,
+        more = { op, req ->
+            when (op) {
+                // another copy started with files: they are shared in here, and the window comes forward
+                DeskFiles.OP_SHARE -> {
+                    val files = DeskFiles.readable(req.optJSONArray("paths")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty())
+                    if (files.isEmpty()) com.eumeter.desk.FamilySocket.err("not-found")
+                    else { DeskFiles.shared.value = DeskFiles.SharedIn(files); shown.value = true; raise.value++; com.eumeter.desk.FamilySocket.ok() }
+                }
+                // eumeter's "Let eumeter record these" (DeskUse)
+                DeskUse.OP -> DeskUse.answer(store, req)
+                else -> null
+            }
+        },
+        moreOffers = { listOf(DeskFiles.OP_SHARE) + DeskUse.offers(store) },
         bell = { op, req ->
             bell.answer(op, req, bus.listening, bus.trouble) { item ->
                 when {
@@ -341,12 +363,15 @@ private sealed interface Pane {
     /** [at] = the message it opens at (something sent, a reaction, a picture); null = its newest. */
     data class Thread(val id: Long, val find: String? = null, val at: Long? = null) : Pane
     /** A program itself, its own window held here (HomeDesk ProgramPane). */
-    data class Program(val pkg: String) : Pane
+    /** [back] = the conversation it was opened from (Back returns there); null = opened from the program's own place. */
+    data class Program(val pkg: String, val back: Long? = null) : Pane
     data object Settings : Pane
     /** Starting a conversation (NewChat.kt). */
     data object New : Pane
     /** The mirror (Settings › What is kept): when messages reach the person, and through which programs. */
     data object Mirror : Pane
+    /** A chat export read and waiting for its one question (shared ImportView): which name is the person's own. */
+    data class Import(val read: DeskImport.Read) : Pane
 }
 
 /** The home's own steps back, for Esc wherever the caret is ([Inbox] sets them). */
@@ -368,6 +393,8 @@ fun App(
     canSend: (Conv) -> Boolean = { deskCanSend(link, it) },
     /** What happens later (DeskLater): rounds held, messages waiting for their time. Null = none (tests). */
     later: DeskLater? = null,
+    /** eushell answers on this session (it can hold a program's window here). Asked off the window's thread; a stand-in in tests. */
+    eushell: () -> Boolean = { com.eumeter.desk.EuShell.here() },
 ) {
     val look by Look.state.collectAsState()
     var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else if (startNew) Pane.New else startOpen?.let { Pane.Thread(it, startFind) } ?: Pane.None) }
@@ -411,6 +438,10 @@ fun App(
             p == Pane.Settings && settingsPages?.back() == true -> true
             // the mirror: out of a figure's rows first, then back to the settings it was opened from
             p == Pane.Mirror -> { if (!mirrorStep[0]()) pane = Pane.Settings; true }
+            // an import not gone through with: its pictures are not kept
+            p is Pane.Import -> { DeskImport.drop(store, p.read.pictures.values); pane = Pane.None; true }
+            // a program held here from a conversation: back to that conversation
+            p is Pane.Program && p.back != null -> { pane = Pane.Thread(p.back); true }
             p != Pane.None -> { pane = Pane.None; true }
             else -> homeBack.step()
         }
@@ -433,31 +464,68 @@ fun App(
           androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
           // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
           com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
-          Box(Modifier.fillMaxSize().onKeyEvent(::onKey).euMouseBack { goBack() }) {
+          // FILES OR WORDS LET GO OVER THE WINDOW (or handed in when eumessages was started with files): for the open
+          // conversation, or the one picked next (FilesDesk)
+          // (a chat export among them is read as one and goes to the import screen, as on the phone; anything else is a file to send)
+          val dropped by DeskFiles.shared.collectAsState()
+          var sharedIn by remember { mutableStateOf<DeskFiles.SharedIn?>(null) }
+          LaunchedEffect(dropped) {
+              val got = dropped
+              if (got != null && DeskImport.mayBeExport(got.files)) {
+                  val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DeskImport.read(store, got.files) }
+                  if (read != null) { DeskFiles.shared.value = null; sharedIn = null; pane = Pane.Import(read); return@LaunchedEffect }
+              }
+              sharedIn = got
+          }
+          Box(Modifier.fillMaxSize().onKeyEvent(::onKey).euMouseBack { goBack() }.takesDrops { DeskFiles.shared.value = it }) {
+                // the person's picture behind everything, where they chose one (MoreSettings)
+                Behind(store)
                 Row {
                     Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
                         open = { id, find -> pane = Pane.Thread(id, find) }, openAt = { id, msg -> pane = Pane.Thread(id, at = msg) }, openItself = { pane = Pane.Program(it) },
                         toLink = { settingsAt = "WhatsApp and Signal on this computer"; pane = Pane.Settings }, settings = { settingsAt = null; pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
-                        new = { pane = Pane.New }, quit = quit, delete = delete, homeBack = homeBack, engine = later)
+                        new = { pane = Pane.New }, quit = quit, delete = delete, homeBack = homeBack, engine = later, sharedIn = sharedIn)
                     Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        when (val p = pane) {
+                        val shows: @Composable (Pane) -> Unit = { p -> when (p) {
                             Pane.None -> Resting(store, bus)
+                            is Pane.Import -> {
+                                var working by remember(p) { mutableStateOf(false) }
+                                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                                com.eumeter.eumessages.ImportView(p.read.export, p.read.pictures.size, working, cancel = { DeskImport.drop(store, p.read.pictures.values); pane = Pane.None }) { me, title ->
+                                    working = true
+                                    scope.launch { pane = Pane.Thread(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DeskImport.land(store, p.read, me, title) }) }
+                                }
+                            }
                             Pane.Settings -> androidx.compose.runtime.key(settingsAt) {
                                 // fresh at each opening: the groups, no search
                                 val pages = com.eumeter.look.rememberEuSettingsState(open = settingsAt?.let { "linked" }, focus = settingsAt)
                                 androidx.compose.runtime.DisposableEffect(pages) { settingsPages = pages; onDispose { if (settingsPages === pages) settingsPages = null } }
-                                SettingsPane(store, bus, link, mail, quit, pages, openMirror = { pane = Pane.Mirror }, close = { pane = Pane.None })
+                                SettingsPane(store, bus, link, mail, quit, pages, openMirror = { pane = Pane.Mirror }, openImport = { pane = Pane.Import(it) }, close = { pane = Pane.None })
                             }
                             Pane.Mirror -> DeskMirror(store, open = { pane = Pane.Thread(it) }, step = { mirrorStep[0] = it }, back = { settingsAt = null; pane = Pane.Settings })
-                            is Pane.Program -> ProgramPane(store, p.pkg, close = { pane = Pane.None })
+                            is Pane.Program -> ProgramPane(store, p.pkg, back = if (p.back != null) "Back to the conversation (Esc)" else "Back to eumessages (Esc)",
+                                close = { pane = p.back?.let { Pane.Thread(it) } ?: Pane.None })
                             Pane.New -> NewPane(store, link, open = { pane = Pane.Thread(it) }, close = { pane = Pane.None })
                             // keyed: another conversation is a fresh pane, never the last one's rows while its own load
                             is Pane.Thread -> androidx.compose.runtime.key(p.id, p.at) {
                                 ThreadPane(store, bus, link, p.id, p.at, p.find, { f -> (pane as? Pane.Thread)?.takeIf { it.id == p.id }?.let { pane = it.copy(find = f) } },
-                                    findFocus, told, send, delete, gone = { pane = Pane.None }, canSend = canSend, openOther = { pane = Pane.Thread(it) })
+                                    findFocus, told, send, delete, gone = { pane = Pane.None }, canSend = canSend, openOther = { pane = Pane.Thread(it) }, sharedIn = sharedIn,
+                                    holdProgram = { pane = Pane.Program(it, back = p.id) }, eushell = eushell)
                             }
-                        }
+                        } }
+                        // PANES SLIDE AND FADE INTO EACH OTHER, as the phone's screens do; "Classic motion" (Settings ›
+                        // Appearance) makes them simply change. The same pane (a conversation while words are looked
+                        // for in it) is never animated into itself.
+                        if (look.motion) androidx.compose.animation.AnimatedContent(
+                            pane, label = "pane", contentKey = { paneKey(it) },
+                            transitionSpec = {
+                                // going in slides from the right, coming back to rest from the left; a short way, mostly a fade
+                                val from = if (targetState == Pane.None) -1 else 1
+                                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240)) { from * it / 10 }) togetherWith
+                                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110))
+                            },
+                        ) { shows(it) } else shows(pane)
                     }
                 }
             // THE FAMILY'S CHIP (eu-look EuChip), as the phone shows it: bottom centre, Undo where there is one
@@ -490,6 +558,12 @@ internal fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () ->
 @Composable
 private fun v0(store: Store): Int = store.version.collectAsState().value
 
+/** What makes a pane another pane (for the motion between them): its kind, and for a conversation which one, never what is looked for in it. */
+private fun paneKey(p: Pane): Any = when (p) { is Pane.Thread -> "thread" to (p.id to p.at); is Pane.Program -> "program" to p.pkg; else -> p::class }
+
+/** No page read yet. */
+private val EMPTY_PAGE = Store.Page(emptyList(), false, 0)
+
 /** A conversation not read yet (as against one that is gone). */
 private val NOT_YET = Any()
 
@@ -506,6 +580,8 @@ private fun Inbox(
     openAt: (Long, Long) -> Unit, openItself: (String) -> Unit, toLink: (String) -> Unit,
     settings: () -> Unit, new: () -> Unit, quit: () -> Unit, delete: (List<Conv>) -> Unit,
     homeBack: HomeBack = HomeBack(), engine: DeskLater? = null,
+    /** Dropped or shared in, waiting for its conversation (FilesDesk). */
+    sharedIn: DeskFiles.SharedIn? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val chips = LocalChips.current
@@ -676,14 +752,15 @@ private fun Inbox(
             query, ::search, Modifier.padding(horizontal = 12.dp).fillMaxWidth().focusRequester(searchBox),
             placeholder = if (inApp != null) "Search in ${Sources.label(inApp)}" else "Search names and messages",
         )
-        // a round in waiting (the phone's line): how many are held, and when they come
-        // (opened: the shared inbox's unread where it is on; without it All apps, whose orbs say where they are)
-        HeldLine(store, engine) { if (stripOn) go(if (look.inbox) Places.INBOX else Places.APPS); clear(); unreadOnly = look.inbox }
         // TWO SIDES: Messages | Email — the phone's tabs (TabRow + Tab + EuLabel); a search reaches both, so they step aside
         if (shows == MailView.Shows.TWO_SIDES && query.isBlank()) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0, modifier = Modifier.padding(top = 6.dp)) {
             Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { emailSide = false; clear() } }, text = { EuLabel(MailView.SIDE_MESSAGES) })
             Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { emailSide = true; clear() } }, text = { EuLabel(MailView.SIDE_EMAIL) })
         }
+        // a round in waiting (the phone's line): how many are held, and when they come
+        // (opened: the shared inbox's unread where it is on; without it All apps, whose orbs say where they are)
+        PickLine(sharedIn) { DeskFiles.shared.value = null }
+        HeldLine(store, engine) { if (stripOn) go(if (look.inbox) Places.INBOX else Places.APPS); clear(); unreadOnly = look.inbox }
         // THE STRIP (the phone's): the home's one navigator. The shared inbox where it is on, each program used, All apps.
         if (stripOn && appRows != null && !arranging) AppStrip(
             stripEntries(order!!, appRows, place, look.inbox, unreadCount), place, deskLook(), ::go, Modifier.padding(top = 6.dp),
@@ -984,11 +1061,6 @@ internal fun ConvRow(
                         style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal)
                     // the small marks have their names on demand (a rest of the pointer)
                     if (c.pinned) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Pinned", mouse = true) { Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
-                    // TO ANSWER LATER (the phone's line): when it comes back, and the word the person left themselves
-                    c.remindAt > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Schedule, null, Modifier.size(14.dp), tint = colors.primary); Spacer(Modifier.width(4.dp))
-                        Text(com.eumeter.eumessages.LaterWords.toAnswer(momentLabel(c.remindAt), c.remindNote), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.primary)
-                    }
                     if (c.quiet) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Muted: counted in grey, nothing raised", mouse = true) { Icon(Icons.Outlined.NotificationsOff, "Muted", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
                 }
                 when {
@@ -998,6 +1070,11 @@ internal fun ConvRow(
                         Text(notSent.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                     h.snippet != null -> Text(h.snippet.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    // TO ANSWER LATER (the phone's line): when it comes back, and the word the person left themselves
+                    c.remindAt > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Schedule, null, Modifier.size(14.dp), tint = colors.primary); Spacer(Modifier.width(4.dp))
+                        Text(com.eumeter.eumessages.LaterWords.toAnswer(momentLabel(c.remindAt), c.remindNote), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.primary)
+                    }
                     c.draft.isNotBlank() -> Row {
                         Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = colors.primary)
                         Text(c.draft.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant)
@@ -1183,6 +1260,8 @@ private fun Resting(store: Store, bus: Bus?) {
 
 private sealed interface Line {
     data class Day(val label: String) : Line
+    /** What the list knows a row by, so the view stays where it is when older messages are read in above it. */
+    val key: Any get() = when (this) { is Day -> label; is Bubble -> m.id }
     /** [first]/[last] of a run from one sender: the name sits over the first, the clock under the last. */
     /** [reactions] = the lines that told of reactions to this message: chips under it, each line kept as it came. */
     data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean, val reactions: List<Msg> = emptyList()) : Line
@@ -1222,10 +1301,6 @@ private fun lines(all: List<Msg>, group: Boolean): List<Line> = buildList {
 @Composable
 private fun ThreadPane(
     store: Store, bus: Bus?, link: Link?, id: Long,
-    /** eumessages can send to this conversation by itself right now (else Enter hands the words to its program). */
-    canSend: (Conv) -> Boolean = { false },
-    /** The same person's conversation in another program, opened from "Also in". */
-    openOther: (Long) -> Unit = {},
     /** The message it opens at, marked for a moment; null = the newest. */
     at: Long?,
     /** The words looked for in here (null = the find bar is closed), and how they are changed. */
@@ -1235,25 +1310,43 @@ private fun ThreadPane(
     /** The line over each conversation's box (how its last message was handed over), kept by the window. */
     told: MutableMap<Long, String>,
     send: (Conv, String) -> Outcome, delete: (List<Conv>) -> Unit, gone: () -> Unit,
+    /** eumessages can send to this conversation by itself right now (else Enter hands the words to its program). */
+    canSend: (Conv) -> Boolean = { false },
+    /** The same person's conversation in another program, opened from "Also in". */
+    openOther: (Long) -> Unit = {},
+    /** Dropped or shared in (FilesDesk): this conversation takes it. */
+    sharedIn: DeskFiles.SharedIn? = null,
+    /** Shows the conversation's program held here (AppFrame ProgramHold), and whether eushell is there to hold it. */
+    holdProgram: (String) -> Unit = {}, eushell: () -> Boolean = { false },
 ) {
     val got = loaded<Any?>(store, id, initial = NOT_YET) { store.conv(id) }
     if (got === NOT_YET) return
-        var sendMenu by remember { mutableStateOf(false) }
-        var laterOpen by remember { mutableStateOf(false) }
     val conv = got as Conv?
     if (conv == null) { LaunchedEffect(id) { gone() }; return }
-        // the same person, reached through other programs (by the number the conversation carries): one click across
-        val elsewhere = loaded(store, id, initial = emptyList()) { store.conv(id)?.let { store.samePerson(it) }.orEmpty() }
-        val own = remember(v0(store), id) { canSend(conv) }
     val chips = LocalChips.current
     Tinted(conv.color.ifBlank { null }) {
         val c = MaterialTheme.colorScheme
-        val msgs = loaded(store, id, initial = emptyList()) { store.messages(id) }
+        // A SCREENFUL, THEN FURTHER BACK AS IT IS SCROLLED (the phone's rule, shared ThreadPages): the thread read every
+        // message the conversation holds at every change anywhere in eumessages. It reads its newest page now, the one
+        // before as the list nears the oldest read, and all of it only while words are looked for in it.
+        var wanted by remember(id) { mutableStateOf(com.eumeter.eumessages.ThreadPages.FIRST) }
+        val everything = !find.isNullOrBlank()
+        val page = loaded(store, id, wanted, everything, initial = EMPTY_PAGE) { store.page(id, if (everything) Int.MAX_VALUE else wanted) }
+        val msgs = page.msgs
         val rows = remember(msgs, conv.group) { lines(msgs, conv.group) }
         val list = rememberLazyListState()
         var menu by remember { mutableStateOf(false) }
+        var sendMenu by remember { mutableStateOf(false) }
+        var laterOpen by remember { mutableStateOf(false) }
         var picked by remember(id) { mutableStateOf(-1L) }
+        // a kept picture shown full size; files picked or dropped, waiting for the person's yes (FilesDesk)
+        var shown by remember(id) { mutableStateOf<File?>(null) }
+        var attaching by remember(id) { mutableStateOf<List<File>?>(null) }
+        val fileScope = androidx.compose.runtime.rememberCoroutineScope()
         var draft by remember(id) { mutableStateOf(conv.draft) }
+        // the same person, reached through other programs (by the number the conversation carries): one click across
+        val elsewhere = loaded(store, id, initial = emptyList()) { store.conv(id)?.let { store.samePerson(it) }.orEmpty() }
+        val own = remember(v0(store), id) { canSend(conv) }
         var wentTo by remember(id) { mutableStateOf(false) }
         var marked by remember(id) { mutableStateOf(at) }
         val v by store.version.collectAsState()
@@ -1275,7 +1368,8 @@ private fun ThreadPane(
         // …but only while the window is in front: hidden (closed to keep listening) or behind another window, the
         // conversation is not open, so what arrives counts and notifies like any other.
         val inFront = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-        LaunchedEffect(id, msgs.size, inFront) {
+        val newestKey = rows.lastOrNull()?.key
+        LaunchedEffect(id, newestKey, inFront) {
             if (inFront) {
                 store.openConv = id
                 store.noteUse(id, ByApp.OPENED)
@@ -1284,28 +1378,75 @@ private fun ThreadPane(
             } else if (store.openConv == id) store.openConv = -1
         }
         // WHAT WHATSAPP'S OWN PAGE SHOWS OF THIS CHAT (PageRead): read on opening and as things change, at most every 20 s
-        LaunchedEffect(id, msgs.size, inFront, v) { if (inFront) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { link?.page?.read(conv) } }
-        LaunchedEffect(id, msgs.size) {
-        /** Words back into the box, joined to what is being written there: nothing typed is ever overwritten. */
-        fun toBox(text: String) { draft = listOf(draft, text).filter { it.isNotBlank() }.joinToString("\n"); store.setDraft(id, draft) }
-        /** To go at [due] (Send later, or the seconds in which it can be taken back): it waits under the messages (PendingRows). */
-        fun goAt(text: String, due: Long) { if (text.isEmpty()) return; store.addPending(id, text, due); draft = ""; told.remove(id) }
-            link?.wantFace(conv)
-            // the newest message — unless something is being looked for: then the list stays on what was found
-            // HELD A FEW SECONDS FIRST, with Undo (Settings › Reading and sending › Sending), where eumessages sends by
-            // itself; a message handed to its program is sent by the person's own Enter there, which is its Undo
-            val hold = store.holdSeconds
-            if (fromBox && hold > 0 && canSend(conv)) { goAt(text, System.currentTimeMillis() + hold * 1000L); return }
-            val there = if (at != null && !wentTo) rows.indexOfFirst { it is Line.Bubble && it.m.id == at } else -1
-            if (there >= 0) { list.scrollToItem(there, -160); wentTo = true }
-            else if (find == null && rows.isNotEmpty()) list.scrollToItem(rows.size - 1)
+        LaunchedEffect(id, newestKey, inFront, v) { if (inFront) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { link?.page?.read(conv) } }
+        LaunchedEffect(id) { link?.wantFace(conv) }
+        // OPENED AT ONE MESSAGE (Sent, Reactions, a search hit): read back as far as it, shown there, marked for a moment
+        LaunchedEffect(id, at) {
+            if (at != null && !wentTo) {
+                val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.countFrom(id, at) }
+                if (n == 0) wentTo = true else wanted = com.eumeter.eumessages.ThreadPages.toReach(wanted, n)
+            }
+        }
+        // THE CHAT STAYS AT ITS END: on opening, after sending, and when a message arrives while the end was in view.
+        // Older messages read in above leave the view where it is (the rows are known by their keys), and so does
+        // reading further up, and so does looking for words: the list then stays on what was found.
+        var newestSeen by remember(id) { mutableStateOf<Any?>(null) }
+        LaunchedEffect(id, rows.lastOrNull()?.key, rows.isEmpty(), wentTo) {
+            if (at != null && !wentTo) {
+                val there = rows.indexOfFirst { it is Line.Bubble && it.m.id == at }
+                if (there >= 0) { list.scrollToItem(there, -160); wentTo = true; newestSeen = rows.last().key }
+                return@LaunchedEffect
+            }
+            val newest = rows.lastOrNull() ?: return@LaunchedEffect
+            val before = newestSeen
+            newestSeen = newest.key
+            if (before == newest.key || find != null) return@LaunchedEffect
+            val mine = (newest as? Line.Bubble)?.m?.out == true
+            val atEnd = list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index >= list.layoutInfo.totalItemsCount - 3 } ?: true
+            if (before == null || mine || atEnd) list.scrollToItem(rows.size - 1)
+        }
+        // nearing the oldest message read so far: the page before it (once the last one asked for has come)
+        LaunchedEffect(list, page) {
+            androidx.compose.runtime.snapshotFlow { list.firstVisibleItemIndex }.collect { first ->
+                if (newestSeen != null && com.eumeter.eumessages.ThreadPages.due(page.more, page.asked, wanted, first)) wanted += com.eumeter.eumessages.ThreadPages.MORE
+            }
         }
         LaunchedEffect(wentTo) { if (wentTo) { kotlinx.coroutines.delay(4000); marked = null } }
         androidx.compose.runtime.DisposableEffect(id) { onDispose { if (store.openConv == id) store.openConv = -1 } }
         /** Enter (the box), or Retry on a message that did not go ([fromBox] false: the box is left as it is). */
+        /** Words back into the box, joined to what is being written there: nothing typed is ever overwritten. */
+        fun toBox(text: String) { draft = listOf(draft, text).filter { it.isNotBlank() }.joinToString("\n"); store.setDraft(id, draft) }
+        // what was dropped or shared in lands here: words join the box, files wait for the person's yes
+        LaunchedEffect(sharedIn) {
+            val got = sharedIn?.takeIf { !it.empty } ?: return@LaunchedEffect
+            DeskFiles.shared.value = null
+            if (got.text.isNotBlank()) toBox(got.text)
+            if (got.files.isNotEmpty()) attaching = got.files
+        }
+        /** To go at [due] (Send later, or the seconds in which it can be taken back): it waits under the messages (PendingRows). */
+        fun goAt(text: String, due: Long) { if (text.isEmpty()) return; store.addPending(id, text, due); draft = ""; told.remove(id) }
+        /**
+         * The conversation's program has just come forward (Open in…, or a message handed to it): where the person
+         * asked for it and eushell is there, its window is held here beside the list (ProgramHold); where eushell
+         * is not, it stays in its own window and that is said once.
+         */
+        fun programCameUp() {
+            if (!store.holdPrograms) return
+            fileScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                if (ProgramHold.holds(true, eushell)) holdProgram(conv.pkg)
+                else if (store.pref("told.nohold") != "1") { store.setPref("told.nohold", "1"); chips.say(ProgramHold.cannot(Sources.label(conv.pkg))) }
+            }
+        }
         fun go(text: String = draft.trim(), fromBox: Boolean = true) {
             if (text.isEmpty()) return
+            // HELD A FEW SECONDS FIRST, with Undo (Settings › Reading and sending › Sending), where eumessages sends by
+            // itself; a message handed to its program is sent by the person's own Enter there, which is its Undo
+            val hold = store.holdSeconds
+            if (fromBox && hold > 0 && canSend(conv)) { goAt(text, System.currentTimeMillis() + hold * 1000L); return }
+            val handing = !canSend(conv)
             val out = send(conv, text)
+            // handed to its program, which came forward: held here where that is asked for
+            if (handing && !out.kept) programCameUp()
             // the box empties only when something took the message; a hand-off that opened nothing leaves it there
             if (fromBox && !out.kept) draft = ""
             // what the box holds is written down again (writing a message down clears the kept draft; a Retry must not lose one being typed)
@@ -1326,14 +1467,7 @@ private fun ThreadPane(
                 EuIconAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${Sources.label(conv.pkg)}", {
                     // nothing came up: said (it was silence)
                     if (!Hand.open(store, conv)) chips.say("Could not open ${Sources.label(conv.pkg)} from here. eumessages knows a program once a message has come from it on this computer.")
-            // the same person, reached through other programs: one click across (the phone's row)
-            if (elsewhere.isNotEmpty()) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Also in", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                for (o in elsewhere) Chip(Sources.label(o.pkg), false, small = true, icon = o.pkg) { openOther(o.id) }
-            }
+                    else programCameUp()
                 }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
                 Box {
                     EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
@@ -1343,14 +1477,21 @@ private fun ThreadPane(
             HorizontalDivider(color = c.outlineVariant)
             if (find != null) FindBar(find, findFocus, Finding.count(found, current, find), found.size > 1, set = { setFind(it) },
                 step = { by -> current = Finding.step(found, current, by) }, close = { setFind(null) })
+            // the same person, reached through other programs: one click across (the phone's row)
+            if (elsewhere.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Also in", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                for (o in elsewhere) Chip(Sources.label(o.pkg), false, small = true, icon = o.pkg) { openOther(o.id) }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(LocalShowPicture provides { shown = it }) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), state = list) {
-                items(rows) { l ->
+                items(rows, key = { it.key }) { l ->
                     when (l) {
                         is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                             Text(l.label, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                         }
-                            // the words return to the box (joined to what is there) and the line goes: nothing is lost
-                            putBack = { picked = -1; if (store.deleteMsg(l.m.id) != null) toBox(l.m.text) },
                         // a call: one line with its program's door, never a bubble (shared Calls)
                         is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m)
                         // a reaction to a message that isn't held: its line as it came, never a message's bubble
@@ -1360,15 +1501,8 @@ private fun ThreadPane(
                             pick = { picked = if (picked == l.m.id) -1 else l.m.id },
                             // RETRY: the same words by whatever route there is now; the bubble that did not go gives way to the new try
                             retry = { store.deleteMsg(l.m.id); go(l.m.text, fromBox = false) },
-            // written and waiting: for its time, or for the seconds in which it can still be taken back
-            PendingRows(store, conv, own, ::toBox) { p ->
-                // taken off the list first where eumessages sends by itself (never twice); a hand-off leaves it waiting
-                // until the program opened
-                if (canSend(conv)) { if (store.removePending(p.id)) send(conv, p.text) }
-                else send(conv, p.text).let { out -> if (!out.kept) store.removePending(p.id); if (out.told.isBlank()) told.remove(id) else told[id] = out.told }
-            }
-            if (conv.remindAt > 0) RemindRow(store, conv) { laterOpen = true }
-            if (laterOpen) LaterDialog(store, conv) { laterOpen = false }
+                            // the words return to the box (joined to what is there) and the line goes: nothing is lost
+                            putBack = { picked = -1; if (store.deleteMsg(l.m.id) != null) toBox(l.m.text) },
                             // one message deleted, with its way back on the chip (it is put back as it was)
                             delete = {
                                 picked = -1
@@ -1378,6 +1512,20 @@ private fun ThreadPane(
                     }
                 }
             }
+            }
+            shown?.let { f -> DeskPictureView(f) { shown = null } }
+            attaching?.let { files ->
+                AttachDialog(store, conv, files, draft.isNotBlank()) { handed -> attaching = null; if (handed != null) { told[id] = handed.words; if (handed.opened) programCameUp() } }
+            }
+            // written and waiting: for its time, or for the seconds in which it can still be taken back
+            PendingRows(store, conv, own, ::toBox) { p ->
+                // taken off the list first where eumessages sends by itself (never twice); a hand-off leaves it waiting
+                // until the program opened
+                if (canSend(conv)) { if (store.removePending(p.id)) send(conv, p.text) }
+                else send(conv, p.text).let { out -> if (!out.kept) store.removePending(p.id); if (out.told.isBlank()) told.remove(id) else told[id] = out.told }
+            }
+            if (conv.remindAt > 0) RemindRow(store, conv) { laterOpen = true }
+            if (laterOpen) LaterDialog(store, conv) { laterOpen = false }
             val line = told[id].orEmpty()
             if (line.isNotBlank()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 SelectionContainer(Modifier.weight(1f)) { Text(line, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
@@ -1385,7 +1533,11 @@ private fun ThreadPane(
             else if (handLine.isNotBlank()) SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
                 Text(handLine, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
-            Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
+                // A FILE: eumessages sends words only, so it is handed to the conversation's own program, after saying so
+                EuIconAction(Icons.Outlined.AttachFile, "Attach a picture or file", {
+                    fileScope.launch(kotlinx.coroutines.Dispatchers.IO) { DeskFiles.pick().takeIf { it.isNotEmpty() }?.let { attaching = it } }
+                }, Modifier.padding(bottom = 2.dp), tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
                 Box(Modifier.weight(1f).clip(EuShapes.Sheet).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 11.dp)) {
                     if (draft.isEmpty()) Text(if (viaPhone) "Message, sent by your phone" else "Message", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                     BasicTextField(
@@ -1425,8 +1577,6 @@ private fun FindBar(find: String, focusTick: Int, count: String, many: Boolean, 
             if (e.key == Key.Enter) { if (e.type == KeyEventType.KeyDown) step(if (e.isShiftPressed) -1 else 1); true } else false
         }, placeholder = "Find in this conversation")
         Spacer(Modifier.width(8.dp))
-    /** Its words back into the box, and the line gone (a message that did not go, or was only handed over). */
-    putBack: () -> Unit = {},
         Text(count, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, softWrap = false)
         EuIconAction(Icons.Outlined.KeyboardArrowUp, "Previous (Shift+Enter)", { step(-1) }, enabled = many, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
         EuIconAction(Icons.Outlined.KeyboardArrowDown, "Next (Enter)", { step(1) }, enabled = many, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
@@ -1441,6 +1591,8 @@ private fun BubbleRow(
     /** The find bar stands on this message; [find] = the words looked for (marked wherever they are). */
     current: Boolean, find: String?,
     pick: () -> Unit, retry: () -> Unit, delete: () -> Unit,
+    /** Its words back into the box, and the line gone (a message that did not go, or was only handed over). */
+    putBack: () -> Unit = {},
 ) {
     val m = l.m
     val c = MaterialTheme.colorScheme
@@ -1485,7 +1637,6 @@ private fun BubbleRow(
                 if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
                     // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): no time under a message
-                // Retry in sight under the bubble; or the words back in the box; or the line away (the phone's three)
                     if (l.last && !com.eumeter.look.EuClock.hidden) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
                 }
             }
@@ -1500,6 +1651,7 @@ private fun BubbleRow(
             // NOT SENT, on the message itself, with why and the way on — kept with the row, so still here after a restart
             failed -> Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.End) {
                 SelectionContainer { Text("Not sent" + if (m.note.isNotBlank()) " · ${m.note}" else "", Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.error) }
+                // Retry in sight under the bubble; or the words back in the box; or the line away (the phone's three)
                 Row {
                     TextButton(onClick = retry) { EuLabel("Retry") }
                     TextButton(onClick = putBack) { EuLabel("Put back in the box") }
@@ -1542,7 +1694,9 @@ private fun Picture(store: Store, name: String, app: String) {
     val bmp: ImageBitmap? = remember(name, stamp) {
         if (stamp > 0) runCatching { org.jetbrains.skia.Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }.getOrNull() else null
     }
-    if (bmp != null) Image(bmp, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 320.dp).heightIn(max = 320.dp).clip(EuShapes.Small), contentScale = ContentScale.Fit)
+    // a click shows it full size (FilesDesk: the phone's viewer)
+    val show = LocalShowPicture.current
+    if (bmp != null) Image(bmp, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 320.dp).heightIn(max = 320.dp).clip(EuShapes.Small).clickable(onClickLabel = "Show full size") { show(file) }, contentScale = ContentScale.Fit)
     else SelectionContainer {
         Text(
             if (stamp > 0) "A picture eumessages cannot draw. Its file is ${file.path}."
@@ -1587,7 +1741,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) 
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, pages: com.eumeter.look.EuSettingsState, openMirror: () -> Unit = {}, close: () -> Unit) {
+private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, pages: com.eumeter.look.EuSettingsState, openMirror: () -> Unit = {}, openImport: (DeskImport.Read) -> Unit = {}, close: () -> Unit) {
     val v by store.version.collectAsState()
     val look by Look.state.collectAsState()
     val c = MaterialTheme.colorScheme
@@ -1619,7 +1773,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 if (others.isNotEmpty()) S("Other programs that notify", "gather") else null,
             ),
         ) {
-            com.eumeter.look.EuSettingAnchor("Listening", Places.CAN_AND_CANNOT_TITLE, "Keep listening when the window is closed", "Start with the computer") {
+            com.eumeter.look.EuSettingAnchor("Listening", Places.CAN_AND_CANNOT_TITLE, com.eumeter.eumessages.KindSwitch.PASSED_TITLE, "Keep listening when the window is closed", "Start with the computer") {
                 Head("Listening")
                 val listening = remember(v) { bus?.listening ?: false }
                 SelectionContainer {
@@ -1631,6 +1785,8 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 }
                 // the phone's own row and words for it: what reaches eumessages on a computer, and what does not
                 com.eumeter.look.EuNavRow(Places.CAN_AND_CANNOT_TITLE, { seeing = true }, about = Places.CAN_AND_CANNOT_ABOUT)
+                // ones from a program that carries messages which were not taken as one (the phone's page)
+                PassedOverRow(store)
                 Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
                 Toggle("Start with the computer", if (Hand.canAutostart) "Starts without a window." else "For the installed eumessages only.", atLogin, enabled = Hand.canAutostart) { on ->
                     runCatching { Hand.startsAtLogin = on }
@@ -1639,6 +1795,8 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                     if (atLogin != on) chips.say("Could not change that: the desktop's autostart folder could not be written.")
                 }
             }
+            // the phone's switch: chats and texts recorded at all, or not
+            com.eumeter.look.EuSettingAnchor(com.eumeter.eumessages.KindSwitch.TITLE) { Spacer(Modifier.height(20.dp)); MessagesSwitch(store) }
             if (sources.isNotEmpty()) com.eumeter.look.EuSettingAnchor("Messages come from") {
                 Head("Messages come from")
                 for (s in sources) Toggle(Sources.label(s.pkg), "", s.included) { store.setIncluded(s.pkg, it) }
@@ -1659,18 +1817,6 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 }
             }
             if (others.isNotEmpty()) com.eumeter.look.EuSettingAnchor("Other programs that notify") {
-            // the phone's rounds: notifications held and brought at the times the person chose
-            com.eumeter.look.EuSettingAnchor("Rounds") { Spacer(Modifier.height(20.dp)); RoundsSettings(store) }
-        },
-        com.eumeter.look.EuSettingsGroup(
-            "reading", "Reading and sending", "Where a read mark reaches, and the moment to take a message back.", Icons.AutoMirrored.Outlined.Send,
-            listOf(S("Reading", "read marks receipts seen phone"), S(com.eumeter.eumessages.LaterWords.SENDING_TITLE, "take back undo delay seconds at once hold later")),
-        ) {
-            com.eumeter.look.EuSettingAnchor("Reading") {
-                Spacer(Modifier.height(14.dp))
-                com.eumeter.look.EuSection("Reading", "Reading a conversation here tells your phone, where it carries that conversation, and the phone follows its own rule (its Settings › Reading and sending). A program on this computer is never told: a conversation's menu says where a Mark read reaches.")
-            }
-            com.eumeter.look.EuSettingAnchor(com.eumeter.eumessages.LaterWords.SENDING_TITLE) { Spacer(Modifier.height(20.dp)); SendingSettings(store) }
                 Head("Other programs that notify")
                 Text("Only their names are kept. Switch one on to have what it shows gathered here too.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 for (o in others) { val k = "on.desktop:" + o.lowercase(); Toggle(o, "", store.pref(k) == "1") { store.setPref(k, if (it) "1" else "0") } }
@@ -1684,6 +1830,24 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 Head("Notifications")
                 Toggle("Notify through eumessages", "One notification per conversation, in one look; a click opens it here.", store.deliver) { store.deliver = it }
                 Toggle("Take the program's own notification down", "A message then shows once, not twice.", store.takeOver, enabled = store.deliver) { store.takeOver = it }
+            }
+            // the phone's rounds: notifications held and brought at the times the person chose
+            com.eumeter.look.EuSettingAnchor("Rounds") { Spacer(Modifier.height(20.dp)); RoundsSettings(store) }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "reading", "Reading and sending", "Where a read mark reaches, and the moment to take a message back.", Icons.AutoMirrored.Outlined.Send,
+            listOf(S("Reading", "read marks receipts seen phone"), S(com.eumeter.eumessages.LaterWords.SENDING_TITLE, "take back undo delay seconds at once hold later"), S(ProgramHold.TITLE, "window held embed eushell whatsapp signal open in")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Reading") {
+                Spacer(Modifier.height(14.dp))
+                com.eumeter.look.EuSection("Reading", "Reading a conversation here tells your phone, where it carries that conversation, and the phone follows its own rule (its Settings › Reading and sending). A program on this computer is never told: a conversation's menu says where a Mark read reaches.")
+            }
+            com.eumeter.look.EuSettingAnchor(com.eumeter.eumessages.LaterWords.SENDING_TITLE) { Spacer(Modifier.height(20.dp)); SendingSettings(store) }
+            // a conversation opened in its own program: that program's window held here (AppFrame ProgramHold)
+            com.eumeter.look.EuSettingAnchor(ProgramHold.TITLE) {
+                Spacer(Modifier.height(20.dp))
+                var holds by remember { mutableStateOf(store.holdPrograms) }
+                com.eumeter.look.EuSwitchRow(ProgramHold.TITLE, holds, { store.holdPrograms = it; holds = it; if (it) store.setPref("told.nohold", "") }, about = ProgramHold.ABOUT)
             }
         },
         if (link == null) null else com.eumeter.look.EuSettingsGroup(
@@ -1794,12 +1958,6 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.9f to "Small", 1f to "Standard", 1.15f to "Large", 1.3f to "Larger").forEach { (s, name) -> Chip(name, look.textScale == s) { Look.set(store) { it.copy(textScale = s) } } }
                 }
-            // the phone's mirror, the same screen (shared MirrorView): counted here, from what arrived here
-            com.eumeter.look.EuSettingAnchor("Mirror") {
-                Spacer(Modifier.height(14.dp))
-                com.eumeter.look.EuSection("Mirror", "When messages reach you, and through which programs: counted here, from what arrived here.")
-                TextButton(onClick = openMirror, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { EuLabel("Open the mirror") }
-            }
                 Label("Rows")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Roomy" to false, "Close" to true).forEach { (name, v) -> Chip(name, look.compact == v) { Look.set(store) { it.copy(compact = v) } } }
@@ -1808,28 +1966,34 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
                 }
+                BehindAndMotion(store) { Label(it) }
             }
         },
         com.eumeter.look.EuSettingsGroup(
-            "computer", "What is kept", "The mirror, where everything is kept, deleting it all, quitting.", Icons.Outlined.Computer,
-            listOf(S("Mirror", "counts when messages reach you hours weekday through which programs"), S("This computer", "folder kept stored"), S("Delete all messages…", "wipe erase remove everything"), S("Quit eumessages", "close exit")),
+            "computer", "What is kept", "The mirror, earlier messages from a file, where everything is kept, deleting it all, quitting.", Icons.Outlined.Computer,
+            listOf(S("Mirror", "counts when messages reach you hours weekday through which programs"), S("Let eumeter record these", "share family"), S("Earlier messages", "import history export WhatsApp Signal main.jsonl"), S("This computer", "folder kept stored"), S("Delete all messages…", "wipe erase remove everything"), S("Quit eumessages", "close exit")),
         ) {
+            // the phone's mirror, the same screen (shared MirrorView): counted here, from what arrived here
+            com.eumeter.look.EuSettingAnchor("Mirror") {
+                Spacer(Modifier.height(14.dp))
+                com.eumeter.look.EuSection("Mirror", "When messages reach you, and through which programs: counted here, from what arrived here.")
+                TextButton(onClick = openMirror, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { EuLabel("Open the mirror") }
+                // the same rows to eumeter, where it is on this computer: only when asked, and only what the mirror counts
+                RecordSwitch(store)
+            }
+            com.eumeter.look.EuSettingAnchor("Earlier messages") { Spacer(Modifier.height(20.dp)); EarlierMessages(store, openImport) }
             com.eumeter.look.EuSettingAnchor("This computer", "Delete all messages…", "Quit eumessages") {
                 Head("This computer")
                 SelectionContainer { Text("Everything is kept in ${store.home.path} and goes nowhere else.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
                 Row {
                     TextButton({ ask = true }) { Text("Delete all messages…", color = c.error) }
                     TextButton(quit) { Text("Quit eumessages") }
-/** A choice's name over it (the phone's Label). */
-@Composable
-private fun Label(text: String) { Spacer(Modifier.height(10.dp)); Text(text, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(4.dp)) }
-
                 }
             }
         },
     )
     Box(Modifier.fillMaxHeight().widthIn(max = 720.dp)) {
-        com.eumeter.look.EuSettingsPages(groups, pages, close)
+        com.eumeter.look.EuSettingsPages(groups, pages, close, motion = look.motion)
     }
     if (ask) EuConfirm(
         title = "Delete all messages?", confirm = "Delete", destructive = true,
@@ -1837,6 +2001,10 @@ private fun Label(text: String) { Spacer(Modifier.height(10.dp)); Text(text, sty
         onConfirm = { ask = false; store.deleteAll() }, onDismiss = { ask = false },
     )
 }
+
+/** A choice's name over it (the phone's Label). */
+@Composable
+private fun Label(text: String) { Spacer(Modifier.height(10.dp)); Text(text, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(4.dp)) }
 
 @Composable
 private fun Head(text: String) {

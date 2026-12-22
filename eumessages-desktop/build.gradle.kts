@@ -36,6 +36,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
         "../ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt",
         "../ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt",
         // the family's one zoom arithmetic (euview's pictures, video and PDF pages): the picture viewer here zooms by it
+        "../ui-core/src/main/kotlin/com/eumeter/ui/files/ZoomMath.kt",
     )
 }
 
