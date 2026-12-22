@@ -173,7 +173,7 @@
   "It does not fetch styles: add a journal's style from its file, or on the computer from your Zotero.",
   "It looks a work up online only on the computer and only when you ask; on the phone not at all.",
   "Getting a PDF onto the phone and keeping the library the same on your devices are new: tested between programs on one computer, not yet between a real phone and a real computer.",
-  "Kept the same on your devices: each device has its own bin, a device you no longer use stays in the list, a note with a large picture in it stays on its own device, and what is carried is never made smaller.",
+  "Kept the same on your devices: each device has its own bin, a note with a large picture in it stays on its own device, and what is carried is never made smaller.",
   "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
  ],
  "source": "eureferences-desktop",
@@ -226,7 +226,9 @@
    "items": [
     "On the computer, the button in eubrowser saves books too: a page that names a book by its ISBN is held against Open Library's record of that edition before you save it.",
     "The same library on your devices, without carrying a file: one switch in Settings on each device and eusync carries what you change, both ways. Two devices changing different things of one work both keep; where they changed the same thing, nothing is dropped and you are shown.",
-    "Settings says which devices carry the library, whether each has what you changed here, when it last looked and what last came."
+    "Settings says which devices carry the library, whether each has what you changed here, when it last looked and what last came.",
+    "A device you no longer use can be taken off that list: “Forget this device” beside its name. Nothing in your library changes and what was changed on that device stays. If it is used again it comes back by itself, with what it had not yet sent.",
+    "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it."
    ]
   },
   {

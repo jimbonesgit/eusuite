@@ -390,10 +390,19 @@ private fun CarryPart(store: Store) {
             about = "eusync carries what you change here to your other devices and brings what you changed there: works, folders, tags, notes and what you marked in a PDF. Turn it on first on the device whose library is the right one. A device that joins later takes that library and adds what only it has. Off, nothing of the library leaves this device, and exporting it stays the way to take it elsewhere.")
         if (store.carrySaid.isNotEmpty()) SelectionContainer { Quiet(store.carrySaid) }
         if (!store.carrying) return@Column
+        // each other device on a line of its own, with the way to take one that is no longer used off the list
+        var forgetting by remember { mutableStateOf<com.eumeter.eureferences.LibrarySync.Device?>(null) }
+        for (d in store.carryDevices) LayoutRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SelectionContainer { Quiet(d.name + ": " + (if (d.waiting == 0) "has everything you changed here." else if (d.waiting == 1) "1 change of yours has not reached it yet." else "${d.waiting} changes of yours have not reached it yet.")) } }
+            TextButton({ forgetting = d }) { EuLabel("Forget this device") }
+        }
+        forgetting?.let { d ->
+            com.eumeter.look.EuConfirm("Forget ${d.name}?", "Forget", { forgetting = null; store.forget(d) }, { forgetting = null },
+                text = "For a device you no longer use. It leaves this list, here and on your other devices. Nothing in your library changes, and what was changed on ${d.name} stays. If ${d.name} is used again with this still switched on there, it comes back to the list by itself, and what it had changed and not yet sent comes with it.")
+        }
         SelectionContainer { Quiet(buildString {
             if (store.carryDevices.isEmpty()) append("No other device carries this library yet. Turn this on in eureferences there too" + (if (store.side.phone) "." else "; eusync on this computer takes what is written here with your record."))
-            for (d in store.carryDevices) append((if (isEmpty()) "" else "\n") + d.name + ": " + (if (d.waiting == 0) "has everything you changed here." else if (d.waiting == 1) "1 change of yours has not reached it yet." else "${d.waiting} changes of yours have not reached it yet."))
-            if (store.carryHeld.isNotEmpty()) append("\n" + store.carryHeld)
+            if (store.carryHeld.isNotEmpty()) append((if (isEmpty()) "" else "\n") + store.carryHeld)
             if (store.carryLooked.isNotEmpty()) append("\nLooked ${day(store.carryLooked)}.")
             store.carryNews?.let { n -> append("\nLast brought, ${day(n.at)}: " + n.lines.joinToString(" ")) }
         }) }

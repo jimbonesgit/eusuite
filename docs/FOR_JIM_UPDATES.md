@@ -176,6 +176,32 @@ you to another box. What stays possible: a paired program can ask for one card's
 its code and never a second card. On the phone, forms without a password box may never offer a card in eubrowser or
 Firefox: that is for your phone to show. Detail: docs/EUSAFE.md §14.13.
 
+## eureferences, euweather and euview, 22 December
+
+**You, 22 December: "All recommendations good. Undone stuff should be done."** For these three that settled:
+
+**eureferences, the same library on your devices** (detail: docs/EUREFERENCES.md, "The same library on every device"):
+
+| Question | Your answer, as advised | What was done |
+|---|---|---|
+| A device you no longer use stays in the list for good | "Forget this device" | Built, phone and computer: beside each device's name in Settings › The same library on your devices. It asks once. The device leaves the list on every device; nothing in the library changes. If it is used again it comes back by itself and says so, what it had changed and not sent comes with it, and its old library is not put over anyone's. Tested, the hostile cases too. Not seen on a phone |
+| Which device first | The computer | As built: the switch says to turn it on first where the library is the right one |
+| Making what is carried smaller | Not yet | Nothing built; it waits for real use to be measured |
+| One bin for all devices | No, each device its own | As built |
+| A note over 160 KB (a picture in it) | Stays on its device, counted on the page | As built |
+| The name a computer shows in the list | The computer's own name | As built |
+| A warning when a clock is far ahead | None | Nothing built |
+| A note of its own shown inside its folder; national libraries for books | Wait | Nothing built |
+
+Also checked, since it had only been tried from a test: the eureferences you install does take the switch eubrowser
+gives it for books by ISBN (Open Library). Tried on the built package itself and on the slimmed one that shares the
+family's Java, in an empty home with no network. Nothing needed mending. It can be run again:
+`eureferences-desktop/catch-launch-test.sh`.
+
+**euweather:** the theme choice in Settings was the last one still drawn by the app itself. It is the family's row
+now (Dark, Light, As the device), and the gear has it too. What you had chosen stays. Of the recorded question (the
+order of the phone's page with location off), the answer was "as built": nothing was changed.
+
 ## Your list of 14 December
 
 **Your list of 14 December (five points), where each stands:**

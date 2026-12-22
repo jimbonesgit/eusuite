@@ -414,6 +414,124 @@ class LibrarySyncTest {
         settle(listOf(c, p, t)); for (d in listOf(c, p, t)) assertEquals(d.name, "8", d.field("Tides", "volume"))
     }
 
+    // ── "Forget this device" ─────────────────────────────────────────────
+
+    private fun three(): Triple<Dev, Dev, Dev> {
+        val c = Dev("Computer"); val p = Dev("Phone"); val t = Dev("Tablet")
+        c.s.bringIn(listOf(work("salt", "Salt"), work("tides", "Tides"), work("mud", "Mud")), "2026-12-01T10:00:00Z"); c.step(); carry(listOf(c, p, t)); p.step(); t.step(); settle(listOf(c, p, t))
+        // the tablet has made something of its own, which is part of the library from then on
+        t.did { it.bringIn(listOf(work("herons", "Herons")), "2026-12-02T10:00:00Z"); edit(it, "mud") { w -> w + ("volume" to "4") } }; settle(listOf(c, p, t))
+        return Triple(c, p, t)
+    }
+    private fun names(d: Dev) = d.sync.devices().map { it.name }.toSet()
+
+    @Test fun `a forgotten device leaves the list on every device and nothing of the library changes`() {
+        val (c, p, t) = three()
+        assertEquals(setOf("Phone", "Tablet"), names(c))
+        val tablet = c.sync.devices().first { it.name == "Tablet" }.id
+        val before = shown(c); val lines = c.sync.written
+        time += 1000; assertTrue(c.sync.forget(tablet))
+        assertEquals("gone here at once", setOf("Phone"), names(c)); assertTrue(c.sync.forgotten(tablet))
+        assertEquals("the library is as it was", before, shown(c)); assertEquals("it is no change of the library", lines, c.sync.written)
+        assertNotNull("what the tablet made stays", c.s.item("herons")); assertEquals("4", c.field("Mud", "volume"))
+        assertEquals("what came from it is still called by its name", "Tablet", c.sync.name(tablet))
+        // the phone learns it from the computer's line, and its library does not move either
+        assertEquals(setOf("Computer", "Tablet"), names(p)); settle(listOf(c, p))
+        assertEquals(setOf("Computer"), names(p)); assertEquals(before, shown(p)); assertEquals(setOf("Phone"), names(c))
+        // said once: again, an unknown device and this device itself are nothing to do and write nothing
+        val files = c.own().sumOf { it.length() }
+        assertFalse(c.sync.forget(tablet)); assertFalse(c.sync.forget("nobody")); assertFalse(c.sync.forget(c.sync.me)); assertEquals(files, c.own().sumOf { it.length() })
+        // the app closed and opened: still forgotten, on both
+        c.again(); p.again(); assertEquals(setOf("Phone"), names(c)); assertEquals(setOf("Computer"), names(p))
+        // work goes on between the two that are left, and nothing waits for the forgotten one
+        c.did { edit(it, "salt") { w -> w + ("volume" to "12") } }; settle(listOf(c, p)); assertEquals("12", p.field("Salt", "volume")); assertTrue(c.sync.devices().all { it.waiting == 0 })
+        // a device that joins a year later still gets what the forgotten device made: its lines are the library's
+        val n = Dev("New phone"); carry(listOf(c, p, n)); for (f in File(c.carry, "log").listFiles()!!) File(n.carry, "log/${f.name}").let { if (!it.exists()) f.copyTo(it) }
+        n.step(); settle(listOf(c, p, n))
+        assertNotNull(n.s.item("herons")); assertEquals("4", n.field("Mud", "volume")); assertEquals(shown(c), shown(n)); assertEquals("and it is not shown the forgotten one", setOf("Computer", "Phone"), names(n))
+        assertEquals(setOf("Phone", "New phone"), names(c))
+    }
+
+    @Test fun `a forgotten device that comes back with an old library pushes nothing old over the others`() {
+        val (c, p, t) = three()
+        val was = shown(t)
+        c.sync.forget(c.sync.devices().first { it.name == "Tablet" }.id); settle(listOf(c, p))
+        // weeks go by: the others change what the tablet also holds, delete one work and make another
+        repeat(20) { i -> c.did { edit(it, "salt") { w -> w + ("page" to "$i") } }; time += 86_400_000L; settle(listOf(c, p)) }
+        p.did { edit(it, "mud") { w -> w + ("volume" to "5") + ("title" to "Mud, revised") }; it.remove(listOf("tides"), "2026-12-22T09:00:00Z") }
+        c.did { it.bringIn(listOf(work("eels", "Eels")), "2026-12-22T10:00:00Z") }; settle(listOf(c, p))
+        val now = shown(c); assertEquals(now, shown(p))
+        // the tablet is switched on again, holding the library of weeks ago, and has changed nothing meanwhile
+        assertEquals(was, shown(t))
+        carry(listOf(c, p, t)); val n = t.step()!!; settle(listOf(c, p, t))
+        assertEquals("the others' library stands, on all three", now, shown(c)); assertEquals(now, shown(p)); assertEquals(now, shown(t))
+        assertEquals("19", t.field("Salt", "page")); assertEquals("Mud, revised", t.s.item("mud")!!.work.title); assertNull("what was deleted meanwhile is not brought back", c.s.item("tides")); assertNotNull(t.s.item("eels"))
+        assertTrue("nothing differs, so nothing is asked", c.sync.conflicts().isEmpty() && t.sync.conflicts().isEmpty())
+        // it is back on the lists, and it is told why it was off them
+        assertTrue(n.lines.joinToString(), n.lines.first().startsWith("This device had been taken off the list of devices on Computer. It carries the library again"))
+        assertEquals(setOf("Phone", "Tablet"), names(c)); assertEquals(setOf("Computer", "Tablet"), names(p)); assertEquals(setOf("Computer", "Phone"), names(t))
+        assertFalse(c.sync.forgotten(t.sync.me))
+        // told once, not at every look
+        settle(listOf(c, p, t)); t.again(); assertNull(t.step()); assertEquals(setOf("Phone", "Tablet"), names(c))
+        // the same with the tablet's clock far behind: what it says after it has read the forgetting is later than it
+        c.sync.forget(t.sync.me); settle(listOf(c, p)); t.late = -90 * 86_400_000L
+        carry(listOf(c, p, t)); assertNotNull(t.step()); settle(listOf(c, p, t)); assertEquals(setOf("Phone", "Tablet"), names(c)); assertEquals(now, shown(c)); assertEquals(now, shown(t))
+    }
+
+    @Test fun `what a forgotten device had changed and not sent is not lost, and is never taken in silently`() {
+        val (c, p, t) = three()
+        // on the tablet, before it was put away and with nothing carried since: a field nobody else touches, a field the
+        // computer changes later, a note, and a work of its own
+        t.did { edit(it, "salt") { w -> w + ("volume" to "31") }; edit(it, "mud") { w -> w + ("title" to "Mud (tablet)") }
+            it.arrange { a -> a.with("salt", a.of("salt").copy(notes = listOf(Note("n-t", "Written on the train")))) }; it.bringIn(listOf(work("otters", "Otters")), "2026-12-05T10:00:00Z") }
+        time += 5 * 86_400_000L
+        c.sync.forget(c.sync.devices().first { it.name == "Tablet" }.id)
+        c.did { edit(it, "mud") { w -> w + ("title" to "Mud, revised") } }; settle(listOf(c, p))
+        assertEquals(setOf("Phone"), names(c)); assertNull(c.s.item("otters"))
+        // 1. THE CARRIER BRINGS THE TABLET'S OLD LINES WITHOUT THE TABLET BEING USED (they were on their way): they are taken
+        //    in like any device's, said by name, and the tablet stays forgotten, because it has said nothing since
+        for (f in t.own()) { File(c.carry, "log/${f.name}").let { f.copyTo(it, overwrite = true) }; File(p.carry, "log/${f.name}").let { f.copyTo(it, overwrite = true) } }
+        val n = c.step()!!; p.step(); settle(listOf(c, p))
+        assertTrue(n.lines.joinToString(), n.lines.any { "on Tablet" in it && "1 work added" in it })
+        assertEquals("31", c.field("Salt", "volume")); assertEquals(listOf("Written on the train"), c.about("Salt").notes.map { it.text }); assertNotNull(c.s.item("otters")); assertEquals(shown(c), shown(p))
+        assertEquals("the later change stands", "Mud, revised", c.s.item("mud")!!.work.title)
+        val d = c.sync.conflicts().single(); assertEquals("and the tablet's is shown, not dropped", "Mud (tablet)", d.other); assertEquals("Tablet", c.sync.name(d.otherBy)); assertEquals("Mud (tablet)", p.sync.conflicts().single().other)
+        assertEquals("old lines do not bring it back to the list", setOf("Phone"), names(c)); assertEquals(setOf("Computer"), names(p))
+        // 2. THE TABLET ITSELF IS USED AGAIN: it keeps what it changed, takes what the others did, is shown the field
+        //    that differs, and is back on the list
+        carry(listOf(c, p, t)); val back = t.step()!!; settle(listOf(c, p, t))
+        assertTrue(back.lines.joinToString(), back.lines.first().startsWith("This device had been taken off the list of devices on Computer."))
+        assertEquals(shown(c), shown(t)); assertEquals("31", t.field("Salt", "volume")); assertNotNull(t.s.item("otters")); assertEquals("Mud, revised", t.s.item("mud")!!.work.title)
+        assertEquals("Mud (tablet)", t.sync.conflicts().single().other)
+        assertEquals(setOf("Phone", "Tablet"), names(c)); assertTrue(c.sync.devices().all { it.waiting == 0 })
+        // and the person can still take the tablet's title, for every device
+        t.sync.settle(t.sync.conflicts().single(), takeOther = true); settle(listOf(c, p, t))
+        for (x in listOf(c, p, t)) assertEquals(x.name, "Mud (tablet)", x.s.item("mud")!!.work.title)
+    }
+
+    @Test fun `a forgotten device put back from a backup, or forgotten while it is in use, harms nothing`() {
+        val (c, p, t) = three()
+        val backup = File(tmp.root, "backup"); for (f in listOf("library.json", "arrangement.json", "sync.json")) File(t.home, f).let { if (it.exists()) it.copyTo(File(backup, f)) }
+        t.did { edit(it, "tides") { w -> w + ("volume" to "8") } }; settle(listOf(c, p, t))
+        c.sync.forget(t.sync.me); p.did { edit(it, "tides") { w -> w + ("volume" to "9") } }; settle(listOf(c, p))
+        // the tablet's library is put back from the earlier day, then it is used: it begins again below every change
+        for (f in backup.listFiles()!!) f.copyTo(File(t.home, f.name), overwrite = true); t.again()
+        settle(listOf(c, p, t))
+        for (x in listOf(c, p, t)) assertEquals(x.name, "9", x.field("Tides", "volume"))
+        assertEquals(shown(c), shown(t)); assertEquals(setOf("Phone", "Tablet"), names(c))
+        // forgotten by mistake while it is in use on both sides: the next thing it says puts it back, and nothing is lost between
+        p.sync.forget(t.sync.me); t.did { edit(it, "salt") { w -> w + ("volume" to "2") } }; c.did { edit(it, "salt") { w -> w + ("page" to "3") } }
+        settle(listOf(c, p, t))
+        for (x in listOf(c, p, t)) { assertEquals(x.name, "2", x.field("Salt", "volume")); assertEquals(x.name, "3", x.field("Salt", "page")) }
+        assertEquals(setOf("Phone", "Tablet"), names(c)); assertEquals(setOf("Computer", "Tablet"), names(p)); assertEquals(shown(c), shown(t)); assertEquals(shown(c), shown(p))
+        // two devices forget the same one: one forgetting, and it still comes back whole
+        c.sync.forget(t.sync.me); p.sync.forget(t.sync.me); settle(listOf(c, p)); assertEquals(setOf("Phone"), names(c)); assertEquals(setOf("Computer"), names(p))
+        t.did { edit(it, "mud") { w -> w + ("page" to "77") } }; settle(listOf(c, p, t))
+        assertEquals("77", c.field("Mud", "page")); assertEquals(setOf("Phone", "Tablet"), names(c)); assertEquals(setOf("Computer", "Tablet"), names(p))
+        // and another quiet round writes nothing
+        val w = listOf(c, p, t).map { it.own().sumOf { f -> f.length() } }; settle(listOf(c, p, t)); assertEquals(w, listOf(c, p, t).map { it.own().sumOf { f -> f.length() } })
+    }
+
     @Test fun `many mixed rounds on three devices end in one library, and nothing that was made and not deleted is gone`() {
         for (seed in 1..12) {
             val r = java.util.Random(seed.toLong()); val root = "s$seed-"

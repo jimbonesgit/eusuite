@@ -667,11 +667,54 @@ listed below):
 - *One line could outgrow what a file may be through the phone's door (512 KB).* A long row goes as several lines;
   one value over 160 KB (a note with a picture in it) is not carried, stays where it is, and is counted on the page.
 
-**Known, not built** (each is a choice, in the questions of the report):
+**Forget this device** (Jim, 2026-12-22; built the same day). A device no longer used stood in the list for good as
+"N changes of yours have not reached it yet". Each device on the page now has "Forget this device", which asks once
+and says what it does. It takes the device out of the list, here at once and on the other devices when the line is
+carried, and does nothing else:
+
+- It is one line on the device's own row (`dev/<id>`, `forgot`), written by the device that forgets. **Not one line
+  the forgotten device wrote is taken away or passed over**, before or after: they are part of what the library is,
+  and a device that joins next year still reads them.
+- *What it had changed and not sent.* Lines of it that arrive later are folded like any device's, by their own time:
+  they stand where nothing later was changed, a field that was changed on both is listed with "Take the other", and
+  what came is said by the device's name ("1 work added on Tablet"). Nothing of it is dropped and nothing is taken
+  in without being said.
+- *It comes back by itself.* A device is forgotten while the forgetting is later than everything the device itself
+  has said. Old lines that turn up do not bring it back. The day it is used again, it reads the line and says its
+  name again (a device never writes a time that is not later than every line it has read, so this holds with a clock
+  months behind), is on every list again, and says on its own page: "This device had been taken off the list of
+  devices on Computer. It carries the library again and is back on the list; nothing it changed was lost."
+- *It cannot push an old library over the others.* What a device holds was never a change: only its lines are, each
+  with the time it was made, so what the others changed since stands over them. A forgotten device whose library is
+  put back from a backup begins again below every change, as any device does.
+- Forgetting this device itself, an unknown device or one already forgotten writes nothing. Two devices forgetting
+  the same one is one forgetting. A device forgotten by mistake while in use is back at its next change.
+
+`LibrarySyncTest`, four more (25): off every list and the library untouched, the app closed and opened, a new device
+still getting what the forgotten one made; back after weeks with an old library, also with a clock ninety days
+behind; unsent changes that arrive without the device, then the device itself; a backup put back, forgotten while in
+use, forgotten twice, and a quiet round after it writing nothing. `CarryTest` (desktop): the button, the ask and its
+words on the Settings page, the row gone, the phone back on the list at its next change. Not seen on a phone.
+
+**Decided 2026-12-22** (Jim: "All recommendations good"), each as it was recommended and as it is built:
+
+| Question | Answer |
+|---|---|
+| Which device is switched on first? | The computer, where the library was brought in from Zotero: a device that joins later takes the carried library and adds what only it has. The switch says "Turn it on first on the device whose library is the right one." |
+| Make the lines smaller (compaction)? | Not yet. 5,000 works are 5 MB; it waits until years of use have been measured. |
+| One bin for all devices? | No: the bin stays each device's own. |
+| Carry a note over 160 KB (a picture inside it)? | No: the limit stays, the note stays on its device and the page counts it. |
+| How is a computer called in the list? | By the computer's own name. |
+| Warn of a clock set far ahead? | No warning. |
+| A note of its own shown inside its folder | Waits. |
+| National libraries for books beside Open Library | Wait (`Isbn.group` is where one would go in). |
+| "Forget this device" | Built, above. |
+
+**Known, not built:**
 
 - *The lines are never made smaller.* A work edited a thousand times is a thousand lines on the carrier and in
   memory. 5,000 works are 5 MB to begin with; years of use were not measured.
-- *A device no longer used stays in the list* as "N changes have not reached it". There is no "forget this device".
+- *A forgotten device's lines stay* on the carrier and in memory, for the reason above: forgetting frees no room.
 - *A clock set far ahead* on one device when it writes a change: every device then writes times after it until the
   date catches up. What was written knowing of a change still stands over it; between devices that have not heard
   of each other, "later" is then decided by how much each wrote, not by the hour. Field conflicts are still shown.

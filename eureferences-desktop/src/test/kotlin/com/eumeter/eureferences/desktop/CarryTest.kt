@@ -84,4 +84,38 @@ class CarryTest {
         val n = File(cDir, "carry/log").listFiles()!!.sumOf { it.length() }
         c.carry(false); c.note(id, null, "Not carried"); c.carryLook(); assertEquals(n, File(cDir, "carry/log").listFiles()!!.sumOf { it.length() }); assertEquals(2, c.rows.size)
     }
+
+    @Test fun `a device no longer used is forgotten from the page, nothing of the library changes, and it is back when it is used again`() {
+        val cDir = File(tmp.root, "computer"); val pDir = File(tmp.root, "phone/library"); val pCarry = File(tmp.root, "phone/carry")
+        val c = Store(cDir, Desk(), now, now, never); val p = Store(pDir, Phone(pCarry), now, now, never)
+        fun round() = repeat(2) { carry(File(cDir, "carry"), pCarry); p.carryLook(); c.carryLook() }
+        c.fromText(bib); c.brought = null; c.carry(true); p.carry(true); round()
+        val id = p.rows.first { it.work.title == "Mud" }.id
+        p.tag(setOf(id), "wet"); round()
+        assertEquals(listOf("Phone (made up)"), c.carryDevices.map { it.name }); assertEquals(listOf("wet"), c.row(id)!!.about.tags.map { it.name })
+        val before = c.rows.map { it.work.title to it.about.tags.map { t -> t.name } }
+        Screen(c, 1280, 900).use {
+            pump(); press("Quick settings"); pump(); press("Open settings"); pump(); press("Your library"); pump()
+            assertTrue("${words().map { it.first }}", has("Forget this device"))
+            press("Forget this device"); pump()
+            // asked once, in words that say what it does and what it does not
+            assertTrue(has("Forget Phone (made up)?"))
+            val said = words().map { it.first }.first { it.startsWith("For a device you no longer use.") }
+            assertTrue(said, "Nothing in your library changes" in said && "comes back to the list by itself" in said && "not yet sent comes with it" in said)
+            shot("66-forget")
+            press("Cancel"); pump(); assertEquals("Cancel forgets nobody", listOf("Phone (made up)"), c.carryDevices.map { it.name })
+            press("Forget this device"); pump(); press("Forget"); pump()
+            assertTrue(c.carryDevices.isEmpty()); assertFalse(has("Forget this device"))
+            assertTrue("${words().map { it.first }}", words().any { it.first.startsWith("No other device carries this library yet.") })
+        }
+        assertEquals("the library is as it was, the phone's tag too", before, c.rows.map { it.work.title to it.about.tags.map { t -> t.name } })
+        c.carryLook(); assertTrue("still forgotten at the next look", c.carryDevices.isEmpty())
+        // the computer goes on, and the phone is not waited for
+        c.note(id, null, "Ask about the cores"); c.carryLook(); assertTrue(c.carryDevices.isEmpty())
+        // the phone is used again: it takes what the computer did, is told, and is back on the computer's list
+        round()
+        assertEquals(listOf("Ask about the cores"), p.row(id)!!.about.notes.map { it.text })
+        assertTrue(p.carryNews!!.lines.joinToString(), p.carryNews!!.lines.any { it.startsWith("This device had been taken off the list of devices on") })
+        assertEquals(listOf("Phone (made up)"), c.carryDevices.map { it.name }); assertEquals(0, c.carryDevices.single().waiting)
+    }
 }

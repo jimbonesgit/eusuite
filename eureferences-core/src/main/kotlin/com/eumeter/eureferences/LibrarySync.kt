@@ -390,9 +390,12 @@ class LibrarySync(
         if (!load()) return null
         if (!joined) return join()
         noted()
-        val (fresh, upTo) = read(); if (fresh.isEmpty()) return null
+        val (fresh, upTo) = read()
+        // nothing new, but a forgetting read before a stop was never answered: it is answered now
+        if (fresh.isEmpty()) return forgottenBy()?.let { said(Seen(), 0, 0, returned(it)) }
         val before = local(); val touched = fresh.map { it.row }.toSet()
         for (l in fresh) { fold.add(l); heard(l) }
+        val off = forgottenBy()
         refresh(touched)
         val rows = touched + base.keys.filter { it.startsWith("d/") }
         pending = upTo; persist()
@@ -401,7 +404,7 @@ class LibrarySync(
         val one = twins(touched)
         applied.putAll(upTo); pending = null
         noted(); acks(fresh)
-        return said(seen, kept, one)
+        return said(seen, kept, one, returned(off))
     }
 
     private fun acks(fresh: List<SyncLine>) {
@@ -409,8 +412,9 @@ class LibrarySync(
         write(listOf(SyncLine("dev/$me", next(), me, linkedMapOf<String, Any?>("name" to deviceName).also { m -> for (d in from) m["saw/$d"] = (heardAt[d] ?: 0).toDouble() })))
     }
 
-    private fun said(seen: Seen, kept: Int, one: Int): News? {
+    private fun said(seen: Seen, kept: Int, one: Int, back: String? = null): News? {
         val lines = ArrayList<String>()
+        if (back != null) lines += back
         fun n(k: Int, a: String, b: String) = if (k == 1) "1 $a" else "$k $b"
         for ((dev, c) in seen.by) {
             val on = "on ${name(dev)}"; val parts = ArrayList<String>()
@@ -442,6 +446,7 @@ class LibrarySync(
     private fun join(): News? {
         val (fresh, upTo) = read()
         for (l in fresh) { fold.add(l); heard(l) }
+        val off = forgottenBy()
         base = Flat(); for (r in fold.rows()) rowOf(r)?.let { base[r] = it }
         val mine = local(); val a = shelf.arrangement; val at = began(); val low = Reg(null, at, me, emptyList())
         // a folder here that stands where one of the carried library stands is that folder
@@ -484,8 +489,10 @@ class LibrarySync(
         if (!alone) apply(base.keys + mine.keys, mine, base, true)
         applied.putAll(upTo); pending = null
         noted(); acks(fresh)
-        if (fresh.isEmpty() && came == 0 && had.isEmpty()) { persist(); return null }
+        val back = returned(off)
+        if (fresh.isEmpty() && came == 0 && had.isEmpty() && back == null) { persist(); return null }
         val lines = ArrayList<String>()
+        if (back != null) lines += back
         lines += "This device now holds the library your other devices carry" + (if (came > 0) ": ${if (came == 1) "1 work came" else "$came works came"}" else "") + (if (added > 0) ", ${if (added == 1) "1 work of this device was added to it" else "$added works of this device were added to it"}" else "") + "."
         if (had.isNotEmpty()) lines += (if (had.size == 1) "1 field was different here: the carried one is kept, and yours is shown." else "${had.size} fields were different here: the carried ones are kept, and yours are shown.")
         news = News(stamp(), lines); persist(); return news
@@ -494,10 +501,46 @@ class LibrarySync(
     // ── for the screens ──────────────────────────────────────────────────
 
     fun name(device: String): String = if (device == me) deviceName else (fold.top("dev/$device", "name")?.value as? String)?.ifEmpty { null } ?: "another device"
-    /** The other devices that carry this library, each with what it has not said it has. */
-    fun devices(): List<Device> { load(); return fold.rows().filter { it.startsWith("dev/") && it != "dev/$me" }.map { it.substring(4) }.sorted().map { d ->
+    /** The other devices that carry this library, each with what it has not said it has. One that was forgotten is not among them. */
+    fun devices(): List<Device> { load(); return fold.rows().filter { it.startsWith("dev/") && it != "dev/$me" }.map { it.substring(4) }.filter { !forgotten(it) }.sorted().map { d ->
         val saw = (fold.top("dev/$d", "saw/$me")?.value as? Number)?.toLong() ?: 0
         Device(d, name(d), ownAts.count { it > saw }, heardAt[d] ?: 0) } }
+    // ── a device no longer used ──────────────────────────────────────────
+    //
+    // "FORGET THIS DEVICE" (Jim, 2026-12-22) takes a device out of the list, on every device, and does nothing else. It
+    // is one line on the device's own row, `dev/<id>` `forgot`. NOT ONE LINE THE DEVICE WROTE IS TAKEN AWAY OR PASSED
+    // OVER, before or after: its lines are part of what the library is (a device that joins next year reads them), and
+    // a line of it that only arrives later (a change it had made and not sent) is folded like any other, by its own
+    // time, so it stands only where nothing later was changed, shows where two differ, and is named in what came.
+    //
+    // A device is forgotten while the forgetting is LATER than everything the device itself has said. So old lines of
+    // it that turn up do not bring it back, and the day it is used again they do: it reads the line, a device never
+    // writes a time that is not later than every line it has read, and it says its name again ([returned]). It is then
+    // in the list everywhere, says here that it had been forgotten, and goes on as a device that was away for weeks:
+    // what it holds is not written over anyone, because what it holds was never a change.
+
+    /** The latest thing [d] said itself, in any line of it read here. */
+    private fun lastOf(d: String): Long = maxOf(if (d == me) ownAts.lastOrNull() ?: 0 else heardAt[d] ?: 0, fold.keys("dev/$d").mapNotNull { fold.top("dev/$d", it) }.filter { it.by == d }.maxOfOrNull { it.at } ?: 0)
+    /** [d] was taken out of the list, and has said nothing since. */
+    fun forgotten(d: String): Boolean = fold.top("dev/$d", FORGOT).let { it != null && it.value == true && it.by != d && it.at > lastOf(d) }
+    /**
+     * Takes [device] out of the list of devices, here and (once the line is carried) on every device. Nothing of the
+     * library changes and nothing the device wrote is dropped. False when there is nothing to do: it is not a device of
+     * this library, it is this device, it is forgotten already, or this device does not carry yet.
+     */
+    fun forget(device: String): Boolean = whole {
+        if (!load() || !joined || device == me || !fold.has("dev/$device") || forgotten(device)) false
+        else { write(listOf(SyncLine("dev/$device", next(), me, mapOf(FORGOT to true)))); true }
+    }
+    /** Who took this device out of the list, as the lines just read say, before anything is written in answer; null when nobody has. */
+    private fun forgottenBy(): String? = if (forgotten(me)) fold.top("dev/$me", FORGOT)?.by else null
+    /** This device had been forgotten ([by]) and is in use: it says its name again, later than the forgetting. What to tell the person; null when it was not. */
+    private fun returned(by: String?): String? {
+        if (by == null || !joined) return null
+        write(listOf(SyncLine("dev/$me", next(), me, mapOf("name" to deviceName))))
+        return "This device had been taken off the list of devices on ${name(by)}. It carries the library again and is back on the list; nothing it changed was lost."
+    }
+
     /** Changes written here, all told. */
     val written: Int get() { load(); return ownAts.size }
     /** Fields that stand one way and were another: on two devices at once, or here when this device joined. */
@@ -519,6 +562,8 @@ class LibrarySync(
 
     companion object {
         const val DIR = "log"
+        /** On a device's row: it was taken out of the list ([forget]). It stands while it is later than all the device has said. */
+        const val FORGOT = "forgot"
         /** A file of lines is closed at this size: under the 512 KB one file may have on its way through the phone's door. */
         const val SEGMENT = 300 * 1024
         /** A file this long gets no more small changes; the next one starts a new file. */

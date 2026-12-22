@@ -281,7 +281,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | B3 | A helper you run in your own browser on your own notebook page, to save every book's highlights at once? | **Decided 19 Dec: built, off until switched on** (Jim: "yes build b3 behind a switch, off by default. include it in the transition guide as the usage"). Bring your Kindle › More › "All books at once from Kindle in a browser"; the transition guide's step 7 uses it. |
 | B4 | The library's place: `~/Documents/eubooks/`? | That place. |
 
-### eumessages, eumail, euoffice, euweather
+### eumessages, eumail, euoffice
 
 | # | Question | If you say nothing |
 |---|---|---|
@@ -289,7 +289,6 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | M2 | eumail phone: switch push on for accounts that already exist? Ask for "Alarms & reminders" (send later to the minute)? | New accounts only; not asked. |
 | M3 | eumail's own Google sign-in (about 20 minutes in Google's console), or app passwords? | **Decided 18 Dec: Google sign-in** (Jim: "i do want gmail support in eumail mobile of course"). External and In production; what that means (the warning, at most 100 accounts until Google verifies eumail) and the steps: [developer steps, 3](DEVELOPER_STEPS.md#3-register-eumail-with-google-20-minutes). App passwords stay as the way that always works. |
 | M4 | euoffice: Excel's three conversion switches; which of `docs/EUOFFICE.md` §6 to take after a first try. | Upstream's behaviour. |
-| M5 | euweather phone: the order of the page with location off; the graph sits about a screen down (the Now block could fold). | As built. |
 
 ### The family as a whole
 

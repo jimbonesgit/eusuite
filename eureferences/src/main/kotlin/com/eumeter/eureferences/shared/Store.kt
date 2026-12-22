@@ -306,6 +306,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** [d] is settled, here and on every device: the other value is taken, or what stands is kept. */
     fun settle(d: List<LibrarySync.Differ>, takeOther: Boolean) = run("Keeping it…") { s -> val y = syncOf(s); for (x in d) y.settle(x, takeOther); val c = y.conflicts(); show { carryDiffers = c } }
 
+    /**
+     * "Forget this device": [d] leaves the list of devices, here at once and on the others when eusync has carried it.
+     * Nothing of the library changes, and nothing that device changed is dropped, sent or not ([LibrarySync.forget]).
+     */
+    fun forget(d: LibrarySync.Device) = run("Forgetting it…") { s ->
+        val y = syncOf(s); val done = y.forget(d.id); val l = y.devices()
+        if (done && pokeAt == 0L) pokeAt = System.currentTimeMillis() + 8000
+        show { carryDevices = l; if (done) chips.say("${d.name} is off the list of devices.") }
+    }
+
     private var last: Map<String, Row> = emptyMap()
     private fun show(then: () -> Unit = {}) {
         val s = shelf ?: return
