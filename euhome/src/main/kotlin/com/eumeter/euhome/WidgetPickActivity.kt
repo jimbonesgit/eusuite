@@ -142,11 +142,7 @@ class WidgetPickActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
                             )
-                            OutlinedTextField(
-                                value = query, onValueChange = { query = it }, singleLine = true,
-                                placeholder = { Text("Search") },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                            )
+                            com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
                             val q = query.trim()
                             val shown = if (q.isEmpty()) byApp else byApp.mapNotNull { (first, list) ->
                                 if (appLabel(first).contains(q, true)) first to list

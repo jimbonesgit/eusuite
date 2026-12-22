@@ -638,7 +638,7 @@ class MainActivity : ComponentActivity() {
                         InEumeter("The bell is switched on, and set up, in eumeter › Settings › Notifications.")
                         About(
                             "Lets eumeter show a quiet dot on an app's tile while that app has a notification. " +
-                                "Only which apps have one is kept — unless you turn eumeter's bell on (eumeter › Settings › Notifications): " +
+                                "Only which apps have one is kept, unless you turn eumeter's bell on (eumeter › Settings › Notifications): " +
                                 "then euhome also keeps what it says, two weeks at most, on this phone only, and takes notifications down while they are held in the bell.",
                         )
                     }
@@ -655,8 +655,8 @@ class MainActivity : ComponentActivity() {
                             if (Build.VERSION.SDK_INT >= 35) Restricted()
                         }
                         About(
-                            "Lets eumeter record what Android already logs — every screen-on stretch, every unlock, " +
-                                "every stretch an app was open — as entries in your own record. euhome reads the log and keeps nothing.",
+                            "Lets eumeter record what Android already logs (every screen-on stretch, every unlock, " +
+                                "every stretch an app was open) as entries in your own record. euhome reads the log and keeps nothing.",
                         )
                     }
                     Gap(56)
@@ -741,9 +741,9 @@ class MainActivity : ComponentActivity() {
                         // U109: nothing here makes a block; say where one is made
                         InEumeter("Blocks are made in eumeter › Settings › Routines: add a “Block apps” step to a routine. What runs shows at the top of this page.", button = true)
                         About(
-                            "Lets a routine in eumeter keep chosen apps closed for a while — everything but the essentials, or a list you choose. " +
+                            "Lets a routine in eumeter keep chosen apps closed for a while: everything but the essentials, or a list you choose. " +
                                 "euhome is told only which app comes to the front, and acts only while a block runs. " +
-                                "Calls, emergency calls, texts, alarms, eumeter, eutime, the home screen and Android's Settings always open — " +
+                                "Calls, emergency calls, texts, alarms, eumeter, eutime, the home screen and Android's Settings always open, " +
                                 "so you can always switch this off there, even during a firm block.",
                         )
                     }
@@ -758,7 +758,7 @@ class MainActivity : ComponentActivity() {
                                 "Android asks in its own words: choose Allow. After a no it doesn't ask again; the button then opens euhome's App info, where it is Permissions › Contacts.",
                             ) { askContacts() }
                             Text(
-                                "Read on this phone only. eumeter gets the names of your groups and people to choose from — never a number.",
+                                "Read on this phone only. eumeter gets the names of your groups and people to choose from, never a number.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Gap(8)
@@ -777,7 +777,7 @@ class MainActivity : ComponentActivity() {
                                 "Android opens euhome's row under Do not disturb access, or the list: pick “euhome” and switch it on.",
                             ) { dndAccess() }
                             Gap(8)
-                            State(notifsOn, "Messages — notification access allowed (under Notifications and phone use).", "Messages — allow notification access under Notifications and phone use.")
+                            State(notifsOn, "Messages: notification access allowed (under Notifications and phone use).", "Messages: allow notification access under Notifications and phone use.")
                             if (!notifsOn) TextButton(onClick = { focusOn("notifs") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Show notification access") }
                         } else Text(
                             "Letting people through a block needs Android 10 or newer.",
@@ -786,7 +786,7 @@ class MainActivity : ComponentActivity() {
                         InEumeter("Who gets through is chosen on the routine's “Block apps” step in eumeter (Calls and messages).")
                         About(
                             "When a routine's block lets chosen people through, their calls ring and their messages sound as usual, " +
-                                "and everyone else's wait quietly until the block ends — then one notification says what came, and eumeter's bell has them. " +
+                                "and everyone else's wait quietly until the block ends. Then one notification says what came, and eumeter's bell has them. " +
                                 "Alarms always ring. A second call from the same number within 15 minutes rings too. " +
                                 "Nothing here is used unless a block asks for it.",
                         )
@@ -996,7 +996,7 @@ class MainActivity : ComponentActivity() {
                         About(
                             "eumeter keeps working and nothing in your record is lost. What stops: locking the screen, the power menu and the shade from eumeter's home; " +
                                 "notification dots and the bell (what the bell kept on this phone goes with euhome); phone-use entries; " +
-                                "app blocks — a running block ends at once, and finished blocks eumeter has not collected yet are lost; " +
+                                "app blocks: a running block ends at once, and finished blocks eumeter has not collected yet are lost; " +
                                 "the cover over the clock in other apps; " +
                                 "letting people through a block; the quick-settings switches; other apps' widgets on eumeter's home. " +
                                 "Android takes back every access euhome was given.",
@@ -1102,7 +1102,7 @@ class MainActivity : ComponentActivity() {
             title = { Text("Test blocking on") },
             text = {
                 Column {
-                    com.eumeter.look.EuOutlinedTextField(value = find, onValueChange = { find = it }, singleLine = true, placeholder = { Text("Find an app") }, modifier = Modifier.fillMaxWidth())
+                    com.eumeter.look.EuSearchField(find, { find = it }, Modifier.fillMaxWidth(), placeholder = "Find an app")
                     Gap(8)
                     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().height(280.dp)) {
                         items(shown.size, key = { shown[it].pkg }) { i ->
@@ -1222,7 +1222,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Grant(title: String, grant: String, granted: Boolean, hint: String, ask: () -> Unit) {
-        State(granted, "$title — allowed.", "$title — allow “euhome” under $grant.")
+        State(granted, "$title: allowed.", "$title: allow “euhome” under $grant.")
         Spacer(Modifier.height(4.dp))
         Open(granted, "Settings", "Allow…", ask)
         if (!granted) Hint(hint)

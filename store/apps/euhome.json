@@ -198,7 +198,8 @@
     "The theme choice reads the same in every eu app: Dark, Light, As the device.",
     "Hiding the clock in other apps also finds the clocks on Samsung's lock screen and in the pulled-down shade, and covers the times on notifications there.",
     "When notifications held in the bell are let go, only what you have not seen comes back: ones whose app you opened since, or that you looked over in eumeter's bell, stay in the bell. The rest come one by one, each opening where it came from, under one short summary.",
-    "The page that offers other apps' widgets wears the family's colours, as the rest of euhome does: it had tones of its own."
+    "The page that offers other apps' widgets wears the family's colours, as the rest of euhome does: it had tones of its own.",
+    "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it."
    ]
   },
   {
