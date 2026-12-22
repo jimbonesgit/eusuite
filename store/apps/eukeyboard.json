@@ -15,11 +15,11 @@
    "items": [
     {
      "title": "Swipe typing",
-     "text": "Slide a finger across the letters. Done by an open engine inside the app; no closed library is downloaded or loaded, ever. Between two words with nearly the same stroke, the words before decide."
+     "text": "Slide a finger across the letters. Done by an open engine and its trained model, both inside the app; nothing is downloaded on the phone and no closed library is loaded, ever. Between two words with nearly the same stroke, the words before decide."
     },
     {
      "title": "English and French at once",
-     "text": "Both dictionaries are inside. Put both on one layout and type either without switching: a real word of one language is never corrected into the other. Add more languages from dictionary files."
+     "text": "Both dictionaries are inside. Put both on one layout and type either without switching: a real word of one language is never corrected into the other. Add more languages from dictionary files, in the settings."
     },
     {
      "title": "Suggestions and correction",
@@ -114,8 +114,8 @@
  },
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
-  "Swiping reads the shape of your stroke and the words before it, until the trained model for it is added to the build. French swiping is weaker than English.",
-  "No Japanese yet. It is planned on the Mozc engine, with romaji and the 12-key flick; until then it needs another keyboard beside this one.",
+  "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
+  "No Japanese yet. Its engine (Mozc) is built and answers on the computer, in romaji and on the 12 keys; the keyboard does not use it yet. Until then Japanese needs another keyboard beside this one.",
   "Switching on a second language in Languages & Layouts switches the first off unless you switch that on too, or put both on one layout.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "It cannot bring in your words from Gboard yet.",
@@ -145,6 +145,8 @@
   {
    "date": "2026-12-22",
    "items": [
+    "Swiping now reads your stroke with the engine's trained model, which is inside the app.",
+    "Another app can no longer hand the keyboard a dictionary file. Dictionaries are added from the settings, as before.",
     "One clear row above the keys: the word you typed is shown once, with one quiet +, amber only for a word you have typed before.",
     "Undo after the bin, for a few seconds.",
     "Save a copy and Bring in a copy of your words, as one plain file.",

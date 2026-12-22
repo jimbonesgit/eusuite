@@ -1,0 +1,26 @@
+# eukeyboard: Mozc at the pinned commit, with its open dictionary, typed as on a phone on the 12 keys, by flick
+# and by repeated presses (run by ../mozc_desk.sh; made-up words only). A flick reaches Mozc as the character its
+# table (data/preedit/toggle_flick-hiragana.tsv) gives that key and direction: 5 left is j, 6 down is &, and so on.
+SEND_KEY	ON
+SET_MOBILE_REQUEST
+RESET_CONTEXT
+UPDATE_MOBILE_KEYBOARD	TOGGLE_FLICK_TO_HIRAGANA	SPACE_OR_CONVERT_KEEPING_COMPOSITION
+SWITCH_COMPOSITION_MODE	HIRAGANA
+
+# by flick: ni, ho, n, ko, then the voicing key
+SEND_KEYS	j&/|*
+EXPECT_PREEDIT	にほんご
+EXPECT_IN_ALL_CANDIDATE_WORDS	日本語
+SUBMIT_CANDIDATE_BY_VALUE	日本語
+EXPECT_RESULT	日本語
+
+# by repeated presses: 2 five times is ko
+RESET_CONTEXT
+SEND_KEYS	22222
+EXPECT_PREEDIT	こ
+
+# a press and a flick together: a, ri, ga, to, u
+RESET_CONTEXT
+SEND_KEYS	1w2*$;
+EXPECT_PREEDIT	ありがとう
+EXPECT_IN_ALL_CANDIDATE_WORDS	ありがとう

@@ -8,9 +8,15 @@ engine, the person's words as plain files with Keep in one press, Forget and a
 page of them, the family door for eusync. A second round (2026-12-22)
 polished the strip and the words, read the layer with hostile eyes and mended
 what that found (§13), added a copy of the words as a file, and proved the
-release build and the install script on an emulator. **Japanese is decided
-(Mozc) and not built: §10 says exactly where it stands. Nothing has been
-tried on a real phone, and nobody has typed on it for a day yet.** What is
+release build and the install script on an emulator. A third round the same
+day, on Jim's "All recommendations good" (§12): the swipe engine's trained
+model is fetched, checked and in the build (§8); HeliBoard's door for a
+dictionary file handed in by another app is shut (§13, row 8); Mozc's build
+tools are fetched and its engine is built for Android and answers on the desk
+in both of his ways of typing. **Japanese is still not in the app: the
+keyboard's side of it is not written, and §10 says exactly where it stands.
+Nothing has been tried on a real phone, and nobody has typed on it for a day
+yet.** What is
 built, how it was tested and what is not known: §7 to §13. The research
 (§1 to §5) is kept as it was written, before any source was read.
 
@@ -652,7 +658,8 @@ Each of §4's ten, as recommended, and what it means in the build.
    person-supplied closed library is switched off and its setting removed.
    His week of typing decides whether the swiping is good enough.
 3. **Japanese engine: Mozc**, falling back only if its build proves
-   unreasonable. Not started (§10).
+   unreasonable. It did not: the engine is built (§10). The keyboard's side
+   is not written.
 4. **Japanese layouts:** Jim: "japanese keyboard i use both but neither that
    frequently." Both 12-key and romaji are to be offered; neither has to be
    perfect first, and Japanese comes after the rest works.
@@ -715,7 +722,8 @@ builds it in the family's one build queue. Its rules: `eukeyboard/CLAUDE.md`.
   release's list of layer apps, a store page.
 
 What HeliBoard had that eukeyboard does not: loading a closed swipe library
-from a file, names from contacts. Everything else of theirs is there,
+from a file, names from contacts, and (since 2026-12-22) taking a dictionary
+file handed in by another app. Everything else of theirs is there,
 including their own personal-dictionary pages and their learnt-words backup.
 
 ## 8. Swiping: what it rests on, and how good it is
@@ -738,14 +746,44 @@ words**, so a name kept with the + can be swiped from the next keyboard shown.
 It is made in the background; the first swipes after a fresh install are
 answered by nothing until it is ready (a few seconds, not measured on a phone).
 
-**The model, and why this build has none.** OpenSwipe also has a small trained
-model (2.1 MB, MIT, trained on FUTO's MIT set of real swipes; English, French,
-German, Spanish) that re-orders the shape matches. It is one file on
-huggingface.co. The brief for this work allowed fetching source by git clone
-and no other network use, so **it was not downloaded: every figure below and
-the APK built today are shape alone.** `eukeyboard/fetch.sh --model` fetches
-it (checked by sha256), and the next build puts it in; the app says which it
-has at the foot of Your words. Whether to do that is Jim's (§12).
+**The model: in the build since 2026-12-22.** OpenSwipe also has a small
+trained model (MIT, trained on FUTO's MIT set of real swipes; English, French,
+German, Spanish): with it the engine reads the stroke through the model and
+checks the result against the shape; without it, or for a language the model
+was not trained on, it matches by shape alone. Jim said yes to fetching it
+(2026-12-22, "All recommendations good"), and it was fetched once, on the
+computer, by `eukeyboard/fetch.sh --model`, with curl's plain name and nothing
+of the person or the project in the request:
+
+- from `huggingface.co/youcoded/swipe-typing`, revision `c12f9e04`, the file
+  `swipe-model.bin`;
+- 2,115,260 bytes, SHA-256
+  `941272a7017229a73e07d1c0bd766757e739174db3a42fb622c26256b8c46110`, the
+  very figure the engine's own README names. `fetch.sh` keeps nothing whose
+  sum differs, `apply.py` lays nothing whose sum differs, and `apk_test.py`
+  reads the file out of the built APK and checks it a third time;
+- it lies beside the repo (`~/Documents/GitHub/eukeyboard-swipe-model/`), not
+  in git, and goes into the APK as `assets/euswipe/swipe-model.bin` with the
+  licence of its training data beside it. The keyboard copies it once into
+  its own storage (the engine reads a file) and says "with the model" at the
+  foot of Your words. **Nothing on the phone ever fetches it**: there is no
+  internet permission, and the APK test says so of this very build.
+
+A build signed for other people (`build.sh --release`) now stops without the
+model; a plain build still builds without it and says "shape alone".
+
+**Tried on the desk with the model** (`eukeyboard/android/tests/swipe_desk.sh`,
+seconds, no phone): the engine is compiled from its pin with the computer's
+own compiler and used exactly as the keyboard uses it. It reads the model, on
+QWERTY and on AZERTY. 294 common English words among 64,000, made-up strokes
+(straight lines between key centres with a seeded wobble of 0.15 / 0.30 /
+0.45 of a key): first guess right by shape alone 96% / 95% / 95%, with the
+model 96% / 94% / 89%; in the first three, 100% either way (99% with the
+model on AZERTY). **So on straight made-up lines the model does not help and
+at a large wobble it is a little worse; that is what one would expect of a
+model trained on real fingers, and it says nothing about a real thumb.** The
+figures that speak of real swipes are its makers', below. The figures under
+"Ours" below were made before the model was fetched and are shape alone.
 
 **Figures.** Two kinds, neither of them his thumb:
 
@@ -898,17 +936,57 @@ letter from a common word needs more evidence"; bringing in Gboard's exported
 dictionary; HeliBoard's history as a cache rebuilt from our files (it is still
 its own, beside ours).
 
-## 10. Japanese: decided (Mozc), not built, and exactly where it stands
+## 10. Japanese: the engine is built and answers on the desk; the keyboard does not use it yet
 
 Jim, 2026-12-22: Japanese by Mozc is decided; he uses both romaji on QWERTY
-and the 12-key flick, neither often. **Nothing of Japanese is in the build:
-no layout, no conversion.** A half-working layout was not shipped. The time
-given to it in the second round was 45 minutes of reading Mozc's source,
-because the build itself could not be started under the round's rules (below).
+and the 12-key flick, neither often. The same day he said yes to downloading
+Mozc's build tools ("All recommendations good"). **Where it stands: Mozc's
+engine is built for Android, for all four processor kinds, with its open
+dictionary, and on the computer it turns romaji and 12-key input into the
+right Japanese. Nothing of Japanese is in the app: no layout, no conversion,
+no library. A half-working layout was not shipped, and the APK is as it was
+without Japanese.** What is missing is the keyboard's side, which is most of
+the work (below).
 
-**What was done.** Mozc's source was fetched once, beside the repo
-(`~/Documents/GitHub/eukeyboard-mozc/`, google/mozc at `09af99ec`, 2026-12-21,
-194 MB) and read. No build tool was downloaded and nothing was compiled.
+**What was fetched, once, on the computer** (2026-12-22; nothing of it is in
+git, all of it beside the repo, by `eukeyboard/fetch.sh --mozc` and then by
+the build itself):
+
+| What | From | How it is checked | Where |
+|---|---|---|---|
+| Mozc's source, commit `09af99ec` (2026-12-21) | github.com/google/mozc, by git | the commit is the pin (`MOZC_PIN` in `apply.py`); the build stops if the tree has changes of its own | `~/Documents/GitHub/eukeyboard-mozc/` |
+| bazelisk v1.31.0, one program, 7.8 MB | github.com/bazelbuild/bazelisk, its release page | SHA-256 `37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1`, pinned in `fetch.sh`; the figure is what arrived that day, fetched twice (by the "latest" address and by the v1.31.0 address) with the same result, not compared with a figure its makers publish | `~/Documents/GitHub/eukeyboard-mozc-tools/bazelisk` |
+| Android NDK r30, about 700 MB | dl.google.com, by Mozc's own `build_tools/update_deps.py` | the SHA-256 Mozc pins for it (`753611f4…`), by that script | `eukeyboard-mozc/src/third_party/ndk` |
+| Bazel 9.0.2 | releases.bazel.build, by bazelisk (Mozc's `.bazeliskrc` names the version) | bazelisk's own | `eukeyboard-mozc-tools/bazelisk-home` |
+| The libraries Mozc is built from (abseil, protobuf and the others in its `MODULE.bazel`), a usage dictionary and Japan Post's postcode lists | their makers' addresses, by Bazel as it builds | the sums Mozc's `MODULE.bazel` and Bazel's registry hold | `eukeyboard-mozc-tools/bazel` |
+
+Together about 5 GB beside the repo (the Mozc tree with the NDK 3.1 GB, the
+tools and Bazel's output 1.9 GB), all of it disposable and fetched again by
+the two scripts. Each request was the tool's own plain one; nothing of the
+person or the project was sent.
+
+**What was built.** `eukeyboard/android/mozc-build.sh` (in the family's one
+build queue, through `scripts/eu-run --heavy`, which ends Bazel's server with
+it) runs Mozc's own build as Mozc documents it
+(`bazelisk build package --config oss_android --config release_build`) and
+its data target, untouched: 3,351 steps, 14 and a half minutes on this
+computer at four jobs. It leaves, in `~/Documents/GitHub/eukeyboard-mozc-out/`:
+
+- `libs/<kind>/libmozc.so` for arm64-v8a (12.4 MB), armeabi-v7a (12.1 MB),
+  x86 (13.3 MB) and x86_64 (14.0 MB), built by NDK r30 for 16 KB pages;
+- `mozc.data`, 18.9 MB: Mozc's open dictionary and its rules in one file,
+  which the engine is given by its path;
+- `licences/`: Mozc's licence, its dictionary's notices, and Mozc's list of
+  the libraries built into it with theirs;
+- `PIN`, the commit it was built from.
+
+**What that will cost the app** (measured by packing the files as an APK
+packs them): the dictionary is 13 MB packed and the engine about 3.5 to 4 MB
+for each processor kind. The APK today holds all four kinds in one file and
+is 23 MB; with Japanese as built it would be about 52 MB, or about 43 MB with
+only the two kinds phones use (arm64-v8a and armeabi-v7a), the emulator's two
+left to debug builds. On the phone it takes about 31 MB more (the dictionary
+and one engine, unpacked). That choice is in "What remains".
 
 **What Mozc gives today** (its `docs/build_mozc_for_android.md` and
 `src/android/jni/`):
@@ -938,36 +1016,51 @@ because the build itself could not be started under the round's rules (below).
   compatible with a GPL-3.0 app; each notice must travel in the APK, as the
   swipe engine's does.
 
-**What the build needs that this computer does not have**, each a download
-the round's rules did not cover ("no other network use" beyond fetching
-source by git and what Gradle fetches):
+**Tried on the desk** (`eukeyboard/android/tests/mozc_desk.sh`, after
+`mozc-build.sh --host` has also built Mozc's own session tool for this
+computer; no phone, no network). The tool holds the same engine and the same
+open dictionary and is asked, in Mozc's own scenario language, what a phone
+would ask (the "mobile request", the phone's input tables). Two scenarios of
+ours, made-up sentences, `tests/mozc/*.txt`:
 
-1. bazelisk (one program, from github.com/bazelbuild/bazelisk), which then
-   downloads Bazel 9.0.2 (Mozc's `.bazeliskrc`);
-2. Android NDK r30, about 700 MB, from dl.google.com (Mozc's
-   `build_tools/update_deps.py`; the NDKs here are r27 and r29, and whether
-   r29 would do was not tried);
-3. the libraries Bazel fetches as it builds (abseil, protobuf and others
-   named in `src/MODULE.bazel`), and three small data archives from
-   github.com (a usage dictionary, Japan Post's postcode lists).
+- *Romaji on QWERTY* (11 expectations, all met): "nihongo" composes
+  にほんご, offers 日本語, and choosing it puts 日本語 in the text;
+  "kyouhaiitenkidesu" composes きょうはいいてんきです and offers
+  今日はいい天気です first (今日は良い天気です second); the double consonant, the
+  long n and "konpyu-ta-" (コンピューター offered); a letter taken back.
+- *The 12 keys* (6 expectations, all met): by flick, the five strokes of
+  にほんご with the voicing key, 日本語 offered and chosen; by repeated presses,
+  2 five times is こ; a press and flicks together, ありがとう.
+- The runner fails when an expectation is wrong (tried with 日本人 for 日本語).
+- The second build of Mozc, for the computer's tool, took under five minutes
+  after the first; it left the Android files byte for byte the same.
 
-Python 3.12 or later is asked and 3.14 is here. The build is heavy (all of
-Mozc for each processor kind): it goes through `scripts/eu-run --heavy`, and
-Bazel's server is ended with it.
+What this shows: this commit and this dictionary convert, in both of Jim's
+ways of typing. What it does not show: the Android library itself running (it
+is the same source built for another processor; it has never been loaded on a
+phone or an emulator), and anything about the keyboard, which does not exist
+yet for Japanese.
 
-**What remains to write once the library exists**, in order:
+**What remains to write**, in order. Items 1 and 2 are small; 3 and 4 are
+the work, several days of it, and were not begun in this sitting because they
+could not have been finished well in it:
 
-1. `fetch.sh --mozc` and a build step that makes `libmozc.so` for the phone's
-   processors (and for the emulator's, or it cannot be tested here), pinned
-   by commit; the licences into `assets/`.
-2. A small Kotlin client: the three calls, Mozc's messages (generated from
-   its `.proto` files by the protobuf Gradle plugin, lite), one session per
-   text field, ended with it. On the JVM this is testable without a phone
-   only as far as the messages go; the engine itself needs a device.
-3. A Japanese subtype in HeliBoard with two layouts: QWERTY that sends its
-   letters to Mozc instead of to HeliBoard's own composer, and a 12-key
-   layout with flick (HeliBoard has no 12-key keys: the flick directions are
-   its popup keys or a key view of ours).
+1. The engine into the APK: `apply.py` lays `libmozc.so` and `mozc.data` from
+   `eukeyboard-mozc-out` (checked against `PIN`), the licences into `assets/`,
+   and `apk_test.py` learns the library's name. To decide then: all four
+   processor kinds or the two phones use (above).
+2. A small Kotlin client: the three calls of `mozcjni.cc` on a class named as
+   Mozc expects (`com.google.android.apps.inputmethod.libs.mozc.session.MozcJni`),
+   Mozc's messages (generated from its `.proto` files by the protobuf Gradle
+   plugin, lite), one session per text field, ended with it. Testable on the
+   JVM as far as the messages go, and against the real engine only on an
+   emulator.
+3. A Japanese language in HeliBoard, which has none at the pin (no `ja` in
+   its languages, no kana script, no 12-key layout): a subtype with two
+   layouts, QWERTY that sends its letters to Mozc instead of to HeliBoard's
+   own composer, and a 12-key layout with flick (HeliBoard has no 12-key
+   keys: the flick directions are its popup keys or a key view of ours). The
+   scenarios above already hold what each key and flick must send.
 4. The strip showing Mozc's candidates, the composing text drawn in the
    field with the segment being converted marked, space to convert, enter to
    commit, the arrows to move and resize a segment.
@@ -978,7 +1071,7 @@ Bazel's server is ended with it.
 6. Tested on an emulator in both ways, then on his phone, before the store
    page says Japanese.
 
-That is a stage of several days, most of it items 3 and 4. LeanBitLab's CJK
+LeanBitLab's CJK
 plugin (GPL-3.0, romaji to kana to kanji from an SKK dictionary in about
 10 MB) remains a lighter route, weaker on sentences by its makers' own words;
 it was not taken, because Mozc is what was decided. Until Japanese is built
@@ -1045,6 +1138,28 @@ learn-after rule. Second round, 2026-12-22:
   the same emulator (it was the only device attached). The keyboard's checks
   were repeated where a picture showed their screen instead.
 
+**Third round, 2026-12-22** (the model, the closed door, Mozc):
+
+- `build.sh --release` from a clean layer: the 36 JVM tests pass, the APK is
+  25.0 MB (23.0 before the model), family-signed (v3 verifies), and
+  `apk_test.py` says: no network permission, no system backup, 7 parts open
+  to other apps (all known), swipe engine with its model. The permissions
+  read from the APK itself: the personal dictionary (read, write), start
+  with the phone, vibrate, and the app's own receiver permission; no
+  INTERNET, nothing of a network. `check-artifacts.py` on the APK: nothing
+  found.
+- `tests/swipe_desk.sh`: the engine reads the pinned model; the figures are
+  in §8.
+- On the emulator (Pixel 8 image, a throw-away copy, airplane mode, made-up
+  words, ended afterwards), the release APK: Your words says "Swipe typing:
+  159296 words, with the model"; "hello", "hello", "world", "because",
+  "thanks", "people", "water" swiped along straight lines between key centres
+  all came out right first time. Starting the closed settings screen from
+  outside with a dictionary file is refused by Android; no screen of the
+  keyboard is offered for such a file; the launcher's settings screen started
+  by name with a file attached opens as plain settings and asks nothing.
+- `tests/mozc_desk.sh`: §10.
+
 **Never tried at all:**
 
 - **A real phone, and a real thumb.** Everything about how typing and swiping
@@ -1061,50 +1176,44 @@ learn-after rule. Second round, 2026-12-22:
 - **Installing over the first round's debug-signed build on a phone** (the
   release signature carries the rotation for that; on the emulator both
   installs were of the same key).
-- **The swipe model**: no build has had it.
-- **Japanese**: nothing built (§10).
+- **The swipe model under a real thumb**: it is in the build and reads on
+  the emulator; the only real swipes it has met are its makers'. French with
+  the model was not swiped on the emulator in this round.
+- **Japanese in the keyboard**: nothing built. The Android engine
+  (`libmozc.so`) has never been loaded on a phone or an emulator; what was
+  tried is the same engine built for the computer (§10).
+- **Adding a dictionary from inside the settings** after the door was shut:
+  the code path was not touched and was not walked on the emulator.
 - TalkBack on the + and the Undo button (they have spoken names; not heard).
 
 ## 12. Still Jim's to decide
 
-1. **The swipe model**: may `eukeyboard/fetch.sh --model` download one 2.1 MB
-   file from huggingface.co (MIT, its sha256 pinned) to the computer, to be
-   built into the app? Recommended: yes. Its makers' figures on real swipes
-   (91.5% English, 68% French) are with it; without it nobody has measured
-   real swipes at all. It is fetched once by hand on the computer, never by
-   the keyboard. (Asked by the lead; not fetched.)
-2. **Mozc's build tools**: may the computer download bazelisk and Bazel
-   9.0.2, Android NDK r30 (about 700 MB) and the libraries Mozc's build
-   fetches (§10), so that Japanese can be built? Recommended: yes; it is the
-   only way to build the engine he chose, all from their makers' own
-   addresses, and nothing of it goes into the keyboard but the built engine
-   and its dictionary.
+**Answered 2026-12-22 (Jim: "All recommendations good").** Each question as
+it was asked, and what the answer did:
+
+1. **The swipe model**: fetch one 2.1 MB file from huggingface.co and build
+   it in? **Yes. Done**: §8.
+2. **Mozc's build tools**: download bazelisk and Bazel 9.0.2, Android NDK r30
+   and the libraries Mozc's build fetches, so that Japanese can be built?
+   **Yes. Done as far as the engine**: §10.
+4. **HeliBoard's "open a dictionary file with the keyboard"**: keep it, or
+   take it away so dictionaries are only added from inside the settings?
+   **Taken away**: §13, row 8.
+5. **A real word of the other language is never corrected** ("the" stays
+   "the" with French and English on one layout; a French word typed without
+   its accent that is also an English word is left as typed, the accented
+   word one press away). **Kept.**
+6. **The quiet + on a first typing**, amber from the second. **Kept.**
+7. **The fifteen other dictionaries HeliBoard bundles** (about 20 MB).
+   **Kept.**
+8. **eusafe's sealed backup of the words**: **to be built after eusync has
+   carried the words once on his devices**, so the door is changed once.
+   Not built. Until then: Save a copy.
+
+**Still open:**
+
 3. **The mark**: which of Q1 to Q6 (`docs/marks/eukeyboard-candidates.png`)?
-   No recommendation: it is his eye.
-4. **HeliBoard's "open a dictionary file with the keyboard"**: any app can
-   hand the keyboard's settings a file to add as a dictionary; the keyboard
-   copies it in and asks before using it (§13, row 8). Keep it, or take it
-   away so dictionaries are only added from inside the settings?
-   Recommended: take it away; it is a door a keyboard does not need, and
-   adding from the settings stays.
-5. **A real word of the other language is never corrected** (decided here so
-   that "the" stops becoming "thé"; one line of the layer). The cost: with
-   French and English on one layout, a French word typed without its accent
-   that happens to be an English word ("the", "cafe", "resume", "pate") is
-   left as typed, with the accented word one press away. Keep this rule?
-   Recommended: yes.
-6. **The + on every unknown word**: it is now quiet, and amber only from the
-   second typing. Should the quiet + be there at all on a first typing, or
-   only from the second? Recommended: keep it; keeping a name the first time
-   it is typed is the point, and quiet it does not shout.
-7. **The fifteen other dictionaries HeliBoard bundles** (German, Spanish,
-   Russian and so on, about 20 MB together): keep them, or only English and
-   French with the rest as files to add? Recommended: keep; taking away is
-   easy later.
-8. **eusafe's sealed backup of the words**: build it (a second caller at the
-   keyboard's door, a day's work with its tests), or is Save a copy enough?
-   Recommended: build it after eusync has carried the words once on his
-   devices, so the door is changed once.
+   No recommendation: it is his eye. Q1 stands in.
 9. **The motto** in the family's app list is "know thy words". His to change.
 
 ## 13. A hostile reading (2026-12-22), and what it changed
@@ -1123,13 +1232,13 @@ What it found, worst first, and what was done:
 | 5 | HeliBoard's own Restore empties the files folder first, so it deleted every word. | Its backup now holds the words files, and after a restore what stood here is folded into what came back. |
 | 6 | Flooding: thousands of files or very large ones through the door would be read at every change. | At most 32 files of at most 512 KB are read, at most 20,000 words stand; the door refuses a new file past 32. Tested. |
 | 7 | "A word" was anything without a space: a code or a card number typed three times in an ordinary field would be learnt and then carried. Language and dates in a line were unbounded text. | Only letters, marks, apostrophe, hyphen and a full stop inside make a word; anything with a digit is never counted (Keep by hand still takes it); language and dates must have their forms. Tested. |
-| 8 | HeliBoard's settings can be opened by any app with a file to "view" as a dictionary (`SettingsActivity2`), and copy it into the cache before asking. No size limit. | **Not changed: it is HeliBoard's feature (adding a dictionary from the file manager) and removing one is Jim's call** (§12). The person still has to confirm before it is used. |
+| 8 | HeliBoard's settings can be opened by any app with a file to "view" as a dictionary (`SettingsActivity2`), and copy it into the cache before asking. No size limit. | **Taken away on Jim's word (2026-12-22).** That screen is closed to other apps and offers to view nothing; the settings never read a file attached to their start (the launcher's screen can still be started by name, so the reading itself is gone, not only the offer); HeliBoard's page of tips no longer says it can be done, in the 35 languages that said so. Dictionaries are added from inside the settings, through the system's own file chooser, as before. `apk_test.py` fails a build in which any screen offers to view a file. |
 | 9 | A fault in our strip code or swipe code would take the keyboard down with it. | Both are caught: the strip is left as HeliBoard drew it, the swipe gives nothing. A bad allocation inside the native engine still cannot be caught (it is built without exceptions). |
 | 10 | The door's check of who is calling rested on the family permission and the package name Android gives. | A second lock: the caller must be signed with the same key as the keyboard. |
 | 11 | This device's file past 512 KB would no longer be read by the others. | Seen-only words older than 90 days are let go when the file is written down. |
 | 12 | A "forgotten" arriving from another device did not reach HeliBoard's own history, which could go on offering the word. | It is taken out of that history when the files are read again. |
 | 13 | The swipe engine could miss a change of words made while it was being built. | It is built once more when that happens. |
-| 14 | `apk_test.py` checked permissions only. | It now also fails on backup on, a debuggable build, a part open to other apps that it does not know by name (eight are known: the keyboard and spell checker, open to the system only; three settings screens; the boot receiver; AndroidX's profile receiver, DUMP only; our door), and the family permission at any level but signature. |
+| 14 | `apk_test.py` checked permissions only. | It now also fails on backup on, a debuggable build, a part open to other apps that it does not know by name (seven are known since row 8 was closed: the keyboard and spell checker, open to the system only; two settings screens; the boot receiver; AndroidX's profile receiver, DUMP only; our door), and the family permission at any level but signature. |
 
 **Where the words are before the first unlock.** HeliBoard asks for storage
 that is readable before the first unlock after a restart, but Android honours

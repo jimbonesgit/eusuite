@@ -6,7 +6,7 @@ build fails if any line here is not so.
 
 Reads the APK's own manifest with the SDK's aapt2 (no device, no network).
 """
-import glob, os, re, subprocess, sys, zipfile
+import glob, hashlib, os, re, subprocess, sys, zipfile
 
 # a keyboard that can reach a network can send what is typed: none of these, ever
 NETWORK = ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.ACCESS_WIFI_STATE",
@@ -58,7 +58,7 @@ def main(apk):
         if app[0][2].get("allowBackup") != "false": bad.append("android:allowBackup is not false: the system's backup would carry out the learnt words, the typing history and the clipboard")
         if app[0][2].get("debuggable") in yes and not os.environ.get("EUKEYBOARD_DEBUG_BUILD"): bad.append("it is debuggable")
     # every part another app can address, by name: a new one is a new door and must be looked at before it ships
-    OPEN = {"activity": {"helium314.keyboard.settings.SettingsActivity", "helium314.keyboard.settings.SettingsActivity2",
+    OPEN = {"activity": {"helium314.keyboard.settings.SettingsActivity",
                          "helium314.keyboard.latin.spellcheck.SpellCheckerSettingsActivity"},
             "activity-alias": set(),
             "service": {"helium314.keyboard.latin.LatinIME", "helium314.keyboard.latin.spellcheck.AndroidSpellCheckerService"},
@@ -68,6 +68,9 @@ def main(apk):
     SYSTEM_ONLY = {"helium314.keyboard.latin.LatinIME": "android.permission.BIND_INPUT_METHOD",
                    "helium314.keyboard.latin.spellcheck.AndroidSpellCheckerService": "android.permission.BIND_TEXT_SERVICE",
                    "androidx.profileinstaller.ProfileInstallReceiver": "android.permission.DUMP"}
+    # HeliBoard's door for a dictionary file handed in by another app is shut (Jim, 2026-12-22): no screen of the
+    # keyboard offers to "view" anything
+    if "android.intent.action.VIEW" in tree: bad.append("a screen offers to open a file handed in by another app (android.intent.action.VIEW)")
     seen = {}
     for i, (indent, tag, at) in enumerate(nodes):
         if tag not in OPEN: continue
@@ -104,7 +107,14 @@ def main(apk):
     for need in ("assets/euswipe/LICENSE-swipe-engine.txt", "assets/euswipe/FUTO-SWIPE-DATA-LICENSE.txt",
                  "assets/dicts/main_fr.dict", "assets/dicts/main_en-US.dict", "assets/dicts/main_en-GB.dict"):
         if need not in names: bad.append(f"{need} is not in the APK")
+    # the swipe model: the pinned file or none. A build for other people (build.sh --release) must have it.
     model = "assets/euswipe/swipe-model.bin" in names
+    if model:
+        pin = re.search(r'^MODEL_SHA256 = "([0-9a-f]{64})"$', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "apply.py"), encoding="utf-8").read(), re.M)
+        with zipfile.ZipFile(apk) as z: got_model = hashlib.sha256(z.read("assets/euswipe/swipe-model.bin")).hexdigest()
+        if not pin or got_model != pin.group(1): bad.append("the swipe model in the APK is not the pinned file (apply.py MODEL_SHA256)")
+    elif os.environ.get("EUKEYBOARD_NEEDS_MODEL"):
+        bad.append("no swipe model in a release build: run eukeyboard/fetch.sh --model first")
     if bad: sys.exit("eukeyboard's APK is not right:\n  " + "\n  ".join(bad))
     print(f"apk good: no network permission, no system backup, {sum(len(v) for v in seen.values())} parts open to other apps (all known), {len(perms)} permissions ({', '.join(sorted(p.split('.')[-1] for p in perms))}), "
           f"swipe engine {'with its model' if model else 'WITHOUT a model (shape alone)'}, French and English dictionaries inside")

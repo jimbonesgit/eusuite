@@ -1,0 +1,39 @@
+# eukeyboard: Mozc at the pinned commit, with its open dictionary, typed as on a phone in romaji on QWERTY
+# (run by ../mozc_desk.sh in Mozc's own scenario language; made-up sentences only).
+SEND_KEY	ON
+SET_MOBILE_REQUEST
+RESET_CONTEXT
+UPDATE_MOBILE_KEYBOARD	QWERTY_MOBILE_TO_HIRAGANA	SPACE_OR_CONVERT_KEEPING_COMPOSITION
+SWITCH_COMPOSITION_MODE	HIRAGANA
+
+# a word: the kana as typed, then the kanji among what is offered, then chosen
+SEND_KEYS	nihongo
+EXPECT_PREEDIT	にほんご
+EXPECT_IN_ALL_CANDIDATE_WORDS	日本語
+SUBMIT_CANDIDATE_BY_VALUE	日本語
+EXPECT_RESULT	日本語
+
+# a sentence, converted whole
+RESET_CONTEXT
+SEND_KEYS	kyouhaiitenkidesu
+EXPECT_PREEDIT	きょうはいいてんきです
+EXPECT_IN_ALL_CANDIDATE_WORDS	今日はいい天気です
+
+# the double consonant, the long n, a small kana
+RESET_CONTEXT
+SEND_KEYS	gakkounikonnnichiha
+EXPECT_PREEDIT	がっこうにこんにちは
+
+# katakana offered for a word that is written so
+RESET_CONTEXT
+SEND_KEYS	konpyu-ta-
+EXPECT_PREEDIT	こんぴゅーたー
+EXPECT_IN_ALL_CANDIDATE_WORDS	コンピューター
+
+# taking a letter back
+RESET_CONTEXT
+SEND_KEYS	arigatou
+EXPECT_PREEDIT	ありがとう
+SEND_KEY	BACKSPACE
+EXPECT_PREEDIT	ありがと
+EXPECT_IN_ALL_CANDIDATE_WORDS	ありがとう

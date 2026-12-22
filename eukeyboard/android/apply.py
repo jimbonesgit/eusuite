@@ -19,7 +19,7 @@ What the layer is (eukeyboard/CLAUDE.md has the rules):
     native build as libeuswipe.so; its model laid as an asset when eukeyboard/fetch.sh --model has fetched it
   - the family's look: one more colour scheme, "eumeter", the default by day and by night; HeliBoard's stay
   - the person's words as plain files (layer/.../words), Keep in one press, Forget, the page "Your words"
-  - Japanese by a converter of our own, in both ways of typing it (layer/.../japanese)
+  - no dictionary file taken from another app: dictionaries are added from inside the settings only
 """
 import hashlib, io, os, re, shutil, subprocess, sys, tarfile
 
@@ -33,6 +33,9 @@ SWIPE_ENGINE = "plugin/app/src/main/cpp/engine"
 # The engine's model (huggingface.co/youcoded/swipe-typing, MIT, trained on FUTO's MIT swipe data): laid only when
 # fetch.sh --model put it beside the repo and it is this very file.
 MODEL_SHA256 = "941272a7017229a73e07d1c0bd766757e739174db3a42fb622c26256b8c46110"
+# Mozc (github.com/google/mozc, BSD-3-Clause), the Japanese converter: built beside the repo by mozc-build.sh from
+# this commit (2026-12-21), never in the HeliBoard tree.
+MOZC_PIN = "09af99ec7bc6626a9b48a04a10cdf97f35b5ac1e"
 
 APP_ID = "com.eumeter.eukeyboard"
 NAME = "eukeyboard"
@@ -185,6 +188,69 @@ def main(src, swipe, model_dir):
          "        Settings.PREF_USE_CONTACTS,\n        Settings.PREF_USE_APPS,\n", "        Settings.PREF_USE_APPS,\n")
     edit(J + "settings/SettingsActivity.kt", "no contacts setting for the spell checker",
          "                                settingsContainer[Settings.PREF_USE_CONTACTS]!!.Preference()\n", "")
+
+    # ── no file handed in by another app (Jim, 2026-12-22, on docs/EUKEYBOARD.md §12 question 4: take it away) ──
+    # HeliBoard lets any app "open" a .dict file with the keyboard's settings, which copy it into the cache before
+    # asking. A keyboard does not need that door: dictionaries are still added from inside the settings
+    # (Languages & Layouts, Dictionaries), through the system's own file chooser. The screen stays for the
+    # keyboard's own use (the settings key, the spell checker's settings), closed to every other app.
+    edit(M, "no app can hand the keyboard a dictionary file",
+         '            android:windowSoftInputMode="adjustResize"\n            android:exported="true">\n'
+         '            <!-- intent filter for opening .dict files -->\n'
+         '            <intent-filter>\n'
+         '                <action android:name="android.intent.action.VIEW" />\n'
+         '                <category android:name="android.intent.category.DEFAULT" />\n'
+         '                <category android:name="android.intent.category.BROWSABLE" />\n'
+         '                <data android:mimeType="application/octet-stream" android:scheme="content" android:host="*" android:pathPattern=".*\\\\.dict" />\n'
+         '            </intent-filter>\n'
+         '        </activity>\n',
+         '            android:windowSoftInputMode="adjustResize"\n            android:exported="false">\n'
+         '        </activity>\n')
+    must(M, "no screen takes a file to view", "android.intent.action.VIEW", present=False)
+    # the launcher's screen can still be started by name with a file attached: that file is never read
+    edit(J + "settings/SettingsActivity.kt", "a file attached to the settings' start is never read",
+         "        if (intent?.action == Intent.ACTION_VIEW) {\n            intent?.data?.let {\n"
+         "                cachedDictionaryFile.delete()\n"
+         "                FileUtils.copyContentUriToNewFile(it, this, cachedDictionaryFile)\n"
+         "                dictUriFlow.value = it\n            }\n            intent = null\n        }\n",
+         "        if (intent?.action == Intent.ACTION_VIEW) intent = null // eukeyboard: nothing another app hands in is read\n")
+    # and the page of tips no longer says it can be done, in any language. The tips are one long text of items that
+    # each begin with an arrow; the item is the same one, by its place, wherever the translation has every item, and
+    # is found by a word of its own in the few translations that are shorter or longer.
+    ODD = {"values-es-rUS": "abriéndolos", "values-gl": "abríndoos", "values-is": "skráavafra", "values-bn": "ফাইল এক্সপ্লোরারে", "values-eu": None}
+
+    def tips(d):
+        f = os.path.join(src, R, d, "strings.xml")
+        if not os.path.isfile(f): return None
+        text = open(f, encoding="utf-8").read()
+        m = re.search(r'(<string name="hidden_features_message"[^>]*>)(.*?)(</string>)', text, re.S)
+        if not m: return None
+        at = [x.start() for x in re.finditer("[►◄]", m.group(2))] + [len(m.group(2))]
+        return f, text, m, at
+    f, text, m, at = tips("values")
+    place = [k for k in range(len(at) - 1) if "You can add dictionaries by opening them in a file explorer" in m.group(2)[at[k]:at[k + 1]]]
+    if len(place) != 1: stop("edit 'the tips do not offer the closed door': the English tip is not there once. HeliBoard changed here.")
+    cut = 0
+    for d in sorted(os.listdir(os.path.join(src, R))):
+        got = tips(d) if d.startswith("values") else None
+        if not got: continue
+        f, text, m, a2 = got
+        body = m.group(2)
+        if d in ODD:
+            if ODD[d] is None:
+                # Basque: one paragraph without arrows; the tip is two sentences between two breaks
+                s = re.findall(r"Hiztegiak gehi ditzakezu fitxategi-esploratzaile batean irekita:.*?funtzionatzea\. &lt;br&gt; &lt;br&gt; ", body)
+                if len(s) != 1: stop(f"edit 'the tips do not offer the closed door': {d} no longer has its tip once. HeliBoard changed here.")
+                open(f, "w", encoding="utf-8").write(text[:m.start(2)] + body.replace(s[0], "") + text[m.end(2):])
+                cut += 1; continue
+            k = [k for k in range(len(a2) - 1) if ODD[d] in body[a2[k]:a2[k + 1]]]
+            if len(k) != 1: stop(f"edit 'the tips do not offer the closed door': {d} no longer has its tip once. HeliBoard changed here.")
+            k = k[0]
+        elif len(a2) == len(at): k = place[0]
+        else: stop(f"edit 'the tips do not offer the closed door': {d} has {len(a2) - 1} tips, English {len(at) - 1}: name its tip in ODD. HeliBoard changed here.")
+        open(f, "w", encoding="utf-8").write(text[:m.start(2)] + body[:a2[k]] + body[a2[k + 1]:] + text[m.end(2):])
+        cut += 1
+    print(f"  · the tips do not offer the closed door ({cut} languages)")
 
     # ── no closed library, in any build (docs/EUKEYBOARD.md §3.2) ──
     U = J + "latin/utils/JniUtils.java"

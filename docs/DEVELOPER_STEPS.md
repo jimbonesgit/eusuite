@@ -521,10 +521,14 @@ this build of eusync".
        eubrowser/android/build.sh --release                                    # about 20 minutes
        JAVA_HOME=$JBR eumail/android/build.sh --release                        # 5 minutes to an hour
        eutube/android/build.sh --release                                       # about 5 minutes; phones and TVs, one file
+       eukeyboard/android/build.sh --release                                   # about 5 minutes
        JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh --release   # hours, if its engine changed
 
    euoffice for the computer is step 11. eubrowser, eumail, eutube and eushell for the computer need no building: their
    packages are made while gathering.
+   eukeyboard's release build stops if the swipe model is not beside the repo
+   (`~/Documents/GitHub/eukeyboard-swipe-model/swipe-model.bin`). It is there on this computer since 2026-12-22; on
+   another computer, once: `eukeyboard/fetch.sh --model` (one 2.1 MB file from huggingface.co, checked by SHA-256).
 3. Gather, publishing nothing yet:
 
        scripts/publish-release.sh
