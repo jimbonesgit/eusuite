@@ -269,6 +269,8 @@
    "items": [
     "The earlier mail quoted at the end of a mail starts closed behind one small control, Show quoted text. A press opens it where it stands, another closes it, so reading down a conversation is short. On the computer and on the phone, in a conversation and in a mail read alone.",
     "This now holds for the replies Outlook, iPhones and plain-text programs write, which used to stay open or close only in part. Words written between quoted parts stay as written, and a mail that is only a forward is never closed.",
+    "A mail forwarded to you under a note starts open, since the forwarded mail is usually the point; Hide forwarded mail closes it.",
+    "On the computer, searching in a mail with Ctrl+F opens a closed quote when the words are inside it, and steps through them there.",
     "Printing a mail, replying to it and forwarding it carry the whole mail as before.",
     "If you would rather see every mail whole: Quoted text starts closed, in eumail's settings under Reading on the computer, and in Settings, Display on the phone."
    ]

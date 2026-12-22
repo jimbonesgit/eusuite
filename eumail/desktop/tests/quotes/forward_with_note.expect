@@ -2,3 +2,4 @@ fold: yes
 label: forward
 shown: For your files.
 hidden: The minutes of the meeting are below.
+starts: open

@@ -2111,6 +2111,9 @@ Which of these Jim met is not known: his mail was not read. The phone never clos
   does not count). Words written between quoted parts stay as written with every quote above them, and only the
   quoted part after the last of them closes.
 - Never the whole mail: a mail that is nothing but a quote or a forward stays open.
+- **A forwarded mail under a note of the sender's own starts open** (Jim, later the same day: the forwarded mail is
+  usually the point): it has the control, reading "Hide forwarded mail", so it can be closed by hand. Replies' quotes
+  start closed as above.
 - In a conversation and in a mail read alone alike.
 - Nothing of the mail is changed: the quoted pieces get an attribute and a style rule hides them on a screen. Print
   shows the whole mail without the control. Reply and Forward read the mail from its folder, not from the page.
@@ -2122,8 +2125,12 @@ Which of these Jim met is not known: his mail was not read. The phone never clos
 **Computer** (`layer/ui/EumailQuotes.sys.mjs`): attached to every message page (about:message), which is what the
 conversation view is made of, so one piece of code serves both; `EumailConversation.sys.mjs` lost its own fold. The
 conversation's height observer is now made in the mail's own page.
-Search in a mail (Ctrl+F) and select + copy reach the quoted text while it is open; closed, they do not (a search
-that opens it by itself is not built).
+Select + copy reach the quoted text while it is open. **Search in a mail (Ctrl+F) reaches a closed quote** (Jim, later
+the same day): the engine does not find text that is not drawn, so the module follows each result of the page's own
+search (`watchFind`, a result listener on the message browser's finder); when the words sought stand in a closed quote
+it is opened and, if nothing had been found in what was drawn, the same search is asked again, so the match is found
+inside; if something had been found above, that place stays and the count and marks take the opened quote in. Next
+and Previous then step through it as through any text. Closed again by hand it stays closed until the next search.
 
 **Phone** (`layer/kotlin/EumailQuoteFoldCore.kt` in legacy/core, plain Kotlin + jsoup; `EumailQuoteFold.kt` beside
 the message view: the words in en/de/fr/ja, the setting). The same rules, written again for jsoup, with two
@@ -2134,19 +2141,21 @@ page runs no script, so the control is a checkbox with its label and ONE style r
 1 changed (the page shown goes through `EumailQuoteFold.fold`), GeneralSettingsFragment +1 (the setting). A
 translated mail is folded the same way (EumailTranslateLine, ours).
 
-**Tests.** The mails are made up (`eumail/desktop/tests/quotes/`: 26 bodies, each with what must stay shown and what
+**Tests.** The mails are made up (`eumail/desktop/tests/quotes/`: 27 bodies, each with what must stay shown and what
 must be closed), and both sides are run against the same ones.
-- `desktop/tests/quotes_test.py <engine>` (headless on a copy of the engine, ~2 min, 78 checks): all 26 in one
+- `desktop/tests/quotes_test.py <engine>` (headless on a copy of the engine, ~2 min, 106 checks): all 27 in one
   conversation, each earlier mail opened by a press on its line; closed text, the control's words, open, the page's
   height, closed again; search and copy when open; print (the print medium asked of the page); Reply is for that
   mail; nothing fetched from a stand-in picture server, closed or open; a mail alone in Thunderbird's own view; the
-  setting off and on while a mail is shown. `conversation_test.py` (29) and `ui_test.py` pass with it.
-- `android/tests/quotes_test.sh` (150 checks, no phone, no Gradle run): each mail first through upstream's OWN
+  setting off and on while a mail is shown; a forward under a note open from the first look; the mail's own find bar
+  on a closed quote (words only in the quote, a word above and inside, words nowhere, closed again by hand). `conversation_test.py` (29) and `ui_test.py` pass with it.
+- `android/tests/quotes_test.sh` (157 checks, no phone, no Gradle run): each mail first through upstream's OWN
   plain-text conversion and sanitiser (compiled from the source beside the repo), then the fold.
 - Seen in the app itself on an emulator (Android 17, no name resolution, a made-up account on a stand-in mail server
   on the same machine, eight of the mails): Gmail's, Outlook desktop's, the iPhone's and the plain-text reply closed
   behind "Show quoted text"; a press opened the quote in place and the control read "Hide quoted text", another closed
-  it and the mail was short again; the forward with a note read "Show forwarded mail"; the mail answered between the
+  it and the mail was short again; the forward with a note read "Show forwarded mail" (it was still closed then; that it
+  now starts open was not looked at on the emulator again); the mail answered between the
   lines and the mail that is only a quote were whole, with no control; a signature under the quote stayed shown
   below the control; Reply quoted the whole mail, the closed part included; the switch under Settings, Display turned
   off showed every mail whole, and on again closed them. There the web view darkens a dark mail's page and takes a faint ground away with it, so the phone's
@@ -2157,7 +2166,7 @@ headless only); paper (print was asked of the page as a medium, not of a printer
 Outlook or Apple Mail (the made-up ones follow their published shapes); the phone's translated-mail path and its
 light side on a device.
 
-**Jim's to say.** A forwarded mail under words of the forwarder's own closes too ("Show forwarded mail"), as asked for
-this round; a forward is often the point of the mail, so leaving forwards open is the other reading. Ctrl+F does
-not open a closed quote by itself.
+**Said by Jim the same day, and built:** forwards under a note start open; Ctrl+F opens a closed quote (both above).
+The phone has no search inside a mail (upstream's message view has none, and the mail's page runs no script), so
+there is nothing there for a search to open.
 

@@ -62,6 +62,9 @@
       var d = s.pane.contentDocument, b = d.querySelectorAll(".eumail-quote-toggle"), q = Array.from(d.querySelectorAll("[eumail-quoted]"));
       var c = out.cases[idOf(hd)] = { toggles: b.length, quoted: q.length, closed: text(d), hClosed: s.box.getBoundingClientRect().height };
       if (!b.length) continue;
+      // a forward under a note starts open: seen so, then closed by hand, and from there as every other
+      c.starts = b[0].getAttribute("aria-expanded"); c.startLabel = b[0].textContent;
+      if (c.starts == "true") { c.startShown = !q.some(shownNone); c.startText = text(d); c.hStart = s.box.getBoundingClientRect().height; b[0].click(); await wait(win, 350); c.closed = text(d); c.hClosed = s.box.getBoundingClientRect().height; }
       c.label = b[0].textContent; c.expanded = b[0].getAttribute("aria-expanded"); c.hiddenAll = q.every(shownNone);
       var cs = d.defaultView.getComputedStyle(b[0]); c.look = [cs.backgroundColor, cs.color, cs.fontSize, cs.display];
       b[0].click(); await wait(win, 350);
@@ -76,6 +79,22 @@
         c.print = { quoted: !q.some(shownNone), control: shownNone(b[0]) };
         s.pane.browsingContext.mediumOverride = ""; await wait(win, 300);
         s.win.commandController.doCommand("cmd_reply"); c.reply = asked.pop();
+        // closed: the mail's own find bar. Words that stand only in the quote open it and are found there; closed by
+        // hand it stays closed; a word in the writer's text and in the quote: found above first, the next step is inside
+        var bar = s.win.document.getElementById("findToolbar").findbar, aria = function () { return b[0].getAttribute("aria-expanded"); };
+        var inQuote = function () { var sel = w.getSelection(), n = sel.rangeCount && sel.anchorNode; n = n && (n.nodeType == 1 ? n : n.parentElement); return !!(n && n.closest("[eumail-quoted]")); };
+        bar.open(); bar._findField.value = "Shall we meet"; bar._find("Shall we meet"); await wait(win, 700);
+        c.find1 = { open: aria(), sel: w.getSelection().toString(), inQuote: inQuote(), status: bar._findField.getAttribute("status") || "", h: s.box.getBoundingClientRect().height };
+        b[0].click(); await wait(win, 500);
+        c.find1.byHand = aria() == "false" && q.every(shownNone);
+        bar._findField.value = "Tuesday"; bar._find("Tuesday"); await wait(win, 700);
+        c.find2 = { open: aria(), first: w.getSelection().toString(), firstInQuote: inQuote() };
+        bar.onFindAgainCommand(false); await wait(win, 500);
+        c.find2.second = w.getSelection().toString(); c.find2.secondInQuote = inQuote();
+        bar._findField.value = "no such words anywhere"; bar._find("no such words anywhere"); await wait(win, 500);
+        c.find3 = { status: bar._findField.getAttribute("status") || "" };
+        bar.close(); w.getSelection().removeAllRanges();
+        if (aria() == "true") { b[0].click(); await wait(win, 300); }
         b[0].click(); await wait(win, 300);
       }
       b[0].click(); await wait(win, 350);

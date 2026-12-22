@@ -15,7 +15,9 @@ import org.jsoup.nodes.TextNode
  * also how this app draws the "> " lines of plain text, Yahoo's, Proton's, Outlook's reply blocks), with the line
  * that introduces it; what follows "-----Original Message-----" in plain text. Only when nothing of the writer's
  * own follows (a signature may): words written between quoted parts stay, with every quote above them. Never the
- * whole mail: one that is nothing but a quote or a forward is left open.
+ * whole mail: one that is nothing but a quote or a forward is left open. A forwarded mail under a note of the
+ * sender's own gets the control but starts open (Jim, 2026-12-22); "Hide forwarded mail" closes it by hand.
+ * (This app has no search inside a mail, so nothing here has to open a quote for one.)
  *
  * The mail's page runs no script, so the control is a checkbox with its label and one style rule: the quoted
  * pieces carry an attribute and are hidden while the box is unticked. A web view too old for that rule (`:has`)
@@ -245,6 +247,8 @@ object EumailQuoteFoldCore {
         if (hidden.none { it.hasText() || it.normalName() == "img" || it.selectFirst("img") != null }) return html
 
         val box = doc.createElement("input").attr("type", "checkbox").attr("id", BOX).addClass("eumail-quote-box")
+        // a forwarded mail under a note is usually the point: the control is there to close it, it starts open
+        if (forward) box.attr("checked", "checked")
         val label = doc.createElement("label").attr("for", BOX).addClass("eumail-quote-toggle")
         label.appendElement("span").addClass("eumail-show").text(if (forward) words.showForward else words.showQuote)
         label.appendElement("span").addClass("eumail-hide").text(if (forward) words.hideForward else words.hideQuote)

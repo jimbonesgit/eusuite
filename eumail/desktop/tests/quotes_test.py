@@ -92,6 +92,12 @@ def main():
             check(f"{name}: left whole, no control", c["toggles"] == 0 and c["quoted"] == 0 and all(flat(t) in c["closed"] for t in want["shown"]), c)
             continue
         show, hide_ = WORDS[want["label"]]
+        if want.get("starts") == "open":
+            ok = (c.get("starts") == "true" and c.get("startLabel") == hide_ and c.get("startShown") and c.get("hStart", 0) > c["hClosed"] + 8
+                  and all(flat(t) in c.get("startText", "") for t in want["shown"] + want["hidden"]))
+            check(f"{name}: a forward under a note starts open, with “{hide_}” to close it", ok, c)
+        else:
+            check(f"{name}: starts closed", c.get("starts") == "false", c.get("starts"))
         ok = (c["toggles"] == 1 and c.get("label") == show and c.get("expanded") == "false" and c.get("hiddenAll")
               and all(flat(t) in c["closed"] for t in want["shown"]) and not any(flat(t) in c["closed"] for t in want["hidden"]))
         check(f"{name}: the quote is closed behind “{show}”, the writer's own words stay", ok, c)
@@ -101,6 +107,13 @@ def main():
         check(f"{name}: a second press closes it again", c.get("again", "").replace(hide_, show) == c["closed"] and abs(c.get("hAgain", 0) - c["hClosed"]) < 3, [c.get("again"), c["closed"], c.get("hAgain"), c["hClosed"]])
     g = r.get("cases", {}).get("gmail_reply", {})
     check("open: search in the mail and select + copy reach the quoted text (closed: search does not)", g.get("findOpen") is True and g.get("copyOpen") is True and g.get("findClosed") is False, g)
+    f1, f2 = g.get("find1", {}), g.get("find2", {})
+    check("closed: the find bar opens the quote for words that stand in it, and finds them there",
+          f1.get("open") == "true" and f1.get("sel") == "Shall we meet" and f1.get("inQuote") is True and f1.get("status") != "notfound" and f1.get("h", 0) > g.get("hClosed", 0) + 8, f1)
+    check("closed again by hand it stays closed", f1.get("byHand") is True, f1)
+    check("a word above and inside: found above first, the quote opened, the next step is inside it",
+          f2.get("open") == "true" and f2.get("first") == "Tuesday" and f2.get("firstInQuote") is False and f2.get("second") == "Tuesday" and f2.get("secondInQuote") is True, f2)
+    check("words that are nowhere: not found, as before", g.get("find3", {}).get("status") == "notfound", g.get("find3"))
     check("print carries the whole mail and leaves the control out", g.get("print") == {"quoted": True, "control": True}, g.get("print"))
     check("Reply inside the mail is for that mail", (g.get("reply") or "").startswith("gmail_reply@"), g.get("reply"))
     look = g.get("look") or ["", "", "", ""]

@@ -13,6 +13,12 @@
  *   - only when nothing of the writer's own follows it (a signature may). Words written between quoted parts
  *     stay as written, with every quote above them; then only the quoted part after the last of them closes.
  *   - never the whole mail: a mail that is nothing but a quote or a forward is left open.
+ *   - a forwarded mail under a note of the sender's own gets the control but starts OPEN (Jim, 2026-12-22: the
+ *     forwarded mail is usually the point); "Hide forwarded mail" closes it by hand.
+ *
+ * Search in a mail (Ctrl+F) reaches a closed quote: text that is not drawn is not found by the engine, so when the
+ * words sought stand in a closed quote it is opened and the search asked again (`watchFind`); stepping through the
+ * matches then goes through it as through any text. Closed again by hand it stays closed until the next search.
  *
  * Nothing of the mail is removed, moved or rewritten: the quoted pieces get an attribute, a style sheet of ours
  * hides them on a screen only (print shows the whole mail and leaves the control out), bare text is wrapped in a
@@ -195,6 +201,7 @@ function foldPart(part) {
     return false;
   }
   label(b, false);
+  if (p.forward) open(b, true);   // a forward is usually the point of the mail: there to be closed, not to be opened
   return true;
 }
 function label(b, open) {
@@ -228,9 +235,48 @@ function pressed(e) {
   const b = e.button == 0 && e.target?.closest?.(".eumail-quote-toggle");
   if (!b) return;
   e.preventDefault(); e.stopPropagation();
-  const open = b.getAttribute("aria-expanded") != "true";
-  label(b, open);
-  for (const n of b.ownerDocument.querySelectorAll(`[eumail-quoted="${b.dataset.eumailGroup}"]`)) n.toggleAttribute("eumail-open", open);
+  open(b, b.getAttribute("aria-expanded") != "true");
+}
+function open(b, yes) {
+  label(b, yes);
+  for (const n of b.ownerDocument.querySelectorAll(`[eumail-quoted="${b.dataset.eumailGroup}"]`)) n.toggleAttribute("eumail-open", yes);
+}
+
+// ── search in the mail ───────────────────────────────────────────────────────────────────
+const flat = (t, exact) => { t = t.replace(/[\s\u00a0]+/g, " "); return exact ? t : t.toLowerCase(); };
+/** Opens every closed quote of this mail that holds the words sought. True when one was opened. */
+export function openFor(doc, words, exact) {
+  const want = flat(words || "", exact);
+  if (!want.trim() || !doc?.body) return false;
+  let any = false;
+  for (const b of doc.querySelectorAll('.eumail-quote-toggle[aria-expanded="false"]')) {
+    const text = [...doc.querySelectorAll(`[eumail-quoted="${b.dataset.eumailGroup}"]`)].map(n => n.textContent).join(" ");
+    if (flat(text, exact).includes(want)) { open(b, true); any = true; }
+  }
+  return any;
+}
+/** The engine's search of this page tells us each result: a closed quote holding the words is opened, the search asked again. */
+function watchFind(win) {
+  const browser = win.getMessagePaneBrowser?.(), finder = browser?.finder;
+  if (!finder?.addResultListener) return;
+  win.eumailQuoteFind ||= { onFindResult(data) {
+    try {
+      const f = browser.finder, NOT_FOUND = Ci.nsITypeAheadFind.FIND_NOTFOUND;
+      if (!data?.searchString && !browser._lastSearchString) return;
+      // (a search that found nothing leaves the finder's own string as it was: the find bar keeps what was typed)
+      const words = data.result == NOT_FOUND && browser._lastSearchString || data.searchString;
+      if (!openFor(browser.contentDocument, words, !!f.caseSensitive)) return;
+      win.setTimeout(() => {
+        try {
+          // nothing was found in what was drawn: the same search again, now through the opened quote. Something
+          // was: the place found stays, the count and the marks take the opened quote in
+          if (data.result == NOT_FOUND) f.fastFind(words, !!data.linksOnly, !!data.drawOutline);
+          else f.updateHighlightAndMatchCount(data);
+        } catch (e) { H.report("quotes", e); }
+      }, 0);
+    } catch (e) { H.report("quotes", e); }
+  }, onMatchesCountResult() {}, onHighlightFinished() {}, onCurrentSelection() {} };
+  finder.addResultListener(win.eumailQuoteFind);   // (the same listener is taken once)
 }
 
 // ── every message page ───────────────────────────────────────────────────────────────────
@@ -244,7 +290,7 @@ function apply(win) {
   try {
     const doc = win.getMessagePaneBrowser?.()?.contentDocument;
     if (!doc || !win.gMessage) return;
-    if (on()) fold(doc); else unfold(doc);
+    if (on()) { fold(doc); watchFind(win); } else unfold(doc);
   } catch (e) { H.report("quotes", e); }
 }
 export function attach(win) {

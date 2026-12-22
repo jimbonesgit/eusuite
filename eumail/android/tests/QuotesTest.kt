@@ -45,10 +45,12 @@ fun main(args: Array<String>) {
             check("$name: left whole, no control", out === page && shown.all { it in open }, closed)
             continue
         }
+        val startsOpen = want.any { it.first == "starts" && it.second == "open" }
         val show = if (label == "forward") words.showForward else words.showQuote
         val boxes = doc.select("input.eumail-quote-box#${EumailQuoteFoldCore.BOX}")
         val labels = doc.select("label.eumail-quote-toggle[for=${EumailQuoteFoldCore.BOX}]")
-        check("$name: one control, “$show”, unticked", boxes.size == 1 && !boxes[0].hasAttr("checked") && labels.size == 1 && labels[0].selectFirst(".eumail-show")?.text() == show
+        check("$name: one control, “$show”, " + (if (startsOpen) "ticked: a forward under a note starts open" else "unticked: it starts closed"),
+            boxes.size == 1 && boxes[0].hasAttr("checked") == startsOpen && labels.size == 1 && labels[0].selectFirst(".eumail-show")?.text() == show
             && boxes[0].nextElementSibling() === labels[0], out.takeLast(600))
         check("$name: closed, the writer's own words stay and the quote is away", shown.all { it in closed } && hidden.none { it in closed }, closed)
         check("$name: open, all of it is there", (shown + hidden).all { it in open }, open)
