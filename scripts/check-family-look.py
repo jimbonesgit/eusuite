@@ -23,7 +23,9 @@ WHAT IS A FINDING
   colour   any other colour written as a literal where a role of the theme (or EuPalette) is meant
   topbar   a bar drawn by hand (Material's TopAppBar, or a back arrow beside a titleLarge) where EuTopBar is the rule
   filled   a filled Button (the rule is tonal; filled is the weighty commit, §10) or an ElevatedButton (never used)
-  emdash   an em dash in words a person reads
+  emdash   an em dash in words a person reads, written as the character or as its escape (\\u2014). A string that is
+           nothing but the dash is passed over: it is the mark of an empty cell (no value, no answer), not a
+           sentence's dash
   font     a font size that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp)
 
 AN EXCUSE is a line of scripts/family-look-allow.txt:   kind | path (glob) | text on the line, or * | the reason
@@ -115,7 +117,7 @@ def lex(text):
         if t[0] == "'":
             return "' '"
         body = m.group(1) if m.group(1) is not None else m.group(2)
-        if "\u2014" in body:
+        if "\u2014" in body or "\\u2014" in body:  # the character, or its escape as Kotlin writes it
             strs.setdefault(bisect.bisect_left(nl, m.start()) + 1, []).append(" ".join(body.split()))
         return '"' + "\n" * body.count("\n") + '"'
 
@@ -163,7 +165,7 @@ def shape_finding(name, args):
 
 
 def scan_kotlin(rel, text, add, ui=True):
-    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "ArrowBack")):
+    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "\\u2014", "ArrowBack")):
         return
     code, strs = lex(text)
     nl = [m.start() for m in re.finditer("\n", code)]
@@ -219,6 +221,8 @@ def scan_kotlin(rel, text, add, ui=True):
         for no in sorted(strs):
             if not RE_LOG.search(text_of(no)) and not (no > 1 and RE_LOG.search(text_of(no - 1)) and text_of(no - 1).rstrip().endswith(("(", ",", "+"))):
                 for s in strs[no]:
+                    if s.strip() in ("\u2014", "\\u2014"):  # the mark of an empty cell, alone: not a sentence's dash
+                        continue
                     add("emdash", rel, no, '"%s"' % s.strip()[:70], "a colon, a comma or two sentences")
     if "EuTopBar" not in text and "titleLarge" in code and "/eu-look/" not in "/" + rel:
         m = re.search(r"^(?!import ).*\bArrowBack\b", code, re.M)
@@ -276,7 +280,7 @@ def scan_xml(rel, text, add):
                 add("corner", rel, no, "%s %s dp" % (m.group(1), m.group(2)), nearest(v))
     if "/values" in rel:
         for m in RE_XML_STRING.finditer(text):
-            if "\u2014" in m.group(1):
+            if "\u2014" in m.group(1) or "\\u2014" in m.group(1) or "&#8212;" in m.group(1) or "&#x2014;" in m.group(1).lower():
                 add("emdash", rel, text.count("\n", 0, m.start()) + 1, '"%s"' % " ".join(m.group(1).split())[:70],
                     "a colon, a comma or two sentences")
 

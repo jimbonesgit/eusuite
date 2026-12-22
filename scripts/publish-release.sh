@@ -134,9 +134,9 @@ else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); 
 if st=$(store/build.py "$OUT" 2>&1); then IN+=("$st")
 else echo "NOT GATHERED WHOLE: $st"; exit 1; fi
 # THE FAMILY'S LOOK: the same corners and tones in every app (docs/FAMILY_UI.md §21). scripts/check-family-look.py reads
-# the source, about three seconds, and says one line. It refuses a release only once the whole tree has passed: make
-# LOOK_MUST_PASS 1 on the day it first says "family look good". Until then what is left is said here, not hidden.
-LOOK_MUST_PASS=0
+# the source, about three seconds, and says one line. It refuses a release since 2026-12-22, the day the whole tree
+# first passed ("family look good"); LOOK_MUST_PASS=0 would make it a warning again, and should not be needed.
+LOOK_MUST_PASS=1
 if lk=$(scripts/check-family-look.py --release 2>&1); then IN+=("$lk")
 elif [ "$LOOK_MUST_PASS" = 1 ]; then echo "NOT GATHERED WHOLE: $lk"; exit 1
 else echo "WARNING (not yet a refusal): $lk"; fi

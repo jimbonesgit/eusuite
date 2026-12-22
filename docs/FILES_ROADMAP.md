@@ -1311,6 +1311,14 @@ program that starts only to hand the folder to the one that runs.
   it asks against `FamilyOpen.request` word for word, with a real family socket, and each way back to the program.
   The bus's start (`--file-manager1`) and other family programs' asks never went through the command and are
   unchanged. Not switched on for the other programs: each has options of its own to read first.
+- **euview has it too (2026-12-22; Jim: one program at a time, euview first).** Its package lays the same file as
+  `/opt/euview/bin/euview-open` and its entry runs that with `%F`, so "Open with euview" and a double click on a
+  file while euview runs no longer start a Java to pass the file on. euview's own second start spoke `open {files,
+  edit}`; the running euview now also reads the family's plain `open {path, paths}` that the launcher sends, as it
+  reads a command line (paths made plain, the same file once, a folder told apart). `--edit` and every other
+  option still go to the program itself. Held by `DeskLogicTest` (what the ask opens against what a second start
+  opens) and `EuOpenScriptTest`. Not measured, and not tried on an installed package: the figures above are
+  eufiles'.
 
 **Measured and not taken:** Java's quick compiler alone
 (`-XX:TieredStopAtLevel=1`) opens 0.07 to 0.13 s sooner and holds 40 MB less,
@@ -1335,7 +1343,7 @@ the computer is the same kind of X program, so each would meet the same fault th
 |---|---|
 | eufiles | files and folders: a folder's rows and tiles, Home's recent strip, search results, the Trash (a copy) |
 | every program with the family's tab strip (eumeter, eufiles, euhome, euview, eumessages, eutime, euweather, eubooks, eucalendar, eustudio, eureferences, euinstaller, eusync) | a tab, into another family window only (`application/x-eu-tab`, eu-look `tabDragOut`): no other program can take it, and with eushell it is not the desktop's drag at all (the tab is let go and eushell says whose window is under it) |
-| eumeter | nothing else: a note's picture or file, a cabinet's file, a tile cannot be dragged out |
+| eumeter | since 2026-12-22 (below): a cabinet's file and a recording. Before: nothing else |
 | euview, eumessages, eubooks, eureferences, eusafe, eustudio, eucalendar, euweather, eutime, euhome, euinstaller, eusync | nothing else. (eubooks, eureferences and euview take files dropped IN; eureferences and eusafe put words on the clipboard, which is not a drag) |
 
 So there was one drag out, eufiles', and nothing to move over. What was done is that the next one cannot be written
@@ -1350,6 +1358,12 @@ wrong:
   in a plain AWT one.
 - **eufiles is on it** and does what it did: `FileDrag` keeps only what is eufiles' own (which files its own drag
   carries and the keys held, for a drop inside eufiles; the card's drawing).
+
+**eumeter is the second (2026-12-22, Jim: yes).** A cabinet's file goes out of the window from its row in the
+cabinet's list and from its chip above the tiles, and a recording from its Play button in the log (the row's words
+are selected by dragging, so the row is not the handle). Always a copy: the record keeps its own. Notes on the
+computer hold no pictures or files of their own to drag; a tile is not a file. Compiled and its tests run; never
+dragged in a real window.
 
 **Proven** in the private desktop at scale 2 (and 1), with the GTK 4 Wayland window: eufiles' whole
 `drag_out_test.sh` again after the move, and `eu-desk/tests/drag_out_any_test.sh`: a plain window that is not

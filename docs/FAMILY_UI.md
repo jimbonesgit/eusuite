@@ -359,8 +359,10 @@ Tonal almost everywhere; filled is rare and means "stop and mean it"
      things at once** — a whole record, folder, vault, room, or a batch
      chosen in one go; or it **joins this record with other people's**
      (join a shared room, link a shared room's folder); or it is the
-     **confirm of a warning** the person was just shown ("… — I
-     understand").
+     **confirm of a warning** the person was just shown ("…: I
+     understand"); or it is the **confirm of "this leaves your computer"**:
+     the notice just shown says what is sent and to which service, and
+     this press sends it (Jim, 2026-12-22, for the whole family).
 
    → filled.
 3. **Otherwise** → tonal if it is the main act of its page, dialog or
@@ -448,8 +450,8 @@ widget kit):
 | Import a folder of notes… | desktop settings | **filled** | no preview there: the folder picker is all that is left |
 | Import (a pasted survey) / Copy to mine | surveys | tonal | one survey |
 | Move record to this phone… | phone settings | **filled** | the whole record; only the folder picker follows |
-| Move it — I understand | adding a metric to a room | **filled** | confirm of a warning |
-| Repaint now — every metric in this room | room settings, second tap | **filled** (room colour) | every metric at once |
+| Move it: I understand | adding a metric to a room | **filled** | confirm of a warning |
+| Repaint now: every metric in this room | room settings, second tap | **filled** (room colour) | every metric at once |
 | Join | eusync's join dialog | **filled** | joins the record with other people's |
 | Link a shared room folder… | desktop rooms | **filled** | the same join; only the picker follows |
 | Pick what to keep | note conflict | tonal | opens the picker; the default answer |
@@ -468,6 +470,7 @@ widget kit):
 | Start the move (recommended) / Continue / Open browser and sign in | eusync's asks | text | opens eumeter, a folder picker that only points, a browser |
 | Start carrying / Use this server | eusync's own-server form (phone, desktop) | **filled** | the last press before the whole record meets what that folder holds; its opener "My own server" stays tonal |
 | Set up / Share this room | eusync's host-a-room form, share ask | text | sharing only offers |
+| Ask Crossref / Ask Open Library (the service's own name) | eureferences' "Check online" notice | **filled** | the confirm of "this leaves your computer": the notice above it lists what is sent and where, and nothing has gone until this press. The same weight for any family app's confirm of that notice; the button that only opens the notice stays tonal |
 | Join a room from a folder (no eusync)… | phone rooms | **filled** | the phone's "Link a shared room folder…" |
 | Bring in 12 | desktop's bookmark folders ask; eusafe's import preview | **filled** | a batch chosen in one go |
 | Import | eumessages' chat-export page | **filled** | a batch of messages |
@@ -736,7 +739,7 @@ What every list in the family showed before this section, and where it stands.
 | eufiles · settings page (`ManagerUi.kt` 1059–1062) | chips "View: List · Grid", "Sort by: …", "Order: Ascending · Descending" | the same | **words for the view and the direction** | to adopt `EuViewRow` + `EuSortRow` |
 | eumessages phone + desktop · home (`shared/HomeParts.kt` `homeViews()`) | `EuViewPick(options, …)` beside the chips; gear `View(options, …)` (desktop); Settings `EuViewRow(options, …)` | list / grid / by app | adopted 2026-12-20, three views | done |
 | eumessages · gear (`MainActivity.kt` ~434) | `Choice("Home", ["List","Grid"])` | the same | **words for the view** | to adopt `View(label = "Home")` |
-| eumessages · inbox filters | own `Chip` (pill, accent border) | All, kinds, unread, to answer, spaces, sources, archived | its own chip | open: to `FilterChip` (the family's filter) — the inbox's look, Jim's call |
+| eumessages · inbox filters | own `Chip` (pill, accent border) | All, kinds, unread, to answer, spaces, sources, archived | its own chip | kept (Jim, 2026-12-22): a pill drawn by hand beside Material's `FilterChip` elsewhere, §21 |
 | euweather · every table of figures (`euweather/…/DataTable.kt`) | header text with `↑ ↓` typed beside the word; "By High ↓" above | any column, three-state (its way, the other, the table's own order) | own header, typed arrows | `EuSortHead(…, onClear)` with `EuSorts.cycle`; the summary line draws `EuSortArrow` |
 | euview · folder grid (`euview/…/FolderGrid.kt` 90–103) | text button "Name ↓" + menu (`↑ ↓` typed); own view `IconButton` | name, date, size; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` (euview was being changed by other work on 2026-11-20) |
 | eumessages-desktop, eusafe (+ui, desktop), eusync (+desktop), eutime, euhome | — | no list in them is sortable or switches view | — | nothing to change |
@@ -848,7 +851,7 @@ chip stack would sit under that window).
 | eusafe phone | code scanner failure | `AndroidPlatform` toast | (c) raised by the camera screen's platform side: toast |
 | eusync phone + desktop | status tags "hosting", "joined", "drive" | `Theme.kt` `Chip` | (c) tags |
 | eumessages desktop | "Marked N read \| Undo" | `Selecting.kt` | (a) |
-| eumessages desktop | inbox filter `Chip`, link status line | `Main.kt`, `Link.kt` | (c) filters (§12: Jim's call), status line |
+| eumessages desktop | inbox filter `Chip`, link status line | `Main.kt`, `Link.kt` | (c) filters (§12: kept as pills, Jim 2026-12-22), status line |
 | everywhere | `FilterChip` rows, euweather `Pill` / `ModelChip`, `StatChip`, euview `SpeedChip`, `EditPickBar` size chips | | (c) choices and figures |
 
 ## 15. Times of day, and hiding them
@@ -1144,6 +1147,11 @@ What a thing IS decides its corner, never how large it happens to be drawn. The 
   card in a dialog is `Card` in `Full`.
 - **One side only** is the named shape cut: `EuShapes.top(…)`, `bottom(…)`, `start(…)`, `end(…)` (a card's head, the
   two halves of a joined pair).
+- **A search field is one part**, eu-look `EuSearchField` (Jim, 2026-12-22): a pill on one line, the search glyph
+  before the words, what is looked for as a quiet placeholder, a × once something is typed (or always, where the ×
+  closes the search). A screen says what is looked for and what stands after the words (a count, Previous and Next);
+  it never passes a shape, a border or an icon of its own. A field that is not a search (a name, a number) is
+  `EuOutlinedTextField` with the theme's 4 dp.
 - **Material's own parts keep the theme's shapes**, which are the same five numbers in every theme (`EuFamilyTheme.shapes`,
   eumeter's `EumeterShapes` twice): a `FilterChip` 8, a menu and an outlined text field 4, a card 12, a dialog and a
   bottom sheet 28, a button a pill. Nobody passes a `shape =` to one of them to make it differ.
@@ -1159,18 +1167,26 @@ What a thing IS decides its corner, never how large it happens to be drawn. The 
 - **§2 said "4 dp chips" and, in the next sentence, "pills (chips, search fields) are fully round".** What the apps
   draw: Material's `FilterChip`, 8 dp, everywhere a choice is a chip (eumeter's log, euweather, eusync, eumessages'
   settings); a pill only where a chip is drawn by hand (eumeter's tile composer, eumaps, eumessages' inbox filters).
-  Taken: the choice chip is Material's 8, a hand-drawn status pill is `Pill`, a badge is 4. One look for all chips
-  is Jim's call (below).
+  Taken: the choice chip is Material's 8, a hand-drawn status pill is `Pill`, a badge is 4. **Jim, 2026-12-22: kept
+  so.** A chip that chooses is Material's; a pill drawn by hand says a state.
 - **A search field is a pill by §2 and is six things in the apps**: 12 dp outlined (eu-look's settings search: euhome,
   eusync, eusafe, eumessages), 4 dp outlined (eubooks' find, euinstaller, eumeter's ingredient search, eureferences),
   no outline (eumusic), an underline (eutube), a pill (eumaps, eumessages' home and thread). Left as found but for
-  eumessages' two, which were 26 dp on a 56 dp field and are now `Pill` (the same curve). One shared search field is
-  the fix, and Jim's call (below).
+  eumessages' two, which were 26 dp on a 56 dp field and are now `Pill` (the same curve). **Jim, 2026-12-22: one
+  shared search field.** Built as `EuSearchField` and taken by every Compose app: eu-look's settings search, the
+  choosers of eumeter and eumusic (`FoldSearchField`), eumeter's log, notes, cabinets, icons and organise sheet,
+  eufiles, euview (and the find bar inside a file), euweather's place search, eumessages on the phone and the
+  computer, eubooks, eureferences, euinstaller, euhome, eusafe. Not on it: eumaps (the web; its own pill, the same
+  curve) and eutube's "Find a setting" on the phone (Android views in SmartTube's layer, which does not compile
+  eu-look; still an underline).
 - **10 dp was eumeter's most used corner after 8 and 12** (25 places on the phone, the desktop and ui-core; 48 in the
   family) and is not on the scale. Each became what it is: a card or a strip of words on a page `Card` (12), a row,
   a key of the pulse pad or a field inside something `Small` (8). 6 dp (21 places) became `Small`, 14 and 16 dp
   `Card`, but a dialog drawn by hand at 16 (the tile composer, the goal builder) became `Full` (28) as Material's
-  dialogs are; 2, 3 and 5 dp on bars a few dp thick were already half the bar and are `Pill`.
+  dialogs are; 2, 3 and 5 dp on bars a few dp thick were already half the bar and are `Pill`. **Jim, 2026-12-22:
+  kept**: the drawer tile's 8 (was 6) and the two hand-drawn dialogs' 28. eusafe's entry rows stay `Card` (12).
+- **eumessages' name and word fields** (a space's name, a sharing word, a blocked word) were 12 dp, alone in the
+  family; they take the theme's 4 like every other outlined field (Jim, 2026-12-22).
 - **eumeter's themes repeated the palette's values by hand** on the desktop (and the family theme its light paper):
   they read `EuPalette` now, as this page's opening already said they did.
 
@@ -1187,7 +1203,7 @@ when nothing is left. `--list` names each place as `app  file:line  kind  what i
 | `amber` | the accent or the mark's colours as a literal. **Listed, never counted**: whether amber is real news there is for a person to read (`--list --kind amber`) |
 | `topbar` | Material's `TopAppBar`, or a back arrow beside a `titleLarge` in a file with no `EuTopBar` (§5) |
 | `filled` | a filled `Button` (§10: tonal by default) or an `ElevatedButton` |
-| `emdash` | an em dash in words a person reads (a line that only writes to a log is passed over) |
+| `emdash` | an em dash in words a person reads, written as itself or as `\u2014` (in XML also `&#8212;`). Passed over: a line that only writes to a log, and a string that is nothing but the dash (an empty cell's mark, which is not a sentence) |
 | `font` | a `fontSize` that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp) |
 
 **An excuse** is one line of `scripts/family-look-allow.txt`: `kind | path | text on the line, or * | the reason`.
@@ -1195,9 +1211,12 @@ It is for a thing MEANT to differ (a mark, a dial's numerals, a graph's own colo
 picture, a filled button that is a weighty commit by §10), and the reason is required. What is merely not done yet
 is never excused, so the count is honest. `--unused` names excuses that excuse nothing any more.
 
-**A release runs it** (`scripts/publish-release.sh`, beside the store's check): one line when good. Until the whole
-tree passes it is a warning line with the count, not a refusal; the line `LOOK_MUST_PASS=0` there becomes `1` on
-the day the check first says "family look good".
+**A release runs it** (`scripts/publish-release.sh`, beside the store's check): one line when good, and since
+2026-12-22, the day the check first said "family look good", **a refusal when not** (`LOOK_MUST_PASS=1` there). The
+941 em dashes were rewritten that day, each as the sentence it was (a colon, a comma, a full stop, parentheses; a
+` · ` only between two things in a row). Excused, each with its reason: the headings and lines of the readable
+files eumeter writes into the record folder (their text is a file format every device already holds), the two
+tables that read `&mdash;` in other people's documents, and one pattern that reads a call's notification.
 
 What a machine cannot see, and a person still has to look at in pictures: a card inside a card, a sheet's top
 against what is under it, amber used for what is not news, a bar drawn by hand in a file that also has an

@@ -202,6 +202,30 @@ family's Java, in an empty home with no network. Nothing needed mending. It can 
 now (Dark, Light, As the device), and the gear has it too. What you had chosen stays. Of the recorded question (the
 order of the phone's page with location off), the answer was "as built": nothing was changed.
 
+## The family's look, 22 December
+
+**You, 22 December: "All recommendations good."** The twelve questions about the look, each as advised (detail:
+docs/FAMILY_UI.md §10 and §21, docs/SWEEP_2026-12-20.md). They were asked in the conversation and were never in
+the decisions' waiting list, so nothing leaves it.
+
+| Question | Your answer, as advised | What was done |
+|---|---|---|
+| Chips have two looks (a choice is Material's chip, a state a pill drawn by hand) | Keep both | Nothing changed; written down as the rule |
+| The search field had six looks | One shared field | Built: one pill-shaped field (the search sign, a quiet hint, a × to empty it) in eumeter, eufiles, euview, euweather, eumessages, eubooks, eureferences, euinstaller, euhome, eusafe, eumusic and every app's settings search, phone and computer. Not on it: eumaps (the web page has its own pill) and eutube's "Find a setting" on the phone (SmartTube's own kind of screen). Compiled and the tests run; not looked at in a window or on a phone |
+| eumessages' name and word fields more rounded than every other field | The usual corner | Done |
+| The em dashes, then the check as a refusal | Yes | Every em dash in words you read is gone, 941 of them and some the check had missed, each rewritten as the sentence it was. A release now refuses when the look's check finds anything |
+| A note version's header; the note editor's tool row | The family's bar; the tool row stays | Done; the tool row is excused by name |
+| eumeter's drawer tile corner 8 (was 6) | Keep 8 | Nothing changed |
+| The tile composer and the goal builder as dialogs (28) | Keep | Nothing changed |
+| eusafe's travel "Take them off" in amber, not red | Keep amber | Nothing changed |
+| "Ask Crossref" filled | Yes, for the whole family: the confirm of "this leaves your computer" is a weighty press | Written into the button rules (FAMILY_UI §10) |
+| A launcher that starts no Java for the other programs | Yes, one at a time, euview first | Built for euview: a file opened with euview while it runs is handed over at once. Tested by its parts; not tried on an installed euview, not timed |
+| eumeter on the computer: drag things out into other programs | Yes | Built: a cabinet's file (its row in the list, its chip) and a recording (its Play button in the log) drag out as a copy. Notes on the computer hold no pictures or files of their own. Never dragged in a real window |
+| eusafe's entry rows as cards (12) | Yes | As built |
+
+Two things left with a dash, on purpose: a lone "—" where a cell is empty, and the headings of the readable files
+eumeter writes into your record folder (backup notes, period reports). Both are questions in the decisions.
+
 ## Your list of 14 December
 
 **Your list of 14 December (five points), where each stands:**
