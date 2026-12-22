@@ -99,3 +99,14 @@ filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | Label("Recover") | "Rec
 filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | model.beginRecover() | "Yes, bring my vault here": the same commit as Recover, the confirm of its ask
 filled | eusync-desktop/src/main/kotlin/com/eumeter/eusync/desktop/Main.kt | onJoin(text | "Join": joins this record with other people's (§10 table)
 filled | eusync/src/main/kotlin/com/eumeter/eusync/MainActivity.kt | if (weighty) Button | eusync's ask draws filled only when its caller says the confirm is a weighty commit
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Travel.kt | Take them off | "Take them off": the confirm of the warning just shown, a batch chosen in one go; nothing is lost, the backup folder keeps them (§10 question 2)
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/HandoverScreens.kt | Let it in | "Let it in": the last press before a whole vault is handed to another device (§10 table)
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/VaultScreens.kt | model.addScannedBatch() | "Add 3 codes": a batch chosen in one go, as "Bring in 12" (§10 table)
+filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | Button(onClick = { submit() } | "Open my vault here": the same commit as Recover, a whole vault onto this device
+filled | eureferences/src/main/kotlin/com/eumeter/eureferences/shared/Online.kt | store.checkOnline(ids, source) | "Ask Crossref": the confirm of the notice just shown of what leaves this computer, for a batch of works chosen in one go
+corner | euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared/StoreApp.kt | side * 0.22f | an app's icon stand-in: the family's icon tile, corner 22 % of its side (FAMILY_UI §18)
+colour | euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared/StoreApp.kt | 0xFF0D0A08 | an app's icon stand-in: the ground every family mark stands on, in any theme
+corner | eubrowser/android/layer/home/EubrowserHomeGrid.kt | RoundedCornerShape(12.dp) | a site's face, the family's Card: this layer is laid into Fenix's source and does not compile eu-look, so the number is written
+corner | eubrowser/android/layer/home/EubrowserHomeGrid.kt | RoundedCornerShape(28.dp) | the "add a site" dialog drawn by hand, the family's Full: the same layer, the number is written
+filled | eusync-desktop/src/main/kotlin/com/eumeter/eusync/desktop/Main.kt | // filled: "Use this server" | "Use this server": the last press before the whole record meets what that server holds (§10 table); its dialog's one main act
+filled | eusync/src/main/kotlin/com/eumeter/eusync/MainActivity.kt | // filled: "Join" | "Join": joins this record with other people's (§10 table)
