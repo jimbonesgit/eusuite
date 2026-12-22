@@ -70,7 +70,7 @@ changes only when the code and its test are in.
 | My Publications | no | |
 | Duplicates, and merging them | yes | By DOI, ISBN, or title + first name + year; keep one, it takes what only the others knew; "Merge all". No field-by-field choice of which version wins. |
 | Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
-| Notes standing alone | no | Zotero's are counted and left out when bringing in. |
+| Notes standing alone | yes | A place of their own at the side, "Notes on their own" (2026-12-22): add, change, find by a word, copy, put with a work, and a work's note let stand on its own. Zotero's come over with their folders and tags, shown as words under the note. A note is not listed inside a folder's works and its folders and tags cannot be changed here yet; plain text only. |
 | Attachments: linked files | yes | By path; opened in the person's own program. On the phone a linked PDF is fetched one at a time when asked for ("A PDF on the phone, when asked for" below; eusync's half is not built yet). |
 | Attachments: stored copies, web snapshots, links to pages | partly (computer) | "Bring my PDFs over" copies every linked PDF, Zotero's stored ones included, into eureferences' own folder (2026-12-21). No web snapshots, no links to pages; other kinds of file stay linked where they are. |
 | Related items | yes | Both ways; come over from Zotero. |
@@ -313,7 +313,8 @@ Zotero" is on. Nothing leaves the computer and nothing is written to Zotero.
   short). Plain requests with no key and no header of ours but a generic
   program name, as euoffice's probe (`items/top?limit=1&v=3`, which
   `ZoteroLibrary.unavailable` also asks). Items come as CSL-JSON, which
-  `CslJson` already reads; a note or attachment standing alone is skipped.
+  `CslJson` already reads; an attachment standing alone is skipped, and a note
+  standing alone is kept as one (2026-12-22, "Notes that stand alone" below).
 - **Read once, then held.** `ZoteroLibrary.open(fetch)` reads the library and
   keeps it; `refresh()` reads it again and keeps the old one if Zotero has
   gone. Only the person's own library (`users/0`), not group libraries.
@@ -391,6 +392,7 @@ back whole. Nothing is ever deleted by deleting a folder.
 | Folders in folders | yes | yes | no | no |
 | Tags (marked as Zotero's) | yes | yes | `keywords` | RIS `KW` |
 | Notes | yes | yes | `annotation` | RIS `N1` |
+| Notes that belong to no work | yes | yes | no | no |
 | Links to files, by path | yes | yes | `file` | no |
 | Related works | yes | yes | no | no |
 
@@ -400,6 +402,24 @@ renamed folder keeps its name, a tag taken off stays off, a note changed here is
 not written over. eureferences' own export stays CSL-JSON any program reads and
 carries folders, tags and notes under `custom.eureferences`; that is how the
 phone and the add-ons get them.
+
+**Notes that stand alone** (2026-12-22; `Loose`, `Arrangement.loose`, written
+as `notes` at the top of `arrangement.json`): a note of no work, with the
+folders it stands in and its tags. `Place.Notes` shows them, the newest first,
+with a search of their own; "Put with a work…" makes one a note of a work and a
+work's note has "Let it stand on its own" behind its three dots; every change
+is taken back by its chip like any other. Zotero's own (top-level notes of the
+local API, memos no work points at in an RDF file) come in with the library:
+one that is news is added, one changed there and left alone here is brought up
+to date, one deleted here stays away, and one deleted in Zotero goes here as
+long as nobody changed it (`brought.json` keeps what each said, as for works'
+notes). "eureferences, everything" carries them in the first work's `library`
+object, so the phone gets them with the file; exporting a few works, or plain
+CSL-JSON, does not. Checked by `LooseNotesTest` (core) and `NotesTest` (the
+screens at both widths). Not built: a note listed among a folder's works,
+changing a note's folders or tags here, writing them into an RDF export, and a
+library that holds only notes and no work cannot carry them in an export (the
+file has no work to carry them in).
 
 **Measured** with 10,000 made-up works on this computer (`ArrangementTest`),
 in milliseconds: bring in 699, file all into folders 70, open 388, rows 12,

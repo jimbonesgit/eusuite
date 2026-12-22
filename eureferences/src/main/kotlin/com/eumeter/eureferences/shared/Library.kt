@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.eureferences.Find
 import com.eumeter.eureferences.Folder
 import com.eumeter.eureferences.Json
+import com.eumeter.eureferences.Note
 import com.eumeter.eureferences.Placed
 import com.eumeter.eureferences.Work
 import com.eumeter.look.EuConfirm
@@ -178,7 +180,7 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
         val narrow = maxWidth < 640.dp; val roomy = maxWidth >= 980.dp
         LaunchedEffect(narrow) { onNarrow(narrow) }
         // nothing to arrange yet: the empty page alone, with its ways in
-        val bare = store.ready && store.rows.isEmpty() && store.arrangement.folders.isEmpty() && store.bin.isEmpty()
+        val bare = store.ready && store.rows.isEmpty() && store.arrangement.folders.isEmpty() && store.arrangement.loose.isEmpty() && store.bin.isEmpty()
         val go: (Place) -> Unit = { p -> store.place = p; onList(true); if (openId != null) close() }
         val page: @Composable (Modifier, Boolean) -> Unit = { m, alone -> if (openRow != null) WorkPane(store, openRow, m, if (alone) close else null, open = open, close = close, ask = { ask = it }) }
         when {
@@ -252,6 +254,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
             item("all") { View(store, Place.All, Icons.Outlined.AutoStories, store.rows.size, current, go) }
             item("recent") { View(store, Place.Recent, Icons.Outlined.Schedule, null, current, go) }
             item("loose") { View(store, Place.Loose, Icons.Outlined.FolderOff, remember(store.rows) { store.rows.count { it.about.folders.isEmpty() } }, current, go) }
+            item("notes") { View(store, Place.Notes, Icons.Outlined.StickyNote2, a.loose.size, current, go) }
             item("doubles") { View(store, Place.Doubles, Icons.Outlined.FilterNone, store.doubles.size, current, go) }
             item("bin") { View(store, Place.Bin, EuIcons.Delete, store.bin.size, current, go) }
             item("folders") { Head("Folders") {
@@ -389,6 +392,7 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             store.damaged?.let { SelectionContainer { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
             Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (place == Place.Bin) { BinList(store); return@Column }
+            if (place == Place.Notes) { NotesList(store, query, onQuery); return@Column }
             if (store.ready && store.rows.isEmpty() && store.damaged == null) { Empty(store, open); return@Column }
             if (store.rows.isEmpty()) return@Column
             if (place != Place.Doubles) {
@@ -517,6 +521,39 @@ private fun Empty(store: Store, open: (Page) -> Unit) {
 }
 
 // ── the bin, and works that are here twice ───────────────────────────────
+
+/** Notes that stand alone: thoughts, plans, reading lists, of no work. */
+@Composable
+private fun NotesList(store: Store, query: String, onQuery: (String) -> Unit) {
+    val a = store.arrangement; val c = MaterialTheme.colorScheme; val state = rememberLazyListState()
+    var note by remember { mutableStateOf<Note?>(null) }; var giving by remember { mutableStateOf<String?>(null) }
+    val shown = remember(a.loose, query) { store.notes(query) }
+    LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Quiet(if (a.loose.isEmpty()) "A note here belongs to no work: a thought, a plan, a list of what to read." else if (shown.size == a.loose.size) (if (shown.size == 1) "1 note" else "${shown.size} notes") else "${shown.size} of ${a.loose.size}", Modifier.weight(1f))
+        TextButton({ note = Note("", "") }, enabled = store.busy == null) { EuLabel("Add a note") }
+    }
+    if (a.loose.isNotEmpty()) SearchField(query, onQuery, "Any word of a note", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
+    if (a.loose.isNotEmpty() && shown.isEmpty()) Quiet("No note here has all of that.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shown, key = { it.note.id }) { l -> val n = l.note
+                Column(Modifier.fillMaxWidth().background(c.surfaceVariant, RoundedCornerShape(12.dp)).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+                    SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
+                    val where = listOf(if (n.from.startsWith("zotero/") || n.from.startsWith("rdf/")) "From Zotero" else "", n.changed.take(10).replace('-', '/'), l.folders.mapNotNull { f -> a.path(f).takeIf { it.isNotEmpty() }?.joinToString(" / ") }.joinToString(", "), l.tags.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
+                    if (where.isNotEmpty()) SelectionContainer { Quiet(where, Modifier.padding(top = 4.dp, end = 8.dp)) }
+                    LayoutRow(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(1f))
+                        if (store.rows.isNotEmpty()) TextButton({ giving = n.id }) { EuLabel("Put with a work…") }
+                        TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ note = n }) { EuLabel("Change") }
+                    }
+                }
+            }
+        }
+        SideBar(state)
+    }
+    note?.let { n -> NoteAsk(n, close = { note = null }) { store.looseNote(n.id.ifEmpty { null }, it); note = null } }
+    giving?.let { g -> WorkPick(store, "A note of which work?", emptySet(), { giving = null }) { store.attachNote(g, it); giving = null } }
+}
 
 @Composable
 private fun BinList(store: Store) {

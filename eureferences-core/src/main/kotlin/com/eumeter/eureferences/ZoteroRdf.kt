@@ -73,12 +73,16 @@ object ZoteroRdf {
             }
             works += Gathered.One(csl, key(n), inside[key(n)].orEmpty(), tags, notes, files, related)
         }
-        lone = isPart.count { it !in used }
+        // a note of no work stands alone here too, in the folders it stood in
+        val alone = root.children.filter { n -> key(n) in isPart && key(n) !in used && (n.name == "bib:Memo" || lit(n.child("z:itemType")) == "note") && lit(n.child("rdf:value")).isNotBlank() }
+        lone = isPart.count { it !in used } - alone.size
         fun path(c: XmlTree.Node): String { val out = ArrayList<String>(); var x: XmlTree.Node? = c; while (x != null && out.size < 60) { out += lit(x.child("dc:title")); x = parent[key(x)]?.let { about[it] } }; return "path/" + out.reversed().joinToString("/") }
         val names = folders.associate { key(it) to path(it) }
         return Gathered(works.map { o -> Gathered.One(o.csl, o.key, o.folders.mapNotNull { names[it] }, o.tags, o.notes, o.files, o.related) },
             folders.sortedBy { names.getValue(key(it)).count { c -> c == '/' } }.map { Gathered.Holder(names.getValue(key(it)), lit(it.child("dc:title")), parent[key(it)]?.let { p -> names[p] } ?: "") },
-            left = if (lone > 0) listOf("$lone ${if (lone == 1) "note or file that belongs" else "notes or files that belong"} to no work") else emptyList())
+            left = if (lone > 0) listOf("$lone ${if (lone == 1) "note or file that belongs" else "notes or files that belong"} to no work") else emptyList(),
+            loose = alone.map { n -> val html = lit(n.child("rdf:value")); val t = NoteText.plain(html)
+                Loose(Note("", t, html = html, from = "rdf/" + Platform.sha256(t).take(6).joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }), inside[key(n)].orEmpty().mapNotNull { names[it] }) }.filter { it.note.text.isNotEmpty() })
     }
     private fun path(p: String, beside: String): String { val x = p.removePrefix("file://").removePrefix("attachments:"); return if (x.startsWith("/") || Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(x) || beside.isEmpty()) x else "$beside/$x" }
 

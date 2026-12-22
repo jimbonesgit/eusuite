@@ -43,11 +43,11 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     class Change internal constructor(internal val before: State, internal val after: State) { val nothing: Boolean get() = before === after }
 
     /** What [bringIn] did, for a person. */
-    class Brought(val added: Int, val updated: Int, val same: Int, val keptYours: Int, val alreadyHere: Int, val removedBefore: Int, val notWorks: Int, val folders: Int = 0, val rearranged: Int = 0, val left: List<String> = emptyList(), val change: Change? = null) {
+    class Brought(val added: Int, val updated: Int, val same: Int, val keptYours: Int, val alreadyHere: Int, val removedBefore: Int, val notWorks: Int, val folders: Int = 0, val rearranged: Int = 0, val left: List<String> = emptyList(), val change: Change? = null, /** Notes that stand alone, added or brought up to date. */ val notes: Int = 0) {
         fun words(): String {
             fun n(k: Int, one: String, many: String) = if (k == 0) null else "$k ${if (k == 1) one else many}"
             val parts = listOfNotNull(
-                n(added, "work added", "works added"), n(folders, "folder added", "folders added"), n(updated, "updated", "updated"), n(same, "already here, unchanged", "already here, unchanged"),
+                n(added, "work added", "works added"), n(folders, "folder added", "folders added"), n(notes, "note of its own brought in", "notes of their own brought in"), n(updated, "updated", "updated"), n(same, "already here, unchanged", "already here, unchanged"),
                 n(rearranged, "work's folders, tags, notes or files brought up to date", "works' folders, tags, notes or files brought up to date"),
                 n(keptYours, "kept as you changed it", "kept as you changed them"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
                 n(removedBefore, "left out because you deleted it here", "left out because you deleted them here"), n(notWorks, "note or file that is not a work", "notes or files that are not works"),
@@ -62,7 +62,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     private val file = File(dir, "library.json"); private val removedFile = File(dir, "removed.json")
     private val arrangementFile = File(dir, "arrangement.json"); private val binFile = File(dir, "bin.json"); private val heardFile = File(dir, "brought.json")
     private var items: Map<String, Item> = emptyMap(); private var arranged = Arrangement(); private var bin: Map<String, Binned> = emptyMap(); private var removed: Set<String> = emptySet()
-    private class AllHeard(val works: Map<String, Heard> = emptyMap(), val folders: Map<String, HeardFolder> = emptyMap())
+    private class AllHeard(val works: Map<String, Heard> = emptyMap(), val folders: Map<String, HeardFolder> = emptyMap(), /** Notes standing alone: what each said, by where it came from. */ val loose: Map<String, String> = emptyMap())
     private var heard = AllHeard()
     private var held: ListLibrary? = null
     /** What was marked in the files the person read here (`annotations.json`). */
@@ -86,7 +86,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             fun map(v: Any?) = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) } ?: emptyMap()
             val folders = Json.obj(o["folders"])?.entries?.associate { (k, v) -> k.toString() to Json.obj(v)!!.let { HeardFolder(Json.text(it["id"]), Json.text(it["name"]), Json.text(it["in"])) } } ?: emptyMap()
             val works = Json.obj(o["works"])?.entries?.associate { (k, v) -> k.toString() to Json.obj(v)!!.let { Heard(Arrangement.texts(it["folders"]), Arrangement.texts(it["tags"]), map(it["notes"]), map(it["files"]), Arrangement.texts(it["related"])) } } ?: emptyMap()
-            heard = AllHeard(works, folders)
+            heard = AllHeard(works, folders, map(o["notes"]))
         }
     }
     private fun <T> read(f: File, of: (String) -> T): T = try { of(f.readText()) } catch (e: Json.Bad) { throw Damaged("${f.path} cannot be read (${e.message}). Nothing was changed in it.") }
@@ -142,7 +142,9 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             else back(ba.folders.associateBy { it.id }, aa.folders.associateBy { it.id }, now.folders.associateBy { it.id }).values.toList()
         val there = folders.map { it.id }.toSet()
         val about = back(ba.about, aa.about, now.about).let { m -> if (m.values.none { x -> x.folders.any { it !in there } }) m else m.mapValues { (_, x) -> x.copy(folders = x.folders.filter { it in there }) } }
-        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same)),
+        val loose = (if (ba.loose == aa.loose) now.loose else if (now.loose == aa.loose) ba.loose
+            else back(ba.loose.associateBy { it.note.id }, aa.loose.associateBy { it.note.id }, now.loose.associateBy { it.note.id }).values.toList()).map { l -> if (l.folders.all { it in there }) l else l.copy(folders = l.folders.filter { it in there }) }
+        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose),
             back(b.bin, a.bin, bin), removed - (a.removed - b.removed) + (b.removed - a.removed),
             // what was brought in and taken back was never heard
             if (a.heard !== b.heard && heard === a.heard) b.heard as AllHeard else heard)
@@ -224,10 +226,10 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             }
         }
         val c = change(if (changed) items else this.items, p.arranged, if (bin.size == this.bin.size) this.bin else bin, removed, p.heard)
-        return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing })
+        return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing }, p.notes)
     }
 
-    private class Placing(val arranged: Arrangement, val made: Int, val moved: Int, val heard: AllHeard)
+    private class Placing(val arranged: Arrangement, val made: Int, val moved: Int, val heard: AllHeard, val notes: Int)
     /** What [from] says of folders, tags, notes, files and related works, taken over as far as it is news since last time. */
     private fun placing(from: Gathered, placed: List<Pair<String, Gathered.One>>, ours: Map<String, String>, now: String, again: Boolean, into: String): Placing {
         var a = arranged; var made = 0; var moved = 0
@@ -289,14 +291,26 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (f.isNotEmpty() || t.isNotEmpty() || hn.isNotEmpty() || hp.isNotEmpty() || r.isNotEmpty() || hk in hw)
                 hw[hk] = if (from.whole) Heard(f, t, hn, hp, r) else Heard((h.folders + f).distinct(), (h.tags + t).distinct(), hn, hp, (h.related + r).distinct())
         }
-        for ((k, g) in goneThere) { hf.remove(k); if (a.folder(g.id) != null && a.inside(g.id).isEmpty() && about.values.none { g.id in it.folders }) a = a.copy(folders = a.folders.filter { it.id != g.id }) }
+        // notes standing alone: one that is news comes in, one changed there and left alone here is brought up to date,
+        // one deleted here stays deleted, and one gone there goes here while nobody changed it
+        val loose = ArrayList(a.loose); val hl = LinkedHashMap(heard.loose); var notes = 0
+        for (l in from.loose) {
+            val n = l.note; val k = n.from; val mark = mark(n.text); val i = if (k.isEmpty()) -1 else loose.indexOfFirst { it.note.from == k }
+            val f = l.folders.mapNotNull { own[it]?.ifEmpty { null } }.distinct()
+            if (i >= 0) { if (mark != hl[k] && mark(loose[i].note.text) == hl[k]) { loose[i] = loose[i].copy(note = loose[i].note.copy(text = n.text, html = n.html, changed = n.changed)); notes++ } }
+            else if ((k !in hl || again) && loose.none { it.note.text == n.text }) { loose += Loose(n.copy(id = newId("n-") { x -> loose.any { it.note.id == x } }, changed = n.changed.ifEmpty { now }), f, l.tags); notes++ }
+            if (k.isNotEmpty()) hl[k] = mark
+        }
+        if (from.looseWhole) { val there = from.loose.map { it.note.from }.toSet(); loose.removeAll { val k = it.note.from; k in hl && k !in there && mark(it.note.text) == hl[k] }; hl.keys.retainAll { it in there } }
+        if (loose != a.loose) a = a.copy(loose = loose)
+        for ((k, g) in goneThere) { hf.remove(k); if (a.folder(g.id) != null && a.inside(g.id).isEmpty() && about.values.none { g.id in it.folders } && a.loose.none { g.id in it.folders }) a = a.copy(folders = a.folders.filter { it.id != g.id }) }
         return Placing(a.copy(about = if (about == a.about) a.about else about, colours = if (from.colours.keys.all { it in a.colours }) a.colours else a.colours + from.colours.filterKeys { it !in a.colours }), made, moved,
-            if (hw == heard.works && hf == heard.folders) heard else AllHeard(hw, hf))
+            if (hw == heard.works && hf == heard.folders && hl == heard.loose) heard else AllHeard(hw, hf, hl), notes)
     }
     private fun mark(text: String): String = Platform.sha256(text).take(6).joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
     private fun writeHeard() {
         dir.mkdirs()
-        save(heardFile, Json.write(linkedMapOf("folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) }, "works" to heard.works.mapValues { (_, h) -> LinkedHashMap<String, Any?>().also { o ->
+        save(heardFile, Json.write(linkedMapOf("notes" to heard.loose, "folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) }, "works" to heard.works.mapValues { (_, h) -> LinkedHashMap<String, Any?>().also { o ->
             if (h.folders.isNotEmpty()) o["folders"] = h.folders; if (h.tags.isNotEmpty()) o["tags"] = h.tags; if (h.notes.isNotEmpty()) o["notes"] = h.notes; if (h.files.isNotEmpty()) o["files"] = h.files; if (h.related.isNotEmpty()) o["related"] = h.related } })))
     }
 
@@ -371,7 +385,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val some = if (ids == null) items.values.toList() else ids.mapNotNull { items[it] }
         if (name.lowercase().let { it.endsWith(".bib") || it.endsWith(".bibtex") }) return BibTex.write(some.map { if (it.work.key == it.id) it.work.copy(key = "") else it.work })
         val plain = some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } }
-        return Json.write(if (arranged) Carried.write(plain, this.arranged) { marks.of(it) } else plain)
+        return Json.write(if (arranged) Carried.write(plain, if (ids == null) this.arranged else this.arranged.copy(loose = emptyList())) { marks.of(it) } else plain)
     }
 
     /** The library, or [ids] of it, in the form [how] names. */

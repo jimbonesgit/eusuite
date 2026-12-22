@@ -110,6 +110,9 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                     SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                     LayoutRow(verticalAlignment = Alignment.CenterVertically) {
                         Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f))
+                        Box { var more by remember { mutableStateOf(false) }
+                            EuIconAction(EuIcons.More, "More about this note", { more = true }, Modifier.size(32.dp), tooltip = tip(store))
+                            DropdownMenu(more, { more = false }) { EuMenuItem(text = { EuLabel("Let it stand on its own") }, onClick = { more = false; store.freeNote(r.id, n.id) }) } }
                         TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ note = n }) { EuLabel("Change") }
                     }
                 }
@@ -165,7 +168,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
 }
 
 @Composable
-private fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
+internal fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
     var t by remember(n) { mutableStateOf(n.text) }; var leave by remember { mutableStateOf(false) }
     Small(if (n.id.isEmpty()) "A note" else "Change the note", "Keep", { keep(t) }, { if (t != n.text) leave = true else close() }, enabled = t != n.text) {
         EuOutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), minLines = 7, maxLines = 18)

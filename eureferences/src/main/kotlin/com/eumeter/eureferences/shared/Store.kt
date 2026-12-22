@@ -15,6 +15,7 @@ import com.eumeter.eureferences.Doubles
 import com.eumeter.eureferences.Find
 import com.eumeter.eureferences.Gathered
 import com.eumeter.eureferences.Linked
+import com.eumeter.eureferences.Loose
 import com.eumeter.eureferences.Mark
 import com.eumeter.eureferences.Note
 import com.eumeter.eureferences.Out
@@ -131,6 +132,8 @@ sealed interface Place {
     data object All : Place { override val slot = "all" }
     data object Recent : Place { override val slot = "recent" }
     data object Loose : Place { override val slot = "loose" }
+    /** Notes that stand alone, of no work. */
+    data object Notes : Place { override val slot = "notes" }
     data object Doubles : Place { override val slot = "doubles" }
     data object Bin : Place { override val slot = "bin" }
     data class In(val folder: String) : Place { override val slot = "in.$folder" }
@@ -670,6 +673,20 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
         val x = a.of(id); val n = Note(note ?: s.newId("n-") { i -> x.notes.any { it.id == i } }, text.trim(), now(), from = x.notes.firstOrNull { it.id == note }?.from.orEmpty())
         a.with(id, x.copy(notes = if (text.isBlank()) x.notes.filter { it.id != note } else if (x.notes.any { it.id == note }) x.notes.map { if (it.id == note) n else it } else x.notes + n)) } }
+    /** Notes that stand alone, the newest first, with every word of [q]. */
+    fun notes(q: String): List<Loose> { val w = Placed.split(q); return arrangement.loose.reversed().let { l -> if (w.isEmpty()) l else l.filter { it.says(w) } } }
+    /** A note of no work: a new one ([note] null), changed, or deleted by keeping it empty. */
+    fun looseNote(note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
+        val old = note?.let { a.looseNote(it) }
+        if (text.isBlank()) (if (note == null) a else a.withLoose(note, null))
+        else if (old != null) a.withLoose(old.note.id, old.copy(note = old.note.copy(text = text.trim(), changed = now(), html = "")))
+        else a.withLoose("", Loose(Note(s.newId("n-") { i -> a.looseNote(i) != null }, text.trim(), now()))) } }
+    /** The note of no work becomes a note of the work [id]. */
+    fun attachNote(note: String, id: String) = arrange("Now a note of that work") { a -> val l = a.looseNote(note) ?: return@arrange a
+        val x = a.of(id); a.withLoose(note, null).with(id, x.copy(notes = x.notes + l.note.copy(id = generateSequence(l.note.id) { it + "x" }.first { i -> x.notes.none { it.id == i } }))) }
+    /** A work's note stands alone from now on. */
+    fun freeNote(id: String, note: String) = arrange("Now a note on its own") { a -> val x = a.of(id); val n = x.notes.firstOrNull { it.id == note } ?: return@arrange a
+        a.with(id, x.copy(notes = x.notes - n)).let { b -> b.withLoose("", Loose(n.copy(id = generateSequence(n.id) { it + "x" }.first { i -> b.looseNote(i) == null }))) } }
     fun link(id: String, path: String, name: String) { arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }; if (lending) lendNow() }
     fun unlink(id: String, path: String) = arrange("No longer linked; the file itself stays where it is") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.filter { it.path != path })) }
     fun relate(id: String, others: Set<String>) = arrange(null) { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
@@ -680,6 +697,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         Place.All -> rows
         Place.Recent -> rows.take(RECENT)
         Place.Loose -> rows.filter { it.about.folders.isEmpty() }
+        Place.Notes -> emptyList()
         Place.Doubles -> doubles.flatten()
         Place.Bin -> emptyList()
         is Place.In -> arrangement.folder(p.folder)?.let { f -> val t = Placed.test(f, arrangement, below); rows.filter { t(it.placed) } } ?: emptyList()
@@ -687,7 +705,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** A folder also shows the works of the folders inside it. */
     var below by mutableStateOf(Json.text(kept["below"]) == "true"); private set
     fun showBelow(on: Boolean) { below = on; keepPref("below", on.toString()) }
-    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Doubles -> "Duplicates"; Place.Bin -> "Bin"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
+    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Notes -> "Notes on their own"; Place.Doubles -> "Duplicates"; Place.Bin -> "Bin"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
 
     // ── what is remembered of the screens ────────────────────────────────
 

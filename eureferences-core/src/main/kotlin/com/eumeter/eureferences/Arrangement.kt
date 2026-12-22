@@ -21,6 +21,16 @@ data class Tag(val name: String, /** It came from Zotero and nobody typed it her
 data class Note(val id: String, val text: String, val changed: String = "", val html: String = "", /** Zotero's key of it, or what stands for one. */ val from: String = "")
 
 /**
+ * A note that stands alone, of no work: a thought, a plan, a reading list. It may stand in folders and carry tags as a
+ * work does. [note].from is Zotero's key of it where it came from there.
+ */
+data class Loose(val note: Note, val folders: List<String> = emptyList(), val tags: List<String> = emptyList()) {
+    /** Every word of it, folded, as search reads it. */
+    val words: String by lazy(LazyThreadSafetyMode.PUBLICATION) { " " + Names.fold(note.text + " " + tags.joinToString(" ")) }
+    fun says(folded: List<String>): Boolean = folded.all { words.contains(" $it") }
+}
+
+/**
  * A file kept somewhere on the device it was linked on, named by its path: never copied, never moved. [hash] names it by
  * its content ([PdfCarry.hash]) once it has been read there, with its [size]: by these a phone asks for it, and what was
  * marked in it follows the file and not the place it stands in.
@@ -59,7 +69,12 @@ data class Arrangement(
     val colours: Map<String, String> = emptyMap(),
     /** A work that was merged into another: its id, and the work it is now. */
     val same: Map<String, String> = emptyMap(),
+    /** Notes standing alone, newest last. */
+    val loose: List<Loose> = emptyList(),
 ) {
+    fun looseNote(id: String): Loose? = loose.firstOrNull { it.note.id == id }
+    /** The note [id] as [l]; null takes it away; one that is not there yet is added. */
+    fun withLoose(id: String, l: Loose?): Arrangement = copy(loose = if (l == null) loose.filter { it.note.id != id } else if (looseNote(id) != null) loose.map { if (it.note.id == id) l else it } else loose + l)
     fun of(id: String): About = about[id] ?: NONE
     fun folder(id: String): Folder? = folders.firstOrNull { it.id == id }
     fun inside(parent: String): List<Folder> = folders.filter { it.parent == parent }
@@ -111,12 +126,14 @@ data class Arrangement(
     fun without(id: String): Arrangement {
         val gone = within(id)
         return copy(folders = folders.filter { it.id !in gone }.map { f -> if (f.find?.folder in gone) f.copy(find = f.find!!.copy(folder = "")) else f },
-            about = about.mapValues { (_, a) -> if (a.folders.any { it in gone }) a.copy(folders = a.folders - gone) else a }.filterValues { !it.isEmpty })
+            about = about.mapValues { (_, a) -> if (a.folders.any { it in gone }) a.copy(folders = a.folders - gone) else a }.filterValues { !it.isEmpty },
+            loose = loose.map { l -> if (l.folders.any { it in gone }) l.copy(folders = l.folders - gone) else l })
     }
 
     fun retagged(old: String, new: String): Arrangement = copy(
         about = about.mapValues { (_, a) -> if (!a.tagged(old)) a else a.copy(tags = a.tags.mapNotNull { t -> if (t.name != old) t else if (new.isEmpty() || a.tagged(new)) null else Tag(new) }) }.filterValues { !it.isEmpty },
         colours = colours[old]?.let { c -> if (new.isEmpty() || new in colours) colours - old else LinkedHashMap<String, String>().also { m -> for ((k, v) in colours) m[if (k == old) new else k] = if (k == old) c else v } } ?: colours,
+        loose = loose.map { l -> if (old !in l.tags) l else l.copy(tags = l.tags.mapNotNull { if (it != old) it else new.takeIf { n -> n.isNotEmpty() } }.distinct()) },
         folders = folders.map { f -> if (f.find == null || old !in f.find.tags) f else f.copy(find = f.find.copy(tags = (if (new.isEmpty()) f.find.tags - old else f.find.tags.map { if (it == old) new else it }).distinct())) })
 
     /** [from] all become [into], on every work, in every saved search; [into] keeps its own colour, or takes the first there is. */
@@ -133,6 +150,7 @@ data class Arrangement(
         out["folders"] = folders.map { f -> linkedMapOf<String, Any?>("id" to f.id, "name" to f.name).also { if (f.parent.isNotEmpty()) it["in"] = f.parent; f.find?.let { q -> it["find"] = find(q) } } }
         if (colours.isNotEmpty()) out["tag-colours"] = colours
         if (same.isNotEmpty()) out["merged"] = same
+        if (loose.isNotEmpty()) out["notes"] = loose.map { l -> note(l.note).also { if (l.folders.isNotEmpty()) it["folders"] = l.folders; if (l.tags.isNotEmpty()) it["tags"] = l.tags } }
         out["works"] = about.mapValues { about(it.value) }
         return out
     }
@@ -144,15 +162,17 @@ data class Arrangement(
             val o = LinkedHashMap<String, Any?>()
             if (a.folders.isNotEmpty()) o["folders"] = a.folders
             if (a.tags.isNotEmpty()) { val (z, own) = a.tags.partition { it.zotero }; if (own.isNotEmpty()) o["tags"] = own.map { it.name }; if (z.isNotEmpty()) o["zotero-tags"] = z.map { it.name } }
-            if (a.notes.isNotEmpty()) o["notes"] = a.notes.map { n -> linkedMapOf<String, Any?>("id" to n.id, "text" to n.text).also { if (n.changed.isNotEmpty()) it["changed"] = n.changed; if (n.html.isNotEmpty()) it["html"] = n.html; if (n.from.isNotEmpty()) it["from"] = n.from } }
+            if (a.notes.isNotEmpty()) o["notes"] = a.notes.map(::note)
             if (a.files.isNotEmpty()) o["files"] = a.files.map { f -> linkedMapOf<String, Any?>("path" to f.path).also { if (f.title.isNotEmpty()) it["title"] = f.title; if (f.from.isNotEmpty()) it["from"] = f.from; if (f.hash.isNotEmpty()) { it["hash"] = f.hash; it["size"] = f.size } } }
             if (a.related.isNotEmpty()) o["related"] = a.related
             return o
         }
+        private fun note(n: Note): LinkedHashMap<String, Any?> = linkedMapOf<String, Any?>("id" to n.id, "text" to n.text).also { if (n.changed.isNotEmpty()) it["changed"] = n.changed; if (n.html.isNotEmpty()) it["html"] = n.html; if (n.from.isNotEmpty()) it["from"] = n.from }
+        private fun note(o: Map<*, *>): Note = Note(Json.text(o["id"]), Json.text(o["text"]), Json.text(o["changed"]), Json.text(o["html"]), Json.text(o["from"]))
         fun about(v: Any?): About {
             val o = Json.obj(v) ?: return NONE
             return About(texts(o["folders"]), texts(o["tags"]).map { Tag(it) } + texts(o["zotero-tags"]).map { Tag(it, true) },
-                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Note(Json.text(it["id"]), Json.text(it["text"]), Json.text(it["changed"]), Json.text(it["html"]), Json.text(it["from"])) },
+                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map(::note),
                 Json.list(o["files"]).mapNotNull { Json.obj(it) }.map { Linked(Json.text(it["path"]), Json.text(it["title"]), Json.text(it["from"]), Json.text(it["hash"]).takeIf(PdfCarry::isHash).orEmpty(), Json.text(it["size"]).toDoubleOrNull()?.toLong() ?: 0) }, texts(o["related"]))
         }
         internal fun texts(v: Any?): List<String> = Json.list(v).map { Json.text(it) }.filter { it.isNotEmpty() }
@@ -173,7 +193,8 @@ data class Arrangement(
             val ids = folders.map { it.id }.toSet()
             // a folder whose parent is not there stands at the top rather than nowhere
             return Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in ids) it else it.copy(parent = "") },
-                Json.obj(o["works"])?.entries?.associateTo(LinkedHashMap()) { it.key.toString() to about(it.value) } ?: emptyMap(), map(o["tag-colours"]), map(o["merged"]))
+                Json.obj(o["works"])?.entries?.associateTo(LinkedHashMap()) { it.key.toString() to about(it.value) } ?: emptyMap(), map(o["tag-colours"]), map(o["merged"]),
+                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Loose(note(it), texts(it["folders"]).filter { f -> f in ids }, texts(it["tags"])) }.filter { it.note.id.isNotEmpty() && it.note.text.isNotEmpty() }.distinctBy { it.note.id })
         }
     }
 }

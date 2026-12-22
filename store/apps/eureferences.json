@@ -28,7 +28,7 @@
     },
     {
      "title": "Notes, files, related works",
-     "text": "On each work's page, with every field of its kind."
+     "text": "On each work's page, with every field of its kind. Notes that belong to no work have a place of their own."
     },
     {
      "title": "Read the PDF here",
@@ -225,6 +225,7 @@
     "On the computer: “Check online” holds a work, or several, against Crossref's public record. It asks only when you press Ask, after showing exactly what is sent, and you take each correction field by field.",
     "On the computer: type a DOI or a PubMed number on Bring in, and the work is fetched and added when you say so.",
     "Check online can ask PubMed as well as Crossref.",
+    "Notes on their own: a place at the side for notes that belong to no work. Zotero's come over with the library; a note can be put with a work, or let stand on its own again.",
     "Books by ISBN, on the computer: type an ISBN on Bring in and the book is fetched from Open Library; Check online holds a book against the record of its own edition.",
     "On the phone a PDF is no longer expected to be there: its row says it is on your computer, with “Get the PDF”, and what you got can be removed again. eusync will bring it; that part of eusync is not ready yet.",
     "On the computer: “Bring my PDFs over” copies your linked PDFs, Zotero's too, into eureferences' own folder. It says how many and how much room first, can be stopped and goes on later, and never changes or deletes anything of Zotero's.",

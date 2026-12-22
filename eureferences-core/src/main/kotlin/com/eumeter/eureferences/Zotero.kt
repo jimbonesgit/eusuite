@@ -113,10 +113,15 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
                 if (d["deleted"] != true) folders += Gathered.Holder("zotero/$key", Json.text(d["name"]), d["parentCollection"].let { if (it is String && it.isNotEmpty()) "zotero/$it" else "" })
             }
             class Raw(val csl: Map<String, Any?>, val data: Map<*, *>?)
-            val raw = ArrayList<Raw>(); val lone = IntArray(1)
+            val raw = ArrayList<Raw>(); val lone = IntArray(1); val loose = ArrayList<Loose>()
             all(fetch, "items/top?format=json&include=csljson,data&sort=dateAdded&direction=asc") { o ->
                 val type = Json.text(Json.obj(o["data"])?.get("itemType"))
-                if (type == "note" || type == "attachment") lone[0]++ else cslOf(o)?.let { raw += Raw(it, Json.obj(o["data"])) }
+                if (type == "note") {
+                    // a note of no work stands alone here too, in its folders and with its tags
+                    val d = Json.obj(o["data"]) ?: emptyMap<Any?, Any?>(); val html = Json.text(d["note"]); val text = NoteText.plain(html)
+                    if (text.isNotEmpty() && d["deleted"] != true) loose += Loose(Note("", text, Json.text(d["dateModified"]), html, "zotero/" + Json.text(d["key"])), Json.list(d["collections"]).map { "zotero/" + Json.text(it) }, Json.list(d["tags"]).mapNotNull { Json.obj(it) }.map { Json.text(it["tag"]) }.filter { it.isNotEmpty() })
+                    else lone[0]++
+                } else if (type == "attachment") lone[0]++ else cslOf(o)?.let { raw += Raw(it, Json.obj(o["data"])) }
                 if (raw.size % 500 == 0 && raw.size > 0) said("${raw.size} works")
             }
             val notes = HashMap<String, ArrayList<Note>>(); val files = HashMap<String, ArrayList<Linked>>()
@@ -135,7 +140,7 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
                 val rel = Json.obj(d?.get("relations"))?.get("dc:relation").let { if (it is String) listOf(it) else Json.list(it).map { x -> Json.text(x) } }
                 Gathered.One(r.csl, key, Json.list(d?.get("collections")).map { "zotero/" + Json.text(it) }, Json.list(d?.get("tags")).mapNotNull { Json.obj(it) }.map { Tag(Json.text(it["tag"]), true) }.filter { it.name.isNotEmpty() }, notes[key].orEmpty(), files[key].orEmpty(), rel.mapNotNull { ZoteroAddress.key(it) }, files[key].orEmpty().mapNotNull { f -> marked[f.from]?.let { f.from to it } }.toMap())
             }
-            return Gathered(works, folders, whole = true, left = if (lone[0] > 0) listOf("${lone[0]} ${if (lone[0] == 1) "note or file that belongs" else "notes or files that belong"} to no work") else emptyList())
+            return Gathered(works, folders, whole = true, left = if (lone[0] > 0) listOf("${lone[0]} ${if (lone[0] == 1) "file or empty note that belongs" else "files or empty notes that belong"} to no work") else emptyList(), loose = loose, looseWhole = true)
         }
         /** file:///a%20b.pdf as the path it names; anything else is no file. */
         private fun path(href: String): String {
