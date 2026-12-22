@@ -165,6 +165,20 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
         /** What the phone's family door hands at most (eu-seam EuCarry.MAX_BYTES). */
         const val DOOR = 512 * 1024
 
+        /**
+         * TRAVEL: everything of the vault is removed from a carry folder (its header, lines, kept files, collections,
+         * a hand-over's messages), really removed and not emptied: eusync has been told this device does not carry
+         * the vault and reads none of it, so nothing here is taken for a deletion elsewhere. The sealed backups of
+         * other apps and what is shared through rooms are not the vault and stay. True when nothing of it is left.
+         */
+        fun dropVault(root: File): Boolean {
+            val stays = setOf(com.eumeter.keys.core.protect.BackupLayout.DIR, "with")
+            val all = root.listFiles() ?: return !root.exists()
+            var clean = true
+            for (f in all) { if (f.name in stays) continue; if (!f.deleteRecursively()) clean = false }
+            return clean && root.listFiles().orEmpty().all { it.name in stays }
+        }
+
         /** The longest line in a vault, in bytes: over [DOOR] it cannot pass the phone's door, and the page says so. */
         fun longestLine(folder: VaultFolder): Int = folder.vaultFiles().maxOfOrNull { n -> folder.readVault(n).orEmpty().lineSequence().maxOfOrNull { it.length } ?: 0 } ?: 0
     }

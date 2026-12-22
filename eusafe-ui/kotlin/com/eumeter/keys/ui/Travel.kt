@@ -50,23 +50,27 @@ fun TravelPage(model: LockModel, back: () -> Unit, done: () -> Unit, backup: () 
     LaunchedEffect(Unit) { refusal = model.travelRefusal(); asked = true }
     Page("Travel", onBack = back) {
         Hint("For a trip on which this $d might be looked through: you tick what you need with you, and everything else is taken off this $d. " +
-            "What is left looks like a small vault, and nothing in eusafe here says there was ever more. The rest stays whole in your backup folder and on your other devices.")
+            "What is left looks like a small vault, and nothing in eusafe here says there was ever more. The rest stays whole " + (if (model.platform.eusyncHere) "in your record's folder" else "in your backup folder") + " and on your other devices.")
         if (!asked) { Hint("Looking at where your vault is kept…"); return@Page }
         val no = refusal
         if (no != null) {
             Warning(no)
-            if (model.record?.folderRef.isNullOrEmpty() && !model.platform.eusyncHere && model.record?.wordsKept == true)
-                FilledTonalButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Label("Choose a backup folder") }
+            if (model.record?.folderRef.isNullOrEmpty() && model.record?.wordsKept == true)
+                FilledTonalButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Label(if (model.platform.eusyncHere) "Keep it with eusync first" else "Choose a backup folder") }
             return@Page
         }
         Section("What it does not do")
-        Hint("It is for a look at this $d. This $d still holds your vault's key: someone who has this $d unlocked AND gets hold of your backup folder could open the rest. " +
+        if (model.platform.eusyncHere) Hint("It is for a look at this $d. eusync here is told to let go of the locked copy it keeps and to stop fetching your vault, and it does. " +
+            "But this $d still holds your vault's key, and eusync is still signed in to the folder your record syncs to, where the rest is: someone who has this $d unlocked, with time and the know-how, could fetch it again. " +
+            "For a stricter trip, sign eusync out as well. eusync's own history also still says that a vault was carried, though not what is in it. " +
+            "Files that were deleted may be found on a disk by someone with the tools for it.")
+        else Hint("It is for a look at this $d. This $d still holds your vault's key: someone who has this $d unlocked AND gets hold of your backup folder could open the rest. " +
             "So the folder ($folder) must not travel with it. " +
             (if (model.platform.quickNeedsSecret) "If that folder is on this computer, move it to a drive that stays at home before you leave." else "If that folder is on this phone's own storage, move it off before you leave.") +
             " Files that were deleted may also be found on a disk by someone with the tools for it.")
         Section("Coming back")
-        Hint("Choose the same backup folder again (Settings › Recovery). Everything returns, and what you changed on the trip goes home with it. " +
-            "eusafe will not remind you: a reminder would say what this page hides.")
+        Hint((if (model.platform.eusyncHere) "Home › Your other devices › Keep it with eusync." else "Choose the same backup folder again (Settings › Recovery).") +
+            " Everything returns, and what you changed on the trip goes home with it. eusafe will not remind you: a reminder would say what this page hides.")
         if (!proven) {
             Reconfirm(model, "First, show it is you: this takes entries off this $d.", action = "Continue") { e -> e.fill(0); proven = true }
             return@Page

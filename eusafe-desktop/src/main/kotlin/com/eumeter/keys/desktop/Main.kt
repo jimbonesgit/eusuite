@@ -176,10 +176,15 @@ class DesktopPlatform(
     private val real get() = dataDir == xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe")
     private val eusyncProgram = File("/opt/eusync/bin/eusync")
 
-    override suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? = withContext(Dispatchers.IO) {
+    override suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? = eusyncVaultAct(if (carry) com.eumeter.common.VaultCarry.CARRY else com.eumeter.common.VaultCarry.STATE)
+
+    override fun carryDir(): File? = if (eusyncHere) File(dataDir, "carry") else null
+
+    override suspend fun eusyncVaultAct(act: String): com.eumeter.common.VaultCarry.State? = withContext(Dispatchers.IO) {
         if (!real) return@withContext null
+        val carry = act == com.eumeter.common.VaultCarry.CARRY || act == com.eumeter.common.VaultCarry.TAKE
         fun ask() = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUSYNC,
-            JSONObject().put("op", com.eumeter.common.VaultCarry.OP).put("act", if (carry) com.eumeter.common.VaultCarry.CARRY else com.eumeter.common.VaultCarry.STATE))
+            JSONObject().put("op", com.eumeter.common.VaultCarry.OP).put("act", act))
             ?.let { com.eumeter.common.VaultCarry.parse(it.optString("state")) }
         ask()?.let { return@withContext it }
         // not running, and the person wants it carried: started as its own login start does, in the tray, with no window

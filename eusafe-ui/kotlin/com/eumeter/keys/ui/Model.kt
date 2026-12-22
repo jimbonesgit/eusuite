@@ -155,6 +155,16 @@ interface LockPlatform {
      */
     suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? = null
 
+    /**
+     * The same question with any of its words ([com.eumeter.common.VaultCarry.LEAVE], TAKE: eusync lets go of what it
+     * keeps of the vault on this device, or carries it again; Travel). By default the plain question, whose answer
+     * then does not say [com.eumeter.common.VaultCarry.State.left]: eusync was not asked to let go.
+     */
+    suspend fun eusyncVaultAct(act: String): com.eumeter.common.VaultCarry.State? = eusyncVault(act == com.eumeter.common.VaultCarry.CARRY)
+
+    /** eusafe's own carry folder as a plain folder, with nothing switched on by asking; null without eusync. For Travel, which empties it of the vault. */
+    fun carryDir(): java.io.File? = null
+
     /** Bring eusync to the front, where the host can (to make a room). False: it cannot; the page says how in words. */
     fun openEusync(): Boolean = false
 
@@ -1472,7 +1482,8 @@ class LockModel(
         val keyId = record?.keyId ?: return
         eusyncChecking = true
         scope.launch {
-            val why = try { withContext(Dispatchers.IO) { eusyncRefusal(keyId) } } finally { eusyncChecking = false }
+            // back from a trip (Travel): eusync carries the vault on this device again. Said every time; it costs nothing where it already does.
+            val why = try { eusyncAct(com.eumeter.common.VaultCarry.TAKE); withContext(Dispatchers.IO) { eusyncRefusal(keyId) } } finally { eusyncChecking = false }
             if (why != null) fail(why) else work { changeFolderNow(ref, label) }
         }
     }
@@ -1781,14 +1792,34 @@ class LockModel(
 
     private suspend fun travelEusync(): String? {
         val d = platform.deviceWord
-        if (platform.eusyncHere) {
-            val st = if (withEusync) null else askEusync(carry = false)
-            if (withEusync || st == null || st.stored != false) return (if (withEusync || st?.stored == true) "eusync on this $d keeps a locked copy of your whole vault in its own storage, and would fetch it again."
-                else "eusync is on this $d and hasn't said whether it holds your vault.") +
-                " Taking entries out of eusafe would hide nothing from someone who looks at this $d closely, so eusafe doesn't pretend to. " +
-                "For a trip, take a $d that has no eusync, or take this one out of your eusync record before you leave and put it back after."
+        if (!platform.eusyncHere) return null
+        // eusync keeps a locked copy of the whole vault in its own storage here. It is asked to let go of it for the trip
+        // (Jim, 2026-12-21: yes to the per-device "does not carry the vault"); one that cannot be asked is not travelled with.
+        val st = askEusync(carry = false)
+        return when {
+            st == null -> "eusync on this $d did not answer, so eusafe cannot ask it to let go of the locked copy of your vault it keeps. Open eusync, then come back here."
+            st.left == null -> "eusync on this $d is an older one: it keeps a locked copy of your whole vault in its own storage and cannot be asked to let go of it. Update eusync, then come back here."
+            withEusync && !st.sent && !st.running -> "Not yet: eusync has not sent all of your vault to your record's folder" + (st.why?.let { " ($it)" } ?: "") +
+                ". What you leave behind must be there first. Press Send it now under Your other devices, then come back here."
+            else -> null
         }
-        return null
+    }
+
+    private suspend fun eusyncAct(act: String): com.eumeter.common.VaultCarry.State? =
+        withContext(Dispatchers.IO) { runCatching { platform.eusyncVaultAct(act) }.getOrNull() }?.also { eusync = it; eusyncAsked = true }   // (no answer: what it last said stands)
+
+    /** eusync's answer once it is no longer in the middle of carrying (at most [EUSYNC_WAIT_MS]). */
+    private suspend fun eusyncSettled(first: com.eumeter.common.VaultCarry.State?): com.eumeter.common.VaultCarry.State? {
+        var s = first; val start = clock()
+        while (s?.running == true && clock() - start < EUSYNC_WAIT_MS) { kotlinx.coroutines.delay(EUSYNC_POLL_MS); s = askEusync(carry = false) }
+        return s
+    }
+
+    /** eusync lets go of the vault on this device: asked, waited for a pass that was under way, asked again. True: it says nothing of it is kept. */
+    private suspend fun eusyncLeaves(): Boolean {
+        eusyncSettled(eusyncAct(com.eumeter.common.VaultCarry.LEAVE))
+        val s = eusyncAct(com.eumeter.common.VaultCarry.LEAVE)
+        return s?.left == true
     }
 
     /** (under the vault's lock) */
@@ -1798,7 +1829,7 @@ class LockModel(
         if (!r.wordsKept) return "Not yet: you haven't written down your 24 words. If your backup folder were lost while you are away, nothing else opens what you leave behind. Write them down first (Settings › Recovery)."
         runCatching { s.refresh() }
         adopt(s)
-        return s.travelRefusal()?.let { "Not yet: $it. " + (if (r.folderRef.isEmpty()) "Keep a copy of your vault in a backup folder first: that is where everything you leave behind stays, and where it comes back from." else "Open eusafe where the folder can be reached, wait for it to be in step, then try again.") }
+        return s.travelRefusal()?.let { "Not yet: $it. " + (if (r.folderRef.isEmpty() && platform.eusyncHere) "Keep your vault with eusync first (Home › Your other devices): that is where everything you leave behind stays, and where it comes back from." else if (r.folderRef.isEmpty()) "Keep a copy of your vault in a backup folder first: that is where everything you leave behind stays, and where it comes back from." else "Open eusafe where the folder can be reached, wait for it to be in step, then try again.") }
     }
 
     /**
@@ -1809,15 +1840,35 @@ class LockModel(
         val s = session ?: return@work
         val r = record ?: return@work
         (travelEusync() ?: travelVault())?.let { fail(it); return@work }
+        val eusyncToo = platform.eusyncHere
+        if (eusyncToo) {
+            // everything must be in the record's folder, said freshly by eusync, before anything is let go of
+            if (withEusync) {
+                val st = eusyncSettled(askEusync(carry = true))
+                if (st?.sent != true) { fail("Not done, and nothing was taken off: eusync could not send all of your vault just now" + (st?.why?.let { " ($it)" } ?: "") + ". Try again when it can."); return@work }
+                travelVault()?.let { fail(it); return@work }
+            }
+            if (!eusyncLeaves()) {
+                eusyncAct(com.eumeter.common.VaultCarry.TAKE)
+                fail("Not done, and nothing was taken off: eusync could not let go of the locked copy of your vault it keeps on this ${platform.deviceWord}."); return@work
+            }
+        }
+        val again = if (r.folderRef == EUSYNC_REF || (eusyncToo && r.folderRef.isEmpty())) "Keep it with eusync again (Home › Your other devices)" else "Choose the folder again (Settings › Recovery)"
         val away = r.copy(folderRef = "", folderLabel = "", recent = r.recent.filter { it in keep })
         platform.saveDevice(away); record = away
         val t = try { s.travel(keep) } catch (e: IllegalStateException) {
             platform.saveDevice(r); record = r
+            if (eusyncToo) eusyncAct(com.eumeter.common.VaultCarry.TAKE)
             fail("Not done, and nothing was taken off: ${e.message}."); return@work
         } catch (e: Exception) {
             adopt(s)
             fail("Not finished: ${e.message ?: e.javaClass.simpleName}. This ${platform.deviceWord} may still hold more than you chose, and is no longer joined to your backup folder. " +
-                "Choose the folder again (Settings › Recovery) and start over."); return@work
+                "$again and start over."); return@work
+        }
+        // eusafe's own folder for eusync held the whole vault too: emptied of it, now that eusync neither reads nor fills it
+        if (eusyncToo) {
+            val left = withContext(Dispatchers.IO) { runCatching { platform.carryDir()?.let { com.eumeter.keys.core.CarryFolder.dropVault(it) } ?: true }.getOrDefault(false) }
+            if (!left) { session = t; adopt(t); fail("Not finished: eusafe could not empty its own folder for eusync, so this ${platform.deviceWord} still holds more than you chose. $again and start over."); return@work }
         }
         session = t
         dropParked(); clearOpened()

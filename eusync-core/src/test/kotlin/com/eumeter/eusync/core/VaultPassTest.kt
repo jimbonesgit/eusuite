@@ -169,4 +169,48 @@ class VaultPassTest {
         assertFalse(o.failed); assertFalse(o.moved); assertEquals(1, c.lists); assertNull(VaultPass.note(o))
         assertNull(VaultPass.waiting(Folder(), phone.state))
     }
+
+    /** eusafe's Travel (docs/EUSAFE.md §14.19): a device that does not carry the vault keeps, fetches and sends nothing of it. */
+    @Test fun `a device that left the vault holds nothing of it and gets it back when it takes it again`() {
+        val c = Cloud(); val desk = computerWithVault()
+        desk.eusafe!!.put("backups/eumeter/day.eub", "a sealed backup")
+        SuitePass(SuiteTree(mapOf("eulock" to desk.eusafe!!), desk.kept), c).run(desk.state)
+        val inCloud = c.files.keys.toSet()
+
+        // a phone where eusafe's door is shut: the vault waits in eusync's own keeping
+        val phone = Device(eusafe = null)
+        phone.quick(c); SuitePass(SuiteTree(emptyMap(), phone.kept), c).run(phone.state)
+        assertNotNull(phone.kept.text("eulock/vault/desk.eulock")); assertNotNull(phone.kept.text("eulock/backups/eumeter/day.eub"))
+        assertFalse(VaultPass.left(phone.kept))
+
+        // eusafe asks eusync to let go
+        assertTrue(VaultPass.leave(phone.kept))
+        assertTrue(VaultPass.left(phone.kept)); assertFalse(VaultPass.keeps(phone.kept))
+        assertTrue("nothing of the vault is kept", phone.kept.files.keys.none { it.startsWith("eulock/vault/") || it.startsWith("eulock/files/") || it.startsWith("eulock/eulock.json") })
+        assertNotNull("the sealed backups are not the vault", phone.kept.text("eulock/backups/eumeter/day.eub"))
+
+        // every pass from now on: nothing of the vault is fetched, sent or deleted, the mark itself never leaves the device
+        desk.eusafe!!.put("vault/desk.eulock", "line-1\nline-2\nwritten while the phone was away\n"); desk.quick(c)
+        desk.eusafe!!.put("backups/eumeter/day2.eub", "another backup"); SuitePass(SuiteTree(mapOf("eulock" to desk.eusafe!!), desk.kept), c).run(desk.state)
+        val before = c.files.keys.toSet()
+        repeat(2) { val o = phone.quick(c); assertFalse(o.failed); assertFalse(o.moved) }
+        val fam = SuitePass(SuiteTree(emptyMap(), phone.kept), c).run(phone.state); assertFalse(fam.failed)
+        assertTrue(phone.kept.files.keys.none { it.startsWith("eulock/vault/") || it.startsWith("eulock/files/") || it.startsWith("eulock/eulock.json") })
+        assertNotNull("the family pass still carries the backups", phone.kept.text("eulock/backups/eumeter/day2.eub"))
+        assertEquals("the record's folder is as the others left it", before, c.files.keys.toSet()); assertTrue(c.files.keys.containsAll(inCloud))
+        assertTrue(c.files.keys.none { it.endsWith(VaultPass.LEFT) })
+        // eusafe opening its door meanwhile is handed nothing either, and what it holds itself is not sent
+        phone.eusafe = Folder().apply { put("vault/phone.eulock", "kept for the trip\n") }
+        // (the sealed backups that waited are handed over as always: they are not the vault)
+        assertFalse(phone.quick(c).failed); assertEquals(setOf("vault/phone.eulock"), phone.eusafe!!.files.keys.filterNot { it.startsWith("backups/") }.toSet())
+        assertFalse(phone.quick(c).moved)
+        assertNull(c.text("eusuite/eulock/vault/phone.eulock"))
+
+        // back: taken again, and one sync brings everything, with what was written meanwhile, and sends the trip's own
+        VaultPass.take(phone.kept); assertFalse(VaultPass.left(phone.kept))
+        val o = phone.quick(c); assertFalse(o.failed)
+        assertEquals("line-1\nline-2\nwritten while the phone was away\n", phone.eusafe!!.text("vault/desk.eulock"))
+        assertNotNull(phone.eusafe!!.text("eulock.json")); assertNotNull(phone.eusafe!!.files["files/a.eufile.0001"])
+        assertEquals("kept for the trip\n", c.text("eusuite/eulock/vault/phone.eulock"))
+    }
 }

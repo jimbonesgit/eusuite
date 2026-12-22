@@ -16,8 +16,14 @@ object DeskVault {
     @Volatile var why: String? = null
     @Volatile var line = ""
 
+    private fun elsewhere() = com.eumeter.eusync.core.FileTree(DeskSuite.elsewhereDir(XdgPaths.data).apply { mkdirs() })
+
     fun answer(req: JSONObject): JSONObject {
-        if (req.optString("act") == VaultCarry.CARRY && main() != null) { asked = System.currentTimeMillis(); why = null; vaultRequests.update { it + 1 } }
+        // eusafe's Travel: this computer stops carrying the vault and keeps nothing of it, or carries it again (VaultPass.LEFT)
+        val act = req.optString("act")
+        if (act == VaultCarry.LEAVE) runCatching { VaultPass.leave(elsewhere()) }
+        if (act == VaultCarry.TAKE) runCatching { VaultPass.take(elsewhere()) }
+        if ((act == VaultCarry.CARRY || act == VaultCarry.TAKE) && main() != null) { asked = System.currentTimeMillis(); why = null; vaultRequests.update { it + 1 } }
         return FamilySocket.ok().put("state", state().toJson())
     }
 
@@ -27,6 +33,7 @@ object DeskVault {
         val room = main() ?: return VaultCarry.State(false, false, null, 0)
         val waiting = DeskSuite.vault(XdgPaths.data)?.let { VaultPass.waiting(it, DeskPrefs.loadSyncState(SuitePass.stateKey(room.key))) }
         val stored = runCatching { VaultPass.stored(DeskPrefs.loadSyncState(SuitePass.stateKey(room.key)), DeskPrefs.vaultAt(room.key)) }.getOrNull()
-        return VaultCarry.State(true, running || asked > 0, waiting, DeskPrefs.vaultAt(room.key), why, line, stored)
+        val left = runCatching { elsewhere().let { VaultPass.left(it) && !VaultPass.keeps(it) } }.getOrDefault(false)
+        return VaultCarry.State(true, running || asked > 0, waiting, DeskPrefs.vaultAt(room.key), why, line, stored, left)
     }
 }

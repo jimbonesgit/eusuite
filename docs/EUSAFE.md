@@ -712,7 +712,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Second round the same day: a shared entry stays one entry where it was (no row under Deleted, comes back as itself); between two PEOPLE through an eusync room both carry, nothing handed over after the room is chosen once. Not built: files and passkeys inside shared entries; a member other than the owner adding people (designed and found not sound enough, §14.11 second round); emergency access. |
 | Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person (ask, wait, refuse): designed 2026-12-21 and found not sound without a server (§14.22); not built. The sound relative, the words split among trusted people, waits on Jim. |
 | One-time codes brought from another authenticator | Built 2026-12-21 (§14.18): Aegis and 2FAS backups (plain or with their password), andOTP, Proton Authenticator, lists of otpauth links, Google's migration link; no camera | Authy, Microsoft Authenticator and Duo write no file: said on the page. Files made here from the formats' descriptions; none written by the real apps was tried. |
-| Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder | Refused where eusync holds the vault on the device (Jim's own devices): needs a switch in eusync, proposed. |
+| Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder. Where eusync carries the vault (Jim's own devices) eusync lets go of it for the trip and takes it again after (§14.25) | Never tried on a real phone or with the real eusync running. Refused with an eusync from before the switch. |
 | Quick find from any program | Built 2026-12-21 (§14.20), the computer: one key, a small window, copy with the timed clear | Typing into other programs' windows: not built (Wayland), said on the page. |
 | SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands | A command that prints a secret: not built. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
@@ -3584,9 +3584,10 @@ this BEFORE the trip, because afterwards nothing may.
 (and, on a computer, in eusafe's carry folder, which it would fill again). eusafe may not change eusync, and taking
 entries out of eusafe while eusync holds them hides nothing. So with the vault kept by eusync, or eusync on the device
 holding it, or eusync not answering, Travel is not offered: the page says why and what to do (a device without eusync,
-or the device taken out of the eusync record for the trip). **This is the open part, and Jim's own devices are in
-it.** What would close it is in eusync, not here: a per-device "this device does not carry the vault", which drops
-eusync's own copy. Proposed, not built (FOR_JIM).
+or the device taken out of the eusync record for the trip). **This was the open part, and Jim's own devices were in
+it.** What closes it is in eusync: a per-device "this device does not carry the vault", which drops eusync's own
+copy. Jim, 2026-12-21: yes. Built the same day: §14.25, which replaces this paragraph (only an eusync that cannot
+be asked, or does not answer, is still refused).
 
 **Not built:** taking shared collections along (they are always left; they return); travel by a mark kept on entries
 ("always take these"), because such a mark on the entries that stay would itself say that a trip was prepared.
@@ -3818,3 +3819,69 @@ real eusafes with eusync's real vault pass between them over a record held in me
 the vault opens; wrong figures end both; a second device, a lock and no answer each end it; refused where eusync
 does not carry the vault). **Never tried:** on two real devices, with real eusync and its real timing (the "minute
 or two" on the pages is an estimate); no screen of it was seen; the phone is compiled only.
+
+### 14.25 Travel where eusync carries the vault, 2026-12-21
+
+Jim, 2026-12-21: "yes to all the recommendations", one of which was the per-device switch §14.19 asked for. Travel
+was refused on every device with eusync, which is every device of his.
+
+**What a person sees.** Nothing new to learn: the same Travel page. Where eusync is on the device, "What it does
+not do" and "Coming back" say what is true there (eusync lets go of its locked copy for the trip; coming back is
+Home › Your other devices › Keep it with eusync, and one sync). The refusals that remain each say what to do: eusync
+did not answer (open it), eusync is an older one (update it), not everything has been sent yet (Send it now).
+
+**What happens, in this order** (`LockModel.travel`):
+1. eusync is asked, freshly, to carry now, and must answer "sent": everything this device wrote is in the record's
+   folder. Anything else stops here with nothing changed. (The vault's own check that the folder holds every line
+   follows, as before.)
+2. eusync is asked to LEAVE (eu-common `VaultCarry.LEAVE`; phone `VaultDoor`, computer `DeskVault`): it writes a mark
+   `eulock.left` in its own keeping and deletes every file of the vault it keeps there, and the header copies it had
+   set aside. Asked twice, around a pass that may have been under way (a pass reads the mark once, as it starts; one
+   that started before the mark could still write a file after the first sweep). If eusync does not then answer
+   "left, and nothing kept", it is told to TAKE again and Travel stops with nothing changed.
+3. The device's record lets go of the folder, and the vault is cut down to the chosen entries, as in §14.19.
+4. eusafe empties its own carry folder of the vault (`CarryFolder.dropVault`: everything but `backups/` and
+   `with/`, which are not the vault and which the family pass and the people pass go on carrying).
+
+**What the mark does in eusync** (`VaultPass`, `SuiteTree`, `SuitePass`): while it is there, every path of the vault
+(`eusuite/eulock/` but `backups/` and `with/`) is left out of the vault pass AND of the family pass, both ways:
+nothing fetched, nothing sent, and above all nothing deleted in the record's folder because it is "gone here".
+Nothing that waited is handed to eusafe. The mark is eusync's own: never listed, never carried, never in the
+record's folder. Sealed backups go on as before.
+
+**Coming back.** Keep it with eusync again: eusafe sends TAKE before anything else, the mark goes, and the next
+pass brings the whole vault (the agreements were kept, and say only "this was here once": the files are fetched
+again because they are not here), and sends what the trip wrote.
+
+**Hostile pass.**
+- *Data lost?* The only deletions are of copies: eusync's own keeping and eusafe's carry folder, after a fresh
+  "sent" and after the vault's own line-by-line look at the folder. The test compares the record's folder before
+  and after the trip's passes: unchanged.
+- *The mark set and eusafe then failing.* Each failure after LEAVE sends TAKE, except the one where the vault was
+  already cut down and the carry folder could not be emptied: that says "not finished" and how to start over.
+  A device stopped dead between 2 and 3 holds its whole vault, joined to its folder, with eusync not carrying:
+  visible on Your other devices (eusync says it is not carrying), and Keep it with eusync puts it right.
+- *What still says "more" on the device.* eusync's agreements name the vault's files (names of devices' line
+  files and of attachment pieces, sizes, times: no content, no entry names) and its history says a vault was
+  carried. Its sign-in to the record's storage is still on the device: someone who can make the owner open eusync
+  can reach the record's folder, where the locked vault is; without the words or a way in it does not open. Travel
+  hides entries from a look through eusafe on this device; it is not a claim that the device has never had more.
+  The page says so in its own words.
+- *An eusync that ignores the question.* An older eusync answers without "left": refused before anything is done.
+- *Someone else asking eusync to TAKE or LEAVE.* The door is the one that already answers only the family
+  (the seam's signature check on the phone, the user's own socket on the computer). LEAVE loses nothing (the
+  record's folder is untouched); TAKE on a travelling device would bring the locked vault back into eusync's
+  keeping, not into eusafe (its record is not joined) and not openable without a way in to that vault... which the
+  travelling eusafe has. So TAKE from a program of the same user on the computer does undo the hiding. That is
+  the same reach such a program already has (it could read the carry folder before the trip); written here, not
+  solved.
+- *Clearing eusync's data* removes the mark with everything else; signing in again carries the vault as on a new
+  device. Said on the page ("Coming back").
+
+**Not built.** A switch for this in eusync's own settings: it is asked by eusafe only, so that it cannot be on
+while eusafe still holds everything (which would look like travelling and hide nothing).
+
+**Run:** `VaultPassTest` (the new one: left, nothing fetched/sent/deleted through vault and family passes, door
+opened meanwhile, taken again and everything back with the trip's own line sent), `TravelEusyncFlowTest` (2: a real
+eusafe travelling and returning through real `VaultPass.leave`/`take` and passes over a stand-in folder; an older
+eusync refused with nothing changed). Never tried with the real eusync running, on a phone, or over Drive.

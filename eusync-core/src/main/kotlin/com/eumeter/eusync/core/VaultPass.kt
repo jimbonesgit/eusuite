@@ -31,6 +31,34 @@ object VaultPass {
     /** What is eusafe's but not the vault. */
     internal fun leftOut(path: String): Boolean = path.removePrefix("$DIR/").substringBefore('/').let { path.startsWith("$DIR/") && (it == BACKUPS || it == PeoplePass.WITH) }
 
+    /**
+     * THIS DEVICE DOES NOT CARRY THE VAULT (Jim, 2026-12-21; eusafe's Travel, docs/EUSAFE.md §14.19). A mark in
+     * eusync's own folder for what waits ([SuiteTree]'s `elsewhere`), set and taken away only when eusafe asks
+     * (eu-common VaultCarry LEAVE / TAKE). While it is there no pass, this one or the family's, lists, fetches or
+     * sends anything of the vault on this device, and nothing of it is kept here: [leave] removes what waited.
+     * The sealed backups and what is shared with people are not the vault and go on as before. The record's
+     * storage and the other devices are not touched: for them this device has simply stopped syncing the vault.
+     */
+    const val LEFT = "eulock.left"
+
+    /** A path of the vault itself, from the record's root. */
+    fun isVault(path: String): Boolean = path.startsWith("$DIR/") && !leftOut(path)
+
+    fun left(elsewhere: LocalTree): Boolean = elsewhere.read(LEFT) != null
+
+    /** Set the mark, then remove every file of the vault from eusync's own keeping. True when none is left there. */
+    fun leave(elsewhere: LocalTree): Boolean {
+        elsewhere.write(LEFT, "left\n".toByteArray())
+        for (f in elsewhere.files()) if (isVault("${MirrorSync.SUITE_DIR}/$f") || f.startsWith("$APP/eulock.json.kept-")) elsewhere.delete(f)
+        return left(elsewhere) && !keeps(elsewhere)
+    }
+
+    /** eusync's own keeping still holds something of the vault. */
+    fun keeps(elsewhere: LocalTree): Boolean = elsewhere.files().any { isVault("${MirrorSync.SUITE_DIR}/$it") || it.startsWith("$APP/eulock.json.kept-") }
+
+    /** The vault is carried on this device again. */
+    fun take(elsewhere: LocalTree) { elsewhere.delete(LEFT) }
+
     private fun turn(path: String): Int = when (path.removePrefix("$DIR/").substringBefore('/')) { "vault" -> 0; "files" -> 2; else -> 1 }
 
     /**

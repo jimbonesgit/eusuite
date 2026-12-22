@@ -17,6 +17,12 @@ object VaultCarry {
     const val CARRY = "carry"
     /** Only how it stands. */
     const val STATE = "state"
+    /**
+     * This device stops carrying the vault and eusync removes what it keeps of it here (eusafe's Travel, 2026-12-21);
+     * [TAKE]: it carries it again. Both answer how it stands. An eusync too old to know them answers without [State.left].
+     */
+    const val LEAVE = "leave"
+    const val TAKE = "take"
 
     /**
      * @param carrying eusync carries a record here, so it has somewhere to take a vault; false: it is not set up yet.
@@ -26,18 +32,20 @@ object VaultCarry {
      * @param why why the last try did not work; null: it did, or there was none.
      * @param stored the record's storage holds an eusafe vault, as far as eusync has seen (2026-12-21: a device with
      *   none yet says "your vault is in eusync, bring it here" first, never "set up eusafe"); null: an older eusync.
+     * @param left this device does not carry the vault AND eusync keeps nothing of it here; false: it carries it, or
+     *   something of it is still in eusync's keeping; null: an eusync too old to be asked.
      */
-    data class State(val carrying: Boolean, val running: Boolean, val waiting: Boolean?, val at: Long, val why: String? = null, val line: String = "", val stored: Boolean? = null) {
+    data class State(val carrying: Boolean, val running: Boolean, val waiting: Boolean?, val at: Long, val why: String? = null, val line: String = "", val stored: Boolean? = null, val left: Boolean? = null) {
         /** Everything here is there too. */
         val sent: Boolean get() = waiting == false && at > 0
         fun toJson(): String = JSONObject().put("carrying", carrying).put("running", running).put("at", at).put("line", line)
-            .apply { waiting?.let { put("waiting", it) }; why?.let { put("why", it) }; stored?.let { put("stored", it) } }.toString()
+            .apply { waiting?.let { put("waiting", it) }; why?.let { put("why", it) }; stored?.let { put("stored", it) }; left?.let { put("left", it) } }.toString()
     }
 
     fun parse(json: String?): State? = runCatching {
         val o = JSONObject(json ?: return null)
         State(o.getBoolean("carrying"), o.optBoolean("running"), if (o.has("waiting")) o.getBoolean("waiting") else null, o.optLong("at"),
             o.optString("why").takeIf { it.isNotBlank() }?.take(300), o.optString("line").take(200),
-            if (o.has("stored")) o.optBoolean("stored") else null)
+            if (o.has("stored")) o.optBoolean("stored") else null, if (o.has("left")) o.optBoolean("left") else null)
     }.getOrNull()
 }

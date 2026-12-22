@@ -39,6 +39,7 @@ class SuiteTree(
         for (path in elsewhere.files()) {
             val (app, rest) = split(path) ?: continue
             if (keptAside(path)) continue   // a header kept aside stays here, never handed on
+            if (vaultLeft && VaultPass.isVault("${MirrorSync.SUITE_DIR}/$path")) continue   // (none should be here: not handed to eusafe either)
             val part = parts[app] ?: continue
             val bytes = elsewhere.read(path) ?: continue
             if (rest in part.files()) {
@@ -68,7 +69,10 @@ class SuiteTree(
 
     private val VAULT_HEADER = "eulock/eulock.json"
     /** A vault header kept aside here ([adopt]): eusync's own, never listed for carrying, whatever is present. */
-    private fun keptAside(f: String) = f.startsWith("$VAULT_HEADER.kept-")
+    private fun keptAside(f: String) = f.startsWith("$VAULT_HEADER.kept-") || f == VaultPass.LEFT
+
+    /** This device does not carry eusafe's vault ([VaultPass.LEFT]): the passes then leave every path of it alone. */
+    val vaultLeft: Boolean get() = VaultPass.left(elsewhere)
     private fun vaultKey(b: ByteArray): String? = runCatching { org.json.JSONObject(String(b, Charsets.UTF_8)).optString("keyId").takeIf { it.isNotBlank() } }.getOrNull()
 
     override fun files(): Set<String> {
@@ -240,6 +244,9 @@ class SuitePass(
         var adopted = 0
         return try {
             adopted = suite.adopt()
+            // (read once, as the pass starts: eusafe asks twice, around a pass that was already under way)
+            val left = suite.vaultLeft
+            val leaveOut: (String) -> Boolean = if (left) { p -> this.leaveOut(p) || VaultPass.isVault(p) } else this.leaveOut
             val result = MirrorSync(
                 UnderTree(MirrorSync.SUITE_DIR, suite), endpoint,
                 onProgress = onProgress,
