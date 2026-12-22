@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
@@ -42,6 +41,7 @@ import com.eumeter.keys.ui.Hint
 import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockModel
 import com.eumeter.keys.ui.Section
+import com.eumeter.look.EuShapes
 
 /**
  * QUICK FIND (docs/EUSAFE.md §14.20): what is found and what is copied, apart from the window, so a test holds it.
@@ -120,7 +120,7 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
             hits.forEachIndexed { i, h ->
                 val c = h.current
                 Column(Modifier.fillMaxWidth()
-                    .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, RoundedCornerShape(8.dp))
+                    .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, EuShapes.Small)
                     .clickable { at = i; if (QuickFinder.secretOf(c) != null) copySecret(h) else { openInMain(h.uid); close() } }
                     .padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -71,6 +70,7 @@ import com.eumeter.keys.core.PhraseReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
+import com.eumeter.look.EuShapes
 
 // ---- shared pieces --------------------------------------------------------
 
@@ -193,7 +193,7 @@ fun Hint(text: String) = SelectionContainer {
 fun Warning(text: String) = SelectionContainer {
     Text(
         text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)).padding(12.dp),
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, EuShapes.Card).padding(12.dp),
     )
 }
 
@@ -237,7 +237,7 @@ fun Wordmark() {
 fun WordGrid(words: List<String>) {
     val half = (words.size + 1) / 2
     Row(Modifier.fillMaxWidth()
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(16.dp)) {
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(16.dp)) {
         for (col in 0..1) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (i in col * half until minOf(words.size, (col + 1) * half)) {
                 Text("${(i + 1).toString().padStart(2)}.  ${words[i]}", fontFamily = FontFamily.Monospace,
@@ -828,8 +828,7 @@ fun RecoverScreen(model: LockModel) {
             val key = words + "\u0000" + pinA
             if (whole && pinOk && vaultReady && !model.busy && !checking && autoTried != key) { autoTried = key; submit() }
         }
-        Button(
-            onClick = { submit() },
+        Button(onClick = { submit() },   // filled: the last press before a whole vault comes onto this device (FAMILY_UI §10)
             enabled = vaultReady && words.isNotBlank() && pinOk && !model.busy && !checking,
             modifier = Modifier.fillMaxWidth(),
         ) { Label("Open my vault here") }

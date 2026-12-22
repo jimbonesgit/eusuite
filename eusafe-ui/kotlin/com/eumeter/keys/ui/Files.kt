@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -31,6 +30,7 @@ import com.eumeter.keys.core.FileRef
 import com.eumeter.keys.core.VaultSession
 import java.text.DateFormat
 import java.util.Date
+import com.eumeter.look.EuShapes
 
 /**
  * FILES KEPT WITH AN ENTRY (docs/EUSAFE.md §14.8), on the entry's page, the same on the phone and the desktop:
@@ -70,7 +70,7 @@ private fun FileRow(model: LockModel, h: EntryHistory, f: FileRef, open: Boolean
     val here = model.filesHere[f.id]
     val ready = here == VaultSession.FileHere.HERE
     var asking by remember(f.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp))) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Small)) {
         Row(Modifier.fillMaxWidth().clickable {
             // closing asks nothing; opening is the same check as showing a password
             if (open) toggle() else model.launch { if (model.confirmSecret()) toggle() }

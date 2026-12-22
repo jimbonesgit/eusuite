@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material.icons.outlined.Check
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 
 // The family's parts that eusafe needs and ui-core has (EuFamilyParts.kt):
 // eusafe does not compile ui-core — it stays small enough to read whole — so
@@ -71,7 +71,7 @@ fun NavRow(label: String, about: String?, news: String?, onClick: () -> Unit) {
 @Composable
 fun Door(icon: ImageVector, title: String, about: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -93,7 +93,7 @@ fun Steps(step: Int, of: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (i in 1..of) Box(
                 Modifier.weight(1f).height(4.dp)
-                    .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(2.dp)),
+                    .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Pill),
             )
         }
     }

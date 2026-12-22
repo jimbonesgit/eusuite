@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.keys.core.RecoverySheet
+import com.eumeter.look.EuShapes
 
 /**
  * THE RECOVERY SHEET (docs/EUSAFE.md §14.6), offered wherever the 24 words are on the screen: while they are
@@ -40,7 +40,7 @@ fun SheetOffer(model: LockModel, words: List<String>, startOpen: Boolean = false
     if (!open) { TextButton(onClick = { open = true }) { Label("Print a recovery sheet") }; return }
     val day = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) }
     val sheet = remember(words, r.folderLabel) { RecoverySheet(words, day, r.keyId, r.folderLabel, p.deviceWord) }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("A recovery sheet", style = MaterialTheme.typography.titleSmall)
         Hint("One page, black on white: the 24 words with their numbers, today's date, where your vault's files are, what the words open and what they do not, and how to get back in without eusafe.")

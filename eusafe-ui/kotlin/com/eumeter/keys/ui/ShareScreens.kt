@@ -8,7 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -32,6 +31,7 @@ import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.Person
 import com.eumeter.keys.core.PersonCode
 import com.eumeter.keys.core.ShareView
+import com.eumeter.look.EuShapes
 
 /**
  * SHARING (docs/EUSAFE.md §14.11), the same pages on the phone and the computer. The plain case is plain: who
@@ -45,7 +45,7 @@ import com.eumeter.keys.core.ShareView
 @Composable
 private fun CheckWords(words: List<String>) {
     SelectionContainer {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(14.dp)) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(14.dp)) {
             for (col in 0..1) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (i in col * 5 until minOf(words.size, col * 5 + 5))
                     Text("${(i + 1).toString().padStart(2)}.  ${words[i]}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
@@ -80,7 +80,7 @@ private fun OfferCard(model: LockModel, v: ShareView, open: () -> Unit) {
     val owner = v.owner
     val known = owner?.let { o -> model.people().firstOrNull { it.second.eKey == o.eKey } }
     val checked = known?.let { model.checkedHow(it.first).first.isNotEmpty() } == true
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SelectionContainer {
             Column {
                 Text("${owner?.let { model.nameOf(it) } ?: "Someone"} shares “${v.name}” with you", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)

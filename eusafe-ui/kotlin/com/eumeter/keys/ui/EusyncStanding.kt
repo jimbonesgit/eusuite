@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.VaultCarry
+import com.eumeter.look.EuShapes
 
 /**
  * HOW THE VAULT STANDS WITH EUSYNC, in eusync's own words (2026-12-20: eusafe said "kept with eusync" as soon as it had
@@ -48,7 +48,7 @@ fun eusyncStanding(model: LockModel): Standing = standingOf(model.eusync, model.
 fun EusyncStanding(model: LockModel) {
     LaunchedEffect(Unit) { model.followEusync() }
     val s = eusyncStanding(model)
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer { Text(s.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
         if (s.about.isNotEmpty()) Hint(s.about)
         val todo = s.todo

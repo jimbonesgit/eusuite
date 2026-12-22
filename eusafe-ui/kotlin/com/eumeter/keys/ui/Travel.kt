@@ -109,7 +109,7 @@ fun TravelPage(model: LockModel, back: () -> Unit, done: () -> Unit, backup: () 
         val go = all.size - stay
         Hint("${counted(stay, "entry comes", "entries come")} with you; $go ${if (go == 1) "is" else "are"} taken off this $d, with everything shared with you, the people you share with, " +
             "what eusafe remembers per site, and the earlier versions of what you take. All of it is in your backup folder.")
-        if (!sure) Button(onClick = { sure = true }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Take the rest off this $d") }
+        if (!sure) FilledTonalButton(onClick = { sure = true }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Take the rest off this $d") }
         else {
             Warning("Take $go ${if (go == 1) "entry" else "entries"} off this $d now? They stay in your backup folder ($folder), which is checked once more first.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

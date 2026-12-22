@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +72,7 @@ import com.eumeter.keys.ui.Section
 import com.eumeter.keys.ui.Warning
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import com.eumeter.look.EuShapes
 
 /**
  * The only place autofill touches the vault: unlock (fingerprint / eusafe's
@@ -266,7 +266,7 @@ private fun PickScreen(model: LockModel, domain: String?, pkg: String, inside: S
         if (matching.isEmpty()) Hint("No login saved for $where yet.")
         matching.forEach { h -> LoginRow(h, model.vault) { guarded { onFill(h.current, false) } } }
         held.forEach { h ->
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
                 .clickable { guarded { onFillMade(h.current.password) } }.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text("Fill the password made here", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Made ${madeWhen(h.current.at)} · kept in eusafe, not yet a login", style = MaterialTheme.typography.bodySmall,
@@ -385,7 +385,7 @@ private fun LoginRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, o
     // an entry of a shared collection says so, and with whom
     val shared = if (h.share != null) "shared" + vault.sharedWithWords(h).let { if (it.isNotEmpty()) " with $it" else "" } else null
     val line = listOfNotNull(h.current.user.takeIf { it.isNotBlank() }, shared).joinToString(" · ")
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
         .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text(h.current.title.ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall,
@@ -414,7 +414,7 @@ private fun words(names: Collection<String>): String {
 private fun FormRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, onClick: () -> Unit) {
     val shared = if (h.share != null) "shared" + vault.sharedWithWords(h).let { if (it.isNotEmpty()) " with $it" else "" } else null
     val line = listOfNotNull(Forms.line(h.current).takeIf { it.isNotBlank() }, shared).joinToString(" · ")
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
         .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text(h.current.title.ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

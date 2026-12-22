@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -91,6 +90,7 @@ import com.eumeter.keys.core.VaultSession
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
+import com.eumeter.look.EuShapes
 
 // ---- locked -------------------------------------------------------------------
 
@@ -412,7 +412,7 @@ internal fun afterSetUp(door: String?): Route = when (door) {
 @Composable
 fun WordsAsk(model: LockModel, go: () -> Unit) {
     val d = model.platform.deviceWord
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)).padding(16.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, EuShapes.Card).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
@@ -451,7 +451,7 @@ fun NextAsk(model: LockModel, go: (Route) -> Unit) {
         recordStep(model) == RecordStep.Fix -> Task(Icons.Outlined.Shield, "Your record's backup needs a look", recordLine(model)) { go(Route.Protect(fromHome = true)) }
         // Offered once, right after the first login is saved: this is what "filled in for you" needs.
         fill != null && !r.fillAsked && !model.platform.fillOn() && model.vault.kept.any { it.current.kind == EntryVersion.KIND_LOGIN } ->
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, EuShapes.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Have eusafe fill your passwords in?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 Text(model.platform.fillAbout, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -731,7 +731,7 @@ internal fun EntryHistory.matches(q: String): Boolean = com.eumeter.keys.core.Ki
 internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = false, copies: Boolean = true, onClick: () -> Unit) {
     val c = h.current
     Row(Modifier.fillMaxWidth()
-        .background(if (lit) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+        .background(if (lit) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
         .clickable(onClick = onClick).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -813,7 +813,7 @@ fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit, brin
         for ((h, spec) in withCode) {
             val code = Totp.code(spec, now)
             val left = Totp.secondsLeft(spec, now)
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
                 .clickable { model.used(h.uid); model.copy(code, sensitive = true, what = "Code copied") }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -990,7 +990,7 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
             Fold("Before it was shared (${counted(was.versions.count { !it.deleted }, "version", "versions")})", "Its earlier history in your own vault") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     was.versions.filter { !it.deleted }.asReversed().forEach { v ->
-                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Small).padding(10.dp)) {
                             SelectionContainer { Text(madeWhen(v.at) + " · " + v.title.ifBlank { "(no name)" } + (if (v.user.isNotBlank()) " · ${v.user}" else ""), style = MaterialTheme.typography.bodySmall) }
                             if (v.password.isNotBlank()) ValueRow(model, "Password then", v.password, secret = true)
                         }
@@ -1067,7 +1067,7 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
     val clockHidden = com.eumeter.look.EuClock.hidden
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     h.versions.asReversed().forEachIndexed { i, v ->
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(10.dp)) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Small).padding(10.dp)) {
             SelectionContainer {
                 Column {
                     Text(com.eumeter.look.EuClock.fullDate(v.at, time.format(Date(v.at))) + (if (i == 0) " · current" else "") + (if (v.deleted) " · deleted" else ""),
@@ -1159,7 +1159,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     }) {
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be saved until eusafe is updated.")
         // THE FIRST ENTRY OF A NEW VAULT: where the person is, and the way past it, before any empty field
-        if (first) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(16.dp),
+        if (first) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("eusafe is set up", style = MaterialTheme.typography.titleMedium)
             Hint(if (isNote) "Here you can keep your first secret: give it a name, put it in, and Save. Or skip this and see what eusafe holds."
@@ -1226,7 +1226,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         fields.forEachIndexed { i, f ->
             // a field of the kind has its box above; here are the entry's other fields
             if (kindDef != null && f.name in kindDef.fieldNames && fields.indexOfFirst { it.name == f.name } == i) return@forEachIndexed
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(8.dp)) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Small).padding(8.dp)) {
                 com.eumeter.look.EuOutlinedTextField(f.name, { v -> fields = fields.toMutableList().also { it[i] = f.copy(name = v) } },
                     label = { Label("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 com.eumeter.look.EuOutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },

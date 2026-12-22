@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -56,6 +55,7 @@ import com.eumeter.keys.core.DeviceRecord
 import com.eumeter.keys.core.Layout
 import com.eumeter.keys.core.VaultSession
 import kotlinx.coroutines.delay
+import com.eumeter.look.EuShapes
 
 /**
  * SETTINGS, ORGANISED (F4, 2026-12-07; eu-look EuSettings, as euview's): a
@@ -472,7 +472,7 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
                 "that runs on any computer with Java. It asks for the 24 words and prints what you kept.")
             SelectionContainer {
                 Text("java Recover.java /path/to/eulock", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)).padding(10.dp))
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Small).padding(10.dp))
             }
         }
     }
@@ -569,7 +569,7 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
     val unchecked = plan.count { it.doing != VaultSession.Doing.NOT_TAKEN && it.item.draft.kind == com.eumeter.keys.core.Sharing.KIND_PERSON && it.why != null }
     val codes = model.importCodes
     val writes = fresh + beside + newer + (codes?.into?.size ?: 0)
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer { Text("${preview.source}: ${counted(preview.items.size, "item", "items")}", style = MaterialTheme.typography.titleSmall) }
         // how many of each kind, in the order home shows the kinds
@@ -646,7 +646,7 @@ private fun ImportDoneCard(model: LockModel, done: LockModel.ImportDone) {
     val r = done.report
     var undoing by remember(done.report) { mutableStateOf(false) }
     var deleting by remember(done.report) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Card).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer { Text("Brought in from ${done.source}", style = MaterialTheme.typography.titleSmall) }
         Hint(listOfNotNull(counted(r.added, "new entry", "new entries"), "${r.updated} updated".takeIf { r.updated > 0 },

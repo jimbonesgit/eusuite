@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -69,6 +68,7 @@ import com.eumeter.keys.core.Totp
 import com.eumeter.keys.core.WifiQr
 import java.text.DateFormat
 import java.util.Date
+import com.eumeter.look.EuShapes
 
 // THE KINDS OF ENTRY, ORGANISING, PASSWORD HEALTH, WHAT IS REMEMBERED PER SITE (2026-12-14).
 // Nothing here is written for one kind: the editor's boxes and an entry's rows are drawn from
@@ -238,7 +238,7 @@ private fun WifiJoin(model: LockModel, shown: EntryVersion) {
 fun QrCode(text: String, what: String, modifier: Modifier = Modifier) {
     val matrix = remember(text) { qrMatrix(text) }
     if (matrix == null) { Hint("This is too long for a QR code."); return }
-    Canvas(modifier.size(232.dp).background(Color.White, RoundedCornerShape(8.dp)).semantics { contentDescription = what }) {
+    Canvas(modifier.size(232.dp).background(Color.White, EuShapes.Small).semantics { contentDescription = what }) {
         val quiet = 4
         val n = matrix.size + quiet * 2
         // whole pixels a module, so no hairlines open between them
@@ -336,7 +336,7 @@ fun HealthPage(model: LockModel, back: () -> Unit, open: (String) -> Unit, breac
         if (r.reused.isEmpty()) Hint("None. No two entries have the same password.")
         else Hint("The same password on more than one entry: whoever learns it at one of them has the others too. Each group below shares one password.")
         r.reused.forEach { group ->
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Card).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("One password, ${group.size} entries", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 group.forEach { h -> EntryRow(h, copies = false) { open(h.uid) } }
             }
@@ -405,7 +405,7 @@ fun SitesPage(model: LockModel, back: () -> Unit) {
     val can = !model.readOnly
     fun name(v: EntryVersion) = v.urls.firstNotNullOfOrNull { u -> Import.hostOf(u) ?: u.removePrefix(com.eumeter.keys.core.Matching.APP_SCHEME).takeIf { it != u } } ?: v.title.ifBlank { "(no name)" }
     @Composable fun SiteRow(h: EntryHistory, v: EntryVersion, button: String, act: () -> Unit) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp)).padding(start = 14.dp, end = 4.dp),
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card).padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                 SelectionContainer {

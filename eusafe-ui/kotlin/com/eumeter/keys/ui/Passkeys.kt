@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -24,6 +23,7 @@ import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.Passkey
 import java.text.DateFormat
 import java.util.Date
+import com.eumeter.look.EuShapes
 
 /**
  * PASSKEYS ON A LOGIN'S PAGE (docs/EUSAFE.md §14.10), the same on the phone and the desktop: each says the site
@@ -61,7 +61,7 @@ fun passkeyWords(p: Passkey, day: (Long) -> String): Pair<String, String> {
 private fun PasskeyRow(model: LockModel, h: EntryHistory, p: Passkey, canChange: Boolean, day: (Long) -> String, taken: Boolean) {
     var asking by remember(p.id) { mutableStateOf(false) }
     val (first, second) = passkeyWords(p, day)
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Small).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer { Column {
             Text(first, style = MaterialTheme.typography.bodyMedium)
