@@ -155,7 +155,7 @@ export async function realtimeTests({ ok, eq, section }) {
     const t2 = { ...t, live: { feedError: 'needs a connection' } };
     const box2 = document.createElement('div');
     box2.append(...renderTransitPlan(t2, { tz, units: 'metric', fmtDist: fmtDistance, on: { onWhen() {}, onSelect() {}, onClear() {} } }));
-    ok(/Scheduled times — the city’s live feed needs a connection/.test(box2.textContent) && !/\+4 min/.test(box2.textContent), 'offline: scheduled times, and it says why');
+    ok(/Scheduled times: the city’s live feed needs a connection/.test(box2.textContent) && !/\+4 min/.test(box2.textContent), 'offline: scheduled times, and it says why');
     ok(alertList([]) === null, 'no alerts: nothing drawn');
   }
 }

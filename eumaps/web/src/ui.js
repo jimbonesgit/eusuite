@@ -210,7 +210,7 @@ export function renderLayersSheet(container, { layers, states = {}, globe = true
         const on = st === 'base' || layers.overlays.includes(o.id);
         return row(
           el('input', { type: 'checkbox', checked: on ? true : null, disabled: st === 'base' ? true : null, dataset: { overlay: o.id }, onChange: (e) => onOverlay(o.id, e.target.checked) }),
-          layerWord(o.ui), st === 'base' ? layerWord('layers_in_base') : st === 'no' ? `${layerWord(o.noteUi)} — ${layerWord('layers_no_tiles')}` : layerWord(o.noteUi), st === 'yes' ? {} : { class: 'check layer-row is-ghost' });
+          layerWord(o.ui), st === 'base' ? layerWord('layers_in_base') : st === 'no' ? `${layerWord(o.noteUi)} (${layerWord('layers_no_tiles')})` : layerWord(o.noteUi), st === 'yes' ? {} : { class: 'check layer-row is-ghost' });
       })),
       ...(globe ? [el('h3', {}, layerWord('layers_far')),
         el('div', { class: 'layer-list' }, row(el('input', { type: 'checkbox', checked: layers.globe ? true : null, dataset: { layer: 'globe' }, onChange: (e) => onGlobe(e.target.checked) }), layerWord('layers_globe'), layerWord('layers_globe_note')))] : []),
@@ -263,7 +263,7 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
     }, kindChip ? kindDot(kindChip.ref) : null, el('span', { class: 'label' }, c.label), el('span', { class: 'n' }, String(n)));
     // How much it counts: the phone's own menu (a <select>), so nothing is clipped by the row and nothing needs a long press.
     const dots = Math.max(1, weightToDots(w));
-    const weight = el('select', { class: `chip-weight${cls}`, dataset: { weight: c.key }, 'aria-label': `How much “${c.label}” counts`, title: 'How much it counts — tap to change', disabled: removed ? true : null,
+    const weight = el('select', { class: `chip-weight${cls}`, dataset: { weight: c.key }, 'aria-label': `How much “${c.label}” counts`, title: 'How much it counts. Tap to change', disabled: removed ? true : null,
       onChange: (e) => onChange(keys, dotsToWeight(+e.target.value)) });
     const og = el('optgroup', { label: 'How much it counts' });
     for (const [v, l] of [[3, '●●● fully'], [2, '●●○ less'], [1, '●○○ a little']]) og.append(el('option', { value: String(v), selected: !removed && dots === v }, l));
@@ -287,7 +287,7 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
   const tunable = chips.filter((c) => c.type !== 'text'); // the raw text always applies; not a thing to tune
   if (terms.length > 1) {
     const seg = el('div', { class: 'match', role: 'group', 'aria-label': 'Match' });
-    for (const [m, label, title] of [['all', 'All', 'Places must match every term'], ['any', 'Any', 'Places matching any term — most matches first']]) {
+    for (const [m, label, title] of [['all', 'All', 'Places must match every term'], ['any', 'Any', 'Places matching any term, most matches first']]) {
       seg.append(el('button', { type: 'button', class: `match-btn${match === m ? ' is-on' : ''}`, 'aria-pressed': String(match === m), title, onClick: () => onMatch?.(m) }, label));
     }
     container.append(seg);
@@ -304,8 +304,8 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
 
 function chipTitle(c) {
   const how = { typed: 'what you typed', dish: 'from the dish', graph: 'a neighbouring cuisine', lexicon: 'what that word usually means', text: 'name match' }[c.origin] || '';
-  if (c.type === 'thing') return `${c.label}: places that have it — tagged so in OpenStreetMap, or likely by their kind.`;
-  return `${c.type}: ${c.label} — ${how}.`;
+  if (c.type === 'thing') return `${c.label}: places that have it, tagged so in OpenStreetMap, or likely by their kind.`;
+  return `${c.type}: ${c.label}${how ? ` (${how})` : ''}.`;
 }
 
 // ── result rows ───────────────────────────────────────────────────────────
@@ -491,9 +491,9 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
         // The traveller's help: what stands on the sign of a place of this kind, in the language of where the map is.
         ...signWords(p).map((s2) => el('div', { class: 'line sign-line', lang: s2.lang }, `${say('on_signs')[0].toUpperCase()}${say('on_signs').slice(1)}: `, bdi(s2.text, 'sign-word'), ` (${languageName(s2.lang)})`)),
         stated.length ? el('div', { class: 'line tagged-here' }, `Listed in OpenStreetMap as having: ${stated.map((x) => `${x.label.toLowerCase()} (${x.tag})`).join(', ')}.`) : null,
-        guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, say('likely')), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')} — what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
+        guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, say('likely')), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')}: what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
         g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? el('div', { class: 'line' }, el('b', {}, g.businessStatus.replace(/_/g, ' ').toLowerCase())) : null,
-        p.thin ? el('div', { class: 'line' }, p.general ? 'From the map so far — its hours and details come from OpenStreetMap once a search asks for it.' : 'From the map so far — its cuisine, hours and diet come from OpenStreetMap once it answers.') : null,
+        p.thin ? el('div', { class: 'line' }, p.general ? 'From the map so far. Its hours and details come from OpenStreetMap once a search asks for it.' : 'From the map so far. Its cuisine, hours and diet come from OpenStreetMap once it answers.') : null,
       ),
       // DETAILS: everything OpenStreetMap (and Google, where asked) says it offers, one line each.
       facts.length ? el('div', { class: 'card-section' }, el('h3', {}, 'Details'), el('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))) : null,
@@ -513,17 +513,17 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       // How exact the Google Maps button can be for THIS place, said plainly.
       el('div', { class: 'line handoff-note' }, {
         id: 'Google Maps opens this very place (its Google id is known).',
-        address: `Google Maps looks for “${p.name}” at ${addr.line}${(p.tags || {})['addr:country'] ? `, ${p.tags['addr:country']}` : ''} — the address keeps it to this door.`,
-        pin: `Google Maps opens a pin on the exact spot${p.name ? ` — “${p.name}” has no full address here, and a name alone can find a namesake anywhere in the world` : ''}. The place is the one under the pin.`,
+        address: `Google Maps looks for “${p.name}” at ${addr.line}${(p.tags || {})['addr:country'] ? `, ${p.tags['addr:country']}` : ''}. The address keeps it to this door.`,
+        pin: `Google Maps opens a pin on the exact spot${p.name ? `: “${p.name}” has no full address here, and a name alone can find a namesake anywhere in the world` : ''}. The place is the one under the pin.`,
       }[handoff.how]),
       el('div', { class: 'card-more-actions' },
-        query ? el('button', { type: 'button', class: 'btn text', title: 'Copies the search term, then opens Google Maps — paste it into the reviews search there', onClick: () => onCopyAndOpen(p, query) }, `Check reviews for “${query}”`) : null,
+        query ? el('button', { type: 'button', class: 'btn text', title: 'Copies the search term, then opens Google Maps. Paste it into the reviews search there', onClick: () => onCopyAndOpen(p, query) }, `Check reviews for “${query}”`) : null,
         onCopyCoords ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'coords' }, title: 'Copy the coordinates (latitude, longitude)', onClick: () => onCopyCoords(p) }, 'Copy coordinates') : null,
         // Compare two places (2026-11-21, minimal): the first tap remembers this one; on another place, "Compare with …" shows both side by side.
-        compare ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'compare' }, title: compare.with ? `Side by side with ${compare.with}` : 'Remember this place, then open another to see both side by side', onClick: () => compare.onClick() }, compare.with ? `Compare with ${compare.with}` : compare.picked ? 'Picked to compare — open another place' : 'Compare…') : null,
+        compare ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'compare' }, title: compare.with ? `Side by side with ${compare.with}` : 'Remember this place, then open another to see both side by side', onClick: () => compare.onClick() }, compare.with ? `Compare with ${compare.with}` : compare.picked ? 'Picked to compare: open another place' : 'Compare…') : null,
         geoLinks ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'geo' }, title: 'The same spot in any map app on this phone', onClick: () => onOpenUrl?.(geoUri(p)) }, 'Other map apps') : null,
         handoff.how !== 'pin' && !g.id ? el('a', { class: 'btn text', dataset: { act: 'pin' }, href: `https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`, target: '_blank', rel: 'noopener', title: 'Google Maps, as a pin on the exact spot' }, 'Exact spot as a pin') : null,
-        el('a', { class: 'btn text', href: `https://www.openstreetmap.org/edit?${p.osm ? `${p.osm.type}=${p.osm.id}` : `#map=19/${p.lat}/${p.lon}`}`, target: '_blank', rel: 'noopener', dataset: { act: 'correct' }, title: 'Something wrong? Correct it in OpenStreetMap, the open map these places come from — for everyone' }, 'Correct this place (OpenStreetMap)'),
+        el('a', { class: 'btn text', href: `https://www.openstreetmap.org/edit?${p.osm ? `${p.osm.type}=${p.osm.id}` : `#map=19/${p.lat}/${p.lon}`}`, target: '_blank', rel: 'noopener', dataset: { act: 'correct' }, title: 'Something wrong? Correct it in OpenStreetMap, the open map these places come from, for everyone' }, 'Correct this place (OpenStreetMap)'),
       ),
       el('div', { class: 'line coords' }, `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`),
       el('details', { class: 'more' },
@@ -624,7 +624,7 @@ export function contactRows(p, g = {}, addr = streetAddress(p)) {
 export function renderOverview(ov, { units, isOn, onCat, onCuisine }) {
   const around = (where) => `${where.dir}${where.m ? `, about ${fmtDistance(Math.round(where.m / 50) * 50, units)}` : ''}`;
   const top = ov.cuisines.slice(0, 10), rest = ov.cuisines.slice(10);
-  const chip = (c) => el('button', { type: 'button', class: `ov-cuisine${c.local ? ' is-local' : ''}`, title: `${c.n} place${c.n === 1 ? '' : 's'} here${c.local ? ' · a local cuisine' : ''} — tap to search`, onClick: () => onCuisine(c) }, c.label, el('span', { class: 'n' }, String(c.n)));
+  const chip = (c) => el('button', { type: 'button', class: `ov-cuisine${c.local ? ' is-local' : ''}`, title: `${c.n} place${c.n === 1 ? '' : 's'} here${c.local ? ' · a local cuisine' : ''}. Tap to search`, onClick: () => onCuisine(c) }, c.label, el('span', { class: 'n' }, String(c.n)));
   const gather = ov.cuisines.filter((c) => c.where).slice(0, 3);
   const local = ov.cuisines.filter((c) => c.local).slice(0, 3);
   const catName = (id) => ({ restaurant: 'restaurants', cafe: 'cafés', bar: 'bars and pubs', quick: 'quick bites', shop: 'food shops' }[id] || 'places');
@@ -634,7 +634,7 @@ export function renderOverview(ov, { units, isOn, onCat, onCuisine }) {
     ov.only ? el('div', { class: 'ov-line', dataset: { line: 'ov-only' } }, `Counting only the places ${ov.only.what}: `, el('b', {}, String(ov.total)), ` of the ${ov.only.of} here.`) : null,
     el('div', { class: 'ov-cats', role: 'group', 'aria-label': 'Kinds of place here' }, ...ov.cats.map((c) => el('button', { type: 'button', class: `ov-cat${isOn(c) ? ' is-on' : ''}`, 'aria-pressed': String(isOn(c)), dataset: { cat: c.id }, title: isOn(c) ? 'Show every kind again' : `Only ${c.label.toLowerCase()}`, onClick: () => onCat(c) }, dot({ color: c.color, cls: 'swatch' }), c.label, el('span', { class: 'n' }, String(c.n))))),
     ov.known && !ov.only ? el('div', { class: 'ov-line' }, el('b', {}, String(ov.open)), ` of the ${ov.known} with known hours are open now.`) : null,
-    ov.thick ? el('div', { class: 'ov-line' }, 'Most places lie ', el('b', {}, around(ov.thick)), ` from ${ov.from}${ov.thick.cat ? ` — mostly ${catName(ov.thick.cat)}` : ''}.`) : null,
+    ov.thick ? el('div', { class: 'ov-line' }, 'Most places lie ', el('b', {}, around(ov.thick)), ` from ${ov.from}${ov.thick.cat ? `, mostly ${catName(ov.thick.cat)}` : ''}.`) : null,
     top.length ? el('h3', { style: 'margin-top:10px' }, 'Cuisines here') : null,
     top.length ? el('div', { class: 'ov-cuisines' }, ...top.map(chip)) : null,
     local.length ? el('div', { class: 'ov-line' }, 'Local: ', el('b', {}, local.map((c) => c.label).join(', ')), '.') : null,
@@ -676,7 +676,7 @@ export function renderCatFilters(container, { cats = [], on = [], onEdit, onNew 
     ...cats.map((c) => el('div', { class: 'cat-row', dataset: { catRow: c.id } },
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: on.includes(c.id), dataset: { cat: c.id } }), ` ${c.name}`),
       el('button', { type: 'button', class: 'btn text small', onClick: () => onEdit(c) }, 'Edit'))),
-    el('button', { type: 'button', class: 'btn text small', dataset: { act: 'new-cat' }, title: 'A set of cuisines, dishes and words — spicy, not European, your favourites — to filter by', onClick: onNew }, 'New category'),
+    el('button', { type: 'button', class: 'btn text small', dataset: { act: 'new-cat' }, title: 'A set of cuisines, dishes and words (spicy, not European, your favourites) to filter by', onClick: onNew }, 'New category'),
   );
 }
 
@@ -704,7 +704,7 @@ export function renderCatEditor(container, { cat, preview, onSave, onDelete, onC
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'sheet-head' }, el('h2', {}, draft.id ? 'Edit category' : 'New category'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
     el('div', { class: 'sheet-body' },
-      el('p', { class: 'note' }, 'A set of things you like to find, to switch on in Filters. Each term is read the way a search is — a cuisine brings its dishes and its region, a word what it means — and places that fit any of them count, the heavier terms more.'),
+      el('p', { class: 'note' }, 'A set of things you like to find, to switch on in Filters. Each term is read the way a search is (a cuisine brings its dishes and its region, a word what it means), and places that fit any of them count, the heavier terms more.'),
       el('label', {}, 'Name'), name,
       el('label', {}, 'Terms'), terms,
       el('button', { type: 'button', class: 'btn text small', onClick: () => { draft.terms.push({ text: '', w: 2 }); drawTerms(); terms.lastElementChild?.querySelector('input')?.focus(); } }, 'Add a term'),
@@ -781,7 +781,7 @@ function departureBoard(d) {
   const where = d.stops.length > 1 ? ` · ${d.stops.slice(0, 3).join(', ')}` : '';
   out.push(el('div', { class: 'line go-credit', dataset: { line: 'dep-source' } },
     d.live ? `${feedWords(d.source, d.live.at)} Rows without a mark: scheduled times from the timetable on this device${where}.`
-      : d.feedError ? `Scheduled times from the timetable on this device${where} — the city’s live feed ${d.feedError}.`
+      : d.feedError ? `Scheduled times from the timetable on this device${where}: the city’s live feed ${d.feedError}.`
         : `Scheduled times from the timetable on this device${where}.`));
   return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)];
 }
@@ -796,7 +796,7 @@ function goSection(p, go, units) {
   const modeBtn = (mode) => {
     const t = go.times?.[mode];
     const text = shown && shown.mode === mode ? `${toMinutes(shown.seconds)} min` : fmtTravel(t) || MODES[mode];
-    return el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: `route-${mode}` }, 'aria-pressed': 'false', 'aria-label': `${MODES[mode]}: ${text}. Show the way.`, title: `${MODES[mode]} — show the way`, onClick: () => go.onRoute(mode) }, ...lbl(mode, text));
+    return el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: `route-${mode}` }, 'aria-pressed': 'false', 'aria-label': `${MODES[mode]}: ${text}. Show the way.`, title: `${MODES[mode]}: show the way`, onClick: () => go.onRoute(mode) }, ...lbl(mode, text));
   };
   // The way DRAWN to this place is the strip's Route button (its minutes; a second tap clears it) and the map's
   // pill (×): here it is not offered a second time (Jim, 2026-11-21: "button looking like twice"). The row
@@ -809,7 +809,7 @@ function goSection(p, go, units) {
       drawn === 'walk' ? null : modeBtn('walk'), drawn === 'bike' ? null : modeBtn('bike'),
       (go.canPlan || go.canTransit) && drawn !== 'transit' ? el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: 'transit' }, 'aria-pressed': 'false', title: 'Journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', planned ? `${toMinutes((planned.arr - planned.dep) / 1000)} min` : go.times?.transit ? fmtTravel(go.times.transit) : go.canPlan ? 'Transit' : 'Transit times')) : null,
       // Driving (Jim, 2026-11-22): eumaps has no driving routes yet — a hand-off to Google Maps, said on the button.
-      el('a', { class: 'btn text with-icon small', dataset: { act: 'drive' }, href: directionsUrl(p, 'drive'), target: '_blank', rel: 'noopener', title: 'Driving directions open in Google Maps, from where you are — eumaps has no driving routes of its own yet' }, ...lbl('car', 'Drive (in Google Maps)'))),
+      el('a', { class: 'btn text with-icon small', dataset: { act: 'drive' }, href: directionsUrl(p, 'drive'), target: '_blank', rel: 'noopener', title: 'Driving directions open in Google Maps, from where you are: eumaps has no driving routes of its own yet' }, ...lbl('car', 'Drive (in Google Maps)'))),
     // Transit never just vanishes: where neither a timetable nor a server can answer, that is said, with what to do.
     !(go.canPlan || go.canTransit) && drawn !== 'transit' ? el('div', { class: 'line go-no-transit', dataset: { line: 'no-transit' } },
       icon('transit'), el('span', {}, go.transitWhy || 'Transit: no timetable for this city is on this device.'),
@@ -838,7 +838,7 @@ function goSection(p, go, units) {
         ? tr.journeys.map((j) => el('div', { class: `journey${j.cancelled ? ' is-cancelled' : ''}` },
           el('div', { class: 'line' }, journeyLine(j), j.live ? el('span', { class: 'live', title: 'Includes live running information' }, 'live') : null, j.cancelled ? el('span', { class: 'closed' }, ' · cancelled') : null),
           j.from ? el('div', { class: 'line sub' }, `from ${j.from}${j.track ? `, platform ${j.track}` : ''} · arrive ${clock(j.end, go.tz)}`) : null))
-        : el('div', { class: 'line' }, 'No transit data here — this server knows no journey to this place now.'),
+        : el('div', { class: 'line' }, 'No transit data here. This server knows no journey to this place now.'),
       tr.walk ? el('div', { class: 'line sub' }, `On foot all the way: ${toMinutes(tr.walk.seconds)} min.`) : null,
       el('div', { class: 'line go-credit' }, tr.credit)));
   }
@@ -972,7 +972,7 @@ export function renderTimetables(t) {
     const wantsRefresh = st.state === 'ending' || st.state === 'ended' || !!newer;
     out.push(el('div', { class: 'tt-city', dataset: { city: c.id } },
       el('div', { class: 'kept-row' },
-        el('span', { class: 'kept-name' }, el('strong', {}, c.name), ` · ${when}${newer ? ` — a newer one runs to ${shelfDay(newer.end, now)}` : ''}`),
+        el('span', { class: 'kept-name' }, el('strong', {}, c.name), ` · ${when}${newer ? ` (a newer one runs to ${shelfDay(newer.end, now)})` : ''}`),
         el('span', { class: 'tt-acts' },
           wantsRefresh ? el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'tt-refresh', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onRefresh(c.id) }, 'Refresh') : null,
           el('button', { type: 'button', class: 'btn text small', dataset: { act: 'tt-remove', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onRemove(c.id) }, 'Remove'))),
@@ -980,7 +980,7 @@ export function renderTimetables(t) {
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: isKept(c), dataset: { act: 'tt-kept', city: c.id }, onChange: (e) => t.onKept?.(c.id, e.target.checked) }), ' Keep on this device'),
       isKept(c)
         ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!c.keepUp, dataset: { act: 'tt-keep', city: c.id }, onChange: (e) => t.onKeepUp(c.id, e.target.checked) }), ' Keep up to date')
-        : el('p', { class: 'note', dataset: { line: `tt-away-${c.id}` } }, `Got because you were here. Removed after ${TIMETABLES.awayDays} days away${t.here && inBox(c, t.here.lat, t.here.lon) ? ' — you are in it now; while you are, it refreshes itself in its last week' : c.seen ? ` — last here ${new Date(c.seen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}.`),
+        : el('p', { class: 'note', dataset: { line: `tt-away-${c.id}` } }, `Got because you were here. Removed after ${TIMETABLES.awayDays} days away${t.here && inBox(c, t.here.lat, t.here.lon) ? '. You are in it now; while you are, it refreshes itself in its last week' : c.seen ? ` (last here ${new Date(c.seen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})` : ''}.`),
       el('p', { class: 'note' }, `${sizeWords(c.bytes)} on this device${credit(c) ? ` · ${credit(c)}` : ''}`),
       progress(c.id), note(c.id)));
   }
@@ -1028,7 +1028,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         return s;
       })()),
       el('h3', {}, 'Places'),
-      el('p', { class: 'note' }, `A baked food layer (bake/bake.py) is a folder of OpenStreetMap food places served as plain files: where it covers, a whole city loads in one quick download and Overpass is left alone. Leave empty for the layer bundled with the app and eumaps’ own published one (${HOSTED_LAYER}) — whichever was baked later.`),
+      el('p', { class: 'note' }, `A baked food layer (bake/bake.py) is a folder of OpenStreetMap food places served as plain files: where it covers, a whole city loads in one quick download and Overpass is left alone. Leave empty for the layer bundled with the app and eumaps’ own published one (${HOSTED_LAYER}), whichever was baked later.`),
       field('Food layer address', el('input', { type: 'url', value: prefs.foodLayerUrl || '', placeholder: HOSTED_LAYER, dataset: { pref: 'foodLayerUrl' }, onChange: (e) => onChange('foodLayerUrl', e.target.value.trim()) })),
       // Outside a baked layer places are asked of public OpenStreetMap (Overpass) servers, in this order.
       el('details', { class: 'more', open: prefs.liveEndpoints ? true : null },
@@ -1037,7 +1037,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         field('Server addresses', el('textarea', { rows: String(Math.max(3, liveDefaults.length)), spellcheck: 'false', autocapitalize: 'off', placeholder: liveDefaults.join('\n'), dataset: { pref: 'liveEndpoints' }, onChange: (e) => onChange('liveEndpoints', e.target.value.trim()) }, prefs.liveEndpoints || '')),
       ),
       el('h3', {}, 'Getting there'),
-      el('p', { class: 'note' }, `${graphInfo} Minutes are worked out at ${ROUTE.speeds.walkKmh} km/h on foot (stairs at half) and ${ROUTE.speeds.bikeKmh} km/h by bike (${ROUTE.speeds.bikeUnpavedKmh} on loose ground); where no street network is on this device they are estimates — the straight-line distance × ${ROUTE.detour} — and say “about”.`),
+      el('p', { class: 'note' }, `${graphInfo} Minutes are worked out at ${ROUTE.speeds.walkKmh} km/h on foot (stairs at half) and ${ROUTE.speeds.bikeKmh} km/h by bike (${ROUTE.speeds.bikeUnpavedKmh} on loose ground); where no street network is on this device they are estimates (the straight-line distance × ${ROUTE.detour}) and say “about”.`),
       field('Travel times on the list', (() => {
         const s = el('select', { dataset: { pref: 'travelMode' }, onChange: (e) => onChange('travelMode', e.target.value) });
         for (const [v, l] of TRAVEL_MODES) s.append(el('option', { value: v, selected: (prefs.travelMode || 'walk') === v }, l));
@@ -1048,33 +1048,33 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ...renderTimetables(timetables),
       // A city's OWN live feeds (GTFS-Realtime), where its timetable came with them: nothing about you is sent.
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.transitFeeds !== false, dataset: { pref: 'transitFeeds' }, onChange: (e) => onChange('transitFeeds', e.target.checked) }), ' Live times from a city’s own feed'),
-      el('p', { class: 'note', dataset: { line: 'transit-feeds' } }, 'Where a city’s timetable comes with its operator’s live feed, eumaps downloads that feed — the whole of it, as any visitor would — while a journey or a stop’s departures are open, at most once a minute, and shows delays, cancellations and service alerts with how old they are. Nothing about you, your position or your journey is sent. Without a connection, the scheduled times.'),
+      el('p', { class: 'note', dataset: { line: 'transit-feeds' } }, 'Where a city’s timetable comes with its operator’s live feed, eumaps downloads that feed (the whole of it, as any visitor would) while a journey or a stop’s departures are open, at most once a minute, and shows delays, cancellations and service alerts with how old they are. Nothing about you, your position or your journey is sent. Without a connection, the scheduled times.'),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!prefs.transitLive, dataset: { pref: 'transitLive' }, onChange: (e) => onChange('transitLive', e.target.checked) }), ' Live delays and alternatives'),
-      el('p', { class: 'note', dataset: { line: 'transit-live' } }, `When you open a transit journey, asks ${hostOf(liveServer({ ...prefs, transitLive: true }) || ROUTE.services.transit.suggest)} once: the journey’s first and last STOP and its time — not where you are, not where you are going, not who you are. It answers with delays, cancellations, platform changes and a live alternative; if it cannot, the scheduled times stay. The server is the “Transit journeys server” below${prefs.transitUrl ? '' : ' (empty: Transitous, a community-run service for open-source apps — transitous.org)'}.`),
+      el('p', { class: 'note', dataset: { line: 'transit-live' } }, `When you open a transit journey, asks ${hostOf(liveServer({ ...prefs, transitLive: true }) || ROUTE.services.transit.suggest)} once: the journey’s first and last STOP and its time. Not where you are, not where you are going, not who you are. It answers with delays, cancellations, platform changes and a live alternative; if it cannot, the scheduled times stay. The server is the “Transit journeys server” below${prefs.transitUrl ? '' : ' (empty: Transitous, a community-run service for open-source apps: transitous.org)'}.`),
       // Transitous asks the apps that use it to name a contact; on the web build this page is what names it.
       el('p', { class: 'note', dataset: { line: 'transit-contact' } }, `eumaps is open source and non-commercial; its contact for transit servers: ${TRANSITOUS_CONTACT}.`),
       // Servers are asked only on a tap, after saying what is sent. Their addresses are settings, like the live servers'.
       el('details', { class: 'more', dataset: { line: 'servers' }, open: focus === 'names' || prefs.routeWalkUrl || prefs.routeBikeUrl || prefs.transitUrl || prefs.nameSearchUrl || Object.keys(prefs.routeConsent || {}).length ? true : null },
         el('summary', {}, 'Routing, transit and place-name servers'),
-        el('p', { class: 'note' }, 'Where no street network is on this device, eumaps can ask a routing server — only when you tap “Get exact minutes” or a route button, one request per tap, and only after telling you what is sent to whom. Switched off, those taps use the estimate and the Google Maps hand-off instead.'),
+        el('p', { class: 'note' }, 'Where no street network is on this device, eumaps can ask a routing server: only when you tap “Get exact minutes” or a route button, one request per tap, and only after telling you what is sent to whom. Switched off, those taps use the estimate and the Google Maps hand-off instead.'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.routeAsk !== false, dataset: { pref: 'routeAsk' }, onChange: (e) => onChange('routeAsk', e.target.checked) }), ' Allow asking a routing server (walking, cycling)'),
         field('Walking routes server', el('input', { type: 'url', value: prefs.routeWalkUrl || '', placeholder: ROUTE.services.walk.url, dataset: { pref: 'routeWalkUrl' }, onChange: (e) => onChange('routeWalkUrl', e.target.value.trim()) })),
         field('Cycling routes server', el('input', { type: 'url', value: prefs.routeBikeUrl || '', placeholder: ROUTE.services.bike.url, dataset: { pref: 'routeBikeUrl' }, onChange: (e) => onChange('routeBikeUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, 'An OSRM server’s address up to its profile (…/routed-foot). Empty = the built-in one: the OpenStreetMap community’s routing server run by FOSSGIS — at most one request a second, no heavy use.'),
+        el('p', { class: 'note' }, 'An OSRM server’s address up to its profile (…/routed-foot). Empty = the built-in one: the OpenStreetMap community’s routing server run by FOSSGIS (at most one request a second, no heavy use).'),
         el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.transitAsk !== false, dataset: { pref: 'transitAsk' }, onChange: (e) => onChange('transitAsk', e.target.checked) }), ' Allow asking a transit server'),
         field('Transit journeys server', el('input', { type: 'url', value: prefs.transitUrl || '', placeholder: 'none set', dataset: { pref: 'transitUrl' }, onChange: (e) => onChange('transitUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, 'The address of a MOTIS “plan” service. None is built in: the community-run Transitous asks the apps that use it to be open source, non-commercial, and to name a contact — your call to make for this device.'),
+        el('p', { class: 'note' }, 'The address of a MOTIS “plan” service. None is built in: the community-run Transitous asks the apps that use it to be open source, non-commercial, and to name a contact: your call to make for this device.'),
         prefs.transitUrl ? null : el('button', { type: 'button', class: 'btn text small', dataset: { act: 'use-transitous' }, onClick: () => onChange('transitUrl', ROUTE.services.transit.suggest) }, 'Use Transitous'),
         field('Timetables address', el('input', { type: 'url', value: prefs.timetablesUrl || '', placeholder: timetables?.home || '', dataset: { pref: 'timetablesUrl' }, onChange: (e) => onChange('timetablesUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, 'Where the list of city timetables (catalogue.json, written by bake/bake_transit.py) is read from — when you open “Timetables for a city” or tap Refresh, and at most once a day while eumaps knows where you are (to find the city you are in; where you are is not sent). Empty = eumaps’ own.'),
+        el('p', { class: 'note' }, 'Where the list of city timetables (catalogue.json, written by bake/bake_transit.py) is read from: when you open “Timetables for a city” or tap Refresh, and at most once a day while eumaps knows where you are (to find the city you are in; where you are is not sent). Empty = eumaps’ own.'),
         // Finding a town, a street or a place by name where no gazetteer is on the device (names.js).
         el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.nameAsk !== false, dataset: { pref: 'nameAsk' }, onChange: (e) => onChange('nameAsk', e.target.checked) }), ' Allow asking a place-name server'),
         field('Place-name search server', el('input', { type: 'url', value: prefs.nameSearchUrl || '', placeholder: 'none set', dataset: { pref: 'nameSearchUrl' }, onChange: (e) => onChange('nameSearchUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, `${namesInfo} None is built in: until one is set here, names elsewhere are not searched. With one, “Search place names” under a search asks it — only on that tap, only the words you typed, one request, the answer kept on this device; never while you type. Once you have agreed to it, it is also asked which region a searched area is in where this device knows only the country (the area’s middle, to about 1 km, once per area, kept a year) — that is what makes a regional kitchen “local”. Any server that answers Nominatim’s “search” works here.`),
+        el('p', { class: 'note' }, `${namesInfo} None is built in: until one is set here, names elsewhere are not searched. With one, “Search place names” under a search asks it: only on that tap, only the words you typed, one request, the answer kept on this device; never while you type. Once you have agreed to it, it is also asked which region a searched area is in where this device knows only the country (the area’s middle, to about 1 km, once per area, kept a year): that is what makes a regional kitchen “local”. Any server that answers Nominatim’s “search” works here.`),
         // Opt-in, like Transitous: the public service's conditions, in two short lines, then the button.
         ...(prefs.nameSearchUrl ? [] : [
           el('p', { class: 'note', dataset: { line: 'osm-names-1' } }, 'OpenStreetMap’s name search (Nominatim) is run by the OpenStreetMap Foundation for light use: at most one request a second, no auto-complete.'),
-          el('p', { class: 'note', dataset: { line: 'osm-names-2' } }, `It may ask apps to stop using it, and it is not for building into apps as a general lookup — your call to make for this device (${ROUTE.services.names.about}).`),
+          el('p', { class: 'note', dataset: { line: 'osm-names-2' } }, `It may ask apps to stop using it, and it is not for building into apps as a general lookup: your call to make for this device (${ROUTE.services.names.about}).`),
           el('button', { type: 'button', class: 'btn text small', dataset: { act: 'use-osm-names' }, onClick: () => onChange('nameSearchUrl', ROUTE.services.names.suggest) }, 'Use OpenStreetMap’s name search'),
         ]),
         ...Object.entries(prefs.routeConsent || {}).map(([host, when]) => el('div', { class: 'kept-row', dataset: { consent: host } },
@@ -1101,7 +1101,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ...(routinePlaces ? [
         el('h3', {}, 'eumeter'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!routinePlaces.on, dataset: { pref: 'routinePlaces' }, onChange: (e) => onChange('routinePlaces', e.target.checked) }), ' Saved places for eumeter’s routines'),
-        el('p', { class: 'note', dataset: { line: 'routine-places' } }, `eumeter can run a routine when you arrive at or leave one of your saved places${routinePlaces.count ? ` (${routinePlaces.count} now)` : ''}. Only a place’s name and the moment are told to eumeter on this phone — never where it is or where you are. ${record?.recording ? 'With “Record where I go” on, it works with eumaps closed too.' : 'It works while the map follows you (◎, with eumaps open) — and with eumaps closed once “Record where I go” is on.'}`),
+        el('p', { class: 'note', dataset: { line: 'routine-places' } }, `eumeter can run a routine when you arrive at or leave one of your saved places${routinePlaces.count ? ` (${routinePlaces.count} now)` : ''}. Only a place’s name and the moment are told to eumeter on this phone, never where it is or where you are. ${record?.recording ? 'With “Record where I go” on, it works with eumaps closed too.' : 'It works while the map follows you (◎, with eumaps open), and with eumaps closed once “Record where I go” is on.'}`),
       ] : []),
       // "Record where I go" (Android app only, record.js): off until the person says yes.
       ...(record ? [
@@ -1129,7 +1129,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         el('button', { type: 'button', class: 'btn text small', onClick: () => onRemoveKept(k.id) }, 'Remove'))),
       el('h3', {}, 'What leaves this phone'),
       el('ul', { class: 'leaves' }, ...whatLeaves(prefs, liveDefaults, record).map((t) => el('li', {}, t))),
-      el('p', { class: 'note', style: 'margin-top:16px' }, 'Places from OpenStreetMap: a baked layer where there is one, live servers elsewhere, cached per tile for a week. No account, no analytics. Saved places, taught words and what you searched stay on this device. Reviews are never downloaded — the Google Maps button hands you over.'),
+      el('p', { class: 'note', style: 'margin-top:16px' }, 'Places from OpenStreetMap: a baked layer where there is one, live servers elsewhere, cached per tile for a week. No account, no analytics. Saved places, taught words and what you searched stay on this device. Reviews are never downloaded: the Google Maps button hands you over.'),
       el('div', { class: 'motto' }, 'eumaps · part of the eu family'),
     ),
   );
@@ -1150,29 +1150,29 @@ export function whatLeaves(prefs = {}, liveDefaults = [], record = null) {
     'Nothing, for walking and cycling minutes and routes where a street network is on this device (the baked regions): they are worked out here.',
     'Nothing, for estimates (“about N min”): arithmetic on this device.',
     'The map picture: the tile server (OpenFreeMap) is asked for the map tiles of what you look at.',
-    `Places outside a baked layer: on an explicit search, the searched rectangle goes to one public OpenStreetMap server${live.length ? ` (${live.join(', ')})` : ''} — with it, for a search beyond food, WHICH kinds of place were asked for (as OpenStreetMap tags) or the one word of a name search; never your words as typed.`,
+    `Places outside a baked layer: on an explicit search, the searched rectangle goes to one public OpenStreetMap server${live.length ? ` (${live.join(', ')})` : ''}. With it, for a search beyond food, WHICH kinds of place were asked for (as OpenStreetMap tags) or the one word of a name search; never your words as typed.`,
     'Nothing, for which country a searched area is in: a small map of the world’s countries is part of the app, and a baked region names itself. (It decides whose words stand on the signs, what a kind of shop sells there and which clock opening hours run on.)',
     'Nothing, for finding a town, a street or a place by name inside a baked region: the gazetteer is on this device. Nothing for “what is here”, saved places or taught words either.',
     names.length
-      ? `Place names elsewhere: only when you tap “Search place names”, and only after you agreed — the words you typed and your phone’s language go to ${names.join(', ')}. One request per tap, never while typing; not your position. And, once you have agreed: when you search an area whose country or region this device cannot tell by itself, the middle of that area (rounded to about 1 km) goes there once, to learn the region — the answer is kept a year. ${consent.some((h) => names.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
-      : prefs.nameAsk === false ? 'Place names from a server: switched off — nothing is sent.' : 'Place names from a server: no server is set — nothing is sent.',
+      ? `Place names elsewhere: only when you tap “Search place names”, and only after you agreed. The words you typed and your phone’s language go to ${names.join(', ')}. One request per tap, never while typing; not your position. And, once you have agreed: when you search an area whose country or region this device cannot tell by itself, the middle of that area (rounded to about 1 km) goes there once, to learn the region. The answer is kept a year. ${consent.some((h) => names.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
+      : prefs.nameAsk === false ? 'Place names from a server: switched off. Nothing is sent.' : 'Place names from a server: no server is set. Nothing is sent.',
     routing.length
-      ? `Routes and “exact minutes”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
-      : 'Routes and “exact minutes” from a server: switched off — nothing is sent.',
+      ? `Routes and “exact minutes”: only when you tap for them, and only after you agreed. Your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
+      : 'Routes and “exact minutes” from a server: switched off. Nothing is sent.',
     'Nothing, for transit journeys and “By transit” minutes where a timetable is on this device: they are worked out here.',
     prefs.transitFeeds !== false
-      ? 'A city’s own live feed (where its timetable has one): downloaded whole from its operator while a journey or a stop’s departures are open, at most once a minute — nothing is sent with it.'
-      : 'A city’s own live feed: switched off — nothing is downloaded.',
+      ? 'A city’s own live feed (where its timetable has one): downloaded whole from its operator while a journey or a stop’s departures are open, at most once a minute. Nothing is sent with it.'
+      : 'A city’s own live feed: switched off. Nothing is downloaded.',
     prefs.transitLive
-      ? `Live transit delays: switched on — each time you open a journey from the timetable on this device, its first and last stop and its time go to ${hostOf(liveServer(prefs))}. Not your position, not the place.`
-      : 'Live transit delays: switched off — nothing is sent.',
+      ? `Live transit delays: switched on. Each time you open a journey from the timetable on this device, its first and last stop and its time go to ${hostOf(liveServer(prefs))}. Not your position, not the place.`
+      : 'Live transit delays: switched off. Nothing is sent.',
     transit.length
-      ? `Transit times: only when you tap for them, after you agreed — your starting point and the place go to ${transit.join(', ')}. ${consent.some((h) => transit.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
-      : 'Transit times from a server: no server is set — nothing is sent.',
+      ? `Transit times: only when you tap for them, after you agreed. Your starting point and the place go to ${transit.join(', ')}. ${consent.some((h) => transit.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
+      : 'Transit times from a server: no server is set. Nothing is sent.',
     'A tap on a Google Maps button opens Google Maps with that place (and, for directions, the way of travelling); from then on it is Google’s app.',
-    prefs.proxyUrl ? `Google ratings and ranks: through your group proxy (${hostOf(prefs.proxyUrl)}) — the search words and the searched area.` : 'Google: nothing. No proxy is set.',
+    prefs.proxyUrl ? `Google ratings and ranks: through your group proxy (${hostOf(prefs.proxyUrl)}). The search words and the searched area.` : 'Google: nothing. No proxy is set.',
     record?.wanted
-      ? 'Your location: read by the map after you tap the location button, and — with “Record where I go” on — kept in the background, in eumaps on this phone. It is not sent anywhere except inside the requests above; the record leaves eumaps only through eusync, to your own devices.'
+      ? 'Your location: read by the map after you tap the location button, and, with “Record where I go” on, kept in the background, in eumaps on this phone. It is not sent anywhere except inside the requests above; the record leaves eumaps only through eusync, to your own devices.'
       : 'Your location is read only after you tap the location button, and is not sent anywhere except inside the requests above.',
   ];
   return out;

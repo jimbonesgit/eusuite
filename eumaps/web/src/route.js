@@ -84,7 +84,7 @@ export const ROUTE = {
       id: 'transit', kind: 'motis', pref: 'transitUrl', label: 'Transit journeys',
       url: '', suggest: 'https://api.transitous.org/api/v6/plan',
       operator: 'the transit server', about: 'https://transitous.org/api/',
-      credit: 'Timetables through this server — for Transitous: transitous.org/sources · © OpenStreetMap contributors',
+      credit: 'Timetables through this server (for Transitous: transitous.org/sources) · © OpenStreetMap contributors',
     },
     // Finding a town, a street or a place by NAME where no gazetteer is baked (names.js).
     // NO DEFAULT (Jim, 2026-11-17) — opt-in, like transit: with no address set nothing is
@@ -154,12 +154,12 @@ export function minutesLegend({ mode = 'walk', measured = 0, estimated = 0, serv
     : `${s.walkKmh} km/h, stairs at half that`;
   const est = `“about N min” is an estimate: the straight-line distance × ${cfg.detour} at ${mode === 'bike' ? s.bikeKmh : s.walkKmh} km/h`;
   if (mode === 'transit') {
-    return `Minutes by public transport, leaving now from ${originName}: worked out on this device from the scheduled times of the baked timetable (no live delays), walking to and from the stops at ${s.walkKmh} km/h on the straight line × ${cfg.detour} — or on foot all the way when that is quicker.${estimated ? ` Places beyond the timetable’s reach: ${est}.` : ''}`;
+    return `Minutes by public transport, leaving now from ${originName}: worked out on this device from the scheduled times of the baked timetable (no live delays), walking to and from the stops at ${s.walkKmh} km/h on the straight line × ${cfg.detour}, or on foot all the way when that is quicker.${estimated ? ` Places beyond the timetable’s reach: ${est}.` : ''}`;
   }
   const parts = [];
   if (measured) parts.push(`Minutes without “about” are measured on this device along OpenStreetMap’s streets and paths from ${originName} (${pace}; no hills, no waiting at crossings).`);
   if (server) parts.push(`${server} at the head of the list ${server === 1 ? 'was' : 'were'} measured by the routing server you asked.`);
-  if (estimated || !measured) parts.push(measured || server ? `${est} — for places the measured network does not reach.` : `${est}, from ${originName}. There is no street network on this device for this area.`);
+  if (estimated || !measured) parts.push(measured || server ? `${est}, for places the measured network does not reach.` : `${est}, from ${originName}. There is no street network on this device for this area.`);
   return parts.join(' ');
 }
 
@@ -305,8 +305,8 @@ export function consentText(what, host, { n = ROUTE.tableMax, cfg = ROUTE, opera
       title: `Ask ${host}?`,
       lines: [
         `What is sent: the words you typed${q ? ` (“${q}”)` : ''} and the language your phone is set to.`,
-        `To: ${host}${operator ? ` — ${operator}` : ''}. Like any server it also sees your network address, and that the request comes from eumaps.${about ? ` Its rules for apps: ${about}` : ''}`,
-        'When: once, now. After this, only each time you tap “Search place names” again — never while you type. Answers are kept on this device and reused.',
+        `To: ${host}${operator ? ` (${operator})` : ''}. Like any server it also sees your network address, and that the request comes from eumaps.${about ? ` Its rules for apps: ${about}` : ''}`,
+        'When: once, now. After this, only each time you tap “Search place names” again, never while you type. Answers are kept on this device and reused.',
         'Also, from now on: when you search an area whose country or region this device cannot tell by itself, the middle of that area (rounded to about 1 km) is sent there once, to learn which country and region it is. Kept a year, so each area is asked once.',
         'Not sent: where you are, who you are.',
         'You can withdraw this in Settings › Getting there.',
@@ -323,8 +323,8 @@ export function consentText(what, host, { n = ROUTE.tableMax, cfg = ROUTE, opera
     title: `Ask ${host}?`,
     lines: [
       `What is sent: ${sent}`,
-      `To: ${host}${operator ? ` — ${operator}` : ''}. Like any server it also sees your network address, and that the request comes from eumaps.`,
-      'When: once, now. After this, only each time you tap this again — never in the background, never for the whole list by itself. Answers are kept on this device and reused.',
+      `To: ${host}${operator ? ` (${operator})` : ''}. Like any server it also sees your network address, and that the request comes from eumaps.`,
+      'When: once, now. After this, only each time you tap this again, never in the background, never for the whole list by itself. Answers are kept on this device and reused.',
       'Not sent: your search words, who you are, where you have been.',
       'You can withdraw this in Settings › Getting there.',
     ],
@@ -335,10 +335,10 @@ export function consentText(what, host, { n = ROUTE.tableMax, cfg = ROUTE, opera
 /** A failure, said plainly. */
 export function routeMessage(e) {
   if (!(e instanceof RouteError)) return `Could not get it: ${e?.message || e}`;
-  const wait = e.retryS ? ` — left alone for ${e.retryS >= 90 ? `${Math.round(e.retryS / 60)} min` : `${Math.round(e.retryS)} s`}` : '';
+  const wait = e.retryS ? `, left alone for ${e.retryS >= 90 ? `${Math.round(e.retryS / 60)} min` : `${Math.round(e.retryS)} s`}` : '';
   return {
     off: 'No server is set for this (Settings › Getting there).',
-    offline: 'No network — this needs a connection.',
+    offline: 'No network. This needs a connection.',
     wait: `${e.host} is resting after a refusal${wait}.`,
     limit: `${e.host}: too many requests${wait}.`,
     busy: `${e.host} is busy (${e.detail})${wait}.`,

@@ -22,7 +22,7 @@
     {"id": "shop_inside", "label": "Shops", "phrase": "has shops inside", "tagged": [], "at": {"station": "usually", "airport": "definition", "mall": "definition", "fuel": "definition", "museum": "usually", "hospital": "sometimes", "zoo": "usually", "camp_site": "sometimes"}}
   ],
   "hours": [
-    {"kind": "bakery", "note": "Bakeries open early — about 6 or 7 — and close by early evening; on Sundays, mornings only where at all."},
+    {"kind": "bakery", "note": "Bakeries open early (about 6 or 7) and close by early evening; on Sundays, mornings only where at all."},
     {"kind": "supermarket", "note": "Supermarkets keep the longest ordinary shop hours; in Germany and much of Europe they are closed on Sundays."},
     {"kind": "convenience", "note": "Convenience stores and late shops are open when supermarkets are not, often past midnight."},
     {"kind": "kiosk", "note": "Kiosks keep long hours, often into the night."},
@@ -33,7 +33,7 @@
     {"kind": "pub", "note": "Pubs open from the afternoon and run late."},
     {"kind": "nightclub", "note": "Clubs open late in the evening, mostly at weekends."},
     {"kind": "biergarten", "note": "Beer gardens are seasonal and open in fair weather."},
-    {"kind": "ice_cream", "note": "Ice cream parlours are often seasonal — shut in winter."},
+    {"kind": "ice_cream", "note": "Ice cream parlours are often seasonal: shut in winter."},
     {"kind": "butcher", "note": "Butchers keep short hours and often close on Saturday afternoons."}
   ]
 }

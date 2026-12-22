@@ -27,7 +27,7 @@
     {"signal": "tag:name=*", "add": 0.1, "says": "named"}
   ],
   "kinds": [
-    {"id": "pharmacy", "label": "Pharmacy", "group": "everyday", "tags": ["amenity=pharmacy", "healthcare=pharmacy"], "hours": "Pharmacies keep shop hours. Which one has emergency (night and Sunday) service rotates and is not in OpenStreetMap: eumaps cannot infer it — the notice on any pharmacy's door names tonight's."},
+    {"id": "pharmacy", "label": "Pharmacy", "group": "everyday", "tags": ["amenity=pharmacy", "healthcare=pharmacy"], "hours": "Pharmacies keep shop hours. Which one has emergency (night and Sunday) service rotates and is not in OpenStreetMap: eumaps cannot infer it. The notice on any pharmacy's door names tonight's."},
     {"id": "atm", "label": "Cash machine", "group": "everyday", "tags": ["amenity=atm"], "hours": "Cash machines on a street front are usually reachable day and night; ones inside a branch or a shop only while it is open."},
     {"id": "bank", "label": "Bank", "group": "everyday", "tags": ["amenity=bank"], "hours": "Bank counters keep short weekday hours; the lobby with the machines is often open longer."},
     {"id": "bureau_de_change", "label": "Money exchange", "group": "everyday", "tags": ["amenity=bureau_de_change", "amenity=money_transfer"]},
@@ -67,7 +67,7 @@
 
     {"id": "mall", "label": "Shopping centre", "group": "shops", "tags": ["shop=mall"], "prom": 0.4, "rank": "prominence", "gaz": true, "hours": "Shopping centres keep the longest shop hours around; the shops inside may close earlier than the doors."},
     {"id": "department_store", "label": "Department store", "group": "shops", "tags": ["shop=department_store"], "prom": 0.4, "rank": "prominence", "gaz": true},
-    {"id": "chemist", "label": "Drugstore", "group": "shops", "tags": ["shop=chemist"], "hours": "Drugstores (Drogerie: toiletries, household, baby goods — no prescription medicines in Germany) keep long shop hours."},
+    {"id": "chemist", "label": "Drugstore", "group": "shops", "tags": ["shop=chemist"], "hours": "Drugstores (Drogerie: toiletries, household, baby goods; no prescription medicines in Germany) keep long shop hours."},
     {"id": "clothes", "label": "Clothes shop", "group": "shops", "tags": ["shop=clothes", "shop=fashion", "shop=boutique"]},
     {"id": "shoes", "label": "Shoe shop", "group": "shops", "tags": ["shop=shoes"]},
     {"id": "books", "label": "Bookshop", "group": "shops", "tags": ["shop=books"]},

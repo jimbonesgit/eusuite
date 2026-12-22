@@ -5,7 +5,7 @@
   "vibes": [
     {"id": "late_night", "label": "Late night", "aliases": ["late", "late night", "open late", "midnight", "after hours", "nachts", "spät", "tarde", "nocturno", "notte", "tard", "nuit", "深夜", "夜宵", "심야", "đêm"],
      "rules": [
-       {"signal": "open_after:23:00", "weight": 1.0, "confidence": 0.75, "note": "open past 23:00 (hours from OSM — may be stale)"},
+       {"signal": "open_after:23:00", "weight": 1.0, "confidence": 0.75, "note": "open past 23:00 (hours from OSM, may be stale)"},
        {"signal": "open_after:01:00", "weight": 0.6, "confidence": 0.75, "note": "open past 01:00"},
        {"signal": "kind:bar", "weight": 0.35, "confidence": 0.6, "note": "bars keep late hours"},
        {"signal": "kind:pub", "weight": 0.3, "confidence": 0.6, "note": "pubs keep late hours"},
@@ -162,7 +162,7 @@
      ]},
     {"id": "quiet", "label": "Quiet", "aliases": ["quiet", "calm", "peaceful", "ruhig", "tranquilo", "tranquillo", "calme", "安静", "静か", "조용한"],
      "rules": [
-       {"signal": "no_tag:smoking", "weight": 0.0, "confidence": 0.0, "note": "nothing in the data says quiet — this vibe leans on names only"},
+       {"signal": "no_tag:smoking", "weight": 0.0, "confidence": 0.0, "note": "nothing in the data says quiet: this vibe leans on names only"},
        {"signal": "kind:cafe", "weight": 0.4, "confidence": 0.5, "note": "a café"},
        {"signal": "tag:cuisine~tea", "weight": 0.5, "confidence": 0.5, "note": "a tea house"},
        {"signal": "name_vibe", "weight": 0.7, "confidence": 0.6, "note": "name suggests calm"}

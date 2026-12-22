@@ -276,7 +276,7 @@ export async function transitTests({ ok, eq, section }) {
     box.append(...renderTransitPlan({ when: { mode: 'now' }, result: { ...r, city: { ...tt.meta, sources: [{ name: 'Town Transit', licence: 'CC0' }] } }, sel: r.journeys.indexOf(j), live: null }, { tz: town.tz, units: 'metric', fmtDist: fmtDistance, on: { onWhen: (w) => seen.push(w), onSelect: (i) => seen.push(i), onClear: () => seen.push('clear') } }));
     const text = box.textContent;
     ok(box.querySelectorAll('.journey-row').length === r.journeys.length && box.querySelector('.journey-row.is-on') && /Tram 1/.test(text) && /Bus 22/.test(text) && /platform 2/.test(text), 'the card: one row per journey, the chosen one lit; its legs with lines and platforms');
-    ok(/Timetable on this device: Town — Town Transit \(CC0\)/.test(text) && /16 Nov – 29 Nov/.test(text), `the credit and the window: ${timetableCredit({ ...tt.meta, sources: [] })}`);
+    ok(/Timetable on this device: Town, from Town Transit \(CC0\)/.test(text) && /16 Nov – 29 Nov/.test(text), `the credit and the window: ${timetableCredit({ ...tt.meta, sources: [] })}`);
     ok(!/live/i.test(text.replace(/deliver/g, '')), 'nothing about live times when they were not asked for (never label an absence)');
     box.querySelector('[data-act="transit-when"]').value = 'arrive'; box.querySelector('[data-act="transit-when"]').dispatchEvent(new Event('change'));
     box.querySelectorAll('.journey-row')[0].click(); box.querySelector('[data-act="clear-transit"]').click();

@@ -25,7 +25,7 @@ export function alertList(alerts, { langs = phoneLangs() } = {}) {
 /** "Live: Town Transit's feed, 40 s old" — or that it is old. */
 export function feedWords(source, at, now = Date.now()) {
   const age = now - at;
-  return `Live times from ${source?.name ? `${source.name}’s` : 'the city’s'} own feed, ${ageWords(age)} old${age > REALTIME.staleMs ? ' — the feed has not been updated lately' : ''}.`;
+  return `Live times from ${source?.name ? `${source.name}’s` : 'the city’s'} own feed, ${ageWords(age)} old${age > REALTIME.staleMs ? '. The feed has not been updated lately' : ''}.`;
 }
 
 const KIND_WORD = { tram: 'Tram', metro: 'Metro', rail: 'Train', bus: 'Bus', ferry: 'Ferry', cable: 'Cable car', funicular: 'Funicular', coach: 'Coach' };
@@ -117,7 +117,7 @@ function dayWords(ymd, plus = 0) {
 export function timetableCredit(city) {
   if (!city) return '';
   const src = (city.sources || []).map((s) => `${s.name}${s.licence ? ` (${s.licence})` : ''}`).join('; ');
-  return `Timetable on this device: ${city.name}${src ? ` — ${src}` : ''}. Scheduled times for ${dayWords(city.start)} – ${dayWords(city.start, city.days - 1)}; walks are estimates (straight line × 1.3 at 4.8 km/h).`;
+  return `Timetable on this device: ${city.name}${src ? `, from ${src}` : ''}. Scheduled times for ${dayWords(city.start)} – ${dayWords(city.start, city.days - 1)}; walks are estimates (straight line × 1.3 at 4.8 km/h).`;
 }
 
 /** One journey as the line of an alternatives list. */
@@ -192,7 +192,7 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
   if (!r) return out;
   if (r.outside && r.city) out.push(el('div', { class: 'line go-error' }, `The timetable on this device runs ${dayWords(r.city.start)} – ${dayWords(r.city.start, r.city.days - 1)}; this day is outside it.`));
   else if (!r.journeys.length && r.walk) out.push(el('div', { class: 'line', dataset: { line: 'walk-wins' } }, `Walking is the way: about ${mins(r.walk.seconds * 1000)} min. No ride ${when.mode === 'arrive' ? 'lets you leave' : 'gets you there'} enough sooner to be worth it.`));
-  else if (!r.journeys.length) out.push(el('div', { class: 'line' }, r.server ? 'No transit data here — this server knows no journey to this place at this time.' : 'No journey by public transport within reach at this time.'));
+  else if (!r.journeys.length) out.push(el('div', { class: 'line' }, r.server ? 'No transit data here. This server knows no journey to this place at this time.' : 'No journey by public transport within reach at this time.'));
   const sel = Math.min(t.sel || 0, Math.max(0, r.journeys.length - 1));
   if (r.journeys.length) {
     out.push(el('div', { class: 'transit-alts', role: 'listbox', 'aria-label': 'Journeys' },
@@ -204,8 +204,8 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
   // live: said only when it was asked
   const lv = t.live;
   if (lv?.busy) out.push(el('div', { class: 'line sub go-busy' }, `Checking live times with ${t.liveHost}…`));
-  else if (lv?.feedError) out.push(el('div', { class: 'line sub', dataset: { line: 'live-feed' } }, `Scheduled times — the city’s live feed ${lv.feedError}.`));
-  else if (lv?.error) out.push(el('div', { class: 'line sub' }, `Live times could not be checked (${lv.error}) — scheduled times shown.`));
+  else if (lv?.feedError) out.push(el('div', { class: 'line sub', dataset: { line: 'live-feed' } }, `Scheduled times: the city’s live feed ${lv.feedError}.`));
+  else if (lv?.error) out.push(el('div', { class: 'line sub' }, `Live times could not be checked (${lv.error}). Scheduled times shown.`));
   else if (lv?.legs && lv.src === 'feed') {
     // the city's own feed (GTFS-Realtime, read on this device): live where it says so, scheduled elsewhere — and how old it is
     const al = alertList(lv.alerts);
@@ -213,7 +213,7 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
     out.push(el('div', { class: 'line sub', dataset: { line: 'live-feed' } }, `${feedWords(lv.source, lv.at)}${lv.anyLive ? '' : ' It has nothing for this journey: scheduled times.'}`));
     if (lv.credit) out.push(el('div', { class: 'line go-credit' }, lv.credit));
   } else if (lv?.legs) {
-    out.push(el('div', { class: 'line sub' }, `Live times from ${lv.host} at ${hm(lv.at, tz)}${lv.anyLive ? '' : ' — it has no live data for this journey'}.`));
+    out.push(el('div', { class: 'line sub' }, `Live times from ${lv.host} at ${hm(lv.at, tz)}${lv.anyLive ? '' : '. It has no live data for this journey'}.`));
     if (lv.alt) out.push(el('div', { class: 'line live-alt' }, el('b', {}, 'Live alternative: '), `${hm(lv.alt.start, tz)} → ${hm(lv.alt.end, tz)} · ${lv.alt.line} · ${changes(lv.alt.changes)}${lv.alt.from ? ` · from ${lv.alt.from}${lv.alt.track ? `, platform ${lv.alt.track}` : ''}` : ''}`));
     out.push(el('div', { class: 'line go-credit' }, lv.credit));
   }

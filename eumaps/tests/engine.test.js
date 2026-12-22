@@ -194,7 +194,7 @@ async function main() {
   const kruaThai = isanHits.find((r) => r.place.name === 'Krua Thai');
   const asiaGarden = isanHits.find((r) => r.place.name === 'Asia Garden');
   ok(kruaThai?.evidence.some((e) => /^cuisine=thai/.test(e.text)), 'a Thai place counts for Isan (Thai is one step up)');
-  ok(asiaGarden?.evidence.some((e) => e.text === 'cuisine=asian (says only Asian — could be Isan)'), 'a broader tag says it could be what was searched');
+  ok(asiaGarden?.evidence.some((e) => e.text === 'cuisine=asian (says only Asian, could be Isan)'), 'a broader tag says it could be what was searched');
   ok(kruaThai?.tier === TIER.POSSIBLE && asiaGarden?.tier === TIER.POSSIBLE && isanHits.indexOf(kruaThai) < isanHits.indexOf(asiaGarden), 'Thai (one step up) and Asian (three) are both possible, the nearer first');
   ok(isanHits[0].place.name === 'Baan Lao Khrua', 'the Isan place leads an Isan search');
   const tagW = (r) => r.evidence.find((e) => /^cuisine=/.test(e.text))?.weight || 0;
@@ -242,7 +242,7 @@ async function main() {
   const kr = kq(mixed, 'korean');
   eq(kr.map((r) => r.place.name), ['Seoul Trip', 'Wok Inn', 'Asia Bistro', 'asiagourmet', 'Sushi Circle'], 'korean: Korean, then East Asian, then Asian, then Asian-with-sushi, then sushi');
   eq(kr.map((r) => r.tier), [TIER.ANSWER, TIER.POSSIBLE, TIER.POSSIBLE, TIER.POSSIBLE_OTHER, TIER.RELATED], 'korean: answer, possible ×2, possible but pointing elsewhere, related');
-  ok(kr[2].evidence.some((e) => e.text === 'cuisine=asian (says only Asian — could be Korean)'), 'an Asian place says it could be Korean');
+  ok(kr[2].evidence.some((e) => e.text === 'cuisine=asian (says only Asian, could be Korean)'), 'an Asian place says it could be Korean');
   const untagged = kq([kp(36, 'Asia Bistro & Supermarkt')], 'korean');
   ok(untagged[0]?.tier === TIER.POSSIBLE, '"Asia" in an untagged name is possible for korean (map-tile places have no cuisine)');
   ok(kq([kp(37, 'Koreanisches Restaurant Arirang')], 'korean')[0]?.direct, '"Koreanisches" (inflected) answers korean');
@@ -959,7 +959,7 @@ async function liveTests() {
     eq([t2.asked().join(''), e3.kind], ['ABC', 'busy'], 'asking again (a person\'s tap) goes to the server not yet asked');
     const e4 = await fails(t2.client.loadBounds(g2.bounds));
     eq([t2.calls.length, e4.kind, e4.waitS], [3, 'wait', LIVE.backoffS.busy[0]], 'with all set aside NOTHING is sent: it says how long to wait');
-    ok(!liveMessage(e4).another && /next try in/.test(liveMessage(e4).text), `message: ${liveMessage(e4).text}`);
+    ok(!liveMessage(e4).another && /Next try in/.test(liveMessage(e4).text), `message: ${liveMessage(e4).text}`);
 
     // Backoff doubles per refusal in a row, up to its ceiling, and a success clears it.
     const g3 = ground(1, 1);

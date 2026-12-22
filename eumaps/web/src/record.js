@@ -31,10 +31,10 @@ export const RECORD_ASKED_PREF = 'recordAsked';
 
 /** The words of the start-at-boot ask and its Settings switch. */
 export const BOOT_QUESTION = 'Start again after the phone restarts?';
-export const BOOT_WORDS = 'After a restart, recording waits until you next open eumaps — unless you say yes here. You can change this in Settings › Where I go.';
+export const BOOT_WORDS = 'After a restart, recording waits until you next open eumaps, unless you say yes here. You can change this in Settings › Where I go.';
 
 /** The words the ask and Settings share: where it is kept, and the only way it leaves. */
-export const KEPT_WORDS = 'It stays in eumaps on this phone. It leaves eumaps only through eusync — your own carrying, to your own devices — and never goes to anyone you don’t share it with.';
+export const KEPT_WORDS = 'It stays in eumaps on this phone. It leaves eumaps only through eusync (your own carrying, to your own devices) and never goes to anyone you don’t share it with.';
 
 /** "Fri 20 Nov" for "2026-11-20", in the phone's language. */
 export function dayWords(date) {
@@ -159,7 +159,7 @@ export function recordController(host) {
       state = recordState();
       if (state?.wanted) return;
       showCard('Record where you go?', [
-        'eumaps can keep a record of where you have been, so you can look back at a day on the map — and so eumeter’s routines can notice you arriving at a saved place with eumaps closed.',
+        'eumaps can keep a record of where you have been, so you can look back at a day on the map, and so eumeter’s routines can notice you arriving at a saved place with eumaps closed.',
         KEPT_WORDS,
         'Off unless you say yes. Settings › Where I go shows the days, deletes them, and stops it at once.',
       ], [

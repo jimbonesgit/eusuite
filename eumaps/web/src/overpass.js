@@ -309,8 +309,8 @@ function kindFromBody(text) {
  */
 export function liveMessage(e, { another = false, restS = 0 } = {}) {
   if (!(e instanceof LiveError)) return { text: `OpenStreetMap: ${e?.message || e}`, another };
-  if (e.kind === 'offline') return { text: 'No network — showing what is on this device.', another: false };
-  if (e.kind === 'wait') return { text: `Every OpenStreetMap server is resting after a refusal — next try in ${waitWords(e.waitS)}.`, another: false };
+  if (e.kind === 'offline') return { text: 'No network. Showing what is on this device.', another: false };
+  if (e.kind === 'wait') return { text: `Every OpenStreetMap server is resting after a refusal. Next try in ${waitWords(e.waitS)}.`, another: false };
   const say = (t) => {
     const h = hostOf(t.endpoint);
     switch (t.kind) {
@@ -323,7 +323,7 @@ export function liveMessage(e, { another = false, restS = 0 } = {}) {
   };
   const tried = e.tried.length ? e.tried : [e];
   // Nothing left to ask: say when the first of them may be asked again.
-  return { text: tried.map(say).join(' · ') + (!another && restS > 0 ? ` — next try in ${waitWords(restS)}` : ''), another };
+  return { text: tried.map(say).join(' · ') + (!another && restS > 0 ? ` · next try in ${waitWords(restS)}` : ''), another };
 }
 
 // ── asking, one server at a time ──────────────────────────────────────────

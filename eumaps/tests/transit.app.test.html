@@ -245,7 +245,7 @@
       ok(await until(() => /Town timetable on this device \(3 KB\)/.test($('#status').textContent) || A.travel.cities.length === 1), `a quiet line says so, with its size: ${$('#status').textContent}`);
       await openSettings();
       const autoRow = $('#settings .tt-city[data-city="town"]').textContent;
-      ok(/Removed after 14 days away/.test(autoRow) && /you are in it now/.test(autoRow) && !$('#settings [data-act="tt-kept"]').checked && !$('#settings [data-act="tt-keep"]'), `its row: not kept, "Removed after 14 days away", you are in it — ${autoRow.slice(0, 160)}`);
+      ok(/Removed after 14 days away/.test(autoRow) && /You are in it now/.test(autoRow) && !$('#settings [data-act="tt-kept"]').checked && !$('#settings [data-act="tt-keep"]'), `its row: not kept, "Removed after 14 days away", you are in it — ${autoRow.slice(0, 160)}`);
       $('#settings [data-act="tt-kept"]').click();
       ok(await until(() => A.travel.cities[0]?.kept === true && $('#settings [data-act="tt-keep"]') && !/Removed after/.test($('#settings .tt-city[data-city="town"]').textContent)), 'Keep on this device: kept (and "Keep up to date" is offered)');
       await closeSettings();

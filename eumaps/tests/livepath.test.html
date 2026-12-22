@@ -107,7 +107,7 @@
       A.map.jumpTo({ center: [-76.80, -12.30], zoom: 15 }); await sleep(260);
       d.querySelector('#search-area').click(); await sleep(600);
       eq(sent.length, 6, 'while they rest, searching elsewhere sends nothing');
-      ok(/next try in/.test(status()), 'and says so again');
+      ok(/Next try in/.test(status()), 'and says so again');
 
       // ── no network ────────────────────────────────────────────────────────
       ov.forgive(); ov.online = () => false;

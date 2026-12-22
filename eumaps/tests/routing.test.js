@@ -212,7 +212,7 @@ export async function routingTests({ ok, eq, section, K }) {
     ok(lg.Minutes === 'Minutes are measured…' && /by the minutes it takes from you/.test(lg.Order) && !('Minutes' in Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest' }))), 'the legend gains a Minutes line, and "nearest" is said to mean minutes — only where there are minutes');
     const off = whatLeaves({ routeAsk: false }, ['https://overpass-api.de/api/interpreter']);
     const on = whatLeaves({ transitUrl: 'https://api.transitous.org/api/v6/plan', routeConsent: { 'routing.openstreetmap.de': '2026-11-17' } }, []);
-    ok(off.some((t) => /switched off — nothing is sent/.test(t)) && off.some((t) => /no server is set/.test(t)) && off.some((t) => /overpass-api\.de/.test(t)) && off.some((t) => /Google: nothing/.test(t)), 'what leaves this phone, with servers off: said for each party');
+    ok(off.some((t) => /switched off\. Nothing is sent/.test(t)) && off.some((t) => /no server is set/.test(t)) && off.some((t) => /overpass-api\.de/.test(t)) && off.some((t) => /Google: nothing/.test(t)), 'what leaves this phone, with servers off: said for each party');
     ok(on.some((t) => /routing\.openstreetmap\.de/.test(t) && /You have agreed/.test(t)) && on.some((t) => /api\.transitous\.org/.test(t) && /not been asked yet/.test(t)) && on[0].startsWith('Nothing, for walking and cycling'), '… and with them on: who, what, and whether you agreed');
   }
 
@@ -302,7 +302,7 @@ export async function routingTests({ ok, eq, section, K }) {
   {
     const t = make((url, n) => (n === 1 ? answer(429, 'Too Many Requests') : answer(200, { code: 'Ok', durations: [[0, 60]], distances: [[0, 80]] })));
     let e = null; try { await t.client.times('walk', here, spots.slice(0, 1)); } catch (x) { e = x; }
-    ok(e?.kind === 'limit' && e.retryS === 120 && /too many requests — left alone for 2 min/.test(routeMessage(e)), `429: "${routeMessage(e)}"`);
+    ok(e?.kind === 'limit' && e.retryS === 120 && /too many requests, left alone for 2 min/.test(routeMessage(e)), `429: "${routeMessage(e)}"`);
     e = null; try { await t.client.times('walk', here, spots.slice(0, 1)); } catch (x) { e = x; }
     ok(e?.kind === 'wait' && t.calls.length === 1 && /resting/.test(routeMessage(e)), 'while it rests nothing is sent');
     t.now += 121000;

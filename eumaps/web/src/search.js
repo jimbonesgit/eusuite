@@ -660,7 +660,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
         if (broad) {
           const v = a.cuisineById.get(broad.id);
           const says = knowledge.cuisine(broad.id).label;
-          push(SOURCES.OSM, `cuisine=${v} (says only ${says} — could be ${label})`, chip.weight * hopsCredit(broad.path), 0.5, { group: `OSM|cuisine:${v}`, tier: 'possible', says, hops: broad.path.length - 1 });
+          push(SOURCES.OSM, `cuisine=${v} (says only ${says}, could be ${label})`, chip.weight * hopsCredit(broad.path), 0.5, { group: `OSM|cuisine:${v}`, tier: 'possible', says, hops: broad.path.length - 1 });
         }
       }
       for (const id of a.googleCuisines) if (id === chip.ref || desc.has(id)) { push(SOURCES.GOOGLE, `Google type: ${place.google.primaryType || [...place.google.types][0]}`, chip.weight * 0.9, 0.85); break; }
@@ -723,7 +723,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       // butter tart) is a kitchen that could have it.
       const names = [place.name, ...Object.values(place.names || {})].filter(Boolean).map(normalize);
       if (!chip.phrase || h.text.includes(chip.phrase) || names.some((n) => inName(n, chip.phrase))) push(SOURCES.OURS, `“${h.text}” in the name`, chip.weight, 0.9, { group: `Ours|name:${h.text}` });
-      else push(SOURCES.OURS, `“${h.text}” in the name — the same kitchen as ${chip.label}`, chip.weight * 0.45, 0.6, { group: `Ours|name:${h.text}`, tier: 'possible', says: `“${h.text}”`, hops: 1 });
+      else push(SOURCES.OURS, `“${h.text}” in the name: the same kitchen as ${chip.label}`, chip.weight * 0.45, 0.6, { group: `Ours|name:${h.text}`, tier: 'possible', says: `“${h.text}”`, hops: 1 });
       break;
     }
     case 'attr': {
@@ -748,7 +748,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       const why = knowledge.whyAt(offer, ctx.country);
       // In English a sentence; in another language of the phone the same said in its words: "Drogerie: meist · Sonnencreme".
       const text = !knowledge.uiLang || knowledge.uiLang === 'en'
-        ? `${KINDS[place.kind] || place.kind}: ${how === 'definition' ? `${offer.phrase} — what it is for` : `${st.word}${offer.phrase}`}${why ? ` (${why})` : ''}`
+        ? `${KINDS[place.kind] || place.kind}: ${how === 'definition' ? `${offer.phrase}, what it is for` : `${st.word}${offer.phrase}`}${why ? ` (${why})` : ''}`
         : `${KINDS[place.kind] || place.kind}: ${knowledge.t(how === 'definition' ? 'what_for' : how)} · ${offer.label}${why ? ` (${why})` : ''}`;
       push(SOURCES.OURS, text, chip.weight * st.weight, st.confidence, { tier: 'possible', likely: how, hops: st.steps, group: `Ours|likely:${offer.id}` });
       break;
