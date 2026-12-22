@@ -1841,3 +1841,25 @@ text. Comment area can use the drag like eumaps list". `layer_comments.py`: a ta
 a way to all of them; a comment chosen in the list moves the page to its place and marks it; the sheet is pulled up and
 down by its handle. With it, a document's page fits a phone's width (room was kept for a comment column that a phone never
 shows). `euoffice/tests/phone/comments.sh` checks a text, a sheet and slides in the phone's own page. Not tried on a phone.
+
+## 22. Dark from the first screen, also when another app opens the editor (2026-12-22)
+
+Seen: on a fresh install, euview's Edit handed euoffice a document and "Your name" came up light. The dialog is ours
+(`EuofficeAuthorName`), and it does follow the app's theme (`EuofficeDialog`, light and night). What was wrong is under it:
+the editor's whole context was in the phone's mode. Upstream tells AppCompat the theme choice in `onCreate`. For the first
+screen of a process that is after its context is made, so the choice is only written over the resources of a context made
+in the phone's own mode, and Android writes it back. Through the start screen nobody saw it: that screen had told the
+choice before the editor's context was made. Straight into the editor (euview's Edit, "Open with", an `eu://euoffice/doc`
+link) on a phone in light mode, every platform dialog of the editor was light: "Your name", the loading bar, the save and
+convert questions.
+
+Laid: `EuofficeTheme.before` (layer-only, `android/layer/lib-java/`), called from `attachBaseContext` of the two screens a
+process can start with (`LOActivity`, `LibreOfficeUIActivity`; one named edit each in `android/apply.py`). The choice
+(Settings › Theme; Dark when none was made) is then part of the context itself. Nothing the dialog asks or does changed,
+and its field still starts empty.
+
+Checked on an emulator (Android 17, the family-signed APK, a made-up document, the editor started with ACTION_EDIT as
+euview does): the build before, phone in light mode: "Your name" light. This build, the same: "Your name", the loading bar
+and the editor dark; the start screen and Settings › Theme's chooser dark. Light chosen in Settings, phone in dark mode:
+the loading bar and the editor light. **Not tried on a real phone**; "As the device" and the handing over from euview
+itself (the same intent was sent by hand) were not run.

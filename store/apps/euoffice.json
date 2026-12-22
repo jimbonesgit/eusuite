@@ -168,6 +168,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-22",
+   "items": [
+    "Opened from another app, the first questions (Your name, the loading bar) are dark like the rest, unless you chose Light."
+   ]
+  },
+  {
    "date": "2026-12-21",
    "items": [
     "The theme choice reads the same in every eu app: Dark, Light, As the device."

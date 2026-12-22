@@ -287,6 +287,13 @@ def main(src):
         # 3d · dark by default (Jim 2026-11-23: "defaults for everything always is in the dark mode
         #      style"; light stays a choice): Settings › Theme starts on Dark instead of following the
         #      system; Light and System default stay in that list and are remembered.
+        ("dark by default: told before the start screen's context is made (EuofficeTheme, see 5d2)",
+         "    @Override\n    public void onCreate(Bundle savedInstanceState) {\n",
+         "    @Override\n    protected void attachBaseContext(Context base) { // euoffice\n"
+         "        com.eumeter.euoffice.EuofficeTheme.before(base);\n"
+         "        super.attachBaseContext(base);\n"
+         "    }\n\n"
+         "    @Override\n    public void onCreate(Bundle savedInstanceState) {\n"),
         ("dark by default: the start screen and Settings",
          "int mode = prefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);",
          "int mode = prefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_YES); // euoffice: dark unless chosen"),
@@ -407,7 +414,7 @@ def main(src):
          '            "${rootProject.getRootDir()}/templates/untitled-letter.xlsx"\n'),
     ])
     # 5 · the editor (android/lib's LOActivity): two small patches, their texts and helper layer-only.
-    for f in ("EuofficeAuthorName.java", "EuofficeShare.java", "EuofficeOpen.java"):
+    for f in ("EuofficeAuthorName.java", "EuofficeShare.java", "EuofficeOpen.java", "EuofficeTheme.java"):
         t.overlay(f"{LIB_JAVA}/{f}", os.path.join(HERE, "layer", "lib-java", f))
     for d in ("values", "values-fr", "values-ja", "values-de"):
         t.overlay(f"{LIB_RES}/{d}/eu_strings.xml", os.path.join(HERE, "layer", "lib-res", d, "eu_strings.xml"))
@@ -441,6 +448,17 @@ def main(src):
          "        AppCompatDelegate.setDefaultNightMode(getSharedPreferences(EXPLORER_PREFS_KEY, MODE_PRIVATE)\n"
          "                .getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_YES));\n"
          "        super.onCreate(savedInstanceState);\n        this.savedInstanceState = savedInstanceState;\n"),
+        # 5d2 · and BEFORE its context is made (2026-12-22: "Your name" was light when euview handed
+        #       the editor a document on a phone in light mode). Set in onCreate, the choice is only
+        #       written over the resources of a context already made in the phone's mode, and Android
+        #       writes it back; set before the context is attached it is part of it (EuofficeTheme).
+        ("dark by default: told before the editor's context is made",
+         "    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n",
+         "    @Override\n    protected void attachBaseContext(Context base) { // euoffice\n"
+         "        com.eumeter.euoffice.EuofficeTheme.before(base);\n"
+         "        super.attachBaseContext(base);\n"
+         "    }\n\n"
+         "    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n"),
         ("dark by default: the page",
          "int mode = recentPrefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);",
          "int mode = recentPrefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_YES); // euoffice: dark unless chosen"),
