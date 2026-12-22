@@ -13,6 +13,12 @@ import com.eumeter.common.EuApps
  * deletes there is neither brought again (it is no longer wanted) nor taken away from the storage. Everything else
  * in eureferences' carry folder goes both ways as any app's does.
  *
+ * THE LIBRARY ITSELF (docs/EUREFERENCES.md "The same library on every device", 2026-12-22) is among that "everything
+ * else": each device's eureferences writes what it changed as lines into files of its own, `log/<device>.<n>.jsonl`,
+ * that no other device writes, so there is never a version to choose between here, and reads the other devices'. The
+ * merge is eureferences'. eusync only carries the files, and says in its history how many works the lines it brought
+ * are about ([Outcome.works]).
+ *
  * It is a pass of its own, like [BooksPass]: left out of the family's hourly pass ([leftOutOfSuite]), with a limit
  * on its time, and it gives way to the record before every piece. A device without eureferences takes nothing.
  */
@@ -38,6 +44,10 @@ object RefsPass {
         val books: BooksPass.Outcome,
         /** Wanted files whose last piece came in this pass: path to size. */
         val whole: Map<String, Long>,
+        /** How many works the lines of the library brought in this pass are about; 0 with [libraryIn]: folders, tags or notes alone. */
+        val works: Int = 0,
+        /** Lines of the library came from another device, or went from this one. */
+        val libraryIn: Boolean = false, val libraryOut: Boolean = false,
     ) {
         val more get() = books.more
         val failed get() = books.failed
@@ -64,7 +74,10 @@ object RefsPass {
         onProgress: (String) -> Unit = {}, onCheckpoint: (Map<String, FileState>) -> Unit = {}, giveWay: () -> Boolean = { false },
     ): Outcome {
         if (tree == null) return Outcome(BooksPass.Outcome(SuitePass.Outcome(null, 0), false), emptyMap())
-        val before = tree.statAll()?.keys ?: tree.files()
+        val stats = tree.statAll()
+        val before = stats?.keys ?: tree.files()
+        // how long each file of lines was when it last went: what goes now is what stands after that
+        val sent = state.filterKeys { it.startsWith("$DIR/$LOG/") }.mapValues { it.value.localStat.substringBefore(':').toIntOrNull() ?: 0 }
         val until = now() + budgetMs
         val limited = object : Endpoint by endpoint {
             override fun download(ref: String): ByteArray { enough(); return endpoint.download(ref) }
@@ -84,16 +97,41 @@ object RefsPass {
         val came = o.result?.pulledPaths.orEmpty().mapNotNull { CarryLent.piece(it.removePrefix("$DIR/"))?.first }.toSet()
         val after = if (came.isEmpty()) emptySet() else tree.statAll()?.keys ?: tree.files()
         val whole = want.filter { (path, size) -> path in came && (0 until CarryLent.pieces(size)).all { CarryLent.name(path, it) in after } }
-        return Outcome(books, whole)
+        // the library's lines: files only ever grow, so what is new is what stands after the length a file had before.
+        // A device's own row (its name, how far it has read the others) is said at every round and is no news.
+        fun fresh(path: String, had: Int): String {
+            val bytes = runCatching { tree.read(path.removePrefix("$DIR/")) }.getOrNull() ?: return ""
+            return String(bytes, if (had in 1..bytes.size) had else 0, if (had in 1..bytes.size) bytes.size - had else bytes.size, Charsets.UTF_8)
+        }
+        val works = HashSet<String>(); var libraryCame = false; var went = false
+        for (p in o.result?.pulledPaths.orEmpty()) if (p.startsWith("$DIR/$LOG/")) {
+            val t = fresh(p, stats?.get(p.removePrefix("$DIR/"))?.substringBefore(':')?.toIntOrNull() ?: 0)
+            WORK.findAll(t).forEach { works += it.groupValues[1] }; if (NEWS.containsMatchIn(t)) libraryCame = true
+        }
+        for (p in o.result?.pushedPaths.orEmpty()) if (p.startsWith("$DIR/$LOG/") && NEWS.containsMatchIn(fresh(p, sent[p] ?: 0))) went = true
+        return Outcome(books, whole, works.size, libraryCame, went)
+    }
+    /** Where the library's lines are, in the carry folder and under [DIR]. */
+    const val LOG = "log"
+    private val WORK = Regex("\"uid\":\"w/((?:[^\"\\\\]|\\\\.)*)\"")
+    private val NEWS = Regex("\"uid\":\"(?!dev/)")
+
+    private fun library(o: Outcome): String? = when {
+        o.works > 0 -> "${o.works} work${if (o.works == 1) "" else "s"} changed for eureferences"
+        o.libraryIn -> "eureferences: changes to your folders, tags or notes brought"
+        o.libraryOut -> "eureferences: what you changed in your library sent"
+        else -> null
     }
 
     /** One line for the history; null when there is nothing to say. Never a line per piece. */
     fun note(o: Outcome): String? = when {
         o.failed -> "eureferences: stopped \u2014 ${o.books.pass.error?.message ?: "it could not go on"}; the next run carries on"
-        o.whole.isNotEmpty() -> "${o.whole.size} PDF${if (o.whole.size == 1) "" else "s"} brought for eureferences (${mb(o.whole.values.sum())})"
+        o.whole.isNotEmpty() -> "${o.whole.size} PDF${if (o.whole.size == 1) "" else "s"} brought for eureferences (${mb(o.whole.values.sum())})" + (library(o)?.let { "; $it" } ?: "")
+        o.libraryIn || o.libraryOut -> library(o)
         o.more -> "eureferences: part of your PDFs carried; the next run carries on"
-        (o.result?.pushed ?: 0) > 0 -> "eureferences: your PDFs kept with your record, to be fetched one at a time"
-        (o.result?.pulled ?: 0) > 0 -> "eureferences: part of a PDF brought; the next run carries on"
+        // files of the library's lines that held no news (a device's own row) are not PDFs and are not spoken of
+        o.result?.pushedPaths.orEmpty().any { !it.startsWith("$DIR/$LOG/") } -> "eureferences: your PDFs kept with your record, to be fetched one at a time"
+        o.result?.pulledPaths.orEmpty().any { !it.startsWith("$DIR/$LOG/") } -> "eureferences: part of a PDF brought; the next run carries on"
         else -> null
     }
 

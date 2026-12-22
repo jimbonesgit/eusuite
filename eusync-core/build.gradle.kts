@@ -22,5 +22,7 @@ dependencies {
     testImplementation(libs.junit)
     // the vault's whole way, computer to phone, with eusafe's own code on both ends (VaultToPhoneTest)
     testImplementation(project(":eusafe-core"))
+    // the library's whole way between two devices, with eureferences' own code on both ends (RefsPassTest)
+    testImplementation(project(":eureferences-core"))
     testImplementation(libs.org.json)
 }

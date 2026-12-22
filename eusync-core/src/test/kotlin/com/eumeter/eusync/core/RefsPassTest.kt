@@ -144,6 +144,80 @@ class RefsPassTest {
         assertEquals(CheapLook.REFERENCES, CheapLook.partOf("eusuite/eureferences/files/$small.00000"))
     }
 
+    /**
+     * THE LIBRARY ITSELF (docs/EUREFERENCES.md "The same library on every device"): each device's lines in a file of
+     * its own go both ways with no piece asked for, no file has two writers, and the history says how many works the
+     * lines brought are about. The lines are made up in the form eureferences writes.
+     */
+    @Test fun theLibrarysLinesGoBothWaysAndTheHistoryCountsTheWorks() {
+        val (c, remote) = lending(); val p = Device("phone", remote)
+        fun line(row: String, at: Int, by: String) = """{"uid":"$row","at":$at,"by":"$by","data":{"set":{"c/title":"Salt $at"}}}""" + "\n"
+        val mine = File(c.carry, "log/comp.00001.jsonl").apply { parentFile.mkdirs(); writeText(line("w/salt", 1, "comp") + line("w/tides", 2, "comp") + line("d/f-1", 3, "comp")) }
+        assertTrue(RefsPass.waiting(c.tree, c.state))
+        val sent = c.run(); assertEquals("eureferences: what you changed in your library sent", RefsPass.note(sent)); assertTrue(sent.libraryOut); assertFalse(RefsPass.waiting(c.tree, c.state))
+        // the phone wants no PDF and still gets the lines; no piece comes with them
+        val got = p.run()
+        assertEquals("2 works changed for eureferences", RefsPass.note(got)); assertEquals(mine.readText(), File(p.carry, "log/comp.00001.jsonl").readText())
+        assertEquals(null, File(p.carry, "files").list()?.size)
+        // the phone's own file goes the other way, and the computer's grows: only what is new is counted
+        File(p.carry, "log/phone.00001.jsonl").writeText(line("w/salt", 4, "phone"))
+        mine.appendText(line("w/salt", 5, "comp") + line("w/a \\\"quoted\\\" name", 6, "comp"))
+        p.run(); c.up = 0; val back = c.run()
+        assertEquals("1 work changed for eureferences", RefsPass.note(back)); assertTrue("its own lines went too", c.up > 0)
+        assertEquals("2 works changed for eureferences", RefsPass.note(p.run()))
+        assertEquals("a file has one writer: the computer's is as the computer wrote it", mine.readText(), File(remote, "eusuite/eureferences/log/comp.00001.jsonl").readText())
+        // folders or tags alone
+        mine.appendText(line("g/wet", 7, "comp")); c.run(); assertEquals("eureferences: changes to your folders, tags or notes brought", RefsPass.note(p.run()))
+        // a device's own row (how far it has read the others) travels and is no news in the history
+        mine.appendText("""{"uid":"dev/comp","at":8,"by":"comp","data":{"set":{"name":"Computer","saw/phone":4}}}""" + "\n")
+        assertNull(RefsPass.note(c.run())); assertNull(RefsPass.note(p.run())); assertEquals(mine.readText(), File(p.carry, "log/comp.00001.jsonl").readText())
+        // nothing new: nothing travels and nothing is said
+        c.up = 0; c.down = 0; p.down = 0; assertNull(RefsPass.note(c.run())); assertNull(RefsPass.note(p.run())); assertEquals(0, c.up + c.down + p.down)
+        assertEquals(CheapLook.REFERENCES, CheapLook.partOf("eusuite/eureferences/log/comp.00001.jsonl"))
+    }
+
+    /**
+     * The whole way with eureferences' own code on both ends (its `Shelf` and `LibrarySync`), and this pass between
+     * them: what one changes is on the other, both ways, a field changed on both is shown on both, and a quiet round
+     * moves nothing. Made-up works.
+     */
+    @Test fun twoLibrariesOfEureferencesBecomeOneThroughThePass() {
+        val remote = tmp.newFolder("remote"); val c = Device("computer", remote); val p = Device("phone", remote)
+        class Lib(name: String, d: Device) {
+            val home: File = tmp.newFolder("$name-library"); var time = 1_800_000_000_000L
+            val shelf = com.eumeter.eureferences.Shelf(home) { f, t -> f.writeText(t) }
+            val sync = com.eumeter.eureferences.LibrarySync(shelf, home, d.carry, { f, t -> f.parentFile.mkdirs(); f.writeText(t) }, name, { "2026-12-22T10:00:00Z" }, { time })
+            fun step(): com.eumeter.eureferences.LibrarySync.News? { time += 1000; return sync.step() }
+            fun title(id: String) = shelf.item(id)!!.work.title
+            fun edit(id: String, k: String, v: Any?) { shelf.keepCsl(id, shelf.item(id)!!.csl + (k to v), "2026-12-22T10:00:00Z"); time += 1000; sync.note() }
+        }
+        fun work(id: String, title: String) = mapOf<String, Any?>("id" to id, "type" to "article-journal", "title" to title, "author" to listOf(mapOf("family" to "Berg", "given" to "Ada")))
+        val a = Lib("Computer", c); val b = Lib("Phone", p)
+        a.shelf.bringIn((1..40).map { work("w$it", "Work $it") }, "2026-12-01T10:00:00Z")
+        a.step(); assertTrue(RefsPass.waiting(c.tree, c.state))
+        assertEquals("eureferences: what you changed in your library sent", RefsPass.note(c.run()))
+        assertEquals("40 works changed for eureferences", RefsPass.note(p.run()))
+        assertTrue(b.step()!!.lines.joinToString(), b.shelf.all().size == 40)
+        // the phone says it has them, and adds a work, a tag and a page; the computer changes another field of the same work
+        b.shelf.bringIn(listOf(work("silt", "Silt")), "2026-12-02T10:00:00Z"); b.edit("w7", "page", "45-67"); a.edit("w7", "volume", "12")
+        b.step(); a.step()
+        repeat(2) { p.run(); c.run(); a.step(); b.step(); c.run(); p.run(); b.step(); a.step() }
+        assertEquals(41, a.shelf.all().size); assertEquals("Silt", a.title("silt"))
+        for (l in listOf(a, b)) { assertEquals("45-67", l.shelf.item("w7")!!.csl["page"]); assertEquals("12", l.shelf.item("w7")!!.csl["volume"]) }
+        assertEquals(0, a.sync.devices().single().waiting); assertEquals("Phone", a.sync.devices().single().name); assertEquals(0, b.sync.devices().single().waiting)
+        // the same field on both before either heard: one stands on both, the other is shown on both
+        a.edit("w9", "title", "Work nine, on the computer"); b.edit("w9", "title", "Work nine, on the phone")
+        repeat(2) { c.run(); p.run(); a.step(); b.step() }
+        assertEquals(a.title("w9"), b.title("w9")); assertEquals(1, a.sync.conflicts().size); assertEquals(1, b.sync.conflicts().size)
+        a.sync.settle(a.sync.conflicts().single(), false)
+        repeat(3) { c.run(); p.run(); a.step(); b.step() }
+        assertTrue(a.sync.conflicts().isEmpty() && b.sync.conflicts().isEmpty()); assertEquals(a.title("w9"), b.title("w9"))
+        // quiet: nothing waits, nothing travels, nothing is said
+        assertFalse(RefsPass.waiting(c.tree, c.state)); assertFalse(RefsPass.waiting(p.tree, p.state))
+        c.up = 0; c.down = 0; p.up = 0; p.down = 0; assertNull(RefsPass.note(c.run())); assertNull(RefsPass.note(p.run())); assertEquals(0, c.up + c.down + p.up + p.down)
+        assertNull(File(p.carry, "files").list())
+    }
+
     /** A folder as the remote side. */
     private class FolderEndpoint(private val root: File) : Endpoint {
         override val rootRef = ""

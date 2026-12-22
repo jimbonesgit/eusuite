@@ -25,7 +25,7 @@ class FamilyOffers : EuOffers {
         val carrying = runCatching {
             EusyncStore.get(ctx).rooms().any { it.kind == "main" && it.mirrored }
         }.getOrDefault(false)
-        return (if (carrying) listOf(CARRIER, CARRY_WANT, CARRY_NOW) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP + com.eumeter.common.VaultCarry.OP
+        return (if (carrying) listOf(CARRIER, CARRY_WANT, CARRY_NOW, CARRY_LIBRARY) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP + com.eumeter.common.VaultCarry.OP
     }
 
     /** Nearby (the device link, docs/DEVICE_LINK.md): "nearby" while on, and "nearby.<ch>" per channel on here. */
@@ -117,6 +117,12 @@ class FamilyOffers : EuOffers {
         const val CARRY_WANT = "carryWant"
         /** arg = the asking app's own name: run its pieces pass now. */
         const val CARRY_NOW = "carryNow"
+        /**
+         * In hello: this eusync carries eureferences' library as lines (eusync-core RefsPass: the folder's own pass,
+         * every look of it by the cheap look, a line in the history). eureferences turns "the same library on your
+         * devices" on only where it is said, and says "update eusync" where it is not.
+         */
+        const val CARRY_LIBRARY = "carryLibrary"
         const val RUNS = "runs"
     }
 }
