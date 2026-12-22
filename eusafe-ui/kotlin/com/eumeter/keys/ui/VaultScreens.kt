@@ -273,6 +273,8 @@ sealed interface Route {
     class ShareEntry(val uid: String, val from: Route = List) : Route
     /** Travel (docs/EUSAFE.md §14.19): most of the vault taken off this device for a trip. */
     data object Travel : Route
+    /** The 24 words in pieces for trusted people (docs/EUSAFE.md §14.28). */
+    data object Pieces : Route
     /** A sealed page for someone without eusafe, holding [uids] (none: chosen on the page). [from]: where Back goes. */
     class SealedPage(val uids: kotlin.collections.List<String>, val from: Route) : Route
 }
@@ -386,6 +388,7 @@ fun OpenVault(model: LockModel) {
         is Route.ShareEntry -> ShareEntryPage(model, r.uid, back = { route = Route.View(r.uid, r.from) }, go = { route = it })
         is Route.SealedPage -> SealedPagePage(model, r.uids, back = { route = r.from })
         Route.Travel -> TravelPage(model, back = settings, done = home, backup = { route = Route.Backup() })
+        Route.Pieces -> PiecesPage(model, back = recovery)
         Route.PlaceCode -> when {
             batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
                 cancel = { hadBatch = false; model.scannedBatch = null; route = Route.List })

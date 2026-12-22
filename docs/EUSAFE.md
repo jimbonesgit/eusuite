@@ -710,7 +710,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
 | Passkeys | Built 2026-12-15 (§14.10): made, kept and used; eubrowser on the desktop, Android's credential provider (14+) on the phone, the phone compiled only. | Autofill-style (conditional) requests, RS256/EdDSA, the PRF and large-blob extensions, passkeys in another site's frame. |
 | Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Second round the same day: a shared entry stays one entry where it was (no row under Deleted, comes back as itself); between two PEOPLE through an eusync room both carry, nothing handed over after the room is chosen once. Not built: files and passkeys inside shared entries; a member other than the owner adding people (designed and found not sound enough, §14.11 second round); emergency access. |
-| Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person (ask, wait, refuse): designed 2026-12-21 and found not sound without a server (§14.22); not built. The sound relative, the words split among trusted people, waits on Jim. |
+| Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person (ask, wait, refuse): designed 2026-12-21 and found not sound without a server (§14.22); not built. The sound relative is built 2026-12-21 (§14.28): the 24 words in pieces for trusted people, any k of n. Never seen on a screen. |
 | One-time codes brought from another authenticator | Built 2026-12-21 (§14.18): Aegis and 2FAS backups (plain or with their password), andOTP, Proton Authenticator, lists of otpauth links, Google's migration link; no camera | Authy, Microsoft Authenticator and Duo write no file: said on the page. Files made here from the formats' descriptions; none written by the real apps was tried. |
 | Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder. Where eusync carries the vault (Jim's own devices) eusync lets go of it for the trip and takes it again after (§14.25) | Never tried on a real phone or with the real eusync running. Refused with an eusync from before the switch. |
 | Quick find from any program | Built 2026-12-21 (§14.20), the computer: one key, a small window, copy with the timed clear | Typing into other programs' windows: not built (Wayland), said on the page. |
@@ -728,7 +728,9 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
    (built 2026-12-15, §14.10), sharing (built 2026-12-15, §14.11), the breach check (built 2026-12-15, §14.9), cards and identities
    filled by eusafe (built 2026-12-15, §14.7).
 6. The 2026-12-21 round, in this order: codes from other authenticators' files (§14.18), Travel (§14.19), quick
-   find on the computer (§14.20), SSH keys and an agent (§14.21); emergency access designed and not built (§14.22).
+   find on the computer (§14.20), SSH keys and an agent (§14.21); emergency access designed and not built (§14.22). Then, on Jim's yes the
+   same day: the way in handed from a device that has it (§14.24), Travel with eusync (§14.25), the agent from
+   the login on (§14.26), a secret for a command (§14.27), trusted people (§14.28).
 
 **Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
 eusafe, keep your identity safe you know. keep in mind no real users yet so all
@@ -3727,7 +3729,7 @@ releases the key. eusafe has no server and no internet, so each of those four jo
 - *What exists already:* the printed recovery sheet (§14.6), given to one person or put with a will, is (d) with
   k = n = 1.
 
-**Decision here: nothing built.** The brief's rule was to build it only if sound without a server; the feature as
+**Decision here: nothing built** (then; Jim chose (d) the same day, and it is built: §14.28). The brief's rule was to build it only if sound without a server; the feature as
 named (ask, wait, refuse) is not. **Jim's call:** (d) as "trusted people" (recommended: the one sound design, a
 few days' work: the split, the pieces as printed sheets and as hand-over files, the page that rebuilds, a hostile
 pass), or (a) with its limits said on the page, or leave it at the recovery sheet.
@@ -3986,3 +3988,92 @@ window and opens no vault itself. The question is `LockModel.SecretAsk`, shown b
 asking again; every refusal alike and each waiting; locked; the SSH key and the switch-off press; switched off and
 bad requests; what ran it, from the real /proc). **Never tried:** the installed `eusafe --get` in a real terminal
 (how long the program takes to start), the question seen on a screen, `ss` naming the asker on Jim's computer.
+
+### 14.28 Trusted people: the 24 words in pieces, 2026-12-21
+
+Jim, 2026-12-21: yes to (d) of §14.22, "the 24 words split so any k of n rebuild them, no server, no asking or
+waiting". Design first, a hostile read of the design, then the build and a hostile read of that.
+
+**The promise, and what it is not.** The person cuts their 24 words into n pieces and hands one to each of n
+people. Any k of them, together, rebuild the words; fewer learn nothing about them. It is for the day the person
+cannot do it themselves. It is NOT emergency access as the paid managers sell it: nobody is asked, nobody is told,
+there is no waiting time and no way to refuse. What stands where the wait stood is that k people must agree. And
+it cannot be taken back: a piece stands for the words for as long as the vault lives.
+
+**The design.**
+- *What is split:* the 32 bytes the 24 words stand for (not the words as text, not a key derived from them): what
+  comes back is the same words, and everything the words do today (Recover on any device, `Recover.java` without
+  eusafe) works with them unchanged.
+- *How:* Shamir's scheme, one polynomial of degree k−1 per byte over GF(256) (the AES field), the byte as the
+  constant term, every other coefficient fresh from the system's random source; piece i is the 32 values at x = i
+  (1..n, never 0). 2 ≤ k ≤ n ≤ 15. k = 1 is not offered: that is the recovery sheet.
+- *A piece* is 40 bytes: k and n; which piece; two random bytes naming the set (pieces of different sets are never
+  mixed); the 32 values; two bytes that check the WHOLE (HKDF of the 32 secret bytes, the same on every piece: a
+  rebuild knows that it fitted); two bytes that check THIS piece (a slip in writing is caught on its own piece, by
+  name, before anything is combined). Written as 30 of the recovery words' own word list: the same paper habit,
+  the same typing field, four letters of a word enough.
+- *Where the pieces live:* nowhere in eusafe. They are made after a fresh unlock, shown one at a time as the
+  words are (not copyable, paper first; a text file per piece behind "More", with its warning), and let go of when
+  the page is left. eusafe keeps no note that pieces were made, how many, or for whom.
+- *Rebuilding:* wherever eusafe asks for the 24 words to bring a vault to a device (first page › I already have a
+  vault; the damaged-device page): "The words were left with trusted people". Each piece is typed, checked and
+  named as it is read ("Piece 2 of 5 is here"); with k of them the 24 words are filled into the page's own words
+  field, and everything after is exactly as if they had been typed. The vault's files are still needed, as always.
+
+**Hostile read of the design.**
+- *Fewer than k pieces.* For the 32 bytes: nothing, in the strict sense (every secret fits any k−1 pieces equally).
+  The whole-check gives 16 bits of a one-way value of a 256-bit secret to anyone with one piece: it narrows a
+  search of 2^256 to 2^240 and is of no use. k−1 people who also hold the vault's files are where one person
+  with the files and no piece is.
+- *k people who agree behind the owner's back* open the vault (with its files). That is the feature. The page
+  says it in those words before the pieces are made, and again as "With 2 needed, any two of them who meet are
+  enough".
+- *One of the k cheating at the rebuild.* Whoever runs the rebuild sees every piece typed into it, and so the
+  words. Someone who brings a false piece of their own and watches the others type theirs leaves with the words
+  while the others see "these pieces do not fit together". No scheme without a trusted dealer present closes
+  that; meeting on a device of the family's, not of one holder, is the advice. Written here; not on the page yet
+  (FOR_JIM).
+- *A changed or miswritten piece.* A slip: caught on that piece (16 bits), by its number. A piece changed by
+  someone who can redo its own check: the whole does not fit, and the rebuild says so without saying which. Two
+  pieces with the same number: one is used; if they differ the whole does not fit.
+- *Pieces of two sets, or of two vaults:* refused in words before anything is combined (the set's two bytes, k, n
+  and the whole-check must all agree). Sets made twice for the same words do not mix either.
+- *Taking a piece back.* Impossible, and nothing may pretend otherwise: new pieces do not cancel old ones; only a
+  new vault with new words does (and then every device and the paper change too). Said on the page before the
+  pieces are made, in a warning.
+- *The owner forgets who holds what,* because eusafe keeps no note. Chosen: a note inside the vault would be read
+  by anyone the vault is opened for (a border, a shared device), and would name the people to lean on. The person
+  can keep their own note in an entry if they want one.
+- *The rebuilt words on the screen.* They land in the words field, hidden as typed, with its eye: the person at
+  that device can read and keep them. From then on that one person holds what k held. Inherent in "the same 24
+  words come back"; a scheme that opened the vault without showing words would need the vault to know the pieces.
+- *The paper.* 30 words from the same list as the 24: someone who finds one piece learns that an eusafe vault has
+  trusted people, and the piece's own line says how many are needed. The text file adds where the vault's files
+  were and the vault's number: useful to the holder, and to a finder. It is behind "More", with a warning.
+- *A weak random source* would make pieces guessable: the system's `SecureRandom`, as for the words themselves.
+
+**Built** (after the above): `Pieces` (eusafe-core: `split`, `read`, `join`; constant-time field arithmetic; a
+piece's `toString` never prints its words), `PiecesPage` (Settings › Recovery › Trusted people: how many and how
+many needed, with what that means in words; the warning; a fresh unlock; one piece at a time; "Check a written
+piece"), `PiecesRebuild` (on Recover and on the damaged-device page).
+
+**Hostile read of the build.**
+- *The page left open with pieces on it:* they are wiped when the page goes (and the vault's lock closes the page).
+  The words of a piece are strings while shown, as the 24 words are.
+- *A person who taps through without writing:* each piece has its own page with "Written. Next: piece 3", and a
+  check field that says "Piece 2 of 5, written down right". It is not forced (the 24 words' own test is not
+  either).
+- *k of n chosen badly:* the line under the two numbers says what the choice means ("1 piece may be lost and the
+  words can still be rebuilt", "Every piece is needed: if one is lost, the others rebuild nothing").
+- *Rebuild: the same piece typed twice* counts once and says so; *a 24-word phrase typed into the piece field*
+  says "a piece is 30 words, and this is 24"; *enough pieces* fills the words in and the page goes on by itself
+  when its other steps (where the vault is, the PIN) are done.
+
+**Not built:** a piece sealed to a trusted person's own eusafe (through sharing, §14.11) in place of paper; a
+printed sheet per piece through the printer (the text file is the way to a printer for now); pieces of anything
+but the 24 words; any note in the vault of who holds one.
+
+**Run:** `PiecesTest` (6: any k of n and nothing less, every subset; the smallest and largest sets; thirty words
+read back as a person types them; a wrong word caught on its own piece, 300 single-word changes; two sets and a
+forged piece refused; one piece of two spread over every value). **Never seen:** either page on a screen; a real
+rebuild by people with paper.

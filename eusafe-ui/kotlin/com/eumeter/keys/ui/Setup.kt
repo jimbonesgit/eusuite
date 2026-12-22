@@ -792,6 +792,8 @@ fun RecoverScreen(model: LockModel) {
         }
         Hint("Numbers, commas and capitals don't matter, and the first four letters of a word are enough. " +
             "If you can't read one word, type ? in its place: eusafe can work out one.")
+        // LEFT WITH TRUSTED PEOPLE (docs/EUSAFE.md §14.28): their pieces rebuild the words into the field below
+        PiecesRebuild { w -> words = w; verdict = null }
         WordsField(words, { words = it; verdict = null }, "Recovery phrase")
         WordsFeedback(words)
         verdict?.let { Warning(it) }
@@ -897,6 +899,7 @@ fun DamagedScreen(model: LockModel) {
             if (canFinger) SwitchRow("Also open with fingerprint", finger, detail = pl.quickNote.ifEmpty { null }) { finger = it }
             Text("2. Your 24 words", style = MaterialTheme.typography.titleMedium)
         }
+        PiecesRebuild { w -> words = w }
         WordsField(words, { words = it }, "Your 24 words")
         WordsFeedback(words)
         if (model.busy) Hint("Opening…")

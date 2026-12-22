@@ -72,6 +72,10 @@
      "text": "Keeps your SSH keys and shows the public half to give to a server. On the computer ssh and git can sign with them through eusafe, which asks you first; the key never leaves it."
     },
     {
+     "title": "Trusted people",
+     "text": "Your recovery words in pieces, one for each person you trust. Any few of them together, as many as you chose, can rebuild the words; fewer learn nothing. No server, nobody to ask."
+    },
+    {
      "title": "A secret for a script",
      "text": "On the computer, eusafe --get prints one password or code for a command you run, so a script need not keep it in a file. The window asks you every time."
     },
@@ -216,8 +220,8 @@
   "Authy, Microsoft Authenticator and Duo cannot write their codes to a file, so those codes cannot be brought over; set each one up again from the site.",
   "Travel with eusync on the device needs a current eusync, and has not been tried on real devices yet. eusync stays signed in on the trip unless you sign it out.",
   "Quick find copies; it does not type into other programs' windows.",
-  "No emergency access for another person yet. The printed recovery sheet is what you can leave with someone you trust.",
-  "Codes from other apps, Travel, quick find and SSH keys are new: tested by program, not yet used on a real phone or seen on a real screen."
+  "Trusted people's pieces work with no asking and no waiting time: enough of them together can open your vault at once. A piece cannot be taken back.",
+  "Codes from other apps, Travel, quick find, SSH keys, the terminal command, trusted people and letting a new device in are new: tested by program, not yet used on a real phone or seen on a real screen."
  ],
  "source": "eusafe",
  "builton": "",
@@ -263,6 +267,7 @@
     "Travel now works where eusync carries your vault: eusync lets go of its locked copy on this device for the trip, and Keep it with eusync brings everything back.",
     "On the computer, switching on the SSH agent now also starts eusafe when you log in, out of sight and locked, so ssh and git find it without you opening it first. One row in Settings turns that off.",
     "On the computer, a command for scripts: eusafe --get \"entry name\" prints one password, user name, code or field. eusafe's window asks every single time, naming the entry and what ran the command; it cannot be told to stop asking. Off until you switch it on in Settings.",
+    "Trusted people, under Recovery: your 24 words cut into pieces for people you trust. You choose how many pieces and how many it takes; that many together rebuild the words, fewer learn nothing. For the day you cannot do it yourself.",
     "On the computer, quick find: Ctrl+Shift+Space from any program opens a small window to find an entry and copy its password, user name or code. Set the key in Settings.",
     "SSH keys: a private key in a Server entry shows its public key and fingerprint. On the computer, eusafe can be the SSH agent for ssh and git, asking before a program first signs with a key. Settings can make a new key.",
     "The first page says what a vault is before it asks about one.",

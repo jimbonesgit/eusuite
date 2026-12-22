@@ -210,6 +210,7 @@ object SettingsWords {
             GROUP_RECOVERY to listOfNotNull(
                 s("Your 24 words", "recovery words phrase paper show write down print sheet"),
                 s("Test your recovery", "drill check practice type"),
+                s("Trusted people", "emergency access family heir inherit pieces split share words someone else death hospital"),
                 s("The backup folder", "move another folder copy sync"),
                 if (problems) s("Lines that couldn't be read", "problems damaged") else null,
                 s("If eusafe itself is gone", "Recover.java README without the app"),
@@ -412,6 +413,12 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
         FilledTonalButton(onClick = { practiceVerdict = model.checkWords(practice) }, enabled = practice.isNotBlank()) { Label("Check") }
         practiceVerdict?.let { v -> SelectionContainer { Text(v, style = MaterialTheme.typography.bodyMedium) } }
     }
+
+    }
+    Landing("Trusted people") {
+    Section("Trusted people")
+    Hint("For the day you cannot do it yourself: your 24 words cut into pieces for people you trust. Enough of them together rebuild the words; fewer learn nothing.")
+    NavRow("Make pieces for trusted people", "You choose how many, and how many of them it takes") { go(Route.Pieces) }
 
     }
     Landing("The backup folder") {
