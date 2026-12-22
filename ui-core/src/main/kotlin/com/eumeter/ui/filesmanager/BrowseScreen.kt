@@ -371,10 +371,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
 
     // BACK, by the rule (NavStack.kt): what lies over the screen, then the selection, then the search —
     // and only then (not handled here) the screen before this one.
-    val step = backStep(overlay = editingPath || arranging, selecting = selecting, searching = searching)
+    // (a name being edited in its line is the first thing Back puts away: the name stays as it was, as with Escape)
+    val step = backStep(overlay = acts.renaming != null || editingPath || arranging, selecting = selecting, searching = searching)
     ScreenBack(step, active) {
         when (step) {
-            BackStep.CLOSE_OVERLAY -> { editingPath = false; arranging = false }
+            BackStep.CLOSE_OVERLAY -> if (acts.renaming != null) acts.renaming = null else { editingPath = false; arranging = false }
             BackStep.LEAVE_SELECTION -> leaveSelection()
             BackStep.LEAVE_SEARCH -> { searching = false; query = "" }
             else -> {}
@@ -673,8 +674,6 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         if (idx >= 0) { cursor = idx; bringIntoView(idx) }
     }
     LaunchedEffect(loc) { acts.renaming = null }
-    // (the phone's Back leaves the name as it was, as Escape does)
-    lib.BackHandler(enabled = acts.renaming != null) { acts.renaming = null }
     // A FILE ANOTHER PROGRAM ASKED TO SEE ("Show in folder"): picked as by one click, and brought into view
     androidx.compose.runtime.LaunchedEffect(Reveal.wanted, shown) {
         val w = Reveal.wanted ?: return@LaunchedEffect

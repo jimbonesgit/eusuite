@@ -49,7 +49,9 @@ import java.io.File
  * metrics only: nothing here reads a record.
  */
 class TileComposerPreviewTest {
-    private val now = System.currentTimeMillis()
+    // Noon today, not this minute: the entries below sit up to an hour and a half back, and a run just after
+    // the day change (04:00) had some of them fall in yesterday, so the figures read 0.32 for 0.68.
+    private val now = java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val steps = PanelMetric(1, "Steps", PanelInputType.NUMERIC, uid = "u1", unit = "steps",
         config = """{"accumulate":true,"goalValue":10000,"resetMode":"fixed","periodResetAnchor":"04:00"}""")
     private val water = PanelMetric(2, "Water", PanelInputType.NUMERIC, uid = "u2", unit = "ml",
