@@ -1,5 +1,9 @@
 # eusafe: bringing the vault to a new device without typing the 24 words (proposal)
 
+**Built on 2026-12-21 as advised (way C; answers 1 yes, 2 not now, 3 yes): docs/EUSAFE.md §14.24, which also says why
+the six figures are typed into the device that GIVES the secret, not the other way round as proposed below. Jim,
+2026-12-22: "All recommendations good." What follows is the proposal as it was written.**
+
 2026-12-21. A proposal only: nothing here is built. Jim asked on 2026-12-20 whether the computer could hand the
 words to the phone safely ("a QR code, for example") and to see it before it is built. The decisions are at the end.
 

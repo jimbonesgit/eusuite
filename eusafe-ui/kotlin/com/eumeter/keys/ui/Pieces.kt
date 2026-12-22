@@ -101,6 +101,18 @@ internal fun piecesMeaning(k: Int, n: Int): String =
         (if (k == n) "Every piece is needed: if one is lost, the others rebuild nothing." else "${counted(n - k, "piece", "pieces")} may be lost and the words can still be rebuilt.") +
         (if (k == 2) " With 2 needed, any two of them who meet are enough." else "")
 
+/**
+ * The rebuild's line while pieces are still to come: how many people it takes, and how many are here. [k], [n]: as
+ * the pieces themselves say (every piece of a set carries them); [here]: different pieces typed so far.
+ */
+internal fun piecesNeeded(k: Int, n: Int, here: Int): String =
+    "${if (k == n) "All $n people who hold a piece are needed" else "$k of the $n people who hold a piece are needed"}, each with their own. " +
+        "${counted(here, "piece is", "pieces are")} here: ${counted(k - here, "more person", "more people")} to go."
+
+/** Said on the rebuild before any piece is typed: the device it is done on sees everything. */
+internal const val PIECES_WHERE = "Whoever holds the phone or computer this is done on sees every piece typed here, and so the 24 words. " +
+    "Do it together, on one that belongs to the vault's owner or their family, not on one holder's own."
+
 /** What a piece's file says: the piece, what it is, and how it is used. Plain text, nothing but ASCII. */
 internal fun pieceSheet(p: Pieces.Piece, day: String, keyId: String, folder: String): String = buildString {
     val w = p.words()
@@ -131,16 +143,21 @@ private fun Stepper(label: String, value: Int, range: IntRange, onChange: (Int) 
 /**
  * The other end: pieces typed one after the other until enough are here, then the 24 words are handed to
  * [onWords] (the page's own words field, so everything after is as if they had been typed). Closed until asked for.
+ * [open], [start]: a test's (the fold open, pieces already here); the pages give neither.
  */
 @Composable
-fun PiecesRebuild(onWords: (String) -> Unit) {
-    var held by remember { mutableStateOf(listOf<Pieces.Piece>()) }
+fun PiecesRebuild(open: Boolean = false, start: List<Pieces.Piece> = emptyList(), onWords: (String) -> Unit) {
+    var held by remember { mutableStateOf(start) }
     var text by remember { mutableStateOf("") }
     var done by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { held.forEach { it.wipe() } } }
-    Fold("The words were left with trusted people", "Rebuild them from their pieces") {
+    Fold("The words were left with trusted people", "Rebuild them from their pieces", startOpen = open) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Hint("Type one piece (its 30 words) at a time. Numbers, commas and capitals don't matter. Each is checked as it is read, and the 24 words are filled in below once enough pieces are here.")
+            // HOW MANY PEOPLE IT TAKES (Jim, 2026-12-22): a piece carries it, so the page says it from the first piece on
+            if (held.isEmpty()) Hint("Each trusted person holds one piece. The first piece typed says how many of them are needed.")
+            // WHO SEES THE WORDS (§14.28, "one of the k cheating"): whoever runs the rebuild sees every piece, and so the words
+            Hint(PIECES_WHERE)
             held.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SelectionContainer(Modifier.weight(1f)) { Text("Piece ${p.x} of ${p.n} is here", style = MaterialTheme.typography.bodyMedium) }
@@ -172,7 +189,7 @@ fun PiecesRebuild(onWords: (String) -> Unit) {
                         }
                         Hint("The 24 words are rebuilt and filled in below.")
                     }
-                    is Pieces.Joined.No -> if ("are needed" in joined.why) Hint(joined.why + " " + counted(first.k - held.map { it.x }.distinct().size, "more piece", "more pieces") + " to go.")
+                    is Pieces.Joined.No -> if ("are needed" in joined.why) Hint(piecesNeeded(first.k, first.n, held.map { it.x }.distinct().size))
                         else Warning(joined.why)
                 }
             }

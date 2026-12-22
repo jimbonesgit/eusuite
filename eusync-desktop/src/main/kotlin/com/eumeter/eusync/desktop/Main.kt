@@ -811,7 +811,9 @@ class SyncManager {
         // WHAT EUSAFE SHARES WITH THE PEOPLE OF THIS ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room
         // with its own storage also carries the sealed collections eusafe put in its carry folder for it. eusync
         // opens none of it. Never on a hand-asked quick sync, and its own failure never fails the room's run.
-        if (room.kind != "main" && room.localDir.isNotBlank() && scope == null && (thorough || !quick || unattended)) syncPeople(room)
+        // CHEAP LOOK (2026-12-22): on a timed look whose feed said nothing of eusafe's moved in this room's storage,
+        // and with nothing of it waiting on this machine, the pass is not run (syncPeople).
+        if (room.kind != "main" && room.localDir.isNotBlank() && scope == null && (thorough || !quick || unattended)) syncPeople(room, plan)
         refresh()
         return said
         } finally {
@@ -1004,11 +1006,19 @@ class SyncManager {
     }
 
     /** A room's people pass ([com.eumeter.eusync.core.PeoplePass]). Nothing happens while eusafe has made no carry folder here. History: a row only when something moved or it stopped. */
-    private fun syncPeople(room: DeskPrefs.Room) {
+    private fun syncPeople(room: DeskPrefs.Room, plan: com.eumeter.eusync.core.CheapLook.Plan? = null) {
         val data = com.eumeter.desk.XdgPaths.data
         val eusafe = DeskSuite.eusafe(data) ?: return
         val key = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
         val state = DeskPrefs.loadSyncState(key)
+        // THE CHEAP LOOK (docs/EUSYNC_SPEC.md §11): the feed was asked a moment ago and named nothing of eusafe's in
+        // this room's storage, no belt asks for a full look, and every collection file here is as it was agreed (sizes
+        // and times, no file opened, no network): nothing is listed. Anything unclear runs the pass as before.
+        if (plan != null && !plan.look(room.key, com.eumeter.eusync.core.CheapLook.PEOPLE) &&
+            !runCatching { com.eumeter.eusync.core.PeoplePass.waiting(eusafe.statAll(), room.key, state) }.getOrDefault(true)) {
+            Forensics.note("run | timed | eusafe, shared with people in a room | " + plan.kind(room.key, com.eumeter.eusync.core.CheapLook.PEOPLE) + " | nothing waits here | 0 requests")
+            return
+        }
         val startedAt = System.currentTimeMillis()
         // what the room held for eusafe past what a pass brings in (PeoplePass, bounded): said in the history
         val leftOut = ArrayList<String>()
@@ -1025,6 +1035,9 @@ class SyncManager {
             com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
         }
         DeskPrefs.saveSyncState(key, state)
+        // The feed is checked against what this pass took and sent. What was left where it is (too many, too large, more
+        // than a pass brings) keeps the look owed: the next one is a full one again, as every one was before.
+        lookDone(room, com.eumeter.eusync.core.CheapLook.PEOPLE, key, outcome.result, looked = true, ok = !outcome.failed && leftOut.isEmpty())
         outcome.error?.let { Forensics.note("eusafe's pass in a room stopped: ${it.stackTraceToString()}") }
         if (outcome.moved || outcome.failed || leftOut.isNotEmpty()) {
             val r = outcome.result

@@ -94,6 +94,23 @@ object PeoplePass {
         return SuitePass(SuiteTree(mapOf(APP to part as LocalTree), elsewhere), bounded, onProgress, onCheckpoint).run(state)
     }
 
+    /**
+     * THE CHEAP LOOK'S QUESTION (docs/EUSYNC_SPEC.md §11, 2026-12-22): is something of this room's shared
+     * collections on this device that has not been sent? [stats]: eusafe's whole carry folder by size and time
+     * ([LocalTree.statAll]), null when eusafe could not say. Asked of this device alone, no network, and no file is
+     * opened: a collection file with no agreement, or whose size or time is not the agreed one, waits. An eusafe
+     * that did not answer counts as waiting: the pass then runs and says so itself. What the pass brought is agreed
+     * as it is written, so it does not count.
+     */
+    fun waiting(stats: Map<String, String>?, roomKey: String, state: Map<String, FileState>): Boolean {
+        if (stats == null) return true
+        val dir = "$WITH/${tag(roomKey)}/"
+        return stats.any { (p, stat) ->
+            val inside = p.takeIf { it.startsWith(dir) }?.substring(dir.length) ?: return@any false
+            COLLECTION_FILE.matches(inside) && state["${MirrorSync.SUITE_DIR}/$APP/$inside"]?.localStat != stat
+        }
+    }
+
     const val MAX_COLLECTIONS = 256
     const val MAX_FILES = 256
     const val MAX_FILE = 8L * 1024 * 1024

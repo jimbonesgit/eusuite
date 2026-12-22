@@ -9,13 +9,19 @@ you say nothing, the answer named is the one in force.
 | What it holds up | The decision |
 |---|---|
 | Telegram in eumessages | Register an app for an `api_id` ([developer steps, 6](DEVELOPER_STEPS.md#6-telegram-5-minutes)) |
-| eusafe's window inside other apps | Just below |
+| Travel on a device that shares through a room | Just below |
 | Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
-| Bringing eusafe to a new phone without typing the 24 words | The three questions at the end of [the proposal](EUSAFE_HANDOVER.md) (my advice: six figures typed, no camera, no QR) |
 
-**Yours to decide: should eusafe's window be a tab in other apps?** I left it out. If you get used to typing your
-passphrase inside a browser window, a web page could draw the same lock and catch it. My advice is to leave it out.
+**Yours to decide: should Travel also take what you share through a room off the device?** Found on 22 December
+by the hostile read, and older than that day's work. Travel takes everything but the ticked entries off a phone or
+computer. If you share a collection with someone through a room of eusync's, one folder of eusafe's is left as it
+was: the sealed lines of those collections and the room's name (`carry/with/`). Nobody can read an entry or its
+name from them, and the travelling vault can no longer open them; but they do say that this device shared
+something, which the Travel page promises not to. Closing it means: Travel first has eusync send what waits for
+the room, then switches "through a room" off on that device for the trip and deletes the folder; on the way back
+you switch it on again (Sharing), and everything returns by itself. My advice is yes. Until you say, it stays as
+it is, and it only concerns a device that shares through a room.
 
 
 ## B. Answer these (a word each is enough)

@@ -396,9 +396,10 @@ class RoomSync(
      * WHAT EUSAFE SHARES WITH THE PEOPLE OF A ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room with
      * its own storage also carries the sealed collections eusafe put in its carry folder for it, and eusafe is
      * told the room's name. eusync opens none of it. Null when it did not run: the record, a room kept in place,
-     * a stood-down device, eusafe absent or its door closed, or another sync holding the lock.
+     * a stood-down device, eusafe absent or its door closed, or another sync holding the lock. With the outcome:
+     * whether something in the room's storage was left where it is (too many, too large, more than a pass brings).
      */
-    fun syncPeople(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
+    fun syncPeople(room: EusyncStore.Room): Pair<com.eumeter.eusync.core.SuitePass.Outcome, Boolean>? {
         if (room.kind == "main" || !room.mirrored) return null
         if (store.revoked(room.key) != null) return null
         val eusafe = SeamCarryPort.eusafe(context) ?: return null
@@ -434,7 +435,7 @@ class RoomSync(
                     tookMs = System.currentTimeMillis() - runningSince,
                 )
             }
-            return outcome
+            return outcome to leftOut.isNotEmpty()
         } finally {
             runningSince = 0L
             currentOp = ""

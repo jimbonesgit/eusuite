@@ -77,7 +77,8 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eutime: the Stopwatch metrics it made by itself, removed | Built: gone at eumeter's next start on the phone. Any that hold times go to the archive instead |
 | The phone's messages on the computer through eusync, as a searchable record (17 November) | Built, phone and computer (2026-12-19, eusafe Protect P4): the phone's chats and answer-later list, sealed on the phone with a key eusafe gives eumessages (eusync and the cloud can't read them), carried by eusync and shown and searched on the computer beside what Bluetooth brings, one copy each; deletions follow. Off until switched on at both ends: phone eumessages › Settings › Computer › Carry with eusync, computer eumessages › Settings › Phone › Through eusync; then unlock eusafe once on each. Comes with ./install-phone.sh eumessages eusafe and ./install-desktop.sh eumessages eusafe. Tested here with made-up messages; not seen on a phone. Fresh security review the same day (EUSAFE_PROTECT.md §6, R1–R8): recovering eusafe with new words now moves the carry to the new key at the next unlock (no switching off and on); a backup put back on a new phone starts its carry afresh instead of stopping silently; family apps on the phone only ever talk to the real family app at its door |
 
-Whether eusafe's window should be a tab in other apps is [a decision of yours](FOR_JIM_DECISIONS.md).
+eusafe's window is not a tab in other apps, and stays so (you, 22 December: the advice stood; a page could draw
+the same lock and catch your passphrase).
 
 I cannot tell from here, without your devices: eumail leaving its tab · blurred icons on the opening screens ·
 how fast slides, eumaps, eumail and eufiles feel · words running over in Explore · euweather's swipe to the left
@@ -106,6 +107,29 @@ corner; `./install-desktop.sh eumail`, then close and reopen eumail).
 - In eubrowser, on a sign-up page: click the new-password box, change the length on the suggestion, Fill. The
   save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
   saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
+
+## eusafe, 21 and 22 December
+
+**You, 22 December: "All recommendations good. Undone stuff should be done."** For eusafe that settled, as
+advised (detail: docs/EUSAFE.md §14.29):
+- **A new phone or computer without typing the 24 words:** built on 21 December as advised: six figures typed, no
+  camera, no QR code, through eusync's folder where the devices are not linked (docs/EUSAFE.md §14.24).
+- **eusafe's window as a tab in other apps:** stays out.
+- **Trusted people:** where the pieces are typed back, the page now says how many people are needed and how
+  many are still to come ("3 of the 5 people who hold a piece are needed, each with their own. 1 piece is
+  here: 2 more people to go."), and on whose phone or computer to do it (whoever holds it sees every piece, and so
+  the words). Phone and computer. Never seen on a screen.
+- **The terminal command** keeps asking on every call, with no quieter mode; it still only reads. **Travel**
+  still leaves shared collections behind and keeps no "take these" mark; its switch stays asked by eusafe only.
+  A piece sealed to a trusted person's own eusafe, and a printed sheet per piece, stay for later.
+- **Undone until now, done:** what you share with someone through a room of eusync's had been left out of the
+  small 15-minute check: every check listed that room's folders. It is part of the one small request now. A
+  change still goes with the next sync; a full look every 8th check or 2 hours stands behind it, as for
+  everything else. eusafe itself still touches no network: the change is in eusync.
+- **The hostile read of that stage** found nothing new that someone with the Drive folder, a stolen phone or a
+  trusted person could do. It found one older thing, which is [yours to decide](FOR_JIM_DECISIONS.md): Travel
+  leaves the folder of what is shared through a room.
+- Not tried: anything against Google Drive, a phone, either page on a real screen.
 
 ## eusafe, 15 and 16 December
 

@@ -106,6 +106,11 @@ class CheapLookTest {
         val safeDir: File = tmp.newFolder(); val booksDir: File = tmp.newFolder(); val weatherDir: File = tmp.newFolder(); val roomDir: File = tmp.newFolder()
         val kept = FileTree(tmp.newFolder())
         val rec = HashMap<String, FileState>(); val suite = HashMap<String, FileState>(); val books = HashMap<String, FileState>(); val room = HashMap<String, FileState>()
+        /** The people pass's agreements for the room, and where eusafe keeps that room's collections in its carry folder. */
+        val people = HashMap<String, FileState>()
+        val withDir: File get() = File(safeDir, "with/${PeoplePass.tag(ROOM)}")
+        private val peopleKept = FileTree(tmp.newFolder())
+        val leftOut = ArrayList<String>()
         val recordFolder = drive.idOf("record") ?: drive.run { put("record/journal/desk.jsonl", "h\n"); idOf("record")!! }
         val roomFolder = if (withRoom) drive.idOf("shared") ?: drive.run { put("shared/journal/friend.jsonl", "hello\n", by = "friend"); idOf("shared")!! } else null
         val record = drive.at(recordFolder)
@@ -120,7 +125,7 @@ class CheapLookTest {
                 CheapLook.Part(CheapLook.RECORD) { rec }, CheapLook.Part(CheapLook.VAULT) { suite.filterKeys { VaultPass.isVault(it) } },
                 CheapLook.Part(CheapLook.BOOKS) { books }, CheapLook.Part(CheapLook.SUITE) { suite.filterKeys { !VaultPass.isVault(it) } },
             )),
-            roomFolder?.let { CheapLook.Surface(ROOM, it, true, listOf(CheapLook.Part(CheapLook.RECORD) { room })) },
+            roomFolder?.let { CheapLook.Surface(ROOM, it, true, listOf(CheapLook.Part(CheapLook.RECORD) { room }, CheapLook.Part(CheapLook.PEOPLE) { people })) },
         )
 
         /** The look every 15 minutes, as the worker makes it. Returns the requests it cost. */
@@ -130,6 +135,7 @@ class CheapLookTest {
             val l = look()
             val plan = l.plan(surfaces()).also { lastPlan = it }
             if (roomFolder != null) journals(l, ROOM, roomDir, drive.at(roomFolder), room, plan.look(ROOM, CheapLook.RECORD))
+            if (roomFolder != null) shared(l, plan.look(ROOM, CheapLook.PEOPLE))
             journals(l, REC, dir, record, rec, plan.look(REC, CheapLook.RECORD))
             vault(l, plan.look(REC, CheapLook.VAULT))
             family(l, plan.look(REC, CheapLook.SUITE))
@@ -142,7 +148,7 @@ class CheapLookTest {
         fun asked() {
             ran.clear()
             val l = look()
-            if (roomFolder != null) journals(l, ROOM, roomDir, drive.at(roomFolder), room, true)
+            if (roomFolder != null) { journals(l, ROOM, roomDir, drive.at(roomFolder), room, true); shared(l, true) }
             journals(l, REC, dir, record, rec, true); vault(l, true); family(l, true); library(l, true)
             clock += 60_000L
         }
@@ -155,6 +161,16 @@ class CheapLookTest {
             val r = m.pullRecentChanges(state, "phone")
             l.done(surface, CheapLook.RECORD, looked = r != null, ok = r != null && r.tookAll && !r.retrySoon,
                 took = CheapLook.refs(state, r?.pulledPaths.orEmpty()), sent = sent, behind = r?.listingBehind?.isNotEmpty() == true, dirs = r?.dirs.orEmpty())
+        }
+        /** What eusafe shares with the people of the room ([PeoplePass]), gated as the worker gates it. */
+        private fun shared(l: CheapLook, far: Boolean) {
+            val eusafe = FileTree(safeDir)
+            if (!far && !PeoplePass.waiting(eusafe.statAll(), ROOM, people)) return
+            ran += CheapLook.PEOPLE
+            leftOut.clear()
+            val o = PeoplePass.run(eusafe, ROOM, peopleKept, drive.at(roomFolder!!), people, onRefused = { leftOut += it })
+            l.done(ROOM, CheapLook.PEOPLE, looked = true, ok = !o.failed && leftOut.isEmpty(), took = CheapLook.refs(people, o.result?.pulledPaths.orEmpty()),
+                sent = CheapLook.refs(people, o.result?.pushedPaths.orEmpty()), behind = o.result?.listingBehind?.isNotEmpty() == true, dirs = o.result?.dirs.orEmpty())
         }
         private fun vault(l: CheapLook, far: Boolean) {
             if (!far && VaultPass.waiting(FileTree(safeDir), suite) != true) return
@@ -182,7 +198,8 @@ class CheapLookTest {
         /** What of the record's folder is not on this phone as the folder has it (own journal aside). */
         fun missing(): List<String> = drive.files(recordFolder).filter { (p, text) ->
             p != "journal/phone.jsonl" && here(p).takeIf { it.isFile }?.readText() != text
-        }.keys.sorted() + (roomFolder?.let { drive.files(it).filter { (p, text) -> File(roomDir, p).takeIf { f -> f.isFile }?.readText() != text }.keys.map { p -> "shared:$p" } } ?: emptyList())
+        }.keys.sorted() + (roomFolder?.let { drive.files(it).filter { (p, text) -> hereInRoom(p).takeIf { f -> f.isFile }?.readText() != text }.keys.sorted().map { p -> "shared:$p" } } ?: emptyList())
+        private fun hereInRoom(p: String): File = if (p.startsWith("eusuite/eulock/")) File(withDir, p.removePrefix("eusuite/eulock/")) else File(roomDir, p)
         private fun here(p: String): File = when {
             p.startsWith("eusuite/eulock/") -> File(safeDir, p.removePrefix("eusuite/eulock/"))
             p.startsWith("eusuite/eubooks/") -> File(booksDir, p.removePrefix("eusuite/eubooks/"))
@@ -252,6 +269,88 @@ class CheapLookTest {
         drive.put("record/journal/tablet.jsonl", "t\n"); wakes("a device never seen before", CheapLook.RECORD)
         drive.put("record/eusuite/eubooks/files/new-book.0001", "a new book"); wakes("a new book in a new folder", CheapLook.BOOKS)
         drive.put("record/eusuite/eulock/vault/tablet.eulock", "t1\n"); wakes("a new vault file", CheapLook.VAULT)
+    }
+
+    private val CID = "0123456789abcdef0123456789abcdef"
+
+    /**
+     * WHAT EUSAFE SHARES WITH THE PEOPLE OF A ROOM (2026-12-22). Until now this pass listed the room's `eusuite/` on
+     * every timed look. It is a part of the cheap look like the others: quiet is the one request, a friend's line
+     * wakes this pass and no other, and what this phone's eusafe wrote goes at the next look without the feed.
+     */
+    @Test
+    fun `shared collections in a room - quiet costs nothing more, a friend's line wakes only that pass, this phone's own goes at once`() {
+        val drive = StandInDrive(); val phone = Phone(drive, withRoom = true).settled()
+        // the friend's eusafe puts a collection into the room's storage: a new folder, a new file
+        drive.put("shared/eusuite/eulock/$CID/friend.eushare", "ESK1 sealed-one\n", by = "friend")
+        phone.timed()
+        assertEquals(emptyList<String>(), phone.missing())
+        assertEquals("ESK1 sealed-one\n", File(phone.withDir, "$CID/friend.eushare").readText())
+        phone.asked()
+        repeat(3) {
+            val listings = drive.listings
+            assertEquals("quiet: the one request", 1, phone.timed())
+            assertEquals(listings, drive.listings)
+            assertEquals(emptyList<String>(), phone.ran)
+        }
+        // the friend adds a line: this pass, and no other
+        drive.put("shared/eusuite/eulock/$CID/friend.eushare", "ESK1 sealed-one\nESK1 sealed-two\n", by = "friend")
+        phone.timed()
+        assertEquals(listOf(CheapLook.PEOPLE), phone.ran)
+        assertEquals(emptyList<String>(), phone.missing())
+        assertEquals(1, phone.timed())
+        // this phone's eusafe writes its own line: sent at the next look, though the feed said nothing
+        File(phone.withDir, CID).mkdirs(); File(phone.withDir, "$CID/phone.eushare").writeText("ESK1 mine\n")
+        phone.timed()
+        assertEquals(listOf(CheapLook.PEOPLE), phone.ran)
+        assertEquals("ESK1 mine\n", drive.text("shared/eusuite/eulock/$CID/phone.eushare"))
+        assertEquals("its own upload is in the feed and wakes nothing", 1, phone.timed())
+        // (a sync by hand, so that the belt's own full look does not fall into what follows)
+        phone.asked()
+        // another room's collections, and the room's name file, are not this room's and never count as waiting
+        File(phone.safeDir, "with/${PeoplePass.tag("another room")}/$CID").mkdirs()
+        File(phone.safeDir, "with/${PeoplePass.tag("another room")}/$CID/phone.eushare").writeText("ESK1 elsewhere\n")
+        File(phone.withDir, "room.json").writeText("""{"name":"Flat 3"}""")
+        assertEquals(1, phone.timed())
+        // a file whose size and time are the agreed ones does not wait; one rewritten does, whatever it holds
+        assertTrue(!PeoplePass.waiting(FileTree(phone.safeDir).statAll(), "room", phone.people))
+        File(phone.withDir, "$CID/phone.eushare").writeText("ESK1 mine\nESK1 more\n")
+        assertTrue(PeoplePass.waiting(FileTree(phone.safeDir).statAll(), "room", phone.people))
+        assertTrue("an eusafe that does not answer counts as waiting", PeoplePass.waiting(null, "room", phone.people))
+    }
+
+    /**
+     * NOTHING WEAKER THAN BEFORE. What a room holds past what a pass brings in ([PeoplePass]'s bounds) was looked at
+     * again on every look. A look that left something where it is stays owed, so it still is; and a feed that hides
+     * what the friend wrote is found out at the belt, for this pass as for the others.
+     */
+    @Test
+    fun `shared collections - what was left where it is keeps every look a full one, and a hiding feed is found out at the belt`() {
+        val drive = StandInDrive(); val phone = Phone(drive, withRoom = true).settled()
+        drive.put("shared/eusuite/eulock/$CID/friend.eushare", "ESK1 one\n", by = "friend")
+        phone.timed(); phone.asked()
+        assertEquals(1, phone.timed())
+        drive.hideForeign = true
+        drive.put("shared/eusuite/eulock/$CID/friend.eushare", "ESK1 one\nESK1 hidden\n", by = "friend")
+        var waited = 0
+        while (phone.missing().isNotEmpty()) { phone.timed(); waited++; assertTrue("never past the belt", waited <= CheapLook.BELT_LOOKS) }
+        phone.timed()
+        drive.put("shared/eusuite/eulock/$CID/friend.eushare", "ESK1 one\nESK1 hidden\nESK1 again\n", by = "friend")
+        phone.timed()
+        assertEquals("no longer relied on: taken at the very next look", emptyList<String>(), phone.missing())
+        drive.hideForeign = false
+
+        // more files in one collection than a pass brings in: the rest is left, said, and looked at again every time
+        val drive2 = StandInDrive(); val phone2 = Phone(drive2, withRoom = true).settled()
+        for (i in 0 until PeoplePass.MAX_FILES + 5) drive2.put("shared/eusuite/eulock/$CID/dev%04d.eushare".format(i), "ESK1 $i\n", by = "friend")
+        phone2.timed()
+        assertEquals(PeoplePass.MAX_FILES, File(phone2.withDir, CID).listFiles()!!.size)
+        assertTrue(phone2.leftOut.toString(), phone2.leftOut.any { it.contains("not brought in") })
+        repeat(3) {
+            phone2.timed()
+            assertTrue("still looked into, as before the cheap look: ${phone2.lastPlan!!.kind(ROOM, CheapLook.PEOPLE)}", CheapLook.PEOPLE in phone2.ran)
+            assertTrue(phone2.lastPlan!!.kind(ROOM, CheapLook.PEOPLE).contains("still owed"))
+        }
     }
 
     @Test
@@ -402,7 +501,7 @@ class CheapLookTest {
             var wrote = false
             repeat(rnd.nextInt(3)) {
                 wrote = true
-                when (rnd.nextInt(9)) {
+                when (rnd.nextInt(10)) {
                     0, 1 -> drive.put("record/journal/desk.jsonl", (drive.text("record/journal/desk.jsonl") ?: "") + "r$round\n")
                     2 -> drive.put("record/rooms/Gym/journal/desk.jsonl", (drive.text("record/rooms/Gym/journal/desk.jsonl") ?: "") + "r$round\n")
                     3 -> drive.put("shared/journal/friend.jsonl", (drive.text("shared/journal/friend.jsonl") ?: "") + "r$round\n", by = "friend")
@@ -410,6 +509,7 @@ class CheapLookTest {
                     5 -> drive.put("record/eusuite/eubooks/books/a.jsonl", (drive.text("record/eusuite/eubooks/books/a.jsonl") ?: "") + "r$round\n")
                     6 -> drive.put("record/eusuite/eubooks/files/book$round.0001", "book of round $round")
                     7 -> drive.put("record/eusuite/euweather/places.json", "w$round\n")
+                    8 -> drive.put("shared/eusuite/eulock/$CID/friend.eushare", (drive.text("shared/eusuite/eulock/$CID/friend.eushare") ?: "") + "ESK1 r$round\n", by = "friend")
                     else -> drive.put("record/journal/dev$round.jsonl", "new device $round\n")
                 }
             }

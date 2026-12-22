@@ -4031,8 +4031,8 @@ it cannot be taken back: a piece stands for the words for as long as the vault l
 - *One of the k cheating at the rebuild.* Whoever runs the rebuild sees every piece typed into it, and so the
   words. Someone who brings a false piece of their own and watches the others type theirs leaves with the words
   while the others see "these pieces do not fit together". No scheme without a trusted dealer present closes
-  that; meeting on a device of the family's, not of one holder, is the advice. Written here; not on the page yet
-  (FOR_JIM).
+  that; meeting on a device of the family's, not of one holder, is the advice. On the rebuild itself since
+  2026-12-22 (§14.29).
 - *A changed or miswritten piece.* A slip: caught on that piece (16 bits), by its number. A piece changed by
   someone who can redo its own check: the whole does not fit, and the rebuild says so without saying which. Two
   pieces with the same number: one is used; if they differ the whole does not fit.
@@ -4077,3 +4077,108 @@ but the 24 words; any note in the vault of who holds one.
 read back as a person types them; a wrong word caught on its own piece, 300 single-word changes; two sets and a
 forged piece refused; one piece of two spread over every value). **Never seen:** either page on a screen; a real
 rebuild by people with paper.
+
+### 14.29 The rebuild says how many people it takes; shared collections cost nothing when nothing moved, 2026-12-22
+
+Jim, 2026-12-22: "All recommendations good. Undone stuff should be done."
+
+**Trusted people: the rebuild says how many are needed.** Wherever the pieces are typed (first page › I already
+have a vault; the damaged-device page), phone and computer alike (`PiecesRebuild`, eusafe-ui):
+- before any piece: "Each trusted person holds one piece. The first piece typed says how many of them are needed."
+- from the first piece on, in place of the bare count: "3 of the 5 people who hold a piece are needed, each with
+  their own. 1 piece is here: 2 more people to go." (`piecesNeeded`; "All 3 people …" where every piece is needed).
+  The figures are the piece's own (every piece of a set carries k and n), so nothing is said that the paper does
+  not say.
+- and the advice §14.28 had only in this file: "Whoever holds the phone or computer this is done on sees every
+  piece typed here, and so the 24 words. Do it together, on one that belongs to the vault's owner or their family,
+  not on one holder's own." (`PIECES_WHERE`).
+
+**The other open points of the 2026-12-21 round, as answered.** Each had its recommendation in this file; "all
+recommendations good" settles them as recommended, and nothing else was waiting:
+
+| Point | Recommended | Now |
+|---|---|---|
+| The rebuild says who sees the words (§14.28, "one of the k cheating") | say it on the page | built, above |
+| The terminal command: a quieter mode, a tick to stop it asking (§14.27) | no: every call is a decision | stays: there is none, and the page says there never will be |
+| The terminal command: writing values, listing entries, starting eusafe (§14.27, "Not built") | no | stays not built (a list is the name oracle the rules close) |
+| Travel: taking shared collections along; a "take these" mark kept on entries (§14.19) | no: a mark on what stays says a trip was prepared | stays not built |
+| Travel: a switch for it in eusync's own settings (§14.25) | no: it could be on while eusafe holds everything | stays asked by eusafe only |
+| A QR code for the hand-over, with the camera permission (EUSAFE_HANDOVER, question 2) | not now | stays not built |
+| eusafe's window as a tab in other apps (FOR_JIM_DECISIONS) | leave it out | stays out |
+| A piece sealed to a trusted person's own eusafe; a printed sheet per piece (§14.28, "Not built") | later | stays later: paper, and the text file behind "More" |
+
+**Shared collections and eusync's cheap look.** What two people share through a room of eusync's
+(`with/<room>/<collection>/<device>.eushare` in eusafe's carry folder, carried by eusync's `PeoplePass`) was the
+one part eusync's cheap look (docs/EUSYNC_SPEC.md §11, 2026-12-21) had left as it was: every timed look, every
+15 minutes, listed that room's `eusuite/` folders, moved or not. (Collections inside the vault's own folder,
+`vault/shared/`, go with the vault's pass and were cheap already.) Now a timed look runs that pass only when
+
+1. the storage's change feed named a file of eusafe's in that room, or one of the cheap look's belts wants a
+   full look (a feed not yet proven for that storage, a look still owed, every 8th look, two hours), or
+2. something of eusafe's for that room waits on the device: a collection file whose size or time is not the one
+   last agreed (`PeoplePass.waiting`; eusafe's folder is asked for names, sizes and times, no file is opened, no
+   network).
+
+Otherwise nothing is listed and nothing is asked of the storage: the one small request the look already made
+for everything else covers it. eusafe's own side was already right for this and is now held to it by a test:
+a look, a refresh, a lock and an unlock with nothing new write nothing into the carry folder, and every change
+to a shared collection (a share, an edit, a removal) changes a file there at once, so it goes with the
+next look and never waits for a belt (a member's yes to an offer is kept in their own vault and puts nothing in
+the room). eusafe itself still touches no network; not a line of eusafe's own code
+changed for this, only eusync's.
+
+*Kept exactly as it was:* what a room holds past the pass's bounds (more than 256 files a collection, a file
+over 8 MB, more than 32 MB new in a pass) is left where it is and said in the history; such a look stays OWED,
+so the next one is a full look again, as every look was before. A sync somebody asked for, the six-hourly pass,
+a room's own button and WebDAV rooms (no feed) look in the folders as before. A room's new name reaches eusafe's
+room list at the next pass that runs (at the latest the belt's), no longer every 15 minutes.
+
+**Hostile pass on this stage** (a fresh read of the diff: what can someone do now that they could not before?).
+- *Someone with the room's storage (anyone in the room; someone in the Drive account).* They could always put
+  files there, change them, or hold back the newest lines, and still can: nothing of that is new. New would be
+  making a change that the other devices do not come for. They do not control the feed (it is the storage's
+  own list of what changed, asked with the device's own sign-in), and the feed is not believed anyway: until it
+  has shown a change from another device in THAT room's storage every look is a full one; a change it failed to
+  show ends the trust for three proofs; every 8th look and every two hours is a full look whatever it says.
+  The worst a feed that lies can do is delay a line by one belt (two hours at most), once. A removal held back
+  for two hours by Google itself is the "whoever carries the files can hold back the newest lines" already
+  written in §14.11, with a ceiling it did not have.
+- *A change with the same content signature as the agreed one* is skipped by the feed look; a full look skips
+  it too (both compare the storage's md5), and what is in the file is sealed and signed by eusafe, which reads
+  every line itself. Not new.
+- *Flooding a room* (thousands of files, huge files): the bounds are unchanged, and a look that left something
+  out stays owed, so the cheap look gives a flooder no way to hide what was left out behind "nothing moved".
+  Tested with one file too many.
+- *A stolen phone, or a device looked through.* Nothing new is kept. eusync's book for the feed already held
+  folder ids and paths for every part; for this part they are the collection ids its agreements already held.
+  eusync's run log gains a line every look ("eusafe, shared with people in a room | … nothing waits here"),
+  with no room name and no collection id: it says that this device shares through a room, which eusync's
+  history said already. FOUND, NOT CHANGED, and older than this stage: **Travel leaves `with/` in eusafe's
+  carry folder** (§14.25 says so: "not the vault"). On a device whose owner shares through a room, after Travel
+  that folder still holds the sealed lines of every collection carried there, this device's own file among
+  them, and the room's name: a file of eusafe's that says there was more than the ticked entries. The lines
+  open only with keys the travelling vault no longer has, and they hold no entry names, but §14.19's "no file
+  of eusafe's says there was more" is not true there. Closing it means Travel also switching "carried through
+  rooms" off for the trip and deleting `with/`, and eusync being asked to send what waits for the room first
+  (a removal written a minute before the trip would otherwise not reach the others until the return). That
+  changes what Travel does for people who share, so it is Jim's to say (FOR_JIM_DECISIONS).
+- *A malicious trusted person.* The two new lines on the rebuild give nothing away: k and n are on every piece's
+  paper. A forged first piece could make the page say "2 of the 3 people are needed" to hurry the others; the
+  next true piece is then refused as not of the same set, before anything is combined, and the forger has seen
+  one true piece typed: exactly the cheat §14.28 describes, and the reason for the new line about whose device
+  it is done on.
+- *eusafe not answering, or its door closed.* Not answering counts as "something waits": the pass runs and says
+  so itself, as before. Door closed (the person said no to rooms): the pass does not run, as before, and what
+  the feed named meanwhile stays owed until it has.
+
+**Run:** eusync-core `CheapLookTest` (two new: a quiet look with a room that carries collections is the one
+request and lists nothing, a friend's line wakes only that pass, this phone's own line goes at the next look,
+another room's files and the room's name never count as waiting; what was left out keeps every look a full one,
+and a feed that hides the friend's write is found out at the belt; the sixty mixed rounds now write shared
+collections too), eusafe-desktop `SharedRoomCheapLookTest` (two real eusafes and eusync's real pass over a room
+in memory: nothing written when nothing changed across looks, a lock and an unlock; a share, an edit and a
+removal each wait at once and go with one pass; only sealed lines in the room), `PiecesPageTest` (the lines'
+words, and both pages composed off screen). **Never tried:** anything against Google Drive (whether its feed
+shows another ACCOUNT's files in a shared room under `drive.file` is what the proof rule finds out, in the run
+log: "has not yet shown a change from another device here" turning into "feed look: nothing moved"); a phone;
+either rebuild page on a real screen.

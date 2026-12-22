@@ -687,7 +687,27 @@ class EusyncWorker(
             // never on a hand-pressed quick sync; its failure never fails the run.
             if (recordCarried && room.kind != "main" && scope == null && !stopped && (thorough || !quick || isPeriodic())) {
                 try {
-                    RoomSync(applicationContext, endpoint, store, background = true).syncPeople(room)
+                    // CHEAP LOOK (2026-12-22; docs/EUSYNC_SPEC.md §11): the feed named nothing of eusafe's in this room's
+                    // storage, no belt asks for a full look, and every collection file on this phone is as it was
+                    // agreed (sizes and times through eusafe's door, no file opened, no network): nothing is listed.
+                    // An eusafe that does not answer, or anything else unclear, runs the pass as before.
+                    val peopleKey = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
+                    // (null: eusafe is not on this phone, or its door is closed: no pass as before, and nothing to say)
+                    val waits: Boolean? = if (plan == null || plan.look(room.key, part.PEOPLE)) true else runCatching<Boolean?> {
+                        SeamCarryPort.eusafe(applicationContext)?.let { com.eumeter.eusync.core.PeoplePass.waiting(it.statAll(), room.key, store.loadSyncState(peopleKey)) }
+                    }.getOrDefault(true)
+                    if (waits == false) log("eusafe, shared with people in a room | " + plan!!.kind(room.key, part.PEOPLE) + " | nothing waits here | 0 requests")
+                    if (waits == true) RoomSync(applicationContext, endpoint, store, background = true).syncPeople(room)?.let { (o, leftOut) ->
+                        if (room.recipe != "webdav") runCatching {
+                            Looks.of(applicationContext)?.let { c ->
+                                val agreed = store.loadSyncState(peopleKey)
+                                // what was left where it is keeps the look owed: the next one is a full one, as every one was before
+                                c.done(room.key, part.PEOPLE, looked = true, ok = !o.failed && !leftOut,
+                                    took = part.refs(agreed, o.result?.pulledPaths.orEmpty()), sent = part.refs(agreed, o.result?.pushedPaths.orEmpty()),
+                                    behind = o.result?.listingBehind?.isNotEmpty() == true, dirs = o.result?.dirs.orEmpty())
+                            }
+                        }
+                    }
                 } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
                     stopped = true
                 } catch (e: Exception) {

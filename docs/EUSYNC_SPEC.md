@@ -374,11 +374,21 @@ ignored for one it never had. The token is one per Google account (a book kept
 for another sign-in is not used). WebDAV has no feed: such a storage keeps the
 present look, every time.
 
-**Not covered, and kept as it was:** eusafe's shared collections in a room
-with its own storage (`PeoplePass`) still list that room's `eusuite/` on every
-timed look: the check for "something waits here" needs a rule that is private
-to eusafe's code, which was not touched. The six-hourly pass, the nightly walk
-and every asked run are unchanged.
+**eusafe's shared collections in a room with its own storage** (`PeoplePass`)
+were left out on 2026-12-21 and listed that room's `eusuite/` on every timed
+look. Since 2026-12-22 they are a part like the others ("people", on the
+room's own surface): the pass runs on a timed look only when the feed named
+something of eusafe's in that room, a belt asks for a full look, or something
+waits on the device. "Waits" is `PeoplePass.waiting`: a collection file of that
+room in eusafe's carry folder (`with/<room>/<collection>/<file>`) with no
+agreement, or whose size or time is not the agreed one; eusafe's folder is
+asked for names, sizes and times only, and an eusafe that does not answer
+counts as waiting. When the pass ran, the feed is told what it took and sent
+(`CheapLook.done`). What the room holds past the pass's bounds (too many
+files, too large, more than a pass brings) keeps the look OWED, so the next
+one is a full look again, as every look was before. A room's new name reaches
+eusafe at the next pass that runs, no longer every 15 minutes. The six-hourly
+pass, the nightly walk and every asked run are unchanged.
 
 ### The run line
 
@@ -408,7 +418,10 @@ computer's journal, a room inside the record, a room with its own storage, the
 vault, a book's highlights, another app, and new files in known and in new
 folders each wake only their part; what the phone sends wakes nothing; a feed
 that has shown nothing is not relied on; a feed that hides another device's
-write is found out at the belt and not relied on until three proofs; a refused
+write is found out at the belt and not relied on until three proofs; a room
+that carries eusafe's shared collections is quiet at one request, a friend's
+line there wakes only that pass, this phone's own line goes at the next look,
+and what was left out by the pass's bounds keeps every look a full one; a refused
 token and an overflow fall back; a failed look stays owed; the belt at the 8th
 look and after 2 hours; an asked sync does not ask the feed and is checked
 against it; 60 mixed rounds with every fault never leave anything untaken past
