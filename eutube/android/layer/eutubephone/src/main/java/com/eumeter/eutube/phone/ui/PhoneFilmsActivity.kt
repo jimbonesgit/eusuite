@@ -76,15 +76,16 @@ class PhoneFilmsActivity : Activity() {
 
     private fun build(): View {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(12), dp(4)) }
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
         // The family's one search field (SearchField). Films are looked for by ordinary words, so the keyboard may suggest.
+        // The words are sent by the keyboard's Search key, a real keyboard's Enter, or the action key of a TV's keyboard
+        // (OK on the field brings that keyboard up); the Search button that stood after the field went on 2026-12-22 (Jim).
         val box = SearchField(this, getString(R.string.eutubephone_films_hint), InputType.TYPE_CLASS_TEXT)
         field = box.input.apply {
             setOnEditorActionListener { _, _, event -> if (event?.action != android.view.KeyEvent.ACTION_UP) understand(); true }   // a real keyboard's Enter is told twice
         }
         top.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(Look.icon(this, R.drawable.eutubephone_search, R.string.eutubephone_search) { understand() })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         fun strip() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(4), dp(12), dp(4)) }.also { row ->
             root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

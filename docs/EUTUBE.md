@@ -695,12 +695,14 @@ eu-look, so the same field is drawn by hand in one place, `eutubephone/…/ui/Se
 family's outline (the accent and a heavier line while the words have the focus, a finger's or a remote's), the search
 glyph before the words, a quiet placeholder, a × that empties it once something is typed and leaves the field ready.
 The three searches of the phone's screens take it: Settings' "Find a setting" (an underline before), the video search
-(bare over a hairline before; the hairline went with it) and films and series (an underline before; its Search button
-after the field stays). What each finds is unchanged. Fields that are not searches (a code, a name, an address) stay
+(bare over a hairline before; the hairline went with it) and films and series (an underline before; the Search button
+that stood after it went the same day, by Jim's yes, so the glyph shows once: the words are sent by the keyboard's
+Search key, a real keyboard's Enter, or the action key of a TV's keyboard, which OK on the field brings up). What each finds is unchanged. Fields that are not searches (a code, a name, an address) stay
 `Look.field`. A remote reaches the words, then the ×, which turns to the accent under focus; the pill itself is not a stop.
 
 Seen on an emulator (the release build, airplane mode, arrow keys standing in for a remote): the three fields at rest,
 under focus and with words; the × by finger and by key; arrows from the words to the ×, to the row below and back to
-the words. **Never tried on a real phone or a TV.** Jim's to decide: films and series keeps its Search button after
-the field, so the glyph shows twice there.
+the words. Films and series without its button: words sent by the keyboard's Search key and by Enter. There, up from the page lands on Back
+and the words are one step right of it. **Never tried on a real phone
+or a TV**, so a TV's own on-screen keyboard has not been seen sending the words.
 
