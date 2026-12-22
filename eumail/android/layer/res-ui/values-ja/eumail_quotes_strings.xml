@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the quoted mail at a mail's end starts closed (EumailQuoteFold.kt; docs/EUMAIL.md §22; laid by apply.py). -->
+<resources>
+    <string name="eumail_quotes_show">引用文を表示</string>
+    <string name="eumail_quotes_hide">引用文を隠す</string>
+    <string name="eumail_quotes_show_forward">転送されたメールを表示</string>
+    <string name="eumail_quotes_hide_forward">転送されたメールを隠す</string>
+    <string name="eumail_quotes_setting">引用文は閉じた状態で表示</string>
+    <string name="eumail_quotes_setting_summary">メールの末尾に引用された以前のメールは「引用文を表示」の後ろに置かれます。オフ：メール全体を表示します。</string>
+</resources>

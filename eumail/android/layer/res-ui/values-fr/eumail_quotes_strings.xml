@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the quoted mail at a mail's end starts closed (EumailQuoteFold.kt; docs/EUMAIL.md §22; laid by apply.py). -->
+<resources>
+    <string name="eumail_quotes_show">Afficher le texte cité</string>
+    <string name="eumail_quotes_hide">Masquer le texte cité</string>
+    <string name="eumail_quotes_show_forward">Afficher le message transféré</string>
+    <string name="eumail_quotes_hide_forward">Masquer le message transféré</string>
+    <string name="eumail_quotes_setting">Le texte cité est d\'abord replié</string>
+    <string name="eumail_quotes_setting_summary">Le message précédent, cité à la fin d\'un message, attend derrière « Afficher le texte cité ». Désactivé : chaque message est affiché en entier.</string>
+</resources>

@@ -248,7 +248,7 @@ def main():
     sp = r.get("settings") or {}
     want = {  # every line the gear had before 2026-12-20 that is not in it now, and the group it went to
         "Look": ["Colours", "Dark", "Light", "As the device", "Tones follow the day and seasons", "The family's tabs", "Tiles where no mail is open"],
-        "Reading": ["Conversation view", "Show empty folders", "eumeter on a mail's menu", "“Open with” on attachments", "Attachments open by what the file is"],
+        "Reading": ["Conversation view", "Quoted text starts closed", "Show empty folders", "eumeter on a mail's menu", "“Open with” on attachments", "Attachments open by what the file is"],
         "Writing and sending": ["Write in the main window", "Replies and forwards there too", "Undo send", "Send later", "Pasted text drops the page's colours and typefaces", "Sent mail is always read"],
         "Search": ["People, suggestions, best results", "Searches and opened mails in the same tab"],
         "Conversations in the list": ["One entry per conversation, everyone in it named", "Conversations opened out, a row per mail", "Each mail separately, no conversations"],
@@ -263,7 +263,7 @@ def main():
     check("settings page: no em dash in its words", "—" not in (sp.get("says") or "—"), sp.get("says"))
     check("settings page: a switch turns the setting; the setting changed elsewhere turns the switch", sp.get("live") == [False, True, False], sp.get("live"))
     flips = {"Tones follow the day and seasons": "eu.tones", "The family's tabs": "eumail.familyTabs", "Two-line mail list": "eumail.layout.gmail", "Tiles where no mail is open": "eumail.grid",
-             "Conversation view": "eumail.conversation", "Show empty folders": "eumail.folders.show_empty", "eumeter on a mail's menu": "eumail.family.menu", "“Open with” on attachments": "eumail.attachments.open_with",
+             "Conversation view": "eumail.conversation", "Quoted text starts closed": "eumail.quotes.fold", "Show empty folders": "eumail.folders.show_empty", "eumeter on a mail's menu": "eumail.family.menu", "“Open with” on attachments": "eumail.attachments.open_with",
              "Attachments open by what the file is": "eumail.attachments.kind_by_file", "Write in the main window": "eumail.compose.pane", "Replies and forwards there too": "eumail.compose.pane_replies",
              "Send later": "eumail.compose.send_later", "Pasted text drops the page's colours and typefaces": "eumail.compose.cleanPaste", "Sent mail is always read": "eumail.sent.read",
              "People, suggestions, best results": "eumail.search", "Searches and opened mails in the same tab": "eumail.inPlace", "Gmail's keys": "eumail.keys.gmail", "Gmail labels under a mail": "eumail.labels.show",

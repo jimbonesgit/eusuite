@@ -1,7 +1,7 @@
 /* eumail's conversation view (Jim, 2026-11-24: "still doesnt have convo views proper";
  * docs/EUMAIL.md §11). Opening a thread shows all its mails, the person's own sent ones among
  * them, as one scrolling page: oldest at the top folded to one line, the newest and the unread
- * open, quoted text folded, Reply at the end.
+ * open, the quoted mail at a mail's end closed behind "Show quoted text" (EumailQuotes.sys.mjs), Reply at the end.
  *
  * Everything that shows a mail is Thunderbird's own: each open mail is one of Thunderbird's
  * about:message pages (its rendering, sanitising, sandbox, remote-content blocking, attachments,
@@ -25,6 +25,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   mimeMsgToContentSnippetAndMeta: "resource:///modules/gloda/GlodaContent.sys.mjs",
   Gloda: "resource:///modules/gloda/GlodaPublic.sys.mjs",
 });
+import * as Quotes from "resource://eumail-ui/EumailQuotes.sys.mjs";
 const PREF = "eumail.conversation";
 const MAX_OPEN_AT_START = 4;   // the newest, the chosen one and unread ones; the rest open on a click
 const MAX_SLOTS_KEPT = 3;      // message pages kept for the next conversation
@@ -199,83 +200,8 @@ const PAGE_CSS = `
 `;
 const MAIL_CSS = `
   html, body { height: auto !important; min-height: 0 !important; overflow-y: hidden !important; }
-  @media screen { [eumail-quoted]:not([eumail-open]) { display: none !important; } }
-  @media print { .eumail-quote-toggle { display: none !important; } }
-  .eumail-quote-toggle { all: unset !important; display: inline-block !important; margin: 6px 0 !important; padding: 0 10px !important;
-    border-radius: 999px !important; font: 600 12px/20px sans-serif !important; letter-spacing: 1px !important; cursor: pointer !important;
-    background: rgba(212, 134, 10, 0.18) !important; color: inherit !important; }
-  .eumail-quote-toggle:hover { background: rgba(212, 134, 10, 0.32) !important; }
-  .eumail-quote-toggle:focus-visible { outline: 2px solid #D4860A !important; }
 `;
 const sheet = css => "data:text/css;charset=utf-8," + encodeURIComponent(css);
-
-const QUOTES = 'blockquote[type="cite"], .gmail_quote_container, .gmail_quote, .yahoo_quoted, #divRplyFwdMsg, #appendonsend';
-const textIn = n => (n.nodeType == 3 ? n.data : n.nodeType == 1 && !/^(style|script|title|head)$/i.test(n.localName) ? n.textContent : "").replace(/[\s ​]+/g, "");
-/** "On Thursday, Anna wrote:" at the end of the text before a quote, made a piece that folds too. */
-function introLine(doc, q) {
-  let n = q.previousSibling;
-  while (n && !textIn(n)) n = n.previousSibling;
-  while (n && n.nodeType == 1) { n = n.lastChild; while (n && !textIn(n)) n = n.previousSibling; }
-  if (!n || n.nodeType != 3) return null;
-  const m = /(?:^|\n)([^\n]{3,200}[:：])\s*$/.exec(n.data);
-  if (!m || m.index + (n.data[m.index] == "\n" ? 1 : 0) == 0 && !textIn(n.parentNode.previousSibling || n)) return null;
-  const at = n.data.length - m[0].length;
-  if (!n.data.slice(0, at).trim()) return null;
-  const rest = n.splitText(at), span = doc.createElement("span");
-  rest.replaceWith(span); span.append(rest);
-  return span;
-}
-/** Folds the quoted mail at the end of a mail behind "•••"; a quote answered in between stays. */
-export function foldQuote(doc) {
-  const body = doc.body;
-  if (!body || body.querySelector(".eumail-quote-toggle")) return false;
-  const all = [...body.querySelectorAll(QUOTES)].filter(q => !q.parentElement.closest(QUOTES));
-  for (const q of all) {
-    const tail = q.id == "divRplyFwdMsg" || q.id == "appendonsend";   // Outlook: what follows is the quote
-    // everything after it, up to the body, says nothing of its own
-    let ok = true;
-    if (!tail) {
-      for (let n = q; n != body && ok; n = n.parentElement) {
-        for (let s = n.nextSibling; s && ok; s = s.nextSibling) {
-          if (textIn(s) && !(s.nodeType == 1 && (s.matches(QUOTES) || s.matches(".moz-signature") || s.querySelector(QUOTES)))) ok = false;
-        }
-      }
-    }
-    if (!ok) continue;
-    let first = q, prev = q.previousSibling;
-    while (prev && !textIn(prev) && prev.nodeType != 1) prev = prev.previousSibling;
-    if (prev && prev.nodeType == 1 && prev.matches(".moz-cite-prefix, .gmail_attr")) first = prev;
-    // and something of the mail's own stands before it
-    const range = doc.createRange();
-    range.setStart(body, 0); range.setEndBefore(first);
-    // (Thunderbird keeps the mail's header in the page for printing; it is not the mail's words)
-    const printed = [...body.querySelectorAll(".moz-main-header, .moz-header-part1, .moz-header-part2, .moz-header-part3")].at(-1);
-    if (printed && first.compareDocumentPosition(printed) & 2) range.setStartAfter(printed.closest("table") || printed);
-    if (!range.toString().replace(/\s+/g, "") && !body.querySelector("img")) return false;
-    const hide = [];
-    if (first == q) { const line = introLine(doc, q); if (line) hide.push(line); }
-    for (let s = first; s; s = s.nextSibling) {
-      if (s.nodeType == 1) { if (!s.matches(".moz-signature")) hide.push(s); }
-      else if (s.nodeType == 3 && tail && textIn(s)) { const w = doc.createElement("span"); s.replaceWith(w); w.append(s); hide.push(w); s = w; }
-    }
-    const b = doc.createElement("button");
-    b.className = "eumail-quote-toggle"; b.type = "button"; b.textContent = "•••";
-    b.title = "Show quoted text"; b.setAttribute("aria-expanded", "false");
-    first.before(b);
-    for (const n of hide) n.setAttribute("eumail-quoted", "");
-    return true;
-  }
-  return false;
-}
-function toggleQuote(e) {
-  const b = e.target?.closest?.(".eumail-quote-toggle");
-  if (!b) return false;
-  const open = b.getAttribute("aria-expanded") != "true";
-  b.setAttribute("aria-expanded", String(open));
-  b.title = open ? "Hide quoted text" : "Show quoted text";
-  for (const n of b.ownerDocument.querySelectorAll("[eumail-quoted]")) n.toggleAttribute("eumail-open", open);
-  return true;
-}
 
 class Slot { // one about:message page, kept and reused (moving it in the page would reload it: CSS order places it)
   constructor(view) {
@@ -300,7 +226,8 @@ class Slot { // one about:message page, kept and reused (moving it in the page w
     win.windowUtils.loadSheetUsingURIString(sheet(PAGE_CSS), win.windowUtils.AUTHOR_SHEET);
     win.addEventListener("MsgLoaded", () => this.loaded());
     for (const t of ["smimeprocessed", "openpgpprocessed"]) doc.addEventListener(t, () => this.secured(), true);
-    this.pane.addEventListener("click", e => { if (e.button == 0 && toggleQuote(e)) { e.preventDefault(); this.measureSoon(); } }, true);
+    // a quote opened or closed (EumailQuotes.sys.mjs) changes the mail's height
+    this.pane.addEventListener("click", e => { if (e.target?.closest?.(".eumail-quote-toggle")) this.measureSoon(); }, true);
     this.pane.addEventListener("focus", () => this.view.aim(this.hdr), true);
     this.pane.addEventListener("mousedown", () => this.view.aim(this.hdr), true);
     const ro = new win.ResizeObserver(() => this.measureSoon());
@@ -364,10 +291,14 @@ class Slot { // one about:message page, kept and reused (moving it in the page w
     const doc = this.pane.contentDocument;
     try {
       doc.defaultView.windowUtils.loadSheetUsingURIString(sheet(MAIL_CSS), doc.defaultView.windowUtils.AGENT_SHEET);
-      foldQuote(doc);
+      // the quote at its end starts closed, as in a mail read alone (EumailQuotes.sys.mjs; the page itself does
+      // it too when it hears the mail loaded: whichever comes first, once)
+      if (Quotes.on()) Quotes.fold(doc);
     } catch (e) { H.report("conversation quote", e); }
-    this.mailRO?.disconnect();
-    this.mailRO = new this.win.ResizeObserver(() => this.measureSoon());
+    try { this.mailRO?.disconnect(); } catch (e) {}   // (the mail shown before is gone, and its observer with it)
+    // (made in the mail's own page: one made in the page around it is never told of a size in here, so a mail whose
+    // pictures or quote changed its height after it was first measured kept the old height)
+    this.mailRO = new doc.defaultView.ResizeObserver(() => this.measureSoon());
     if (doc.body) this.mailRO.observe(doc.body);
     this.measureSoon();
     doc.defaultView.addEventListener("load", () => this.measureSoon(), { capture: true, once: true });

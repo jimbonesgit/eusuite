@@ -1,0 +1,4 @@
+fold: yes
+label: quote
+shown: Received, thank you.
+hidden: Please confirm you received the invoice.

@@ -15,7 +15,7 @@
    "items": [
     {
      "title": "Conversations",
-     "text": "A whole exchange on one page, quoted parts folded away, everyone named in the list."
+     "text": "A whole exchange on one page, the earlier mail quoted at each mail's end closed until you ask for it, everyone named in the list."
     },
     {
      "title": "All accounts together",
@@ -111,6 +111,10 @@
   {
    "title": "Conversation view or plain",
    "text": "One page for the exchange, or Thunderbird's own way."
+  },
+  {
+   "title": "Quoted text closed or open",
+   "text": "The earlier mail quoted at a mail's end waits behind Show quoted text, or every mail is shown whole."
   },
   {
    "title": "A corner or the whole window",
@@ -260,6 +264,15 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-22",
+   "items": [
+    "The earlier mail quoted at the end of a mail starts closed behind one small control, Show quoted text. A press opens it where it stands, another closes it, so reading down a conversation is short. On the computer and on the phone, in a conversation and in a mail read alone.",
+    "This now holds for the replies Outlook, iPhones and plain-text programs write, which used to stay open or close only in part. Words written between quoted parts stay as written, and a mail that is only a forward is never closed.",
+    "Printing a mail, replying to it and forwarding it carry the whole mail as before.",
+    "If you would rather see every mail whole: Quoted text starts closed, in eumail's settings under Reading on the computer, and in Settings, Display on the phone."
+   ]
+  },
   {
    "date": "2026-12-21",
    "items": [

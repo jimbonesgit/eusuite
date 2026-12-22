@@ -44,6 +44,7 @@ const GROUPS = [
   ["Reading", () => [
     { kind: "switch", label: "One inbox for every account", note: "With two or more accounts: every inbox's mails in one list by date, at the head of the folders. Each account's own folders stay below.", get: Unified.on, set: Unified.set },
     flip("Conversation view", "eumail.conversation", "A conversation is one page that scrolls, your own answers in it.", { set: v => UI.setConversation(v) }),
+    flip("Quoted text starts closed", "eumail.quotes.fold", "The earlier mail quoted at a mail's end waits behind “Show quoted text”. Off: every mail is shown whole."),
     flip("Show empty folders", "eumail.folders.show_empty", "Off: folders with no mail in them are left out of the list.", { fallback: false }),
     flip("eumeter on a mail's menu", "eumail.family.menu", "Right click a mail: copy its link, remind me of it, put it on eumeter's home."),
     flip("“Open with” on attachments", "eumail.attachments.open_with", "Lists the programs this computer has for the kind of file."),

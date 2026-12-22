@@ -1253,7 +1253,8 @@ Opening a thread shows all its mails on one scrolling page: oldest first, the
 person's own sent ones in their place, folded to one line (name, first words,
 date); the newest, the unread and the chosen one open (four at first, the
 rest on a click); more than eight = the middle behind "n older mails"; the
-quote at a mail's end folded behind •••; at the foot Reply to <name> · Reply
+quote at a mail's end closed behind "Show quoted text" (§22; it was ••• until
+2026-12-22); at the foot Reply to <name> · Reply
 all · Forward (the composer pane). Top bar: subject, count, mark unread,
 archive, delete, open or fold all, ⋯, ✕ (also Esc).
 
@@ -2078,3 +2079,85 @@ Something Else": the next mail leaves as "Jim B"; Keep sends the one after as ty
 **Not tried:** a real Gmail account (the Sent of a real one, Gmail's own Message-IDs, what Gmail's server does with
 the name), a real window. A provider whose own pages write Message-IDs in Thunderbird's form would be read as
 "nothing to go by" (none is known).
+
+## 22. Round 2026-12-22: the quoted mail at a mail's end starts closed (computer and phone)
+
+Jim: *"when opening a previous mail in a conversation, it works great but the quoated part below always is expanded so
+scrolling between messages becomes long. it would be nice if quoted parts were collapsed and expandable instead as the
+view so its not always forced on you like that."*
+
+**What was there.** The computer's conversation view (§11.1) already folded a quote behind a small amber "•••", but
+only some of them. Run against 26 made-up mails in the shapes mail programs really write, the code of before
+- left open: Outlook on the desktop (its quoted mail has no mark but a ruled-off header block), plain text after
+  "-----Original Message-----" (English or German) or a line of underscores, and EVERY mail read outside a conversation
+  (a mail alone, a mail in its own tab or window: the fold lived in the conversation view only);
+- closed half: an iPhone's reply (two quotes, the first inside a box: only that one went), "On … <address>" / "wrote:"
+  broken over two lines (the first line stayed), Proton's and plain text's introducing line;
+- closed what is no quote: a new Outlook mail got a "•••" that hid nothing;
+- and a quote opened by a press could be cut off: the mail's height was only measured again because the press asked
+  for it, never when the mail itself changed height later (the observer was made in the page around the mail, which
+  is never told of a size inside it). Print showed the control (its rule stood before the one that drew it).
+Which of these Jim met is not known: his mail was not read. The phone never closed any quote.
+
+**What it is now**, the same on both:
+- One small quiet control where the quote begins: **Show quoted text**, and open, **Hide quoted text** (a forwarded
+  mail: Show / Hide forwarded mail). Tonal from the mail's own text colour, no amber: it is no news. A press opens the
+  quote in place, another closes it; the page grows and shrinks with it.
+- A quote is what the programs mark as one (Thunderbird's and Apple Mail's cited blockquote, Gmail's `gmail_quote`,
+  Yahoo's, Proton's, Outlook's reply blocks on the web, the phone and the desktop, a ruled line followed by "From:"),
+  with the line that introduces it ("On … wrote:", also broken in two, also in German and the other languages mail
+  is written in here); in plain text the "> " lines, and what follows "-----Original Message-----" and its like.
+- Only at the END: nothing of the writer's own may follow it (a signature may, and stays shown; a tracking picture
+  does not count). Words written between quoted parts stay as written with every quote above them, and only the
+  quoted part after the last of them closes.
+- Never the whole mail: a mail that is nothing but a quote or a forward stays open.
+- In a conversation and in a mail read alone alike.
+- Nothing of the mail is changed: the quoted pieces get an attribute and a style rule hides them on a screen. Print
+  shows the whole mail without the control. Reply and Forward read the mail from its folder, not from the page.
+  Which pictures a mail may fetch is decided exactly as before; the fold adds no address and removes none.
+- **The setting** (no such choice upstream on either side): "Quoted text starts closed", on by default. Computer:
+  eumail's settings, Reading (`eumail.quotes.fold`; turned while a mail is shown, that mail follows at once). Phone:
+  Settings, Display, with the mail view's choices (kept in eumail's own preferences, `eumail-quotes`).
+
+**Computer** (`layer/ui/EumailQuotes.sys.mjs`): attached to every message page (about:message), which is what the
+conversation view is made of, so one piece of code serves both; `EumailConversation.sys.mjs` lost its own fold. The
+conversation's height observer is now made in the mail's own page.
+Search in a mail (Ctrl+F) and select + copy reach the quoted text while it is open; closed, they do not (a search
+that opens it by itself is not built).
+
+**Phone** (`layer/kotlin/EumailQuoteFoldCore.kt` in legacy/core, plain Kotlin + jsoup; `EumailQuoteFold.kt` beside
+the message view: the words in en/de/fr/ja, the setting). The same rules, written again for jsoup, with two
+differences the phone's own pipeline asks for: its sanitiser takes the "cite" mark off blockquotes, so every
+blockquote counts as a quote there; and its plain-text conversion draws a line of underscores as a rule. The mail's
+page runs no script, so the control is a checkbox with its label and ONE style rule (`body:has(#box:not(:checked))
+[eumail-quoted]`); a web view too old for `:has` shows the mail whole and no control. Upstream lines: MessageContainerView
+1 changed (the page shown goes through `EumailQuoteFold.fold`), GeneralSettingsFragment +1 (the setting). A
+translated mail is folded the same way (EumailTranslateLine, ours).
+
+**Tests.** The mails are made up (`eumail/desktop/tests/quotes/`: 26 bodies, each with what must stay shown and what
+must be closed), and both sides are run against the same ones.
+- `desktop/tests/quotes_test.py <engine>` (headless on a copy of the engine, ~2 min, 78 checks): all 26 in one
+  conversation, each earlier mail opened by a press on its line; closed text, the control's words, open, the page's
+  height, closed again; search and copy when open; print (the print medium asked of the page); Reply is for that
+  mail; nothing fetched from a stand-in picture server, closed or open; a mail alone in Thunderbird's own view; the
+  setting off and on while a mail is shown. `conversation_test.py` (29) and `ui_test.py` pass with it.
+- `android/tests/quotes_test.sh` (150 checks, no phone, no Gradle run): each mail first through upstream's OWN
+  plain-text conversion and sanitiser (compiled from the source beside the repo), then the fold.
+- Seen in the app itself on an emulator (Android 17, no name resolution, a made-up account on a stand-in mail server
+  on the same machine, eight of the mails): Gmail's, Outlook desktop's, the iPhone's and the plain-text reply closed
+  behind "Show quoted text"; a press opened the quote in place and the control read "Hide quoted text", another closed
+  it and the mail was short again; the forward with a note read "Show forwarded mail"; the mail answered between the
+  lines and the mail that is only a quote were whole, with no control; a signature under the quote stayed shown
+  below the control; Reply quoted the whole mail, the closed part included; the switch under Settings, Display turned
+  off showed every mail whole, and on again closed them. There the web view darkens a dark mail's page and takes a faint ground away with it, so the phone's
+  control also carries a hairline in the text's colour.
+
+**Not tried.** Jim's own eumail, his accounts or his phone; a real window on his screen (the computer's side ran
+headless only); paper (print was asked of the page as a medium, not of a printer); a mail really written by Gmail,
+Outlook or Apple Mail (the made-up ones follow their published shapes); the phone's translated-mail path and its
+light side on a device.
+
+**Jim's to say.** A forwarded mail under words of the forwarder's own closes too ("Show forwarded mail"), as asked for
+this round; a forward is often the point of the mail, so leaving forwards open is the other reading. Ctrl+F does
+not open a closed quote by itself.
+

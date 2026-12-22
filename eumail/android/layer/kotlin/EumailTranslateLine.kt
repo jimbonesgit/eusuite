@@ -200,7 +200,8 @@ internal object EumailTranslateLine {
             )
         }
 
-        fun shownNow(): String? = state?.takeIf { it.shown == "translated" }?.translated
+        // (the quote at its end closed, as in the mail it stands for: EumailQuoteFold)
+        fun shownNow(): String? = state?.takeIf { it.shown == "translated" }?.translated?.let { EumailQuoteFold.fold(context, it) }
 
         private fun say(text: String, button: String?, neverFor: String?) {
             words.text = text
@@ -212,7 +213,7 @@ internal object EumailTranslateLine {
         }
 
         private fun show(html: String, s: State) {
-            container.findViewById<MessageWebView>(R.id.message_content)?.displayHtmlContentWithInlineAttachments(html, s.resolver, null)
+            container.findViewById<MessageWebView>(R.id.message_content)?.displayHtmlContentWithInlineAttachments(EumailQuoteFold.fold(context, html), s.resolver, null)
         }
 
         fun consider(html: String?, resolver: AttachmentResolver?) {

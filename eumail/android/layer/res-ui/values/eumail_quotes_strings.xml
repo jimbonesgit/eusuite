@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the quoted mail at a mail's end starts closed (EumailQuoteFold.kt; docs/EUMAIL.md §22; laid by apply.py). -->
+<resources>
+    <string name="eumail_quotes_show">Show quoted text</string>
+    <string name="eumail_quotes_hide">Hide quoted text</string>
+    <string name="eumail_quotes_show_forward">Show forwarded mail</string>
+    <string name="eumail_quotes_hide_forward">Hide forwarded mail</string>
+    <string name="eumail_quotes_setting">Quoted text starts closed</string>
+    <string name="eumail_quotes_setting_summary">The earlier mail quoted at a mail\'s end waits behind “Show quoted text”. Off: every mail is shown whole.</string>
+</resources>

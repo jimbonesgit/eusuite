@@ -62,6 +62,10 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     engine's page (layer/assets/eumail-translate/, with Mozilla's bergamot-translator.js, MPL-2.0); the texts in
     en, de, fr, ja; MessageContainerView 2 lines (where a mail's text is shown; where it is redrawn),
     GeneralSettingsFragment 1 line (the setting)
+  - the quoted mail at a mail's end starts closed behind "Show quoted text" (2026-12-22, docs/EUMAIL.md §22): layer
+    files EumailQuoteFoldCore (legacy/core: the rules, plain Kotlin + jsoup) and EumailQuoteFold (the words, the
+    setting); the texts in en, de, fr, ja; MessageContainerView 1 line changed (the page shown),
+    GeneralSettingsFragment 1 line (the setting)
   - round of 2026-12-08 (docs/EUMAIL.md §17), "3g"…"3i":
     never a lone Outbox without a word: EumailSignIn (legacy/core) keeps what the server said, EumailSignInNotice
     (legacy/ui/legacy, + its layout and texts) says it under the top bar with Check password / Try again;
@@ -580,6 +584,27 @@ def main(src):
         if text not in open(os.path.join(src, rel), encoding="utf-8").read():
             sys.exit(f"edit 'translate': '{text}' is gone from {rel}. Upstream moved it; mend EumailTranslateLine.kt.")
 
+    # 3f2 · the earlier mail quoted at a mail's end starts closed (Jim, 2026-12-22: "it would be nice if quoted parts
+    #       were collapsed and expandable"; docs/EUMAIL.md §22). Two layer files, the texts, and two one-line hooks:
+    #       the page a mail is shown as goes through EumailQuoteFold.fold; the setting stands with the mail view's.
+    overlay(QUOTES_CORE, source=os.path.join(layer, "kotlin", "EumailQuoteFoldCore.kt"))
+    overlay(f"{mv}/EumailQuoteFold.kt", source=os.path.join(layer, "kotlin", "EumailQuoteFold.kt"))
+    for values in LAYER_VALUES:
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_quotes_strings.xml",
+                source=os.path.join(layer, "res-ui", values, "eumail_quotes_strings.xml"))
+    edit(container, "the quote at a mail's end starts closed",
+         "            htmlText = textToDisplay,\n"
+         "            attachmentResolver = messageViewInfo.attachmentResolver,\n",
+         "            htmlText = EumailQuoteFold.fold(context, textToDisplay), // eumail: the quote at its end closed (layer file)\n"
+         "            attachmentResolver = messageViewInfo.attachmentResolver,\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/general/GeneralSettingsFragment.kt", "the setting: quoted text",
+         "        com.fsck.k9.ui.messageview.EumailTranslateLine.settings(this) // eumail: \"Mails in another language\" (layer file)\n",
+         "        com.fsck.k9.ui.messageview.EumailTranslateLine.settings(this) // eumail: \"Mails in another language\" (layer file)\n"
+         "        com.fsck.k9.ui.messageview.EumailQuoteFold.settings(this) // eumail: \"Quoted text starts closed\" (layer file)\n")
+    # The core reads the page with jsoup, which legacy/core already uses: fail here, loudly, if that changes.
+    if "implementation(libs.jsoup)" not in open(os.path.join(src, "legacy/core/build.gradle.kts"), encoding="utf-8").read():
+        sys.exit("edit 'the quote at a mail's end starts closed': legacy/core no longer uses jsoup; mend EumailQuoteFoldCore.kt's place.")
+
     # 3g · never a lone Outbox without a word (Jim, 2026-12-08: "I just see outbox, no actual mail"; docs/EUMAIL.md §17).
     #      An account whose folder list was never fetched has one folder, the local Outbox, and upstream's mail screen
     #      falls back to it (DefaultFolderProvider: "Until the UI can handle the case where no remote folders have been
@@ -812,6 +837,9 @@ TRANSLATE_KT = ("EumailTranslateLine.kt", "EumailTranslateEngine.kt", "EumailTra
 TRANSLATE_ASSET_DIR = "legacy/ui/legacy/src/main/assets/eumail-translate"
 TRANSLATE_ASSETS = ("engine.html", "engine.js", "worker.js", "bergamot-translator.js")
 
+# The quote at a mail's end starts closed (3f2): its rules live where jsoup is.
+QUOTES_CORE = "legacy/core/src/main/java/com/fsck/k9/message/html/EumailQuoteFoldCore.kt"
+
 # Layer files laid outside the app module (their modules' own code calls them); removed before each lay.
 LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_undo_strings.xml"),
@@ -819,6 +847,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_signin_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_tones_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_search_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_quotes_strings.xml"),
     ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
     ("feature/settings/import/src/main/res", "settings_import_eumail_strings.xml"),
     ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
@@ -844,6 +873,8 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "legacy/ui/legacy/src/main/res/values/eumail_ids.xml",
     "feature/account/server/settings/src/main/kotlin/app/k9mail/feature/account/server/settings/ui/common/EumailAppPasswordHint.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/view/EumailReplyButtons.kt",
+    QUOTES_CORE,
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailQuoteFold.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
     # the tide (tide())
     "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme/EumailTide.kt",

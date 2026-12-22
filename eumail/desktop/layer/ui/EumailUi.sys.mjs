@@ -50,6 +50,7 @@ import * as Threads from "resource://eumail-ui/EumailThreads.sys.mjs";
 import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
 import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
 import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
+import * as Quotes from "resource://eumail-ui/EumailQuotes.sys.mjs";
 import * as Grid from "resource://eumail-ui/EumailGrid.sys.mjs";
 import * as Unified from "resource://eumail-ui/EumailUnified.sys.mjs";
 import * as Names from "resource://eumail-ui/EumailNames.sys.mjs";
@@ -142,6 +143,8 @@ export function init(dir) {
   try { layout(); Services.prefs.addObserver(P.layout, { observe: layout }); } catch (e) { report("layout", e); }
   try { Compose.setup({ el, pref, intPref, report, strip }); } catch (e) { report("compose", e); }
   try { Conversation.setup({ el, pref, report, strip }); } catch (e) { report("conversation", e); }
+  // the quoted mail at a mail's end starts closed, in a conversation and in a mail alone (EumailQuotes.sys.mjs)
+  try { Quotes.setup({ report }); } catch (e) { report("quotes", e); }
   try { Threads.setup({ report }); } catch (e) { report("threads", e); }
   // one inbox for every account: Thunderbird's Unified Folders, laid once (EumailUnified.sys.mjs; docs/EUMAIL.md §21)
   try { Unified.setup({ report }); } catch (e) { report("unified", e); }
@@ -316,7 +319,7 @@ function onDocument(doc) {
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
     whenReady(win, () => { each("panes", () => Panes.attach(win)); each("unified", () => Unified.attach(win)); closeMail(win); each("grid", () => Grid.attach(win)); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
   } else if (url.startsWith("chrome://messenger/content/aboutMessage.xhtml") || url == "about:message") {
-    whenReady(win, () => { each("labels", () => labels(win)); each("translate", () => Translate.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
+    whenReady(win, () => { each("labels", () => labels(win)); each("translate", () => Translate.attach(win)); each("quotes", () => Quotes.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {
     each("undo send", () => undoSend(win));
     win.addEventListener("load", () => { try { corner(win); } catch (e) { report("compose", e); } }, { once: true });
