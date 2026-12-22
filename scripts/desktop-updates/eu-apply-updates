@@ -304,7 +304,7 @@ apply_one() { # apply_one <pkg>: 0 installed, 1 failed, 2 put back to wait (race
   mv -f "$deb" "$STATE/failed/$p.deb"; rm -f "$STATE/work/$p.remove"
   cp -f "$LOGF" "$STATE/failed/$p.log"
   set_status "$p" failed "$ver" "$STATE/failed/$p.log"
-  say "$p $ver FAILED — $STATE/failed/$p.log"
+  say "$p $ver FAILED: see $STATE/failed/$p.log"
   return 1
 }
 
