@@ -29,18 +29,31 @@ object FamilyUseFiles {
         return STREAMS.firstNotNullOfOrNull { s -> o.optString(s.configKey, "").takeIf { it.isNotBlank() }?.let { s to it } }
     }
 
+    /** The day before [date]: a message heard just before midnight on one device and just after on another is still one (UseRows.folded). */
+    private fun dayBefore(date: String): String = runCatching { java.time.LocalDate.parse(date).minusDays(1).toString() }.getOrDefault(date)
+
     private fun dayFiles(folder: File, stream: UseRows.Stream, sinceDate: String?): List<File> =
         File(folder, stream.dir).listFiles { f -> f.isDirectory }.orEmpty()
             .flatMap { dir -> dir.listFiles { f -> f.isFile && f.name.endsWith(".csv") }.orEmpty().toList() }
             .filter { f -> sinceDate == null || (UseRows.dateOfFile(f.name) ?: "") >= sinceDate }
 
+    /**
+     * Every writer's rows as a view counts them: a message that reached the phone and this computer is in both
+     * writers' files and is ONE here (UseRows.folded; the files keep every row). The same on every device that
+     * holds the same files.
+     */
     @Synchronized
-    fun rows(folder: File, stream: UseRows.Stream, sinceDate: String?): List<UseRows.Row> =
-        dayFiles(folder, stream, sinceDate).flatMap { f ->
+    fun rows(folder: File, stream: UseRows.Stream, sinceDate: String?): List<UseRows.Row> {
+        val folds = stream.dir == UseRows.MESSAGES.dir
+        val byWriter = dayFiles(folder, stream, if (folds) sinceDate?.let(::dayBefore) else sinceDate).groupBy({ it.parentFile.name }) { f ->
             val sig = "${f.length()}:${f.lastModified()}"
             (cache[f.path]?.takeIf { it.sig == sig }
                 ?: Parsed(sig, runCatching { UseRows.parse(f.readText()) }.getOrDefault(emptyList())).also { cache[f.path] = it }).rows
-        }
+        }.mapValues { it.value.flatten() }
+        val all = UseRows.folded(stream, byWriter)
+        // the day before was read only so that a pair across midnight folds: its own rows are not asked for
+        return if (folds && sinceDate != null) all.filter { it.localDate >= sinceDate } else all
+    }
 
     fun signature(folder: File, sinceDate: String?): String =
         STREAMS.joinToString("|") { s -> dayFiles(folder, s, sinceDate).joinToString(",") { "${it.name}:${it.length()}" } }

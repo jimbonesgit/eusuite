@@ -298,6 +298,7 @@
     "On the computer, Answer later can also put the reminder in eumeter (Also in eumeter's reminders), where eumeter is installed. If eumeter is closed, the reminder stays in eumessages and a line says so.",
     "On the computer, Settings has the Messages switch (off: chats and texts are not recorded, earlier ones are kept, hidden) and Notifications passed over, which shows how a program described a notification that was not taken as a message, never its words.",
     "On the computer, Let eumeter record these (Settings, What is kept) gives eumeter the time and the program of each message that arrives, never who or what. Off until you switch it on.",
+    "A message that reaches both the phone and the computer is kept by each and counted once by eumeter.",
     "On the computer you can choose a picture to stand behind eumessages and how dim it is, and panes now slide into each other. Classic motion turns the sliding off.",
     "On the computer a conversation opened in its own program (Open in WhatsApp, Open in Signal, a file handed over) shows that program's window inside eumessages, beside the list, and gives it back when you go back. A switch in Settings, Reading and sending turns it off.",
     "Holding a program's window takes eushell. Without it the program comes forward in its own window, and eumessages says so once.",

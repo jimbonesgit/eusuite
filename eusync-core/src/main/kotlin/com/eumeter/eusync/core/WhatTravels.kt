@@ -48,7 +48,7 @@ object WhatTravels {
         Item("phone-use", EuApps.EUMETER, "Phone use: screen time, unlocks, time per app", Way.RECORD,
             "eumeter › Settings › Record phone use", On.PHONE),
         Item("messages-use", EuApps.EUMESSAGES, "When messages arrive and when you reply (never who or what)", Way.RECORD,
-            "eumessages › Settings › Mirror › Let eumeter record these", On.PHONE),
+            "eumessages › Settings › Mirror › Let eumeter record these (on the computer: Settings › What is kept)"),
         Item("weather-use", EuApps.EUWEATHER, "The weather you lived through, hour by hour", Way.RECORD,
             "euweather › Settings › Weather history"),
         Item("clock-use", EuApps.EUTIME, "Stopwatch runs, laps and timers", Way.RECORD,

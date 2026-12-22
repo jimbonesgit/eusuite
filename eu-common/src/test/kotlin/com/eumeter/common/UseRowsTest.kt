@@ -41,4 +41,61 @@ class UseRowsTest {
         assertEquals(listOf("2026-11-16", "2026-11-17"), UseRows.daysToSeal(rows, today = "2026-11-18", sealedThrough = "2026-11-15").keys.toList())
         assertEquals(listOf("2026-11-15", "2026-11-16", "2026-11-17"), UseRows.daysToSeal(rows, "2026-11-18", "").keys.toList())
     }
+
+    // ── one message heard on two devices is one (made-up rows) ──────────────
+
+    private val T = 1_790_000_000_000L
+    private fun arrival(app: String, at: Long) = UseRows.Row("arrival", app, at, at, 60, "Europe/Paris")
+    private fun fold(vararg w: Pair<String, List<UseRows.Row>>) = UseRows.folded(UseRows.MESSAGES, w.toMap())
+
+    @Test fun aMessageThatReachedThePhoneAndTheComputerIsCountedOnce() {
+        val phone = listOf(arrival("com.whatsapp", T), arrival("org.thoughtcrime.securesms", T + 600_000))
+        val computer = listOf(arrival("com.whatsapp", T + 4_000), arrival("org.thoughtcrime.securesms", T + 600_000 - 50_000))
+        val got = fold("phone" to phone, "computer" to computer)
+        assertEquals(2, got.size)
+        assertEquals("the row of the first writer by id stands", listOf(T + 4_000, T + 600_000 - 50_000), got.map { it.start })
+        // nothing is taken out of what was given: the raw rows are the caller's, as they were
+        assertEquals(2, phone.size); assertEquals(2, computer.size)
+    }
+
+    @Test fun twoMessagesInOneMinuteHeardOnBothAreTwoAndOneDeviceAloneFoldsNothing() {
+        val phone = listOf(arrival("com.whatsapp", T), arrival("com.whatsapp", T + 20_000))
+        assertEquals("one writer: what it heard", 2, fold("phone" to phone).size)
+        assertEquals(2, fold("phone" to phone, "computer" to listOf(arrival("com.whatsapp", T + 1_000), arrival("com.whatsapp", T + 21_000))).size)
+        assertEquals("the computer heard one of the two", 2, fold("phone" to phone, "computer" to listOf(arrival("com.whatsapp", T + 21_000))).size)
+        assertEquals("a third that only the computer heard", 3, fold("phone" to phone, "computer" to listOf(arrival("com.whatsapp", T + 1_000), arrival("com.whatsapp", T + 21_000), arrival("com.whatsapp", T + 40_000))).size)
+    }
+
+    @Test fun anotherProgramOrALongerGapIsAnotherMessage() {
+        assertEquals(2, fold("a" to listOf(arrival("com.whatsapp", T)), "b" to listOf(arrival("org.thoughtcrime.securesms", T))).size)
+        assertEquals(1, fold("a" to listOf(arrival("com.whatsapp", T)), "b" to listOf(arrival("com.whatsapp", T + UseRows.SAME_ARRIVAL_MS))).size)
+        assertEquals(1, fold("a" to listOf(arrival("com.whatsapp", T)), "b" to listOf(arrival("com.whatsapp", T - UseRows.SAME_ARRIVAL_MS))).size)
+        assertEquals(2, fold("a" to listOf(arrival("com.whatsapp", T)), "b" to listOf(arrival("com.whatsapp", T + UseRows.SAME_ARRIVAL_MS + 1))).size)
+        // the same day asked for twice by one writer is the same rows
+        assertEquals(1, fold("a" to listOf(arrival("com.whatsapp", T), arrival("com.whatsapp", T))).size)
+    }
+
+    @Test fun everyDeviceArrivesAtTheSameAnswerWhateverOrderTheRowsCameIn() {
+        val r = java.util.Random(11)
+        repeat(200) {
+            // made-up messages, each heard by some of three devices, each on its own clock
+            val writers = listOf("phone", "computer", "tablet").associateWith { ArrayList<UseRows.Row>() }
+            repeat(1 + r.nextInt(40)) {
+                val at = T + r.nextInt(3_600_000)
+                val app = listOf("com.whatsapp", "org.thoughtcrime.securesms")[r.nextInt(2)]
+                for (w in writers.values) if (r.nextInt(3) > 0) w += arrival(app, at + r.nextInt(30_000))
+            }
+            val one = UseRows.folded(UseRows.MESSAGES, writers)
+            val again = UseRows.folded(UseRows.MESSAGES, writers.entries.shuffled(r).associate { it.key to it.value.shuffled(r) })
+            assertEquals(one, again)
+            // never more than was heard in all, never fewer than the device that heard most
+            assert(one.size <= writers.values.sumOf { it.size } && one.size >= writers.values.maxOf { w -> w.distinctBy { it.subject to it.start }.size })
+        }
+    }
+
+    @Test fun otherStreamsAreLeftAsTheyAre() {
+        val a = listOf(UseRows.Row("stopwatch", "", T, T + 5_000, 0, null, 5))
+        val b = listOf(UseRows.Row("stopwatch", "", T + 1_000, T + 6_000, 0, null, 5))
+        assertEquals(a + b, UseRows.folded(UseRows.CLOCK, mapOf("b" to b, "a" to a)))
+    }
 }

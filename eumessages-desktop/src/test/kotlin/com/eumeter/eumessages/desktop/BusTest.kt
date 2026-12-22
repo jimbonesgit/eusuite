@@ -174,6 +174,32 @@ class BusTest {
         assertEquals(1, store.conv(ada)!!.unread)
     }
 
+    /**
+     * A message and the closing of its notification within one millisecond: the order the bus told them in decides,
+     * not the clock (which tied, so "read there" was missed now and then). Many times over, as fast as it goes.
+     */
+    @Test fun readThereGoesByTheOrderHeardNotByTheClock() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.later = { _, f -> f() }
+        store.setPref("on.desktop:eumessages-probe", "1")
+        var id = 100L
+        repeat(60) { i ->
+            // a message, then its program withdraws the notification: read
+            bus.line(notify(1000L + i * 3, "Ada", "message $i")); bus.line(answer(1000L + i * 3, ++id))
+            val ada = store.conversations(null, "", false, false).single().conv.id
+            bus.line(closedSignal(id, Parse.CLOSED_BY_CALL))
+            assertEquals("round $i: closed after its message", 0, store.conv(ada)!!.unread)
+            // the program closes the old one and posts a new message at once: nothing was read
+            bus.line(notify(1001L + i * 3, "Ada", "first $i")); bus.line(answer(1001L + i * 3, ++id))
+            val old = id
+            bus.later = { _, f -> bus.line(notify(1002L + i * 3, "Ada", "second $i")); bus.line(answer(1002L + i * 3, ++id)); f() }      // the new one arrives before the check runs
+            bus.line(closedSignal(old, Parse.CLOSED_BY_CALL))
+            bus.later = { _, f -> f() }
+            assertEquals("round $i: closed to post a new one", 2, store.conv(ada)!!.unread)
+            store.markRead(ada)
+        }
+    }
+
     @Test fun closingTheOldToPostTheNewReadsNothing() {
         val now = 10_000L
         assertTrue(Parse.closedReads(Parse.CLOSED_BY_CALL, ours = false, closedAt = now, newsSince = null))

@@ -194,6 +194,11 @@ object Parse {
      * Dismissed by the person, run out, or "undefined" is not; nor is eumessages' own closing ([ours]: taking the
      * program's notification over, or the person reading it here). A program that closes the old notification to
      * post a NEW message ([newsSince] at or after [closedAt]) has read nothing.
+     *
+     * [closedAt] and [newsSince] are PLACES IN THE ORDER the bus told things in (Bus.order), not clock times: a
+     * message and the closing of its notification can fall in the same millisecond, where a clock cannot say
+     * which came first and the closing was taken for "closed to post a new one" (2026-12-22: read there was
+     * missed, and a test failed one run in three).
      */
     fun closedReads(reason: Int, ours: Boolean, closedAt: Long, newsSince: Long?): Boolean =
         !ours && reason == CLOSED_BY_CALL && (newsSince == null || newsSince < closedAt)
@@ -228,8 +233,10 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     private val theirs = ConcurrentHashMap<Long, Long>()
     /** eumessages' own notification per conversation. */
     internal val ours = ConcurrentHashMap<Long, Long>()
-    /** When each conversation last brought a new message (read-there waits on it). */
+    /** Where in the bus's order each conversation last brought a new message (read-there waits on it). */
     private val news = ConcurrentHashMap<Long, Long>()
+    /** The order things were heard in: one step for each new message and each closing. A clock ties within a millisecond; this never does. */
+    private val order = java.util.concurrent.atomic.AtomicLong()
     /** Runs a check a moment later (a test runs it at once). */
     internal var later: (Long, () -> Unit) -> Unit = { ms, f -> timer.schedule(f, ms, TimeUnit.MILLISECONDS) }
     private val timer by lazy { java.util.concurrent.Executors.newSingleThreadScheduledExecutor { Thread(it, "eumessages-read").apply { isDaemon = true } } }
@@ -312,7 +319,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
                     "NotificationClosed" -> {
                         // a call's notification went: the call is over (or stays missed)
                         callShown.remove(id)?.let { (row, _) -> store.endCall(row); return }
-                        closedThere(id, data.optInt(1), System.currentTimeMillis())
+                        closedThere(id, data.optInt(1), order.incrementAndGet())
                     }
                 }
             }
@@ -403,7 +410,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         if (p == null) { store.noteSkipped(src.pkg, Parse.NOT_A_MESSAGE, Parse.describe(n)); return }
         val landed = store.ingest(src.pkg, p)
         kept?.let { id -> bell?.setRef(id, "conv:${landed.conv}") }
-        if (landed.fresh > 0) news[landed.conv] = now
+        if (landed.fresh > 0) news[landed.conv] = order.incrementAndGet()
         keepFace(landed.conv, n)
         awaiting[n.sender + "/" + n.cookie] = landed.conv
         if (awaiting.size > 200) awaiting.clear()

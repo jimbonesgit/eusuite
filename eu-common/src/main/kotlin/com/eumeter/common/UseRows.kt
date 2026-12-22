@@ -110,6 +110,46 @@ object UseRows {
         else -> !key.startsWith("app:") || r.subject == key.removePrefix("app:")
     }
 
+    /**
+     * ONE MESSAGE HEARD ON TWO DEVICES IS ONE MESSAGE (Jim, 2026-12-22). eumessages records an arrival on the
+     * phone and on the computer alike, each into its own writer's files; a message that reached both is two raw
+     * rows, a little apart (each device's own clock, and a program's page that tells the time only to the
+     * minute). The rows all stay, in every file, as they were written: this is how a VIEW counts them.
+     *
+     * Two rows are the same arrival when they come from DIFFERENT writers, name the same program (and kind), and
+     * lie within [SAME_ARRIVAL_MS] of each other; a row answers for one row of another writer, never two, so two
+     * messages in one minute heard on both devices are two. Within one writer nothing is folded: a device that
+     * heard two heard two.
+     *
+     * It is a function of the SET of rows alone: writers are taken in the order of their ids and each one's rows
+     * in the order of their times, so every device that holds the same files arrives at the same answer, whatever
+     * order the files reached it in. The row that stands for a message is the one of the first writer that heard it.
+     */
+    const val SAME_ARRIVAL_MS = 90_000L
+
+    /** [byWriter] (a writer's id → its rows) as a view counts them: messages-use folded as above, every other stream as it is. */
+    fun folded(stream: Stream, byWriter: Map<String, List<Row>>): List<Row> {
+        val writers = byWriter.toSortedMap()
+        if (stream.dir != MESSAGES.dir) return writers.values.flatten()
+        val kept = HashMap<Pair<String, String>, ArrayList<Row>>()      // (kind, program) → what stands, by time
+        for (rows in writers.values) {
+            // one writer's own rows: the same moment twice is the same row (a day asked for twice), nothing more
+            val own = rows.distinctBy { Triple(it.kind, it.subject, it.start) }.groupBy { it.kind to it.subject }
+            for ((key, mine) in own) {
+                val have = kept.getOrPut(key) { ArrayList() }
+                val fresh = ArrayList<Row>()
+                var i = 0
+                for (r in mine.sortedBy { it.start }) {
+                    while (i < have.size && have[i].start < r.start - SAME_ARRIVAL_MS) i++
+                    // the earliest one standing that is near enough answers for it, and for no other row of this writer
+                    if (i < have.size && have[i].start <= r.start + SAME_ARRIVAL_MS) i++ else fresh += r
+                }
+                if (fresh.isNotEmpty()) { have += fresh; have.sortBy { it.start } }
+            }
+        }
+        return kept.values.flatten().sortedWith(compareBy({ it.start }, { it.subject }, { it.kind }))
+    }
+
     /** A row's value in the metric's own unit: weather's are scaled whole numbers (tenths), null = a plain count. */
     fun numeric(stream: Stream, r: Row): Double? = when (stream.dir) {
         WEATHER.dir -> r.value.toDouble() / (WeatherKind.of(r.kind)?.scale ?: 1)

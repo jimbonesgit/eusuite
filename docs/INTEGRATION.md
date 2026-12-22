@@ -155,6 +155,14 @@ protocol eubrowser already speaks.
 **Then:** the shared data views can lay any stream beside any metric, and
 period reports gain a chapter per stream that is switched on.
 
+**One message on two devices (2026-12-22).** eumessages records arrivals
+on the computer too, so a message may be a row in two writers' files. The
+files keep both; a view counts it once (`UseRows.folded`: different
+writers, same program, within a minute and a half, one row for one), the
+same on every device that holds the same files. The phone reads every
+writer's sealed messages-use days for this (`FamilyUseSealed`), beside
+its own eumessages' live rows.
+
 **Value: high** (weather-use and messages-use especially; this is the
 "know thyself" payoff). **Cost: small per stream** once the shared shape
 exists, because the pattern is proven twice.

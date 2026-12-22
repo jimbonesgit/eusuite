@@ -784,8 +784,20 @@ the same calls and carries the same caveat). Never tried either: a real drop fro
 a paste of the copied files into the real WhatsApp page or Signal; the system's file dialogs; eumeter really
 answering `capture` and reading `use` over the socket (both ends are tested, each against a stand-in for the
 other); a real export file from WhatsApp or Signal (the tests write made-up ones in the documented form); the
-picture behind and the motion in a real window (drawn off-screen only). A message that reaches both the
-computer and the phone is counted by each when both have "Let eumeter record these" on: the switch says so.
+picture behind and the motion in a real window (drawn off-screen only). 
+
+**One message on two devices is one (closed the same day, Jim: fold the two in eumeter).** A message that
+reaches both the computer and the phone is two raw rows, one in each writer's sealed files, and both stay.
+eumeter's views count it once: rows of different writers that name the same program and lie within a minute
+and a half of each other are the same arrival, one row answering for one (`UseRows.folded`, eu-common; the
+minute and a half is the one `HeldOnce` already uses for a clock that tells only the minute). It depends only on
+which rows there are, never on the order they came in, so every device with the same files shows the same
+figure. The computer applies it where it reads the files (`FamilyUseFiles.rows`); the phone, which showed only
+its own eumessages' rows, now reads every writer's sealed days too (`FamilyUseSealed`), so a message heard only
+on the computer is on the phone as well. Not folded: two messages from one program that reached only one device
+each within that minute and a half would count as one; and a computer that was asleep hears a message when it
+wakes, long after the phone did, and that one is still counted twice. Never tried between a real phone and a
+real computer.
 
 ## Notifications from eumessages itself
 

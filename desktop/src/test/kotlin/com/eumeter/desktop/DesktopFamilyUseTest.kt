@@ -2,6 +2,7 @@ package com.eumeter.desktop
 
 import com.eumeter.common.UseRows
 import com.eumeter.desktop.store.DesktopFamilyUse
+import com.eumeter.desktop.store.FamilyUseFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,5 +95,40 @@ class DesktopFamilyUseTest {
         // every key answers to the rows it stands for, as the record's reader matches them (UseRows.matches)
         assertTrue(all.all { UseRows.matches(src.stream, "arrivals", it) })
         assertEquals(2, all.count { UseRows.matches(src.stream, "app:com.whatsapp", it) })
+    }
+
+    /**
+     * A message that reached the phone and this computer is in both writers' files and is counted ONCE by every
+     * view (UseRows.folded); the files keep every row. Made-up rows in a folder thrown away.
+     */
+    @Test fun aMessageHeardOnThePhoneAndTheComputerIsOneInEveryFigure() {
+        val folder = Files.createTempDirectory("fam-use").toFile()
+        val day = java.time.Instant.parse("2026-11-18T10:00:00Z").toEpochMilli()
+        fun arrival(app: String, at: Long) = UseRows.Row("arrival", app, at, at, 60, "Europe/Paris")
+        fun seal(writer: String, date: String, rows: List<UseRows.Row>) =
+            File(folder, "messages-use/$writer/$date.csv").apply { parentFile.mkdirs(); writeText(UseRows.file(rows)) }
+        val midnight = java.time.Instant.parse("2026-11-18T23:00:00Z").toEpochMilli()      // 00:00 on the 19th, by the rows' own clock
+        val phone = seal("phone1", "2026-11-18", listOf(arrival("com.whatsapp", day), arrival("com.whatsapp", day + 20_000), arrival("org.thoughtcrime.securesms", day + 3_600_000), arrival("com.whatsapp", midnight - 10_000)))
+        seal("desk1", "2026-11-18", listOf(arrival("com.whatsapp", day + 3_000), arrival("com.whatsapp", day + 22_000), arrival("org.telegram.messenger", day + 7_200_000)))
+        seal("desk1", "2026-11-19", listOf(arrival("com.whatsapp", midnight + 5_000)))
+        val before = phone.readText()
+
+        val all = FamilyUseFiles.rows(folder, UseRows.MESSAGES, null)
+        assertEquals("two on both, one on the phone alone, one on the computer alone, one across midnight", 5, all.size)
+        fun metric(key: String) = org.json.JSONObject().put("uid", "m-$key").put("id", 1).put("config", org.json.JSONObject().put("messagesUse", key).toString())
+        assertEquals(5, FamilyUseFiles.entryRows(folder, metric("arrivals"))!!.size)
+        assertEquals(3, FamilyUseFiles.entryRows(folder, metric("app:com.whatsapp"))!!.size)
+        assertEquals(1, FamilyUseFiles.entryRows(folder, metric("app:org.telegram.messenger"))!!.size)
+        // a view that reaches back only to the 19th: the message across midnight is the one row that stands for it
+        // (the first writer's, just after midnight), as in the whole view; its twin on the 18th is not a second one
+        assertEquals(listOf(midnight + 5_000), FamilyUseFiles.rows(folder, UseRows.MESSAGES, "2026-11-19").map { it.start })
+        assertEquals(4, FamilyUseFiles.rows(folder, UseRows.MESSAGES, null).count { it.localDate == "2026-11-18" })
+        assertEquals("the raw rows stay as they were written", before, phone.readText())
+        assertEquals(4, UseRows.parse(phone.readText()).size)
+        // another stream is not folded: two devices' stopwatches are two
+        File(folder, "clock-use/phone1/2026-11-18.csv").apply { parentFile.mkdirs(); writeText(UseRows.file(listOf(row("stopwatch", day, 60)))) }
+        File(folder, "clock-use/desk1/2026-11-18.csv").apply { parentFile.mkdirs(); writeText(UseRows.file(listOf(row("stopwatch", day + 1_000, 60)))) }
+        assertEquals(2, FamilyUseFiles.rows(folder, UseRows.CLOCK, null).size)
+        folder.deleteRecursively()
     }
 }

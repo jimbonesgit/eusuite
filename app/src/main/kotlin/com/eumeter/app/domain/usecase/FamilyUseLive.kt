@@ -6,6 +6,7 @@ import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.common.EuApps
 import com.eumeter.common.UseRows
 import com.eumeter.seam.EuSeam
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 /**
@@ -13,7 +14,9 @@ import org.json.JSONObject
  * shown from the app that keeps them (eumessages for messages-use, euweather
  * for weather-use) — a window, nothing stored twice. Every other device
  * reads the sealed daily files (FamilyUseImportUseCase). Absent app, switch
- * off, slow answer: no entries, never an error.
+ * off, slow answer: no entries, never an error. messages-use is also read
+ * from the sealed files of every device ([recent]): the computer hears
+ * messages too, and one that reached both is one.
  *
  * Cached for a minute per stream: home tiles ask on every change of the
  * record, and a seam call may take a moment.
@@ -62,6 +65,25 @@ object FamilyUseLive {
      */
     @Synchronized
     fun recent(ctx: Context, stream: UseRows.Stream, since: Long = Long.MAX_VALUE): List<UseRows.Row> {
+        val mine = live(ctx, stream, since)
+        // MESSAGES ARE HEARD ON THE COMPUTER TOO (2026-12-22): its sealed days, carried here with the record, are
+        // read beside this phone's own, and a message that reached both is counted once (FamilyUseSealed,
+        // UseRows.folded), as the computer counts it. Every other stream is this phone's alone, as it was.
+        if (stream.dir != UseRows.MESSAGES.dir) return mine
+        val want = minOf(since, System.currentTimeMillis() - WINDOW_MS).coerceAtLeast(0L)
+        return runCatching {
+            val settings = dagger.hilt.android.EntryPointAccessors
+                .fromApplication(ctx.applicationContext, com.eumeter.app.ui.widgets.WidgetsEntryPoint::class.java).settings()
+            val (folder, own) = kotlinx.coroutines.runBlocking {
+                (settings.storageFolderUri.first() ?: return@runBlocking null) to settings.getOrCreateInstallId()
+            } ?: return mine
+            val sealed = FamilyUseSealed.reader(ctx, folder, stream).byWriter(FamilyUseSealed.sinceDate(want))
+            if (sealed.isEmpty()) mine else FamilyUseSealed.shown(stream, own, mine, sealed).filter { it.end >= want }
+        }.getOrDefault(mine)
+    }
+
+    /** This phone's own rows, from the app that keeps them. */
+    private fun live(ctx: Context, stream: UseRows.Stream, since: Long): List<UseRows.Row> {
         val now = System.currentTimeMillis()
         val app = STREAMS[stream] ?: return emptyList()
         var past = held[stream.dir]

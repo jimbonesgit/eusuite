@@ -254,6 +254,25 @@ the decisions' waiting list, so nothing leaves it.
 Two things left with a dash, on purpose: a lone "—" where a cell is empty, and the headings of the readable files
 eumeter writes into your record folder (backup notes, period reports). Both are questions in the decisions.
 
+## eumessages on the computer, 22 December
+
+**You, 22 December: "Undone stuff should be done", then yes to each recommendation.** What the computer's
+eumessages lacked beside the phone's is built (docs/EUMESSAGES_CLIENTS.md, "The computer caught up with the
+phone"). Your answers, recorded here so they are not asked again:
+
+| Question | Your answer | What was done |
+|---|---|---|
+| Should eumessages on the computer hold another program's window, as the phone holds an app? | Yes: "desktop can hold windows of other apps just like how mobile can in app specific views" | Built: a conversation opened in its own program shows that program's window inside eumessages, and Back gives it back. Needs eushell; without it the program comes forward in its own window and eumessages says so. Never tried with a real WhatsApp or Signal window |
+| After a message or file is handed to its program, is that program's window held too? | Yes, kept | As built; one switch turns all holding off (Settings › Reading and sending) |
+| Panes slide into each other on the computer, with Classic motion to turn it off? | Yes, kept | As built |
+| A message that reaches the phone and the computer was counted twice by eumeter | Fold the two into one, in eumeter | Built: every row stays in its file, and every figure counts the message once, the same on the phone and the computer. The phone now also shows messages heard only on the computer. A computer that was asleep and hears the message much later still counts it a second time. Not tried between your real devices |
+| The computer's own linked Signal device (answer, edit, take back) | Not until the phone's has run against a real account | Nothing built |
+| A reaction does not raise the unread count; "Open now" raises no notification on the computer | As advised | As built |
+
+Found and fixed on the way: a chat export's zip lost every picture that came after its text file, on the phone
+too; and "read in its own program" on the computer was now and then missed when a message and the closing of its
+notification fell in the same millisecond (it goes by the order heard now, not by the clock).
+
 ## Your list of 14 December
 
 **Your list of 14 December (five points), where each stands:**

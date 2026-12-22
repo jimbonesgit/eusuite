@@ -97,7 +97,7 @@ internal fun RecordSwitch(store: Store, eumeterHere: Boolean = remember { DeskEu
     val on = remember(v) { store.shareWithEumeter }
     EuSwitchRow("Let eumeter record these", on, { store.shareWithEumeter = it },
         about = "When messages arrived and through which program, never who sent them, never what they said. eumeter keeps them as its own data. " +
-            "A message that reaches both this computer and your phone is counted on each where both record.")
+            "A message that reaches both this computer and your phone is kept by each and counted once.")
 }
 
 /** EARLIER MESSAGES: a chat export, or Signal's whole history, chosen as a file (ImportDesk). [open] shows the import screen for a chat read. */
