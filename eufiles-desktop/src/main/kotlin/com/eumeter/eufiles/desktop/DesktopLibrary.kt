@@ -480,7 +480,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     // a file whose folder is no longer listed used to do nothing on a click; now it says so
-    private fun gone(entry: InvEntry): File? { problem = "“${entry.name}” isn't there any more — its folder may have been moved or unlinked."; return null }
+    private fun gone(entry: InvEntry): File? { problem = "“${entry.name}” isn't there any more: its folder may have been moved or unlinked."; return null }
     override fun open(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let(::xdgOpen) }
     override fun openWith(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let { askOpenWith(it) } }
 
@@ -543,7 +543,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun share(uid: String, entry: InvEntry) {}
     override fun openBackup(deviceId: String, uid: String, entry: InvEntry) {
         val f = eumeter?.let { File(backupDir(File(it), deviceId, uid), entry.path) }
-        if (f == null || !f.exists()) problem = "The backup copy isn't in your eumeter folder on this computer yet — eusync may still be carrying it."
+        if (f == null || !f.exists()) problem = "The backup copy isn't in your eumeter folder on this computer yet: eusync may still be carrying it."
         else xdgOpen(f)
     }
 
@@ -771,7 +771,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 }
             } }
             opBusy = null
-            r.onFailure { problem = "Couldn't eject ${root.label}: ${it.message} — is a file on it still open?" }
+            r.onFailure { problem = "Couldn't eject ${root.label}: ${it.message}. Is a file on it still open?" }
             r.onSuccess { lastNote = "${root.label} can be removed" }
             driveRoots = withContext(Dispatchers.IO) { readDrives() + readNetwork() }
             browseVersion++
@@ -934,7 +934,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         Thread({
             val ok = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER,
                 org.json.JSONObject().put("op", "pin").put("link", link.format()).put("label", label), timeoutMs = 3_000) != null
-            if (!ok) problem = "eumeter isn't running — open it, then try again."
+            if (!ok) problem = "eumeter isn't running. Open it, then try again."
         }, "eufiles-pin").apply { isDaemon = true }.start()
     }
     /** The system's terminal (whichever the desktop set up), started in [dir]. */
@@ -1015,7 +1015,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun setPermissions(item: Item, mode: Int, then: (Boolean) -> Unit) = operate("Changing who may use it…", emptySet()) {
         val r = runCatching { Files.setPosixFilePermissions(File(item.loc.path).toPath(), permsOf(mode)) }
         then(r.isSuccess)
-        r.exceptionOrNull()?.let { error("Couldn't change who may use “${item.name}” — " + if (it is java.nio.file.AccessDeniedException || it is SecurityException) "only its owner can." else (it.message ?: "the system said no") + ".") }
+        r.exceptionOrNull()?.let { error("Couldn't change who may use “${item.name}”: " + if (it is java.nio.file.AccessDeniedException || it is SecurityException) "only its owner can." else (it.message ?: "the system said no") + ".") }
         null
     }
 
@@ -1147,7 +1147,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val g = Providers.fromPath(path)
         cfg.folders = cfg.folders + DeskFolder(UUID.randomUUID().toString().take(10), File(path).name.ifEmpty { "Computer" }, path, g.name, g.cloud)
         deskFolders = cfg.folders
-        lastNote = "Keeping track of ${File(path).name} — your other devices will see it."
+        lastNote = "Keeping track of ${File(path).name}: your other devices will see it."
         refresh()
     }
 
@@ -1168,7 +1168,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 com.eumeter.ui.files.core.Archives.readEntry(File(item.loc.path), entry.path, File(dir, entry.name.ifEmpty { "file" }), com.eumeter.ui.files.FileLimits.INNER_BYTES.toLong())
                     .also { it.setReadOnly() }
             }.onSuccess(::xdgOpen)
-                .onFailure { problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name} — the archive may be damaged." }
+                .onFailure { problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name}: the archive may be damaged." }
         }
     }
     override fun extract(item: Item, into: Loc, only: Set<String>?) = operate("Extracting ${item.name}…", touched(into.path)) {
@@ -1284,7 +1284,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val tmp = File(dir, name)
         runCatching { tmp.setWritable(true); src.copyTo(tmp, overwrite = true); tmp.setReadOnly() }
             .onFailure { problem = "Couldn't open ${src.name}."; return }
-        lastNote = "Opened a read-only copy — change the note in eumeter."
+        lastNote = "Opened a read-only copy. Change the note in eumeter."
         xdgOpen(tmp)
     }
 
@@ -1296,8 +1296,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER,
                 JSONObject().put("op", com.eumeter.ui.files.core.EumeterAsks.OPEN).put("link", link.format()), timeoutMs = 3_000)
             when {
-                r == null -> problem = "eumeter isn't running — open it, then try again."
-                !r.optBoolean("ok") -> problem = "eumeter couldn't find “${link.title()}” — it may have been deleted, or be in a room this computer doesn't hold."
+                r == null -> problem = "eumeter isn't running. Open it, then try again."
+                !r.optBoolean("ok") -> problem = "eumeter couldn't find “${link.title()}”: it may have been deleted, or be in a room this computer doesn't hold."
             }
         }, "eufiles-open-in-eumeter").apply { isDaemon = true }.start()
     }
@@ -1316,7 +1316,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         args.forEach { (k, v) -> req.put(k, v) }
         // (eumeter may have a large room to open before it can ask: longer than its own wait, so its answer is never missed)
         val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER, req, timeoutMs = 12_000)
-            ?: return@withContext "eumeter isn't running, or can't be asked that yet — open it and delete it there."
+            ?: return@withContext "eumeter isn't running, or can't be asked that yet. Open it and delete it there."
         if (r.optBoolean("ok")) null else when (r.optString("error")) {
             com.eumeter.ui.files.core.EumeterAsks.NOT_FOUND -> com.eumeter.ui.files.core.EumeterAsks.NOT_FOUND
             "busy" -> "eumeter is already asking something. Answer it there, then try again."

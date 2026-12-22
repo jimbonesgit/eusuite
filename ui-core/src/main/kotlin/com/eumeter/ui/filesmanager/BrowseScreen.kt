@@ -479,7 +479,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     fun cutOk(t: List<Item>): Boolean {
         val bad = t.filter(::eumeters)
         if (bad.isNotEmpty()) lib.problem = (if (bad.size == 1) "“${bad[0].name}” is" else counted(bad.size, "item") + " are") +
-            " eumeter's — moving it would break eumeter's record. Copy it instead, or change it in eumeter."
+            " eumeter's: moving it would break eumeter's record. Copy it instead, or change it in eumeter."
         return bad.isEmpty()
     }
     fun editInEumeter(n: com.eumeter.ui.files.core.RecordRefs.NoteRef) = lib.openInEumeter(com.eumeter.ui.files.core.EumeterAsks.noteLink(n.uid, n.name))
@@ -780,8 +780,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             ctrl && e.key == Key.A -> { plain = false; selected = shown.map(::keyOf).toSet(); true }
             // CTRL+SHIFT+C: this folder's location to the clipboard, nothing else changing on the screen (GNOME's Copy Location)
             ctrl && shift && e.key == Key.C -> { copyLocation(loc); true }
-            ctrl && e.key == Key.C && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, false)); lib.lastNote = "Copied — paste where it should go" }; true }
-            ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty() && cutOk(t)) { onClip(Clip(t, true)); lib.lastNote = "Cut — paste where it should go" }; true }
+            ctrl && e.key == Key.C && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, false)); lib.lastNote = "Copied. Paste where it should go" }; true }
+            ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty() && cutOk(t)) { onClip(Clip(t, true)); lib.lastNote = "Cut. Paste where it should go" }; true }
             ctrl && e.key == Key.V -> { pasteHere(); true }
             // SHIFT+DELETE: gone at once, never to the trash — asked first, in words that say so (GNOME's Files)
             e.key == Key.Delete && shift && !readOnly && lib.canDeleteForever -> { delete(t, forGood = true); true }
@@ -920,9 +920,7 @@ private fun BrowseSearch(lib: FilesHost, query: String, onQuery: (String) -> Uni
     val sf = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { sf.requestFocus() } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        com.eumeter.look.EuOutlinedTextField(value = query, onValueChange = onQuery, singleLine = true,
-            placeholder = { Text((if (insideOn) "Names and contents, " else "Search ") + if (deep) "here and below" else "this folder") },
-            modifier = Modifier.weight(1f).focusRequester(sf))
+        com.eumeter.look.EuSearchField(query, onQuery, Modifier.weight(1f).focusRequester(sf), placeholder = (if (insideOn) "Names and contents, " else "Search ") + if (deep) "here and below" else "this folder")
         Spacer(Modifier.width(8.dp))
         if (!collection) FilterChip(selected = deep, onClick = { onDeep(!deep) }, label = { EuLabel("Subfolders") })
         if (lib.canReadText && !readOnly) { Spacer(Modifier.width(8.dp)); FilterChip(selected = inside, onClick = { onInside(!inside) }, label = { EuLabel("Contents") }) }
@@ -1116,7 +1114,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                         i.mime?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (e != null && inv != null && !e.isDir) {
                             val locs = lib.catalog.locations(inv, e)
-                            if (locs.isEmpty()) Text("Only here — not kept anywhere else.")
+                            if (locs.isEmpty()) Text("Only here, not kept anywhere else.")
                             locs.forEach { l -> Text(when (l) {
                                 is com.eumeter.ui.files.core.Catalog.Location.Cloud -> "Kept in ${l.provider}"
                                 is com.eumeter.ui.files.core.Catalog.Location.Backup -> "In your eumeter backup"
@@ -1137,7 +1135,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
 
 /** While another app is choosing: hand [i] back when it is of a kind that app asked for, else say why it can't be chosen. */
 internal fun pickOrSay(lib: FilesHost, i: Item) {
-    if (lib.pickAccepts(i)) lib.pick(i) else lib.problem = "“${i.name}” isn't ${lib.pickWants} — the app that asked only takes ${lib.pickWants}."
+    if (lib.pickAccepts(i)) lib.pick(i) else lib.problem = "“${i.name}” isn't ${lib.pickWants}: the app that asked only takes ${lib.pickWants}."
 }
 
 /** A tap on a file outside a folder listing (Recent, Starred, a search hit): opens it — or, while another app is choosing, hands it back (U67). */
@@ -1515,7 +1513,7 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
             ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // the star is its own switch: a tap takes it off again (GNOME's star column); with columns its place is kept
-        if (starred) Icon(Icons.Outlined.Star, "Starred — tap to unstar", tint = MaterialTheme.colorScheme.primary,
+        if (starred) Icon(Icons.Outlined.Star, "Starred. Tap to unstar", tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 4.dp).size(28.dp).clip(EuShapes.Pill).clickable { acts.unstar(i) }.padding(6.dp))
         else if (cols != null) Spacer(Modifier.width(32.dp))
         if (cols == null) {
@@ -2368,7 +2366,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
             }
         }
     }
-    if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter — notes here are readable copies; “Edit in eumeter” opens the note itself.",
+    if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter: notes here are readable copies; “Edit in eumeter” opens the note itself.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
     // ── search ──

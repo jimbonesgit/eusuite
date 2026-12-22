@@ -68,7 +68,7 @@ fun FolderLinkPicker(catalog: Catalog, current: FolderLink?, onPick: (FolderLink
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             if (catalog.devices.isEmpty()) Text(
-                "No folders yet. Folders appear here once eufiles keeps track of them — on any device, with its eumeter folder connected.",
+                "No folders yet. Folders appear here once eufiles keeps track of them, on any device, with its eumeter folder connected.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             catalog.devices.forEach { dev ->
                 Text(dev.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
@@ -106,7 +106,7 @@ fun LinkedFolderStrip(catalog: Catalog, link: FolderLink, onClick: () -> Unit, m
         Column(Modifier.weight(1f)) {
             Text(link.name.ifEmpty { "Folder" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(inv?.let { "${it.source.deviceName} · ${counted(it.hereCount, "item")} · ${humanSize(it.totalBytes)}" }
-                ?: "not listed yet — eusync may still be carrying it", style = MaterialTheme.typography.bodySmall,
+                ?: "not listed yet: eusync may still be carrying it", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         inv?.let { FolderMarks(it.source) }
@@ -134,7 +134,7 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
                     Tree.crumbs(dir).forEach { (n, p) -> Text("›", modifier = Modifier.align(Alignment.CenterVertically)); TextButton(onClick = { dir = p }) { EuLabel(n) } }
                 }
                 HorizontalDivider()
-                if (inv == null) { Quiet("This folder isn't listed on this device yet — eusync may still be carrying its list."); return@Column }
+                if (inv == null) { Quiet("This folder isn't listed on this device yet: eusync may still be carrying its list."); return@Column }
                 val nodes = remember(inv, dir) { Tree.children(inv, dir) }
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(nodes, key = { it.entry.path }) { n ->
@@ -181,7 +181,7 @@ fun FilePickerFlow(catalog: Catalog, onPick: (Inventory, InvEntry) -> Unit, onDi
     var folder by remember { mutableStateOf<FolderLink?>(null) }
     val f = folder
     if (f == null) FolderLinkPicker(catalog, null, onPick = { it?.let { l -> folder = l } ?: onDismiss() }, onDismiss = onDismiss,
-        title = "A file — which folder?")
+        title = "A file: which folder?")
     else LinkedFolderPanel(catalog, f, onOpenFile = onPick, onDismiss = { folder = null })
 }
 

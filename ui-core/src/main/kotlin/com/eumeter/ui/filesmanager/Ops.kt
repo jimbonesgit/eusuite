@@ -115,7 +115,7 @@ object NameSearch {
         /** The line under the search box while it runs and when it ends short; null when there is nothing to add. */
         fun note(): String? = when {
             !done -> "Looked in %,d folders…".format(folders)
-            cut -> "Stopped after %,d folders — search from a folder further down for more.".format(folders)
+            cut -> "Stopped after %,d folders. Search from a folder further down for more.".format(folders)
             unreadable == 1 -> "One folder couldn't be read, so it wasn't searched."
             unreadable > 1 -> "%,d folders couldn't be read, so they weren't searched.".format(unreadable)
             else -> null

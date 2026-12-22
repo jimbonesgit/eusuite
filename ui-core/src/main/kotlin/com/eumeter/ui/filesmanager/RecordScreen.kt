@@ -210,7 +210,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     when {
                         op in offers -> lib.askEumeter(op, RecordAsk.args(req))
                         legacy != null && legacy.first in offers -> lib.askEumeter(legacy.first, legacy.second)
-                        else -> "This eumeter can't be asked that yet — update eumeter, or do it there."
+                        else -> "This eumeter can't be asked that yet: update eumeter, or do it there."
                     }
                 }.getOrElse { it.message ?: "eumeter didn't answer." }
             }
@@ -334,8 +334,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
         if (searching) {
             val f = remember { FocusRequester() }
             LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
-            com.eumeter.look.EuOutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Find anything in the record") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(f))
+            com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(f), placeholder = "Find anything in the record")
         }
         HorizontalDivider()
         when {
@@ -448,7 +447,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                                     }
                                 }
                                 // ROOMS ARE RECORDS: a move between them changes whose record it is — eumeter's own informed move
-                                Text("Into another room: open it in eumeter and drop its tile on the room's door — eumeter explains what moving records means there.",
+                                Text("Into another room: open it in eumeter and drop its tile on the room's door. eumeter explains what moving records means there.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                             }
                         },
@@ -499,7 +498,7 @@ private fun doAct(a: Act, rs: List<Row>, lib: FilesHost, ask: (Pair<Act, List<Ro
  */
 private fun openInEumeter(lib: FilesHost, r: Row, versions: Boolean = false) {
     val i = r.item ?: return
-    if (!lib.canOpenInEumeter) { lib.problem = "eumeter isn't here to open it" + if (lib.deviceNoun == "computer") " — start eumeter, then try again." else "."; return }
+    if (!lib.canOpenInEumeter) { lib.problem = "eumeter isn't here to open it" + if (lib.deviceNoun == "computer") ": start eumeter, then try again." else "."; return }
     val note = r.type.equals("NOTE", true) || r.type.equals("TODO", true)
     val link = if (note) EumeterAsks.noteLink(i.uid, i.name) else EuLink(EuApps.EUMETER.name, "metric", i.uid, label = i.name)
     lib.openInEumeter(if (versions) link.copy(params = link.params + ("do" to "versions")) else link)

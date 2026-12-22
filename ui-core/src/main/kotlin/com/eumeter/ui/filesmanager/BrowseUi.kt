@@ -218,7 +218,7 @@ internal fun DuplicatesScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit
         val g = groups
         if (g == null) { item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }; item { Quiet(progress) } }
         else if (failed != null) item { Text(failed!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-        else if (g.isEmpty()) item { Quiet("No identical files in your tracked folders on this ${lib.deviceNoun}. (Only tracked folders are compared — use “Keep track of this folder” to include one.)") }
+        else if (g.isEmpty()) item { Quiet("No identical files in your tracked folders on this ${lib.deviceNoun}. (Only tracked folders are compared: use “Keep track of this folder” to include one.)") }
         else for (grp in g) {
             item {
                 Text(counted(grp.places.size, "copy", "copies") + " · ${humanSize(grp.size)} each", style = MaterialTheme.typography.titleSmall,

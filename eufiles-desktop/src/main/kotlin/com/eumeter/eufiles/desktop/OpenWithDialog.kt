@@ -57,7 +57,7 @@ fun OpenWithDialog(lib: DesktopLibrary) {
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                 )
                 if (mine.isEmpty()) Text(
-                    if (q.isBlank()) "No app here says it opens this kind — any app below may still manage it." else "Nothing matches.",
+                    if (q.isBlank()) "No app here says it opens this kind. Any app below may still manage it." else "Nothing matches.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
                 )

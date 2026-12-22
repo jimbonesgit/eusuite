@@ -157,6 +157,6 @@ internal fun trashActs(lib: FilesHost): PlaceActs {
 /** Recent on a phone that hasn't let eufiles see all files: what is missing, and the way to it. */
 @Composable
 internal fun RecentNeedsAccess(lib: FilesHost) = Column {
-    Quiet("Recent files show once eufiles can see all files — Android only lists them for an app with all-files access.")
+    Quiet("Recent files show once eufiles can see all files: Android only lists them for an app with all-files access.")
     FilledTonalButton(onClick = { lib.requestFullAccess() }, modifier = Modifier.padding(horizontal = 16.dp)) { EuLabel("Allow access to all files") }
 }

@@ -313,7 +313,7 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         if (Virtual.isVirtual(into) || into.root.startsWith("cat:") || RecordRoles.closedFolder(lib, into)) { lib.lastNote = "Nothing can be put there"; return false }
         val act = DropRules.decide(d.items, into, d.fromEufiles, d.keys, d.items.all { lib.sameDrive(it.loc, into) })
         act.refused?.let { lib.lastNote = it; return false }
-        if (act.move && d.items.any { RecordRoles.eumeters(lib, it) }) { lib.problem = "eumeter's own files can't be moved — copy them instead (Ctrl while dropping)."; return false }
+        if (act.move && d.items.any { RecordRoles.eumeters(lib, it) }) { lib.problem = "eumeter's own files can't be moved. Copy them instead (Ctrl while dropping)."; return false }
         paster.paste(Clip(d.items, act.move), into, fromClipboard = false)
         return true
     }
@@ -442,13 +442,13 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         if (lib.picking) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             // what the asking app said it wants (U67): "Choose a picture…", "Choose pictures…" when it takes several
-            Text("Choose ${lib.pickWants} to send back" + if (lib.pickMultiple) " — tap each, then Send" else "", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+            Text("Choose ${lib.pickWants} to send back" + if (lib.pickMultiple) ": tap each, then Send" else "", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
             TextButton(onClick = { lib.cancelPick() }) { EuLabel("Cancel") }
         }
         lib.massChange?.let { m ->
             AlertDialog(onDismissRequest = { lib.skipMassChange() },
                 title = { Text("Lots changed in “${m.name}”") },
-                text = { Text("%,d files changed at once — that usually means a restore, a big re-sync or a branch switch. Back them all up (keeping the earlier copies as versions), or skip it this time?".format(m.count)) },
+                text = { Text("%,d files changed at once. That usually means a restore, a big re-sync or a branch switch. Back them all up (keeping the earlier copies as versions), or skip it this time?".format(m.count)) },
                 // filled (FAMILY_UI §10): the last press before a whole batch of files is copied
                 confirmButton = { Button(onClick = { lib.allowMassChange(m.uid) }) { EuLabel("Back them up") } },
                 dismissButton = { TextButton(onClick = { lib.skipMassChange() }) { EuLabel("Skip this time") } })
@@ -777,11 +777,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
         if (searching) {
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-            com.eumeter.look.EuOutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Find a file by name") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
-            )
+            com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), placeholder = "Find a file by name")
         }
         if (searching && query.isNotBlank()) {
             // FIND A FILE = ON THIS DEVICE FIRST (U63). It used to look only through the lists of TRACKED folders, so
@@ -854,7 +850,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 if (lib.fullAccess == false && !running) item {
                     Column {
                         Quiet(if (roots.isEmpty()) "eufiles can only search folders you've added, and none is added yet."
-                            else "Only the folders you added were searched — eufiles can't see the rest of this ${lib.deviceNoun} without all-files access.")
+                            else "Only the folders you added were searched: eufiles can't see the rest of this ${lib.deviceNoun} without all-files access.")
                         TextButton(onClick = { lib.requestFullAccess() }, modifier = Modifier.padding(horizontal = 8.dp)) { EuLabel("Allow access to all files") }
                     }
                 }
@@ -945,7 +941,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                     Section("eumeter")
                     NavRow(Icons.Outlined.Inventory2, "Your record",
                         // what stands on home itself, not all that is buried below it (its page's details have the whole)
-                        m?.let { r -> com.eumeter.ui.files.core.RecordNav.holds(r, com.eumeter.ui.files.core.RecordNav.TOP).words() } ?: "Home, cabinets, rooms — everything in it",
+                        m?.let { r -> com.eumeter.ui.files.core.RecordNav.holds(r, com.eumeter.ui.files.core.RecordNav.TOP).words() } ?: "Home, cabinets, rooms: everything in it",
                         onClick = onRecord)
                 }
             }
@@ -959,7 +955,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 Section("Your other devices")
                 // eumeter on this device: one row, one consent (it says where its folder is). Otherwise: find the folder by hand.
                 if (lib.eumeterHere) NavRow(Icons.Outlined.Devices, "Connect eumeter's folder",
-                    "eumeter is on this ${lib.deviceNoun} — allow once, and each device lists its folders there", accent = true, onClick = onConnectRecord)
+                    "eumeter is on this ${lib.deviceNoun}: allow once, and each device lists its folders there", accent = true, onClick = onConnectRecord)
                 else NavRow(Icons.Outlined.Devices, "Connect your eumeter folder",
                     "Each device lists its folders there (names and sizes, never contents), so you see what's where", accent = true, onClick = onConnectRecord)
             }
@@ -1066,7 +1062,7 @@ internal fun Mark(kind: MarkKind, label: String?) {
         MarkKind.BACKUP -> Triple(Icons.Outlined.Backup, MaterialTheme.colorScheme.primary, "In your eumeter backup")
         MarkKind.BACKUP_PENDING -> Triple(Icons.Outlined.Backup, MaterialTheme.colorScheme.onSurfaceVariant, "Backup not finished yet")
         MarkKind.DEVICE -> Triple(Icons.Outlined.Devices, MaterialTheme.colorScheme.onSurfaceVariant, "Also on ${label ?: "another device"}")
-        MarkKind.ONLY_HERE -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.onSurfaceVariant, "Only here — not kept anywhere else")
+        MarkKind.ONLY_HERE -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.onSurfaceVariant, "Only here, not kept anywhere else")
     }
     Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(16.dp))
 }
@@ -1101,7 +1097,7 @@ private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBac
         // the backup is eusync's to carry: offered only with eusync here, or to a folder whose backup is already on (to turn it off)
         val offerBackup = local != null && (lib.eusyncHere || inv.source.backup)
         KeptStrip(inv.source, isLocal = local != null, offerBackup = offerBackup, eusync = lib.eusyncHere) { if (offerBackup) backupSheet = true }
-        if (removed.isNotEmpty()) Text(counted(removed.size, "deleted file") + (if (removed.size == 1) " is" else " are") + " still in the backup — recover…",
+        if (removed.isNotEmpty()) Text(counted(removed.size, "deleted file") + (if (removed.size == 1) " is" else " are") + " still in the backup: recover…",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onRecover).padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1125,7 +1121,7 @@ private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBac
                 EntryRow(e, sub, marks = { if (!e.isDir) FileMarks(locs, inv.source) }, onClick = {
                     when {
                         e.isDir -> onDir(e.path)
-                        local != null -> if (lib.isReady(s.uid)) lib.open(s.uid, e) else lib.problem = "Still reading this folder — try again in a moment."
+                        local != null -> if (lib.isReady(s.uid)) lib.open(s.uid, e) else lib.problem = "Still reading this folder. Try again in a moment."
                         Catalog.isBackedUp(inv, e) -> openBackup(e)
                         else -> infoFor = e
                     }
@@ -1144,7 +1140,7 @@ private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBac
             if (inBackup && !e.isDir) action("Open the backup copy") { openBackup(e) }
             if (inBackup) action("Restore a copy to this device…") { onCopyMove(Op(false, s.uid, e, fromDevice = s.deviceId)) }
             if (!e.isDir) action("Where is it kept?") { infoFor = e }
-            if (!inBackup) Text("Only its name and size are known here — it isn't backed up" + (if (lib.eusyncHere) " with eusync" else "") + ", so there's no copy to open.",
+            if (!inBackup) Text("Only its name and size are known here: it isn't backed up" + (if (lib.eusyncHere) " with eusync" else "") + ", so there's no copy to open.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             Spacer(Modifier.height(24.dp))
         }
@@ -1231,7 +1227,7 @@ private fun KeptStrip(s: com.eumeter.ui.files.core.InvSource, isLocal: Boolean, 
     val words = buildList {
         if (s.cloudBacked) add("kept in ${s.provider}")
         if (s.backup) add(if (s.backedUpAt > 0) "backed up${if (eusync) " with eusync" else ""} ${ago(s.backedUpAt)}" else "backup starting")
-        if (isEmpty()) add(if (isLocal) "only on this device — not backed up" else "only on ${s.deviceName} — not backed up")
+        if (isEmpty()) add(if (isLocal) "only on this device, not backed up" else "only on ${s.deviceName}, not backed up")
     }
     Row(Modifier.fillMaxWidth().clickable(enabled = offerBackup, onClick = onTap).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -1258,7 +1254,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Back up “${f.name}” with eusync", style = MaterialTheme.typography.titleMedium)
             Text(if (f.cloud)
-                "${f.provider} already keeps these files — they survive losing this ${lib.deviceNoun}, and they're on every device where ${f.provider} is set up. " +
+                "${f.provider} already keeps these files: they survive losing this ${lib.deviceNoun}, and they're on every device where ${f.provider} is set up. " +
                     "Back up with eusync only if you want them on a device without ${f.provider}."
             else
                 "These files are only on this ${lib.deviceNoun}. If it's lost or broken, they're gone. Backing up keeps a copy in your eumeter folder, " +
@@ -1268,7 +1264,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
                 if (f.backup) " · ${if (f.backedUpAt > 0) "last backed up ${ago(f.backedUpAt)}" else "first backup not finished"}" else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!lib.recordConnected) {
-                Text("Connect your eumeter folder first — that's where the copy goes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                Text("Connect your eumeter folder first: that's where the copy goes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 FilledTonalButton(onClick = { onDismiss(); onConnectRecord() }) { EuLabel("Connect eumeter folder") }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Back up with eusync", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -1316,7 +1312,7 @@ private fun InfoDialog(lib: FilesHost, inv: Inventory, e: InvEntry, onDismiss: (
                         color = MaterialTheme.colorScheme.tertiary)
                 }
                 val locs = lib.catalog.locations(inv, e)
-                if (locs.isEmpty()) Text("Only here — not kept anywhere else.")
+                if (locs.isEmpty()) Text("Only here, not kept anywhere else.")
                 locs.forEach { l -> Row(verticalAlignment = Alignment.CenterVertically) {
                     when (l) {
                         is Catalog.Location.Cloud -> { Mark(MarkKind.CLOUD, l.provider); Text("  Kept in ${l.provider}") }
@@ -1397,7 +1393,7 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
         if (s.dir.isNotEmpty()) Text(s.dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.weight(1f)) {
-            if (dirs.isEmpty()) item { Quiet("No folders inside — this is the place, or go back.") }
+            if (dirs.isEmpty()) item { Quiet("No folders inside: this is the place, or go back.") }
             items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, counted(n.here, "item"), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
         }
         val src = s.op
@@ -1469,9 +1465,9 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
             gap()
             com.eumeter.look.EuSettingAnchor("eumeter folder") {
                 com.eumeter.look.EuSection("eumeter folder")
-                Text(if (!lib.recordConnected) "Not connected — this device's folders are listed only here."
-                    else if (lib.eusyncHere) "Connected — each device lists its folders there, and eusync carries the lists."
-                    else "Connected — this device lists its folders there.",
+                Text(if (!lib.recordConnected) "Not connected: this device's folders are listed only here."
+                    else if (lib.eusyncHere) "Connected: each device lists its folders there, and eusync carries the lists."
+                    else "Connected: this device lists its folders there.",
                     style = MaterialTheme.typography.bodyMedium, color = muted)
                 // eumeter on this device: its own folder in one step; any other folder stays possible
                 // the section's act while nothing is connected (tonal); once connected, changing it is the lesser act (FAMILY_UI §10)
@@ -1635,7 +1631,7 @@ private fun PhoneScreen(lib: FilesHost, onBack: () -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Your ${lib.deviceNoun}'s folders", "Link the ones you want eufiles to know about", onBack = onBack) }
-        item { Quiet("Each opens the folder picker right on that folder — choose it and allow access. Only what you link is listed; hidden technical files are left out.") }
+        item { Quiet("Each opens the folder picker right on that folder: choose it and allow access. Only what you link is listed; hidden technical files are left out.") }
         items(lib.usualPlaces, key = { it.id }) { p ->
             val done = lib.isPlaceLinked(p)
             Row(Modifier.fillMaxWidth().clickable(enabled = !done) { lib.link(p) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1655,12 +1651,12 @@ private fun PhoneScreen(lib: FilesHost, onBack: () -> Unit) {
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Something else…", style = MaterialTheme.typography.bodyLarge)
-                    Text(if (lib.deviceNoun == "phone") "an SD card, a folder inside Download, or a Dropbox / Drive folder" else "any folder — including your Dropbox or Drive folder",
+                    Text(if (lib.deviceNoun == "phone") "an SD card, a folder inside Download, or a Dropbox / Drive folder" else "any folder, including your Dropbox or Drive folder",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        if (lib.deviceNoun == "phone") item { Quiet("Android doesn't let any app link the whole phone or the Download folder itself — link the folders inside Download you care about.") }
+        if (lib.deviceNoun == "phone") item { Quiet("Android doesn't let any app link the whole phone or the Download folder itself: link the folders inside Download you care about.") }
     }
 }
 
@@ -1707,12 +1703,12 @@ private fun MarksScreen(eusync: Boolean, onBack: () -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("What the marks mean", onBack = onBack) }
-        item { Quiet("Every file and folder shows where it's kept — one mark per place, so a file can have several.") }
-        item { line(MarkKind.CLOUD, "Kept by a cloud service", "Dropbox, Google Drive and the like keep it — it survives losing this device, and it's on every device where that app is set up." + (if (eusync) " No eusync backup needed, unless you want it on a device without that app." else "")) }
+        item { Quiet("Every file and folder shows where it's kept: one mark per place, so a file can have several.") }
+        item { line(MarkKind.CLOUD, "Kept by a cloud service", "Dropbox, Google Drive and the like keep it: it survives losing this device, and it's on every device where that app is set up." + (if (eusync) " No eusync backup needed, unless you want it on a device without that app." else "")) }
         item { line(MarkKind.BACKUP, "In your eumeter backup", "eufiles copied it into your eumeter folder" + (if (eusync) " and eusync carries it to your other devices" else "") + ". Deleted or changed files keep their earlier copies, so accidents can be undone.") }
         item { line(MarkKind.BACKUP_PENDING, "Backup not finished", "Backup is on, but the first copy hasn't completed yet.") }
         item { line(MarkKind.DEVICE, "Also on another device", "The same file (same name and size) is listed on another of your devices.") }
-        item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this." + (if (eusync) " Turn on “Back up with eusync” for its folder to keep a copy." else "") + " Shown on a folder kept nowhere else, and on a file left out of a folder that is kept — not on every file of a folder that is only here.") }
+        item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this." + (if (eusync) " Turn on “Back up with eusync” for its folder to keep a copy." else "") + " Shown on a folder kept nowhere else, and on a file left out of a folder that is kept, not on every file of a folder that is only here.") }
         item { Spacer(Modifier.height(32.dp)) }
     }
 }

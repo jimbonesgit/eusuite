@@ -194,7 +194,8 @@
   {
    "date": "2026-12-22",
    "items": [
-    "On the computer, a folder opened from another program while eufiles is already open comes up at once: the folder is handed straight to the open window, where a second eufiles used to start only to pass it on."
+    "On the computer, a folder opened from another program while eufiles is already open comes up at once: the folder is handed straight to the open window, where a second eufiles used to start only to pass it on.",
+    "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it."
    ]
   },
   {

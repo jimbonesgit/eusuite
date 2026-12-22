@@ -109,7 +109,7 @@ internal fun PasteAsks(p: Paster) {
     fun cancel() {
         p.asking = null
         // the clipboard's paste waits again; a drop is simply not made
-        if (a.fromClipboard) { p.onClip(a.clip); p.note("Nothing pasted — it is still waiting") } else p.note("Nothing put there")
+        if (a.fromClipboard) { p.onClip(a.clip); p.note("Nothing pasted: it is still waiting") } else p.note("Nothing put there")
     }
     AlertDialog(onDismissRequest = ::cancel,
         title = { Text("“$name” is already there") },

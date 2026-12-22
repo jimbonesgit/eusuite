@@ -168,7 +168,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
                 if (f.isDirectory) null else mimeOf(f.name), if (f.isDirectory) f.list()?.size else null)
         }
     } else {
-        val (tree, id) = safDoc(loc) ?: error("Can't reach this folder — link it again.")
+        val (tree, id) = safDoc(loc) ?: error("Can't reach this folder. Link it again.")
         saf.children(tree, id).filter { showHidden || !it.name.startsWith(".") }.map { c ->
             Item(Loc(loc.root, if (loc.path.isEmpty()) c.name else "${loc.path}/${c.name}"), c.name, c.isDir, c.size, c.modified,
                 if (c.isDir) null else c.mime)

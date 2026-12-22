@@ -98,7 +98,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
                 Saf.Walk(com.eumeter.ui.files.core.FileWalk.walk(File(f.path), f.showHidden, androidTop = true), emptyMap())
             }.getOrNull()
             else runCatching { saf.walk(tree, f.showHidden) { n -> walkBusy = "Reading ${f.name}… %,d".format(n) } }.getOrNull()
-            if (walk == null) { walkSays("Can't read “${f.name}” — find it again in Settings."); continue }
+            if (walk == null) { walkSays("Can't read “${f.name}”. Find it again in Settings."); continue }
             val inv = Inventory(source(f), withHashes(f, walk.entries))
             fresh[f.uid] = Local(f, inv, walk.docIds)
             runCatching { File(cacheDir, "${f.uid}.jsonl").writeText(InventoryCodec.encode(inv)) }
@@ -110,7 +110,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         store.recordTree?.takeIf { tree ->
             // the eumeter folder reached by path needs All-files access; said once, plainly, when that was taken away
             (!Saf.isPath(tree) || PhoneStorage.hasFullAccess(ctx)).also { ok ->
-                if (!ok) walkSays("eufiles no longer has all-files access, so it can't reach the eumeter folder — connect it again in Settings.")
+                if (!ok) walkSays("eufiles no longer has all-files access, so it can't reach the eumeter folder. Connect it again in Settings.")
             }
         }?.let { tree ->
             // BACK UP WITH EUSYNC: copy what changed into the eumeter folder first,
@@ -345,7 +345,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
             "This device", false, System.currentTimeMillis(), path = path)
         store.folders = store.folders + f
         folders = store.folders
-        lastNote = "Keeping track of ${f.name} — your other devices will see it."
+        lastNote = "Keeping track of ${f.name}: your other devices will see it."
         refresh()
     }
 

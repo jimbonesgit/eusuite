@@ -178,7 +178,7 @@ object Virtual {
                 when {
                     local != null -> lib.openItem(local)
                     Catalog.isBackedUp(inv, e) -> lib.openBackup(inv.source.deviceId, inv.source.uid, e)
-                    else -> lib.lastNote = "“${e.name}” is on ${inv.source.deviceName} — and not backed up, so there's no copy to open here."
+                    else -> lib.lastNote = "“${e.name}” is on ${inv.source.deviceName} and not backed up, so there's no copy to open here."
                 }
             }
         }

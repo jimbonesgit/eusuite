@@ -200,7 +200,7 @@ class EufilesActivity : ComponentActivity() {
             val answer = asked.getOrNull()
             if (answer == null) {
                 // an eumeter from before the seam, or one signed differently: the ordinary picker still works
-                lib.lastNote = "Couldn't ask eumeter where its folder is — choose it here."
+                lib.lastNote = "Couldn't ask eumeter where its folder is. Choose it here."
                 recordLauncher.launch(null)
                 return@launch
             }
@@ -238,7 +238,7 @@ class EufilesActivity : ComponentActivity() {
             val d = java.io.File(android.os.Environment.getExternalStorageDirectory(), android.os.Environment.DIRECTORY_DOWNLOADS)
             if (full && d.isDirectory) return com.eumeter.ui.filesmanager.Loc("fs", d.absolutePath)
             // without all-files access there is no Downloads to show: said, with eufiles' top (where the way to allow it is) behind it
-            lib.problem = if (!full) "Downloads shows once eufiles can see all files — allow it on this screen." else "This phone has no Download folder."
+            lib.problem = if (!full) "Downloads shows once eufiles can see all files: allow it on this screen." else "This phone has no Download folder."
             return null
         }
         if (i?.action != Intent.ACTION_VIEW) return null
@@ -338,7 +338,7 @@ class EufilesActivity : ComponentActivity() {
         private fun uriOf(uid: String, e: InvEntry): Uri? = lib.locals[uid]?.let { lib.docUri(it, e.path) }
         // EVERY ONE OF THESE SAYS WHY WHEN IT CAN'T (F1): a file whose place isn't known yet, or an intent the phone
         // refuses, used to do nothing at all.
-        private fun notYet(entry: InvEntry): Uri? { lib.problem = "Can't reach “${entry.name}” yet — its folder is still being read, or it has gone. Try again in a moment."; return null }
+        private fun notYet(entry: InvEntry): Uri? { lib.problem = "Can't reach “${entry.name}” yet: its folder is still being read, or it has gone. Try again in a moment."; return null }
         override fun open(uid: String, entry: InvEntry) { (uriOf(uid, entry) ?: notYet(entry))?.let { openUri(it, entry.mime) } }
         override fun openWith(uid: String, entry: InvEntry) {
             (uriOf(uid, entry) ?: notYet(entry))?.let { chooserFor(intentFor(Intent.ACTION_VIEW, it, entry.mime), "open", entry.name) }
@@ -357,7 +357,7 @@ class EufilesActivity : ComponentActivity() {
         override fun openBackup(deviceId: String, uid: String, entry: InvEntry) {
             lifecycleScope.launch {
                 val doc = withContext(Dispatchers.IO) { lib.backupDoc(deviceId, uid, entry.path) }
-                if (doc == null) lib.problem = "The backup copy isn't in your eumeter folder on this phone yet — eusync may still be carrying it."
+                if (doc == null) lib.problem = "The backup copy isn't in your eumeter folder on this phone yet: eusync may still be carrying it."
                 else handOver(doc.first, doc.second)?.let { openUri(it, entry.mime) } ?: run { lib.problem = "Can't open ${entry.name}." }
             }
         }
@@ -368,17 +368,17 @@ class EufilesActivity : ComponentActivity() {
             lib.operate("$verb ${entry.name}…", touched = setOfNotNull(toUid, fromUid.takeIf { fromDevice == null && move })) { saf ->
                 val target = lib.locals[toUid] ?: error("The destination folder isn't ready yet.")
                 val dstTree = Uri.parse(target.folder.treeUri)
-                val dstId = target.docIds[toDir] ?: error("Still reading — try again in a moment.")
+                val dstId = target.docIds[toDir] ?: error("Still reading. Try again in a moment.")
                 if (fromDevice != null) {
                     val (bTree, bId) = lib.backupDoc(fromDevice, fromUid, entry.path) ?: error("The backup copy isn't in your eumeter folder on this phone yet.")
                     val n = saf.copyInto(bTree, bId, entry.isDir, entry.name, entry.mime.orEmpty(), dstTree, dstId)
                     return@operate if (entry.isDir) "Restored " + counted(n, "file") else "Restored ${entry.name}"
                 }
                 val from = lib.locals[fromUid] ?: error("The source folder isn't ready yet.")
-                val srcId = from.docIds[entry.path] ?: error("Still reading — try again in a moment.")
+                val srcId = from.docIds[entry.path] ?: error("Still reading. Try again in a moment.")
                 val srcTree = Uri.parse(from.folder.treeUri)
                 if (move) {
-                    val parentId = from.docIds[entry.parent] ?: error("Still reading — try again in a moment.")
+                    val parentId = from.docIds[entry.parent] ?: error("Still reading. Try again in a moment.")
                     val how = saf.move(srcTree, srcId, parentId, entry.isDir, entry.name, entry.mime.orEmpty(), dstTree, dstId)
                     "Moved ${entry.name}" + if (how != "moved") " (copied, then removed the original)" else ""
                 } else {
@@ -389,7 +389,7 @@ class EufilesActivity : ComponentActivity() {
         }
         override fun rename(uid: String, entry: InvEntry, newName: String) {
             val uri = uriOf(uid, entry) ?: notYet(entry) ?: return
-            lib.operate("Renaming…", touched = setOf(uid)) { saf -> saf.rename(uri, newName) ?: error("“${entry.name}” couldn't be renamed to “$newName” — that name may be taken, or this folder's app doesn't allow it."); "Renamed to $newName" }
+            lib.operate("Renaming…", touched = setOf(uid)) { saf -> saf.rename(uri, newName) ?: error("“${entry.name}” couldn't be renamed to “$newName”: that name may be taken, or this folder's app doesn't allow it."); "Renamed to $newName" }
         }
 
         override suspend fun removedInBackup(deviceId: String, uid: String): List<KeptCopy> =
@@ -464,8 +464,8 @@ class EufilesActivity : ComponentActivity() {
         override fun shareItems(items: List<com.eumeter.ui.filesmanager.Item>) {
             val uris = ArrayList(items.mapNotNull { uriOfItem(it) })
             // what can't be handed over is said, with how many of them could
-            if (uris.size < items.size) lib.problem = if (uris.isEmpty()) "Can't share " + (if (items.size == 1) "“${items[0].name}”" else "these") + " — eufiles can't hand " + (if (items.size == 1) "it" else "them") + " to another app."
-                else "Sharing ${uris.size} of ${items.size} — the others can't be handed to another app."
+            if (uris.size < items.size) lib.problem = if (uris.isEmpty()) "Can't share " + (if (items.size == 1) "“${items[0].name}”" else "these") + ": eufiles can't hand " + (if (items.size == 1) "it" else "them") + " to another app."
+                else "Sharing ${uris.size} of ${items.size}: the others can't be handed to another app."
             if (uris.isEmpty()) return
             val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(items[0].mime ?: "*/*")
                 else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
@@ -605,7 +605,7 @@ class EufilesActivity : ComponentActivity() {
                         } finally { if (item.loc.root != "fs") zip.delete() }
                     }
                 }
-                val f = r.getOrElse { lib.problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name} — the archive may be damaged."; return@launch }
+                val f = r.getOrElse { lib.problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name}: the archive may be damaged."; return@launch }
                 val uri = runCatching { androidx.core.content.FileProvider.getUriForFile(this@EufilesActivity, "com.eumeter.eufiles.files", f) }.getOrNull()
                     ?: run { lib.problem = "Can't open ${entry.name}."; return@launch }
                 val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.name.substringAfterLast('.', "").lowercase())
@@ -685,7 +685,7 @@ class EufilesActivity : ComponentActivity() {
          * link as "open".
          */
         override suspend fun askEumeter(op: String, args: Map<String, String>): String? {
-            if (op !in eumeterOffers()) return "This eumeter can't be asked that yet — delete it in eumeter."
+            if (op !in eumeterOffers()) return "This eumeter can't be asked that yet. Delete it in eumeter."
             val link = com.eumeter.ui.files.core.EumeterAsks.askLink(op, args) ?: return "Nothing to ask eumeter."
             val opened = withContext(Dispatchers.Main) { com.eumeter.seam.EuSeam.open(this@EufilesActivity, link) }
             return if (opened) null else "Couldn't reach eumeter."
@@ -703,7 +703,7 @@ class EufilesActivity : ComponentActivity() {
             val wanted = (if (pickMany) items else items.take(1)).filter { !it.isDir }
             val uris = wanted.mapNotNull { i -> uriOfItem(i)?.let { i to it } }
             if (uris.isEmpty()) { lib.problem = "Can't hand that file over."; return }
-            if (uris.size < wanted.size) { lib.problem = "${wanted.size - uris.size} of ${wanted.size} can't be handed over — nothing was sent. Take them out of the selection and send again."; return }
+            if (uris.size < wanted.size) { lib.problem = "${wanted.size - uris.size} of ${wanted.size} can't be handed over, so nothing was sent. Take them out of the selection and send again."; return }
             val out = Intent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val (first, firstUri) = uris[0]
             if (uris.size == 1) out.setDataAndType(firstUri, first.mime ?: "*/*")
