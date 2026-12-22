@@ -107,6 +107,7 @@ import com.eumeter.look.EuSortKey
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.rememberEuSort
 import kotlin.math.roundToInt
+import com.eumeter.look.EuSearchField
 
 internal val SORTS = listOf(
     EuSortKey(SortBy.ADDED, "Added", startsAscending = false), EuSortKey(SortBy.YEAR, "Year", startsAscending = false),
@@ -226,8 +227,7 @@ private fun HomeBar(store: Store, open: (Page) -> Unit, ask: (Ask) -> Unit, titl
 
 @Composable
 internal fun SearchField(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) =
-    EuOutlinedTextField(query, onQuery, modifier.fillMaxWidth().testTag("search"), singleLine = true, placeholder = { Text(hint, maxLines = 1) }, leadingIcon = { Icon(EuIcons.Search, null, Modifier.size(18.dp)) },
-        trailingIcon = if (query.isEmpty()) null else { { EuIconAction(EuIcons.Close, "Clear", { onQuery("") }) } })
+    EuSearchField(query, onQuery, modifier.fillMaxWidth().testTag("search"), placeholder = hint)
 
 // ── folders and views ────────────────────────────────────────────────────
 
@@ -271,7 +271,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
                         EuMenuItem(text = { EuLabel("Rename, merge, colour: all ${store.uses.size} tags") }, onClick = { more = false; open(Page.Tags) })
                     } }
             } }
-            if (fits.size > room || tagFind.isNotBlank()) item("tagfind") { EuOutlinedTextField(tagFind, { tagFind = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("tagfind"), singleLine = true, placeholder = { Text("Find a tag", maxLines = 1) }, textStyle = MaterialTheme.typography.bodyMedium) }
+            if (fits.size > room || tagFind.isNotBlank()) item("tagfind") { com.eumeter.look.EuSearchField(tagFind, { tagFind = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("tagfind"), placeholder = "Find a tag", textStyle = MaterialTheme.typography.bodyMedium) }
             if (tags.isNotEmpty()) item("tagflow") {
                 FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (t in tags) TagChip(store, t, on = t in store.tags, count = here[t], onClick = { store.tags = if (t in store.tags) store.tags - t else store.tags + t; if (current == null) go(Place.All) })
