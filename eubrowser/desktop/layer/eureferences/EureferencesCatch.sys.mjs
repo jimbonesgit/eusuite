@@ -20,6 +20,8 @@
      the address eureferences names and nothing beside it: no cookie, no referrer, no page address, no account; the
      program says it is "eureferences". An address that does not begin with its record's own is not fetched, whatever
      the helper says. No redirect is followed. 2 MB and 20 s bounds. Nothing is kept.
+   - A book the page names by its ISBN, with no DOI, is asked about at Open Library by that ISBN, at the press like the
+     others and under the same rules.
    - A work with no identifier is searched for (its title's words, the first author's family name, the year) only by
      its own button, never by the press.
    - The PDF is fetched only at Save with its tick on, from the address the PAGE gives, as the page itself would ask
@@ -45,13 +47,16 @@ const MAX_ANSWER = 2 * 1024 * 1024, MAX_PDF = 150 * 1024 * 1024, WAIT = 20000;
 
 /** Where things are; only the test changes it. [hosts]: the one place each record may be asked, by its name. */
 export const where = {
-  program: null, arguments: ["--catch"], environment: {},
-  hosts: { Crossref: "https://api.crossref.org/works", PubMed: "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/" },
+  program: null, arguments: ["--catch"],
+  // Open Library (a book by its ISBN) is a record eureferences leaves out until eubrowser says it may be asked: said here
+  // (empty = the real address), since this file is where its host is allowed. An eureferences older than that ignores it.
+  environment: { JAVA_TOOL_OPTIONS: ((Services.env.get("JAVA_TOOL_OPTIONS") || "") + " -Deureferences.catch.openlibrary=").trim() },
+  hosts: { Crossref: "https://api.crossref.org/works", PubMed: "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/", "Open Library": "https://openlibrary.org/api/books?" },
   mark: "resource://eubrowser-eureferences/mark.png",
 };
 
 const on = () => Services.prefs.getBoolPref(P_ON, true);
-const off = () => Object.keys(where.hosts).filter(n => !Services.prefs.getBoolPref(P_ASK + n.toLowerCase(), true));
+const off = () => Object.keys(where.hosts).filter(n => !Services.prefs.getBoolPref(P_ASK + n.toLowerCase().replace(/\s+/g, ""), true));
 const report = (what, e) => console.error("eubrowser references: " + what, e);
 
 // ── eureferences on this computer ───────────────────────────────────────────
@@ -426,7 +431,7 @@ function panelOf(win) {
 
   function askedLine() {
     const out = [], asked = S.asked || [];
-    const what = S.work?.ids?.doi ? "about " + S.work.ids.doi : "for this work by its title, first author and year";
+    const what = S.work?.ids?.doi ? "about " + S.work.ids.doi : asked.some(a => a.carries === "the ISBN") ? "about the book with ISBN " + S.work.ids.isbn : "for this work by its title, first author and year";
     const names = [...new Set(asked.map(a => a.source))];
     const line = el(doc, "div", "rf-quiet rf-asked", names.length ? names.join(" and ") + (names.length > 1 ? " were" : " was") + " asked " + what + ". Nothing else was sent." : "Nothing was asked of anyone.");
     if (names.length) {

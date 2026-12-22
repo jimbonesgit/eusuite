@@ -712,6 +712,7 @@ hold are in eubrowser/CLAUDE.md (`desktop/layer/eureferences/`).
 | `eubrowser.eureferences.have` | true | "Do not look in my library while browsing": eureferences on this computer is asked only at a press |
 | `eubrowser.eureferences.ask.crossref` | true | "Do not ask Crossref" |
 | `eubrowser.eureferences.ask.pubmed` | true | "Do not ask PubMed" |
+| `eubrowser.eureferences.ask.openlibrary` | true | "Do not ask Open Library" (a book named by its ISBN, with no DOI; 2026-12-22) |
 | `eubrowser.eureferences.key` | true | "Ctrl+Shift+S takes a screenshot": the key is Firefox's again |
 
 Kept by itself, not switches: `eubrowser.eureferences.folder` (the folder last saved into), `.file` (whether the

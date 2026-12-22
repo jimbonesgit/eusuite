@@ -374,6 +374,15 @@
       }
     },
     {
+      "key": "references-no-openlibrary",
+      "area": "References",
+      "title": "Do not ask Open Library",
+      "says": "When you press the reference button on a page that names a book by its ISBN and gives no DOI, the ISBN is sent to Open Library (openlibrary.org), a catalogue of books kept by the Internet Archive, and its record of that edition is laid beside what the page says. Nothing else goes along: no account, no cookie, not the page you are on. With this on, Open Library is never asked and the book is saved as the page gives it.",
+      "prefs": {
+        "eubrowser.eureferences.ask.openlibrary": false
+      }
+    },
+    {
       "key": "references-keep-screenshot-key",
       "area": "References",
       "title": "Ctrl+Shift+S takes a screenshot",

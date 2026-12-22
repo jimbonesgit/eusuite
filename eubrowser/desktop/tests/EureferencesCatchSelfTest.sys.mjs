@@ -7,13 +7,14 @@ import * as Catch from "resource://eubrowser-eureferences/EureferencesCatch.sys.
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export function start(resultPath) {
-  const base = Services.env.get("EUREF_BASE");
-  Object.assign(Catch.where, { program: Services.env.get("EUREF_HELPER"), arguments: [], hosts: { Crossref: base + "/works", PubMed: base + "/eutils/" } });
+  const base = Services.env.get("EUREF_BASE"), said = Catch.where.environment.JAVA_TOOL_OPTIONS;
+  Object.assign(Catch.where, { program: Services.env.get("EUREF_HELPER"), arguments: [], hosts: { Crossref: base + "/works", PubMed: base + "/eutils/", "Open Library": base + "/ol/api/books?" }, environment: {} });
+
   Services.env.set("EUBROWSER_LAUNCHER", "/bin/true");
   Catch.init();
   Services.obs.addObserver(function once(win) {
     Services.obs.removeObserver(once, "browser-delayed-startup-finished");
-    run(win, base).then(r => finish(resultPath, r), e => finish(resultPath, { error: String(e) + "\n" + (e.stack || "") }));
+    run(win, base).then(r => ({ ...r, javaOptions: said })).then(r => finish(resultPath, r), e => finish(resultPath, { error: String(e) + "\n" + (e.stack || "") }));
   }, "browser-delayed-startup-finished");
 }
 async function finish(path, result) { Catch.stop(); await IOUtils.writeJSON(path, result); Services.startup.quit(Ci.nsIAppStartup.eForceQuit); }
@@ -135,6 +136,21 @@ async function run(win, base) {
   out.switchedOff = { asked: S().asked, askedMore: (await asked()).length - n3, text: panel().textContent };
   await shut();
   Services.prefs.clearUserPref("eubrowser.eureferences.ask.crossref"); Services.prefs.clearUserPref("eubrowser.eureferences.ask.pubmed");
+
+  // a page that names a book by its ISBN and no DOI: Open Library is asked by the ISBN, at the press only
+  await go(base + "/book");
+  await until("lit", () => button().hasAttribute("lit"));
+  await sleep(600);
+  const n4 = (await asked()).length;
+  await openPanel("work");
+  out.book = { before: n4, asked: S().asked, requests: (await asked()).slice(n4), rows: rows(), type: S().type, text: panel().textContent };
+  await shut();
+  Services.prefs.setBoolPref("eubrowser.eureferences.ask.openlibrary", false);
+  const n5 = (await asked()).length;
+  await openPanel("work");
+  out.bookOff = { asked: S().asked, askedMore: (await asked()).length - n5, rows: rows() };
+  await shut();
+  Services.prefs.clearUserPref("eubrowser.eureferences.ask.openlibrary");
 
   // a selection that is a reference written out, as the page's menu hands it
   Catch.open(win, { typed: "Marlow, T. & Okafor, N. (2019). Made-up tides in a made-up bay. Journal of Invented Results, 12(3), 45-67." });

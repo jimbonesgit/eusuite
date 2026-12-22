@@ -3,7 +3,7 @@
  "line": "Firefox, quieter: no paid content, your own sites on the new tab, and many switches.",
  "about": [
   "eubrowser is Firefox with a thin layer of ours. The engine that shows pages is Mozilla's and untouched, so sites work as they do there, and on the computer Mozilla's own updates arrive as usual.",
-  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 42 plain switches for the things people most often wish were different."
+  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 43 plain switches for the things people most often wish were different."
  ],
  "platforms": [
   "phone",
@@ -198,7 +198,7 @@
   "Some sites that only accept certain browsers' names may complain, as they do with Firefox.",
   "The phone version is updated by us, so it can be a little behind Firefox.",
   "Several of the switches have been little used so far.",
-  "Saving a reference is new and has only been tried on made-up pages, not yet on real journals' sites. It asks Crossref and PubMed only, so a work neither knows is saved as its page gives it, and it takes one work at a time."
+  "Saving a reference is new and has only been tried on made-up pages, not yet on real journals' sites. It asks Crossref and PubMed, and Open Library for a book by its ISBN, so a work none of them knows is saved as its page gives it, and it takes one work at a time."
  ],
  "source": "eubrowser",
  "builton": "Firefox (MPL 2.0). eubrowser is not Mozilla's and carries none of its trademarks.",
@@ -220,6 +220,12 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-22",
+   "items": [
+    "The reference button knows books too: on a page that names a book by its ISBN, Open Library is asked about that edition when you press, and its publisher, year and the author's full name are laid beside what the page says. A new switch, “Do not ask Open Library”, turns that off."
+   ]
+  },
   {
    "date": "2026-12-21",
    "items": [

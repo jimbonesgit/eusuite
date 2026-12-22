@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """eureferences' catch (layer/eureferences/EureferencesCatch.sys.mjs; docs/EUREFERENCES_CONNECTOR.md) in a real
 (headless) Firefox: made-up pages, a STAND-IN for Crossref and a made-up PDF, all on 127.0.0.1, and eureferences' own
-helper from the core's jar on a made-up library in a temporary folder (PubMed has its stand-in too). It says nothing about any real site or about
+helper from the core's jar on a made-up library in a temporary folder (PubMed and Open Library have their stand-ins too). It says nothing about any real site or about
 what the real Crossref answers, which no test may ask.
 
 Lays the layer onto a COPY of the installed engine with a temporary profile; your eubrowser, your eureferences and
@@ -26,6 +26,7 @@ PAGES = {
     "/article": head("10.5555/made.up.1", "MADE-UP TIDES IN A MADE-UP BAY", ["Marlow, T.", "Okafor, N."], "/paper.pdf", '<meta name="citation_keywords" content="tides; invented bays">'),
     "/walled": head("10.5555/made.up.2", "A second made-up paper behind a wall", ["Brandt, Ilse"], "/signin"),
     "/noid": head("", "Made-up tides in a made-up bay revisited", ["Marlow, Tessa"]),
+    "/book": '<!doctype html><html lang=en><head><meta charset=utf-8><title>Archives of salt | A made-up bookshop</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Book","name":"ARCHIVES OF SALT","author":{"@type":"Person","name":"M. Dubois"},"isbn":"978-0-555-00001-4"}</script></head><body><h1>Archives of salt</h1><script>document.cookie=\'session=secret; path=/\'</script></body></html>',
     "/third": head("10.5555/made.up.3", "A third made-up paper", ["Brandt, Ilse"]),
 }
 def record(doi, title, authors, **more):
@@ -55,6 +56,11 @@ class Web(http.server.BaseHTTPRequestHandler):
                 return self.say(json.dumps({"status": "ok", "message": {"items": [RECORDS["10.5555/made.up.4"]] if "revisited" in q else []}}))
             r = RECORDS.get(path[len("/works/"):])
             return self.say(json.dumps({"status": "ok", "message-type": "work", "message": r}) if r else "Resource not found.", code=200 if r else 404)
+        if path == "/ol/api/books":
+            ASKED.append({"path": self.path, "cookie": h.get("Cookie"), "referer": h.get("Referer"), "agent": h.get("User-Agent"), "origin": h.get("Origin")})
+            key = U.parse_qs(u.query).get("bibkeys", [""])[0]
+            return self.say(json.dumps({key: {"title": "Archives of salt", "subtitle": "a coast in its papers", "authors": [{"name": "Mireille Dubois"}], "publishers": [{"name": "Harbour Lane Press"}],
+                                              "publish_places": [{"name": "Leeds"}], "publish_date": "March 2018", "number_of_pages": 312, "identifiers": {"isbn_13": ["9780555000014"]}}} if key == "ISBN:9780555000014" else {}))
         if path.startswith("/eutils/"):
             ASKED.append({"path": self.path, "cookie": h.get("Cookie"), "referer": h.get("Referer"), "agent": h.get("User-Agent"), "origin": h.get("Origin")})
             q = {k: v[0] for k, v in U.parse_qs(u.query).items()}
@@ -109,7 +115,7 @@ def main():
                          ("ui.popup.disable_autohide", "true"), ("devtools.console.stdout.chrome", "true")]:
                 f.write('user_pref("%s", %s);\n' % (k, v))
         tmp = os.path.join(work, "tmp"); os.makedirs(tmp)
-        env = dict(os.environ, EUREF_SELFTEST=result, EUREF_BASE=base, EUREF_HELPER=os.path.join(HERE, "eureferences_catch_helper.sh"), EUREF_DATA=data, EUREF_CROSSREF=base + "/works", EUREF_PUBMED=base + "/eutils", EUREF_GRADLE_HOME=gradle,
+        env = dict(os.environ, EUREF_SELFTEST=result, EUREF_BASE=base, EUREF_HELPER=os.path.join(HERE, "eureferences_catch_helper.sh"), EUREF_DATA=data, EUREF_CROSSREF=base + "/works", EUREF_PUBMED=base + "/eutils", EUREF_OPENLIBRARY=base + "/ol", EUREF_GRADLE_HOME=gradle,
                    TMPDIR=tmp, MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=tempfile.mkdtemp(prefix="eu-", dir=work), XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
         for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
         p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
@@ -171,6 +177,16 @@ def main():
         check(o1["asked"] and set(o1["asked"]) == {"PubMed"} and all(x.startswith("/eutils") for x in o1["paths"]), "with \"Do not ask Crossref\" on, only PubMed is asked (%s)" % o1["paths"])
         o = r["switchedOff"]
         check(o["askedMore"] == 0 and o["asked"] == [] and "Nothing was asked of anyone." in o["text"], "with both switches on, nobody is asked")
+        b = r["book"]; br = b["rows"]
+        check(not any(x["path"].startswith("/ol") for x in r["askedBefore"]) and [x["path"] for x in b["requests"]] == ["/ol/api/books?bibkeys=ISBN:9780555000014&format=json&jscmd=data"],
+              "a book named by its ISBN: Open Library is asked once, by the ISBN alone, and only at the press (%s)" % [x["path"] for x in b["requests"]])
+        check(all(x["cookie"] is None and x["referer"] is None and x["agent"] == "eureferences" for x in b["requests"]), "without cookie or referrer, as eureferences")
+        check([a["source"] for a in b["asked"]] == ["Open Library"] and "Open Library was asked about the book with ISBN" in b["text"] and "Nothing else was sent." in b["text"], "the panel names Open Library and what it was asked")
+        check(b["type"] == "book" and br.get("publisher") == ["Harbour Lane Press", "Open Library"] and br["title"][0].lower().startswith("archives of salt") and br["title"][1] == "Open Library" and "Dubois, Mireille" in br["author"][0],
+              "the book with its publisher and the author's name written out, from Open Library (%s %s %s)" % (br.get("title"), br.get("author"), br.get("publisher")))
+        bo = r["bookOff"]
+        check(bo["askedMore"] == 0 and bo["asked"] == [] and "publisher" not in bo["rows"], "with \"Do not ask Open Library\" on, it is not asked and the book is as the page gives it")
+        check(r["javaOptions"].endswith("-Deureferences.catch.openlibrary="), "the installed eureferences is told it may name Open Library (%s)" % r["javaOptions"])
         t = r["typed"]
         check(t["phase"] == "work" and t["rows"]["title"][0].startswith("Made-up tides in a made-up bay") and t["rows"]["volume"][0] == "12", "a reference written out and selected is read by rule (%s)" % (t["rows"] or {}).get("title"))
         check(r["menu"] and r["off"] == {"hidden": True, "panel": "closed"}, "the page's menu has its entries; \"No reference button\" takes it all away (%s)" % r["off"])

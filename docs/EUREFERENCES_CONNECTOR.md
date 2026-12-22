@@ -668,7 +668,14 @@ and the hand-over, the page's PDF, the public record):
   reading), its first pages carry the title. Kept under `<library>/pdfs/Family Year Title.pdf` and linked. A
   sign-in page in its place: the work is saved, the file is not, and the panel says to open the PDF in a tab.
 - **Switches** (options › References): No reference button · Do not look in my library while browsing · Do not ask
-  Crossref · Do not ask PubMed · Ctrl+Shift+S takes a screenshot.
+  Crossref · Do not ask PubMed · Do not ask Open Library · Ctrl+Shift+S takes a screenshot.
+- **A book by its ISBN** (2026-12-22; Jim left ISBN to judgement, and it is on): a page that names a book by an
+  ISBN (schema.org `isbn`, `citation_isbn`, an `/isbn/…` address) and gives no DOI is asked about at Open Library,
+  by that ISBN, under the same rules as the others: at the press only, at its one constant host
+  (`https://openlibrary.org/api/books?`), no cookie, no referrer, no redirect followed, named among the addresses
+  asked. The record is eureferences' own (`OpenLibrarySource`); eureferences leaves it out until eubrowser says it
+  may be named, which the layer does when it starts the helper (`-Deureferences.catch.openlibrary=` through
+  `JAVA_TOOL_OPTIONS`). The national libraries of §3.2 are not asked: Open Library is the only book record.
 
 Tests (no service, no real site, no library of anyone's): `:eureferences-core:test --tests '*Catch*'` (the reader
 on made-up page facts, the merge, the record's answers hand-written, save / already / into / undo, the PDF checks,
@@ -692,7 +699,7 @@ that neither Crossref nor PubMed knows is saved as the page gives it; a PubMed n
 DOI is read from the page but no record is asked by it; the agency lookup at doi.org; open copies from the
 registries; reading an identifier from a PDF's own properties or first page; following a page's export link or
 unAPI; `sites.json`; many items at once (a selection with several references takes the first and says how many
-were left); books by ISBN; the phone; the panel's "More" (copy a citation, save as a file, keep a copy of the
+were left); the national libraries for books; the phone; the panel's "More" (copy a citation, save as a file, keep a copy of the
 page, check again); "Save another copy"; taking a record's corrections one by one into a work already in the
 library (Check online in eureferences does that); the email field of 6.2 (none is sent, and Unpaywall is not
 asked at all); a search field over many folders (a plain list for now).
