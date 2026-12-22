@@ -239,7 +239,15 @@ def main():
         amber = lambda v: "#8a5500" in v.lower() and "#d4860a" in v.lower()
         check("family accent in the interface", amber(c.get("--color-primary-default", "")), c)
         check("family accent as the selection", amber(c.get("--selected-item-color", "")), c)
-        check("warm dark ground", "#14110e" in c.get("--layout-background-0", "").lower(), c)
+        # The ground moves a little with the hour and the season since 2026-12-17 (eumail-tokens.css takes it from
+        # --eu-d1), so it is no longer one fixed value: its dark side must be a warm near-black (red >= green >= blue).
+        def warm_dark(v):
+            import re
+            hexes = re.findall(r"#([0-9a-f]{6})", v.lower())
+            if not hexes: return False
+            r, g, b = (int(hexes[-1][i:i + 2], 16) for i in (0, 2, 4))
+            return r >= g >= b and r <= 0x24
+        check("warm dark ground", warm_dark(c.get("--layout-background-0", "")), c)
         check("no policy: Settings does not say \"managed by an organization\"", c.get("managed") is False
               and not os.path.exists(os.path.join(app, "thunderbird", "distribution", "policies.json")), c)
         check("the door's extension is laid in the profile", os.path.isfile(os.path.join(profile, "extensions", "family@eumail.eumeter.com.xpi")))
