@@ -81,6 +81,8 @@ class MarkFile(dir: File, private val save: (File, String) -> Unit) {
         for (m in more) { val was = by[m.id]; if (was == null || m.changed.ifEmpty { m.made } > was.changed.ifEmpty { was.made }) by[m.id] = m }
         return by.values.toList()
     }
+    /** The marks in this file are [now] from here on: what the devices that carry the library agreed on ([LibrarySync]). */
+    fun put(work: String, file: String, now: List<Mark>) { val l = of(work, file); if (now.toSet() != l.toSet()) set(work, file, now) }
     fun newId(taken: List<Mark>): String = generateSequence { "m-" + (1..8).map { "23456789abcdefghijkmnpqrstuvwxyz"[Platform.randomBelow(32)] }.joinToString("") }.first { i -> taken.none { it.id == i } }
 
     private fun set(work: String, file: String, l: List<Mark>) {

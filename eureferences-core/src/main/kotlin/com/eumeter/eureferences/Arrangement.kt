@@ -71,6 +71,11 @@ data class Arrangement(
     val same: Map<String, String> = emptyMap(),
     /** Notes standing alone, newest last. */
     val loose: List<Loose> = emptyList(),
+    /**
+     * A tag that was renamed: the name it was made under, and the name it has now. Kept so that another device, which
+     * still adds the old name to a work, means this tag ([LibrarySync]); a tag never renamed is not in it.
+     */
+    val names: Map<String, String> = emptyMap(),
 ) {
     fun looseNote(id: String): Loose? = loose.firstOrNull { it.note.id == id }
     /** The note [id] as [l]; null takes it away; one that is not there yet is added. */
@@ -131,6 +136,7 @@ data class Arrangement(
     }
 
     fun retagged(old: String, new: String): Arrangement = copy(
+        names = if (old == new) names else names.filterValues { it != old }.let { rest -> if (new.isEmpty()) rest else rest + names.filterValues { it == old }.mapValues { new } + (if (old in names) emptyMap() else mapOf(old to new)) }.filter { it.key != it.value },
         about = about.mapValues { (_, a) -> if (!a.tagged(old)) a else a.copy(tags = a.tags.mapNotNull { t -> if (t.name != old) t else if (new.isEmpty() || a.tagged(new)) null else Tag(new) }) }.filterValues { !it.isEmpty },
         colours = colours[old]?.let { c -> if (new.isEmpty() || new in colours) colours - old else LinkedHashMap<String, String>().also { m -> for ((k, v) in colours) m[if (k == old) new else k] = if (k == old) c else v } } ?: colours,
         loose = loose.map { l -> if (old !in l.tags) l else l.copy(tags = l.tags.mapNotNull { if (it != old) it else new.takeIf { n -> n.isNotEmpty() } }.distinct()) },
@@ -150,6 +156,7 @@ data class Arrangement(
         out["folders"] = folders.map { f -> linkedMapOf<String, Any?>("id" to f.id, "name" to f.name).also { if (f.parent.isNotEmpty()) it["in"] = f.parent; f.find?.let { q -> it["find"] = find(q) } } }
         if (colours.isNotEmpty()) out["tag-colours"] = colours
         if (same.isNotEmpty()) out["merged"] = same
+        if (names.isNotEmpty()) out["tag-names"] = names
         if (loose.isNotEmpty()) out["notes"] = loose.map { l -> note(l.note).also { if (l.folders.isNotEmpty()) it["folders"] = l.folders; if (l.tags.isNotEmpty()) it["tags"] = l.tags } }
         out["works"] = about.mapValues { about(it.value) }
         return out
@@ -178,14 +185,14 @@ data class Arrangement(
         internal fun texts(v: Any?): List<String> = Json.list(v).map { Json.text(it) }.filter { it.isNotEmpty() }
         private fun map(v: Any?): Map<String, String> = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) } ?: emptyMap()
 
-        private fun find(q: Find): Map<String, Any?> {
+        internal fun find(q: Find): Map<String, Any?> {
             val o = LinkedHashMap<String, Any?>()
             if (q.words.isNotEmpty()) o["words"] = q.words; if (q.tags.isNotEmpty()) o["tags"] = q.tags; if (q.types.isNotEmpty()) o["types"] = q.types
             q.from?.let { o["from"] = it }; q.to?.let { o["to"] = it }; if (q.folder.isNotEmpty()) o["folder"] = q.folder
             q.withFile?.let { o["file"] = it }; q.withNote?.let { o["note"] = it }
             return o
         }
-        private fun find(v: Any?): Find? = Json.obj(v)?.let { o -> Find(Json.text(o["words"]), texts(o["tags"]), texts(o["types"]), Json.text(o["from"]).toIntOrNull(), Json.text(o["to"]).toIntOrNull(), Json.text(o["folder"]), o["file"] as? Boolean, o["note"] as? Boolean) }
+        internal fun find(v: Any?): Find? = Json.obj(v)?.let { o -> Find(Json.text(o["words"]), texts(o["tags"]), texts(o["types"]), Json.text(o["from"]).toIntOrNull(), Json.text(o["to"]).toIntOrNull(), Json.text(o["folder"]), o["file"] as? Boolean, o["note"] as? Boolean) }
 
         fun of(v: Any?): Arrangement {
             val o = Json.obj(v) ?: return Arrangement()
@@ -194,7 +201,7 @@ data class Arrangement(
             // a folder whose parent is not there stands at the top rather than nowhere
             return Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in ids) it else it.copy(parent = "") },
                 Json.obj(o["works"])?.entries?.associateTo(LinkedHashMap()) { it.key.toString() to about(it.value) } ?: emptyMap(), map(o["tag-colours"]), map(o["merged"]),
-                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Loose(note(it), texts(it["folders"]).filter { f -> f in ids }, texts(it["tags"])) }.filter { it.note.id.isNotEmpty() && it.note.text.isNotEmpty() }.distinctBy { it.note.id })
+                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Loose(note(it), texts(it["folders"]).filter { f -> f in ids }, texts(it["tags"])) }.filter { it.note.id.isNotEmpty() && it.note.text.isNotEmpty() }.distinctBy { it.note.id }, map(o["tag-names"]))
         }
     }
 }

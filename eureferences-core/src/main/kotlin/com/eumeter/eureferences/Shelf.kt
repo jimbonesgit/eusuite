@@ -144,11 +144,17 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val about = back(ba.about, aa.about, now.about).let { m -> if (m.values.none { x -> x.folders.any { it !in there } }) m else m.mapValues { (_, x) -> x.copy(folders = x.folders.filter { it in there }) } }
         val loose = (if (ba.loose == aa.loose) now.loose else if (now.loose == aa.loose) ba.loose
             else back(ba.loose.associateBy { it.note.id }, aa.loose.associateBy { it.note.id }, now.loose.associateBy { it.note.id }).values.toList()).map { l -> if (l.folders.all { it in there }) l else l.copy(folders = l.folders.filter { it in there }) }
-        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose),
+        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose, back(ba.names, aa.names, now.names)),
             back(b.bin, a.bin, bin), removed - (a.removed - b.removed) + (b.removed - a.removed),
             // what was brought in and taken back was never heard
             if (a.heard !== b.heard && heard === a.heard) b.heard as AllHeard else heard)
     }
+
+    /** Everything [LibrarySync] reads, as it stands now. */
+    internal class SyncView(val items: Map<String, Item>, val arranged: Arrangement, val bin: Map<String, Binned>, val removed: Set<String>)
+    internal fun syncView() = SyncView(items, arranged, bin, removed)
+    /** What another device changed, put in place as one change like any other. */
+    internal fun synced(items: Map<String, Item>, arranged: Arrangement, bin: Map<String, Binned>, removed: Set<String>): Change = change(items, arranged, bin, removed)
 
     /** Folders, tags, notes, files: whatever [with] makes of the arrangement. */
     fun arrange(with: (Arrangement) -> Arrangement): Change = change(arranged = with(arranged))
