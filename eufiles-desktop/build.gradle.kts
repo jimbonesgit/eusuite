@@ -38,6 +38,8 @@ dependencies {
 // ("eufiles"), StartupWMClass pinned, a version-stamped icon path (fresh cache key).
 tasks.matching { it.name == "packageDeb" }.configureEach {
     val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
+    val euOpen = rootProject.file("scripts/desktop-runtime/eu-open").absolutePath
+    inputs.file(euOpen)
     doLast {
         val debDir = debDirProvider.get().asFile
         val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
@@ -64,6 +66,12 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # desktop can offer it as the default for folders (Settings › Default
             # applications, or: xdg-mime default eufiles.desktop inode/directory).
             grep -q '%U' "${'$'}f" || sed -i '/^Exec=/ s/${'$'}/ %U/' "${'$'}f"
+            # ASKED FOR AGAIN WHILE IT RUNS (the dock, xdg-open of a folder): the entry runs a small launcher that hands
+            # the folder to the running eufiles over the family socket without starting Java, and starts the program
+            # itself for everything else (scripts/desktop-runtime/eu-open; docs/FILES_ROADMAP.md 10.5).
+            install -m 755 '$euOpen' patch-work/opt/eufiles/bin/eufiles-open
+            sed -i 's#^Exec=/opt/eufiles/bin/eufiles %U#Exec=/opt/eufiles/bin/eufiles-open %U#' "${'$'}f"
+            grep -q '^Exec=/opt/eufiles/bin/eufiles-open %U${'$'}' "${'$'}f"
             sed -i '/^MimeType=/d' "${'$'}f"
             echo 'MimeType=inode/directory;' >> "${'$'}f"
             sed -i 's/^Categories=.*/Categories=Utility;/' "${'$'}f"

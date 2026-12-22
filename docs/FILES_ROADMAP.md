@@ -1298,10 +1298,19 @@ program that starts only to hand the folder to the one that runs.
   (a program that stays uses memory: 367 MB resident for the eufiles that had
   been open through these runs; one that held no window until asked would hold
   less, not measured) and was not built.
-- `xdg-open` of a folder while eufiles runs costs 0.5 s for a Java that only
-  passes the folder on. A small launcher that speaks to the family socket
-  itself would make that 0.05 s; it belongs to the package's `.desktop` file
-  and the install scripts.
+- `xdg-open` of a folder while eufiles runs cost 0.5 s for a Java that only passed the folder on. **Done
+  2026-12-22**: the package's `.desktop` entry runs `/opt/eufiles/bin/eufiles-open`, a few lines of sh and the
+  python3 every desktop here has (`scripts/desktop-runtime/eu-open`, one file for any family program, named for the
+  app by its own file name; only eufiles' package lays it so far). Where eufiles answers on its family socket and
+  the ask is one of the plain ones a second start would make (nothing named, folders, `file://` addresses, an
+  `eu://` link, `--link=`), it asks the socket itself and ends. Everything else is not looked at and goes to the
+  program exactly as before: any other option (`--pick`, `--file-manager1`, `--place=`), no socket, a dead one, an
+  answer that is not a plain yes, no python3. Measured the same way (scale 2, five runs, the middle one): the
+  installed copy of 2026/12/20 read the folder 0.47 s after the ask (0.45 to 0.48); today's package 0.07 s (0.05 to
+  0.09), its rows on the screen at 0.12 s. The launcher by itself is 0.02 s. `EuOpenScriptTest` (eu-desk) holds what
+  it asks against `FamilyOpen.request` word for word, with a real family socket, and each way back to the program.
+  The bus's start (`--file-manager1`) and other family programs' asks never went through the command and are
+  unchanged. Not switched on for the other programs: each has options of its own to read first.
 
 **Measured and not taken:** Java's quick compiler alone
 (`-XX:TieredStopAtLevel=1`) opens 0.07 to 0.13 s sooner and holds 40 MB less,
@@ -1313,3 +1322,38 @@ scrolled, pictures made); without the limit of two compiler threads it is
 disk after a restart (every run here had the program's files in memory, so
 the first open after logging in is slower than these figures); a network
 folder.
+
+### 10.6 Dragging out of every family window (2026-12-22)
+
+Jim's complaint was not only eufiles' ("its an issue with all eufiles dragdrops"), and every other family program on
+the computer is the same kind of X program, so each would meet the same fault the day it drags anything out.
+
+**What drags out today, looked for in every desktop module** (`dragAndDropSource`, `DragSource`, `startDrag`,
+`Transferable`, a drag recogniser):
+
+| Program | What can be dragged out of its window |
+|---|---|
+| eufiles | files and folders: a folder's rows and tiles, Home's recent strip, search results, the Trash (a copy) |
+| every program with the family's tab strip (eumeter, eufiles, euhome, euview, eumessages, eutime, euweather, eubooks, eucalendar, eustudio, eureferences, euinstaller, eusync) | a tab, into another family window only (`application/x-eu-tab`, eu-look `tabDragOut`): no other program can take it, and with eushell it is not the desktop's drag at all (the tab is let go and eushell says whose window is under it) |
+| eumeter | nothing else: a note's picture or file, a cabinet's file, a tile cannot be dragged out |
+| euview, eumessages, eubooks, eureferences, eusafe, eustudio, eucalendar, euweather, eutime, euhome, euinstaller, eusync | nothing else. (eubooks, eureferences and euview take files dropped IN; eureferences and eusafe put words on the clipboard, which is not a drag) |
+
+So there was one drag out, eufiles', and nothing to move over. What was done is that the next one cannot be written
+wrong:
+
+- **eu-desk `DragOut`** is eufiles' way with nothing of eufiles in it: the stand-in put right on a dense screen
+  (`X11.DropPeers`), copy suggested as GNOME's apps do (Shift moves, Ctrl+Shift links), the picture beside the
+  pointer, the note of each drag in the app's own `~/.local/share/<app>/last-drags.txt` (kinds and counts only), and
+  what is carried: `DragOut.files(…)` (`text/uri-list` as RFC 2483 has it, CRLF; `x-special/gnome-copied-files`; no
+  plain text) and `DragOut.text(plain, html)` (words, and their HTML first where there is one; always a copy).
+- **eu-look `Modifier.dragOut(app) { … }`** starts it in a Compose window, after 8 dp of travel; `DragOut.from(…)`
+  in a plain AWT one.
+- **eufiles is on it** and does what it did: `FileDrag` keeps only what is eufiles' own (which files its own drag
+  carries and the keys held, for a drop inside eufiles; the card's drawing).
+
+**Proven** in the private desktop at scale 2 (and 1), with the GTK 4 Wayland window: eufiles' whole
+`drag_out_test.sh` again after the move, and `eu-desk/tests/drag_out_any_test.sh`: a plain window that is not
+eufiles and not Compose (`DragOutProbe`, among eu-desk's tests) drags a file twice and then words through `DragOut`
+alone. Never tried: Jim's own session; a tab dragged between two family windows at scale 2 (it does not go through
+the stand-in, and was not run here).
+

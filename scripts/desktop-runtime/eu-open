@@ -1,0 +1,60 @@
+#!/bin/sh
+# A FAMILY PROGRAM ASKED FOR AGAIN WHILE IT RUNS, WITHOUT STARTING JAVA (Jim, 2026-12-21: eufiles "opens quite slowly in
+# many cases"; docs/FILES_ROADMAP.md 10.5). The menu's entry, the dock and `xdg-open <folder>` run a program's command;
+# when the program is open already, that command was a whole Java started only to pass the folder to the one that runs
+# over the family socket ($XDG_RUNTIME_DIR/eu/<app>.sock, eu-desk FamilySocket) and leave: half a second. This asks the
+# socket itself, in a few lines of the python3 every desktop here has, and only where the ask is one of the plain ones
+# FamilyOpen.request makes: nothing named (show), folders and files, file:// addresses, an eu:// link, --link=.
+#
+# Anything else is never looked at here and goes to the program itself, exactly as before: any other option (--pick,
+# --file-manager1, --place=…), no socket, nobody answering, an answer that is not a plain yes, no python3.
+#
+# Laid in a program's package as /opt/<app>/bin/<app>-open beside the program /opt/<app>/bin/<app>, and named by its
+# .desktop entry's Exec. The app is read from this file's own name, so it is one file for every app that takes it.
+me="${0##*/}"; app="${me%-open}"
+case "$0" in */*) real="${0%/*}/$app" ;; *) real="$(dirname "$(command -v "$0")")/$app" ;; esac
+sock="${XDG_RUNTIME_DIR:-}/eu/$app.sock"
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$sock" ] && [ "$app" != "$me" ] && command -v python3 >/dev/null 2>&1; then
+  case "${JAVA_TOOL_OPTIONS:-}${_JAVA_OPTIONS:-}" in *eu.secondCopy*) ;; *)
+    python3 -I -S -c '
+import sys, os, json, socket
+sock, args = sys.argv[1], sys.argv[2:]
+def no(): sys.exit(1)
+link, bare, paths = None, None, []
+for a in args:
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in a): no()   # a name that is not UTF-8: the program reads it its own way
+    if not a.strip(): continue
+    if a.startswith("--link="):
+        if link is None: link = a[7:] if a[7:].strip() else ""
+    elif a.startswith("-"): no()
+    elif a[:5].lower() == "eu://":
+        if bare is None: bare = a
+    else:
+        if a.startswith("file://"):
+            if not a.startswith("file:///") or "?" in a or "#" in a: no()
+            from urllib.parse import unquote
+            try: a = unquote(a[7:], errors="strict")
+            except ValueError: no()
+        if "\0" in a: no()
+        if not a.startswith("/"): a = os.getcwd() + "/" + a
+        while "//" in a: a = a.replace("//", "/")
+        paths.append(a.rstrip("/") or "/")
+link = link or bare
+if link: req = {"op": "open", "link": link}
+elif paths: req = {"op": "open", "path": paths[0], "paths": paths}
+else: req = {"op": "show"}
+line = (json.dumps(req) + "\n").encode()
+if len(line) > 60000: no()
+try:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(4); s.connect(sock); s.sendall(line)
+    got = b""
+    while not got.endswith(b"\n") and len(got) < 70000:
+        b = s.recv(4096)
+        if not b: break
+        got += b
+    sys.exit(0 if json.loads(got.decode()).get("ok") is True else 1)
+except Exception: no()
+' "$sock" "$@" && exit 0 ;;
+  esac
+fi
+exec "$real" "$@"

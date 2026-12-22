@@ -110,6 +110,8 @@ def show_items(uri):
 
 def measure(app, name):
     exe = app + "/bin/eufiles"; res = {}
+    # "by its command" is what the menu's entry and xdg-open run: the small launcher where the package has one (eu-open)
+    cmd = app + "/bin/eufiles-open" if os.path.exists(app + "/bin/eufiles-open") else exe
     env = dict(os.environ)
     def one(kind, i, go, folder, reveal=None, keep=False):
         mk = f"{OUT}/marks-{name}-{kind}-{i}.txt"
@@ -144,7 +146,7 @@ def measure(app, name):
     p = subprocess.Popen([exe, other], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(8)
     subprocess.Popen([exe, third], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait(); time.sleep(3); stop(app)
     for i in range(RUNS):
-        one("cold, by its command", i, lambda mk: subprocess.Popen([exe, dl], env=dict(env, EUFILES_MARKS=mk), stdout=open(f"{OUT}/{name}.log", "a"), stderr=subprocess.STDOUT), dl)
+        one("cold, by its command", i, lambda mk: subprocess.Popen([cmd, dl], env=dict(env, EUFILES_MARKS=mk), stdout=open(f"{OUT}/{name}.log", "a"), stderr=subprocess.STDOUT), dl)
     for i in range(RUNS):
         one("cold, Show in folder", i, lambda mk: (bus_env(EUFILES_MARKS=mk), show_items("file://" + pick.replace(" ", "%20"))), dl, reveal=pick)
     # warm: a window is open on another folder
@@ -154,7 +156,7 @@ def measure(app, name):
     for i in range(RUNS):
         d = f"{HOME}/Warm/by command {i}"; lay_small(d)
         seen = Read(d); t0 = time.time() * 1000
-        subprocess.Popen([exe, d], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen([cmd, d], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         m = wait_mark(mk0, "rows " + d, 8) if marked[0] else {}
         res.setdefault("warm, by its command", []).append(dict({"folder read": seen.since(t0)}, **({"rows": m["rows " + d] - t0} if ("rows " + d) in m else {}))); time.sleep(1.5)
     for i in range(RUNS):
