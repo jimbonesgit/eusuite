@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,6 +31,7 @@ import com.eumeter.eureferences.Compare
 import com.eumeter.eureferences.OnlineCheck
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 
 /**
@@ -55,7 +55,7 @@ internal fun OnlineScreen(store: Store, ids: List<String>, back: () -> Unit) {
                 EuSection("To whom", "${source.name}, at ${source.host}. ${source.about}")
                 EuSection("What is sent", "${source.sends} Like any web address that is opened, ${source.name} sees the internet address this computer has at the moment.")
                 EuSection(if (plan.size == 1) "The address that is asked" else "The addresses that are asked, one work after another", source.how + source.steps.let { if (it.isEmpty()) "" else " $it" })
-                for ((row, addresses) in plan) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((row, addresses) in plan) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(row.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium)
                     if (addresses.isEmpty()) Quiet("Nothing to ask: ${source.name} is asked by ${source.needs}, and this work has none.")
                     for (a in addresses) SelectionContainer { Text(a, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -70,7 +70,7 @@ internal fun OnlineScreen(store: Store, ids: List<String>, back: () -> Unit) {
             Quiet("Nothing is changed unless you take it. A record can be wrong too: each line says what differs.")
             for ((row, _) in plan) {
                 val res = store.checked[row.id]
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SelectionContainer { Text(row.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium) }
                     Quiet(listOf(names(row.work), row.work.year?.toString() ?: "no date").filter { it.isNotEmpty() }.joinToString(" · "))
                     val record = res?.record

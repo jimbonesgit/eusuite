@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,6 +53,7 @@ import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuOutlinedTextField
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 
 // ── one work ─────────────────────────────────────────────────────────────
@@ -106,7 +106,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 if (theirs.isNotEmpty()) { Quiet("From Zotero"); FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in theirs) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) } }
 
                 Part("Notes") { TextButton({ note = Note("", "") }) { EuLabel("Add") } }
-                for (n in r.about.notes) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, RoundedCornerShape(12.dp)).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+                for (n in r.about.notes) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
                     SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                     LayoutRow(verticalAlignment = Alignment.CenterVertically) {
                         Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f))

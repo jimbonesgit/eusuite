@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -65,6 +64,7 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 
 /** Opens another page from wherever a style is named. */
@@ -149,7 +149,7 @@ internal fun StylesScreen(store: Store, back: () -> Unit) {
 private val KINDS = listOf("Name and year", "In footnotes", "By number", "Name and page", "By label", "Other")
 
 @Composable
-internal fun Press(title: String, about: String, act: () -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).clickable(onClick = act).padding(12.dp)) { Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface); Quiet(about) }
+internal fun Press(title: String, about: String, act: () -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).clickable(onClick = act).padding(12.dp)) { Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface); Quiet(about) }
 
 @Composable
 private fun StyleRow(store: Store, s: StyleAbout, /** Its kind stands above it already. */ grouped: Boolean, take: () -> Unit, change: (own: Boolean) -> Unit) {
@@ -183,7 +183,7 @@ internal fun languages(store: Store): List<Pair<String, String>> {
 @Composable
 private fun Preview(l: List<Row>, hand: CslHand) = SelectionContainer {
     val c = remember(l, hand) { runCatching { hand.compose(l.map { listOf(CslHand.Said(it.work)) }, source = { w -> l.firstOrNull { it.work === w }?.item?.csl }) }.getOrNull() }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (c == null) Quiet("This style cannot write these works.") else {
             if (hand.note) for (x in c.citations) Text(rich(x), style = MaterialTheme.typography.bodyMedium)
             else Text(buildAnnotatedString { for ((i, x) in c.citations.withIndex()) { if (i > 0) append("   "); append(rich(x)) } }, style = MaterialTheme.typography.bodyMedium)
@@ -278,7 +278,7 @@ internal fun CiteScreen(store: Store, ids: List<String>, back: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         EuTopBar("Cite", back) { FilledTonalButton({ store.copy(r, "Citation") }, enabled = !r.isEmpty) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); EuLabel("Copy") } }
         Sheet(12) {
-            SelectionContainer { Text(if (r.isEmpty) AnnotatedString("Nothing to show in this style: give a page, or leave the names in.") else rich(r), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp), style = MaterialTheme.typography.bodyLarge) }
+            SelectionContainer { Text(if (r.isEmpty) AnnotatedString("Nothing to show in this style: give a page, or leave the names in.") else rich(r), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), style = MaterialTheme.typography.bodyLarge) }
             StylePick(store)
             for (p in l.toList()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 HorizontalDivider()

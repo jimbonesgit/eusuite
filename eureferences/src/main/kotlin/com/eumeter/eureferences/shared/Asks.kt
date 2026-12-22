@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +59,7 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuSelection
+import com.eumeter.look.EuShapes
 
 /** A small editor over the page: its main act tonal, everything in it scrolls. */
 @Composable
@@ -112,7 +112,7 @@ internal fun Asks(store: Store, ask: Ask, set: (Ask?) -> Unit, onDeleted: (Set<S
 }
 
 @Composable
-private fun Pressed(act: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).clickable(onClick = act).padding(horizontal = 12.dp, vertical = 8.dp), content = content)
+private fun Pressed(act: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).clickable(onClick = act).padding(horizontal = 12.dp, vertical = 8.dp), content = content)
 
 @Composable
 private fun Named(title: String, start: String, act: String, close: () -> Unit, about: String? = null, done: (String) -> Unit) {

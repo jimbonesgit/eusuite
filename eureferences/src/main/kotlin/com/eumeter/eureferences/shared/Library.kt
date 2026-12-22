@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
@@ -101,6 +100,7 @@ import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuSelection
 import com.eumeter.look.EuSelectionBar
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortHead
 import com.eumeter.look.EuSortKey
@@ -296,7 +296,7 @@ private fun rowHeight(store: Store) = if (store.side.phone) 48.dp else 32.dp
 @Composable
 private fun View(store: Store, p: Place, icon: ImageVector, count: Int?, current: Place?, go: (Place) -> Unit) {
     val c = MaterialTheme.colorScheme; val on = p == current
-    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 6.dp).background(if (on) c.secondaryContainer else Color.Transparent, RoundedCornerShape(8.dp)).clickable { go(p) }.heightIn(min = rowHeight(store)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 6.dp).background(if (on) c.secondaryContainer else Color.Transparent, EuShapes.Small).clickable { go(p) }.heightIn(min = rowHeight(store)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(10.dp))
         EuLabel(store.name(p), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         if (count != null && count > 0) Quiet("$count")
@@ -312,7 +312,7 @@ private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: B
     Box {
         LayoutRow(
             Modifier.fillMaxWidth().onGloballyPositioned { drag.targets[f.id] = it.boundsInRoot(); corner = it.positionInRoot() }.padding(horizontal = 6.dp)
-                .background(if (over?.second == 0 && f.find == null) c.primary.copy(alpha = 0.28f) else if (on) c.secondaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
+                .background(if (over?.second == 0 && f.find == null) c.primary.copy(alpha = 0.28f) else if (on) c.secondaryContainer else Color.Transparent, EuShapes.Small)
                 .secondary { menu = true }
                 .then(if (store.side.phone) Modifier else Modifier.pointerInput(f.id) { detectDragGestures(onDragStart = { drag.folder = f.id; drag.at = corner + it }, onDragEnd = { drag.drop(store) {} }, onDragCancel = { drag.folder = null }) { ch, _ -> ch.consume(); drag.at = corner + ch.position } })
                 .combinedClickable(onLongClick = { menu = true }) { go(Place.In(f.id)) }.heightIn(min = rowHeight(store)).padding(start = (4 + 14 * depth).dp, end = 4.dp),
@@ -537,7 +537,7 @@ private fun NotesList(store: Store, query: String, onQuery: (String) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown, key = { it.note.id }) { l -> val n = l.note
-                Column(Modifier.fillMaxWidth().background(c.surfaceVariant, RoundedCornerShape(12.dp)).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+                Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
                     SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                     val where = listOf(if (n.from.startsWith("zotero/") || n.from.startsWith("rdf/")) "From Zotero" else "", n.changed.take(10).replace('-', '/'), l.folders.mapNotNull { f -> a.path(f).takeIf { it.isNotEmpty() }?.joinToString(" / ") }.joinToString(", "), l.tags.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
                     if (where.isNotEmpty()) SelectionContainer { Quiet(where, Modifier.padding(top = 4.dp, end = 8.dp)) }
@@ -588,7 +588,7 @@ private fun DoublesList(store: Store, open: (Page) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             items(groups, key = { it[0].id }) { g ->
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(vertical = 6.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(vertical = 6.dp)) {
                     for (r in g) LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text(r.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · ")) }
