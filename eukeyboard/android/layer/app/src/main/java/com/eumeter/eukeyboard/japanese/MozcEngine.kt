@@ -66,6 +66,8 @@ object MozcEngine {
             val made = try { make(app) } catch (t: Throwable) { Log.w(TAG, "Mozc could not be made: ${t.javaClass.simpleName}: ${t.message}"); false }
             state = if (made) State.READY else State.FAILED
             standing.countDown()
+            // what other devices chose and this Mozc has not been given yet (after the latch: nobody waits for it)
+            if (made) JapaneseCarry.reconcile(app)
         }
     }
 
@@ -125,6 +127,12 @@ object MozcEngine {
         if (state == State.READY) runCatching { worker.execute { eval(command) } }
     }
 
+    /** Work on Mozc's own thread, one piece after another, that nobody waits for. */
+    @JvmStatic
+    fun work(block: () -> Unit) {
+        runCatching { worker.execute { runCatching(block) } }
+    }
+
     /**
      * Forgets everything Mozc has learnt from what was typed and chosen: its history of choices and what it
      * predicts from them. The dictionary is untouched. [done] is called on the worker with whether it was done.
@@ -136,6 +144,8 @@ object MozcEngine {
             val ok = state == State.READY
                 && eval(MozcMessages.clearHistory()) != null && eval(MozcMessages.clearPrediction()) != null
                 && eval(MozcMessages.sync()) != null
+            // and on the devices the choices travel to: each standing choice is marked forgotten
+            if (ok) JapaneseCarry.forgotten(context)
             done(ok)
         }
     }

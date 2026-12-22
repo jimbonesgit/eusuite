@@ -23,7 +23,7 @@
     },
     {
      "title": "Japanese",
-     "text": "Two Japanese keyboards, switched on in Languages & Layouts: rōmaji on the usual letters, and the 12 keys with flicks or repeated presses. What you type is turned into kana and kanji by Mozc, an open converter, inside the app with its dictionary: nothing is sent anywhere. Space converts, the row above the keys shows the choices."
+     "text": "Two Japanese keyboards, switched on in Languages & Layouts: rōmaji on the usual letters, and the 12 keys, where a key's five kana are drawn around your finger. Mozc, an open converter inside the app, turns what you type into kana and kanji: nothing is sent anywhere. Space converts, the row above the keys shows the choices, and ‹ › there make the part being converted shorter or longer."
     },
     {
      "title": "Suggestions and correction",
@@ -84,7 +84,7 @@
   },
   {
    "title": "Carry with eusync",
-   "text": "A switch, off to start. On, your words travel to your other devices; off, they never leave the phone."
+   "text": "A switch, off to start. On, your words travel to your other devices, and so does what Japanese learns from the words you choose; off, they never leave the phone."
   }
  ],
  "together": [
@@ -119,8 +119,8 @@
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
   "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
-  "Japanese is new and has only been typed on an emulator, never on a real phone. On the 12 keys no picture shows the flick while your finger moves: hold a key to see its other kana. The length of the part being converted cannot be changed from the keyboard yet.",
-  "What Japanese learns from your choices stays on the phone: it is not in Save a copy and eusync does not carry it. You can make it forget, in Your words.",
+  "Japanese is new and has only been typed on an emulator, never on a real phone.",
+  "What Japanese learns is not in Save a copy. With Carry with eusync on, the words you chose travel (a reading and its word), not the phrases it suggests; a word the other device's dictionary does not have is left out. Forgetting it on one device forgets it on all that carry. eusync carrying it between two real devices has not been tried yet.",
   "Switching on a second language in Languages & Layouts switches the first off unless you switch that on too, or put both on one layout.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "It cannot bring in your words from Gboard yet.",
@@ -151,6 +151,9 @@
    "date": "2026-12-22",
    "items": [
     "Japanese: two keyboards, rōmaji and the 12 keys with flicks, converted by Mozc inside the app. Nothing is learnt in a password field or while incognito, and what it learns can be forgotten in Your words.",
+    "On the 12 keys, the five kana of a key are drawn around your finger while it is down, and the one you are on is marked.",
+    "While converting Japanese, ‹ and › make the part being converted shorter or longer.",
+    "With Carry with eusync on, what Japanese learns from the words you choose travels to your other devices.",
     "About has a page with the licence of every part the keyboard carries.",
     "Swiping now reads your stroke with the engine's trained model, which is inside the app.",
     "Another app can no longer hand the keyboard a dictionary file. Dictionaries are added from the settings, as before.",

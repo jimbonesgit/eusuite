@@ -7,8 +7,9 @@ Q, for the first key of the top row (K is eucalendar's letter).
 
   python3 docs/marks/eukeyboard-candidates.py
 
-writes the sheet (eukeyboard-candidates.svg/.png) and eukeyboard/mark-<name>.xml and -512.png. NONE IS CHOSEN:
-Q1 stands in as the launcher icon (eukeyboard/art/mark-Q1.xml, a copy) until Jim picks, as U1 does for eumusic.
+writes the sheet (eukeyboard-candidates.svg/.png) and eukeyboard/mark-<name>.xml and -512.png. Q1 IS CHOSEN (Jim, 2026-12-22):
+it is the launcher icon (eukeyboard/art/mark-Q1.xml, a copy), the one that stood in until then. The sheet is kept as
+it was shown to him, its line "Jim picks; Q1 stands in." with it.
 """
 import importlib.util, math, os
 

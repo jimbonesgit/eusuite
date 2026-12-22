@@ -34,6 +34,7 @@ object MozcMessages {
     enum class Table(val number: Int) { QWERTY_MOBILE_TO_HIRAGANA(20), TOGGLE_FLICK_TO_HIRAGANA(16) }
 
     private const val HIRAGANA = 1                 // CompositionMode
+    private const val SHIFT = 4                    // KeyEvent.ModifierKey
     private const val NO_LANGUAGE_AWARE_INPUT = 1  // Request.LanguageAwareInputBehavior
 
     private fun command(input: ProtoWriter): ByteArray = ProtoWriter().message(1, input).toBytes()
@@ -61,8 +62,9 @@ object MozcMessages {
 
     fun key(session: Long, codePoint: Int): ByteArray =
         command(input(SEND_KEY, session).message(3, ProtoWriter().number(1, codePoint)))
-    fun key(session: Long, special: Special): ByteArray =
-        command(input(SEND_KEY, session).message(3, ProtoWriter().number(3, special.number)))
+    /** [shift]: with Shift held (KeyEvent.modifier_keys: SHIFT), which in a phone's keymap changes the length of the part being converted. */
+    fun key(session: Long, special: Special, shift: Boolean = false): ByteArray =
+        command(input(SEND_KEY, session).message(3, ProtoWriter().number(3, special.number).also { if (shift) it.number(4, SHIFT) }))
 
     /** [candidate] only for SUBMIT_CANDIDATE: the id Mozc gave the candidate. */
     fun session(session: Long, what: Session, candidate: Int? = null): ByteArray = command(
@@ -92,7 +94,7 @@ object MozcMessages {
     fun clearPrediction(): ByteArray = command(input(CLEAR_USER_PREDICTION, null))
 
     /** One piece of the text being composed; [focused] is the piece the candidates are for. */
-    data class Segment(val text: String, val focused: Boolean)
+    data class Segment(val text: String, val focused: Boolean, /** What was typed for this piece: its reading. */ val key: String = "")
     data class Candidate(val id: Int, val text: String)
     data class Answer(
         val session: Long = 0,
@@ -101,6 +103,8 @@ object MozcMessages {
         val consumed: Boolean = false,
         /** Text to put into the field for good, or null. */
         val result: String? = null,
+        /** What was typed for [result]: its reading (Result.key), when Mozc says. */
+        val resultKey: String? = null,
         val segments: List<Segment> = emptyList(),
         /** Where the caret stands in the composing text, in characters. */
         val caret: Int = 0,
@@ -113,6 +117,8 @@ object MozcMessages {
         val config: ByteArray? = null
     ) {
         val composing: String get() = segments.joinToString("") { it.text }
+        /** True while a conversion is being chosen: one piece is the one the candidates are for. */
+        val converting: Boolean get() = segments.any { it.focused }
     }
 
     /** Reads a whole `Command` as Mozc gave it back. */
@@ -126,26 +132,26 @@ object MozcMessages {
     }
 
     private fun output(r: ProtoReader): Answer {
-        var session = 0L; var ok = true; var consumed = false; var result: String? = null
+        var session = 0L; var ok = true; var consumed = false; var result: String? = null; var resultKey: String? = null
         val segments = ArrayList<Segment>(); var caret = 0
         val candidates = ArrayList<Candidate>(); var focused = -1; var toggling = false; var config: ByteArray? = null
         while (r.next()) when (r.field) {
             1 -> session = r.number()
             3 -> consumed = r.flag()
-            4 -> { // Result { type = 1 (STRING = 1); value = 2 }
-                val m = r.message(); var type = 0; var value = ""
-                while (m.next()) when (m.field) { 1 -> type = m.number().toInt(); 2 -> value = m.text(); else -> m.skip() }
-                if (type == 1) result = value
+            4 -> { // Result { type = 1 (STRING = 1); value = 2; key = 3 }
+                val m = r.message(); var type = 0; var value = ""; var key: String? = null
+                while (m.next()) when (m.field) { 1 -> type = m.number().toInt(); 2 -> value = m.text(); 3 -> key = m.text(); else -> m.skip() }
+                if (type == 1) { result = value; resultKey = key }
             }
-            5 -> { // Preedit { cursor = 1; group Segment = 2 { annotation = 3 (HIGHLIGHT = 2); value = 4 }; is_toggleable = 4 }
+            5 -> { // Preedit { cursor = 1; group Segment = 2 { annotation = 3 (HIGHLIGHT = 2); value = 4; key = 6 }; is_toggleable = 4 }
                 val m = r.message()
                 while (m.next()) when (m.field) {
                     1 -> caret = m.number().toInt()
                     4 -> toggling = m.flag()
                     2 -> {
-                        val g = m.group(); var annotation = 0; var value = ""
-                        while (g.next()) when (g.field) { 3 -> annotation = g.number().toInt(); 4 -> value = g.text(); else -> g.skip() }
-                        segments.add(Segment(value, annotation == 2))
+                        val g = m.group(); var annotation = 0; var value = ""; var key = ""
+                        while (g.next()) when (g.field) { 3 -> annotation = g.number().toInt(); 4 -> value = g.text(); 6 -> key = g.text(); else -> g.skip() }
+                        segments.add(Segment(value, annotation == 2, key))
                     }
                     else -> m.skip()
                 }
@@ -167,6 +173,6 @@ object MozcMessages {
             }
             else -> r.skip()
         }
-        return Answer(session, ok, consumed, result, segments, caret, candidates, focused, toggling, config)
+        return Answer(session, ok, consumed, result, resultKey, segments, caret, candidates, focused, toggling, config)
     }
 }

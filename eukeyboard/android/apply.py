@@ -47,7 +47,7 @@ MOZC_LICENCES = ("LICENSE-mozc.txt", "LICENSE-mozc-dictionary.txt", "mozc-credit
 
 APP_ID = "com.eumeter.eukeyboard"
 NAME = "eukeyboard"
-MARK = "mark-Q1.xml"     # eukeyboard/art: Q1 STANDS IN until Jim picks from docs/marks/eukeyboard-candidates.png
+MARK = "mark-Q1.xml"     # eukeyboard/art: Q1, chosen by Jim (2026-12-22) from docs/marks/eukeyboard-candidates.png
 
 here = os.path.dirname(os.path.abspath(__file__))
 repo = os.path.abspath(os.path.join(here, "..", ".."))
@@ -532,6 +532,7 @@ def main(src, swipe, model_dir, mozc_out, release):
          "        Key key = onDownKey(x, y, eventTime);\n        // Key selection by dragging finger is allowed when 1) key selection by dragging finger is\n",
          "        Key key = onDownKey(x, y, eventTime);\n"
          f"        mEuFlickKey = key != null && {JA}.flickKey(key.getCode()) ? key : null; // eukeyboard\n"
+         f"        if (mEuFlickKey != null) {JA}.flickDown(key.getCode(), key.getX(), key.getY(), key.getWidth(), key.getHeight()); // eukeyboard: its five kana are drawn around it\n"
          "        // Key selection by dragging finger is allowed when 1) key selection by dragging finger is\n")
     edit(PT, "a flick does not slide onto the next key, and is no long press",
          "    private void onMoveEventInternal(final int x, final int y, final long eventTime) {\n        final Key oldKey = mCurrentKey;\n",
@@ -551,6 +552,25 @@ def main(src, swipe, model_dir, mozc_out, release):
          "                callListenerOnRelease(currentKey, currentKey.getCode(), false);\n"
          "                return;\n            }\n        }\n"
          "        detectAndSendKey(currentKey, mKeyX, mKeyY, eventTime);\n        if (isInSlidingKeyInput) {\n")
+    # held, a key of the 12 shows its five kana around the finger (FlickGuide) and nothing else: no popup opens over
+    # them, sliding chooses, letting go without sliding writes the key's own kana
+    edit(PT, "a key of the 12 has no long press",
+         "        if (sInGesture) return;\n        if (key == null) return;\n        if (!key.isLongPressEnabled()) return;\n",
+         "        if (sInGesture) return;\n        if (key == null) return;\n        if (mEuFlickKey != null) return; // eukeyboard\n        if (!key.isLongPressEnabled()) return;\n")
+    edit(PT, "the kana around the finger go when the press is taken away",
+         "    private void onCancelEventInternal() {\n        sTimerProxy.cancelKeyTimersOf(this);\n",
+         f"    private void onCancelEventInternal() {{\n        if (mEuFlickKey != null) {{ mEuFlickKey = null; {JA}.flickEnded(); }} // eukeyboard\n        sTimerProxy.cancelKeyTimersOf(this);\n")
+    edit(PT, "and when the finger is lifted, however that ends",
+         "    private void onUpEventInternal(final int x, final int y, final long eventTime) {\n",
+         f"    private void onUpEventInternal(final int x, final int y, final long eventTime) {{\n        if (mEuFlickKey != null) {JA}.flickEnded(); // eukeyboard\n")
+    edit(J + "keyboard/MainKeyboardView.java", "the layer swipe trails are drawn on also draws the 12 keys' flick",
+         "        mSlidingKeyInputDrawingPreview.setDrawingView(drawingPreviewPlacerView);\n",
+         "        mSlidingKeyInputDrawingPreview.setDrawingView(drawingPreviewPlacerView);\n"
+         "        com.eumeter.eukeyboard.japanese.FlickGuide.install(this, drawingPreviewPlacerView); // eukeyboard\n")
+    edit(J + "keyboard/MainKeyboardView.java", "a key of the 12 shows its kana around it and not HeliBoard's picture of the key",
+         "        if (withPreview && key.hasPreview() && mKeyPreviewDrawParams.isPopupEnabled()) {\n",
+         "        if (withPreview && key.hasPreview() && mKeyPreviewDrawParams.isPopupEnabled()\n"
+         "                && !com.eumeter.eukeyboard.japanese.FlickGuide.owns(key.getCode())) { // eukeyboard\n")
     # a password is typed in letters: the 12 keys, which have none, give way to the plain letters there, as HeliBoard
     # already does for a field that asks for letters (the romaji keyboard is letters, and stays)
     edit(J + "keyboard/KeyboardLayoutSet.kt", "no kana keyboard for a password",
@@ -680,7 +700,7 @@ def main(src, swipe, model_dir, mozc_out, release):
     else:
         print(f"  · NO MOZC at {mozc_out}: this build has the Japanese keyboards without conversion (eukeyboard/android/mozc-build.sh)")
 
-    # ── the mark: Q1 stands in (eukeyboard/CLAUDE.md); the pictures are made by make_icon.py ──
+    # ── the mark: Q1, chosen by Jim 2026-12-22 (eukeyboard/CLAUDE.md); the pictures are made by make_icon.py ──
     mark = open(os.path.join(here, "..", "art", MARK), encoding="utf-8").read()
     for rel in ("drawable/ic_launcher_foreground.xml", "drawable-v24/ic_launcher_background.xml"):
         if not os.path.isfile(os.path.join(src, R + rel)): stop(f"{rel} is gone. HeliBoard changed here.")
@@ -689,7 +709,7 @@ def main(src, swipe, model_dir, mozc_out, release):
           '<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
           '    <solid android:color="#0D0A08" />\n</shape>\n')
     for which in ("ic_launcher.xml", "ic_launcher_round.xml"):
-        edit(R + "mipmap-anydpi-v26/" + which, f"{which}: no one-colour version of a mark that is not chosen",
+        edit(R + "mipmap-anydpi-v26/" + which, f"{which}: no one-colour version of the mark (none is drawn)",
              '    <monochrome android:drawable="@drawable/ic_launcher_foreground"/>\n', "")
     pics = 0
     for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
@@ -701,7 +721,7 @@ def main(src, swipe, model_dir, mozc_out, release):
     left = [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(src, "app", "src", "main", "res")) for f in fs
             if "launcher" in f and not f.startswith("ic_launcher")]
     if left: stop(f"a launcher picture the layer does not know: {left}. HeliBoard changed here.")
-    print(f"  · the stand-in mark ({MARK}) as the launcher icon, {pics} pictures")
+    print(f"  · the mark ({MARK}) as the launcher icon, {pics} pictures")
 
     # ── last: what must never ship ──
     must(M, "no INTERNET", "android.permission.INTERNET", present=False)

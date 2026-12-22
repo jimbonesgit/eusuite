@@ -447,7 +447,7 @@ def foreground(app, px):
 # logos same grid same all that"): the adaptive icon's foreground alone, the middle 72 of its 108 units, no ground, at
 # the phone's tile size (AndroidWidgets.iconOf, px 216). eutube has a phone mark of its own outside MARKS.
 TILE_MARKS_DIR = "desktop/src/main/resources/family-marks"
-# eukeyboard's is Q1, standing in until Jim picks (docs/marks/eukeyboard-candidates.png); a layer app like eutube.
+# eukeyboard's is Q1, chosen by Jim 2026-12-22 (docs/marks/eukeyboard-candidates.png); a layer app like eutube.
 TILE_EXTRA = {"eutube": "eutube/art/mark-T7.xml", "eukeyboard": "eukeyboard/art/mark-Q1.xml"}
 TILE_PX = 216
 

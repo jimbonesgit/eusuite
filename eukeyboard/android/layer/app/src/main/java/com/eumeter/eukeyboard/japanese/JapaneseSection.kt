@@ -24,12 +24,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.settings.dialogs.ConfirmationDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * What the page "Your words" says about Japanese, in a build that carries Mozc: where what it learns is kept, that
- * it does not travel, and the one thing that can be done about it here, forgetting all of it (asked first).
+ * What the page "Your words" says about Japanese, in a build that carries Mozc: where what it learns is kept, what
+ * of it travels while the words are carried (JapaneseCarry) and how many choices are noted for that, and the one
+ * thing that can be done about it here, forgetting all of it (asked first).
  * Nothing is shown in a build without Mozc.
  */
 @Composable
@@ -43,6 +46,10 @@ fun JapaneseSection() {
     val state by produceState(MozcEngine.state) {
         while (true) { value = MozcEngine.state; delay(500) }
     }
+    // how many choices stand in the files that travel (this device's and the others'), read off the drawing thread
+    val carried by produceState(0) {
+        while (true) { value = withContext(Dispatchers.IO) { JapaneseCarry.count(context) }; delay(2000) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider()
         Text(stringResource(R.string.eu_japanese_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -52,7 +59,7 @@ fun JapaneseSection() {
                     MozcEngine.State.READY -> stringResource(R.string.eu_japanese_ready, MozcEngine.version)
                     MozcEngine.State.FAILED -> stringResource(R.string.eu_japanese_failed)
                     else -> stringResource(R.string.eu_japanese_waiting)
-                },
+                } + (if (carried > 0) "\n" + stringResource(R.string.eu_japanese_carried, carried) else ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

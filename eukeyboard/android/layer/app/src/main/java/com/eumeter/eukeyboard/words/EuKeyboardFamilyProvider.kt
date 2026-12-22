@@ -16,9 +16,10 @@ import java.io.File
  *
  *  - `hello` → version, app, offers.
  *  - `carryList`, `carryRead`, `carryWrite`, `carryDelete` (eu-seam EuCarry's four, the same answers): the folder
- *    `files/carry/`, which holds the person's words and nothing else. Answered ONLY to eusync (by the package
+ *    `files/carry/`, which holds the person's words (`words/`) and the choices Japanese learnt from
+ *    (`japanese/`, JapaneseJournal), and nothing else. Answered ONLY to eusync (by the package
  *    Android names as the caller) and ONLY while "Carry with eusync" is on in Your words; otherwise absent, and
- *    not listed in hello. Only `words/<name>.jsonl` may be written or deleted, never this device's own file,
+ *    not listed in hello. Only `words/<name>.jsonl` and `japanese/<name>.jsonl` may be written or deleted, never this device's own file,
  *    at most 512 KB a file and [WordStore.MAX_FILES] files: the door cannot be used to put anything else into
  *    the keyboard, or to flood it. What arrives is read under [WordStore.fold]'s checks (a file speaks only for
  *    the device it is named for; a line dated ahead is not believed).
@@ -59,16 +60,23 @@ class EuKeyboardFamilyProvider : ContentProvider() {
                 // a folder of words is small: past this many files nothing new is taken (a flood would starve the keyboard)
                 if (!f.exists() && f.parentFile?.listFiles().orEmpty().size >= WordStore.MAX_FILES) return null
                 SafeFile.write(f, bytes)
-                EuWords.reconcile(ctx)
+                arrived(ctx, arg)
                 Bundle().apply { putBoolean("ok", true) }
             }
             "carryDelete" -> {
                 val f = resolve(root, arg)?.takeIf { ours(arg) }
-                if (f != null && f.name != EuWords.device(ctx) + ".jsonl") { f.delete(); EuWords.reconcile(ctx) }
+                if (f != null && f.name != EuWords.device(ctx) + ".jsonl") { f.delete(); arrived(ctx, arg) }
                 Bundle().apply { putBoolean("ok", true) }
             }
             else -> null
         }
+    }
+
+    /** A file of another device came or went: the words are read again, or Mozc is given what Japanese learnt there. */
+    private fun arrived(ctx: android.content.Context, relpath: String?) {
+        if (relpath?.startsWith(com.eumeter.eukeyboard.japanese.JapaneseJournal.KIND + "/") == true)
+            com.eumeter.eukeyboard.japanese.JapaneseCarry.reconcile(ctx)
+        else EuWords.reconcile(ctx)
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
@@ -84,10 +92,10 @@ class EuKeyboardFamilyProvider : ContentProvider() {
         val METHODS = listOf("carryList", "carryRead", "carryWrite", "carryDelete")
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\\.jsonl")
 
-        /** What may be written through the door: a device's words file, nothing else. */
+        /** What may be written through the door: a device's file of words or of Japanese choices, nothing else. */
         fun ours(relpath: String?): Boolean {
             val parts = relpath?.split('/') ?: return false
-            return parts.size == 2 && parts[0] == WordStore.KIND && NAME.matches(parts[1])
+            return parts.size == 2 && (parts[0] == WordStore.KIND || parts[0] == com.eumeter.eukeyboard.japanese.JapaneseJournal.KIND) && NAME.matches(parts[1])
         }
 
         /** The file [relpath] names inside the folder, or null when it would step outside it (EuCarry.resolve). */

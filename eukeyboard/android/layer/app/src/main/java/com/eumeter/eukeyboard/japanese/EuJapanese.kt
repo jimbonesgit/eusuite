@@ -54,6 +54,7 @@ object EuJapanese {
     private var start = -1                      // where it begins in the field, when known
     private var caretInside = false             // the caret was put inside it, not after it
     private var toggling = false
+    private var parts: List<MozcMessages.Segment> = emptyList()   // the pieces of a conversion being chosen, else none
     @Volatile private var showing = false       // our candidates are on the strip
     private var connection: RichInputConnection? = null
     private var ime: LatinIME? = null
@@ -161,15 +162,32 @@ object EuJapanese {
 
     private fun slop(width: Int, height: Int) = minOf(width, height) * 2 / 5
 
-    /** True once the finger has gone far enough from where it came down to be a flick: no long press after that. */
+    /** A finger came down on the key of the 12 showing [code], which stands at ([x], [y]): its five kana are drawn around it. */
     @JvmStatic
-    fun flickBegun(dx: Int, dy: Int, width: Int, height: Int): Boolean =
-        EuFlick.way(0, 0, dx, dy, slop(width, height)) != EuFlick.Way.CENTRE
+    fun flickDown(code: Int, x: Int, y: Int, width: Int, height: Int) {
+        runCatching { FlickGuide.show(code, x, y, width, height) }
+    }
+
+    /** The finger moved to ([dx], [dy]) from where it came down. True once that is a flick. */
+    @JvmStatic
+    fun flickBegun(dx: Int, dy: Int, width: Int, height: Int): Boolean {
+        val way = EuFlick.way(0, 0, dx, dy, slop(width, height))
+        runCatching { FlickGuide.turn(way) }
+        return way != EuFlick.Way.CENTRE
+    }
 
     /** What the key showing [code] gives when the finger was lifted ([dx], [dy]) from where it came down. */
     @JvmStatic
-    fun flicked(code: Int, dx: Int, dy: Int, width: Int, height: Int): Int =
-        EuFlick.flick(code, EuFlick.way(0, 0, dx, dy, slop(width, height)))
+    fun flicked(code: Int, dx: Int, dy: Int, width: Int, height: Int): Int {
+        runCatching { FlickGuide.hide() }
+        return EuFlick.flick(code, EuFlick.way(0, 0, dx, dy, slop(width, height)))
+    }
+
+    /** The finger's press ended some other way (taken by another finger, the keyboard changed). */
+    @JvmStatic
+    fun flickEnded() {
+        runCatching { FlickGuide.hide() }
+    }
 
     // ── inside ──
 
@@ -261,7 +279,7 @@ object EuJapanese {
         val connection = connection ?: return
         try {
             if (session == 0L) return
-            show(connection, MozcEngine.eval(MozcMessages.session(session, what, candidate)) ?: return)
+            show(connection, MozcEngine.eval(MozcMessages.session(session, what, candidate)) ?: return, picked = what == MozcMessages.Session.SUBMIT_CANDIDATE)
         } catch (t: Throwable) { failed("command", t) }
     }
 
@@ -302,10 +320,12 @@ object EuJapanese {
     private fun forgetComposition() {
         handler.removeCallbacks(stopToggling)
         if (session != 0L && (composing.isNotEmpty() || showing)) {
-            MozcEngine.eval(MozcMessages.session(session, MozcMessages.Session.REVERT))
+            // only for a composition: with nothing composed Mozc's Revert takes back what it learnt from the last
+            // choice (session.cc, Session::Revert), and a choice made is not unmade by leaving the field
+            if (composing.isNotEmpty()) MozcEngine.eval(MozcMessages.session(session, MozcMessages.Session.REVERT))
             MozcEngine.eval(MozcMessages.session(session, MozcMessages.Session.RESET_CONTEXT))
         }
-        composing = ""; start = -1; caretInside = false; toggling = false
+        composing = ""; start = -1; caretInside = false; toggling = false; parts = emptyList()
     }
 
     /** The keyboard on the screen is no longer the one this was composing on. */
@@ -318,8 +338,10 @@ object EuJapanese {
     }
 
     /** Puts Mozc's answer on the screen: text for good, the text being composed, the candidates. */
-    private fun show(connection: RichInputConnection, a: MozcMessages.Answer) {
+    private fun show(connection: RichInputConnection, a: MozcMessages.Answer, picked: Boolean = false) {
         if (!a.ok) { lost(connection); return }
+        a.result?.let { noted(it, a.resultKey, picked) }
+        parts = if (a.converting) a.segments else emptyList()
         val text = a.composing
         if (a.result != null || text.isNotEmpty() || composing.isNotEmpty()) {
             connection.beginBatchEdit()
@@ -348,7 +370,36 @@ object EuJapanese {
         toggling = twelve && a.toggling
         handler.removeCallbacks(stopToggling)
         if (toggling) handler.postDelayed(stopToggling, TOGGLE_MS)
-        if (a.candidates.isEmpty()) hide() else candidates(a)
+        // while a conversion is being chosen the row stays, if only for its two buttons
+        if (a.candidates.isEmpty() && !a.converting) hide() else candidates(a)
+    }
+
+    /**
+     * A choice went into the text: it is noted for the other devices (JapaneseCarry), unless the field is private.
+     * What counts as a choice: a conversion committed (each of its pieces, by its reading), or a candidate pressed.
+     * Kana committed as typed is no choice, and a piece that reads as it is written (は, です) says nothing.
+     */
+    private fun noted(result: String, key: String?, picked: Boolean) {
+        try {
+            if (incognito() || plain) return
+            val was = parts
+            val pairs = when {
+                was.size > 1 && was.joinToString("") { it.text } == result -> was.map { it.key to it.text }
+                (was.isNotEmpty() || picked) && key != null -> listOf(key to result)
+                else -> return
+            }.filter { it.first != it.second }
+            JapaneseCarry.chosen(ime, pairs)
+        } catch (t: Throwable) { failed("noted", t) }
+    }
+
+    /** The part being converted is made shorter or longer (the two buttons before the candidates). */
+    private fun width(longer: Boolean) {
+        val connection = connection ?: return
+        try {
+            if (session == 0L || parts.isEmpty()) return
+            val key = if (longer) MozcMessages.Special.RIGHT else MozcMessages.Special.LEFT
+            show(connection, MozcEngine.eval(MozcMessages.key(session, key, shift = true)) ?: return)
+        } catch (t: Throwable) { failed("width", t) }
     }
 
     /** The composing text as the field shows it: underlined, the piece the candidates are for on a quiet ground. */
@@ -369,7 +420,7 @@ object EuJapanese {
         val ime = ime ?: return
         val strip = runCatching { ime.euStrip() }.getOrNull() ?: return
         try {
-            val row = JapaneseStrip.row(strip.context, a.candidates, a.focused) { c -> command(MozcMessages.Session.SUBMIT_CANDIDATE, c.id) }
+            val row = JapaneseStrip.row(strip.context, a.candidates, a.focused, if (a.converting) ::width else null) { c -> command(MozcMessages.Session.SUBMIT_CANDIDATE, c.id) }
             showing = false                       // so that the strip takes the row
             strip.setExternalSuggestionView(row, false)
             strip.setToolbarVisibility(false)

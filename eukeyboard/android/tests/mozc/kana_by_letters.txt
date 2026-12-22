@@ -1,0 +1,44 @@
+# eukeyboard: a reading given to Mozc as letters, one kana at a time (layer: KanaLetters.kt, whose test holds these
+# same two strings), comes back as that reading; and a choice made that way is learnt as a choice typed by hand is.
+# This is how a choice made on another device is given to Mozc here (JapaneseCarry.kt). Run by ../mozc_desk.sh.
+SEND_KEY	ON
+SET_MOBILE_REQUEST
+RESET_CONTEXT
+UPDATE_MOBILE_KEYBOARD	QWERTY_MOBILE_TO_HIRAGANA	SPACE_OR_CONVERT_KEEPING_COMPOSITION
+SWITCH_COMPOSITION_MODE	HIRAGANA
+SET_CONFIG	session_keymap	MOBILE
+
+# every kana the table has letters for
+SEND_KEYS	aiueokakikukekogagigugegosasisusesozazizuzezotatitutetodadidudedonaninunenohahihuhehobabibubebopapipupepomamimumemoyayuyorarirurerowawonnxaxixuxexoxyaxyuxyoxtuxwavu-
+EXPECT_PREEDIT	あいうえおかきくけこがぎぐげごさしすせそざじずぜぞたちつてとだぢづでどなにぬねのはひふへほばびぶべぼぱぴぷぺぽまみむめもやゆよらりるれろわをんぁぃぅぇぉゃゅょっゎゔー
+SEND_KEY	ESC
+
+# the places where two kana could run together: ん before a vowel, before な and before や; っ; small kana
+RESET_CONTEXT
+SEND_KEYS	honnyanoannnainihakonnnitihatokixyanndexi-gaarimasitayoxtukaitisennenn
+EXPECT_PREEDIT	ほんやのあんないにはこんにちはときゃんでぃーがありましたよっかいちせんえん
+SEND_KEY	ESC
+
+# a choice given this way is learnt: こか is 固化 first; コカ chosen once; then こか is コカ first
+RESET_CONTEXT
+SEND_KEYS	koka
+SEND_KEY	SPACE
+EXPECT_PREEDIT	固化
+SUBMIT_CANDIDATE_BY_VALUE	コカ
+EXPECT_RESULT	コカ
+RESET_CONTEXT
+SEND_KEYS	koka
+SEND_KEY	SPACE
+EXPECT_PREEDIT	コカ
+SEND_KEY	ESC
+
+# a long reading is one part at first; made shorter, the first part is 今日, and its choice leaves the rest
+RESET_CONTEXT
+SEND_KEYS	kyouhaiitenkidesu
+SEND_KEY	SPACE
+EXPECT_PREEDIT	今日はいい天気です
+SEND_KEY	Shift Left
+EXPECT_PREEDIT	今日はいい天気です
+SUBMIT_CANDIDATE_BY_VALUE	今日
+EXPECT_RESULT	今日
+EXPECT_PREEDIT	はいい天気です

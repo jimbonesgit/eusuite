@@ -13,13 +13,14 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** What the family door lets eusync name: a device's words file inside the words folder, and nothing else. */
+/** What the family door lets eusync name: a device's file of words or of Japanese choices, each in its folder, and nothing else. */
 class FamilyDoorTest {
     @Test fun onlyAWordsFileMayBeWritten() {
         assertTrue(ours("words/a1b2c3d4.jsonl"))
         assertTrue(ours("words/a1b2c3d4.conflict-1.jsonl"))       // an old client's copy folds in like any file
+        assertTrue(ours("japanese/a1b2c3d4.jsonl"))                // what Japanese learnt, a device's file of it
         for (no in listOf(null, "", "a1b2c3d4.jsonl", "words/", "words/a.txt", "words/.hidden.jsonl", "words/sub/a.jsonl",
-            "other/a.jsonl", "words/../a.jsonl", "words/a.jsonl/", "/words/a.jsonl", "words/a b.jsonl", "words/a.jsonl.part",
+            "other/a.jsonl", "japanese/a.txt", "japanese/sub/a.jsonl", "Japanese/a.jsonl", "mozc/a.jsonl", "words/../a.jsonl", "words/a.jsonl/", "/words/a.jsonl", "words/a b.jsonl", "words/a.jsonl.part",
             "shared_prefs/eu-words.xml", "words/" + "a".repeat(120) + ".jsonl"))
             assertFalse("$no", ours(no))
     }

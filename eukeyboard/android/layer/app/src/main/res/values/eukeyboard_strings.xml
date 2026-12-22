@@ -17,7 +17,7 @@
     <string name="eu_words_every_language">every language</string>
     <string name="eu_words_learn_after">Learn a word after</string>
     <string name="eu_words_carry">Carry with eusync</string>
-    <string name="eu_words_carry_about">Lets eusync, and only eusync, take these files to your other devices and bring theirs here. Off: they never leave this phone.</string>
+    <string name="eu_words_carry_about">Lets eusync, and only eusync, take these files to your other devices and bring theirs here: your words, and what Japanese learns from your choices. Off: they never leave this phone.</string>
     <string name="eu_words_where">This phone writes %1$s</string>
     <string name="eu_words_kept_toast">Kept: %1$s</string>
     <string name="eu_words_keep_spoken">Keep this word for good</string>
@@ -45,12 +45,15 @@
     <string name="layout_japanese_12">12 keys</string>
     <string name="layout_functional_keys_japanese_12">Functional keys (12 keys)</string>
     <string name="eu_japanese_title">Japanese</string>
-    <string name="eu_japanese_about">Japanese is converted by Mozc, inside the keyboard. What it learns from the words you choose stays in this phone, in the keyboard\'s own storage, in files of Mozc\'s own kind: eusync does not carry it and it is in no copy. Nothing is learnt in a password field, in a field that asks not to be learnt from, or while incognito.</string>
+    <string name="eu_japanese_about">Japanese is converted by Mozc, inside the keyboard. What it learns from the words you choose is kept in this phone, in the keyboard\'s own storage, in files of Mozc\'s own kind. While Carry with eusync is on, each choice you make (a reading and the word you chose for it) is also noted in a plain file beside your words; eusync carries those files, and Mozc on your other devices is given the same choices. It is in no copy you save. Nothing is learnt or noted in a password field, in a field that asks not to be learnt from, or while incognito.</string>
+    <string name="eu_japanese_carried">Choices noted to be carried: %d</string>
+    <string name="eu_japanese_part_shorter">Make the part being converted shorter</string>
+    <string name="eu_japanese_part_longer">Make the part being converted longer</string>
     <string name="eu_japanese_ready">Mozc, dictionary %1$s</string>
     <string name="eu_japanese_waiting">Mozc is started the first time a Japanese keyboard is shown</string>
     <string name="eu_japanese_failed">Mozc could not be started on this phone. A Japanese keyboard types its letters or kana as they are.</string>
     <string name="eu_japanese_forget">Forget what Japanese has learnt</string>
-    <string name="eu_japanese_forget_ask">Forget every choice Japanese has learnt from? Its dictionary stays, and your words above are not touched.</string>
+    <string name="eu_japanese_forget_ask">Forget every choice Japanese has learnt from? Its dictionary stays, and your words above are not touched. Where the choices are carried, your other devices forget them too.</string>
     <string name="eu_japanese_forgotten">Forgotten</string>
     <string name="eu_japanese_not_forgotten">Could not be forgotten</string>
     <string name="eu_licences_title">Licences of the parts</string>

@@ -16,7 +16,7 @@
     <string name="eu_words_every_language">toutes les langues</string>
     <string name="eu_words_learn_after">Apprendre un mot après</string>
     <string name="eu_words_carry">Transporter avec eusync</string>
-    <string name="eu_words_carry_about">Permet à eusync, et à lui seul, de porter ces fichiers vers vos autres appareils et d\'apporter les leurs ici. Désactivé : ils ne quittent jamais ce téléphone.</string>
+    <string name="eu_words_carry_about">Permet à eusync, et à lui seul, de porter ces fichiers vers vos autres appareils et d\'apporter les leurs ici : vos mots, et ce que le japonais apprend de vos choix. Désactivé : ils ne quittent jamais ce téléphone.</string>
     <string name="eu_words_where">Ce téléphone écrit %1$s</string>
     <string name="eu_words_kept_toast">Gardé : %1$s</string>
     <string name="eu_words_keep_spoken">Garder ce mot pour de bon</string>
@@ -45,12 +45,15 @@
     <string name="layout_japanese_12">12 touches</string>
     <string name="layout_functional_keys_japanese_12">Touches de fonction (12 touches)</string>
     <string name="eu_japanese_title">Japonais</string>
-    <string name="eu_japanese_about">Le japonais est converti par Mozc, dans le clavier. Ce qu\'il apprend des mots que vous choisissez reste dans ce téléphone, dans le stockage du clavier, dans des fichiers propres à Mozc : eusync ne le transporte pas et il n\'est dans aucune copie. Rien n\'est appris dans un champ de mot de passe, dans un champ qui demande à ne pas être appris, ni en navigation privée.</string>
+    <string name="eu_japanese_about">Le japonais est converti par Mozc, dans le clavier. Ce qu\'il apprend des mots que vous choisissez est gardé dans ce téléphone, dans le stockage du clavier, dans des fichiers propres à Mozc. Tant que « Transporter avec eusync » est activé, chaque choix que vous faites (une lecture et le mot choisi pour elle) est aussi noté dans un fichier en clair à côté de vos mots ; eusync transporte ces fichiers, et Mozc sur vos autres appareils reçoit les mêmes choix. Il n\'est dans aucune copie que vous enregistrez. Rien n\'est appris ni noté dans un champ de mot de passe, dans un champ qui demande à ne pas être appris, ni en navigation privée.</string>
+    <string name="eu_japanese_carried">Choix notés pour être transportés : %d</string>
+    <string name="eu_japanese_part_shorter">Raccourcir la partie en cours de conversion</string>
+    <string name="eu_japanese_part_longer">Allonger la partie en cours de conversion</string>
     <string name="eu_japanese_ready">Mozc, dictionnaire %1$s</string>
     <string name="eu_japanese_waiting">Mozc démarre la première fois qu\'un clavier japonais est affiché</string>
     <string name="eu_japanese_failed">Mozc n\'a pas pu démarrer sur ce téléphone. Un clavier japonais écrit ses lettres ou ses kana tels quels.</string>
     <string name="eu_japanese_forget">Oublier ce que le japonais a appris</string>
-    <string name="eu_japanese_forget_ask">Oublier tous les choix dont le japonais a appris ? Son dictionnaire reste, et vos mots ci-dessus ne sont pas touchés.</string>
+    <string name="eu_japanese_forget_ask">Oublier tous les choix dont le japonais a appris ? Son dictionnaire reste, et vos mots ci-dessus ne sont pas touchés. Là où les choix sont transportés, vos autres appareils les oublient aussi.</string>
     <string name="eu_japanese_forgotten">Oublié</string>
     <string name="eu_japanese_not_forgotten">N\'a pas pu être oublié</string>
     <string name="eu_licences_title">Licences des composants</string>

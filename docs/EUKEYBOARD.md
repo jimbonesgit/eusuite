@@ -16,8 +16,14 @@ tools are fetched and its engine is built for Android and answers on the desk
 in both of his ways of typing. A fourth round the same day, on his "Undone
 stuff should be done": **Japanese is in the app**, two keyboards (rōmaji on
 QWERTY, the 12 keys with flicks) typing through Mozc inside the keyboard,
-both typed correctly on the emulator (§10). **Nothing has been tried on a
-real phone, and nobody has typed on it for a day yet.** What is
+both typed correctly on the emulator (§10). A fifth round the same day, on
+his "the left undone stuff should be closed up … finish the job": the 12
+keys draw their five kana around the finger, the part being converted can
+be made shorter or longer from the row, **what Japanese learns travels with
+eusync** as a plain journal of choices (§10.4), the mark is chosen (Q1), and
+other apps' fields, a long sentence and an update in place were typed on the
+emulator. **Nothing has been tried on a real phone, and nobody has typed on
+it for a day yet.** What is
 built, how it was tested and what is not known: §7 to §13. The research
 (§1 to §5) is kept as it was written, before any source was read.
 
@@ -679,8 +685,8 @@ Each of §4's ten, as recommended, and what it means in the build.
    the candidate rule.
 10. **The mark: chosen by him from a candidate sheet.** The sheet is
     `docs/marks/eukeyboard-candidates.png` (Q1 to Q6, in the family's grammar:
-    tone, one icon, dots). **Q1 stands in** as the launcher icon until he
-    picks, as U1 does for eumusic.
+    tone, one icon, dots). **Q1 is chosen** (Jim, 2026-12-22: "q1 good yes").
+    It is the mark that stood in until then, so no picture changed.
 
 ## 7. What is built (2026-12-21)
 
@@ -1084,14 +1090,27 @@ edits in `apply.py`); HeliBoard's tree is not touched outside it.
   the key's first kana, repeated presses go through its row (か five times is
   こ; a second's pause starts a new kana), a flick left, up, right or down
   writes the second to fifth, the ゛゜小 key turns the last kana (こ to ご).
-  Holding a key shows the four other kana to choose from. **Not built: a
-  picture of the flick's direction while the finger moves.**
+  **While a finger is down on one of the 12, its five kana are drawn around
+  it** (`FlickGuide.kt`): the key's own in the middle, the other four on the
+  side the finger must go for each, the one the finger's place stands for
+  marked (bold, on a quiet ground; not amber, it is not news). It is drawn
+  on HeliBoard's own layer for swipe trails, so the kana above the top row
+  lie over the row of candidates. HeliBoard's picture of the pressed key and
+  its popup of other letters are not shown for these keys: holding a key and
+  letting go writes the key's own kana, holding and then sliding writes the
+  kana slid to.
 - **Composing and candidates**: the text being composed is underlined in the
   field, the part being converted marked; Mozc's candidates (up to 60) are a
   row of our own in place of HeliBoard's suggestions, scrolled sideways, the
   chosen one marked. Space converts and steps through the candidates, a
   press on a candidate takes it, enter commits, delete takes a kana back,
-  the arrows move inside the composition. Space with nothing composed writes
+  the arrows move inside the composition. **While converting, two buttons
+  stand before the candidates, ‹ and ›: they make the part being converted
+  one kana shorter or longer** (Mozc's own segment-width commands, Shift
+  with left and right in its mobile keymap), and the candidates follow. A
+  press on a candidate takes that part and goes on to the next, so a long
+  sentence is chosen part by part; enter takes all that is left as it
+  stands. Space with nothing composed writes
   a full-width space, as Japanese keyboards do. Moving to another field or
   another keyboard commits what was being composed as it stands.
 - **Where it is off**: a password field never reaches Mozc; with the 12 keys
@@ -1105,15 +1124,13 @@ edits in `apply.py`); HeliBoard's tree is not touched outside it.
   what it predicts from that) is kept in Mozc's own files in
   `no_backup/mozc/profile`, inside the keyboard's private storage: no other
   app can read it, no backup takes it (the app allows none), and the app has
-  no internet permission. **It does not travel as the learnt words do**:
-  the files are Mozc's own binary kind, written for one copy of Mozc, with
-  no way to merge two phones' histories, so they are not put through the
-  family door and are in no "Save a copy". What can be done with it is on
-  the page Your words, under "Japanese": **Forget what Japanese has learnt**
-  (asked first), which clears Mozc's history and predictions and leaves its
-  dictionary. To make it travel would take a reader and writer of ours for
-  Mozc's history and a merge rule; not built, and not recommended before
-  Japanese has been used for a while.
+  no internet permission. Those files are Mozc's own binary kind, written
+  for one copy of Mozc, with no way to merge two phones' histories: they
+  are never put through the family door and are in no "Save a copy". **What
+  travels is a journal of ours of the choices themselves** (§10.4). What
+  can be done with it is on the page Your words, under "Japanese": **Forget
+  what Japanese has learnt** (asked first), which clears Mozc's history and
+  predictions and leaves its dictionary.
 - **Licences**: About, "Licences of the parts", a page of ours: the swipe
   engine's, the swipe model's data notice, Mozc's, its dictionary's
   (IPAdic's with the others), and what Mozc itself is built on. Each opens
@@ -1121,15 +1138,14 @@ edits in `apply.py`); HeliBoard's tree is not touched outside it.
 
 ### 10.2 Known limits
 
-- No picture of the flick while the finger moves (above).
-- The segment being converted cannot be made longer or shorter from the
-  keyboard (Mozc can; no key is given to it yet). A wrong split is mended by
-  typing the phrase in two parts.
+- The rōmaji keyboard has no arrow keys: the part being converted is
+  changed by taking a candidate (which goes on to the next part) or with ‹
+  and ›; one cannot step back to a part already taken.
+- What travels of Japanese is the choices (§10.4), not Mozc's whole memory.
 - No half-width katakana, no kana-direct typing on a JIS layout, no
   handwriting; romaji typing does not offer English words.
 - Mozc's own user dictionary (words the person adds by hand with a reading)
   has no page. The person's kept words are not given to Mozc.
-- On the 12 keys the space key shows the language's name wider than the key.
 - An x86 or x86_64 device gets no Mozc in a release build: its Japanese
   keyboards type kana and letters as they are.
 
@@ -1191,7 +1207,74 @@ Learning and its limits, on the same emulator:
   dictionary's were opened and read on the screen.
 - The log held no crash of the keyboard.
 
-Found by this typing and mended before it was called done: the ?123 key of
+**The fifth round, on the same kind of emulator**, a debug build (so that the
+keyboard's own files could be read and a made-up file placed with `run-as`),
+airplane mode, made-up text:
+
+| Where | Typed | Came out |
+|---|---|---|
+| 12 keys, a new contact's name field (Google Contacts) | な held | に ぬ ね の drawn left, above, right and below な, な marked; nothing else over them |
+| the same | the finger slid right, then lifted | ね marked while held; ね written |
+| the same | あ held (top row) | う drawn over the row of candidates, い and え beside, お below |
+| the same | わ held for more than a second, let go | わ (before this round: を) |
+| the same | わ held, then slid up; held, then slid left | ん; を |
+| 12 keys | こか, Space; ‹; › | 固化; 娘化 (the part is こ, then か); 固化 again |
+| rōmaji | `watasihakinoutomodatitoeigawomimasita`, Space | 私は機能友達と映画を見ました, 私は marked, its candidates in the row |
+| rōmaji | 私は pressed in the row | 私は taken; 機能 marked; row: 機能, 昨日, … |
+| rōmaji | 昨日 pressed | 友達と marked |
+| rōmaji | ‹ | 友達 marked alone, と left to the next part; row: 友達, 友だち, ともだち |
+| rōmaji | 友だち pressed; enter | 私は昨日友だちと映画を見ました |
+| rōmaji, Chrome's address bar | `neko` | neko, as letters (a web-address field, by §10.1) |
+| 12 keys, Chrome's address bar | な flicked right, か flicked down; 猫 pressed | ねこ underlined, row: 猫, ねこ, ネコ, …; 猫 |
+| 12 keys, the address bar of a Chrome incognito tab, carrying on | たな, Space, Space, enter | 棚, タナ, タナ taken; no line written to the journal; たな afterwards still gave 棚 first |
+| 12 keys, a draft in Google Messages to a made-up number (never sent) | さ, か flicked up, ら, Space, enter | さくら, 桜, 桜 in the draft |
+| 12 keys, after the app was updated in place (`install -r` of a newer build over the one typed on) | こか, Space | コカ first: what was learnt before the update is kept; the keyboard was still the chosen one, the 12 keys still the layout, and the dictionary had been copied afresh |
+| 12 keys | コカ taken in one field, the other field touched, こか, Space there | コカ first (see below: before this round, leaving a field undid the last choice) |
+| 12 keys | ねこたな, Space; →; ← | 猫棚 with 猫 marked and its candidates; 棚 marked with its own (棚, タナ, 田名, …); 猫 again |
+
+What Japanese learns, carried (§10.4), on the same emulator, "Carry with
+eusync" on, this phone being `2a3f48f3`:
+
+- **A choice is one line.** コカ taken for こか wrote
+  `{"uid":"a82a3aaeb481622a9e58","at":…,"by":"2a3f48f3","data":{"k":"こか","v":"コカ"}}`
+  into `files/carry/japanese/2a3f48f3.jsonl`; 猫 for ねこ a second line.
+  Nothing was written in the incognito tab (above), and nothing with
+  "Carry with eusync" off (箸 taken for はし: the file did not grow).
+- **Another device's choices are given to Mozc here.** A made-up file of a
+  device `b7c1d2e3` was placed where the door writes: こか → 個か (dated
+  after this phone's コカ), たな → タナ, はし → 端, a word no dictionary has
+  (ぐろーぷ → グロープX), a line whose uid is not its reading's, a line dated
+  ten days ahead, and a line that is not a line. Before: こか gave コカ, たな
+  gave 棚, はし gave 橋 first. After the keyboard was started again: **こか
+  gave 個か, たな gave タナ, はし gave 端 first**; ねこ still 猫. The word
+  without a dictionary entry was passed over and marked as tried; the three
+  bad lines were not believed.
+- **Another device forgets.** A `gone` line for たな was added to the made-up
+  file. After a restart: たな gave 棚 first again; こか 個か, はし 端 and ねこ
+  猫 still first (given again after Mozc here was cleared); きのう, which had
+  been taught 昨日 by hand before carrying was switched on and so stood in
+  no journal, gave 機能 first again. That last is the price, said in §10.4.
+- **Forget here.** "Forget what Japanese has learnt": this phone's file
+  became four `gone` lines (one for each choice standing, the other
+  device's included), the count on the page went, こか gave 固化 first.
+- The page Your words said "Mozc, dictionary 24.11.oss" and how many
+  choices are noted.
+- **The space key of the 12 keys.** The fourth round wrote that its label
+  was wider than the key. Measured on the screen's picture: the key's
+  column is 216 dots wide, the bar drawn in it 205, the label 日本語 135,
+  inside both. Nothing was changed; the line is taken out of §10.2.
+
+Found by this typing and mended: the five kana were drawn three times, once
+for each keyboard view HeliBoard keeps (the keys, the emoji, the clipboard),
+one of them at the top of the screen, and HeliBoard's own picture of the
+pressed key lay over the kana above; holding わ wrote を (HeliBoard's popup
+took the release); the count read "1 choices"; and, found on the desk
+before any of it, **leaving a field undid the last choice Mozc had learnt**
+(the keyboard sent Mozc's REVERT when a field was left, which with nothing
+being composed takes back the last conversion's learning: it is now sent
+only when something is being composed).
+
+Found by the fourth round's typing and mended before it was called done: the ?123 key of
 the 12 keys sat where a digit is on the symbols page, so one press typed a
 "2" (it is now bottom-left, under ABC); the line in Your words that says
 whether Mozc is running did not follow it; switching from English left
@@ -1201,6 +1284,77 @@ through "hello world" with a Japanese keyboard put "hell", "hel", "he",
 the word under the caret at each key to learn it when the caret leaves, and
 counts on having taken that word up to compose, which it does not do while
 Mozc composes). Each was typed again after its mending.
+
+### 10.4 What Japanese learns, carried (2026-12-22)
+
+Jim asked for it "only if you can make it solid". Mozc's own history files
+are not the thing to carry: they are a binary kind of Mozc's, obfuscated
+with a key made on each phone, with no rule for joining two. So nothing of
+Mozc's is read, written or merged. **What travels is what the person did**:
+a plain journal of choices, and each phone's Mozc is then given the same
+choices the way a thumb gives them.
+
+- **The journal** (`JapaneseJournal.kt`, plain Kotlin, tested on the desk):
+  one file for each device, `files/carry/japanese/<device>.jsonl`, in the
+  family's carry form (eu-common `CarryJournal`), beside the words' files
+  and through the same door. A line is a choice,
+  `{"uid","at","by","data":{"k":"<reading in kana>","v":"<the word taken>"}}`,
+  or a forgetting, `{"uid","at","by","gone":true}`. The uid is made from the
+  reading alone, so there is one standing choice for a reading.
+- **Written only by its own device**, so two devices never write one file
+  and eusync has nothing to join: files cannot conflict.
+- **What is written**: each part of a conversion the person took (its
+  reading and the word), when a candidate was pressed or a conversion
+  committed. Not what was typed and left as kana, not a reading that is not
+  plain kana, nothing longer than 24 kana or 40 characters. **Never in a
+  password field, in a field that asks not to be learnt from, or while
+  incognito**; never while "Carry with eusync" is off (one switch for the
+  words and for this; no second opt-in).
+- **The merge rule** (`fold`): a file speaks only for the device it is named
+  for; a line dated more than a day ahead is not believed, nor one whose uid
+  is not its reading's; for one reading the newest line stands, whichever
+  device wrote it (the same instant: the larger device name, so all agree);
+  at most 4 000 choices are held, the newest. A device's own file is
+  written down to one line a reading when it grows, and kept under 384 KB;
+  the door takes at most 512 KB a file.
+- **Giving it to Mozc** (`JapaneseCarry.kt`): when another device's file
+  arrives or goes, and each time Mozc is started, every standing choice
+  this Mozc has not been given is typed into it in a session of its own,
+  never the one the person is typing in and never incognito: the reading
+  as letters (`KanaLetters.kt`), Space, the part made as long as the whole
+  reading, the word looked for among Mozc's own candidates and taken. Mozc
+  learns from that exactly what it learns from a thumb. Which were given is
+  kept beside Mozc's files (`no_backup/mozc/given.json`). At most 200 at a
+  time, so a long list never holds Mozc from the person's own typing.
+- **A carried file can only favour a word Mozc's own dictionary already
+  offers for that reading.** A word it does not offer is passed over, once.
+  So the worst a hostile or broken file can do is put a real candidate
+  first for up to 4 000 readings; it cannot put a new word, a link or a
+  sentence into the keyboard, and Forget undoes it.
+- **Forget** is whole, here and there: "Forget what Japanese has learnt"
+  clears this Mozc and writes a `gone` line for every choice standing, of
+  every device. A device that then sees a `gone` newer than something it
+  was given clears its own Mozc and gives it again what still stands
+  (choices made after the forgetting).
+- **What does not travel, and the price**: the phrases Mozc suggests from
+  what was written before, kana left as typed, a word the other phone's
+  dictionary lacks, anything chosen while carrying was off. And when
+  another device forgets, this phone's Mozc is cleared wholly before it is
+  given what stands, so what it had learnt outside the journal (while
+  carrying was off) goes with it. That is a forgetting forgetting more, never
+  less.
+- **Read plainly**, a device's file is a list of Japanese words the person
+  has written, one line a reading. It exists only where carrying is
+  switched on, in the keyboard's private storage like Mozc's own history,
+  and leaves the phone only through the door, to eusync. Switching carrying
+  off stops the writing and shuts the door; it does not delete the file.
+- **Tested**: the journal's rules by eight JVM tests with made-up choices,
+  the letters for every kana against Mozc itself on the desk
+  (`tests/mozc/kana_by_letters.txt`: each kana by its letters gives that
+  kana, and a choice given this way is learnt), the door's paths by its
+  test, and the whole of it on the emulator with a made-up second device's
+  file (§10.3). **Not tried: eusync itself carrying the file between two
+  real devices.**
 
 LeanBitLab's CJK
 plugin (GPL-3.0, romaji to kana to kanji from an SKK dictionary in about
@@ -1310,6 +1464,26 @@ learn-after rule. Second round, 2026-12-22:
   came out, in both keyboards, and learning, Forget, incognito, a password
   field and the licences page.
 
+The fifth round (2026-12-22), the flick picture, the part's length, what
+Japanese learns carried:
+
+- The layer's JVM tests: 63, all passing (new: the journal's rules, 8; the
+  letters for kana, 3; Shift with a key and the reading of a part in
+  Mozc's messages; the door's paths for `japanese/`).
+- `tests/mozc_desk.sh`: three scenarios pass against Mozc itself, the new
+  one typing every kana by its letters and teaching a choice that way.
+- `build.sh --release`: 41.5 MB, `apk_test.py` good with the same five
+  permissions and "Japanese by Mozc (arm64-v8a, armeabi-v7a) with its
+  licences"; `aapt2` on it: no INTERNET; v3 signature verifies;
+  `check-artifacts.py`: nothing found.
+- On the emulator, a debug build (four kinds, Mozc running): §10.3's fifth
+  round. Then the release build was installed over that debug build in
+  place: accepted (the release signature carries the rotation from the
+  debug key), the keyboard stayed the chosen one, and the flick picture
+  drew and wrote from the minified build (no Mozc there: a release carries
+  no x86_64 kind).
+- `store/build.py`: store good. `check-family-look.py`: family look good.
+
 **Never tried at all:**
 
 - **Japanese on a real phone.** The engine's two phone kinds (arm64-v8a,
@@ -1317,18 +1491,24 @@ learn-after rule. Second round, 2026-12-22:
   kind. How a flick feels under a thumb, how long Mozc takes to start on a
   phone (the first Japanese key waits for it, at most two and a half
   seconds, and after that is typed as it is), memory with Mozc loaded.
-- **Japanese in other apps' fields**: only the keyboard's own Your words
-  field and Android's password screen were typed into. A browser's address
-  bar and its private tab, a chat app that sends on enter, a field that
-  changes its own text while one composes: not tried.
-- **Japanese typed for long**: no long sentence with several segments was
-  walked candidate by candidate; segment by segment choosing was not tried.
-- **Choosing among a 12-key's other kana by holding it**: the popup is
-  HeliBoard's own popup keys. On the emulator わ was held once and let go,
-  which wrote を, the first of its four; sliding to another was not tried.
-- **Mozc after an update of the app** (the dictionary copied again), and
-  before the phone's first unlock (Mozc waits for the unlock by design):
-  neither was walked.
+- **Japanese in other apps' fields**: tried in the fifth round in Google
+  Contacts (a name field), Chrome (the address bar, and an incognito tab's)
+  and a Google Messages draft (§10.3). Still not tried: a page's own field
+  inside a browser, a chat app that sends on enter, a field that changes
+  its own text while one composes, any app of the family.
+- **Japanese typed for long**: one sentence of five parts was chosen part by
+  part (§10.3). A paragraph, a day of it: not tried.
+- **The flick picture under a thumb**: drawn and read from pictures of the
+  emulator's screen while a made-up finger was held; whether a real thumb
+  covers it, and whether it should stand a little larger, only a hand can
+  say.
+- **What Japanese learns, carried by eusync itself**: on the emulator the
+  second device's file was placed by hand where the door writes it and the
+  keyboard started again. eusync fetching and delivering it between two
+  real devices, and the door's `carryWrite` calling Mozc while the person
+  types, were not walked.
+- **Mozc before the phone's first unlock** (it waits for the unlock by
+  design): not walked. After an update of the app in place: walked (§10.3).
 
 - **A real phone, and a real thumb.** Everything about how typing and swiping
   feel, how fast the engine is made on first use, memory, battery, the lock
@@ -1342,8 +1522,9 @@ learn-after rule. Second round, 2026-12-22:
 - **HeliBoard's own backup and restore** with the words in it: built, never
   run.
 - **Installing over the first round's debug-signed build on a phone** (the
-  release signature carries the rotation for that; on the emulator both
-  installs were of the same key).
+  release signature carries the rotation for that; on the emulator the
+  release build did replace a debug-signed one in place, in the fifth
+  round).
 - **The swipe model under a real thumb**: it is in the build and reads on
   the emulator; the only real swipes it has met are its makers'. French with
   the model was not swiped on the emulator in this round.
@@ -1386,22 +1567,40 @@ stands), each one line to change if he wants it otherwise:
 - A digit typed while composing joins the composition (and comes out
   full-width when Mozc's first candidate is so: 第２回); typed alone it is a
   plain digit.
-- What Mozc learns does not travel and is in no copy; it can be forgotten.
+- What Mozc learns is in no copy; it can be forgotten. (That it does not
+  travel was overtaken the same day: question 11.)
+
+**Answered 2026-12-22 (Jim: "all recs i agree with … q1 good yes. the left
+undone stuff should be closed up while at it. we have the compute. finish
+the job"):**
+
+3. **The mark**: which of Q1 to Q6? **Q1** ("q1 good yes"). It is the mark
+   that stood in, so no picture changed.
+9. **The motto** in the family's app list stays "know thy words", as
+   recommended.
+10. **A picture of the flick while the finger moves** on the 12 keys?
+    **Built now** rather than after he has typed on it: §10.1.
+11. **Should what Japanese learns travel with eusync, as the words do?**
+    **Built**, as a journal of the choices and not as Mozc's files: §10.4.
+
+**Taken as built in the fifth round**, each his to change:
+
+- A key of the 12 has no long press of its own any more: holding shows the
+  five kana and letting go writes the key's own.
+- The part being converted is changed with two buttons, ‹ and ›, at the
+  left of the row of candidates, shown only while converting.
+- One switch, "Carry with eusync", carries the words and what Japanese
+  learns; there is no second switch for Japanese.
+- Forgetting what Japanese learnt on one device forgets it on all that
+  carry.
 
 **Still open:**
 
-10. **A picture of the flick while the finger moves** on the 12 keys (the
-    key's five kana around the finger, as Gboard draws them)? Recommended:
-    yes, as the next piece of Japanese, once he has typed on it and said
-    what else is wrong; today holding the key shows them.
-11. **Should what Japanese learns travel with eusync, as the words do?**
-    Recommended: not yet. It needs a reader, a writer and a merge rule of
-    ours for Mozc's history files; worth it only once he types Japanese
-    enough to miss it on a second phone.
-
-3. **The mark**: which of Q1 to Q6 (`docs/marks/eukeyboard-candidates.png`)?
-   No recommendation: it is his eye. Q1 stands in.
-9. **The motto** in the family's app list is "know thy words". His to change.
+12. **Should the journal of Japanese choices be deleted from the phone when
+    "Carry with eusync" is switched off?** Today it stays (private to the
+    keyboard, no longer written, no longer handed out) so that switching
+    back on loses nothing. Recommended: keep it as it is, and let "Forget
+    what Japanese has learnt" be the way to empty it.
 
 ## 13. A hostile reading (2026-12-22), and what it changed
 

@@ -62,12 +62,21 @@ class MozcMessagesTest {
         "8184e3818448001c1b20012a06e889afe381843a031a017848011c300058006a040801100172440801120c080010002206e38184e381" +
         "841219080110011a06e38184e381842206e889afe381842a031a0178121508feffffffffffffffff0110022206e382a4e382a41800"
 
+    @Test fun `the part being converted is made longer with Shift held`() {
+        // input { type: SEND_KEY id: 7 key { special_key: RIGHT modifier_keys: SHIFT } }
+        assertEquals("0a0a080310071a0418072004", hex(MozcMessages.key(7, MozcMessages.Special.RIGHT, shift = true)))
+        // and without Shift nothing of it is written
+        assertEquals("0a08080310071a021807", hex(MozcMessages.key(7, MozcMessages.Special.RIGHT)))
+    }
+
     @Test fun `an answer is read whole, past everything the keyboard has no use for`() {
         val a = MozcMessages.answer(bytes(whole))
         assertEquals(7L, a.session)
         assertTrue(a.ok); assertTrue(a.consumed)
         assertEquals("今日は", a.result)
-        assertEquals(listOf(MozcMessages.Segment("いい", true), MozcMessages.Segment("天気", false)), a.segments)
+        assertEquals("きょうは", a.resultKey)
+        assertEquals(listOf(MozcMessages.Segment("いい", true, "いい"), MozcMessages.Segment("天気", false)), a.segments)
+        assertTrue(a.converting)
         assertEquals("いい天気", a.composing)
         assertEquals(5, a.caret)
         assertEquals(listOf(MozcMessages.Candidate(0, "いい"), MozcMessages.Candidate(1, "良い"), MozcMessages.Candidate(-2, "イイ")), a.candidates)

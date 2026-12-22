@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draws eukeyboard's launcher pictures from the mark that STANDS IN, Q1 (eukeyboard/CLAUDE.md: no mark is chosen;
-Jim picks from docs/marks/eukeyboard-candidates.png). Run by hand when the mark's file changes; the PNGs it writes
+"""Draws eukeyboard's launcher pictures from its mark, Q1 (chosen by Jim, 2026-12-22, from
+docs/marks/eukeyboard-candidates.png). Run by hand when the mark's file changes; the PNGs it writes
 into icon/ are what apply.py lays over HeliBoard's pictures of its logo (phones before Android 8 take these; from
 Android 8 the launcher takes the adaptive icon, whose foreground apply.py writes from the same vector).
 
