@@ -209,7 +209,7 @@ private fun TableTools(
             Pill("Copy CSV", onClick = {
                 val text = csv()
                 // The clipboard is carried across processes like a share: a very long table goes as a file instead.
-                if (text.length > 400_000) said = "Too long to copy (${order.size} rows) — share or save it as a file."
+                if (text.length > 400_000) said = "Too long to copy (${order.size} rows): share or save it as a file."
                 else { clip.setText(AnnotatedString(text)); said = "Copied ${order.size} rows." }
             })
             if (host.canShare) Pill("Share", onClick = { said = host.shareCsv(title, csv()) })

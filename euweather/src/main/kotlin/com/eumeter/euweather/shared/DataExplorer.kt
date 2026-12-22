@@ -353,7 +353,7 @@ internal fun ExploreScreen(
         val out = LinkedHashMap<String, Loaded>()
         val probs = ArrayList<String>()
         for (p in ex.places) {
-            busy = if (wantHours && loaded[p.key]?.hours == null) "Getting ten years of hours for ${p.name} — one larger request, once…" else "Getting the past of ${p.name}…"
+            busy = if (wantHours && loaded[p.key]?.hours == null) "Getting ten years of hours for ${p.name}: one larger request, once…" else "Getting the past of ${p.name}…"
             val got = try { loadDays(store, p, today, wantExtras, wantOlder, fetch = true, hourly = wantHours) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             if (got == null) probs += "${p.name}: the archive couldn't be reached." else { out[p.key] = got; probs += got.problems.map { "${p.name}: $it" } }
             loaded = LinkedHashMap(loaded).apply { putAll(out) }
@@ -402,7 +402,7 @@ internal fun ExploreScreen(
         if (a == null) {
             if (busy == null && placeDays.isEmpty()) Note(if (working) "Working it out…" else "No past to draw yet.")
         } else {
-            for (m in a.missing) Note("$m isn't in what is kept — it is fetched once chosen; if it stays missing, the archive has no figures for it here.")
+            for (m in a.missing) Note("$m isn't in what is kept: it is fetched once chosen; if it stays missing, the archive has no figures for it here.")
             val panel = a.panel
             if (panel != null) {
                 var cursor by remember(panel) { mutableStateOf<Float?>(null) }
@@ -494,18 +494,18 @@ internal fun ExploreScreen(
                             " · ${t.size} days, ${t.firstDate} to ${t.lastDate}" + (l.hours?.let { h -> " · ${"%,d".format(h.size)} hours, ${h.firstDate} to ${h.lastDate}" } ?: ""),
                     ) + l.sources.map { (what, url, at) -> what to "$url\nfetched ${stamp(at)}" },
                 )
-                if (q.y == Measure.MEAN && t.meanIsMidpoint) Note("${p.name}: “Daily mean” is the midpoint of high and low here — the archive's 24-hour mean isn't kept for these days.")
+                if (q.y == Measure.MEAN && t.meanIsMidpoint) Note("${p.name}: “Daily mean” is the midpoint of high and low here: the archive's 24-hour mean isn't kept for these days.")
             }
             Facts(
                 listOf(
                     "Dataset" to "Reanalysis: a weather model run back over the observations of the time, on a grid. Open-Meteo's archive serves ERA5 (ECMWF / Copernicus; about 25 km) refined with ERA5-Land (about 10 km). It is a grid square's weather, not a weather station's.",
                     "Reach" to "By the day: 1940 to about five days ago. By the hour (temperature, humidity, dew point, cloud, pressure, wind, precipitation): the last $HOUR_YEARS whole years, one request per place when first asked for.",
                     "Quantities" to "High and low: the day's extremes of the hourly temperature 2 m up. Precipitation: rain plus melted snow. Snowfall in cm of snow. Wet hours: hours with any precipitation. Sunshine: hours of direct sun. Wind and gusts: the day's strongest, 10 m up.",
-                    "Steps" to "A week, month, season, year or decade is the figure asked for over its days (or hours). One with under 90% of its days known, or cut by the period's ends, is left out and counted — never guessed. Seasons are whole months; a winter belongs to the year of its January.",
+                    "Steps" to "A week, month, season, year or decade is the figure asked for over its days (or hours). One with under 90% of its days known, or cut by the period's ends, is left out and counted, never guessed. Seasons are whole months; a winter belongs to the year of its January.",
                     "Dates" to "First and last days are looked for in a season-year: the cold one runs midsummer to midsummer (July–June in the north), the warm one is the calendar year (July–June in the south); a date is drawn as days from its start.",
                     "Fitted line" to "Least squares through the points drawn, with its slope per decade, how many points and Pearson's r. It describes these points; it is not a forecast, and r says how closely they follow it.",
                     "Spreads" to "Bands and boxes: the middle half (25th–75th percentile), nine in ten (10th–90th), the median; boxes also show the extremes as dots.",
-                    "Licence" to "${OpenMeteo.ATTRIBUTION} — CC BY 4.0. Contains modified Copernicus Climate Change Service information.",
+                    "Licence" to "${OpenMeteo.ATTRIBUTION}, CC BY 4.0. Contains modified Copernicus Climate Change Service information.",
                 ),
             )
         }
@@ -539,8 +539,8 @@ private fun trendText(t: com.eumeter.euweather.core.Trend, q: Query, panel: Plot
 private fun drawingNote(q: Query, p: PlotPanel, units: Units): String = when {
     p.xKind == XKind.GROUP -> "Box: the middle half; whiskers: nine in ten; bar: the median; dots: the lowest and highest."
     !p.binWidth.isNaN() -> "Bars: how many ${if (p.kind == Kind.PERCENT) "(as a share)" else ""} fell in each band ${com.eumeter.euweather.core.axisNumber(p.binWidth)}${p.xValueKind?.let { k -> if (k == Kind.DOY) " days" else if (k == Kind.COUNT) "" else " " + units.unitOf(k) } ?: ""} wide." + if (q.periodB != null || p.series.size > 1) " Shares, so periods or places of different lengths can be set side by side." else ""
-    p.series.any { it.band != null } -> "Band: where the values have lain — darker the middle half, paler nine in ten; the line " + (if (q.stat == Stat.MEAN) "the mean" else "the median") + ". Thin dashed lines: the years laid over."
-    p.xKind == XKind.VALUE -> "Dashed: the straight line that fits best (least squares). r near ±1 is a tight relation, near 0 none — and a relation is not a cause."
+    p.series.any { it.band != null } -> "Band: where the values have lain, darker the middle half, paler nine in ten; the line " + (if (q.stat == Stat.MEAN) "the mean" else "the median") + ". Thin dashed lines: the years laid over."
+    p.xKind == XKind.VALUE -> "Dashed: the straight line that fits best (least squares). r near ±1 is a tight relation, near 0 none, and a relation is not a cause."
     q.across == Across.TIME && q.trend -> "Dashed: the straight line that fits best. Gaps are steps left out."
     else -> "Gaps are steps left out."
 }
@@ -671,10 +671,10 @@ private fun Choices(label: String, content: @Composable androidx.compose.foundat
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Asker(q: Query, units: Units, onChange: (Query) -> Unit) {
-    Choices("Up — by the day (1940 on)") {
+    Choices("Up: by the day (1940 on)") {
         for (m in Measure.entries.filter { !it.isHourly }) FilterChip(selected = m == q.y, onClick = { onChange(q.copy(y = m)) }, label = { EuLabel(m.title) })
     }
-    Choices("Up — by the hour (the last $HOUR_YEARS years)") {
+    Choices("Up: by the hour (the last $HOUR_YEARS years)") {
         for (m in Measure.entries.filter { it.isHourly }) FilterChip(selected = m == q.y, onClick = { onChange(q.copy(y = m)) }, label = { EuLabel(m.title.removeSuffix(", hourly")) })
     }
     val stats = q.stats()
@@ -699,8 +699,8 @@ private fun Asker(q: Query, units: Units, onChange: (Query) -> Unit) {
     if (q.across == Across.TIME && q.form != Form.BOXES) EuSwitchRow("The fitted line and its slope per decade", q.trend, { onChange(q.copy(trend = it)) }, Modifier.padding(horizontal = 8.dp))
     Note(
         when (q.across) {
-            Across.TIME -> "Along time: one point per step — its figure over that step's days (or hours)."
-            Across.DAY_OF_YEAR -> "Through the year: for each date, what the years in the period gave — a spread, a record, the running total, or how often."
+            Across.TIME -> "Along time: one point per step: its figure over that step's days (or hours)."
+            Across.DAY_OF_YEAR -> "Through the year: for each date, what the years in the period gave: a spread, a record, the running total, or how often."
             Across.MONTH_OF_YEAR -> "By month: each month's figure in each year, gathered month by month."
             Across.HOUR_OF_DAY -> "By the hour: every hour of every day in the period, gathered by the hour of the day. Needs a quantity kept by the hour."
             Across.VARIABLE -> "Against another quantity: each step's figure against the other's (its total if it adds up, else its mean), one point a step."
@@ -771,7 +771,7 @@ private fun Beside(q: Query, period: Period, year: Int, onChange: (Query) -> Uni
             )
         }
     }
-    Note("Other places: add them with the chips at the top — each is drawn in its own colour, on the same scale.")
+    Note("Other places: add them with the chips at the top: each is drawn in its own colour, on the same scale.")
 }
 
 /** The places to compare: the saved ones not yet chosen, or any town by name (one search, sent when asked). */

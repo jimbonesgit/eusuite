@@ -879,11 +879,11 @@ class Preset(val id: String, val title: String, val about: String, val query: Qu
 val PRESETS: List<Preset> = listOf(
     Preset("warmer", "Getting warmer?", "Each year's mean temperature since 1940, with the straight line that fits best and its slope per decade.",
         Query(Measure.MEAN, Stat.MEAN, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
-    Preset("summers", "Every summer since 1940", "Each summer's daily highs as a box (middle half, nine in ten, median) — this summer among all of them.",
+    Preset("summers", "Every summer since 1940", "Each summer's daily highs as a box (middle half, nine in ten, median), this summer among all of them.",
         Query(Measure.HIGH, Stat.MEAN, across = Across.TIME, grain = Grain.YEAR, form = Form.BOXES, trend = false)) { a, z, south -> Period(a, z, if (south) setOf(12, 1, 2) else setOf(6, 7, 8)) },
     Preset("hot", "Days over 30°", "How many days each year reached over 30 °C, with the trend.",
         Query(Measure.HIGH, Stat.ABOVE, 30f, Across.TIME, Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
-    Preset("frost", "First frost", "The date of the first night below 0 °C after midsummer, each year — and whether it is coming later.",
+    Preset("frost", "First frost", "The date of the first night below 0 °C after midsummer, each year, and whether it is coming later.",
         Query(Measure.LOW, Stat.FIRST_BELOW, 0f, Across.TIME, Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
     Preset("lastfrost", "Last frost", "The date of the last night below 0 °C before midsummer, each year.",
         Query(Measure.LOW, Stat.LAST_BELOW, 0f, Across.TIME, Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },

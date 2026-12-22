@@ -234,7 +234,8 @@
   {
    "date": "2026-12-22",
    "items": [
-    "The theme choice in Settings looks and reads as in every eu app: Dark, Light, As the device. The gear has it too. What you had chosen stays."
+    "The theme choice in Settings looks and reads as in every eu app: Dark, Light, As the device. The gear has it too. What you had chosen stays.",
+    "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it. The place search has it too; Enter still searches."
    ]
   },
   {

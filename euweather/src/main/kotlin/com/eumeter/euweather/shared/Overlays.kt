@@ -458,7 +458,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                     SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
                     val blocked = remember(asked, store.anyTelling) { store.anyTelling && host.notificationsBlocked() }
                     if (blocked) Text("Notifications are off for euweather in the ${host.device}'s settings, so nothing can be shown yet. Allow them there, then come back.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    Note("Weather you look out for (the fold above) can notify you when it begins — switch that on in the one you made.")
+                    Note("Weather you look out for (the fold above) can notify you when it begins: switch that on in the one you made.")
                 }
             }
         },
@@ -517,7 +517,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                     val forHere = store.historyPlace?.here == true
                     Note("euweather keeps the weather of each hour that has passed, one line an hour, " +
                         "for " + (store.historyPlace?.let { if (it.here) "Here" else it.name } ?: "your first place") + ". " +
-                        "It is the forecast model's own reading of that hour, for a grid point about a kilometre across — an estimate, not a weather station's measurement. " +
+                        "It is the forecast model's own reading of that hour, for a grid point about a kilometre across: an estimate, not a weather station's measurement. " +
                         (if (host.background) "While this is on, euweather records in the background about every six hours, whether or not you open it. "
                         else "While this is on, euweather records while it is open, and from what it fetches. ") +
                         "Days it missed are filled in from the service's recent past when it can, up to about three months back. " +
@@ -579,7 +579,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                                 "Radar (a place's Radar fold, or the ${if (host.hasMap) "map" else "Radar page"}) asks RainViewer for the radar tiles round the place: each tile is about 200 km across, so it learns no finer position than that. " +
                                 (if (host.hasMap) "The map asks its tile services for the tiles in view, as any map does. " else "") +
                                 "Measuring the models against a thermometer " +
-                                "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
+                                "(only if you ask for it) sends aviationweather.gov a box about 150 km across around the place.\n\n" +
                                 "Where each figure comes from is under Source, on every view.",
                             Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

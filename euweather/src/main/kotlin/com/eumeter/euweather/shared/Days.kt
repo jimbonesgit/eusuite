@@ -126,7 +126,7 @@ internal fun DayList(
                         (if (usual != null) " The thin grey line under a bar is the usual low to the usual high for that date (the medians of ${usual.firstYear}–${usual.lastYear})." else "") +
                         " The blue figures are the day's rain: above, its chance, the highest hourly chance of at least 0.1 mm that day " +
                         (if (store.dayChanceFrom <= 0) "(shown whenever the service gives one" else "(shown from ${store.dayChanceFrom}%") +
-                        "; Settings › Chance of rain changes this); under it the amount in ${units.rain.label} — all that falls, snow as its water — or, on a day " +
+                        "; Settings › Chance of rain changes this); under it the amount in ${units.rain.label} (all that falls, snow as its water) or, on a day " +
                         "that is mostly snow, the fresh snow with its unit (${units.snow(2.5f).substringAfter(' ')}). These are the weather service's daily figures " +
                         "(Open-Meteo, precipitation_probability_max, precipitation_sum and snowfall_sum; it counts 7 cm of snow as 10 mm of water); the chance is the service's, worked out from ensemble models, " +
                         "so it can be given while the forecast's own amount is dry, or be missing for a model that gives none. The mark is what most of the daylight hours are like. Tap a day for its hours.",
@@ -284,7 +284,7 @@ private fun DayDetailView(
                                 highs?.let { "highs ${units.temp(it.first)} to ${units.temp(it.second)}" },
                                 lows?.let { "lows ${units.temp(it.first)} to ${units.temp(it.second)}" },
                                 rains?.let { "rain ${units.rain(it.first).substringBefore(' ')} to ${units.rain(it.second)}" },
-                            ).joinToString(", ") + " — across ${d.models.size}",
+                            ).joinToString(", ") + ", across ${d.models.size}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }

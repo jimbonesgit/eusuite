@@ -85,7 +85,7 @@ class DeskHost(private val back: DeskBack, private val store: Store? = null) : W
             com.eumeter.euweather.Note("euweather's mark and the temperature at your home place (Places chooses it), beside the clock. Click it for " +
                 "today's graph, now, the sentence, today and the next hours, and where the figures come from; double-click it (on GNOME) for the graph " +
                 "straight away. While it is on, closing the window " +
-                "leaves euweather in the tray — Quit is in its menu — and the forecast is renewed about hourly, so rain and frost at home are " +
+                "leaves euweather in the tray (Quit is in its menu) and the forecast is renewed about hourly, so rain and frost at home are " +
                 "notified then too. Off, closing the window quits.")
             if (on) {
                 var atLogin by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(TrayRun.startsAtLogin) }

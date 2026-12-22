@@ -199,7 +199,7 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = if (had == null) "The forecast around ${place.name} couldn't be had." else "Couldn't update — this is from ${stamp(had.fetchedAt)}."
+            problem = if (had == null) "The forecast around ${place.name} couldn't be had." else "Couldn't update: this is from ${stamp(had.fetchedAt)}."
         } finally {
             busy = false
         }
@@ -272,7 +272,7 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
             first = 110.dp, about = listOf("euweather · around ${place.name} · Open-Meteo best match (${OpenMeteo.ATTRIBUTION}, CC BY 4.0) · fetched ${stamp(a.fetchedAt)}"),
         )
     }
-    Note("The eight points are $AROUND_KM km from ${place.name}. Drag through the next two days. Each arrow flies with the wind — it points where the air is GOING — so weather lying behind an arrow that points at you is on its way.")
+    Note("The eight points are $AROUND_KM km from ${place.name}. Drag through the next two days. Each arrow flies with the wind (it points where the air is GOING), so weather lying behind an arrow that points at you is on its way.")
     problem?.let { Note(it) }
     Fold("Source", "Open-Meteo's best match at nine points · fetched ${stamp(a.fetchedAt)}", boxed = false, key = "around-source") {
         Facts(
@@ -282,7 +282,7 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
                 "Points asked (rounded like everything sent)" to (0 until 9).joinToString("\n") { "${AROUND_NAMES[it]}: ${coords(a.lats[it / 3], a.lons[it % 3])}" },
                 "Kept for" to "Three hours, then asked again when this is next opened.",
                 "Request" to aroundUrl(place),
-                "Licence" to "${OpenMeteo.ATTRIBUTION} — CC BY 4.0.",
+                "Licence" to "${OpenMeteo.ATTRIBUTION}, CC BY 4.0.",
             ),
         )
     }
@@ -327,7 +327,7 @@ internal fun DateSpread(series: DailySeries, usual: Normals, date: LocalDate, fo
     SelectionContainer {
         Text(
             "From ${dh.n} days: ${dayMonth(from)} to ${dayMonth(to)} in each year ${usual.firstYear}–${usual.lastYear}." +
-                (if (rainKnown > 0) " It rained (1 mm or more) on $wetDays of them — ${(wetDays * 100f / rainKnown).roundToInt()}%." else ""),
+                (if (rainKnown > 0) " It rained (1 mm or more) on $wetDays of them: ${(wetDays * 100f / rainKnown).roundToInt()}%." else ""),
             Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -428,7 +428,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
         val series = past
         val usual = remember(series) { series?.let { normals(it) } }
         if (series == null || usual == null) {
-            Note(if (busy) "Getting $CLIMATE_YEARS years of daily weather for ${place.name} — once; it is kept after this." else problem ?: "There is no past weather for this place.")
+            Note(if (busy) "Getting $CLIMATE_YEARS years of daily weather for ${place.name}, once; it is kept after this." else problem ?: "There is no past weather for this place.")
             return@Column
         }
         val span = "${usual.firstYear}–${usual.lastYear}"
@@ -516,7 +516,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 }
                 YearChart(q, lines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp).height(240.dp), cursor = pick, onCursor = { pick = it })
                 Note(
-                    "Touch or drag for a day. Grey: where each day's ${if (lowsNotHighs) "low" else "high"} has lain in $span — the darker band the middle half of days, the paler nine in ten, the line the median " +
+                    "Touch or drag for a day. Grey: where each day's ${if (lowsNotHighs) "low" else "high"} has lain in $span: the darker band the middle half of days, the paler nine in ten, the line the median " +
                         "(each day drawn from ${2 * usual.halfWindow + 1} calendar days × the years). Orange: $year. Dashed: the forecast. The upright line is today.",
                 )
                 Note("Lay a past year over it:")
@@ -553,14 +553,14 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                             style = MaterialTheme.typography.bodySmall, color = colors.muted,
                         )
                         val said = listOfNotNull(
-                            fallen?.get(k)?.takeIf { !it.isNaN() }?.let { v -> "$year: ${units.rainTotal(v)} — more than in ${countBelow(v, past)} of ${past.size} years by this date" },
+                            fallen?.get(k)?.takeIf { !it.isNaN() }?.let { v -> "$year: ${units.rainTotal(v)}, more than in ${countBelow(v, past)} of ${past.size} years by this date" },
                         ) + shown.sorted().mapNotNull { y -> byYear[y]?.get(k)?.takeIf { !it.isNaN() }?.let { "$y: ${units.rainTotal(it)}" } }
                         if (said.isNotEmpty()) Text(said.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 YearChart(rainQ, rainLines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp).height(210.dp), cursor = pick, onCursor = { pick = it }, rain = true)
                 Note(
-                    "Each year's rain added up from 1 January. Grey: where the running totals of the whole years $span stood on each day — the middle half, nine in ten, the median. " +
+                    "Each year's rain added up from 1 January. Grey: where the running totals of the whole years $span stood on each day: the middle half, nine in ten, the median. " +
                         "Blue: $year" + (cur?.takeIf { it.size > 0 }?.let { ", to ${dayMonth(it.dates.last())} (the archive runs about five days behind)" } ?: "") + ". A steep stretch is a wet spell; a flat one, a dry one. The same finger reads both drawings.",
                 )
 
@@ -627,7 +627,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
 
             // ── Records: the extremes of the period, with their dates. ──
             Fold("Records", all.hottest?.let { "Hottest ${units.tempOne(it.value)} on ${longDate.format(it.date)}" } ?: "", key = "climate-records") {
-                Note("The extremes in $span — of this dataset's grid square, not of a weather station (see Source).")
+                Note("The extremes in $span, of this dataset's grid square, not of a weather station (see Source).")
                 Facts(
                     listOfNotNull(
                         all.hottest?.let { "Hottest day" to "${units.tempOne(it.value)} on ${longDate.format(it.date)}" },
@@ -674,7 +674,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                         )
                         Text(
                             "The slope of the straight line that best fits the ${stats.size} yearly averages below (least squares). " +
-                                "It describes this grid square in this dataset over these years — one place, not the planet.",
+                                "It describes this grid square in this dataset over these years: one place, not the planet.",
                             style = MaterialTheme.typography.bodySmall, color = colors.muted,
                         )
                     }
@@ -699,16 +699,16 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 listOf(
                     "Dataset" to "Reanalysis: a weather model run back over the observations of the time, giving a consistent record on a grid. " +
                         "Open-Meteo's archive serves ERA5 (ECMWF, for the EU's Copernicus Climate Change Service; about 25 km) refined with ERA5-Land (about 10 km) and, for recent years, ECMWF's higher-resolution analysis.",
-                    "What it is not" to "A weather station's record. It is the weather of a grid square: sound for what is usual and for comparing years, weaker for one spot's extremes — a frost hollow or a city centre will differ.",
+                    "What it is not" to "A weather station's record. It is the weather of a grid square: sound for what is usual and for comparing years, weaker for one spot's extremes: a frost hollow or a city centre will differ.",
                     "Grid point" to "${coords(series.gridLat, series.gridLon)}${if (series.elevation.isNaN()) "" else ", ${series.elevation.roundToInt()} m above sea level"}",
                     "Place asked" to "${coords(place.lat, place.lon)} (${place.name}, rounded to two decimals before sending)",
-                    "Period" to "1 January ${usual.firstYear} to 31 December ${usual.lastYear}: ${series.size} days. Fetched ${stamp(pastAt)} and kept — the past does not change.",
+                    "Period" to "1 January ${usual.firstYear} to 31 December ${usual.lastYear}: ${series.size} days. Fetched ${stamp(pastAt)} and kept: the past does not change.",
                     "$year so far" to (cur?.takeIf { it.size > 0 }?.let { "1 January to ${dayMonth(it.dates.last())}: ${it.size} days; renewed every three days. The archive runs about five days behind." } ?: ""),
                     "Quantities" to "Each day's highest and lowest temperature 2 m above ground, and its total precipitation (rain and melted snow).",
-                    "“Usual”" to "For a date: the middle half (25th to 75th percentile) of the daily highs, or lows, on the ${2 * usual.halfWindow + 1} calendar days centred on it in every year of the period — about ${usual.samples[slot(today)]} days. " +
+                    "“Usual”" to "For a date: the middle half (25th to 75th percentile) of the daily highs, or lows, on the ${2 * usual.halfWindow + 1} calendar days centred on it in every year of the period: about ${usual.samples[slot(today)]} days. " +
                         "The median is the value half of them lie below. For a month: the average of that month's whole-month figures.",
                     "Request (past years)" to archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)),
-                    "Licence" to "${OpenMeteo.ATTRIBUTION} — CC BY 4.0. Contains modified Copernicus Climate Change Service information.",
+                    "Licence" to "${OpenMeteo.ATTRIBUTION}, CC BY 4.0. Contains modified Copernicus Climate Change Service information.",
                 ),
             ) }
         }

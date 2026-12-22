@@ -129,12 +129,7 @@ internal fun QuickSearch(
 
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            com.eumeter.look.EuOutlinedTextField(
-                value = find.query, onValueChange = { find.query = it }, singleLine = true,
-                label = { Text("Town or city") }, modifier = Modifier.weight(1f).padding(start = 8.dp).focusRequester(first),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-            )
+            com.eumeter.look.EuSearchField(find.query, { find.query = it }, Modifier.weight(1f).padding(start = 8.dp).focusRequester(first), placeholder = "Town or city", onSearch = { search() })
             TextButton(onClick = { search() }, enabled = find.query.trim().length >= 2 && !find.searching) { EuLabel(if (find.searching) "Searching…" else "Search") }
         }
         find.results?.let { found ->

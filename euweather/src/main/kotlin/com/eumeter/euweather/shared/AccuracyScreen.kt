@@ -117,7 +117,7 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = if (scores.isEmpty()) "The past forecasts couldn't be had." else "Couldn't update — these are from ${stamp(fetchedAt)}."
+            problem = if (scores.isEmpty()) "The past forecasts couldn't be had." else "Couldn't update: these are from ${stamp(fetchedAt)}."
         } finally {
             busy = false
         }
@@ -180,7 +180,7 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
                     "its routine reports are the temperature as measured, for about the last eight days.",
             )
             Note(
-                "This asks a second service — aviationweather.gov, the US weather service — which is sent a box about 150 km across around ${place.name} " +
+                "This asks a second service (aviationweather.gov, the US weather service), which is sent a box about 150 km across around ${place.name} " +
                     "(to one decimal), to find the nearest station. Nothing is asked until you tap.",
             )
             FilledTonalButton(onClick = { wantStation++ }, enabled = !stationBusy, modifier = Modifier.padding(start = 8.dp)) { EuLabel(if (stationBusy) "Finding a station…" else "Find the nearest station") }
@@ -237,35 +237,35 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
         if (useStation && stTruth != null) Fold("How this is measured", "Against measured temperatures at ${st!!.name}, ${st.km} km away", key = "accuracy-method-station") {
             Facts(
                 listOf(
-                    "What each model said" to "Its forecast for every hour, as it stood one, two and three days before that hour — Open-Meteo keeps the models' earlier runs.",
-                    "What happened" to "The air temperature measured at ${st.name} (${st.id}), ${coords(st.lat, st.lon)}${if (st.elevation.isNaN()) "" else ", ${st.elevation.roundToInt()} m above sea level"} — " +
+                    "What each model said" to "Its forecast for every hour, as it stood one, two and three days before that hour: Open-Meteo keeps the models' earlier runs.",
+                    "What happened" to "The air temperature measured at ${st.name} (${st.id}), ${coords(st.lat, st.lon)}${if (st.elevation.isNaN()) "" else ", ${st.elevation.roundToInt()} m above sea level"}, " +
                         "${st.km} km from ${place.name}. Its routine reports (METAR), one for each hour: ${stTruth.time.size} hours.",
                     "Its limits" to "Reported to the whole degree, so no model can score better than about a quarter of a degree here. " +
                         "It is the air at the airfield, not at ${place.name}: distance and height between them show up as a lean (“runs warm / cold”) shared by every model. " +
-                        "It measures temperature only — for rain days, use the reanalysis. And eight days is a short stretch of weather.",
+                        "It measures temperature only: for rain days, use the reanalysis. And eight days is a short stretch of weather.",
                     "“Off”" to "The mean absolute error: the average size of the miss, hour by hour, whichever way it went.",
                     "Fetched" to stamp(stationAt),
                     "Requests" to "${previousRunsUrl(place, models)}\n${stationsUrl(place)}\n${metarUrl(st.id)}",
                     "Sources" to "${OpenMeteo.ATTRIBUTION} (CC BY 4.0) for the forecasts; aviationweather.gov (US National Weather Service, public domain) for the station's reports.",
                 ),
             )
-        } else Fold("How this is measured", "Against the archive's reanalysis for the grid square — not a thermometer here", key = "accuracy-method") {
+        } else Fold("How this is measured", "Against the archive's reanalysis for the grid square, not a thermometer here", key = "accuracy-method") {
         Facts(
             listOf(
-                "What each model said" to "Its forecast for every hour of the period, as it stood one, two and three days before that hour — Open-Meteo keeps the models' earlier runs.",
+                "What each model said" to "Its forecast for every hour of the period, as it stood one, two and three days before that hour: Open-Meteo keeps the models' earlier runs.",
                 "What happened" to "The archive's reanalysis (the record Climate uses): a weather model's reconstruction held to the observations, for the grid square" +
                     (if (t != null && !t.gridLat.isNaN()) " at ${coords(t.gridLat, t.gridLon)}${if (t.elevation.isNaN()) "" else ", ${t.elevation.roundToInt()} m"}" else "") +
                     ". It is not a thermometer at ${place.name}: a steady offset between the square and the spot shows up as “runs warm” or “runs cold” for every model alike. " +
                     "Compare the models with each other more than against zero.",
                 "A known tilt" to "The reanalysis is produced with ECMWF's own forecasting system. A yardstick made by one of the runners is likely to flatter that runner: read ECMWF's lead here with that in mind, and weigh the others against each other.",
-                "Period" to "$start to $end — $ACCURACY_DAYS days, ending where the archive ends (about ${ARCHIVE_LAG_DAYS - 1} days back).",
+                "Period" to "$start to $end: $ACCURACY_DAYS days, ending where the archive ends (about ${ARCHIVE_LAG_DAYS - 1} days back).",
                 "“Off”" to "The mean absolute error: the average size of the miss, hour by hour, whichever way it went.",
                 "“Runs warm / cold”" to "The mean error with its sign kept: the lean that is left when the misses either way cancel.",
                 "Rain days" to "A day counts as a rain day from ${units.rain(RAIN_DAY_MM)} in all. Foreseen: forecast and it came. False alarm: forecast and it stayed under. Days with fewer than 20 known hours are left out.",
                 "What this cannot tell you" to "Thirty days is one stretch of weather: a model good in a settled month may not be in a stormy one. It is a reading to renew, not a verdict.",
                 "Fetched" to stamp(fetchedAt),
                 "Requests" to "${previousRunsUrl(place, models)}\n${truthUrl(place, start, end)}",
-                "Licence" to "${OpenMeteo.ATTRIBUTION} — CC BY 4.0.",
+                "Licence" to "${OpenMeteo.ATTRIBUTION}, CC BY 4.0.",
             ),
         )
         }

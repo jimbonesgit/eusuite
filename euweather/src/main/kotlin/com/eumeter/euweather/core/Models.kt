@@ -25,7 +25,7 @@ const val BEST_MATCH = "Best match"
 const val BEST_MATCH_LONG = "Best match of models"
 
 /** What the plain forecast is when no model is chosen. */
-const val BEST_MATCH_ABOUT = "The service picks, hour by hour, the finest model that covers this place — local high-resolution " +
+const val BEST_MATCH_ABOUT = "The service picks, hour by hour, the finest model that covers this place: local high-resolution " +
     "models for the first days, global ones further out."
 
 /** One model's hours, laid on the SAME index as the forecast it is compared with. */

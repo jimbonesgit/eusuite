@@ -144,7 +144,7 @@ class PhoneHost(private val ctx: Context, private val store: Store? = null) : We
         // The home-screen widget, offered from here: the launcher's own "add" sheet does the placing.
         val widgets = remember { android.appwidget.AppWidgetManager.getInstance(ctx) }
         if (widgets != null && widgets.isRequestPinAppWidgetSupported) Fold("Widgets", "Now, or the next day as a graph, on a home screen", key = "more-widget") {
-            Note("“Weather now”: the sky, the temperature and the one sentence — down to a single cell. “Weather graph”: the same over the next 24 hours as a graph, with the coming days under it. Either can be resized and given its own colours. While one is placed, the forecast is renewed about hourly.")
+            Note("“Weather now”: the sky, the temperature and the one sentence, down to a single cell. “Weather graph”: the same over the next 24 hours as a graph, with the coming days under it. Either can be resized and given its own colours. While one is placed, the forecast is renewed about hourly.")
             // A home screen that won't take the ask is SAID (the button did nothing, silently), with the other way in.
             var refused by remember { mutableStateOf(false) }
             fun pin(c: Class<*>) { refused = !runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, c), null, null) }.getOrDefault(false) }

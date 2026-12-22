@@ -304,7 +304,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
             val motion = withContext(Dispatchers.Default) {
                 motionBetween(FloatArray(n * n) { if (then[it] ushr 24 >= RAIN_ALPHA) 1f else 0f }, FloatArray(n * n) { if (now[it] ushr 24 >= RAIN_ALPHA) 1f else 0f }, n, n)
             }
-            if (motion == null) { prediction = null; predictNote = "Too little rain on this part of the map to tell its motion — there is nothing to predict here. Move the map and ask again."; return@LaunchedEffect }
+            if (motion == null) { prediction = null; predictNote = "Too little rain on this part of the map to tell its motion: there is nothing to predict here. Move the map and ask again."; return@LaunchedEffect }
             val minutes = (base.time - older.time) / 60f
             val (kmh, toward) = motionSpeed(motion.dx.toFloat(), motion.dy.toFloat(), minutes, patch.metresPerPixel(lat))
             val picture = withContext(Dispatchers.Default) { predictedPicture(now, n) }
@@ -476,14 +476,14 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
                     f != null -> {
                         val ago = ((System.currentTimeMillis() / 1000 - f.time) / 60).toInt()
                         Text(
-                            if (f.forecast) "Forecast for ${clockOf(f.time)} — not measured" else "Radar at ${clockOf(f.time)}" + if (ago <= 0) "" else com.eumeter.look.EuClock.ago(" · measured $ago min ago"),
+                            if (f.forecast) "Forecast for ${clockOf(f.time)}, not measured" else "Radar at ${clockOf(f.time)}" + if (ago <= 0) "" else com.eumeter.look.EuClock.ago(" · measured $ago min ago"),
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         if (f.forecast) Text("One of RainViewer's own forecast frames (its extrapolation of the radar), drawn grey to keep it apart from what was measured.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     pred != null && index >= frames.size -> {
                         val k = index - frames.size + 1
-                        Text("Predicted for ${clockOf(pred.base.time + k * 600L)} · +${k * 10} min — not measured", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Predicted for ${clockOf(pred.base.time + k * 600L)} · +${k * 10} min, not measured", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(predictionText(pred, ::clockOf, store), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -502,23 +502,23 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
             Fold("Source", "RainViewer radar · NASA satellite · OpenFreeMap base", key = "map-source") {
                 Facts(
                     listOf(
-                        "Satellite" to "NASA's GIBS: the true-colour picture from the VIIRS instrument on the NOAA-20 satellite for $satelliteDay — the cloud as it looked from orbit in the early afternoon, local time, of that day. " +
+                        "Satellite" to "NASA's GIBS: the true-colour picture from the VIIRS instrument on the NOAA-20 satellite for $satelliteDay: the cloud as it looked from orbit in the early afternoon, local time, of that day. " +
                             "One picture a day; yesterday's is the last whole one. It is a past picture under a present radar: read them as two different times.",
                         "Radar" to "RainViewer (rainviewer.com): a composite of the public weather radars of national services, redrawn as one layer. " +
-                            "It shows reflectivity — how strongly rain, snow or hail returned the beam — coloured by intensity.",
+                            "It shows reflectivity (how strongly rain, snow or hail returned the beam), coloured by intensity.",
                         "What it is not" to "A rain gauge. Radar overshoots low drizzle, is blocked by mountains, and has no coverage over much of the sea and many countries: empty is not always dry.",
                         "Next hour" to (
                             if (ownNowcast) "RainViewer's own forecast frames, as its index lists them; drawn grey."
                             else "euweather's own, worked out on this phone when asked for, and exactly this: the newest radar picture and one about half an hour older are compared over a patch of 3 × 3 map tiles " +
                                 "(zoom $PREDICT_ZOOM, about 1,200 km across at 50° north) round the middle of the map; the ONE shift that lays the older picture best on the newer is the rain's motion; " +
-                                "the newest picture is then slid on by that motion, ten minutes a step, for an hour. Everything moves together and nothing grows, fades, turns or forms — it is a ruler laid along the last half hour, not a weather model. " +
+                                "the newest picture is then slid on by that motion, ten minutes a step, for an hour. Everything moves together and nothing grows, fades, turns or forms: it is a ruler laid along the last half hour, not a weather model. " +
                                 "It costs 18 small radar tiles. The radar service lists no forecast frames of its own (its “nowcast” list is empty)." +
                                 (pred?.let { " This one: ${it.motion.dx} px east, ${it.motion.dy} px south in ${it.minutes.roundToInt()} min; the slid picture differs from the newer in ${(it.motion.miss * 100).roundToInt()}% of the patch, the unslid one in ${(it.motion.still * 100).roundToInt()}%; rain on ${(it.motion.wet * 100).roundToInt()}% of it." } ?: "")
                             ),
                         "Frames" to if (frames.isEmpty()) "" else "${frames.size}, from ${stamp(frames.first().time * 1000)} to ${stamp(frames.last().time * 1000)}; the list fetched ${stamp(fetchedAt)}.",
                         "Detail" to "Drawn by the service to zoom level $RADAR_MAX_ZOOM (roughly 1 km a pixel at this latitude and coarser further out); the map stretches it beyond that.",
-                        "A held spot's name" to "The nearest town name the map had already drawn (OpenStreetMap, from the map's own tiles), or the nearest of your places — nothing is asked of anyone for it. The coordinates stay beside it.",
-                        "Base map" to "OpenFreeMap styles over OpenStreetMap data (© OpenStreetMap contributors), drawn by MapLibre — the same as eumaps.",
+                        "A held spot's name" to "The nearest town name the map had already drawn (OpenStreetMap, from the map's own tiles), or the nearest of your places: nothing is asked of anyone for it. The coordinates stay beside it.",
+                        "Base map" to "OpenFreeMap styles over OpenStreetMap data (© OpenStreetMap contributors), drawn by MapLibre, the same as eumaps.",
                         "Place marks" to "Your saved places, each with the temperature now from its kept forecast.",
                         "Requests" to "$RADAR_INDEX\n${f?.tiles.orEmpty()}\n${satelliteTiles(satelliteDay)}",
                     ),

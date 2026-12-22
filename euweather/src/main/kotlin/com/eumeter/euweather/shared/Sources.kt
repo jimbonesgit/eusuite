@@ -61,7 +61,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
             }
         }
         if (now >= 0) item {
-            Fold("The sentence", "“${phrase(f, now) { clockText(it.hour, it.minute, h24) }}” — what it was made from", key = "source-sentence") {
+            Fold("The sentence", "“${phrase(f, now) { clockText(it.hour, it.minute, h24) }}”: what it was made from", key = "source-sentence") {
                 Facts(
                     listOf(
                         "Made from" to "The next 24 hours of precipitation (all that falls, snow as its water). An hour counts as wet from ${units.rain(WET_MM)}; it is over at the first two dry hours running. " +
@@ -77,7 +77,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
             Fold("Models compared", store.models.joinToString(", ") { it.title }, key = "source-models") {
                 Facts(
                     store.models.map { m ->
-                        m.title to (m.about + if (known.none { it.model == m }) " — gave no temperature for this place." else "")
+                        m.title to (m.about + if (known.none { it.model == m }) " It gave no temperature for this place." else "")
                     } + ("Request" to modelsUrl(place, store.models)),
                 )
             }
@@ -150,9 +150,9 @@ internal fun ForecastFacts(store: Store, place: Place, f: Forecast) {
     }
     Facts(
         listOf(
-            "Model" to (source?.let { "${it.title} — ${it.about}" } ?: "Best match — $BEST_MATCH_ABOUT The service does not say which model each hour came from; choose one under Settings › Forecast from to know exactly."),
+            "Model" to (source?.let { "${it.title}: ${it.about}" } ?: "Best match: $BEST_MATCH_ABOUT The service does not say which model each hour came from; choose one under Settings › Forecast from to know exactly."),
             "Served by" to "${OpenMeteo.ATTRIBUTION} (CC BY 4.0), from the open data of the national weather services. No account, no key.",
-            "Model grid point" to "${coords(f.gridLat, f.gridLon)}${if (f.elevation.isNaN()) "" else ", ${f.elevation.roundToInt()} m above sea level"} — the forecast is for this cell of the model, the nearest to the place.",
+            "Model grid point" to "${coords(f.gridLat, f.gridLon)}${if (f.elevation.isNaN()) "" else ", ${f.elevation.roundToInt()} m above sea level"}: the forecast is for this cell of the model, the nearest to the place.",
             "Place asked" to "${coords(place.lat, place.lon)} (${place.name}; rounded to two decimals, about a kilometre, before sending)",
             "Fetched" to stamp(f.fetchedAt),
             "Covers" to if (h.size > 0) "${h.size} hours: ${com.eumeter.common.EuDate.date(h.time.first().toLocalDate())} to ${com.eumeter.common.EuDate.date(h.time.last().toLocalDate())}, in the place's own time (${f.zone})" else "",

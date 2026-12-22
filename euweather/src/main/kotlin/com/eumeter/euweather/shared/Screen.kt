@@ -276,7 +276,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
         val age = if (have == null) Long.MAX_VALUE else System.currentTimeMillis() - have.fetchedAt
         if (age < MANNERS_MS) {
             // Asked by hand, and the forecast is under a minute old: nothing is sent — but it is SAID, not silently dropped.
-            if (wanted) st.note = "Up to date" + com.eumeter.look.EuClock.ago(" — updated ${(age / 1000).coerceAtLeast(1)} s ago")
+            if (wanted) st.note = "Up to date" + com.eumeter.look.EuClock.ago(", updated ${(age / 1000).coerceAtLeast(1)} s ago")
             return@LaunchedEffect
         }
         if (!wanted && age < STALE_MS) return@LaunchedEffect
@@ -781,7 +781,7 @@ private fun PlaceBody(
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         ) {
             if (ps.problem != null && !ps.busy) {
-                Text("No forecast yet — the weather service couldn't be reached (" + ps.problem.orEmpty().substringAfter(": ") + ").", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text("No forecast yet: the weather service couldn't be reached (" + ps.problem.orEmpty().substringAfter(": ") + ").", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 FilledTonalButton(onClick = { ps.force = true; ps.asked++ }) { EuLabel("Try again") }
             } else {
                 // Working is SHOWN working: the words alone read as a page that had stopped.
@@ -1132,7 +1132,7 @@ private fun PlaceTile(
                         )
                     }
                     Text(
-                        "Thick warm line: the forecast — ${if (store.source == null) "Best match, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}" +
+                        "Thick warm line: the forecast, ${if (store.source == null) "Best match, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}" +
                             (if (focus != null) " (faint while ${focus.title} is picked out)" else "") + ". " +
                             "Thin lines: each other model's temperature; thin steps over the rain bars: its rain. Tap a model to pick it out, again to hide it, again to bring it back.",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
@@ -1181,7 +1181,7 @@ private fun PlaceTile(
                     EuNavRow("The whole year and the climate here", onClick = { onClimate(seen) }, modifier = Modifier.padding(horizontal = 8.dp))
                 } else {
                     Note(
-                        "Thirty years of daily weather for ${place.name}, fetched once and kept: the forecast is then shown against what the date usually brings — " +
+                        "Thirty years of daily weather for ${place.name}, fetched once and kept: the forecast is then shown against what the date usually brings: " +
                             "here, behind the graph, and under each day's bar.",
                     )
                     FilledTonalButton(onClick = { st.wantClimate = true }, enabled = !st.climateBusy, modifier = Modifier.padding(start = 8.dp)) { EuLabel(if (st.climateBusy) "Getting 30 years…" else "Get it (one large request)") }
@@ -1304,7 +1304,7 @@ private fun ElsewhereTile(
             Text(placeName(other), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (of == null || of.hourly.size < 2) Text(
-            if (ost.problem != null && !ost.busy) "No forecast yet — " + ost.problem.orEmpty().substringAfter(": ") else "Getting the forecast…",
+            if (ost.problem != null && !ost.busy) "No forecast yet: " + ost.problem.orEmpty().substringAfter(": ") else "Getting the forecast…",
             Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
         )
         else PlaceTile(

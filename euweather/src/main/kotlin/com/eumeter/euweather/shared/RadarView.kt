@@ -355,7 +355,7 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
                     Text(
                         if (m.dx == 0 && m.dy == 0) "The rain hasn't measurably moved over the last ${((newestPic!!.frame.time - older!!.frame.time) / 60)} minutes."
                         else "Over the last ${((newestPic!!.frame.time - older!!.frame.time) / 60)} minutes the rain moved towards the ${bearingWord(sp.second)} at about ${store.units.wind(sp.first)} " +
-                            "(the one shift that best lays the older picture on the newer, over the whole picture — a ruler, not a forecast).",
+                            "(the one shift that best lays the older picture on the newer, over the whole picture: a ruler, not a forecast).",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
                 }
@@ -363,7 +363,7 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
                 if (pic != null) failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
                 Text(
                     "Measured, not forecast: what national weather radars saw falling, every ten minutes over the last two hours. " +
-                        "Empty is not always dry — radar overshoots low drizzle, is blocked by mountains and does not reach much of the sea and many countries. " +
+                        "Empty is not always dry: radar overshoots low drizzle, is blocked by mountains and does not reach much of the sea and many countries. " +
                         "No map under it here: the rings are distances from ${place.name}.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
                 )
@@ -373,10 +373,10 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
         Fold("Source", "RainViewer radar · zoom ${patch.z} · 9 tiles a picture", key = "radar-source-${place.key}", boxed = false) {
             Facts(
                 listOf(
-                    "Radar" to "RainViewer (rainviewer.com): a composite of the public weather radars of national services, redrawn as one layer. It shows reflectivity — how strongly rain, snow or hail returned the beam — coloured by intensity.",
+                    "Radar" to "RainViewer (rainviewer.com): a composite of the public weather radars of national services, redrawn as one layer. It shows reflectivity (how strongly rain, snow or hail returned the beam), coloured by intensity.",
                     "This picture" to "The 3 × 3 tiles at zoom ${patch.z} round ${place.name} (tiles ${patch.x0}–${patch.x0 + 2} across, ${patch.y0}–${patch.y0 + 2} down), cut to $RADAR_KM km either side; about ${(patch.metresPerPixel(place.lat) / 1000 * 10).roundToInt() / 10.0} km a pixel here.",
                     "Read from it" to "An echo is a pixel the service drew (opacity over 15%). The share within 25 and 50 km counts those pixels inside each ring; the nearest is the closest such pixel to the middle.",
-                    "What leaves this ${host.device}" to "The tiles' addresses: the zoom and two tile numbers, each tile about 200 km across — no finer position than that.",
+                    "What leaves this ${host.device}" to "The tiles' addresses: the zoom and two tile numbers, each tile about 200 km across, no finer position than that.",
                     "Requests" to "$RADAR_INDEX\n${frame?.let { tileUrl(it.tiles, patch.z, patch.x0 + 1, patch.y0 + 1) } ?: ""}",
                 ),
             )
@@ -391,7 +391,7 @@ private fun clockOfFrame(f: RadarFrame, zone: ZoneId?, h24: Boolean): String =
 /** What the pixels say, in words: "Rain over 12% of the ground within 25 km; the nearest 8 km west." */
 private fun radarWords(r: RadarRead, store: Store): String = when {
     r.nearestKm.isNaN() -> "No echo within $RADAR_KM km."
-    r.within25 > 0f -> "Echoes over ${pct(r.within25)} of the ground within 25 km, ${pct(r.within50)} within 50 km" + if (r.nearestKm < 2f) " — over the place itself." else "; the nearest ${r.nearestKm.roundToInt()} km ${bearingWord(r.nearestBearing)}."
+    r.within25 > 0f -> "Echoes over ${pct(r.within25)} of the ground within 25 km, ${pct(r.within50)} within 50 km" + if (r.nearestKm < 2f) ", over the place itself." else "; the nearest ${r.nearestKm.roundToInt()} km ${bearingWord(r.nearestBearing)}."
     else -> "Nothing within 25 km" + (if (r.within50 > 0f) "; echoes over ${pct(r.within50)} of the ground within 50 km" else "") + "; the nearest ${r.nearestKm.roundToInt()} km ${bearingWord(r.nearestBearing)}."
 }
 
