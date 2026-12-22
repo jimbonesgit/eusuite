@@ -698,6 +698,58 @@ news, never unread), so a message the link already brought stays one copy; a del
 row it landed on here. Everything carried is searched like the rest. Code: `shared/ThreadCarry.kt` (both),
 `PhoneCarry.kt` (phone), `DeskCarry.kt` (computer).
 
+## The computer caught up with the phone (2026-12-22)
+
+Jim, 2026-12-22: "Undone stuff should be done", and the computer's eumessages was behind the phone's.
+The two were read side by side, and what the phone had and the computer did not was built, the phone's
+words, order and behaviour kept. What is a rule or a word is now ONE file both compile
+(`eumessages/…/eumessages/shared/`); what is a window is the computer's own.
+
+| The phone has | The computer before | Now |
+|---|---|---|
+| A search lists what was found by date | the same | **Both: the people first** (a name that matches stands above a message that does; each part newest first). `shared/Search.kt` `peopleFirst`, used by both stores |
+| Answer later: a time and a word to yourself; the row and the thread say so; it comes back unread with a notification; "Dealt with" | the columns only (carried by eusync) | built: menu, dialog (the phone's four moments, "Pick a time…" asks a typed time), the row's line, the thread's line, the notification |
+| Send later (the clock beside Send); the waiting rows with Send now / Take back | nothing | built. A message due while nothing can take it WAITS and says so, never sent blind, as on the phone |
+| The wait before sending, with Undo (Settings › Sending) | nothing | built (Settings › Reading and sending) |
+| Rounds: notifications held until chosen times, the held line with "Open now", the gear's switch | nothing | built, for what eumessages itself notifies on the computer. Always through still comes at once |
+| The mirror (what arrived, eight weeks, every figure opens its messages) | nothing | built: the phone's screen moved to `shared/MirrorView.kt`, both draw it; what differs (the word "phone"/"computer", "Tap"/"Click", the icons) comes in through `MirrorHost` |
+| A conversation's menu: Pin to top, Mark read, Answer later…, Mute (with its honest line), Archive, More… | another order and other words, Mute two levels down | the phone's order and words |
+| Muted: a grey count, never amber | amber | grey |
+| "Also in": the same person in other apps, above the thread | nothing | built (by number, as the phone) |
+| A message that did not go: "Put back in the box", "Remove" | "Remove" only | both |
+| Appearance: Theme colour, Text size, Rows, Messages | "Compact rows" and other words | the phone's labels and choices |
+
+Shared now (one copy): `Moments` (the later moments, a typed time), `Rounds` (the times, the next one, whether
+one is due, the round's words), `LaterWords` (every word of Answer later, Send later, Sending, the three
+notification choices, what Mute says), `MirrorRows`, `Reflection`, `MirrorView`, `Search.peopleFirst`. The
+computer's own: `DeskLater.kt` (the engine: one timer armed for the next thing that waits and none when nothing
+does, so nothing ticks in an idle window), `LaterDesk.kt` (its dialogs, rows and settings).
+
+On the way, one fault of the phone's was put right: taking back a waiting message while something was typed
+dropped its words. They are joined to the box now, on both.
+
+**Cannot exist on a computer, on purpose:** being the default SMS app, Android's notification access (the
+computer reads the desktop's notification bus instead), the contacts permission, the widget and the launcher's
+shortcuts, senders' faces in groups and several photos (a desktop notification carries neither), the "mark read
+there too" switch (the phone follows its own rule), the "a tap opens here" switch (the computer always opens
+here: "Where a tap in the shared inbox goes", rule 3).
+
+**Still lacking on the computer (not built in this pass):**
+
+- a long conversation is read whole at each change (the phone reads it by pages);
+- a picture opened full size;
+- "Also in eumeter's reminders" in Answer later;
+- the Messages switch (the app's own messages off), Notifications passed over, "Let eumeter record these";
+- Earlier messages brought in from a file (Signal's, a WhatsApp chat export);
+- the picture behind, and the classic motion (the computer has no transitions);
+- Edited / Deleted by the sender marks, reactions, a file attached, suggested replies, sharing into eumessages;
+- the linked Signal device's doors (answer, edit, take back), which the phone itself has never run for real.
+
+**Never tried:** everything above was run in tests on made-up people with a clock of the test's own, and drawn
+off-screen; never in Jim's own window with real notifications, never with a real phone link, a real WhatsApp
+or Signal page, or GNOME's own do-not-disturb. A round's "Open now" on the computer brings what was held
+without a notification (the window is already in front); the phone posts one.
+
 ## Notifications from eumessages itself
 
 Unchanged switch ("eumessages delivers the notifications"). For texts while

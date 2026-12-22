@@ -392,7 +392,20 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         awaiting[n.sender + "/" + n.cookie] = landed.conv
         if (awaiting.size > 200) awaiting.clear()
         // only in the bell: eumessages' own notification is held too (the program's was kept and taken down)
-        if (landed.fresh > 0 && (store.deliver || throughWhileQuiet(landed.conv)) && mayDeliver(landed.conv)) deliver(landed.conv)
+        if (landed.fresh > 0 && (store.deliver || throughWhileQuiet(landed.conv)) && mayDeliver(landed.conv)) announce(landed.conv)
+    }
+
+    /** Messages are being held for a round (DeskLater; null = no rounds here: tests, or before it starts). */
+    @Volatile var rounds: DeskLater? = null
+
+    /**
+     * A new message's own notification: raised now, or HELD FOR THE NEXT ROUND while the person keeps rounds
+     * (Settings › Notifications › Rounds, the phone's rule). A conversation set "always through" is never held.
+     * The message is in the inbox all along, unread.
+     */
+    internal fun announce(conv: Long) {
+        val r = rounds
+        if (r != null && r.holding() && store.conv(conv)?.through != true) r.hold(conv) else deliver(conv)
     }
 
     /** A call or voice channel in this notification: landed, and its id followed so its closing ends it. False = not a call. */

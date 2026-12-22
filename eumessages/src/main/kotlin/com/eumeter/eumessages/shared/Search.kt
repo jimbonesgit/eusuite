@@ -47,6 +47,13 @@ object Search {
     fun snippetAll(words: List<String>): Pair<String, List<String>> =
         words.joinToString(" AND ") { "text LIKE ? ESCAPE '\\'" } to words.map(::like)
 
+    /**
+     * PEOPLE FIRST (Jim, 2026-12-20: search works the same on the phone and the computer, people first): of what a
+     * search found, the conversations whose NAME holds every word stand before those found by a message, each
+     * part in the order it came (pinned, then newest). [byName] = the hit has no message line to show.
+     */
+    fun <T> peopleFirst(hits: List<T>, byName: (T) -> Boolean): List<T> = hits.filter(byName) + hits.filterNot(byName)
+
     fun snippetAny(words: List<String>): Pair<String, List<String>> =
         "(" + words.joinToString(" OR ") { "text LIKE ? ESCAPE '\\'" } + ")" to words.map(::like)
 }

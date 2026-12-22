@@ -1507,7 +1507,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                     add(Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest)))
                 }
             }
-        }
+        // a search lists the people first: who is named so, then where the words were said (shared/Search.kt)
+        }.let { hits -> if (words.isEmpty()) hits else Search.peopleFirst(hits) { it.snippet == null } }
     }
 
     /** The newest message holding every word in [words]; failing that, the newest holding any. */

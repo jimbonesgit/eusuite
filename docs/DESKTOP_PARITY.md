@@ -257,6 +257,12 @@ state, multi-select, mark all read and the tile grid on both, so this
 audit leaves eumessages alone. On purpose phone only: being the default
 SMS app (Android telephony), and the Signal linked device for now.
 
+**2026-12-22, the computer caught up:** Answer later, Send later and the wait
+with Undo, rounds, the mirror, the phone's menu and Appearance words, "Also
+in", people first in a search (both). The side-by-side list, what is shared,
+what the computer still lacks and what was never tried in a real window:
+docs/EUMESSAGES_CLIENTS.md, "The computer caught up with the phone".
+
 ## eubrowser
 
 Firefox plus our layer on both. Governed by `eubrowser/CLAUDE.md`; no gap

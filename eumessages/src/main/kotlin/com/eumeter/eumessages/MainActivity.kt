@@ -1178,11 +1178,8 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
         title = { Text("Notifications") },
         text = {
             Column {
-                for ((state, label, what) in listOf(
-                    Triple(0, "As usual", "Notified like everything else: at once, or at the next round if you keep rounds."),
-                    Triple(2, "Always through", "Notified at once, even between rounds — and while notifications show only in eumeter's bell (a room, a session, or always)."),
-                    Triple(1, "Muted", "Its messages arrive and wait in the inbox, counted in grey. eumessages raises nothing for them."),
-                )) Column(Modifier.fillMaxWidth().clickable { notifying = false; scope.launch(Dispatchers.IO) { store.setNotify(c.id, state) } }.padding(vertical = 9.dp)) {
+                // (one wording for the phone and the computer: shared/Moments.kt LaterWords.NOTIFY)
+                for ((state, label, what) in LaterWords.NOTIFY) Column(Modifier.fillMaxWidth().clickable { notifying = false; scope.launch(Dispatchers.IO) { store.setNotify(c.id, state) } }.padding(vertical = 9.dp)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c.notify == state) FontWeight.Bold else FontWeight.Normal, color = if (c.notify == state) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1250,12 +1247,7 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
  * itself (texts as the SMS app, a linked Signal one-to-one): nothing else announces it. [takenDown] = eumessages
  * delivers the notifications and takes the apps' own down.
  */
-internal fun muteWords(muted: Boolean, app: String, own: Boolean, takenDown: Boolean): String = when {
-    muted -> "Muted: counted in grey, nothing raised"
-    own -> "No sound, no notification; a grey count"
-    takenDown -> "eumessages stays silent. $app's own sound comes first: mute it there too"
-    else -> "eumessages stays silent. $app itself may still sound: mute it there too"
-}
+internal fun muteWords(muted: Boolean, app: String, own: Boolean, takenDown: Boolean): String = LaterWords.mute(muted, app, own, takenDown)   // one wording, the computer's too
 
 /**
  * THE EMPTY INBOX'S SETUP CARD (docs/USABILITY_2026-11-21.md U23, F4). The ways messages reach eumessages, each a
@@ -1743,8 +1735,9 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
                     else handOver(p.text) { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) } }
                 }) { EuLabel(if (canReply) "Send now" else "Send in $app") }
                 TextButton(onClick = {
-                    // taken back: the words return to the composer if it is empty, and are never lost otherwise
-                    if (draft.isBlank()) draft = p.text
+                    // taken back: the words return to the composer, joined to what is being written there (they were
+                    // dropped when the composer held something: found 2026-12-22, porting this to the computer)
+                    draft = listOf(draft, p.text).filter { it.isNotBlank() }.joinToString("\n")
                     scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) }
                 }) { EuLabel(if (!p.waiting && left < 90) "Undo" else "Take back") }
             }

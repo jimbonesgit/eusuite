@@ -191,20 +191,8 @@ fun RoundsSettings(store: Store, rounds: String, deliver: Boolean) {
 }
 
 /** The usual moments for "later", from now: only the ones still ahead. */
-fun laterMoments(now: Long = System.currentTimeMillis()): List<Pair<String, Long>> {
-    fun at(daysAhead: Int, hour: Int, weekday: Int? = null): Long = Calendar.getInstance().run {
-        timeInMillis = now
-        if (weekday != null) { while (get(Calendar.DAY_OF_WEEK) != weekday || timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1) } else add(Calendar.DAY_OF_YEAR, daysAhead)
-        set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        timeInMillis
-    }
-    return listOfNotNull(
-        "In an hour" to now + 3600_000L,
-        ("This evening" to at(0, 19)).takeIf { it.second - now > 3600_000L },
-        "Tomorrow morning" to at(1, 8),
-        "At the weekend" to at(0, 10, Calendar.SATURDAY),
-    )
-}
+/** (The rule is shared with the computer: shared/Moments.kt.) */
+fun laterMoments(now: Long = System.currentTimeMillis()): List<Pair<String, Long>> = Moments.later(now)
 
 /** Asks the system's clock for a time; the next moment that time comes round is what is chosen. */
 fun pickTime(context: Context, chosen: (Long) -> Unit) {

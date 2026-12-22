@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Edit
@@ -237,6 +238,9 @@ fun main(args: Array<String>) {
     link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
     // the phone's messages carried sealed by eusync (Settings › Phone › Through eusync; off until switched on)
     link.carry = DeskCarry(store).also { it.start() }
+    // what happens later (DeskLater): a message's time, a conversation to answer coming back, the rounds
+    val later = DeskLater(store, canSend = { deskCanSend(link, it) }, send = { c, t -> deskSend(store, link, c, t) },
+        tell = { title, words, _ -> bus.tell(title, words) }, mayTell = { bus.mayDeliver(it) }).also { bus.rounds = it; it.start() }
     // eumail's mail, read through its door when the inbox shows it (DeskEumail; nothing of it kept here)
     val mail = DeskEumail(store)
     // a Mark all read whose Undo time passed while eumessages was closed goes now; the rest when theirs comes
@@ -299,7 +303,7 @@ fun main(args: Array<String>) {
         // its page lent to another family app: drawn there, in a window of its own (eu-look/desktop OnePageTabs)
         val lentKeys = remember { WindowKeys() }
         com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eumessages-icon.png")) {
-            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = lentKeys)
+            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = lentKeys, later = later)
         }
         Window(
             onCloseRequest = { closeWindow() },
@@ -313,7 +317,7 @@ fun main(args: Array<String>) {
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eumessages"); onDispose { m.close() } }
             LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
             androidx.compose.runtime.CompositionLocalProvider(LocalFrame provides window) {
-                com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = keys) }
+                com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = keys, later = later) }
             }
         }
     }
@@ -341,6 +345,8 @@ private sealed interface Pane {
     data object Settings : Pane
     /** Starting a conversation (NewChat.kt). */
     data object New : Pane
+    /** The mirror (Settings › What is kept): when messages reach the person, and through which programs. */
+    data object Mirror : Pane
 }
 
 /** The home's own steps back, for Esc wherever the caret is ([Inbox] sets them). */
@@ -357,20 +363,11 @@ fun App(
     mail: DeskEumail? = null,
     /** The window's keys (null = no window: tests; the keys then work while something inside holds the caret). */
     keys: WindowKeys? = null,
-    send: (Conv, String) -> Outcome = { c, t ->
-        when {
-            // through the service's own page in eubrowser: no phone needed. "Sending…" until the page says it went.
-            link?.web?.canSend(c) == true -> { link.web!!.send(c, t); Outcome() }
-            // through the phone: "Sending…" until the phone says it went
-            link != null && link.canSend(c) -> { link.send(c, t); Outcome() }
-            // no route of eumessages' own: handed to the program (Hand) — never written down as sent
-            else -> {
-                val why = if (link != null && link.chosen && Sources.label(c.pkg).isNotBlank() && (c.pkg == Sources.SIGNAL || c.pkg == Sources.WHATSAPP || !c.key.startsWith("t:")))
-                    (if (link.up) "Your phone holds no way to answer ${c.title} right now (it gets one with their next message). " else "Your phone is not in reach. ") else ""
-                Hand.send(store, c, t).let { Outcome(why + it.words, kept = !it.opened) }
-            }
-        }
-    },
+    /** Enter, by whatever route there is now (DeskLater.kt deskSend), and whether eumessages can send by itself. */
+    send: (Conv, String) -> Outcome = { c, t -> deskSend(store, link, c, t) },
+    canSend: (Conv) -> Boolean = { deskCanSend(link, it) },
+    /** What happens later (DeskLater): rounds held, messages waiting for their time. Null = none (tests). */
+    later: DeskLater? = null,
 ) {
     val look by Look.state.collectAsState()
     var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else if (startNew) Pane.New else startOpen?.let { Pane.Thread(it, startFind) } ?: Pane.None) }
@@ -402,6 +399,7 @@ fun App(
     /** One step back inside the home (out of arranging; what narrows a place off): true = there was one. */
     val homeBack = remember { HomeBack() }
     var settingsPages by remember { mutableStateOf<com.eumeter.look.EuSettingsState?>(null) }
+    val mirrorStep = remember { arrayOf<() -> Boolean>({ false }) }
     fun goBack(): Boolean {
         val p = pane
         return when {
@@ -411,6 +409,8 @@ fun App(
             p is Pane.Thread && p.find != null -> { pane = p.copy(find = null); true }
             // in the settings: a group's page back to the groups, a search cleared, before the settings close
             p == Pane.Settings && settingsPages?.back() == true -> true
+            // the mirror: out of a figure's rows first, then back to the settings it was opened from
+            p == Pane.Mirror -> { if (!mirrorStep[0]()) pane = Pane.Settings; true }
             p != Pane.None -> { pane = Pane.None; true }
             else -> homeBack.step()
         }
@@ -438,7 +438,7 @@ fun App(
                     Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
                         open = { id, find -> pane = Pane.Thread(id, find) }, openAt = { id, msg -> pane = Pane.Thread(id, at = msg) }, openItself = { pane = Pane.Program(it) },
                         toLink = { settingsAt = "WhatsApp and Signal on this computer"; pane = Pane.Settings }, settings = { settingsAt = null; pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
-                        new = { pane = Pane.New }, quit = quit, delete = delete, homeBack = homeBack)
+                        new = { pane = Pane.New }, quit = quit, delete = delete, homeBack = homeBack, engine = later)
                     Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         when (val p = pane) {
@@ -447,14 +447,15 @@ fun App(
                                 // fresh at each opening: the groups, no search
                                 val pages = com.eumeter.look.rememberEuSettingsState(open = settingsAt?.let { "linked" }, focus = settingsAt)
                                 androidx.compose.runtime.DisposableEffect(pages) { settingsPages = pages; onDispose { if (settingsPages === pages) settingsPages = null } }
-                                SettingsPane(store, bus, link, mail, quit, pages, close = { pane = Pane.None })
+                                SettingsPane(store, bus, link, mail, quit, pages, openMirror = { pane = Pane.Mirror }, close = { pane = Pane.None })
                             }
+                            Pane.Mirror -> DeskMirror(store, open = { pane = Pane.Thread(it) }, step = { mirrorStep[0] = it }, back = { settingsAt = null; pane = Pane.Settings })
                             is Pane.Program -> ProgramPane(store, p.pkg, close = { pane = Pane.None })
                             Pane.New -> NewPane(store, link, open = { pane = Pane.Thread(it) }, close = { pane = Pane.None })
                             // keyed: another conversation is a fresh pane, never the last one's rows while its own load
                             is Pane.Thread -> androidx.compose.runtime.key(p.id, p.at) {
                                 ThreadPane(store, bus, link, p.id, p.at, p.find, { f -> (pane as? Pane.Thread)?.takeIf { it.id == p.id }?.let { pane = it.copy(find = f) } },
-                                    findFocus, told, send, delete, gone = { pane = Pane.None })
+                                    findFocus, told, send, delete, gone = { pane = Pane.None }, canSend = canSend, openOther = { pane = Pane.Thread(it) })
                             }
                         }
                     }
@@ -485,6 +486,10 @@ internal fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () ->
     return state
 }
 
+/** The store's change count, as a key for what must be asked again when anything changes. */
+@Composable
+private fun v0(store: Store): Int = store.version.collectAsState().value
+
 /** A conversation not read yet (as against one that is gone). */
 private val NOT_YET = Any()
 
@@ -500,7 +505,7 @@ private fun Inbox(
     /** …at one of its messages; a program itself; linking one (Settings). */
     openAt: (Long, Long) -> Unit, openItself: (String) -> Unit, toLink: (String) -> Unit,
     settings: () -> Unit, new: () -> Unit, quit: () -> Unit, delete: (List<Conv>) -> Unit,
-    homeBack: HomeBack = HomeBack(),
+    homeBack: HomeBack = HomeBack(), engine: DeskLater? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val chips = LocalChips.current
@@ -656,6 +661,13 @@ private fun Inbox(
                 // each program for itself is the home; the shared inbox is one more place, by this switch
                 if (placesOn) Switch(Places.INBOX_SWITCH, look.inbox) { on -> Look.set(store) { it.copy(inbox = on) }; if (on) go(Places.INBOX) else clear() }
                 Divider()
+                // the phone's two: who notifies, and whether notifications are held for the rounds
+                val deliver = store.deliver
+                Switch("eumessages notifies", deliver) { store.deliver = it; store.onLater?.invoke() }
+                Switch("Rounds", deliver && store.roundsOn && store.roundTimes.isNotBlank(), enabled = deliver) { on ->
+                    if (on && store.roundTimes.isBlank()) store.rounds = com.eumeter.eumessages.Rounds.THREE_A_DAY else { store.roundsOn = on; store.onLater?.invoke() }
+                }
+                Divider()
                 Action("Quit eumessages") { quit() }
             }
         }
@@ -669,6 +681,9 @@ private fun Inbox(
                 if (query.isEmpty()) Text(if (inApp != null) "Search in ${Sources.label(inApp)}" else "Search names and messages", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                 BasicTextField(query, ::search, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary),
                     modifier = Modifier.fillMaxWidth().focusRequester(searchBox))
+        // a round in waiting (the phone's line): how many are held, and when they come
+        // (opened: the shared inbox's unread where it is on; without it All apps, whose orbs say where they are)
+        HeldLine(store, engine) { if (stripOn) go(if (look.inbox) Places.INBOX else Places.APPS); clear(); unreadOnly = look.inbox }
             }
             // the way out of a search is on the box itself
             if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear search", Modifier.clip(CircleShape).clickable { search("") }.size(18.dp), tint = c.onSurfaceVariant)
@@ -978,7 +993,12 @@ internal fun ConvRow(
                         style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal)
                     // the small marks have their names on demand (a rest of the pointer)
                     if (c.pinned) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Pinned", mouse = true) { Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
-                    if (c.quiet) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Quiet: nothing is raised for it", mouse = true) { Icon(Icons.Outlined.NotificationsOff, "Quiet", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
+                    // TO ANSWER LATER (the phone's line): when it comes back, and the word the person left themselves
+                    c.remindAt > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Schedule, null, Modifier.size(14.dp), tint = colors.primary); Spacer(Modifier.width(4.dp))
+                        Text(com.eumeter.eumessages.LaterWords.toAnswer(momentLabel(c.remindAt), c.remindNote), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.primary)
+                    }
+                    if (c.quiet) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Muted: counted in grey, nothing raised", mouse = true) { Icon(Icons.Outlined.NotificationsOff, "Muted", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
                 }
                 when {
                     // A MESSAGE HERE DID NOT GO: said on the row, so it is seen without opening the conversation
@@ -994,78 +1014,100 @@ internal fun ConvRow(
                     else -> {
                         val who = when { c.lastOut -> "You: "; c.group && c.lastSender.isNotEmpty() -> c.lastSender + ": "; else -> "" }
                         Text(who + c.lastText.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium, color = if (unread) colors.onSurface else colors.onSurfaceVariant)
+                            style = MaterialTheme.typography.bodyMedium, color = if (unread && !c.quiet) colors.onSurface else colors.onSurfaceVariant)
                     }
                 }
                 if (showSource) Text(Sources.label(c.pkg), style = MaterialTheme.typography.labelSmall, color = colors.secondary)
             }
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(shortWhen(c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread) colors.primary else colors.onSurfaceVariant)
+                Text(shortWhen(c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread && !c.quiet) colors.primary else colors.onSurfaceVariant)
                 if (unread) {
                     Spacer(Modifier.height(4.dp))
-                    // a muted conversation's count is a plain grey figure: it is not news (the phone's rule)
-                    if (c.quiet) Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    else Box(Modifier.clip(CircleShape).background(accentBrush()).padding(horizontal = 7.dp, vertical = 1.dp)) {
-                        Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = onAccent())
+                    // a MUTED conversation keeps its count, in grey: it raised nothing, and it is not lost either (the phone's pill)
+                    Box(Modifier.clip(CircleShape).then(if (c.quiet) Modifier.background(colors.surfaceVariant) else Modifier.background(accentBrush())).padding(horizontal = 7.dp, vertical = 1.dp)) {
+                        Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (c.quiet) colors.onSurfaceVariant else onAccent())
                     }
                 }
             }
             // the row's menu has a door that can be seen (a right click is the shortcut, not the only way)
-            EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, Modifier.size(36.dp), tint = colors.onSurfaceVariant, tooltip = EuMouseTooltip)
+            EuIconAction(Icons.Outlined.MoreVert, "More for ${c.title}", { menu = true }, Modifier.size(36.dp), tint = colors.onSurfaceVariant, tooltip = EuMouseTooltip)
         }
         ConvMenu(store, bus, c, menu, { menu = false }, delete, link)
     }
 }
 
-/** What can be done with a conversation — the same list from the inbox row (right click) and from inside the thread. */
+/**
+ * What can be done with a conversation: the same list from the inbox row (⋮, or a right click) and from inside the
+ * thread. THE PHONE'S MENU, in its order and words (2026-12-22): the plain things first (pin, read, answer later,
+ * mute, archive), everything else behind one More. Two items are the computer's own: the number (a desktop
+ * notification carries none, so it is typed once) and "This is a group" (it cannot always tell).
+ */
 @Composable
-private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, delete: (List<Conv>) -> Unit, link: Link? = null) {
+internal fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, delete: (List<Conv>) -> Unit, link: Link? = null) {
     val chips = LocalChips.current
     var more by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
-    DropdownMenu(shown && !more, onDismissRequest = close) {
+    LaunchedEffect(shown) { if (!shown) more = false }
+    val app = Sources.label(c.pkg)
+    val tile = remember(shown, c.id) { if (shown) store.tiles().firstOrNull { it.kind == "conv" && it.ref == c.id.toString() } else null }
+    fun act(block: () -> Unit) { close(); block() }
+    DropdownMenu(shown, onDismissRequest = close) {
+        com.eumeter.look.EuMenuItem({ EuLabel(if (c.pinned) "Unpin" else "Pin to top") }, { act { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in the phone" / "Here only · Signal stays unread there"
         val line = if (c.unread > 0) DeskHeldRead.reach(link, c).let { (told, stays) -> com.eumeter.eumessages.ReadReach.readLine(told, stays) }
             else com.eumeter.eumessages.ReadReach.unreadLine(null)
         com.eumeter.look.EuMenuItem({
             Column {
-                Text(if (c.unread > 0) "Mark read" else "Mark unread")
-                Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                EuLabel(if (c.unread > 0) "Mark read" else "Mark unread")
+                if (line.isNotEmpty()) EuLabel(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }, { close(); if (c.unread > 0) Reading.markRead(store, bus, link, c) else store.markUnread(c.id) })
-        com.eumeter.look.EuMenuItem({ Text(if (c.pinned) "Unpin" else "Pin") }, { close(); store.setPinned(c.id, !c.pinned) })
-        com.eumeter.look.EuMenuItem({ Text(when (c.notify) { 1 -> "Notifications: quiet"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { close(); dialog = "notify" })
-        com.eumeter.look.EuMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { close(); store.setArchived(c.id, !c.archived) })
-        com.eumeter.look.EuMenuItem({ Text("More…") }, { more = true })
-    }
-    DropdownMenu(shown && more, onDismissRequest = { more = false; close() }) {
-        fun pick(d: String) { more = false; close(); dialog = d }
-        com.eumeter.look.EuMenuItem({ Text(if (c.addr.isBlank()) "Their number…" else "Number: ${c.addr}") }, { pick("number") })
-        com.eumeter.look.EuMenuItem({ Text(if (c.group) "Not a group" else "This is a group") }, { more = false; close(); store.setGroup(c.id, !c.group) })
-        com.eumeter.look.EuMenuItem({ Text("Colour…") }, { pick("colour") })
-        com.eumeter.look.EuMenuItem({ Text(if (c.space.isEmpty()) "Group under…" else "Grouped under ${c.space}") }, { pick("group") })
-        com.eumeter.look.EuMenuItem({ Text("Details") }, { pick("details") })
-        // a mail row's own way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
-        if (DeskEumail.isMailSource(c.pkg)) com.eumeter.look.EuMenuItem({ Text(MailView.STOP_TITLE) }, { more = false; close(); stopShowingMail(store, null, chips) })
-        // the destructive item last, after a divider (FAMILY_UI §6), as on the phone
-        androidx.compose.material3.HorizontalDivider()
-        com.eumeter.look.EuMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { pick("delete") })
+        }, { act { if (c.unread > 0) Reading.markRead(store, bus, link, c) else store.markUnread(c.id) } })
+        com.eumeter.look.EuMenuItem({ EuLabel(if (c.remindAt > 0) "To answer ${momentLabel(c.remindAt)}" else com.eumeter.eumessages.LaterWords.ANSWER_LATER) }, { close(); dialog = "later" })
+        // MUTE, on the first level: messages still arrive and are counted in grey. What it does not silence is said.
+        com.eumeter.look.EuMenuItem({
+            Column {
+                EuLabel(if (c.quiet) "Unmute" else "Mute")
+                Text(com.eumeter.eumessages.LaterWords.mute(c.quiet, app, own = false, takenDown = store.deliver && store.takeOver), Modifier.widthIn(max = 240.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }, { act { store.setNotify(c.id, if (c.quiet) 0 else 1) } })
+        if (!more) {
+            com.eumeter.look.EuMenuItem({ EuLabel(if (c.archived) "Unarchive" else "Archive") }, { act { store.setArchived(c.id, !c.archived) } })
+            // the plain things above; everything else behind one More
+            com.eumeter.look.EuMenuItem({ EuLabel("More…") }, { more = true })
+        } else {
+            fun pick(d: String) { close(); dialog = d }
+            com.eumeter.look.EuMenuItem({ EuLabel(when (c.notify) { 1 -> "Notifications: muted"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { pick("notify") })
+            com.eumeter.look.EuMenuItem({ EuLabel("Colour…") }, { pick("colour") })
+            com.eumeter.look.EuMenuItem({ EuLabel(if (tile != null) "Take off the grid" else "Put on the grid") }, { act { if (tile != null) store.removeTile(tile.id) else store.addTile("conv", c.id.toString()) } })
+            com.eumeter.look.EuMenuItem({ EuLabel(if (c.addr.isBlank()) "Their number…" else "Number: ${c.addr}") }, { pick("number") })
+            com.eumeter.look.EuMenuItem({ EuLabel(if (c.group) "Not a group" else "This is a group") }, { act { store.setGroup(c.id, !c.group) } })
+            com.eumeter.look.EuMenuItem({ EuLabel(if (c.space.isEmpty()) "Group under…" else "Grouped under ${c.space}") }, { pick("group") })
+            // a mail row's own way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
+            if (DeskEumail.isMailSource(c.pkg)) com.eumeter.look.EuMenuItem({ EuLabel(MailView.STOP_TITLE) }, { act { stopShowingMail(store, null, chips) } })
+            com.eumeter.look.EuMenuItem({ EuLabel("Details") }, { pick("details") })
+            com.eumeter.look.EuMenuItem({ EuLabel(if (c.archived) "Unarchive" else "Archive") }, { act { store.setArchived(c.id, !c.archived) } })
+            // the destructive item last, after a divider (FAMILY_UI §6), as on the phone
+            androidx.compose.material3.HorizontalDivider()
+            com.eumeter.look.EuMenuItem({ EuLabel("Delete…", color = MaterialTheme.colorScheme.error) }, { pick("delete") })
+        }
     }
     when (dialog) {
-        // the phone's chooser, word for word (eumessages MainActivity)
+        "later" -> LaterDialog(store, c) { dialog = "" }
+        // the phone's chooser, word for word (shared LaterWords.NOTIFY)
         "notify" -> AlertDialog(
             onDismissRequest = { dialog = "" }, title = { Text("Notifications") },
             text = {
                 Column {
-                    for ((state, label, what) in NotifyChoices) Column(Modifier.fillMaxWidth().clickable { dialog = ""; store.setNotify(c.id, state) }.padding(vertical = 9.dp)) {
+                    for ((state, label, what) in com.eumeter.eumessages.LaterWords.NOTIFY) Column(Modifier.fillMaxWidth().clickable { dialog = ""; store.setNotify(c.id, state) }.padding(vertical = 9.dp)) {
                         Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c.notify == state) FontWeight.Bold else FontWeight.Normal,
                             color = if (c.notify == state) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
-            confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
+            confirmButton = { TextButton({ dialog = "" }) { EuLabel("Close") } },
         )
         "number" -> {
             var text by remember { mutableStateOf(c.addr) }
@@ -1073,41 +1115,41 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
                 onDismissRequest = { dialog = "" }, title = { Text("Number for ${c.title}") },
                 text = {
                     Column {
-                        Text("With country code, as in +44 7700 900123. With it, eumessages can open this chat itself when you write to them.", style = MaterialTheme.typography.bodyMedium)
+                        Text("With country code, as in +44 7700 900123. With it, eumessages can open this chat itself when you write to them, and shows the same person's conversations in other programs.", style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(10.dp))
                         com.eumeter.look.EuOutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                 },
-                confirmButton = { TextButton({ store.setAddr(c.id, text); dialog = "" }) { Text("Save") } },
-                dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
+                confirmButton = { TextButton({ store.setAddr(c.id, text); dialog = "" }) { EuLabel("Save") } },
+                dismissButton = { TextButton({ dialog = "" }) { EuLabel("Cancel") } },
             )
         }
         "colour" -> AlertDialog(
-            onDismissRequest = { dialog = "" }, title = { Text("Colour for ${c.title}") },
-            text = { ColourRow(c.color.ifBlank { null }) { store.setColor(c.id, it.orEmpty()); dialog = "" } },
-            confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
+            onDismissRequest = { dialog = "" }, title = { Text("Colour") },
+            text = {
+                Column {
+                    Text("This conversation in a colour of its own: its messages, its tile on the grid.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    ColourRow(c.color.ifBlank { null }) { store.setColor(c.id, it.orEmpty()); dialog = "" }
+                }
+            },
+            confirmButton = { TextButton({ dialog = "" }) { EuLabel("Close") } },
         )
         "group" -> GroupDialog(store, c) { dialog = "" }
         "details" -> AlertDialog(
-            onDismissRequest = { dialog = "" }, title = { Text("What ${Sources.label(c.pkg)} last showed") },
-            text = { SelectionContainer { Text(store.raw(c.id).ifBlank { "Nothing kept yet." }, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium) } },
-            confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
+            onDismissRequest = { dialog = "" }, title = { Text("What $app sent") },
+            // how the program described this conversation in its latest notification; all of it can be selected and copied
+            text = { SelectionContainer { Text((if (c.addr.isNotEmpty()) "address: ${c.addr}\n" else "") + store.raw(c.id).ifBlank { "Nothing kept yet: this fills in with the conversation's next notification." }, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium) } },
+            confirmButton = { TextButton({ dialog = "" }) { EuLabel("Close") } },
         )
         // the family's ask (eu-look EuConfirm); after it, the chip offers Undo for a few seconds (Deleting.kt)
         "delete" -> EuConfirm(
-            title = "Delete ${c.title}?", confirm = "Delete", destructive = true,
-            text = "Its messages are removed from eumessages on this computer. Nothing changes in ${Sources.label(c.pkg)}. Undo is offered for a few seconds; after that it is final.",
+            title = "Delete this conversation?", confirm = "Delete", destructive = true,
+            text = "“${c.title}” and its messages are removed from eumessages on this computer. Nothing changes in $app. Undo is offered for a few seconds; after that it is final.",
             onConfirm = { dialog = ""; delete(listOf(c)) }, onDismiss = { dialog = "" },
         )
     }
 }
-
-/** A conversation's notifications: (state, name, what it does), in the phone's order. */
-internal val NotifyChoices = listOf(
-    Triple(0, "As usual", "Notified like everything else."),
-    Triple(2, "Always through", "Notified at once, even while notifications show only in eumeter's bell (a room, a session, or always)."),
-    Triple(1, "Quiet", "Its messages arrive and wait in the inbox. Nothing is raised: no notification, no unread count."),
-)
 
 @Composable
 internal fun ColourRow(current: String?, pick: (String?) -> Unit) {
@@ -1189,6 +1231,10 @@ private fun lines(all: List<Msg>, group: Boolean): List<Line> = buildList {
 @Composable
 private fun ThreadPane(
     store: Store, bus: Bus?, link: Link?, id: Long,
+    /** eumessages can send to this conversation by itself right now (else Enter hands the words to its program). */
+    canSend: (Conv) -> Boolean = { false },
+    /** The same person's conversation in another program, opened from "Also in". */
+    openOther: (Long) -> Unit = {},
     /** The message it opens at, marked for a moment; null = the newest. */
     at: Long?,
     /** The words looked for in here (null = the find bar is closed), and how they are changed. */
@@ -1201,8 +1247,13 @@ private fun ThreadPane(
 ) {
     val got = loaded<Any?>(store, id, initial = NOT_YET) { store.conv(id) }
     if (got === NOT_YET) return
+        var sendMenu by remember { mutableStateOf(false) }
+        var laterOpen by remember { mutableStateOf(false) }
     val conv = got as Conv?
     if (conv == null) { LaunchedEffect(id) { gone() }; return }
+        // the same person, reached through other programs (by the number the conversation carries): one click across
+        val elsewhere = loaded(store, id, initial = emptyList()) { store.conv(id)?.let { store.samePerson(it) }.orEmpty() }
+        val own = remember(v0(store), id) { canSend(conv) }
     val chips = LocalChips.current
     Tinted(conv.color.ifBlank { null }) {
         val c = MaterialTheme.colorScheme
@@ -1244,8 +1295,16 @@ private fun ThreadPane(
         // WHAT WHATSAPP'S OWN PAGE SHOWS OF THIS CHAT (PageRead): read on opening and as things change, at most every 20 s
         LaunchedEffect(id, msgs.size, inFront, v) { if (inFront) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { link?.page?.read(conv) } }
         LaunchedEffect(id, msgs.size) {
+        /** Words back into the box, joined to what is being written there: nothing typed is ever overwritten. */
+        fun toBox(text: String) { draft = listOf(draft, text).filter { it.isNotBlank() }.joinToString("\n"); store.setDraft(id, draft) }
+        /** To go at [due] (Send later, or the seconds in which it can be taken back): it waits under the messages (PendingRows). */
+        fun goAt(text: String, due: Long) { if (text.isEmpty()) return; store.addPending(id, text, due); draft = ""; told.remove(id) }
             link?.wantFace(conv)
             // the newest message — unless something is being looked for: then the list stays on what was found
+            // HELD A FEW SECONDS FIRST, with Undo (Settings › Reading and sending › Sending), where eumessages sends by
+            // itself; a message handed to its program is sent by the person's own Enter there, which is its Undo
+            val hold = store.holdSeconds
+            if (fromBox && hold > 0 && canSend(conv)) { goAt(text, System.currentTimeMillis() + hold * 1000L); return }
             val there = if (at != null && !wentTo) rows.indexOfFirst { it is Line.Bubble && it.m.id == at } else -1
             if (there >= 0) { list.scrollToItem(there, -160); wentTo = true }
             else if (find == null && rows.isNotEmpty()) list.scrollToItem(rows.size - 1)
@@ -1276,6 +1335,14 @@ private fun ThreadPane(
                 EuIconAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${Sources.label(conv.pkg)}", {
                     // nothing came up: said (it was silence)
                     if (!Hand.open(store, conv)) chips.say("Could not open ${Sources.label(conv.pkg)} from here. eumessages knows a program once a message has come from it on this computer.")
+            // the same person, reached through other programs: one click across (the phone's row)
+            if (elsewhere.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Also in", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                for (o in elsewhere) Chip(Sources.label(o.pkg), false, small = true, icon = o.pkg) { openOther(o.id) }
+            }
                 }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
                 Box {
                     EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
@@ -1291,6 +1358,8 @@ private fun ThreadPane(
                         is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                             Text(l.label, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                         }
+                            // the words return to the box (joined to what is there) and the line goes: nothing is lost
+                            putBack = { picked = -1; if (store.deleteMsg(l.m.id) != null) toBox(l.m.text) },
                         // a call: one line with its program's door, never a bubble (shared Calls)
                         is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m)
                         // a reaction to a message that isn't held: its line as it came, never a message's bubble
@@ -1300,6 +1369,15 @@ private fun ThreadPane(
                             pick = { picked = if (picked == l.m.id) -1 else l.m.id },
                             // RETRY: the same words by whatever route there is now; the bubble that did not go gives way to the new try
                             retry = { store.deleteMsg(l.m.id); go(l.m.text, fromBox = false) },
+            // written and waiting: for its time, or for the seconds in which it can still be taken back
+            PendingRows(store, conv, own, ::toBox) { p ->
+                // taken off the list first where eumessages sends by itself (never twice); a hand-off leaves it waiting
+                // until the program opened
+                if (canSend(conv)) { if (store.removePending(p.id)) send(conv, p.text) }
+                else send(conv, p.text).let { out -> if (!out.kept) store.removePending(p.id); if (out.told.isBlank()) told.remove(id) else told[id] = out.told }
+            }
+            if (conv.remindAt > 0) RemindRow(store, conv) { laterOpen = true }
+            if (laterOpen) LaterDialog(store, conv) { laterOpen = false }
                             // one message deleted, with its way back on the chip (it is put back as it was)
                             delete = {
                                 picked = -1
@@ -1327,7 +1405,13 @@ private fun ThreadPane(
                         },
                     )
                 }
-                Spacer(Modifier.width(8.dp))
+                // SEND LATER, in plain sight: the clock beside Send (ghosted until there is something to send), as on the phone
+                Box {
+                    EuIconAction(Icons.Outlined.Schedule, com.eumeter.eumessages.LaterWords.SEND_LATER, { sendMenu = true }, Modifier.padding(bottom = 2.dp), enabled = draft.isNotBlank(),
+                        tint = if (draft.isNotBlank()) c.onSurfaceVariant else c.onSurfaceVariant.copy(alpha = 0.38f), tooltip = EuMouseTooltip)
+                    SendLaterMenu(sendMenu, { sendMenu = false }, own, Sources.label(conv.pkg)) { t -> goAt(draft.trim(), t) }
+                }
+                Spacer(Modifier.width(4.dp))
                 // with nothing written it is ghosted, not hidden
                 EuTooltipBox("Send (Enter)", mouse = true) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(accentBrush(), alpha = if (draft.isBlank()) 0.4f else 1f).clickable(enabled = draft.isNotBlank()) { go() }, contentAlignment = Alignment.Center) {
@@ -1355,6 +1439,8 @@ private fun FindBar(find: String, focusTick: Int, count: String, many: Boolean, 
                     if (e.key == Key.Enter) { if (e.type == KeyEventType.KeyDown) step(if (e.isShiftPressed) -1 else 1); true } else false
                 })
         }
+    /** Its words back into the box, and the line gone (a message that did not go, or was only handed over). */
+    putBack: () -> Unit = {},
         Text(count, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, softWrap = false)
         EuIconAction(Icons.Outlined.KeyboardArrowUp, "Previous (Shift+Enter)", { step(-1) }, enabled = many, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
         EuIconAction(Icons.Outlined.KeyboardArrowDown, "Next (Enter)", { step(1) }, enabled = many, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
@@ -1413,6 +1499,7 @@ private fun BubbleRow(
                 if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
                     // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): no time under a message
+                // Retry in sight under the bubble; or the words back in the box; or the line away (the phone's three)
                     if (l.last && !com.eumeter.look.EuClock.hidden) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
                 }
             }
@@ -1429,7 +1516,8 @@ private fun BubbleRow(
                 SelectionContainer { Text("Not sent" + if (m.note.isNotBlank()) " · ${m.note}" else "", Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.error) }
                 Row {
                     TextButton(onClick = retry) { EuLabel("Retry") }
-                    TextButton(onClick = delete) { EuLabel("Delete", color = c.error) }
+                    TextButton(onClick = putBack) { EuLabel("Put back in the box") }
+                    TextButton(onClick = delete) { EuLabel("Remove", color = c.error) }
                 }
             }
             handed -> SelectionContainer {
@@ -1440,7 +1528,9 @@ private fun BubbleRow(
         if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             TextButton(onClick = { pick(); store.setStar(m.id, !m.star) }) { EuLabel(if (m.star) "Unkeep" else "Keep") }
             TextButton(onClick = { pick(); if (!Hand.copy(m.text)) chips.say("The clipboard did not take it. Select the words and copy them instead.") }) { EuLabel("Copy") }
-            if (!failed) TextButton(onClick = delete) { EuLabel("Delete", color = c.error) }
+            // handed over: eumessages can't see the other program send it, so the words can be put back
+            if (handed) TextButton(onClick = putBack) { EuLabel("Put back in the box") }
+            if (!failed) TextButton(onClick = delete) { EuLabel(if (handed) "Remove this line" else "Delete", color = c.error) }
         }
     }
 }
@@ -1511,7 +1601,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) 
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, pages: com.eumeter.look.EuSettingsState, close: () -> Unit) {
+private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, pages: com.eumeter.look.EuSettingsState, openMirror: () -> Unit = {}, close: () -> Unit) {
     val v by store.version.collectAsState()
     val look by Look.state.collectAsState()
     val c = MaterialTheme.colorScheme
@@ -1583,14 +1673,26 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 }
             }
             if (others.isNotEmpty()) com.eumeter.look.EuSettingAnchor("Other programs that notify") {
+            // the phone's rounds: notifications held and brought at the times the person chose
+            com.eumeter.look.EuSettingAnchor("Rounds") { Spacer(Modifier.height(20.dp)); RoundsSettings(store) }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "reading", "Reading and sending", "Where a read mark reaches, and the moment to take a message back.", Icons.AutoMirrored.Outlined.Send,
+            listOf(S("Reading", "read marks receipts seen phone"), S(com.eumeter.eumessages.LaterWords.SENDING_TITLE, "take back undo delay seconds at once hold later")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Reading") {
+                Spacer(Modifier.height(14.dp))
+                com.eumeter.look.EuSection("Reading", "Reading a conversation here tells your phone, where it carries that conversation, and the phone follows its own rule (its Settings › Reading and sending). A program on this computer is never told: a conversation's menu says where a Mark read reaches.")
+            }
+            com.eumeter.look.EuSettingAnchor(com.eumeter.eumessages.LaterWords.SENDING_TITLE) { Spacer(Modifier.height(20.dp)); SendingSettings(store) }
                 Head("Other programs that notify")
                 Text("Only their names are kept. Switch one on to have what it shows gathered here too.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 for (o in others) { val k = "on.desktop:" + o.lowercase(); Toggle(o, "", store.pref(k) == "1") { store.setPref(k, if (it) "1" else "0") } }
             }
         },
         com.eumeter.look.EuSettingsGroup(
-            "notifications", "Notifications", "Who notifies you of a message: eumessages, or the program itself.", Icons.Outlined.Notifications,
-            listOf(S("Notify through eumessages", "notification sound"), S("Take the program's own notification down", "twice duplicate once")),
+            "notifications", "Notifications", "Who notifies you of a message, and when: at once or in rounds.", Icons.Outlined.Notifications,
+            listOf(S("Notify through eumessages", "notification sound"), S("Take the program's own notification down", "twice duplicate once"), S("Rounds", "times of day held batch quiet three a day")),
         ) {
             com.eumeter.look.EuSettingAnchor("Notify through eumessages", "Take the program's own notification down") {
                 Head("Notifications")
@@ -1680,7 +1782,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
         },
         com.eumeter.look.EuSettingsGroup(
             "appearance", "Appearance", "The shared inbox and its view; dark or light, colour, text size, bubbles, compact rows, tones.", Icons.Outlined.Palette,
-            listOf(S("Home", "shared inbox view list grid by app each app as itself for itself strip manager together tap opens"), S("Appearance", "dark light theme colour accent text size bubbles squarer plain lines"), S("Compact rows", "close dense"), S(com.eumeter.look.EuTones.LABEL, "day seasons")),
+            listOf(S("Home", "shared inbox view list grid by app each app as itself for itself strip manager together tap opens"), S("Appearance", "dark light theme colour accent text size roomy close compact rows dense bubbles squarer plain lines"), S(com.eumeter.look.EuTones.LABEL, "day seasons")),
         ) {
             com.eumeter.look.EuSettingAnchor("Home") {
                 Spacer(Modifier.height(14.dp))
@@ -1688,7 +1790,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 com.eumeter.look.EuSwitchRow(Places.INBOX_SWITCH, look.inbox, { on -> Look.set(store) { it.copy(inbox = on) } }, about = Places.INBOX_ABOUT + " " + Places.TAP_ABOUT_DESK)
                 if (look.inbox) com.eumeter.look.EuViewRow(homeViews(), look.home, { v2 -> Look.set(store) { it.copy(home = v2) } }, label = Places.VIEW_LABEL, about = Places.VIEW_ABOUT)
             }
-            com.eumeter.look.EuSettingAnchor("Appearance", "Compact rows", com.eumeter.look.EuTones.LABEL) {
+            com.eumeter.look.EuSettingAnchor("Appearance", com.eumeter.look.EuTones.LABEL) {
                 Head("Appearance")
                 // the family's one theme control (eu-look); Dark first and the default (docs/FAMILY_UI.md §19);
                 // what is kept stays the number (Look.mode: 1 dark, 2 light, 0 as the device)
@@ -1696,23 +1798,35 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                     when (look.mode) { 1 -> com.eumeter.look.EuThemeChoice.DARK; 2 -> com.eumeter.look.EuThemeChoice.LIGHT; else -> com.eumeter.look.EuThemeChoice.SYSTEM },
                     { c -> Look.set(store) { it.copy(mode = when (c) { com.eumeter.look.EuThemeChoice.DARK -> 1; com.eumeter.look.EuThemeChoice.LIGHT -> 2; com.eumeter.look.EuThemeChoice.SYSTEM -> 0 }) } },
                 )
-                Spacer(Modifier.height(12.dp))
+                // each choice under its name, as on the phone (they were four bare rows of chips)
+                Label("Theme colour")
+                Text("The family's amber, or your own. A conversation can also have a colour of its own, from its menu.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
                 ColourRow(look.accent) { hex -> Look.set(store) { it.copy(accent = hex) } }
-                Spacer(Modifier.height(12.dp))
+                com.eumeter.look.EuTonesRow(Modifier.padding(top = 6.dp))
+                Label("Text size")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.9f to "Small", 1f to "Standard", 1.15f to "Large", 1.3f to "Larger").forEach { (s, name) -> Chip(name, look.textScale == s) { Look.set(store) { it.copy(textScale = s) } } }
                 }
-                Spacer(Modifier.height(12.dp))
+            // the phone's mirror, the same screen (shared MirrorView): counted here, from what arrived here
+            com.eumeter.look.EuSettingAnchor("Mirror") {
+                Spacer(Modifier.height(14.dp))
+                com.eumeter.look.EuSection("Mirror", "When messages reach you, and through which programs: counted here, from what arrived here.")
+                TextButton(onClick = openMirror, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { EuLabel("Open the mirror") }
+            }
+                Label("Rows")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Round bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
+                    listOf("Roomy" to false, "Close" to true).forEach { (name, v) -> Chip(name, look.compact == v) { Look.set(store) { it.copy(compact = v) } } }
                 }
-                Toggle("Compact rows", "", look.compact) { on -> Look.set(store) { it.copy(compact = on) } }
-                com.eumeter.look.EuTonesRow()
+                Label("Messages")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
+                }
             }
         },
         com.eumeter.look.EuSettingsGroup(
-            "computer", "This computer", "Where everything is kept, deleting it all, quitting.", Icons.Outlined.Computer,
-            listOf(S("This computer", "folder kept stored"), S("Delete all messages…", "wipe erase remove everything"), S("Quit eumessages", "close exit")),
+            "computer", "What is kept", "The mirror, where everything is kept, deleting it all, quitting.", Icons.Outlined.Computer,
+            listOf(S("Mirror", "counts when messages reach you hours weekday through which programs"), S("This computer", "folder kept stored"), S("Delete all messages…", "wipe erase remove everything"), S("Quit eumessages", "close exit")),
         ) {
             com.eumeter.look.EuSettingAnchor("This computer", "Delete all messages…", "Quit eumessages") {
                 Head("This computer")
@@ -1720,6 +1834,10 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 Row {
                     TextButton({ ask = true }) { Text("Delete all messages…", color = c.error) }
                     TextButton(quit) { Text("Quit eumessages") }
+/** A choice's name over it (the phone's Label). */
+@Composable
+private fun Label(text: String) { Spacer(Modifier.height(10.dp)); Text(text, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(4.dp)) }
+
                 }
             }
         },

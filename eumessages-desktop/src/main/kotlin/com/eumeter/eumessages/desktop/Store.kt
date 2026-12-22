@@ -297,6 +297,7 @@ class Store(val home: File) {
      * every key so it survives a restart, and a redraw of every list per key would make typing stutter.
      */
     fun setPrefQuiet(key: String, value: String) { if (pref(key) != value) keep(key, value) }
+    private fun keepQuietly(key: String, value: String) = setPrefQuiet(key, value)
     @Synchronized private fun keep(key: String, value: String) {
         prefs.setProperty(key, value)
         val tmp = File(home, "prefs.properties.tmp")
@@ -305,7 +306,7 @@ class Store(val home: File) {
     }
 
     /** eumessages raises its own notification for each new message (one place, one look, one click into the thread). */
-    var deliver: Boolean get() = pref("deliver") == "1"; set(v) = setPref("deliver", if (v) "1" else "0")
+    var deliver: Boolean get() = pref("deliver") == "1"; set(v) { setPref("deliver", if (v) "1" else "0"); onLater?.invoke() }
     /** …and takes the program's own notification down once it has been read in, so a message shows once, not twice. */
     var takeOver: Boolean get() = pref("takeOver") == "1"; set(v) = setPref("takeOver", if (v) "1" else "0")
     /**
@@ -873,6 +874,59 @@ class Store(val home: File) {
     fun spaces(own: Boolean = false): List<String> = q("SELECT space FROM conv WHERE space!=''" + (if (own) " AND NOT $communityCol" else "") + mailClause() + " GROUP BY space ORDER BY MAX(last_time) DESC") { buildList { while (it.next()) add(it.getString(1)) } }
     fun hasCommunities(): Boolean = long("SELECT EXISTS(SELECT 1 FROM conv WHERE space_auto=1 AND space!=''" + mailClause() + ")") == 1L
     fun laterCount(): Int = long("SELECT COUNT(*) FROM conv WHERE remind_at>0" + mailClause(), none = 0).toInt()
+
+    // ── what happens later (the phone's Later; DeskLater.kt does it when its time comes) ─────────────────────────
+
+    /** "Answer this later": the conversation comes back at [at] with the line the person left themselves; 0 = dealt with. */
+    fun setRemind(conv: Long, at: Long, note: String = "") { x("UPDATE conv SET remind_at=?, remind_note=? WHERE id=?", at, if (at == 0L) "" else note.trim(), conv); bump(); onLater?.invoke() }
+    /** Told whenever what is due later may have changed (a time set, a message waiting, the rounds): DeskLater sets its timer again. */
+    @Volatile var onLater: (() -> Unit)? = null
+    /** Conversations whose "answer this later" time has come. */
+    fun dueReminders(now: Long): List<Conv> = q("SELECT $convCols FROM conv WHERE remind_at>0 AND remind_at<=?" + mailClause(), now) { buildList { while (it.next()) add(conv(it)) } }
+    fun nextReminder(): Long = long("SELECT MIN(remind_at) FROM conv WHERE remind_at>0" + mailClause(), none = 0)
+
+    /** A message written to go later, or held a few seconds so it can be taken back. [waiting] = its time came and nothing could take it. */
+    data class Pending(val id: Long, val conv: Long, val text: String, val due: Long, val waiting: Boolean)
+    fun pending(conv: Long? = null): List<Pending> = q("SELECT id, conv, text, due, waiting FROM outbox" + (if (conv != null) " WHERE conv=$conv" else "") + " ORDER BY due, id") {
+        buildList { while (it.next()) add(Pending(it.getLong(1), it.getLong(2), it.getString(3), it.getLong(4), it.getInt(5) != 0)) }
+    }
+    fun addPending(conv: Long, text: String, due: Long): Long {
+        val id = tx { val id = x("INSERT INTO outbox(conv, text, due) VALUES(?, ?, ?)", conv, text, due); x("UPDATE conv SET draft='' WHERE id=?", conv); id }
+        bump(); onLater?.invoke(); return id
+    }
+    /** Taken off the waiting list; true only for the one caller that took it (a message is never sent twice). */
+    fun removePending(id: Long): Boolean { val had = tx { val had = long("SELECT 1 FROM outbox WHERE id=?", id) >= 0; x("DELETE FROM outbox WHERE id=?", id); had }; bump(); return had }
+    fun setWaiting(id: Long) { x("UPDATE outbox SET waiting=1 WHERE id=?", id); bump() }
+
+    /** Seconds every message is held before it goes, with Undo; 0 = goes at once (the phone's Look.holdSeconds). */
+    var holdSeconds: Int get() = pref("holdSeconds", "0").toIntOrNull()?.coerceIn(0, 60) ?: 0; set(v) = setPref("holdSeconds", v.toString())
+
+    // ROUNDS (the phone's): the times of day held notifications are brought round; kept while rounds are switched off
+    var roundTimes: String get() = pref("rounds"); set(v) = setPref("rounds", v)
+    var roundsOn: Boolean get() = pref("roundsOn", "1") == "1"; set(v) { setPref("roundsOn", if (v) "1" else "0"); onLater?.invoke() }
+    /** The rounds in force; "" = none, every message is notified as it arrives. */
+    var rounds: String
+        get() = if (roundsOn) roundTimes else ""
+        set(v) { keepQuietly("rounds", v); setPref("roundsOn", "1"); onLater?.invoke() }
+    /** Messages that arrived since the last round and were held for the next, and the conversations they were in. */
+    var held: Int get() = pref("held", "0").toIntOrNull() ?: 0; set(v) = setPref("held", v.toString())
+    var heldPeople: Set<String> get() = pref("heldPeople").split('\n').filter { it.isNotBlank() }.toSet(); set(v) = setPref("heldPeople", v.joinToString("\n"))
+
+    /**
+     * The same person's conversations in other programs, newest first: matched by the number (its last nine digits)
+     * or the mail address the conversation carries. None for a group, or where no number is known (the phone's rule).
+     */
+    fun samePerson(c: Conv): List<Conv> {
+        if (c.addr.isEmpty() || c.group) return emptyList()
+        fun tail(a: String) = if ('@' in a) a.lowercase() else a.filter { it.isDigit() }.takeLast(9).takeIf { it.length == 9 }
+        val mine = tail(c.addr) ?: return emptyList()
+        return q("SELECT $convCols FROM conv WHERE addr!='' AND grp=0 AND id!=?" + mailClause() + " ORDER BY last_time DESC", c.id) { buildList { while (it.next()) conv(it).let { o -> if (tail(o.addr) == mine) add(o) } } }
+    }
+
+    /** What reached the person since [since]: when, through which program, in which conversation; never what it said (the mirror). */
+    fun arrivalRows(since: Long): List<com.eumeter.eumessages.Arrival> = q("SELECT m.time, c.pkg, c.id, c.title FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.conv>0 AND m.call IS NULL AND m.time>=?" + mailClause().replace(" pkg ", " c.pkg "), since) {
+        buildList { while (it.next()) add(com.eumeter.eumessages.Arrival(it.getLong(1), it.getString(2), it.getLong(3), it.getString(4))) }
+    }
     fun convsIn(space: String): List<Conv> = q("SELECT $convCols FROM conv WHERE space=?" + mailClause() + " ORDER BY last_time DESC", space) { buildList { while (it.next()) add(conv(it)) } }
 
     fun tiles(): List<Tile> = q("SELECT id, kind, ref, gcol, grow, gcs, grs, gpage FROM grid ORDER BY pos, id") {
@@ -906,7 +960,8 @@ class Store(val home: File) {
         return convs.map { cv ->
             val rest = com.eumeter.eumessages.Search.notInName(cv.title + "\n" + cv.space, words)
             Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest))
-        }
+        // a search lists the people first: who is named so, then where the words were said (the phone's rule, shared Search)
+        }.let { hits -> if (words.isEmpty()) hits else com.eumeter.eumessages.Search.peopleFirst(hits) { it.snippet == null } }
     }
 
     /** The newest message holding every word in [words]; failing that, the newest holding any. */
@@ -1016,7 +1071,7 @@ class Store(val home: File) {
         }
 
         override fun later(uid: String, at: Long, l: ThreadCarry.Later) {
-            convByKey(l.pkg, l.key)?.let { x("UPDATE conv SET remind_at=?, remind_note=? WHERE id=?", l.at, l.note, it.id) }
+            convByKey(l.pkg, l.key)?.let { x("UPDATE conv SET remind_at=?, remind_note=? WHERE id=?", l.at, l.note, it.id); onLater?.invoke() }
             x("INSERT OR REPLACE INTO carried(uid, at, msg, gone) VALUES(?, ?, 0, 0)", uid, at)
         }
 

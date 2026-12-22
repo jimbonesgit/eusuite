@@ -223,7 +223,9 @@
   "For apps read by notification, only what a notification said is known: what you send in the app itself, reactions and a group's community may be missing.",
   "WhatsApp's page has been tried only against a stand-in page, not the real one.",
   "Both eumessages and the original app may notify you. Turn one of them off.",
-  "Calls open in the app they belong to."
+  "Calls open in the app they belong to.",
+  "On the computer, a long conversation is read whole each time it changes, a picture cannot be opened full size, and earlier messages cannot be brought in from a file.",
+  "On the computer, Answer later, Send later, rounds and the mirror have been tried only in tests with made-up people, not in a real window with real notifications."
  ],
  "source": "eumessages",
  "builton": "The link to Signal uses libsignal, by Signal.",
@@ -276,7 +278,16 @@
     "Each app's place says what is not there: what you wrote in the app itself, other people's reactions, read marks.",
     "By app is now All apps, the last place in the strip: pin, arrange, and find the apps you have not used for a while.",
     "The computer has the same strip, places and words as the phone, and its own page on what eumessages can and cannot see.",
-    "The search fields are fully round, and the boxes for a name or a word to yourself have the family's corner."
+    "The search fields are fully round, and the boxes for a name or a word to yourself have the family's corner.",
+    "A search lists the people first: conversations whose name matches stand above those where only a message does. The same on the phone and the computer.",
+    "The computer has Answer later: pick a time and a word to yourself from a conversation's menu. At that time it comes back unread, with a notification.",
+    "The computer has Send later (the clock beside Send) and the wait before sending with Undo (Settings, Reading and sending). A message that cannot go at its time waits and says so; it is never sent blind.",
+    "The computer has rounds: notifications held until the times you choose, one line above the list saying how many wait, Open now beside it. Conversations set to Always through still come at once.",
+    "The computer has the mirror (Settings, What is kept): what arrived over eight weeks by hour and by app, and every figure opens the messages behind it.",
+    "On the computer a conversation's menu is the phone's, in the phone's order: Pin to top, Mark read, Answer later, Mute with a line saying what muting does here, then More.",
+    "On the computer an open conversation says where else the same person writes (Also in), and a message that did not go offers Put back in the box and Remove.",
+    "On the computer, Settings, Appearance has the phone's choices under the phone's words: Theme colour, Text size, Rows, Messages.",
+    "On the phone, taking back a waiting message while something is typed joins its words to the box. They were dropped before."
    ]
   },
   {

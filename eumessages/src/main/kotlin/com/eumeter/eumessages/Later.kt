@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import java.util.Calendar
 import java.util.concurrent.Executors
 
 /**
@@ -84,21 +83,11 @@ object Later {
 
     // ── rounds ──────────────────────────────────────────────────────────────
 
-    private fun times(rounds: String): List<Pair<Int, Int>> = rounds.split(',').mapNotNull { t ->
-        val p = t.trim().split(':'); if (p.size != 2) null else (p[0].toIntOrNull() ?: return@mapNotNull null) to (p[1].toIntOrNull() ?: return@mapNotNull null)
-    }.filter { it.first in 0..23 && it.second in 0..59 }.sortedBy { it.first * 60 + it.second }
+    // (the arithmetic is shared with the computer: shared/Moments.kt Rounds)
+    private fun times(rounds: String): List<Pair<Int, Int>> = Rounds.times(rounds)
 
     /** The next round after [now], or null when there are no rounds. */
-    fun nextRound(rounds: String, now: Long): Long? {
-        val ts = times(rounds).ifEmpty { return null }
-        val cal = Calendar.getInstance()
-        for (day in 0..1) for ((h, m) in ts) {
-            cal.timeInMillis = now; cal.add(Calendar.DAY_OF_YEAR, day)
-            cal.set(Calendar.HOUR_OF_DAY, h); cal.set(Calendar.MINUTE, m); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            if (cal.timeInMillis > now) return cal.timeInMillis
-        }
-        return null
-    }
+    fun nextRound(rounds: String, now: Long): Long? = Rounds.next(rounds, now)
 
     /** Are messages being held for a round right now (rounds are set, and eumessages is the one delivering)? */
     fun holding(store: Store) = store.deliver && times(store.rounds).isNotEmpty()
@@ -108,12 +97,8 @@ object Later {
 
     private var lastRound = 0L
     private fun roundIfDue(context: Context, store: Store, now: Long) {
-        val ts = times(store.rounds).ifEmpty { return }
-        val cal = Calendar.getInstance().apply { timeInMillis = now }
-        val minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         // within a quarter of an hour after a round's time counts as that round (an inexact alarm can be late)
-        val due = ts.any { (h, m) -> minute - (h * 60 + m) in 0..15 }
-        if (!due || now - lastRound < 20 * 60_000) return
+        if (!Rounds.due(store.rounds, now) || now - lastRound < 20 * 60_000) return
         lastRound = now
         bringRound(context, store)
     }

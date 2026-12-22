@@ -106,7 +106,7 @@ internal fun InboxSelectionBar(
         if (picked.isNotEmpty()) Box {
             EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
             DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
-                for ((state, label) in NotifyChoices.map { it.first to it.second }) {
+                for ((state, label) in com.eumeter.eumessages.LaterWords.NOTIFY.map { it.first to it.second }) {
                     val all = picked.isNotEmpty() && picked.all { it.notify == state }
                     com.eumeter.look.EuMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
                         { notifying = false; each(end = false) { store.setNotify(it.id, state) } })

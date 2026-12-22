@@ -137,8 +137,8 @@ object Notifier {
         channels(context)
         val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_ROUND, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
-            .setContentTitle(if (messages == 1) "1 message" else "$messages messages")
-            .setContentText(if (people == 1) "from one conversation, held for this round" else "from $people conversations, held for this round")
+            .setContentTitle(Rounds.brought(messages, people).first)      // (one wording, the computer's too: shared/Moments.kt)
+            .setContentText(Rounds.brought(messages, people).second)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, ROUND_ID, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         runCatching { NotificationManagerCompat.from(context).notify(ROUND_ID, b.build()) }

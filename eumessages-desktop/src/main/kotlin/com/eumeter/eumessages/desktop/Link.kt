@@ -362,7 +362,7 @@ class Link(
                 val landed = if (DeskEumail.isMailSource(pkg) && !store.mailAlone) Landed(-1, 0) else store.ingest(pkg, Parsed(o.optString("key"), o.optString("title"), o.optBoolean("group"), styled = true,
                     messages = listOf(Incoming(o.optString("sender"), o.optString("text"), time, o.optBoolean("out"))), addr = o.optString("addr")), twin = old)
                 // only what is arriving now is announced; what the phone already had is history
-                if (landed.fresh > 0 && !old && bus != null && (store.deliver || bus.throughWhileQuiet(landed.conv)) && bus.mayDeliver(landed.conv)) bus.deliver(landed.conv)
+                if (landed.fresh > 0 && !old && bus != null && (store.deliver || bus.throughWhileQuiet(landed.conv)) && bus.mayDeliver(landed.conv)) bus.announce(landed.conv)
                 val id = o.optLong("id")
                 if (id - sinceSaved >= 50) { sinceSaved = id; store.setPref("link.id", id.toString()) } else if (id > sinceSaved) lastId = id
             }
