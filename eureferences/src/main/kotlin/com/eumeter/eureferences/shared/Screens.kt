@@ -135,6 +135,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
 
     // a phone: what is kept here is looked at once, and again every little while as long as a PDF is coming
     LaunchedEffect(store.ready) { if (store.ready) { store.lookPdfs(); if (store.lending) store.lendNow() } }
+    LaunchedEffect(store.ready, store.carrying) { while (store.ready && store.carrying) { store.carryLook(); kotlinx.coroutines.delay(5000) } }
     LaunchedEffect(store.pdfWaiting) { while (store.pdfWaiting) { kotlinx.coroutines.delay(2000); store.lookPdfs() } }
     store.pdfAsk?.let { f ->
         EuConfirm("Let eusync bring it?", "Let eusync bring it", { store.getPdf(f, agreed = true) }, { store.pdfAsk = null },
@@ -326,12 +327,14 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             Quiet("The same choice as in the gear, on a work's page and on a document's. Press it to search the styles, add some from a file, or make one of your own.")
             EuSettingAnchor("Language") { Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) } }
         },
-        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
+        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), EuSetting("The same library on your devices", "sync eusync phone computer carry devices same conflict"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
             EuSettingAnchor("Where it is kept") {
                 Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. Folders, tags, notes and links stand in arrangement.json beside it, what you deleted in bin.json, and what Zotero last said in brought.json.") } }
             }
             Spacer(Modifier.height(8.dp))
             EuSettingAnchor("Export the library") { Column { for (o in com.eumeter.eureferences.Out.entries) EuNavRow("Export: " + o.label, { store.export(null, o) }, about = o.about) } }
+            Spacer(Modifier.height(8.dp))
+            EuSettingAnchor("The same library on your devices") { CarryPart(store) }
             Spacer(Modifier.height(8.dp))
             if (store.side.phone) EuSettingAnchor("PDFs on this phone") {
                 val here = store.pdfs.filterValues { it is PdfAt.Here }; val total = here.values.sumOf { (it as PdfAt.Here).size }
@@ -376,4 +379,39 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             }
         },
     ), pages, onBack = back)
+}
+
+/** "The same library on your devices": the switch, which devices have what, what came last, and the fields two devices changed at once. */
+@Composable
+private fun CarryPart(store: Store) {
+    fun day(at: String) = at.take(16).replace('-', '/').replace('T', ' ')
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        com.eumeter.look.EuSwitchRow("The same library on your devices", store.carrying, { store.carry(it) },
+            about = "eusync carries what you change here to your other devices and brings what you changed there: works, folders, tags, notes and what you marked in a PDF. Turn it on first on the device whose library is the right one. A device that joins later takes that library and adds what only it has. Off, nothing of the library leaves this device, and exporting it stays the way to take it elsewhere.")
+        if (store.carrySaid.isNotEmpty()) SelectionContainer { Quiet(store.carrySaid) }
+        if (!store.carrying) return@Column
+        SelectionContainer { Quiet(buildString {
+            if (store.carryDevices.isEmpty()) append("No other device carries this library yet. Turn this on in eureferences there too" + (if (store.side.phone) "." else "; eusync on this computer takes what is written here with your record."))
+            for (d in store.carryDevices) append((if (isEmpty()) "" else "\n") + d.name + ": " + (if (d.waiting == 0) "has everything you changed here." else if (d.waiting == 1) "1 change of yours has not reached it yet." else "${d.waiting} changes of yours have not reached it yet."))
+            if (store.carryHeld.isNotEmpty()) append("\n" + store.carryHeld)
+            if (store.carryLooked.isNotEmpty()) append("\nLooked ${day(store.carryLooked)}.")
+            store.carryNews?.let { n -> append("\nLast brought, ${day(n.at)}: " + n.lines.joinToString(" ")) }
+        }) }
+        val l = store.carryDiffers
+        if (l.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(if (l.size == 1) "1 field stands one way and was another" else "${l.size} fields stand one way and were another", style = MaterialTheme.typography.bodyMedium)
+            Quiet("Changed on two devices before either knew of the other, or different here when this device joined. Nothing was dropped: what stands is the later one, and the other is here until you say which it is to be.")
+            for (d in l.take(40)) { val r = store.row(d.work)
+                Column(Modifier.fillMaxWidth().padding(top = 6.dp).background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+                    SelectionContainer { Column {
+                        Text((r?.work?.title ?: d.work).ifEmpty { "(no title)" } + ": " + com.eumeter.eureferences.Fields.label(com.eumeter.eureferences.Json.text(r?.item?.csl?.get("type")), d.field), style = MaterialTheme.typography.bodyMedium)
+                        Quiet("Stands: " + com.eumeter.eureferences.Fields.show(d.field, d.kept).ifEmpty { "(empty)" })
+                        Quiet((if (d.joined) "This device had: " else "The other: ") + com.eumeter.eureferences.Fields.show(d.field, d.other).ifEmpty { "(empty)" })
+                    } }
+                    LayoutRow(verticalAlignment = Alignment.CenterVertically) { Spacer(Modifier.weight(1f)); TextButton({ store.settle(listOf(d), true) }) { EuLabel("Take the other") }; TextButton({ store.settle(listOf(d), false) }) { EuLabel("Keep what stands") } }
+                } }
+            if (l.size > 1) LayoutRow(verticalAlignment = Alignment.CenterVertically) { TextButton({ store.settle(l, false) }) { EuLabel("Keep what stands in all ${l.size}") }; TextButton({ store.settle(l, true) }) { EuLabel("Take the other in all ${l.size}") } }
+        }
+    }
 }

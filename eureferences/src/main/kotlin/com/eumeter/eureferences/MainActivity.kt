@@ -36,6 +36,8 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity(), Side {
     private lateinit var store: Store
     override val phone = true
+    /** As the other devices name this one where the library is carried: its model, which says nothing of its person. */
+    override val deviceName: String get() = android.os.Build.MODEL?.trim().orEmpty().let { if (it.isEmpty()) "Phone" else "Phone ($it)" }
 
     // ── Android's choosers (registered before the activity starts, as Android requires) ──
 
@@ -81,6 +83,11 @@ class MainActivity : ComponentActivity(), Side {
             // an eusync that does not know single files would bring every PDF at once: it is not let in
             if (PdfHome.WANT_OFFER !in offers) return "This eusync cannot bring a single PDF yet. Update eusync, then ask again."
             return null
+        }
+        override fun libraryReady(): String? {
+            ready()?.let { return it.replace("It is what brings a PDF from your computer", "It is what carries the library between your devices").replace("cannot bring a single PDF yet", "cannot carry the library yet").replace("then ask again", "then turn this on again") }
+            val offers = com.eumeter.seam.EuSeam.hello(this@MainActivity, com.eumeter.common.EuApps.EUSYNC, timeoutMs = 5_000)?.offers ?: return "eusync did not answer. Open it once, then turn this on again."
+            return if (PdfHome.LIBRARY_OFFER in offers) null else "This eusync cannot carry the library yet. Update eusync, then turn this on again."
         }
         override var allowed: Boolean
             get() = com.eumeter.seam.EuCarry.enabled(this@MainActivity)

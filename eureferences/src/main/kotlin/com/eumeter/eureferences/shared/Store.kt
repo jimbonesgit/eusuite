@@ -14,6 +14,7 @@ import com.eumeter.eureferences.DocumentReport
 import com.eumeter.eureferences.Doubles
 import com.eumeter.eureferences.Find
 import com.eumeter.eureferences.Gathered
+import com.eumeter.eureferences.LibrarySync
 import com.eumeter.eureferences.Linked
 import com.eumeter.eureferences.Loose
 import com.eumeter.eureferences.Mark
@@ -56,6 +57,10 @@ interface Backs { @androidx.compose.runtime.Composable fun Register(enabled: Boo
 interface Side {
     /** A phone: no Zotero beside it, no dropping, and a file is put where the person says AFTER it is written ([written]). */
     val phone: Boolean get() = false
+    /** What the other devices call this one where the library is carried ("changed on Phone"). */
+    val deviceName: String get() = if (phone) "Phone" else "Computer"
+    /** Where this library is kept, as this device is called (a computer's name); empty when it has no word for it. A copy of the folder found in another place is another device. */
+    val devicePlace: String get() = ""
     /** [file] is written; [said] gets the words for where it went, once it is there. */
     fun written(file: File, said: (String) -> Unit) = said("Written to ${file.path}")
     /** The system's own dialog; [done] is called on the window's thread, with nothing when the person backed out. */
@@ -101,6 +106,8 @@ interface PdfDoor {
     var allowed: Boolean
     /** Tells eusync that something is wanted now, so it need not wait for its next round. Not called on the window's thread. */
     fun poke() {}
+    /** Null when the eusync here carries the library itself; else why not, in words. Not called on the window's thread. */
+    fun libraryReady(): String? = ready()
 }
 
 /** Where a linked file is, as a phone sees it. */
@@ -255,9 +262,55 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         work.execute { runCatching { dir.mkdirs(); SafeFile.writeText(prefs, Json.write(all)) } }
     }
 
+    // ── the same library on every device (docs/EUREFERENCES.md; eusync carries the lines, [LibrarySync] merges them) ──
+
+    /** The person said so: what is changed here goes to their other devices, and what they change there comes here. */
+    var carrying by mutableStateOf(Json.text(kept["carry-library"]) == "true"); private set
+    /** Why it is not on, or what went wrong; empty when there is nothing to say. */
+    var carrySaid by mutableStateOf(""); private set
+    var carryNews by mutableStateOf<LibrarySync.News?>(null); private set
+    var carryDevices by mutableStateOf<List<LibrarySync.Device>>(emptyList()); private set
+    /** Fields that stand one way and were another on two devices: shown until the person settles each. */
+    var carryDiffers by mutableStateOf<List<LibrarySync.Differ>>(emptyList()); private set
+    /** When this device last looked, as 2026-12-22T10:20:30Z. */
+    var carryLooked by mutableStateOf(""); private set
+    /** What stands in the way or stays behind, in words; empty when nothing does. */
+    var carryHeld by mutableStateOf(""); private set
+    // touched on [work] only
+    private var sync: LibrarySync? = null; private var pokeAt = 0L
+    private fun syncOf(s: Shelf) = sync ?: LibrarySync(s, dir, side.pdfs?.carry ?: File(dir, "carry"), { f, t -> SafeFile.writeText(f, t) }, side.deviceName, ::now, place = side.devicePlace).also { sync = it }
+    fun carry(on: Boolean) {
+        if (!on) { carrying = false; keepPref("carry-library", "false"); carrySaid = ""; return }
+        carrySaid = "Asking eusync…"
+        work.execute {
+            val why = runCatching { side.pdfs?.libraryReady() }.getOrElse { "eusync did not answer. Open it once, then turn this on again." }
+            ui.execute { if (why != null) carrySaid = why else { side.pdfs?.allowed = true; carrying = true; keepPref("carry-library", "true"); carrySaid = ""; carryLook() } }
+        }
+    }
+    /** One round: what was changed here is written for the other devices, and what they wrote is put in place. Asked now and then while the window is open. */
+    fun carryLook() { if (!carrying) return; work.execute {
+        val s = shelf ?: return@execute
+        try {
+            val y = syncOf(s); val before = y.written; val n = y.step()
+            if (y.written != before && pokeAt == 0L) pokeAt = System.currentTimeMillis() + 8000
+            // eusync is told once things have been quiet for a moment, not at every letter
+            if (pokeAt in 1..System.currentTimeMillis()) { pokeAt = 0; runCatching { side.pdfs?.poke() } }
+            val d = y.devices(); val c = y.conflicts(); val news = y.news; val at = now()
+            if (n != null) show { chips.say(n.lines.first()) }
+            val held = listOfNotNull(
+                if (y.waitingForFile) "Waiting for eusync: a file from another device is only partly here. Nothing is written until it is whole." else null,
+                if (y.tooLarge == 1) "1 note is too large to be carried (a picture inside it, most likely). It stays on this device." else if (y.tooLarge > 1) "${y.tooLarge} notes are too large to be carried (pictures inside them, most likely). They stay on this device." else null).joinToString("\n")
+            ui.execute { carryDevices = d; carryDiffers = c; carryNews = news; carryLooked = at; carrySaid = ""; carryHeld = held }
+        } catch (e: Throwable) { ui.execute { carrySaid = "The library could not be carried just now (${e.message ?: e.javaClass.simpleName}). Nothing was changed." } }
+    } }
+    /** [d] is settled, here and on every device: the other value is taken, or what stands is kept. */
+    fun settle(d: List<LibrarySync.Differ>, takeOther: Boolean) = run("Keeping it…") { s -> val y = syncOf(s); for (x in d) y.settle(x, takeOther); val c = y.conflicts(); show { carryDiffers = c } }
+
     private var last: Map<String, Row> = emptyMap()
     private fun show(then: () -> Unit = {}) {
         val s = shelf ?: return
+        // what was just changed is written for the other devices at once, with the time it was changed
+        if (carrying) runCatching { val y = syncOf(s); if (y.note() > 0 && pokeAt == 0L) pokeAt = System.currentTimeMillis() + 8000 }
         val a = s.arrangement
         val now = s.all().map { i -> last[i.id]?.takeIf { it.item === i && it.about == a.of(i.id) } ?: Row(i, a.of(i.id)) }
         val fresh = now.size != last.size || now.any { last[it.id] !== it }; last = now.associateBy { it.id }

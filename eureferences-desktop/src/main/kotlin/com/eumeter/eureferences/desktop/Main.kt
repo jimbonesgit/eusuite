@@ -53,6 +53,10 @@ private val onWindow = Executor { javax.swing.SwingUtilities.invokeLater(it) }
 private fun aside(body: () -> Unit) { Thread { body() }.apply { isDaemon = true }.start() }
 
 private object DeskSide : Side {
+    // this computer's own name, read where the system keeps it: two computers are told apart by it on the page of
+    // devices, and a library folder copied to another computer is known to be another device
+    override val devicePlace: String = runCatching { File("/etc/hostname").readText().trim().take(40) }.getOrDefault("")
+    override val deviceName: String get() = if (devicePlace.isEmpty()) "Computer" else "Computer ($devicePlace)"
     // the system's own dialogs block, so they are asked off the window's thread
     override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) = aside { val l = Native.pickFiles(title, several, Store.home()); onWindow.execute { done(l) } }
     override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = aside { val f = Native.saveFile(title, suggested); onWindow.execute { done(f) } }

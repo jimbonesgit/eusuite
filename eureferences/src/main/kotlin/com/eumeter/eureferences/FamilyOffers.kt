@@ -17,6 +17,8 @@ object PdfHome {
     const val WANT_OFFER = "carryWant"
     /** Asked of eusync with the app's name: look at this app's carry folder now. */
     const val NOW = "carryNow"
+    /** What eusync says in its hello when it carries the library's lines (docs/EUREFERENCES.md "The same library on every device"). */
+    const val LIBRARY_OFFER = "carryLibrary"
 }
 
 /**
@@ -32,7 +34,9 @@ class FamilyOffers : EuOffers {
             if (method == "carryList") b.putString(PdfHome.WANT, com.eumeter.eureferences.PdfKeep(EuCarry.root(ctx), PdfHome.keep(ctx)) { f, t -> com.eumeter.common.SafeFile.writeText(f, t) }.wantText())
         }
     // a PDF that was fetched can be fetched again, and pieces on their way are no part of the library: neither goes into a backup
-    override fun backup(ctx: Context): EuBackup.Source = EuBackup.Source { out -> EuBackup.writeAppData(ctx, out, skipFiles = { it.endsWith(".tmp") || it.endsWith(".part") || it.startsWith("carry/files/") || (it.startsWith("pdf/") && it.endsWith(".pdf")) }) }
+    override fun backup(ctx: Context): EuBackup.Source = EuBackup.Source { out -> EuBackup.writeAppData(ctx, out, skipFiles = { it.endsWith(".tmp") || it.endsWith(".part") || it.startsWith("carry/files/") || (it.startsWith("pdf/") && it.endsWith(".pdf")) ||
+        // which device this is, and its lines for the others, are not the library: a backup put back, here or on a new phone, joins the carried library as a device of its own
+        it == "library/sync.json" || it.startsWith("carry/log/") }) }
     override fun restore(ctx: Context): EuBackup.Sink = EuBackup.Sink { input -> EuBackup.stageRestore(ctx, input, "eureferences") }
 }
 
