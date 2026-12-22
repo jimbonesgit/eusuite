@@ -688,3 +688,19 @@ from out of network". Built as §25.1 recommended; all of it in `remote.md` §27
 **Never tried on a TV, a phone, a router or a real private network.** Tests: the JVM and real sockets on 127.0.0.1 only.
 Not built, and still Jim's to decide (§26, 2 to 4): Fire TV, a list of the TV's apps, the carrier on by default.
 
+## The phone's search fields are the family's one (2026-12-22)
+
+Jim, 2026-12-22: "one shared search field" (docs/FAMILY_UI.md §21, eu-look `EuSearchField`). The layer cannot compile
+eu-look, so the same field is drawn by hand in one place, `eutubephone/…/ui/SearchField.kt`: a pill 56 dp tall, the
+family's outline (the accent and a heavier line while the words have the focus, a finger's or a remote's), the search
+glyph before the words, a quiet placeholder, a × that empties it once something is typed and leaves the field ready.
+The three searches of the phone's screens take it: Settings' "Find a setting" (an underline before), the video search
+(bare over a hairline before; the hairline went with it) and films and series (an underline before; its Search button
+after the field stays). What each finds is unchanged. Fields that are not searches (a code, a name, an address) stay
+`Look.field`. A remote reaches the words, then the ×, which turns to the accent under focus; the pill itself is not a stop.
+
+Seen on an emulator (the release build, airplane mode, arrow keys standing in for a remote): the three fields at rest,
+under focus and with words; the × by finger and by key; arrows from the words to the ×, to the row below and back to
+the words. **Never tried on a real phone or a TV.** Jim's to decide: films and series keeps its Search button after
+the field, so the glyph shows twice there.
+

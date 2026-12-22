@@ -51,6 +51,7 @@
     <string name="eutubephone_refresh">Refresh</string>
     <string name="eutubephone_back">Back</string>
     <string name="eutubephone_clear">Clear</string>
+    <string name="eutubephone_clear_search">Clear search</string>
     <string name="eutubephone_play">Play</string>
     <string name="eutubephone_pause">Pause</string>
     <string name="eutubephone_fullscreen">Full screen</string>

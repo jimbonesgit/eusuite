@@ -14,7 +14,6 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -68,14 +67,14 @@ class PhoneSettingsActivity : Activity() {
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
         top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_settings); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-        val find: EditText = Look.field(this, getString(R.string.eutubephone_settings_find), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        find.setText(query)
-        find.addTextChangedListener(object : TextWatcher {
+        val find = SearchField(this, getString(R.string.eutubephone_settings_find))
+        find.input.setText(query)
+        find.input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) { query = s?.toString().orEmpty(); draw() }
         })
-        root.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(16); marginEnd = dp(16) })
+        root.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(4) })
         page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(32)) }
         none = Look.text(this, 15f, R.color.eutubephone_text_muted).apply { setPadding(dp(20), dp(24), dp(20), 0); setTextIsSelectable(true) }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

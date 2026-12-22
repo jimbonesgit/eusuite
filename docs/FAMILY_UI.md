@@ -1177,8 +1177,12 @@ What a thing IS decides its corner, never how large it happens to be drawn. The 
   choosers of eumeter and eumusic (`FoldSearchField`), eumeter's log, notes, cabinets, icons and organise sheet,
   eufiles, euview (and the find bar inside a file), euweather's place search, eumessages on the phone and the
   computer, eubooks, eureferences, euinstaller, euhome, eusafe. Not on it: eumaps (the web; its own pill, the same
-  curve) and eutube's "Find a setting" on the phone (Android views in SmartTube's layer, which does not compile
-  eu-look; still an underline).
+  curve). **eutube on the phone matches it since 2026-12-22**, drawn by hand because its layer is Android views that
+  cannot compile eu-look: one `SearchField` (`eutube/android/layer/eutubephone/…/ui/SearchField.kt`) with the same
+  parts (a pill, 56 dp, the outline 1 dp and the accent 2 dp under focus, the glyph, the quiet placeholder, the ×
+  once something is typed; tones filled from `EuPalette` by `apply.py`), taken by its three searches: "Find a
+  setting" (was an underline), the video search (was bare over a hairline) and films and series (was an underline).
+  A change to `EuSearchField`'s look is made there too.
 - **10 dp was eumeter's most used corner after 8 and 12** (25 places on the phone, the desktop and ui-core; 48 in the
   family) and is not on the scale. Each became what it is: a card or a strip of words on a page `Card` (12), a row,
   a key of the pulse pad or a field inside something `Small` (8). 6 dp (21 places) became `Small`, 14 and 16 dp

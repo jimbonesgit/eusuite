@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import android.text.Editable
-import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
@@ -39,7 +38,6 @@ import com.eumeter.eutube.phone.ui.Look.show
 class PhoneSearchActivity : Activity() {
     private lateinit var model: SearchModel
     private lateinit var field: EditText
-    private lateinit var clear: View
     private lateinit var list: RecyclerView
     private lateinit var spinner: ProgressBar
     private lateinit var message: TextView
@@ -63,33 +61,22 @@ class PhoneSearchActivity : Activity() {
 
     private fun build(): View {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 4), 0, Look.dp(context, 4), 0) }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 4), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 4)) }
         bar.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
-        field = EditText(this).apply {
-            hint = getString(R.string.eutubephone_search_hint)
-            setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = null
-            setTextColor(Look.color(context, R.color.eutubephone_text))
-            setHintTextColor(Look.color(context, R.color.eutubephone_text_muted))
-            textSize = 17f
+        // The family's one search field (SearchField): the pill, the glyph and the × are its own.
+        val box = SearchField(this, getString(R.string.eutubephone_search_hint))
+        field = box.input.apply {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    clear.show(!s.isNullOrEmpty())
                     if (!settingText) model.type(s?.toString().orEmpty())
                 }
             })
             setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEARCH) { search(text.toString()); true } else false }
         }
-        bar.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        clear = Look.icon(this, R.drawable.eutubephone_clear, R.string.eutubephone_clear, R.color.eutubephone_text_muted) { field.setText(""); keyboard(true) }
-        clear.show(false)
-        bar.addView(clear)
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 48)))
-        root.addView(View(this).apply { setBackgroundColor(Look.color(context, R.color.eutubephone_outline)) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 1)))
+        bar.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val body = FrameLayout(this)
         list = RecyclerView(this).apply { clipToPadding = false; setPadding(0, 0, 0, Look.dp(context, 24)) }
