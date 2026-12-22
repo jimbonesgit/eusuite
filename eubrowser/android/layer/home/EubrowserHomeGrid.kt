@@ -134,7 +134,7 @@ private val CellMinWidth = 80.dp
 private val CellHeight = 108.dp
 private val FaceSize = 60.dp
 private val FaviconSize = 32.dp
-private val FaceShape = RoundedCornerShape(16.dp)
+private val FaceShape = RoundedCornerShape(12.dp)   // the family's Card (FAMILY_UI §21); this layer does not compile eu-look
 private const val MIN_COLUMNS = 4
 private const val MAX_COLUMNS = 8
 private const val BOOKMARKS_OFFERED = 60
@@ -684,7 +684,7 @@ private fun AddDialog(
     val offered = bookmarks.filter { node -> node.url?.let { it !in onGrid } == true }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(vertical = 12.dp)) {
                 Column(modifier = Modifier.weight(weight = 1f, fill = false).verticalScroll(rememberScrollState())) {
                     AddRow(title = "A site by its address…", url = null, onClick = onAddSite)
