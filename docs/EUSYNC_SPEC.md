@@ -471,3 +471,50 @@ lane); with eureferences' real windows on both sides; thousands of PDFs (the
 first pass sends every lent PDF once, in turns of at most three minutes; how
 long that takes was not measured). A second computer cannot fetch yet: nothing
 writes `.want` there.
+
+## 13. eureferences' library, the same on every device (2026-12-22)
+
+Jim, 2026-12-21: "references structure will too [sync] before long". The
+design, the merge and its tests are eureferences' (docs/EUREFERENCES.md "The
+same library on every device"); eusync's part is small on purpose.
+
+- **Nothing new is merged here.** Each device's eureferences writes what it
+  changed as lines into files of its own in its carry folder,
+  `log/<device>.<n>.jsonl`, closed at 300 KB (under the 512 KB one file may
+  have through the phone's door), and reads the other devices'. A file has one
+  writer, so there is never a version to choose between. `RefsPass` (§12)
+  already carries everything in that folder but unwanted PDF pieces, both
+  ways; the lines travel by it as they are, to
+  `<record>/eusuite/eureferences/log/`.
+- **The record never waits for it**: it is the same pass, in the same turn of
+  its own, with the same budget and the same giving way as §12.
+- **The cheap look** already has the part (`CheapLook.REFERENCES`): another
+  device's new lines move the folder, the look says so, and a quiet look costs
+  nothing more than before.
+- **When it runs** is unchanged: when lines of this device wait
+  (`RefsPass.waiting`), when eureferences on the phone says `carryNow` (eight
+  seconds after the last change there, not at every letter), when the look
+  says the folder moved.
+- **History** in words a person reads: "3 works changed for eureferences"
+  (the works the lines brought are about, counted once each);
+  "eureferences: changes to your folders, tags or notes brought";
+  "eureferences: what you changed in your library sent". A device's own row
+  (its name, how far it has read the others) travels at every round and is no
+  news: nothing is said for it.
+- **Hello** offers `carryLibrary` beside `carrier`, `carryWant` and
+  `carryNow`. eureferences on the phone asks for it before it opens its folder,
+  so an eusync without it is told "Update eusync" and carries nothing of the
+  library, not half of it.
+
+Tested (`RefsPassTest`): made-up lines in eureferences' form go both ways, a
+file that grew counts only what is new, a file is on the far side exactly as
+its writer wrote it, a quiet round moves nothing and says nothing; and
+`twoLibrariesOfEureferencesBecomeOneThroughThePass`, with eureferences' own
+`Shelf` and `LibrarySync` on both ends (a test-only dependency of eusync-core
+on eureferences-core) and this pass between them over a folder standing in
+for Drive: 40 works over, changes both ways, a field changed on both shown on
+both and settled, nothing waiting at the end.
+
+Not tried: a phone or the emulator (hello's `carryLibrary`, the door, the
+poke); a real Drive; eusync and eureferences running together as programs;
+how long a change takes from one device to the other at eusync's real rhythm.

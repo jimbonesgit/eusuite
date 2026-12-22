@@ -36,7 +36,11 @@
     },
     {
      "title": "One PDF at a time on the phone",
-     "text": "The phone has your whole library and none of the PDFs. Ask for one and eusync brings it from your computer; it stays until you remove it. Needs eusync on both, and a coming eusync update."
+     "text": "The phone has your whole library and none of the PDFs. Ask for one and eusync brings it from your computer; it stays until you remove it. Needs eusync on both."
+    },
+    {
+     "title": "The same library on your devices",
+     "text": "Switched on in Settings on each device, eusync carries what you change: works, folders and their order, tags, notes, marks in a PDF. A year changed on the phone and pages on the computer both stand. Where two devices changed the same field, the later stands and the other is shown until you choose; a note changed on both is kept twice. Off, nothing of the library leaves the device. Needs eusync on both."
     },
     {
      "title": "Check online (computer)",
@@ -144,6 +148,10 @@
    "text": "A References side bar beside your document."
   },
   {
+   "app": "eusync",
+   "text": "Brings a PDF you ask for to the phone, and keeps the library the same on your devices if you switch that on."
+  },
+  {
    "app": "eubrowser",
    "text": "For opening a work's page when you want to check it, and on the computer for saving the work a page is about into your library."
   },
@@ -164,8 +172,8 @@
   "It does not add works you did not cite to a document's list, nor shorten journal names.",
   "It does not fetch styles: add a journal's style from its file, or on the computer from your Zotero.",
   "It looks a work up online only on the computer and only when you ask; on the phone not at all.",
-  "Getting a PDF onto the phone waits for an eusync update. Until then the phone says so, and the library and your marks go over as a file.",
-  "The library is not kept the same on your devices by itself: export it on one, open that file on the other.",
+  "Getting a PDF onto the phone and keeping the library the same on your devices are new: tested between programs on one computer, not yet between a real phone and a real computer.",
+  "Kept the same on your devices: each device has its own bin, a device you no longer use stays in the list, a note with a large picture in it stays on its own device, and what is carried is never made smaller.",
   "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
  ],
  "source": "eureferences-desktop",
@@ -216,7 +224,9 @@
   {
    "date": "2026-12-22",
    "items": [
-    "On the computer, the button in eubrowser saves books too: a page that names a book by its ISBN is held against Open Library's record of that edition before you save it."
+    "On the computer, the button in eubrowser saves books too: a page that names a book by its ISBN is held against Open Library's record of that edition before you save it.",
+    "The same library on your devices, without carrying a file: one switch in Settings on each device and eusync carries what you change, both ways. Two devices changing different things of one work both keep; where they changed the same thing, nothing is dropped and you are shown.",
+    "Settings says which devices carry the library, whether each has what you changed here, when it last looked and what last came."
    ]
   },
   {

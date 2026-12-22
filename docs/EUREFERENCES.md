@@ -90,7 +90,8 @@ changes only when the code and its test are in.
 | Export: the same five, and our own file with folders | yes | No Zotero-RDF "with files" bundle, no CSV, no COinS/MODS/TEI/Wikipedia. |
 | Citation styles: any CSL style and language | yes | "The styles" above. |
 | Quick copy | partly | Copy citation / entry / list in the chosen style from the menu and the selection bar, with italics. No keyboard shortcut, no drag into a document, no per-site style. |
-| Timeline, reports, feeds, groups, sync | no | Not planned here: the library goes over as a file. |
+| Sync between the person's devices | yes (2026-12-22) | Not Zotero's servers: eusync carries what each device changed ("The same library on every device" below). Tested between programs on one computer; never on a real phone or a real Drive. |
+| Timeline, reports, feeds, groups | no | Not planned here. |
 
 ## The parts
 
@@ -295,7 +296,7 @@ Every kind of difference left:
 | Folders, saved searches, coloured tags, notes, related works, duplicates, bin | yes | yes |
 | Works caught from a web page, or by DOI or ISBN | yes | **no**. What Zotero caught comes over; a work already here can be checked against Crossref on the computer |
 | PDFs kept, read and marked; full text searched | yes | links to files only |
-| Synced between devices; shared groups | yes | **no**: the library goes over as a file |
+| Synced between devices; shared groups | yes | devices: **yes**, by eusync, switched on in Settings (2026-12-22); groups: **no** |
 
 ### Zotero, and the one connection
 
@@ -478,7 +479,8 @@ pdfs to gdrive storage that eureferences can access; we'll fully get out of zote
 the PDFs live in his own Drive, in the folder eusync carries (`<record>/eusuite/eureferences/files/`, the way books
 live in `eusuite/eubooks/`); the computer puts them there, Zotero's stored attachments included, as a deliberate step;
 a phone fetches one when asked; and the library's structure is carried by eusync too. Built of that: everything on
-eureferences' side for the PDFs (below). Not built: eusync's half, and the carrying of the structure (last paragraph).
+eureferences' side for the PDFs (below), eusync's half of that, and the carrying of the structure ("The same library
+on every device" below). None of it has run on a real phone or against a real Drive.
 
 **Bring my PDFs over** (the computer; Settings, Your library, under "PDFs for the phone"). The page first counts and
 weighs, copying nothing: how many linked PDFs, how many already in eureferences' own folder, how many elsewhere and
@@ -568,16 +570,138 @@ halves have met only in tests, each against a stand-in for the other: never toge
 phone or the emulator, nor on a real Zotero folder (rule: Jim's is never read by a test; the first real run is his).
 How long thousands of PDFs take was not measured.
 
-**The structure, carried (the target; not built).** Today the library goes over as a file, with the marks in it.
-To be carried by eusync like the record it needs a form that cannot conflict: each device appends its own changes
-(a work added or changed, a folder, a tag, a note, a mark, a deletion, each with its time) to
-`eusuite/eureferences/log/<device>.jsonl`, eu-common `CarryJournal`'s way, and every device replays all logs into its
-`Shelf`. `Shelf.change` is already the one place every change passes, and `Shelf.Change` knows before and after, so
-the writer is one hook there; the reader is a merge by id with "the later time wins a field" and deletions as
-entries. The carry files stay under 512 KB by rolling. That is a job of its own, with its own tests of two devices
-changing the same work; until then: export on one, open on the other. A second computer
-cannot fetch yet (only the phone has "Get the PDF"). A fetched PDF is read here and is not handed to another program
-on the phone. A PDF changed on the computer under the same size is not noticed until it is opened there.
+A second computer cannot fetch a PDF yet (only the phone has "Get the PDF"). A fetched PDF is read here and is not
+handed to another program on the phone. A PDF changed on the computer under the same size is not noticed until it is
+opened there.
+
+### The same library on every device (2026-12-22)
+
+Jim, 2026-12-21: "references structure will too [sync] before long". One switch in Settings on each device, "The same
+library on your devices", off until the person turns it on. On, what is changed on one device is on the others
+without a file being exported and brought in: works and every field of them, folders with their names, places and
+the person's order, tags with their colours, renames and merges, notes of a work and notes on their own, linked
+files, related works, works made one, and what was marked in a PDF. Off, or with no eusync, nothing changes: the
+library is this device's and goes elsewhere as a file, as before.
+
+**Who does what.** eureferences opens no connection, on the phone or the computer. It writes what this device
+changed as lines into its own files in its carry folder (`carry/log/<device>.00001.jsonl`, …), and reads the other
+devices' files there. eusync carries the folder (`RefsPass`, docs/EUSYNC_SPEC.md §13): to
+`<record>/eusuite/eureferences/log/` and back. No two devices ever write one file, so the carrier never has two
+versions to choose between, and the merge is eureferences' own (`eureferences-core`: `SyncFold`, `SyncShape`,
+`LibrarySync`). The phone asks eusync's hello for `carryLibrary` before it opens the folder: an eusync that does not
+say it is told "This eusync cannot carry the library yet. Update eusync, then turn this on again." and nothing is
+switched on.
+
+**The form** is the family carrier's line (eu-common `CarryJournal`: `{"uid","at","by","data"}`), and the merge is
+the idea of eumeter's record (core-sync: a row has an id, each field the time and writer of its last change, the
+later change of a field stands, a deletion is an entry, "uid beats legacy key"), written again here because the core
+depends on nothing.
+
+- A row is a work `w/<id>`, a folder `d/<id>`, a tag `g/<id>`, a note of no work `l/<id>`, a work made one with
+  another `s/<id>`, the marks in one file `m/<work>⇥<file>`, a device `dev/<id>`. A row is a set of keys: `c/title`
+  (a field), `f/<folder>` (is in it), `t/<tag>`, `n/<note>`, `file/<name>`, `r/<work>` (related).
+- A line sets some keys of one row at one moment; `null` takes a key away. Per key the later line stands (the later
+  time, then the larger device id). Lines can be read in any order and any number of times.
+- The time is not the clock alone: a device never writes a time that is not later than every line it has read, so a
+  change made knowing of another is later than it whatever the clocks say.
+- Each line says which change of the key it replaced (its time and device, not its value: a value set and set back
+  must not hide what another device did meanwhile). So "changed on two devices without either knowing" can be told
+  from "changed after".
+- A deleted row keeps its keys and gets `~gone`. A key changed later than the deletion brings the row back.
+- What a device held when it began is not a change. It is written with a time below every real one, the earlier the
+  device began the higher. So any change made anywhere stands over it; of two devices that each began with a library
+  the one that began first stands; and the end is the same whether the other devices' files were all there when a
+  device began, or some, or none.
+
+**What is decided, and how it is said.**
+
+| What happened | What stands |
+|---|---|
+| Two devices changed different fields of one work | Both. |
+| Two (or three) devices changed the same field, neither knowing | The later. Every other is listed in Settings ("1 field stands one way and was another") on every device, with "Take the other" and "Keep what stands", until a person says; said once, it is said everywhere. |
+| A work deleted on one, changed on the other | Which came later. Changed later: the work is back ("1 work you deleted is back: it was changed there after you deleted it"). Deleted later: it goes to the bin of both, whole, and can be put back. |
+| A tag renamed or merged on one while the other adds the old name | The other's work gets the new name: a tag is known by the name it was made under, not the one it shows. |
+| A folder renamed, moved, deleted while the other files into it | The filing follows the rename and the move. A folder deleted on one and filed into on the other after that stands again, and stays. Two folders each moved into the other: one goes to the top, neither is lost. |
+| The person's order of folders | Each folder has a number; a moved one gets a number between its neighbours, the rest keep theirs. |
+| A note changed on both | Kept once for each ("A note was changed on two devices at once: both are kept."). A note added on each: both. Deleted on one, changed on the other: the changed one stays. |
+| The same work brought in on two devices under two ids (same DOI; a book's same ISBN and volume) | One, the same one everywhere (the smaller id), with both devices' fields, folders, tags and notes. |
+| Marks in a PDF | By mark, as the file export already did; Zotero's own too. |
+| A device that begins with a library while others carry already | The carried one stands. What only the device has is added. A folder there that stands where a carried one stands (same path) is that folder. Where a field differs, the carried one is kept and the device's is listed there. |
+| Zotero brought in again on the computer | Goes through the library's own rule (what the person changed here stands, `Shelf.bringIn`), and only what that changes is written as lines: it does not undo what another device did. |
+
+The bin is each device's own: a work deleted elsewhere goes to the bin here if it was here, and each device empties
+its own. Nothing is ever taken out of the lines.
+
+**What the screens say** (Settings, "The same library on your devices"): each other device by name with "has
+everything you changed here" or "N changes of yours have not reached it yet" (a device says in its own lines how far
+it has read the others'); "Looked 2026/12/22 01:41"; "Last brought, …: 1 work changed on Phone."; what stands in the
+way ("Waiting for eusync: a file from another device is only partly here"; "1 note is too large to be carried");
+the list of fields that differ. While the window is open it looks every five seconds, which costs a comparison in
+memory and no reading when nothing changed; a change is written at once and eusync is told eight seconds after the
+last one (`carryNow`), not at every letter.
+
+**Cost** (measured, a made-up library of 5,000 works, this computer, `LibrarySyncTest`): written for the first time
+169 ms into 17 files, 4.9 MB in all; a look with nothing changed 7 ms; one change 56 ms and one file touched (a
+small change never grows a file past 32 KB, so the carrier sends a few KB, not 300); a second device taking the
+whole library 294 ms; taking one change 83 ms; opening again 193 ms. Not measured on a phone.
+
+**Hostile pass** (a fresh reader given only the code, 2026-12-22; every finding traced, then fixed with a test, or
+listed below):
+
+- *A device switched on while its folder was still empty wrote its whole, older library as today's changes.* Now
+  what a device began with is below every change, as above; `two devices that each began with a library…` and `a
+  device that begins while only some of the files have arrived…`.
+- *No room or no memory halfway left memory ahead of the library, and the next look wrote the difference as
+  deletions.* Anything thrown halfway now means everything is read again from the files; and what is being put in
+  is saved as pending first, so an app ended between the library and the state being saved makes the library say what
+  the lines say before it writes anything (`no room or a stop…`).
+- *Marks that cannot be read on one device were taken from every device.* Nothing is said of marks while they cannot
+  be read.
+- *A note kept twice brought a deleted work back.* Not for a deleted work.
+- *A value set and set back hid the other device's change; of three devices only one other was shown.* Lines name the
+  change they knew, and every other device's is shown or kept.
+- *A copy of the library folder on a second computer was the same device twice.* The computer's name is kept with
+  the state; in another place it is a new device, which joins.
+- *One device's row grew with every round and was read quadratically.* Only what stands of it is kept in memory.
+- *A folder that stood again fell when its work was taken out.* It is said to stand, once.
+- *One line could outgrow what a file may be through the phone's door (512 KB).* A long row goes as several lines;
+  one value over 160 KB (a note with a picture in it) is not carried, stays where it is, and is counted on the page.
+
+**Known, not built** (each is a choice, in the questions of the report):
+
+- *The lines are never made smaller.* A work edited a thousand times is a thousand lines on the carrier and in
+  memory. 5,000 works are 5 MB to begin with; years of use were not measured.
+- *A device no longer used stays in the list* as "N changes have not reached it". There is no "forget this device".
+- *A clock set far ahead* on one device when it writes a change: every device then writes times after it until the
+  date catches up. What was written knowing of a change still stands over it; between devices that have not heard
+  of each other, "later" is then decided by how much each wrote, not by the hour. Field conflicts are still shown.
+- *The bin is per device*, and a work deleted before a device ever had it is not put into that device's bin.
+- *Two folders of one name made on two devices at once stay two.* (Only a device that begins takes a carried folder
+  of the same path for its own.)
+- *A library put back from an earlier day on the same device* (a backup): what that device wrote since stands, so
+  the restore is undone by its own lines. On the phone a family backup leaves the lines and the state out, so a phone
+  put back from one begins as a new device.
+- *A kept-twice copy of a Zotero note* no longer says it came from Zotero.
+- *The same computer name on two computers* defeats the copy check above.
+
+**Checked.** `LibrarySyncTest` (21, the carrier stood in for by copying each device's files, whole or in part, in
+any order): every row of the table above; clocks three days behind and forty ahead, a device back after weeks, a
+file that arrives in part, the app closed halfway, a backup put back; every finding of the hostile pass; and three
+devices over 140 mixed changes each time (bring in, edit, tag, untag, folders made, moved and deleted, notes, delete,
+restore, rename a tag, loose notes; the carrier and the looks at random; an app closed now and then; every third
+time each device begins with a library of its own): at the end all three hold the same library, nothing that was
+made and not deleted is gone, and another round writes nothing. Run with 90 seeds once; 12 stay in the suite.
+`RefsPassTest.twoLibrariesOfEureferencesBecomeOneThroughThePass` (eusync-core): eureferences' own `Shelf` and
+`LibrarySync` on both ends and eusync's real pass with a folder standing in for Drive between them, 40 works, both
+ways, a conflict shown and settled, a quiet round moving nothing. `CarryTest` (desktop, the real `Store` and
+Settings page on both sides): off by default, an eusync that cannot is said, on, a tag one way and a note the other,
+who has what, a conflict shown on the page (shot `65-carry`) and settled, off again. The phone app compiles.
+
+**Not checked.** A phone or the emulator: the switch there, eusync's hello, the door, the folder. A real Drive. The
+two apps and eusync running together (each was run against a stand-in for the other, or in one test process). A
+real Zotero library joined on two devices. How it feels with 5,000 works on a phone. eusync's rhythm is unchanged:
+the phone's pass runs when eureferences pokes it, when lines wait, or when the cheap look says the folder moved; how
+long a change takes to reach the other device in real use was not measured.
 
 ### Search inside the PDFs (2026-12-21)
 

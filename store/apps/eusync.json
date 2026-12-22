@@ -71,6 +71,10 @@
     {
      "title": "Places for euweather",
      "text": "The same saved places everywhere."
+    },
+    {
+     "title": "eureferences' library",
+     "text": "Works, folders, tags, notes and marks, the same on every device where you switched that on in eureferences; and a PDF only where you asked for it. Your record never waits for it."
     }
    ]
   },
@@ -189,7 +193,8 @@
    "date": "2026-12-22",
    "items": [
     "eureferences can fetch one PDF at a time: your computer's PDFs are kept with your record, and a phone gets only the ones you ask for there.",
-    "A library of PDFs never holds up your record, and is no longer carried to devices that did not ask for it."
+    "A library of PDFs never holds up your record, and is no longer carried to devices that did not ask for it.",
+    "eureferences' library can be kept the same on your devices: eusync carries what each device changed, and its history says it in plain words, such as “3 works changed for eureferences”."
    ]
   },
   {
