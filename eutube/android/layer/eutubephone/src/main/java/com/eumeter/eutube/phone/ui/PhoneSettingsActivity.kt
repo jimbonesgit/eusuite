@@ -62,12 +62,12 @@ class PhoneSettingsActivity : Activity() {
     private fun onOff(on: Boolean) = getString(if (on) R.string.eutubephone_on else R.string.eutubephone_off)
 
     private fun build(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
+        val root = SearchPage(this)
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(16), 0) }
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
         top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_settings); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-        val find = SearchField(this, getString(R.string.eutubephone_settings_find))
+        val find = SearchField(this, getString(R.string.eutubephone_settings_find)).also { root.field = it }
         find.input.setText(query)
         find.input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}

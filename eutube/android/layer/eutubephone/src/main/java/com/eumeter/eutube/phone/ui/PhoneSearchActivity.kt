@@ -60,11 +60,11 @@ class PhoneSearchActivity : Activity() {
     }
 
     private fun build(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
+        val root = SearchPage(this)
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 4), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 4)) }
         bar.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
         // The family's one search field (SearchField): the pill, the glyph and the × are its own.
-        val box = SearchField(this, getString(R.string.eutubephone_search_hint))
+        val box = SearchField(this, getString(R.string.eutubephone_search_hint)).also { root.field = it }
         field = box.input.apply {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}

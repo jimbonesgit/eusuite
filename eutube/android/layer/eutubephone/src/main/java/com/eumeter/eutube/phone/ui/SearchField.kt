@@ -101,10 +101,40 @@ internal class SearchField(context: Context, hint: CharSequence, inputType: Int 
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(input, 0)
     }
 
+    /** The row the field stands in, with whatever stands beside it (Back); the field itself where it stands alone. */
+    internal fun row(page: View): View = (parent as? View)?.takeIf { it !== page } ?: this
+
     private companion object {
         /** Material's own height for a field on a phone, which is what `EuSearchField` has there. */
         const val HEIGHT = 56
         /** A pill: Android cuts a corner larger than half the height down to half the height. */
         const val PILL = 10000f
+    }
+}
+
+/**
+ * A page with a [SearchField] at its head, for arrow keys (a remote, a keyboard): **up from what is below the
+ * field reaches the words.** Android goes by what is nearest, and from a card at the left that is Back, from a row
+ * at the right the ×. Back stays one step left of the words (or up, where it stands above them), the × one step
+ * right; nothing else changes, and a finger never sees this.
+ */
+internal class SearchPage(context: Context) : LinearLayout(context) {
+    /** The page's field, said once it is built. */
+    var field: SearchField? = null
+
+    init { orientation = VERTICAL; fitsSystemWindows = true }
+
+    override fun focusSearch(focused: View?, direction: Int): View? {
+        val next = super.focusSearch(focused, direction)
+        val field = field ?: return next
+        if (direction != View.FOCUS_UP || focused == null || next == null || next === field.input || !field.input.isShown) return next
+        val row = field.row(this)
+        return if (!within(focused, row) && within(next, row)) field.input else next
+    }
+
+    private fun within(view: View, group: View): Boolean {
+        var at: Any? = view
+        while (at is View) { if (at === group) return true; at = at.parent }
+        return false
     }
 }

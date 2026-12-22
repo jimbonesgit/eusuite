@@ -702,7 +702,15 @@ Search key, a real keyboard's Enter, or the action key of a TV's keyboard, which
 
 Seen on an emulator (the release build, airplane mode, arrow keys standing in for a remote): the three fields at rest,
 under focus and with words; the × by finger and by key; arrows from the words to the ×, to the row below and back to
-the words. Films and series without its button: words sent by the keyboard's Search key and by Enter. There, up from the page lands on Back
-and the words are one step right of it. **Never tried on a real phone
+the words. Films and series without its button: words sent by the keyboard's Search key and by Enter. **Never tried on a real phone
 or a TV**, so a TV's own on-screen keyboard has not been seen sending the words.
+
+**Up reaches the words** (later the same day). Android sends an arrow key to what is nearest, and from below the field
+that was Back (from the films page's text, from a card at the left) or the ×. The three pages stand on one `SearchPage`
+(beside `SearchField`): up from anything below the field's row lands on the words; Back is one step left of them (above
+them in Settings), the × one step right; nothing else is redirected. With words in the field the first up or down moves
+the caret to the start or the end, as in any Android field, and the next one leaves. Walked with arrow keys on the
+emulator on all three pages, with what airplane mode leaves on them (settings rows, the films page's text and Set it
+up, the search's message and Try again); **not with cards or suggestions on the page**, which need the network, and
+never with a real remote. These pages are not shown on a TV: there the launcher hands over to SmartTube's interface.
 

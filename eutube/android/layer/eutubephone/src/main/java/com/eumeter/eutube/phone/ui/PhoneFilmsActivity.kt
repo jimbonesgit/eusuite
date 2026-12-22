@@ -75,13 +75,13 @@ class PhoneFilmsActivity : Activity() {
     private fun dp(value: Int) = Look.dp(this, value)
 
     private fun build(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
+        val root = SearchPage(this)
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(12), dp(4)) }
         top.addView(Look.icon(this, R.drawable.eutubephone_back, R.string.eutubephone_back) { finish() })
         // The family's one search field (SearchField). Films are looked for by ordinary words, so the keyboard may suggest.
         // The words are sent by the keyboard's Search key, a real keyboard's Enter, or the action key of a TV's keyboard
         // (OK on the field brings that keyboard up); the Search button that stood after the field went on 2026-12-22 (Jim).
-        val box = SearchField(this, getString(R.string.eutubephone_films_hint), InputType.TYPE_CLASS_TEXT)
+        val box = SearchField(this, getString(R.string.eutubephone_films_hint), InputType.TYPE_CLASS_TEXT).also { root.field = it }
         field = box.input.apply {
             setOnEditorActionListener { _, _, event -> if (event?.action != android.view.KeyEvent.ACTION_UP) understand(); true }   // a real keyboard's Enter is told twice
         }
