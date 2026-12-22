@@ -353,7 +353,7 @@ fun FolderPicker(onPicked: (String) -> Unit) {
                 // Only where eusync IS installed (Jim: never pushed on
                 // someone who doesn't use it — the sentence showed to all).
                 Text(
-                    "Have a record on your phone (or elsewhere)? Open the eusync app — " +
+                    "Have a record on your phone (or elsewhere)? Open the eusync app: " +
                         "it brings your record to this computer and points eumeter at it " +
                         "automatically; come back here and you're in.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -372,7 +372,7 @@ fun FolderPicker(onPicked: (String) -> Unit) {
             }
             Text(
                 "Starting fresh here, or your folder already exists on this computer? " +
-                    "Choose (or create) it — \u201Ceumeter\u201D in your home folder is a " +
+                    "Choose (or create) it: \u201Ceumeter\u201D in your home folder is a " +
                     "good default.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1866,7 +1866,7 @@ IconButton(
                             // link is one unbreakable phrase — it was being
                             // squeezed into "Open / eusync" on narrow windows.
                             Text(
-                                "eusync isn't running — what you record stays " +
+                                "eusync isn't running: what you record stays " +
                                     "on this machine until it carries it.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1897,7 +1897,7 @@ IconButton(
                 // only appears when there IS one.
                 if (store.uidlessRows > 0) {
                     Text(
-                        "${store.uidlessRows} pre-sync rows hidden — run a backup on the phone with the current app",
+                        "${store.uidlessRows} pre-sync rows hidden: run a backup on the phone with the current app",
                         style = MaterialTheme.typography.labelSmall,
                         color = WarmError,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),

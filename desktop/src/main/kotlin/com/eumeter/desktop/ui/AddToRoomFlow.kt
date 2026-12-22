@@ -123,7 +123,7 @@ internal fun AddToRoomDialog(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "A few different things can be meant by this — they " +
+                        "A few different things can be meant by this: they " +
                             "differ in where the metric and its history LIVE.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -131,7 +131,7 @@ internal fun AddToRoomDialog(
                     Spacer(Modifier.height(10.dp))
                     ChoiceCardLocal(
                         title = "Make a drawer of them",
-                        body = "The tiles simply join on your home screen — " +
+                        body = "The tiles simply join on your home screen: " +
                             "\u201c${carried.label}\u201d and the room door share one tile. " +
                             "Nothing enters the room and nothing changes hands.",
                         onClick = onCompound,
@@ -143,7 +143,7 @@ internal fun AddToRoomDialog(
                             "arrangement of the room, and the metric STAYS " +
                             "YOURS: it remains on your home screen, in your " +
                             "personal record, and everything logged through " +
-                            "the window records to your general data — " +
+                            "the window records to your general data: " +
                             (if (shared) {
                                 "nothing about it becomes visible to the " +
                                     "room's other members."
@@ -159,12 +159,12 @@ internal fun AddToRoomDialog(
                             body = "The metric moves house: it leaves your home " +
                                 "screen and, on your phone's next backup, its " +
                                 "entire record moves into the room's own folder." +
-                                (if (shared) " In a shared room that has real consequences — the next step spells them out." else ""),
+                                (if (shared) " In a shared room that has real consequences: the next step spells them out." else ""),
                             onClick = { confirmingMove = true },
                         )
                     } else if (carried.metricUids.isNotEmpty()) {
                         Text(
-                            "Moving isn't offered for a drawer — a " +
+                            "Moving isn't offered for a drawer: a " +
                                 "drawer holds several metrics; move them one " +
                                 "tile at a time so each move is its own " +
                                 "deliberate act.",
@@ -185,7 +185,7 @@ internal fun AddToRoomDialog(
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         "This is intended and reversible only by moving it " +
-                            "back — but it must never happen by accident, so " +
+                            "back, but it must never happen by accident, so " +
                             "here is everything it does:",
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -193,12 +193,12 @@ internal fun AddToRoomDialog(
                     Bullet("Its tile leaves your home screen; the metric lives behind this room's door from now on.")
                     Bullet(
                         "On your phone's next backup, the metric AND ALL ITS PAST ENTRIES move out of " +
-                            "your personal record and into the room's folder — the room becomes their only home.",
+                            "your personal record and into the room's folder: the room becomes their only home.",
                     )
                     if (shared) {
                         Bullet(
-                            "THIS ROOM IS SHARED. Everyone in it syncs its folder, so the metric — " +
-                                "including its entire history from before this moment — becomes visible " +
+                            "THIS ROOM IS SHARED. Everyone in it syncs its folder, so the metric, " +
+                                "including its entire history from before this moment, becomes visible " +
                                 "to the room's other members.",
                             emphasis = true,
                         )
@@ -208,7 +208,7 @@ internal fun AddToRoomDialog(
                 }
             },
             confirmButton = {
-                Button(onClick = { moveIn() }) { EuLabel("Move it — I understand") }
+                Button(onClick = { moveIn() }) { EuLabel("Move it: I understand") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmingMove = false }) { EuLabel("Back") }

@@ -137,7 +137,7 @@ internal fun BlockStepDialog(
                         "Blocking apps runs on the phone, through euhome. On $device this step is kept as it is and skipped.",
                     )
                     readiness == BlockReadiness.NO_EUHOME -> {
-                        Note("euhome keeps the apps closed — the small separate app that holds the phone's accesses eumeter never has. " +
+                        Note("euhome keeps the apps closed: it is the small separate app that holds the phone's accesses eumeter never has. " +
                             "It isn't on $device. Without it this step does nothing; the rest of the routine still runs.")
                         TextButton(onClick = blocking::setUp) { EuLabel("Get euhome") }
                     }
@@ -551,7 +551,7 @@ fun RoutinePickDialog(
                     Spacer(Modifier.height(6.dp))
                 }
                 if (routines.isEmpty()) Text(
-                    "No routines yet — make one in Settings › Routines.",
+                    "No routines yet. Make one in Settings › Routines.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Column(Modifier.verticalScroll(rememberScrollState())) {

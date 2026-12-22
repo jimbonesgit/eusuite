@@ -431,7 +431,7 @@ object EusyncCall {
         } else "not synced yet"
         // the clock hidden (EuClock): under two days, how long ago is the hour
         val coarse = c.lastSyncAt <= 0L || System.currentTimeMillis() - c.lastSyncAt >= 48 * 3_600_000L
-        return "Shared through eusync on $where \u2014 $role" + com.eumeter.look.EuClock.ago(" \u00B7 $ago", coarse = coarse)
+        return "Shared through eusync on $where: $role" + com.eumeter.look.EuClock.ago(" \u00B7 $ago", coarse = coarse)
     }
 
     private fun send(thorough: Boolean): Boolean = runCatching {

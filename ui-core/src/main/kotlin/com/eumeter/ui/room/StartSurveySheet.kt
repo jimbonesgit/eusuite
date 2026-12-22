@@ -92,7 +92,7 @@ fun StartSurveySheet(
     val anyAnswer = numeric.isNotEmpty() || texts.values.any { it.isNotBlank() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title            = { Text("$roomName — ${survey.title}") },
+        title            = { Text("$roomName: ${survey.title}") },
         text             = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),

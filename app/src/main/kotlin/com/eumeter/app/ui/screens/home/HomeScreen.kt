@@ -797,11 +797,11 @@ fun HomeScreen(
                     Text(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         text = "Your record currently writes straight into your cloud " +
-                            "folder \u2014 the old way. The new way: eumeter keeps " +
+                            "folder, the old way. The new way: eumeter keeps " +
                             "your record on this phone, and the eusync companion " +
                             "carries it onward in the " +
                             "background.\n\nOne guided minute sets it up. Nothing " +
-                            "is deleted or moved in your cloud \u2014 everything " +
+                            "is deleted or moved in your cloud: everything " +
                             "you have stays where it is, and your other devices " +
                             "keep working unchanged. If now isn't the time, this " +
                             "waits in Settings \u2192 Backups & sync.",
@@ -868,7 +868,7 @@ fun HomeScreen(
                         Text(
                             "Remove just the room door from your home screen (the room keeps " +
                                 "syncing, and eusync can bring the door back), or leave " +
-                                "the room entirely \u2014 what you recorded in it stays with the room " +
+                                "the room entirely: what you recorded in it stays with the room " +
                                 "on this phone (Manage \u203a Rooms \u203a Deleted rooms brings it back), " +
                                 "nothing new arrives, and the room lives on for the others.",
                         )
@@ -930,10 +930,10 @@ fun HomeScreen(
                 text = {
                     Text(
                         if (ask.doorInsideDrawer)
-                            "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
+                            "Move ${ask.thingName} into the cabinet (it will show there, not here), " +
                                 "or put it in this drawer beside the cabinet door, where it stays."
                         else
-                            "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
+                            "Move ${ask.thingName} into the cabinet (it will show there, not here), " +
                                 "or make a drawer here holding the cabinet door and ${ask.thingName}, so both stay in view.",
                     )
                 },
@@ -1000,7 +1000,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "Applying a large sync — recording is paused until it lands.",
+                        "Applying a large sync: recording is paused until it lands.",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -1182,8 +1182,8 @@ fun HomeScreen(
                 title = { Text("Remove the cabinet door to \u201C${ask.name}\u201D?") },
                 text = {
                     Text(
-                        "The cabinet is empty and this is its only door. Remove just the cabinet door and the cabinet stays " +
-                            "\u2014 out of view until you put a door or window to it out again. Delete the cabinet too and it " +
+                        "The cabinet is empty and this is its only door. Remove just the cabinet door and the cabinet stays, " +
+                            "out of view until you put a door or window to it out again. Delete the cabinet too and it " +
                             "leaves every list. Undo brings back what went.",
                     )
                 },
@@ -1217,8 +1217,8 @@ fun HomeScreen(
                     title = { Text("\u201C${i.name}\u201D is on no other tile") },
                     text = {
                         Text(
-                            if (i.isNote) "Move it to Unsorted, or archive it \u2014 every word is kept, and Manage \u203A Archived brings it back."
-                            else "Keep it (${review.keepMeans}), or archive it \u2014 every entry is kept, and Manage \u203A Archived brings it back.",
+                            if (i.isNote) "Move it to Unsorted, or archive it: every word is kept, and Manage \u203A Archived brings it back."
+                            else "Keep it (${review.keepMeans}), or archive it: every entry is kept, and Manage \u203A Archived brings it back.",
                         )
                     },
                     confirmButton = {
@@ -1280,7 +1280,7 @@ fun HomeScreen(
                         when {
                             isFile -> "The file is removed from the record folder. This cannot be undone."
                             isNote -> "It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was."
-                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its cabinet doors are removed."
+                            else -> "Everything inside, $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets), is archived (history kept); the cabinet and its cabinet doors are removed."
                         },
                     )
                 },
@@ -1319,7 +1319,7 @@ fun HomeScreen(
                         text     = room.name +
                             (if (session.pauseStartedAt != null) "  ·  session paused" else "  ·  session active") +
                             (sessionWhere[session.roomId]?.where?.let { " $it" } ?: "") +
-                            " — tap to return",
+                            "  ·  tap to return",
                         style    = MaterialTheme.typography.labelMedium,
                         color    = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1737,7 +1737,7 @@ fun HomeScreen(
                 // Readable on any room colour: dark ink on a pale banner.
                 val nudgeInk = if (accent.luminance() > 0.5f) Color.Black else Color.White
                 Text(
-                    text  = "No session running — start one to record here",
+                    text  = "No session running. Start one to record here",
                     style = MaterialTheme.typography.labelMedium,
                     color = nudgeInk,
                     modifier = Modifier.weight(1f, fill = false),
@@ -1756,7 +1756,7 @@ fun HomeScreen(
         val inRoom = activeRoomId != null
         AlertDialog(
             onDismissRequest = { addChooserOpen = false },
-            title            = { Text(if (addPickMetric && addHouseHere) "Refile here — pick what" else if (addPickMetric) "Something you have — pick what" else "Add") },
+            title            = { Text(if (addPickMetric && addHouseHere) "Refile here: pick what" else if (addPickMetric) "Something you have: pick what" else "Add") },
             text             = {
                 // ONE scroll for the whole dialog body (AlertDialog's text
                 // slot never scrolls itself, and six options plus the
@@ -1809,21 +1809,21 @@ fun HomeScreen(
                         addOption(
                             "New metric",
                             "Define something new to measure" +
-                                (if (activeDrawerUid != null) " — housed in this cabinet" else if (inRoom) " — it belongs to this room" else ""),
+                                (if (activeDrawerUid != null) ", housed in this cabinet" else if (inRoom) ". It belongs to this room" else ""),
                         ) { onCreatePanel(null) }
                         addOption(
                             "New standing note",
                             "A living document you keep editing, full history kept" +
-                                (if (activeDrawerUid != null) " — housed in this cabinet" else " — Unsorted until you put it in a cabinet"),
+                                (if (activeDrawerUid != null) ", housed in this cabinet" else ". Unsorted until you put it in a cabinet"),
                         ) { onCreatePanel("NOTE") }
                         addOption(
                             "New to-do list",
-                            "A standing note of tasks — tick them off, finished ones sweep out" +
-                                (if (activeDrawerUid != null) " — housed in this cabinet" else " — Unsorted until you put it in a cabinet"),
+                            "A standing note of tasks: tick them off, finished ones sweep out" +
+                                (if (activeDrawerUid != null) ", housed in this cabinet" else ". Unsorted until you put it in a cabinet"),
                         ) { onCreatePanel("TODO") }
                         addOption(
                             "New reminder",
-                            "A nudge as a plain notification — one-off or on a cycle — or a manager for a whole set",
+                            "A nudge as a plain notification (one-off or on a cycle), or a manager for a whole set",
                         ) { onCreatePanel("REMINDER") }
                         addOption(
                             "New alarm",
@@ -1831,16 +1831,16 @@ fun HomeScreen(
                         ) { onCreatePanel("ALARM") }
                         addOption(
                             "New timer",
-                            "A countdown or a stopwatch — tap to start, rings when it finishes, every run recorded",
+                            "A countdown or a stopwatch: tap to start, rings when it finishes, every run recorded",
                         ) { onCreatePanel("TIMER") }
                         addOption(
                             "New drawer",
-                            "An empty compound tile that slides open — drop tiles on it to fill it",
+                            "An empty compound tile that slides open: drop tiles on it to fill it",
                         ) { newCompoundDialog = true }
                         addOption(
                             "New cabinet",
-                            if (activeDrawerUid != null) "A cabinet inside this one — notes, metrics and cabinets all the way down"
-                            else "A cabinet for notes and metrics — a fresh one, or where an imported vault lands",
+                            if (activeDrawerUid != null) "A cabinet inside this one: notes, metrics and cabinets all the way down"
+                            else "A cabinet for notes and metrics: a fresh one, or where an imported vault lands",
                         ) { newDrawerDialog = true }
                         addOption(
                             "New room",
@@ -1851,7 +1851,7 @@ fun HomeScreen(
                             // record" is on, which is a default you can turn
                             // off per room. A subtitle that promises automatic
                             // timing describes an app this is not.
-                            "A separate homescreen you enter — with its own tiles, " +
+                            "A separate homescreen you enter, with its own tiles, " +
                                 "and optional sessions you start yourself",
                         ) { onCreatePanel("ROOM") }
                         // A window onto a CABINET is its door — the same act
@@ -1866,14 +1866,14 @@ fun HomeScreen(
                         addOption(
                             "Something you have",
                             "A cabinet door, room door or window to a metric or note you already have" +
-                                (if (noPanelItems.isNotEmpty()) " — ${noPanelItems.size} here with no tile yet come first" else "") +
+                                (if (noPanelItems.isNotEmpty()) ": ${noPanelItems.size} here with no tile yet come first" else "") +
                                 ". It stays housed where it is.",
                             keepOpen = true,
                             enabled  = haveAnything,
                         ) { addHouseHere = false; addPickMetric = true }
                         addOption(
                             "New widget",
-                            "Flashlight, camera, another app, a website or an app drawer — a tile that does something",
+                            "Flashlight, camera, another app, a website or an app drawer: a tile that does something",
                         ) { newWidgetDialog = true }
                         // SLEEK UNTIL ASKED (Jim): the rarer four — a file,
                         // a spacer, refiling and importing — wait behind one
@@ -1889,7 +1889,7 @@ fun HomeScreen(
                         if (addMore) {
                         addOption(
                             "A file",
-                            "Any file on any of your devices — tapping it opens it through eufiles",
+                            "Any file on any of your devices: tapping it opens it through eufiles",
                         ) { filePickOpen = true }
                         // A ROUTINE ON HOME (Jim, 2026-11-21): a tile that runs it now.
                         addOption(
@@ -1905,7 +1905,7 @@ fun HomeScreen(
                         }
                         addOption(
                             "New spacer",
-                            "A blank tile for visual spacing — holds no data",
+                            "A blank tile for visual spacing: holds no data",
                         ) { onCreatePanel("SPACER") }
                         // ON EVERY SURFACE (Jim): a cabinet, a room's
                         // home, home. The housing row moves (§17.5) — plain,
@@ -1923,8 +1923,8 @@ fun HomeScreen(
                         ) { addHouseHere = true; addPickMetric = true }
                         addOption(
                             "Import a folder of notes here",
-                            (if (activeDrawerUid != null) "Copy a vault or folder of markdown into this cabinet — "
-                             else "Copy a vault or folder of markdown into a new cabinet here — ") +
+                            (if (activeDrawerUid != null) "Copy a vault or folder of markdown into this cabinet: "
+                             else "Copy a vault or folder of markdown into a new cabinet here: ") +
                                 "every note housed where its folder was. One-time; the source is never touched.",
                         ) { importLauncher.launch(null) }
                         }
@@ -1944,14 +1944,14 @@ fun HomeScreen(
                             }
                             Text(
                                 text  = if (addSuperRoom)
-                                    "PERSONAL RECORD — not room data. The metric stays in your personal record; " +
+                                    "PERSONAL RECORD, not room data. The metric stays in your personal record; " +
                                         "this tile is only a window to it from inside the room. Everything " +
                                         "recorded through it goes to your general log and backup, never into " +
                                         "this room's record. Sessions ignore it: no gate, no clean-slate " +
                                         "reset, no session link. It looks visibly different so it never " +
                                         "passes for room data."
                                 else
-                                    "In this room: the metric becomes part of this room — its data belongs " +
+                                    "In this room: the metric becomes part of this room: its data belongs " +
                                         "to the room's record, in the app and in the backup.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (addSuperRoom) MaterialTheme.colorScheme.error
@@ -2454,7 +2454,7 @@ fun HomeScreen(
                 Text(
                     "Android treats to-the-second alarms as a special " +
                         "permission. Without it, alarms still " +
-                        "ring — within about a minute. Grant it and they " +
+                        "ring, within about a minute. Grant it and they " +
                         "ring exactly when set.",
                 )
             },
@@ -2902,8 +2902,8 @@ private fun HomeHeader(
                     ) {
                         Text(
                             text  = "Take another device's arrangement of this " +
-                                "home grid as a starting point. A one-time copy " +
-                                "\u2014 the grids stay independent afterwards.",
+                                "home grid as a starting point. A one-time copy: " +
+                                "the grids stay independent afterwards.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2944,7 +2944,7 @@ private fun HomeHeader(
                 text  = {
                     Text(
                         "Replaces this device's current arrangement with that " +
-                            "device's. A one-time copy — the grids stay " +
+                            "device's. A one-time copy: the grids stay " +
                             "independent afterwards. Nothing recorded changes, " +
                             "and rooms are left alone.",
                     )
@@ -5203,7 +5203,7 @@ private fun DrawerBreadcrumb(
                             onClick = { more = false; onArrange() },
                         )
                         DropdownMenuItem(
-                            text = { EuLabel("Tidy up \u2014 cabinets first, no gaps") },
+                            text = { EuLabel("Tidy up: cabinets first, no gaps") },
                             enabled = !listView,
                             onClick = { more = false; onTidy() },
                         )
@@ -5278,7 +5278,7 @@ private fun DrawerSettingsDialog(
                     if (isDefault) {
                         Text(
                             "This is where a new note waits until you put it in a cabinet. " +
-                                "It can't be deleted — but its $kind door " +
+                                "It can't be deleted, but its $kind door " +
                                 "can come off this screen, and go back on from Add.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -5286,7 +5286,7 @@ private fun DrawerSettingsDialog(
                     }
                     if (confirmDelete) {
                         Text(
-                            "DELETE THIS ${kind.uppercase()} — not just its $kind door. " +
+                            "DELETE THIS ${kind.uppercase()}, not just its $kind door. " +
                                 (if (drawersInside > 0) "The $drawersInside cabinet${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
                                 "Everything housed in it is archived (its history is kept) " +
                                 "and can be brought back one at a time from Manage. " +
@@ -6004,7 +6004,7 @@ private fun RoomParamsDialog(
     val answers = remember(room.config) { mutableStateMapOf<String, String>() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title            = { Text("${room.name} — new session") },
+        title            = { Text("${room.name}: new session") },
         text             = {
             // MUST SCROLL — same defect, same fix, as the room-settings
             // dialog below: one block per prompt, unbounded, and everything
@@ -6198,7 +6198,7 @@ private fun RoomSettingsDialog(
                         Column(Modifier.weight(1f)) {
                             Text("Background image", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                if (hasPicture) "Behind this room and its cabinets, on every device." else "None \u2014 the room's colour.",
+                                if (hasPicture) "Behind this room and its cabinets, on every device." else "None: the room's colour.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -6270,7 +6270,7 @@ private fun RoomSettingsDialog(
                             }) {
                                 Text(
                                     if (confirm) {
-                                        "Tap again — replaces your arrangement of this room"
+                                        "Tap again: replaces your arrangement of this room"
                                     } else if (offer.isOwnDevice) {
                                         (offer.by?.let { "Match your $it" } ?: "Match the newest arrangement") +
                                             " (${offer.panelCount} tiles)"
@@ -6307,7 +6307,7 @@ private fun RoomSettingsDialog(
                         ) {
                             Icon(Icons.Outlined.FormatPaint, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            Text("Repaint now: every metric in this room", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         TextButton(onClick = { confirmRepaint = true }) {
@@ -6325,7 +6325,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text  = if (followLayout)
-                                        "Layout and colours follow the newest change from anyone in this room, on any device — the room looks the same wherever the change came from."
+                                        "Layout and colours follow the newest change from anyone in this room, on any device: the room looks the same wherever the change came from."
                                     else
                                         "Each device keeps its own arrangement of this room; take a copy by hand from “How this room is arranged” above.",
                             style = MaterialTheme.typography.labelSmall,
@@ -6354,9 +6354,9 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text  = if (requireSession)
-                                        "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
+                                        "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it: sessions export as units."
                                     else
-                                        "No sessions at all — the room is a space you record into freely, with nothing to start or end. A session running now ends when you save.",
+                                        "No sessions at all: the room is a space you record into freely, with nothing to start or end. A session running now ends when you save.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
@@ -6375,7 +6375,7 @@ private fun RoomSettingsDialog(
                         val stored = runCatching {
                             org.json.JSONObject(room.config).let { c ->
                                 if (c.has("requireSession")) "sessions ${if (c.optBoolean("requireSession")) "on" else "off"}"
-                                else "sessions on (not set — absent means on)"
+                                else "sessions on (not set: absent means on)"
                             }
                         }.getOrDefault("unreadable config")
                         val at = room.updatedAt.takeIf { it > 0L }?.let {
@@ -6411,7 +6411,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text  = if (sessionCleanSlate)
-                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
+                                        "Starting a session clears every metric in the room: a blank slate, even for never-resetting metrics. Past data stays."
                                     else
                                         "Metrics carry their state from one session into the next.",
                             style = MaterialTheme.typography.labelSmall,
@@ -6438,7 +6438,7 @@ private fun RoomSettingsDialog(
                 // it is not shown at all (the create form's rule).
                 if (requireSession) {
                 Text(
-                    text  = "Start survey — asked when a session begins",
+                    text  = "Start survey: asked when a session begins",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -6513,7 +6513,7 @@ private fun RoomSettingsDialog(
                     }
                 } else {
                     Text(
-                        text  = "Shared room — kept fully apart from your personal record.",
+                        text  = "Shared room, kept fully apart from your personal record.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     )
@@ -6545,7 +6545,7 @@ private fun RoomSettingsDialog(
                     val line = when {
                         carried != null -> com.eumeter.app.ui.EusyncRooms.describe(carried)
                         !eusyncHere -> null
-                        else -> "Not shared. Share it through eusync to let others in — nothing else of yours goes with it."
+                        else -> "Not shared. Share it through eusync to let others in: nothing else of yours goes with it."
                     }
                     if (line != null) Text(
                         text  = line,
@@ -6633,7 +6633,7 @@ private fun EusyncClosedNudge() {
             text = if (neverCarried) {
                 "eusync isn't carrying yet: your record stays on this phone."
             } else {
-                "eusync hasn't carried in over a day — it may have been stopped."
+                "eusync hasn't carried in over a day: it may have been stopped."
             },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

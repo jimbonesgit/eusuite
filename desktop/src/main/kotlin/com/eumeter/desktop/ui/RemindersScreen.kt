@@ -128,7 +128,7 @@ fun RemindersScreen(
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Reminders", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
-        if (reminders.isEmpty()) EmptyHint("No reminders yet — add one from the home grid's + menu.")
+        if (reminders.isEmpty()) EmptyHint("No reminders yet: add one from the home grid's + menu.")
         ScrollableList(Modifier.weight(1f)) {
             items(reminders.size, key = { reminders[it].optString("uid") }) { i ->
                 val m = reminders[i]

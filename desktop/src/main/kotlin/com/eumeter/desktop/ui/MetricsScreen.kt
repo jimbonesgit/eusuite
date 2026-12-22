@@ -273,7 +273,7 @@ fun MetricsScreen(
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             NewMetricButton { editingUid = null; editingForm = com.eumeter.ui.model.MetricForm() }
             Spacer(Modifier.height(12.dp))
-            EmptyHint("No metrics yet — make one here, or on the phone; either way they meet in the folder.")
+            EmptyHint("No metrics yet: make one here, or on the phone; either way they meet in the folder.")
         }
         return
     }

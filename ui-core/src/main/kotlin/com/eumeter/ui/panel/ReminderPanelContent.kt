@@ -147,7 +147,7 @@ fun ReminderPanelContent(
             Spacer(Modifier.padding(top = 4.dp))
             if (items.isEmpty()) {
                 Text(
-                    text  = if (single) "not set up yet — long-press to edit" else "no reminders yet — tap to add",
+                    text  = if (single) "not set up yet, long-press to edit" else "no reminders yet, tap to add",
                     style = MaterialTheme.typography.labelSmall,
                     color = contentColor.copy(alpha = 0.5f),
                 )

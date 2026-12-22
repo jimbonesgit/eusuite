@@ -39,8 +39,8 @@ class ClockChangeReceiver : BroadcastReceiver() {
         if (!zone && intent.action != Intent.ACTION_TIME_CHANGED) return
         AlarmLog.append(
             context,
-            if (zone) "clock: time zone changed to ${java.util.TimeZone.getDefault().id} — every alarm and reminder armed again for the clock as it now reads"
-            else "clock: the time was set — every alarm and reminder armed again",
+            if (zone) "clock: time zone changed to ${java.util.TimeZone.getDefault().id}: every alarm and reminder armed again for the clock as it now reads"
+            else "clock: the time was set: every alarm and reminder armed again",
         )
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

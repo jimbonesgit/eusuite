@@ -111,7 +111,7 @@ private fun formatAnswer(question: SurveyQuestion, answer: SurveyAnswer): String
             val point = answer.valueNumeric?.toInt()
             when {
                 point == null                    -> "—"
-                !answer.valueText.isNullOrBlank() -> "$point — ${answer.valueText}"
+                !answer.valueText.isNullOrBlank() -> "$point: ${answer.valueText}"
                 else                             -> "$point"
             }
         }

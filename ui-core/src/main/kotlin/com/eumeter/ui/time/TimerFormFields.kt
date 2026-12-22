@@ -164,5 +164,5 @@ fun withColonTyped(text: String, from: Int, to: Int): Pair<String, Int> {
  *  length to get wrong. */
 fun timerFormProblem(mode: String, length: String): String? =
     if (mode == TIMER_MODE_COUNTDOWN && parseTimerLength(length) == null)
-        "Give the countdown a length — minutes, or 1:30, 90s, 2h."
+        "Give the countdown a length: minutes, or 1:30, 90s, 2h."
     else null

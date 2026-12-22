@@ -113,6 +113,7 @@ import com.eumeter.ui.grid.PageIndicatorDots
 import com.eumeter.ui.grid.PanelGridItem
 import com.eumeter.ui.grid.PanelGridLayout
 import org.json.JSONObject
+import com.eumeter.look.desk.dragOut
 
 /**
  * The desktop home grid (SYNC_ENGINE_SPEC.md §7): renders THIS device's
@@ -494,13 +495,13 @@ fun LayoutGridScreen(
         EmptyHint(
             when {
                 others.isEmpty() && inRoom ->
-                    "No arrangement for this room yet — arrange it on your phone and sync, " +
+                    "No arrangement for this room yet: arrange it on your phone and sync, " +
                         "or take a copy of someone else's from “Layout ▾”."
                 others.isEmpty() ->
-                    "No layout in the folder yet — arrange the home screen on your phone and run a backup."
+                    "No layout in the folder yet: arrange the home screen on your phone and run a backup."
                 !allOffersAreMine ->
                     "Others have arranged this room. This room keeps its own arrangement per device " +
-                        "(room settings) — take a copy of one below, or arrange it yourself."
+                        "(room settings): take a copy of one below, or arrange it yourself."
                 else -> "adopting your layout…"
             },
         )
@@ -1307,6 +1308,8 @@ fun LayoutGridScreen(
                         androidx.compose.material3.AssistChip(
                             onClick = { com.eumeter.desktop.store.CabinetFiles.openExternally(f.file) },
                             label = { Text(f.name, maxLines = 1) },
+                            // a cabinet's file goes out of the window as a copy: into a folder, a mail, another program
+                            modifier = Modifier.dragOut("eumeter") { _, _ -> f.file.takeIf { it.isFile }?.let { com.eumeter.desk.DragOut.files(listOf(it), copyOnly = true) } },
                         )
                     }
                 }
@@ -1379,7 +1382,7 @@ fun LayoutGridScreen(
                         when {
                             isFile -> "The file moves to the cabinet's .trash folder in the record."
                             isNote -> "It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was."
-                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its cabinet doors are removed."
+                            else -> "Everything inside, $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets), is archived (history kept); the cabinet and its cabinet doors are removed."
                         },
                     )
                 },
@@ -1630,7 +1633,7 @@ fun LayoutGridScreen(
                                     Text(
                                         (if (on) "Following " else "Auto-follow ") +
                                             store.displayNameFor(wid) +
-                                            (if (on) " — tap to stop" else "'s layout"),
+                                            (if (on) " · tap to stop" else "'s layout"),
                                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                     )
                                 },
@@ -1667,7 +1670,7 @@ fun LayoutGridScreen(
         if (addChooser) {
             AlertDialog(
                 onDismissRequest = { addChooser = false },
-                title            = { Text(if (addPickMetric && addHouseHere) "Refile here — pick what" else if (addPickMetric) "Something you have — pick what" else "Add") },
+                title            = { Text(if (addPickMetric && addHouseHere) "Refile here: pick what" else if (addPickMetric) "Something you have: pick what" else "Add") },
                 text             = {
                     // The picker scrolls itself; only the option list needs
                     // the outer scroll (two same-direction scrolls nest badly).
@@ -1705,21 +1708,21 @@ fun LayoutGridScreen(
                             addOption(
                                 "New metric",
                                 "Define something new to measure" +
-                                    (if (inRoom) " — it belongs to this room" else ""),
+                                    (if (inRoom) ". It belongs to this room" else ""),
                             ) { openCreate(null) }
                             addOption(
                                 "New standing note",
                                 "A living document you keep editing, full history kept" +
-                                    (if (drawerUid != null) " — housed in this cabinet" else " — Unsorted until you put it in a cabinet"),
+                                    (if (drawerUid != null) ", housed in this cabinet" else ". Unsorted until you put it in a cabinet"),
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.NOTE) }
                             addOption(
                                 "New to-do list",
-                                "A standing note of tasks — tick them off, finished ones sweep out" +
-                                    (if (drawerUid != null) " — housed in this cabinet" else " — Unsorted until you put it in a cabinet"),
+                                "A standing note of tasks: tick them off, finished ones sweep out" +
+                                    (if (drawerUid != null) ", housed in this cabinet" else ". Unsorted until you put it in a cabinet"),
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.TODO) }
                             addOption(
                                 "New reminder",
-                                "A nudge as a plain notification — one-off or on a cycle — or a manager for a whole set",
+                                "A nudge as a plain notification (one-off or on a cycle), or a manager for a whole set",
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.REMINDER) }
                             addOption(
                                 "New alarm",
@@ -1727,16 +1730,16 @@ fun LayoutGridScreen(
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.ALARM) }
                             addOption(
                                 "New timer",
-                                "A countdown or a stopwatch — click to start, a notification when it finishes, every run recorded",
+                                "A countdown or a stopwatch: click to start, a notification when it finishes, every run recorded",
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.TIMER) }
                             addOption(
                                 "New drawer",
-                                "An empty compound tile that slides open — drop tiles on it to fill it",
+                                "An empty compound tile that slides open: drop tiles on it to fill it",
                             ) { newCompound = true }
                             addOption(
                                 "New cabinet",
-                                if (drawerUid != null) "A cabinet inside this one — notes, metrics and cabinets all the way down"
-                                else "A cabinet for notes and metrics — a fresh one, or where an imported vault lands",
+                                if (drawerUid != null) "A cabinet inside this one: notes, metrics and cabinets all the way down"
+                                else "A cabinet for notes and metrics: a fresh one, or where an imported vault lands",
                             ) { newDrawer = true }
                             addOption(
                                 "New room",
@@ -1744,7 +1747,7 @@ fun LayoutGridScreen(
                                 // there: entering never starts a session, and
                                 // sessions are a per-room default you can
                                 // switch off.
-                                "A separate homescreen you enter — with its own tiles, " +
+                                "A separate homescreen you enter, with its own tiles, " +
                                     "and optional sessions you start yourself",
                             ) { creatingRoom = true }
                             // A window onto a CABINET is its door — the same
@@ -1753,13 +1756,13 @@ fun LayoutGridScreen(
                             addOption(
                                 "Something you have",
                                 "A cabinet door, room door or window to a metric or note you already have" +
-                                    (if (noPanelHere.isNotEmpty()) " — ${noPanelHere.size} here with no tile yet come first" else "") +
+                                    (if (noPanelHere.isNotEmpty()) ": ${noPanelHere.size} here with no tile yet come first" else "") +
                                     ". It stays housed where it is.",
                                 keepOpen = true,
                             ) { addHouseHere = false; addPickMetric = true }
                             addOption(
                                 "New widget",
-                                "Flashlight, a program, a website, an app drawer — or a phone app, faded here until linked",
+                                "Flashlight, a program, a website, an app drawer, or a phone app, faded here until linked",
                             ) { newWidget = true }
                             // SLEEK UNTIL ASKED (the phone's): the rarer four
                             // — a file, a spacer, refiling and importing —
@@ -1776,7 +1779,7 @@ fun LayoutGridScreen(
                             if (addMore) {
                             addOption(
                                 "A file",
-                                "Any file on any of your devices — clicking it opens it through eufiles",
+                                "Any file on any of your devices: clicking it opens it through eufiles",
                             ) { filePickOpen = true }
                             // A ROUTINE ON HOME (Jim, 2026-11-21; the phone's): a tile that runs it now.
                             addOption(
@@ -1798,7 +1801,7 @@ fun LayoutGridScreen(
                             }
                             addOption(
                                 "New spacer",
-                                "A blank tile for visual spacing — holds no data",
+                                "A blank tile for visual spacing: holds no data",
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.SPACER) }
                             // ON EVERY SURFACE (Jim): a cabinet, a room's
                             // home, home. The housing row moves (§17.5) —
@@ -1817,8 +1820,8 @@ fun LayoutGridScreen(
                                 ) { addHouseHere = true; addPickMetric = true }
                                 addOption(
                                     "Import a folder of notes here",
-                                    (if (drawerUid != null) "Copy a vault or folder of markdown into this cabinet — "
-                                     else "Copy a vault or folder of markdown into a new cabinet here — ") +
+                                    (if (drawerUid != null) "Copy a vault or folder of markdown into this cabinet: "
+                                     else "Copy a vault or folder of markdown into a new cabinet here: ") +
                                         "every note housed where its folder was. One-time; the source is never touched.",
                                 ) {
                                     importScope.launch {
@@ -1838,7 +1841,7 @@ fun LayoutGridScreen(
                                         }
                                         importNote = "Importing $counted notes… " +
                                             (if (counted >= 100)
-                                                "a large vault — this syncs to your other devices, " +
+                                                "a large vault: this syncs to your other devices, " +
                                                     "which will be slow until it lands."
                                             else "")
                                         val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1871,14 +1874,14 @@ fun LayoutGridScreen(
                                 }
                                 Text(
                                     text  = if (addSuperRoom)
-                                        "PERSONAL RECORD — not room data. The metric stays in your personal record; " +
+                                        "PERSONAL RECORD, not room data. The metric stays in your personal record; " +
                                             "this tile is only a window to it from inside the room. Everything " +
                                             "recorded through it goes to your general log and backup, never into " +
                                             "this room's record. Sessions ignore it: no gate, no clean-slate " +
                                             "reset, no session link. It looks visibly different so it never " +
                                             "passes for room data."
                                     else
-                                        "In this room: the metric becomes part of this room — its data belongs " +
+                                        "In this room: the metric becomes part of this room: its data belongs " +
                                             "to the room's record, in the app and in the backup.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (addSuperRoom) MaterialTheme.colorScheme.error
@@ -2573,6 +2576,14 @@ fun LayoutGridScreen(
                         },
                         onOpen = ::openListItem,
                         actionsFor = ::cabinetActions,
+                        // A CABINET'S FILE CAN BE DRAGGED OUT OF THE WINDOW (Jim, 2026-12-22), as a copy: the cabinet
+                        // keeps its own. The family's one starter (eu-look dragOut, eu-desk DragOut): it begins once
+                        // the pointer has really moved, so a click still opens the file.
+                        rowModifier = { item ->
+                            val file = if (item.kind == com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE) fileOf(item)?.file else null
+                            if (file == null) Modifier
+                            else Modifier.dragOut("eumeter") { _, _ -> file.takeIf { it.isFile }?.let { com.eumeter.desk.DragOut.files(listOf(it), copyOnly = true) } }
+                        },
                         onAltOpen = ::altOpenItem,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2911,7 +2922,7 @@ fun LayoutGridScreen(
             text = {
                 Text(
                     "This room is shared. Removing the room door only tidies " +
-                        "YOUR grid — you stay in the room and keep syncing " +
+                        "YOUR grid: you stay in the room and keep syncing " +
                         "it; the door tile just leaves this layout.",
                 )
             },
@@ -2944,7 +2955,7 @@ fun LayoutGridScreen(
             text = {
                 Text(
                     "$what ${if (many) "live" else "lives"} nowhere else on this grid: this tile is the only place. " +
-                        "Removing it moves ${if (many) "them" else "it"} to the archive \u2014 every word and every entry is kept, " +
+                        "Removing it moves ${if (many) "them" else "it"} to the archive: every word and every entry is kept, " +
                         "and ${if (many) "they come" else "it comes"} back from Metrics \u203A Archived.",
                 )
             },
@@ -3005,8 +3016,8 @@ fun LayoutGridScreen(
             title = { Text("Remove the cabinet door to \u201C$name\u201D?") },
             text = {
                 Text(
-                    "The cabinet is empty and this is its only door. Remove just the cabinet door and the cabinet stays " +
-                        "\u2014 out of view until you put a door or window to it out again. Delete the cabinet too and it " +
+                    "The cabinet is empty and this is its only door. Remove just the cabinet door and the cabinet stays, " +
+                        "out of view until you put a door or window to it out again. Delete the cabinet too and it " +
                         "leaves every list.",
                 )
             },
@@ -3076,10 +3087,10 @@ fun LayoutGridScreen(
             text = {
                 Text(
                     if (ask.doorInsideDrawer)
-                        "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
+                        "Move ${ask.thingName} into the cabinet (it will show there, not here), " +
                             "or put it in this drawer beside the cabinet door, where it stays."
                     else
-                        "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
+                        "Move ${ask.thingName} into the cabinet (it will show there, not here), " +
                             "or make a drawer here holding the cabinet door and ${ask.thingName}, so both stay in view.",
                 )
             },
@@ -3165,11 +3176,11 @@ fun LayoutGridScreen(
                 else "Import layout from $who?",
             body = if (inRoom) {
                 "Replaces how YOU see this room. Nothing recorded changes, and " +
-                    "$who's own view is untouched — a one-time copy, independent " +
+                    "$who's own view is untouched: a one-time copy, independent " +
                     "from here."
             } else {
                 "Replaces this device's current arrangement with that device's. " +
-                    "A one-time copy — the grids stay independent afterwards."
+                    "A one-time copy: the grids stay independent afterwards."
             },
             confirmLabel = if (inRoom) "Use it" else "Import",
             weighty = true,
@@ -3687,7 +3698,7 @@ private fun RoomLayoutOffers(
         ConfirmDialog(
             title = "Use ${store.displayNameFor(source.optString("writerId"))}'s arrangement?",
             body = "Sets how you see this room. Nothing recorded changes, and their " +
-                "own view is untouched — a one-time copy, independent from here.",
+                "own view is untouched: a one-time copy, independent from here.",
             confirmLabel = "Use it",
             weighty = true,
             onDismiss = { confirm = null },
@@ -3760,7 +3771,7 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
                     modifier = Modifier.padding(end = 8.dp),
                 )
                 Text(
-                    if (e.undone) "${e.label} — undone" else "${e.label} · recorded",
+                    if (e.undone) "${e.label} · undone" else "${e.label} · recorded",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (e.undone) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.primary,

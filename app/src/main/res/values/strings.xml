@@ -4,5 +4,5 @@
     <string name="panel_widget_label">eumeter tile</string>
     <string name="panel_widget_description">Shows one of your eumeter tiles. Tap booleans to toggle and counters to increment, right from the home screen.</string>
     <string name="metric_widget_label">eumeter metric</string>
-    <string name="metric_widget_description">One metric as a compact tile — from 1×1 up. Tap booleans to toggle and counters to increment.</string>
+    <string name="metric_widget_description">One metric as a compact tile, from 1×1 up. Tap booleans to toggle and counters to increment.</string>
 </resources>

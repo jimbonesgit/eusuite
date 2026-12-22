@@ -440,7 +440,7 @@ fun MetricDataScreen(
         if (missing) {
             item(key = "missing", contentType = "empty") {
                 Text(
-                    text  = "This is no longer in your record — it may have been deleted on another device.",
+                    text  = "This is no longer in your record: it may have been deleted on another device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -491,7 +491,7 @@ fun MetricDataScreen(
                         }
                     } else if (grouping != DataGrouping.RAW) {
                         Text(
-                            text  = "global calendar — same day/week boundaries as every other metric",
+                            text  = "global calendar: same day/week boundaries as every other metric",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -547,9 +547,9 @@ fun MetricDataScreen(
                 }
                 Text(
                     text  = when {
-                        isNote && noteFinalOnly -> "Entries — one final state per period, newest first"
-                        isNote                  -> "Versions — every save, newest first"
-                        else                    -> "Entries — newest first"
+                        isNote && noteFinalOnly -> "Entries: one final state per period, newest first"
+                        isNote                  -> "Versions: every save, newest first"
+                        else                    -> "Entries, newest first"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -583,7 +583,7 @@ fun MetricDataScreen(
         if (entries.size > 300) {
             item(key = "more", contentType = "more") {
                 Text(
-                    text  = "Showing the latest 300 of ${entries.size} — the timeline and your backup hold everything.",
+                    text  = "Showing the latest 300 of ${entries.size}: the timeline and your backup hold everything.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -601,7 +601,7 @@ fun MetricDataScreen(
             text             = {
                 Text(
                     (if (e.editLockedAt != null) "This entry is edit-locked. " else "") +
-                        "Deleting marks, never erases — the row stays in your record as deleted, " +
+                        "Deleting marks, never erases: the row stays in your record as deleted, " +
                         "and you can take it back from the chip that appears.",
                 )
             },

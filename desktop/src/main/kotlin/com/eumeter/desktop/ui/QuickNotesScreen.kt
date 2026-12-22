@@ -157,7 +157,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "${notes.size} of $totalCount — every loose thought in one place",
+                    text = "${notes.size} of $totalCount, every loose thought in one place",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -191,13 +191,7 @@ fun QuickNotesScreen(store: DesktopStore) {
         }
         Spacer(Modifier.height(12.dp))
 
-        com.eumeter.look.EuOutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search notes and tags…") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().findField(),
-        )
+        com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth().findField(), placeholder = "Search notes and tags…")
         Spacer(Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -235,7 +229,7 @@ fun QuickNotesScreen(store: DesktopStore) {
             }) {
                 Text(
                     text = if (confirmRelease)
-                        "Click again — all $roomKeptCount room-kept notes become visible everywhere (room links kept)"
+                        "Click again: all $roomKeptCount room-kept notes become visible everywhere (room links kept)"
                     else "Release all $roomKeptCount room-kept notes to general",
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
@@ -265,7 +259,7 @@ fun QuickNotesScreen(store: DesktopStore) {
         if (notes.isEmpty()) {
             Text(
                 text = if (totalCount == 0)
-                    "No quick notes yet — the note button beside the pulse captures them from anywhere."
+                    "No quick notes yet: the note button beside the pulse captures them from anywhere."
                 else "Nothing matches these filters.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -464,7 +458,7 @@ private fun QuickNoteDialog(
                 if (editing && !find.isOpen) {
                     TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
                         Text(
-                            text = if (confirmDelete) "Click again — marks deleted, never erased"
+                            text = if (confirmDelete) "Click again: marks deleted, never erased"
                             else "Delete note",
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,

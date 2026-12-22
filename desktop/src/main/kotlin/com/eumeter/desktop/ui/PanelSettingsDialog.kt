@@ -582,7 +582,7 @@ internal fun PanelSettingsDialog(
                         tint = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        if (inDrawer) "Take off this shelf — the note stays filed"
+                        if (inDrawer) "Take off this shelf: the note stays filed"
                         else "Remove tile",
                         color = MaterialTheme.colorScheme.error,
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -751,7 +751,7 @@ internal fun DrawerSettingsDialog(
                     if (isDefault) {
                         Text(
                             "This is the cabinet every standing note is filed in unless " +
-                                "you file it elsewhere. It can't be deleted — but its $kind door " +
+                                "you file it elsewhere. It can't be deleted, but its $kind door " +
                                 "can come off this screen, and go back on from Add.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -759,7 +759,7 @@ internal fun DrawerSettingsDialog(
                     }
                     if (confirmDelete) {
                         Text(
-                            "DELETE THIS ${kind.uppercase()} — not just its $kind door. " +
+                            "DELETE THIS ${kind.uppercase()}, not just its $kind door. " +
                                 (if (drawersInside > 0) "The $drawersInside drawer${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
                                 "Every note filed in it is archived (its history is kept) " +
                                 "and can be brought back one at a time from Metrics. " +

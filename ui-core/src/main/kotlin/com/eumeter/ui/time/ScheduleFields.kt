@@ -366,7 +366,7 @@ internal fun startAheadWords(item: AlarmEditItem, today: String = todayIsoDate()
 internal fun intervalHint(everyValue: String, everyUnit: String, verb: String, now: Long = System.currentTimeMillis()): String {
     val n = everyValue.trim().toIntOrNull() ?: 0
     val minutes = if (everyUnit == "hours") n * 60 else n
-    if (minutes <= 0 || 1440 % minutes == 0) return "Repeats through the day from midnight — every 2 hours $verb at 02:00, 04:00, …"
+    if (minutes <= 0 || 1440 % minutes == 0) return "Repeats through the day from midnight: every 2 hours $verb at 02:00, 04:00, …"
     val next = nextIntervalAt(minutes, now, java.util.TimeZone.getDefault().toZoneId()) ?: return ""
     val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(next))
     return "Does not fit a day evenly, so it keeps its length through midnight and the times move each day. Next: $at."
@@ -425,7 +425,7 @@ fun RandomFields(
     }
     Text(
         text  = buildString {
-            append("A random moment in the window, drawn from the seed — the same seed, window and cadence on another device ")
+            append("A random moment in the window, drawn from the seed: the same seed, window and cadence on another device ")
             append("draw the same moment, so two people can compare notes. ")
             if (next != null) append("Next $verb $next.")
         },

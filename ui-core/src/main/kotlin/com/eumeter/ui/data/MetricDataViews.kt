@@ -195,7 +195,7 @@ private fun AlarmView(entries: List<PanelEntry>, open: ((DataFigure) -> Unit)?) 
     s.typicalOffMinuteOfDay?.takeIf { !com.eumeter.look.EuClock.hidden }?.let { avg ->
         Spacer(Modifier.height(8.dp))
         SmallCaption(
-            "typical turn-off time %02d:%02d — each entry sits at its ring time; off = ring + response"
+            "typical turn-off time %02d:%02d (each entry sits at its ring time; off = ring + response)"
                 .format(avg / 60, avg % 60),
             onClick = open.opens(FigureKind.ALARM_TYPICAL_OFF),
         )
@@ -220,7 +220,7 @@ private fun EventRaw(entries: List<PanelEntry>, duration: Boolean, open: ((DataF
     Spacer(Modifier.height(10.dp))
     LineChart(cumulative(values).takeLast(RUNNING_TOTAL_POINTS), null, onTap = open.opens(FigureKind.EVENT_RUNNING))
     SmallCaption(
-        "running total" + if (values.size > RUNNING_TOTAL_POINTS) " — last $RUNNING_TOTAL_POINTS entries" else "",
+        "running total" + if (values.size > RUNNING_TOTAL_POINTS) ", last $RUNNING_TOTAL_POINTS entries" else "",
         onClick = open.opens(FigureKind.EVENT_RUNNING),
     )
     // WHEN IN THE WEEK (the family's one drawing, eu-look; eumessages' Mirror uses it too):
@@ -234,7 +234,7 @@ private fun EventRaw(entries: List<PanelEntry>, duration: Boolean, open: ((DataF
             ) { i -> logged[i].tzOffsetMin },
             onHour = open?.let { o -> { day, hour -> o(DataFigure(FigureKind.EVENT_WEEK_HOUR, day = day, hour = hour)) } },
         )
-        SmallCaption("when in the week — each square an hour, fuller where more fell")
+        SmallCaption("when in the week: each square an hour, fuller where more fell")
     }
 }
 

@@ -349,7 +349,7 @@ fun AudioSheet(
                     Text(
                         text  = when {
                             recState.interrupted && isPaused ->
-                                "Recording was interrupted — ${formatDuration(recState.accumulatedMs)} is saved. Tap to record more."
+                                "Recording was interrupted: ${formatDuration(recState.accumulatedMs)} is saved. Tap to record more."
                             isRecording && isHolding  -> "Release to pause"
                             isRecording               -> "Tap to pause"
                             isPaused    -> "Tap or hold to resume"

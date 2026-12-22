@@ -203,10 +203,10 @@ class TimerEngine @Inject constructor(
         val now = System.currentTimeMillis()
         val run = mutex.withLock {
             val r = _runs.value[metricId]
-            if (r == null) { AlarmLog.append(context, "timer: signal for $metricId, no run — dropped"); return }
+            if (r == null) { AlarmLog.append(context, "timer: signal for $metricId, no run: dropped"); return }
             if (r.isFinished) return
             val due = r.dueAt
-            if (due == null) { AlarmLog.append(context, "timer: signal for $metricId while paused — dropped"); return }
+            if (due == null) { AlarmLog.append(context, "timer: signal for $metricId while paused: dropped"); return }
             if (due > now + 1_500L) {
                 // Early (the run was extended after this signal was set):
                 // the right one is already scheduled.
@@ -227,7 +227,7 @@ class TimerEngine @Inject constructor(
             return
         }
         val length = formatTimerClock((run.targetMs ?: 0L) / 1000L)
-        AlarmLog.append(context, "timer: '${metric.name}' $length finished — ringing")
+        AlarmLog.append(context, "timer: '${metric.name}' $length finished, ringing")
         // "When a timer ends" (routines, R3). Never waits, never throws; the ring below does not depend on it.
         com.eumeter.app.data.routine.RoutineEvents.tell(
             com.eumeter.app.data.routine.RoutineEvents.Event.TimerEnded(metricId, run.finishedAt ?: now),

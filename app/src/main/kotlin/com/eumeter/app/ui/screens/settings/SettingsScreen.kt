@@ -182,7 +182,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "That folder lives in a cloud service. eumeter records on " +
-                        "this phone and never touches the internet — carrying " +
+                        "this phone and never touches the internet: carrying " +
                         "your record to Drive or a server is eusync's job. Pick " +
                         "a folder under this phone's storage (Documents works " +
                         "well), then point eusync's carrying at your cloud.",
@@ -275,7 +275,7 @@ fun SettingsScreen(
             },
             label         = { Text("Time (HH:MM)") },
             isError       = dayChangeBad,
-            supportingText = if (dayChangeBad) { { Text("Not a time — like 04:00 or 4am") } } else null,
+            supportingText = if (dayChangeBad) { { Text("Not a time: like 04:00 or 4am") } } else null,
             singleLine    = true,
             modifier      = Modifier.fillMaxWidth().onFocusChanged { f ->
                 val was = dayChangeFocused
@@ -293,7 +293,7 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text  = "The calendar week used everywhere weeks are compared — the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
+            text  = "The calendar week used everywhere weeks are compared: the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -321,7 +321,7 @@ fun SettingsScreen(
         )
         Text(
             text  = "What Android already records, brought into your record as data: every screen-on stretch, " +
-                "every unlock, every stretch each app was open — each its own entry. The metrics arrive archived; " +
+                "every unlock, every stretch each app was open, each its own entry. The metrics arrive archived; " +
                 "bring any of them to home from Metrics. Off unless you switch it on.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -354,7 +354,7 @@ fun SettingsScreen(
         if (phoneUseOn && !phoneUseAccess) {
             Text(
                 text  = if (com.eumeter.app.data.launcher.Euhome.installed(phoneUseCtx))
-                            "Waiting for usage access — allow euhome in Android's \"Usage access\" list. euhome reads the log and hands eumeter the stretches; eumeter holds no such access itself."
+                            "Waiting for usage access: allow euhome in Android's \"Usage access\" list. euhome reads the log and hands eumeter the stretches; eumeter holds no such access itself."
                         else "Needs euhome, the small separate app that holds this access; it isn't installed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary,
@@ -536,7 +536,7 @@ fun SettingsScreen(
         val themeColorHex by viewModel.themeColorHex.collectAsStateWithLifecycle()
         Text("Theme colour", style = MaterialTheme.typography.bodyMedium)
         Text(
-            "Standard amber, or your own — new metrics start in it, as they do in a room. The top bar stays as it is.",
+            "Standard amber, or your own: new metrics start in it, as they do in a room. The top bar stays as it is.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -565,7 +565,7 @@ fun SettingsScreen(
                 Text("Home background image", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     when {
-                        homeBackgroundPath == null -> "None — the theme's plain background."
+                        homeBackgroundPath == null -> "None: the theme's plain background."
                         backgroundFolder == null -> "A picture of yours, behind home and its cabinets, on this device."
                         else -> "A picture of yours, behind home and its cabinets, on every device."
                     },
@@ -669,7 +669,7 @@ fun SettingsScreen(
                     }
                 },
             modifier = Modifier.padding(top = 4.dp),
-            about = if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through euhome."
+            about = if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade, through euhome."
                     else "Needs euhome, the small separate app that can do this; it isn't installed.",
         )
         }
@@ -698,12 +698,12 @@ fun SettingsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Notification dots on app tiles", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        if (notifsOn) "On — a quiet dot while an app has a notification. euhome keeps only which apps do, never what they say." +
+                        if (notifsOn) "On: a quiet dot while an app has a notification. euhome keeps only which apps do, never what they say." +
                             (notifState?.let { st ->
-                                if (!st.connected) " Android has not connected euhome's listener yet — switching it off and on under Notification access usually does it."
+                                if (!st.connected) " Android has not connected euhome's listener yet: switching it off and on under Notification access usually does it."
                                 else if (st.count == 1) " 1 app has a notification right now." else " ${st.count} apps have a notification right now."
                             } ?: "")
-                        else "Off — allow euhome notification access to show a quiet dot while an app has a notification. Only which apps do is kept, never what they say.",
+                        else "Off: allow euhome notification access to show a quiet dot while an app has a notification. Only which apps do is kept, never what they say.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -762,10 +762,10 @@ fun SettingsScreen(
         EuNavRow("Routines", onClick = onRoutines, about = "At a time or when an alarm is turned off: record a value or ask for one")
 
         // ── How data is recorded (power-user transparency docs) ───────────
-        EuNavRow("How data is recorded", onClick = onHowRecorded, about = "Field-by-field, per metric type — your rows, transparently")
+        EuNavRow("How data is recorded", onClick = onHowRecorded, about = "Field-by-field, per metric type: your rows, transparently")
 
         // ── Tutorial (replayable any time) ────────────────────────────────
-        EuNavRow("Tutorial", onClick = onTutorial, about = "The two-minute tour — tiles, gestures, metric types")
+        EuNavRow("Tutorial", onClick = onTutorial, about = "The two-minute tour: tiles, gestures, metric types")
         }
         },
         EuSettingsGroup(
@@ -828,7 +828,7 @@ fun SettingsScreen(
             EuLabel("Import a folder of notes\u2026")
         }
         Text(
-            text  = "Copy a vault or folder of markdown in — every note filed where its folder was. " +
+            text  = "Copy a vault or folder of markdown in: every note filed where its folder was. " +
                 "One-time; the source is never touched.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -947,7 +947,7 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text  = "Your record writes here as plain files — a folder on this " +
+            text  = "Your record writes here as plain files, a folder on this " +
                 "phone. eumeter records and never touches the internet; all " +
                 "backup and sync go through the eusync companion, which carries " +
                 "this folder (and shared rooms) between devices and people.",
@@ -1080,26 +1080,26 @@ fun SettingsScreen(
         }
         },
         EuSettingsGroup(
-            "eusync", "eusync — backup & sync", "eumeter's side of eusync: the sync button, back up now, the last carry.", Icons.Outlined.Sync,
+            "eusync", "eusync: backup & sync", "eumeter's side of eusync: the sync button, back up now, the last carry.", Icons.Outlined.Sync,
             listOfNotNull(
-                EuSetting("eusync — backup & sync", "carry drive server device name your name"),
+                EuSetting("eusync: backup & sync", "carry drive server device name your name"),
                 EuSetting("The sync button", "quick sync full check now"),
                 EuSetting("Back up now", "backup write record last backup carried"),
             ),
         ) {
-        EuSettingAnchor("eusync — backup & sync") {
+        EuSettingAnchor("eusync: backup & sync") {
         // ── Backups & sync — one story (Jim): eumeter WRITES the record
         // to the storage folder; eusync CARRIES it onward. Every backup run
         // ends by handing off to eusync automatically, so this area stays
         // the one place users think about backups.
         Text(
-            text  = "eusync — backup & sync",
+            text  = "eusync: backup & sync",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             text  = "This section is eumeter's side of eusync, the " +
-                "companion app that does ALL carrying — backup, sync between " +
+                "companion app that does ALL carrying: backup, sync between " +
                 "your devices, shared rooms. eumeter itself never touches " +
                 "the internet.",
             style = MaterialTheme.typography.bodySmall,
@@ -1119,12 +1119,12 @@ fun SettingsScreen(
             Text(
                 text  = when {
                     storageFolderUri == null ->
-                        "Pick a storage folder above — a folder on this phone. " +
+                        "Pick a storage folder above, a folder on this phone. " +
                             "Backup and sync then run through the eusync " +
                             "companion; eumeter itself never touches the internet."
                     folderIsCloud ->
                         "Your record still writes straight into your cloud " +
-                            "folder — the old way. One guided minute moves it " +
+                            "folder, the old way. One guided minute moves it " +
                             "onto this phone and hands the carrying to eusync. " +
                             "Nothing in your cloud is deleted; other devices " +
                             "keep working unchanged."
@@ -1134,7 +1134,7 @@ fun SettingsScreen(
                             "writes and hands off in one press."
                     else ->
                         "Your record is on this phone, and staying local like " +
-                            "this is fully supported — nothing ever leaves this " +
+                            "this is fully supported: nothing ever leaves this " +
                             "device. If you want backup, other devices, or " +
                             "shared rooms, the optional eusync companion " +
                             "carries them; eumeter itself never touches the " +
@@ -1182,7 +1182,7 @@ fun SettingsScreen(
         if (eusyncInstalled) {
             Text(
                 text  = "Your name and this device's name are set in eusync " +
-                    "(Names & identity) — along with a separate name for " +
+                    "(Names & identity), along with a separate name for " +
                     "each shared room.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1251,7 +1251,7 @@ fun SettingsScreen(
         Text(
             text  = "eumeter records; eusync carries. Your record is written " +
                 "as you use the app and whenever you leave it, and eusync " +
-                "picks it up on its own schedule — set that in eusync. This " +
+                "picks it up on its own schedule: set that in eusync. This " +
                 "only chooses what the sync button on the home screen asks " +
                 "for.",
             style = MaterialTheme.typography.bodySmall,
@@ -1260,7 +1260,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(4.dp))
         listOf(
             "quick" to ("Quick sync" to
-                "Exchanges just what changed recently — a few seconds."),
+                "Exchanges just what changed recently: a few seconds."),
             "full" to ("Full check" to
                 "Compares every file here and in the folder. Use it when you want to " +
                     "be certain nothing is missing."),
@@ -1348,7 +1348,7 @@ fun SettingsScreen(
                 !everCarried -> {
                     Text(
                         text  = "eusync is installed but hasn't carried anything " +
-                            "yet — it may still need a carrier (Drive, or your " +
+                            "yet: it may still need a carrier (Drive, or your " +
                             "own server) choosing. Open it to finish setting up.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
@@ -1359,7 +1359,7 @@ fun SettingsScreen(
                 else -> {
                     val mins = (System.currentTimeMillis() - lastAt) / 60_000
                     Text(
-                        text  = "eusync is carrying your record \u2014 last " +
+                        text  = "eusync is carrying your record, last " +
                             // the clock hidden (EuClock): under a day, how long ago is the hour
                             if (mins < 60 * 24 && com.eumeter.look.EuClock.hidden) "today" else when {
                                 mins < 1 -> "moments ago"
@@ -1404,10 +1404,10 @@ fun SettingsScreen(
                     val changed = s.filesWritten + s.filesCopied
                     // Only claim the hand-off when there is someone to hand to.
                     val carry = if (eusyncInstalled) " \u00b7 eusync called to carry" else ""
-                    if (changed == 0) "Record written \u2014 nothing changed$carry"
-                    else "Record written \u2014 $changed file${if (changed == 1) "" else "s"} updated$carry"
+                    if (changed == 0) "Record written, nothing changed$carry"
+                    else "Record written, $changed file${if (changed == 1) "" else "s"} updated$carry"
                 }
-                is BackupState.Error      -> "Not written \u2014 ${s.message}"
+                is BackupState.Error      -> "Not written: ${s.message}"
             }
             val labelColor = when (backupState) {
                 is BackupState.Error   -> MaterialTheme.colorScheme.error
@@ -1466,7 +1466,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text  = "eusync is carrying it now — ${status.note}",
+                        text  = "eusync is carrying it now: ${status.note}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -1479,7 +1479,7 @@ fun SettingsScreen(
             val lastWriteAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
             carry?.takeIf { !it.running && lastWriteAt > it.at + 5_000 }?.let {
                 Text(
-                    text  = "eumeter has written since eusync last carried — " +
+                    text  = "eumeter has written since eusync last carried, " +
                         "waiting for the next carry.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1500,9 +1500,9 @@ fun SettingsScreen(
                 // which (rightly) listed no failed run (Jim).
                 Text(
                     text  = when {
-                        status.waiting -> "eusync is waiting to carry it \u2014 $note"
-                        ok -> "eusync carried it $whenText \u2014 $note"
-                        else -> "eusync couldn't carry it $whenText \u2014 $note"
+                        status.waiting -> "eusync is waiting to carry it: $note"
+                        ok -> "eusync carried it $whenText: $note"
+                        else -> "eusync couldn't carry it $whenText: $note"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = when {

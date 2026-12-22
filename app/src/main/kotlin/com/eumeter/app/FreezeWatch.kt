@@ -107,7 +107,7 @@ object FreezeWatch {
                 if (!done.get()) {
                     val gcAtStart = gcCounters()
                     append(log, buildString {
-                        appendLine("=== main thread stalled — began ${stamp(sentAt)} (written live: samples with no \"recovered\" line below = the process died in this stall)")
+                        appendLine("=== main thread stalled, began ${stamp(sentAt)} (written live: samples with no \"recovered\" line below = the process died in this stall)")
                         val recent = synchronized(notes) { notes.toList() }
                         if (recent.isNotEmpty()) {
                             appendLine("  recent UI moments:")
@@ -146,7 +146,7 @@ object FreezeWatch {
 
     private fun render(frames: Array<StackTraceElement>): String {
         if (frames.isEmpty()) return "    (no stack)"
-        if (frames.first().methodName == "nativePollOnce") return "    (idle at nativePollOnce — queue busy, not one blocked call)"
+        if (frames.first().methodName == "nativePollOnce") return "    (idle at nativePollOnce: queue busy, not one blocked call)"
         return frames.take(32).joinToString("\n") { "    at $it" }
     }
 
@@ -196,7 +196,7 @@ object FreezeWatch {
             append(log, buildString {
                 appendLine(
                     "=== previous process ended ${dayStamp(info.timestamp)}: ${reasonName(info.reason)}" +
-                        " — ${info.description ?: "(no description)"}; importance ${info.importance};" +
+                        ": ${info.description ?: "(no description)"}; importance ${info.importance};" +
                         " pss ${info.pss / 1024}MB rss ${info.rss / 1024}MB; status ${info.status}",
                 )
                 if (info.reason == ApplicationExitInfo.REASON_ANR) {
@@ -231,7 +231,7 @@ object FreezeWatch {
         1 -> "EXIT_SELF"
         2 -> "SIGNALED (killed by signal)"
         3 -> "LOW_MEMORY (killed by the system for memory)"
-        4 -> "CRASH (uncaught exception — see crash.log)"
+        4 -> "CRASH (uncaught exception, see crash.log)"
         5 -> "CRASH_NATIVE"
         6 -> "ANR (not responding; the user or the system closed it)"
         7 -> "INITIALIZATION_FAILURE"

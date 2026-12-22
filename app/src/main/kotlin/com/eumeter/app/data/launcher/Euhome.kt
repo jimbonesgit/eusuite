@@ -380,7 +380,7 @@ object Euhome {
 
     private fun ask(context: Context, action: String): Boolean {
         if (!installed(context)) {
-            Toast.makeText(context, "This needs euhome — the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "This needs euhome, the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
             return false
         }
         if (!serviceOn(context)) {

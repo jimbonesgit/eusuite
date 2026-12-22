@@ -32,7 +32,7 @@ class RecordingService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
             .setContentTitle("Recording")
-            .setContentText("eumeter is capturing audio — it keeps going with the screen off")
+            .setContentText("eumeter is capturing audio: it keeps going with the screen off")
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

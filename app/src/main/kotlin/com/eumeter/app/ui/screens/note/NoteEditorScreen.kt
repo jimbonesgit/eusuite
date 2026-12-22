@@ -529,7 +529,7 @@ fun NoteEditorScreen(
                                         fork.labels.sameDevice?.let { append(it); append(' ') }
                                         append("Shown: ${fork.labels.mine.noun}. ")
                                         append("The other: ${fork.labels.theirs.noun}")
-                                        if (fork.summary.isNotBlank()) append(" — it ${fork.summary}")
+                                        if (fork.summary.isNotBlank()) append(" (it ${fork.summary})")
                                         append(". ")
                                         fork.labels.deltaLine.takeIf { it.isNotEmpty() }?.let { append(it); append(' ') }
                                         append("The parts that don't clash merge on their own; ")
@@ -592,7 +592,7 @@ fun NoteEditorScreen(
                         onTagsChanged = { viewModel.setPeriodTags(it) },
                     )
                     Text(
-                        text  = "Tags ride this period's note — they log with it at the next reset, then clear.",
+                        text  = "Tags ride this period's note: they log with it at the next reset, then clear.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     )
@@ -648,7 +648,7 @@ fun NoteEditorScreen(
     // pretending the app is ready when it is not.
     if (ingestBusy) {
         IngestStandDown(
-            body = "Your notes open again the moment it lands. Nothing is lost — " +
+            body = "Your notes open again the moment it lands. Nothing is lost: " +
                 "this waits so an edit made now can't be overwritten by what " +
                 "is being applied.",
             onBack = onBack,
@@ -666,9 +666,9 @@ fun NoteEditorScreen(
             text             = {
                 Text(
                     if (multi)
-                        "Logs the note to history and clears it, ready for the next entry — the same thing a period reset does by itself, done now. Submit just this page, or all pages?"
+                        "Logs the note to history and clears it, ready for the next entry: the same thing a period reset does by itself, done now. Submit just this page, or all pages?"
                     else
-                        "Logs the note to history and clears it, ready for the next entry — the same thing a period reset does by itself, done now.",
+                        "Logs the note to history and clears it, ready for the next entry: the same thing a period reset does by itself, done now.",
                 )
             },
             confirmButton    = {

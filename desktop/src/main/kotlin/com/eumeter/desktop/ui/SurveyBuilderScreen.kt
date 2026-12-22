@@ -269,7 +269,7 @@ private fun QuestionEditor(
                     // points and not others, so it is all or nothing.
                     val points = (question.scaleMax - question.scaleMin + 1).coerceIn(0, 20)
                     Text(
-                        "Point labels (optional, one per line — needs exactly $points)",
+                        "Point labels (optional, one per line, needs exactly $points)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

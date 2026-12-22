@@ -170,7 +170,7 @@ private fun ConfigScreen(name: String, start: WidgetTones, onDone: (WidgetTones)
             val saved = selectedHex in favourites
             val canSave = !saved && selectedHex !in presets
             Text(
-                if (shared) "Favourites — the same as in eumeter" else "Favourites",
+                if (shared) "Favourites, the same as in eumeter" else "Favourites",
                 style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

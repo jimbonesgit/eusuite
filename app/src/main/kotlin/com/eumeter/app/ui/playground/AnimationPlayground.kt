@@ -183,7 +183,7 @@ private fun Playground() {
         ) {
             Text("Animation playground", style = MaterialTheme.typography.headlineSmall, color = AmberGlow, modifier = Modifier.padding(top = 16.dp))
             Text(
-                "Pretend tiles — nothing here touches your record. Each row is a kind of place; each tile there opens it with one animation. Hold a tile to change its size.",
+                "Pretend tiles: nothing here touches your record. Each row is a kind of place; each tile there opens it with one animation. Hold a tile to change its size.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),

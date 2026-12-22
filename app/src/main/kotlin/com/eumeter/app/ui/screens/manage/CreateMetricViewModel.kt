@@ -566,7 +566,7 @@ class CreateMetricViewModel @Inject constructor(
                 if (state.inputType == Metric.InputType.ALARM && com.eumeter.ui.time.alarmsOn(config)) exactAlarmAsk.requestForAlarm()
                 _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(isSaving = false, error = "Not saved — " + com.eumeter.app.domain.plainError(e))
+                _uiState.value = _uiState.value.copy(isSaving = false, error = "Not saved: " + com.eumeter.app.domain.plainError(e))
             }
         }
     }

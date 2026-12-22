@@ -260,7 +260,7 @@ open class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     if (plan != null) pendingRecordAsk.value = plan
                     else chipStack.say(
-                        "eumeter can't do that here \u2014 what was named may already be gone, or be in another record.",
+                        "eumeter can't do that here: what was named may already be gone, or be in another record.",
                     )
                 }
             }
@@ -584,7 +584,7 @@ open class MainActivity : ComponentActivity() {
                             // leaned against saying yes).
                             androidx.compose.material3.Text(
                                 "Include eumeter in your phone's normal device " +
-                                    "backup, like your other apps — used when " +
+                                    "backup, like your other apps, used when " +
                                     "you restore or switch phones. Change any " +
                                     "time in Settings.",
                             )
@@ -892,7 +892,7 @@ private fun chipText(chip: UndoChip): String {
     val name = chip.metricLabel.ifBlank { "Entry" }
     return when (chip.phase) {
         is UndoChip.Phase.Pending -> "$name  ·  Undo" // segments are built inline; kept for exhaustiveness
-        is UndoChip.Phase.Undone  -> if (chip.isDelete) "$name  ·  Deleted — tap to undo" else "$name  ·  Undone — tap to redo"
+        is UndoChip.Phase.Undone  -> if (chip.isDelete) "$name  ·  Deleted  ·  tap to undo" else "$name  ·  Undone  ·  tap to redo"
         is UndoChip.Phase.Notice  -> chip.phase.text
     }
 }

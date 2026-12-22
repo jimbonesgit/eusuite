@@ -350,23 +350,23 @@ fun buildLogState(
     val browse = listOf(
         cat(
             LogEntryKind.METRIC, "Metric entries",
-            "Everything logged on your tiles — numbers, yes/nos, text, choices, " +
+            "Everything logged on your tiles: numbers, yes/nos, text, choices, " +
                 "standing-note updates. Tap a metric for just its history.",
             perMetricRows,
             own = generalMetricTimes,
         ),
         cat(LogEntryKind.PULSE, "Pulses", "Quick how-am-I scores logged from the pulse button."),
         cat(LogEntryKind.FREE_NOTE, "Quick notes",
-            "Loose notes — the navigator: search, tags, all of them together."),
+            "Loose notes. The navigator: search, tags, all of them together."),
         cat(LogEntryKind.WORD, "Word notes", "Single words caught as they came."),
         cat(LogEntryKind.AUDIO, "Audio", "Voice recordings, with their notes and tags."),
-        cat(LogEntryKind.HUE, "Hues", "Colours you've logged — feeling as colour."),
+        cat(LogEntryKind.HUE, "Hues", "Colours you've logged: feeling as colour."),
         cat(LogEntryKind.SESSION, "Sessions", "Room visits across all rooms, in time order."),
         cat(LogEntryKind.PERIOD_REPORT, "Period reports",
-            "Automatic end-of-period summaries — your own periods, exactly as you set " +
+            "Automatic end-of-period summaries: your own periods, exactly as you set " +
                 "them; each report covers one boundary."),
         cat(LogEntryKind.SURVEY, "Survey responses",
-            "Completed surveys, one row per sitting — tap a row to see the answers."),
+            "Completed surveys, one row per sitting. Tap a row to see the answers."),
         cat(LogEntryKind.LIFECYCLE, "Metric events",
             "When metrics were created, archived or unarchived."),
     ).filter {

@@ -207,7 +207,7 @@ object AlarmSoundPlayer {
         }
         if (loop) when {
             !r.sounding -> AlarmLog.append(context, "fallback player: NOTHING would play, not even a tone")
-            r.toneOnly -> AlarmLog.append(context, "fallback player: every sound failed — generated tone")
+            r.toneOnly -> AlarmLog.append(context, "fallback player: every sound failed: generated tone")
         }
         return r.sounding
     }

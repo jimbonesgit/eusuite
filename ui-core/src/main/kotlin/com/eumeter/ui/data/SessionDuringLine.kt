@@ -89,11 +89,11 @@ fun SessionDuringLine(
         }
         if (open) {
             d.apps.take(8).forEach { (pkg, ms) ->
-                Text("${label(pkg)} — ${sessionDuringDur(ms)}", style = MaterialTheme.typography.bodySmall, color = if (tap != null) door else quiet,
+                Text("${label(pkg)}: ${sessionDuringDur(ms)}", style = MaterialTheme.typography.bodySmall, color = if (tap != null) door else quiet,
                     modifier = Modifier.door(SessionUse.Figure(SessionUse.FigureKind.APP, pkg)))
             }
             d.messages?.entries?.sortedByDescending { it.value }?.forEach { (pkg, n) ->
-                Text("${label(pkg)} — $n message${if (n == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = if (tap != null) door else quiet,
+                Text("${label(pkg)}: $n message${if (n == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = if (tap != null) door else quiet,
                     modifier = Modifier.door(SessionUse.Figure(SessionUse.FigureKind.MESSAGES_FROM, pkg)))
             }
         }

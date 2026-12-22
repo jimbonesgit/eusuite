@@ -57,7 +57,7 @@ class MetricWidgetConfigActivity : ComponentActivity() {
             EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
                 WidgetChooserScreen(
                     title = "Choose a metric",
-                    blurb = "The widget shows this one metric — tap booleans to toggle, counters to increment.",
+                    blurb = "The widget shows this one metric: tap booleans to toggle, counters to increment.",
                     mode  = ChooserMode.METRIC,
                     load  = {
                         loadChooserData(panelRepository, roomDao, drawerDao, metricRepository, entryDao, ChooserMode.METRIC)

@@ -196,7 +196,7 @@ class AlarmEngine @Inject constructor(
         val now = System.currentTimeMillis()
         _pendingFires.value.values.forEach { f ->
             if (guardVerdict(f, now) == GuardVerdict.CHECK_SOUND && !AlarmRingService.playing(f.metricId)) {
-                AlarmLog.append(context, "restore: metric ${f.metricId} has a ring pending and nothing sounding — guard signal sent")
+                AlarmLog.append(context, "restore: metric ${f.metricId} has a ring pending and nothing sounding: guard signal sent")
                 scheduler.scheduleRingGuard(f.metricId, now)
             }
         }
@@ -240,7 +240,7 @@ class AlarmEngine @Inject constructor(
                 val until = f.snoozedUntil ?: return@forEach
                 val standing = snoozeStanding(until, now)
                 if (standing != SnoozeStanding.WAITING && phoneWasOffAt(until, now, upFor)) {
-                    AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} while the PHONE WAS OFF — not rung late, written down as did not ring")
+                    AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} while the PHONE WAS OFF: not rung late, written down as did not ring")
                     scheduler.cancelSnoozeRing(f.metricId)
                     scheduler.cancelRingGuard(f.metricId)
                     cancelAlarmNotification(context, f.metricId)
@@ -252,12 +252,12 @@ class AlarmEngine @Inject constructor(
                         waiting += f
                     }
                     SnoozeStanding.DUE -> {
-                        AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} and HAS NOT RUNG — signal sent again, rings now")
+                        AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} and HAS NOT RUNG: signal sent again, rings now")
                         armSnooze(f.metricId, until, looksFrom = now)
                         resentByRestore += f.metricId
                     }
                     SnoozeStanding.LAPSED -> {
-                        AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} and NEVER RANG — more than an hour ago, written down as did not ring")
+                        AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} and NEVER RANG: more than an hour ago, written down as did not ring")
                         scheduler.cancelSnoozeRing(f.metricId)
                         scheduler.cancelRingGuard(f.metricId)
                         cancelAlarmNotification(context, f.metricId)
@@ -435,15 +435,15 @@ class AlarmEngine @Inject constructor(
         val due = fmt.format(java.util.Date(at))
         val verdict = lateFireVerdict(at, now, android.os.SystemClock.elapsedRealtime())
         if (verdict == LateFire.RING_LATE) {
-            AlarmLog.append(context, "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED — sent again, rings now (late)")
+            AlarmLog.append(context, "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED: sent again, rings now (late)")
             scheduler.scheduleAlarm(metric.id, at)
             return false
         }
         val phoneOff = verdict == LateFire.PHONE_WAS_OFF
         AlarmLog.append(
             context,
-            if (phoneOff) "missed alarm: '${metric.name}' was armed for $due and the PHONE WAS OFF then — not rung late, written down as did not ring"
-            else "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED — written down as did not ring",
+            if (phoneOff) "missed alarm: '${metric.name}' was armed for $due and the PHONE WAS OFF then: not rung late, written down as did not ring"
+            else "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED: written down as did not ring",
         )
         logMetricEntry(
             metricId  = metric.id,
@@ -475,7 +475,7 @@ class AlarmEngine @Inject constructor(
             return
         }
         if (metric.isArchived || metric.inputType != Metric.InputType.ALARM || !alarmsOn(metric.config)) {
-            AlarmLog.append(context, "fire: '${metric.name}' not armed any more (archived=${metric.isArchived}, on=${alarmsOn(metric.config)}) — signal dropped")
+            AlarmLog.append(context, "fire: '${metric.name}' not armed any more (archived=${metric.isArchived}, on=${alarmsOn(metric.config)}): signal dropped")
             scheduler.cancelAlarm(metricId)
             scheduler.cancelFireLadder(metricId)
             runCatching { mutex.withLock { clearArmedLocked(metricId) } }
@@ -495,7 +495,7 @@ class AlarmEngine @Inject constructor(
             // ring; the second must not write that ring off and start another.
             _pendingFires.value[metricId]?.let { same ->
                 if (!same.timer && same.snoozedUntil == null && now - same.firedAt < DUPLICATE_FIRE_MS) {
-                    AlarmLog.append(context, "fire: '${metric.name}' signalled again ${(now - same.firedAt) / 1000}s after it rang — the same ring, nothing new")
+                    AlarmLog.append(context, "fire: '${metric.name}' signalled again ${(now - same.firedAt) / 1000}s after it rang: the same ring, nothing new")
                     clearArmedLocked(metricId)
                     return
                 }
@@ -548,7 +548,7 @@ class AlarmEngine @Inject constructor(
         val fire = mutex.withLock {
             val f = _pendingFires.value[metricId]
             if (f == null) {
-                AlarmLog.append(context, "snooze over ($from): metric $metricId has no ring pending — answered meanwhile, nothing to ring")
+                AlarmLog.append(context, "snooze over ($from): metric $metricId has no ring pending: answered meanwhile, nothing to ring")
                 return
             }
             // The signal that woke a dead process for an overdue snooze can
@@ -559,7 +559,7 @@ class AlarmEngine @Inject constructor(
             // Likewise the snooze's signal and the guard behind it: whichever
             // lands second finds the ring already back, moments ago.
             if (f.snoozedUntil == null && System.currentTimeMillis() - f.ringingSince < DUPLICATE_FIRE_MS) {
-                AlarmLog.append(context, "snooze over ($from): metric $metricId is already ringing again — nothing more to do")
+                AlarmLog.append(context, "snooze over ($from): metric $metricId is already ringing again: nothing more to do")
                 return
             }
             // The snooze is over either way; a ring stored before snoozes
@@ -582,7 +582,7 @@ class AlarmEngine @Inject constructor(
         if (metric == null) {
             // Its alarm is gone from the record: nothing to ring for, and
             // nothing left pending to sit silent on a panel that is not there.
-            AlarmLog.append(context, "snooze over: metric $metricId is no longer in the record — ring dropped")
+            AlarmLog.append(context, "snooze over: metric $metricId is no longer in the record: ring dropped")
             mutex.withLock { _pendingFires.value = _pendingFires.value - metricId; persist() }
             return
         }
@@ -593,7 +593,7 @@ class AlarmEngine @Inject constructor(
         val specs = parseAlarmSpecs(metric.config)
         val oneShot = specs.isNotEmpty() && specs.all { it is AlarmSpec.Once }
         if (!fire.timer && !alarmsOn(metric.config) && !oneShot) {
-            AlarmLog.append(context, "snooze over: '${metric.name}' was switched off — no ring")
+            AlarmLog.append(context, "snooze over: '${metric.name}' was switched off: no ring")
             // Called off by its own switch, not a ring that failed: it stays
             // pending as the ring that did sound, for the record's sake.
             mutex.withLock {
@@ -624,7 +624,7 @@ class AlarmEngine @Inject constructor(
         // on purpose and its snooze time is about to be written. Read as
         // "should be ringing and is not", the guard used to start the ring
         // again the moment after Snooze was pressed.
-        if (metricId in snoozing) { AlarmLog.append(context, "guard: metric $metricId is being snoozed — standing down"); return }
+        if (metricId in snoozing) { AlarmLog.append(context, "guard: metric $metricId is being snoozed: standing down"); return }
         // Read under the lock: whatever is changing this ring has finished.
         var armedAt: Long? = null
         val fire = mutex.withLock {
@@ -635,7 +635,7 @@ class AlarmEngine @Inject constructor(
         if (fire == null && awaited != null && awaited <= now) {
             // THE ALARM'S TIME HAS COME AND ITS OWN SIGNAL HAS NOT: this
             // look, set beside it, fires the alarm itself.
-            AlarmLog.append(context, "guard: metric $metricId was armed for ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(awaited))} and its signal HAS NOT ARRIVED — firing it from the guard")
+            AlarmLog.append(context, "guard: metric $metricId was armed for ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(awaited))} and its signal HAS NOT ARRIVED: firing it from the guard")
             onFired(metricId)
             return
         }
@@ -646,18 +646,18 @@ class AlarmEngine @Inject constructor(
             GuardVerdict.SNOOZE_OVERDUE -> {
                 // THE SNOOZE IS OVER AND NOTHING HAS RUNG: its own signal
                 // did not arrive. This one did, so the ring starts from here.
-                AlarmLog.append(context, "guard: metric $metricId's snooze ended and its signal HAS NOT RUNG — ringing from the guard")
+                AlarmLog.append(context, "guard: metric $metricId's snooze ended and its signal HAS NOT RUNG: ringing from the guard")
                 onSnoozeRing(metricId, from = "the guard")
                 return
             }
-            GuardVerdict.PAST_CAP -> { AlarmLog.append(context, "guard: metric $metricId unanswered past the cap — standing down"); return }
+            GuardVerdict.PAST_CAP -> { AlarmLog.append(context, "guard: metric $metricId unanswered past the cap: standing down"); return }
             GuardVerdict.CHECK_SOUND -> Unit
         }
         if (AlarmRingService.playing(metricId)) {
             scheduler.scheduleRingGuard(metricId, now + GUARD_EVERY_MS)
             return
         }
-        AlarmLog.append(context, "guard: metric $metricId should be ringing and is NOT — starting it again")
+        AlarmLog.append(context, "guard: metric $metricId should be ringing and is NOT: starting it again")
         val metric = metricRepository.getMetricById(metricId) ?: return
         cancelAlarmNotification(context, metricId)
         ring(metricId, metric.name, metric.config, fire!!.timeLabel, fire.soundUri)
@@ -676,7 +676,7 @@ class AlarmEngine @Inject constructor(
         if (guardVerdict(fire, System.currentTimeMillis()) != GuardVerdict.CHECK_SOUND) return
         if (AlarmRingService.playing(metricId)) return
         val metric = metricRepository.getMetricById(metricId) ?: return
-        AlarmLog.append(context, "screen: '${metric.name}' shown with nothing sounding — starting the ring from the screen")
+        AlarmLog.append(context, "screen: '${metric.name}' shown with nothing sounding: starting the ring from the screen")
         ring(metricId, metric.name, metric.config, fire.timeLabel, fire.soundUri)
     }
 
@@ -705,7 +705,7 @@ class AlarmEngine @Inject constructor(
             val until = mutex.withLock {
                 val f = _pendingFires.value[metricId]
                 if (f == null) {
-                    AlarmLog.append(context, "snooze: metric $metricId has NO RING PENDING — silenced, and nothing to bring back")
+                    AlarmLog.append(context, "snooze: metric $metricId has NO RING PENDING: silenced, and nothing to bring back")
                     return@withContext
                 }
                 val now = System.currentTimeMillis()
@@ -782,7 +782,7 @@ class AlarmEngine @Inject constructor(
         if (other == null) {
             AlarmRingService.stop(context)
             AlarmSoundPlayer.stop()
-        } else AlarmLog.append(context, "stop: metric $metricId answered while metric $other is the one sounding — its ring goes on")
+        } else AlarmLog.append(context, "stop: metric $metricId answered while metric $other is the one sounding: its ring goes on")
         scheduler.cancelRingGuard(metricId)
         cancelAlarmNotification(context, metricId)
     }
@@ -968,7 +968,7 @@ class AlarmEngine @Inject constructor(
                 context, f.metricId,
                 title = "$name did not ring",
                 text  = if (phoneWasOff && outcome.afterSnooze) "Snoozed until ${dayAndTime(outcome.dueAt, now)}. The phone was off then."
-                        else if (outcome.afterSnooze) "Snoozed until ${dayAndTime(outcome.dueAt, now)} — it never rang again."
+                        else if (outcome.afterSnooze) "Snoozed until ${dayAndTime(outcome.dueAt, now)}. It never rang again."
                         else "It was due ${dayAndTime(outcome.dueAt, now)} and never made a sound.",
             )
         }

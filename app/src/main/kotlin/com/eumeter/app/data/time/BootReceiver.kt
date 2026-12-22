@@ -44,12 +44,12 @@ class BootReceiver : BroadcastReceiver() {
         // something asks for it, and whatever the install did to the armed
         // signals, they are set again here, at once.
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            AlarmLog.append(context, "updated: app replaced — re-arming every alarm, snooze, timer and reminder")
+            AlarmLog.append(context, "updated: app replaced: re-arming every alarm, snooze, timer and reminder")
             rearm()
             return
         }
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        AlarmLog.append(context, "boot: phone restarted — re-arming every alarm, snooze, timer and reminder")
+        AlarmLog.append(context, "boot: phone restarted: re-arming every alarm, snooze, timer and reminder")
         // Explicit intent to one package, no network, no payload beyond who
         // we are — the same seam every other message between the two apps
         // uses. FLAG_INCLUDE_STOPPED_PACKAGES because eusync's process is

@@ -189,14 +189,14 @@ fun RoomDetailScreen(
             .padding(bottom = 112.dp),
     ) {
         // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
-        EuTopBar(data.roomName, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), sub = "room — its own data space")
+        EuTopBar(data.roomName, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), sub = "room: its own data space")
         Spacer(Modifier.height(8.dp))
 
         // ── Sessions — shown only when this room USES them. Free-mode
         // rooms are just as first-class: their record is the sections below.
         if (data.sessions.isNotEmpty()) {
             Text(
-                text  = "Sessions — each one a data point; tap for its full record",
+                text  = "Sessions: each one a data point; tap for its full record",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -243,7 +243,7 @@ fun RoomDetailScreen(
         }
         if (data.captureCount > 0 && data.sessions.isNotEmpty()) {
             Text(
-                text  = "${data.captureCount} capture(s) — pulses, notes, hues and audio live inside their session's record.",
+                text  = "${data.captureCount} capture(s): pulses, notes, hues and audio live inside their session's record.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -265,14 +265,14 @@ fun RoomDetailScreen(
                 Spacer(Modifier.height(6.dp))
             }
             Text(
-                text  = "Captures" + (if (data.sessions.isNotEmpty()) " — outside sessions" else ""),
+                text  = "Captures" + (if (data.sessions.isNotEmpty()) ", outside sessions" else ""),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(4.dp))
             if (!hasLoose) {
                 Text(
-                    text  = "No captures in this room yet — pulses, words, hues and audio land here.",
+                    text  = "No captures in this room yet: pulses, words, hues and audio land here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -313,7 +313,7 @@ fun RoomDetailScreen(
 
         // ── The room's metrics — a tier below ────────────────────────────
         Text(
-            text  = "Metrics in this room — the whole picture",
+            text  = "Metrics in this room: the whole picture",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )

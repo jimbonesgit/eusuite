@@ -162,7 +162,7 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
             title = { Text("Pick a folder on this phone") },
             text = {
                 Text(
-                    "That folder lives in a cloud service — the move is about " +
+                    "That folder lives in a cloud service: the move is about " +
                         "getting your record ONTO this phone. Documents works " +
                         "well: just tap “Use this folder” there.",
                 )
@@ -188,7 +188,7 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
             title = { Text("Move didn't finish") },
             text = {
                 Text(
-                    "Something interrupted the copy — often a flaky connection " +
+                    "Something interrupted the copy, often a flaky connection " +
                         "to the cloud provider. Nothing was changed: your record " +
                         "still writes where it did. Re-running the move is safe; " +
                         "files already copied are kept, not duplicated.",
@@ -215,15 +215,15 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
             title = { Text("Your record lives on this phone now") },
             text = {
                 Text(
-                    if (eusyncHere) "Everything was copied into $landedLabel — files and " +
+                    if (eusyncHere) "Everything was copied into $landedLabel, files and " +
                         "subfolders all neatly inside it. Your old cloud folder " +
                         "was not touched; it stays as a safe snapshot. Last " +
-                        "step: open eusync — it's prepared to confirm the new " +
+                        "step: open eusync: it's prepared to confirm the new " +
                         "folder and set up the carrying (a folder eusync keeps " +
                         "in your Drive, or your own server)."
                     // Without eusync: no last step to point at (eusync is never
                     // pushed outside Settings' eusync area). Local is complete.
-                    else "Everything was copied into $landedLabel — files and " +
+                    else "Everything was copied into $landedLabel, files and " +
                         "subfolders all neatly inside it. Your old cloud folder " +
                         "was not touched; it stays as a safe snapshot.",
                 )

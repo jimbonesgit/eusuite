@@ -393,7 +393,7 @@ IconButton(
                     )
                 }
             }
-            if (standing.isEmpty()) EmptyHint("No standing notes yet — create a NOTE metric on the phone.")
+            if (standing.isEmpty()) EmptyHint("No standing notes yet: create a NOTE metric on the phone.")
             ScrollableList(Modifier.weight(1f)) {
                 // DRAWERS FIRST, then the notes on this floor — a file
                 // manager's order, and the one the home grid uses too.
@@ -1318,10 +1318,10 @@ private fun StandingEditor(
                 Column(Modifier.padding(12.dp)) {
                     Text(
                         if (offer.fitsAlongside) {
-                            "New from ${offer.who} while you were writing — " +
+                            "New from ${offer.who} while you were writing: " +
                                 "their lines fit alongside yours."
                         } else {
-                            "New from ${offer.who} while you were writing — " +
+                            "New from ${offer.who} while you were writing: " +
                                 "it touches lines you are editing."
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -1508,9 +1508,9 @@ private fun StandingEditor(
                             append("Two versions of this note. ")
                             forkLabels.sameDevice?.let { append(it); append(' ') }
                             append("Shown: ${forkLabels.mine.noun}. The other: ${forkLabels.theirs.noun}")
-                            if (forkSummary.isNotBlank()) append(" — it $forkSummary")
+                            if (forkSummary.isNotBlank()) append(" (it $forkSummary)")
                             if (buried.size > 1) {
-                                append(" — and ${buried.size - 1} more; one choice settles them all")
+                                append(", and ${buried.size - 1} more; one choice settles them all")
                             }
                             append(". ")
                             forkLabels.deltaLine.takeIf { it.isNotEmpty() }?.let { append(it); append(' ') }
@@ -1745,7 +1745,7 @@ private fun StandingEditor(
                         ).forEach { (r, _) ->
                             add(com.eumeter.ui.cabinet.WindowDestination(
                                 "room:" + r.optString("uid"), r.optString("name"),
-                                "room — a window from the room; the note stays in your personal record",
+                                "room: a window from the room; the note stays in your personal record",
                                 parentKey = r.strOrNull("parentRoomUid")?.takeIf { it in liveUids }?.let { "room:$it" },
                             ))
                         }
@@ -2003,7 +2003,7 @@ private fun StandingEditor(
                     onCreateTag = { store.addTag(it) },
                 )
                 Text(
-                    "Tags ride this period's note — they log with it at the next reset, then clear.",
+                    "Tags ride this period's note: they log with it at the next reset, then clear.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 )
@@ -2879,7 +2879,7 @@ private const val SUBMITTED = "Submitted \u00B7 kept in History"
 private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {
     ConfirmDialog(
         title = "Submit",
-        body = "Logs the note to history and clears it, ready for the next entry — " +
+        body = "Logs the note to history and clears it, ready for the next entry: " +
             "the same thing a period reset does by itself, done now.",
         confirmLabel = "Submit",
         onDismiss = onDismiss,

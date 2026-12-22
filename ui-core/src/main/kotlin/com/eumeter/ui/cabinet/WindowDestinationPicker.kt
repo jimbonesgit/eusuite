@@ -105,7 +105,7 @@ fun WindowDestinationDialog(
     onPick: (WindowDestination) -> Unit,
     onDismiss: () -> Unit,
     /** The one-line explainer above the list; the window one by default. */
-    blurb: String = "A window is another tile onto the same thing — same data, one more place to use it. " +
+    blurb: String = "A window is another tile onto the same thing: same data, one more place to use it. " +
         "It lands at the next free spot; move it in edit mode.",
     /**
      * FILE-IN ONLY: a name field above the list. With a name typed, tapping
@@ -142,7 +142,7 @@ fun WindowDestinationDialog(
                         onValueChange = { v -> renameState.value = v },
                         singleLine = true,
                         label = { Text("Name") },
-                        placeholder = { Text("untitled — named from its text") },
+                        placeholder = { Text("untitled, named from its text") },
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     )
                 }

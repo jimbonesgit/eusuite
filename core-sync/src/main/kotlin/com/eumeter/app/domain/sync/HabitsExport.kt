@@ -204,7 +204,7 @@ object HabitsExport {
             }
         }
         if (raw.isNotEmpty() && listed == null) {
-            warnings += "No habit list (Habits.csv) could be read — a habit counts as an amount only if its values are amounts."
+            warnings += "No habit list (Habits.csv) could be read: a habit counts as an amount only if its values are amounts."
         }
 
         val taken = mutableSetOf<String>()
@@ -309,7 +309,7 @@ object HabitsExport {
         }
         if (unread > 0) warnings += "Some rows could not be read and were left out."
         if (shifted) {
-            warnings += "The columns do not line up with the habit names (a name with a comma in it?) — check the list."
+            warnings += "The columns do not line up with the habit names (a name with a comma in it?): check the list."
         }
         return names.mapIndexed { i, name -> name to columns[i] }
     }

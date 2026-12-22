@@ -97,7 +97,7 @@ private fun CaptureScopeSelector(
         }
         if (!expanded) return@Column
         Text(
-            text  = "Personal record: only your own data — nothing lands in the room. " +
+            text  = "Personal record: only your own data, nothing lands in the room. " +
                 "In room: kept only here. Both: here and in your " +
                 "personal record. At least one place, always.",
             style = MaterialTheme.typography.labelSmall,
@@ -282,7 +282,7 @@ internal fun RoomSettingsDialog(
                 )
                 if (room == null) {
                     Text(
-                        text  = "The room's colour everywhere — its room door and its banner.",
+                        text  = "The room's colour everywhere: its room door and its banner.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -295,7 +295,7 @@ internal fun RoomSettingsDialog(
                         Column(Modifier.weight(1f)) {
                             Text("Background image", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                if (roomPicture == null) "None \u2014 the room's colour." else "Behind this room and its cabinets, on every device.",
+                                if (roomPicture == null) "None: the room's colour." else "Behind this room and its cabinets, on every device.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -363,7 +363,7 @@ internal fun RoomSettingsDialog(
                                 if (confirm) { roomStore.adoptLayout(offer); confirm = false } else confirm = true
                             }, modifier = Modifier.handCursor()) {
                                 Text(
-                                    if (confirm) "Tap again — replaces your arrangement of this room"
+                                    if (confirm) "Tap again: replaces your arrangement of this room"
                                     else if (isOwnDevice) (if (named) "Match your ${store.displayNameFor(wid)}" else "Match the newest arrangement") + " ($panelCount tiles)"
                                     else "Use ${if (named) store.displayNameFor(wid) else "another participant"}'s arrangement ($panelCount tiles)",
                                     style = MaterialTheme.typography.labelMedium,
@@ -392,7 +392,7 @@ internal fun RoomSettingsDialog(
                             ),
                             modifier = Modifier.handCursor(),
                         ) {
-                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            Text("Repaint now: every metric in this room", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         TextButton(onClick = { confirmRepaint = true }, modifier = Modifier.handCursor()) {
@@ -410,7 +410,7 @@ internal fun RoomSettingsDialog(
                         Text("Keep this room's appearance in step across devices and people", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text  = if (followLayout)
-                                        "Layout and colours follow the newest change from anyone in this room, on any device — the room looks the same wherever the change came from."
+                                        "Layout and colours follow the newest change from anyone in this room, on any device: the room looks the same wherever the change came from."
                                     else
                                         "Each device keeps its own arrangement of this room; take a copy by hand from “How this room is arranged” above.",
                             style = MaterialTheme.typography.labelSmall,
@@ -432,9 +432,9 @@ internal fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text  = if (requireSession)
-                                        "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
+                                        "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it: sessions export as units."
                                     else
-                                        "No sessions at all — the room is a space you record into freely, with nothing to start or end. A session running now ends when you save.",
+                                        "No sessions at all: the room is a space you record into freely, with nothing to start or end. A session running now ends when you save.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
@@ -449,7 +449,7 @@ internal fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text  = if (sessionCleanSlate)
-                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
+                                        "Starting a session clears every metric in the room: a blank slate, even for never-resetting metrics. Past data stays."
                                     else
                                         "Metrics carry their state from one session into the next.",
                             style = MaterialTheme.typography.labelSmall,
@@ -486,7 +486,7 @@ internal fun RoomSettingsDialog(
                     TextButton(onClick = { showSurvey = true }) { EuLabel("Add a start survey…") }
                 } else {
                 Text(
-                    text  = "Start survey — asked when a session begins",
+                    text  = "Start survey: asked when a session begins",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -543,7 +543,7 @@ internal fun RoomSettingsDialog(
                     }
                 } else {
                     Text(
-                        text  = "Shared room — kept fully apart from your personal record.",
+                        text  = "Shared room, kept fully apart from your personal record.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     )
@@ -576,7 +576,7 @@ internal fun RoomSettingsDialog(
                     val line = shareSaid ?: when {
                         carried != null -> com.eumeter.desktop.store.EusyncCall.describe(carried)
                         !eusyncHere -> null
-                        else -> "Not shared. Share it through eusync to let others in \u2014 nothing else of yours goes with it."
+                        else -> "Not shared. Share it through eusync to let others in: nothing else of yours goes with it."
                     }
                     if (line != null) Text(
                         text  = line,
@@ -592,7 +592,7 @@ internal fun RoomSettingsDialog(
                                     com.eumeter.desktop.store.EusyncCall.share(name)
                                 }
                                 shareSaid = if (ok) null
-                                else "eusync isn't running and couldn't be started \u2014 open it from Settings."
+                                else "eusync isn't running and couldn't be started. Open it from Settings."
                             }
                         }, modifier = Modifier.handCursor()) {
                             EuLabel(if (carried != null) "Open in eusync" else "Share with eusync\u2026")

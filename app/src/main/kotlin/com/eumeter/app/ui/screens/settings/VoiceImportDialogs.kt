@@ -88,7 +88,7 @@ internal fun VoiceImportDialog(
                     list == null -> Text("Reading…")
                     else -> {
                         Text(
-                            "Each one is copied into the record at the time shown — check it, add a note or tags, " +
+                            "Each one is copied into the record at the time shown: check it, add a note or tags, " +
                                 "or leave it out. The originals stay where they are.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -196,9 +196,9 @@ private fun VoiceRowEditor(row: VoiceRow, availableTags: List<String>, onCreateT
 private fun sourceLabel(source: VoiceNoteImporter.TimeSource): String = when (source) {
     VoiceNoteImporter.TimeSource.RECORDING      -> "from the recording"
     VoiceNoteImporter.TimeSource.FILE_NAME      -> "from the file name"
-    VoiceNoteImporter.TimeSource.FILE_NAME_DATE -> "date from the file name — the time is a guess"
+    VoiceNoteImporter.TimeSource.FILE_NAME_DATE -> "date from the file name: the time is a guess"
     VoiceNoteImporter.TimeSource.FILE_DATE      -> "file date"
-    VoiceNoteImporter.TimeSource.NONE           -> "no date found — set it"
+    VoiceNoteImporter.TimeSource.NONE           -> "no date found: set it"
 }
 
 private fun lengthLabel(ms: Long): String {

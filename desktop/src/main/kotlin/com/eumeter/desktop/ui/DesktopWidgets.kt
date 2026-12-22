@@ -383,11 +383,11 @@ class DesktopWidgetHost(
          *  at once with an error is reported with its last line. */
         fun launch(target: String, onProblem: (String) -> Unit) {
             val t = target.trim()
-            if (t.isEmpty()) { onProblem("Nothing to open yet — link it in the widget's settings."); return }
+            if (t.isEmpty()) { onProblem("Nothing to open yet. Link it in the widget's settings."); return }
             val asFile = java.io.File(expand(t))
             when {
                 asFile.isDirectory -> if (!openFolder(asFile)) onProblem("Couldn't open the folder “$t”.")
-                isAddress(t) -> if (!browse(t)) onProblem("Couldn't open “$t” — nothing on this computer handles it.")
+                isAddress(t) -> if (!browse(t)) onProblem("Couldn't open “$t”: nothing on this computer handles it.")
                 // AN OPEN WINDOW COMES TO THE FRONT (Jim, 2026-11-07: "open
                 // existing instance of an app instead of new one"): the
                 // program's window, if it has one, is raised; only without one
@@ -535,15 +535,15 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
     Text("On this computer", style = MaterialTheme.typography.labelMedium)
     when (spec.kind) {
         WidgetKind.FLASHLIGHT -> Text(
-            "Works here by itself — a white screen until any key or click. Set a command below to use a lamp instead.",
+            "Works here by itself: a white screen until any key or click. Set a command below to use a lamp instead.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         WidgetKind.APPS -> Text(
-            "Works here by itself — this computer's programs.",
+            "Works here by itself: this computer's programs.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         WidgetKind.CLOCK -> Text(
-            "The time, live. A click does nothing — eumeter's own alarms and timers are here.",
+            "The time, live. A click does nothing: eumeter's own alarms and timers are here.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         WidgetKind.SCREEN_OFF -> Text(
@@ -558,7 +558,7 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
         WidgetKind.SLEEP, WidgetKind.POWER, WidgetKind.RESTART, WidgetKind.SHUTDOWN -> Text(
             DesktopCounterparts.of(spec.kind)?.let {
                 "Opens ${it.label} on this computer" +
-                    (if (spec.kind == WidgetKind.RESTART || spec.kind == WidgetKind.SHUTDOWN) " — asked first, every time." else ".") +
+                    (if (spec.kind == WidgetKind.RESTART || spec.kind == WidgetKind.SHUTDOWN) ", asked first, every time." else ".") +
                     " Set a command below to do something else."
             } ?: "No way to do this on this computer was found. Set a command below.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -588,7 +588,7 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
         else -> if (spec.kind.basic) Text(
             DesktopCounterparts.of(spec.kind)?.let {
                 if (it.obvious) "Opens ${it.label} on this computer. Set a program or web address below to open something else."
-                else "Can open ${it.label} on this computer — the first click asks. Set a program or web address below to choose now."
+                else "Can open ${it.label} on this computer: the first click asks. Set a program or web address below to choose now."
             } ?: "A phone basic. Link it here to a program, or a web address, and it works on this computer too.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -678,7 +678,7 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
             title = { Text("Open ${c.label}?") },
             text = {
                 Text(
-                    "“$name” can open ${c.label} on this computer. Use that, or change it to something else — a program, or a web address.",
+                    "“$name” can open ${c.label} on this computer. Use that, or change it to something else: a program, or a web address.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },

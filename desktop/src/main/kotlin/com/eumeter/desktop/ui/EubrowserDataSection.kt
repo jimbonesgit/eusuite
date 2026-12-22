@@ -68,7 +68,7 @@ fun EubrowserDataSection(store: DesktopStore) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Line("Pages visited", "One row for each page you open — the site's name.", c.visit != null) { set(c.copy(visit = level(it))) }
+    Line("Pages visited", "One row for each page you open: the site's name.", c.visit != null) { set(c.copy(visit = level(it))) }
     Line("Downloads", "One row for each download.", c.download != null) { set(c.copy(download = level(it))) }
     Line("Bookmarks made", "One row for each bookmark you add.", c.bookmark != null) { set(c.copy(bookmark = level(it))) }
     if (c.visit != null || c.download != null || c.bookmark != null) {
@@ -91,7 +91,7 @@ fun EubrowserDataSection(store: DesktopStore) {
         Column(Modifier.weight(1f)) {
             Text("Bookmarks", style = MaterialTheme.typography.bodyMedium)
             Text(
-                said ?: "Bring bookmark folders in as a cabinet of website tiles — each folder a drawer, in your own order.",
+                said ?: "Bring bookmark folders in as a cabinet of website tiles: each folder a drawer, in your own order.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -109,7 +109,7 @@ fun EubrowserDataSection(store: DesktopStore) {
                 folders = null
                 scope.launch {
                     val r = withContext(Dispatchers.IO) { BrowserBookmarks.import(store, chosen) }
-                    said = if (r.tiles == 0) "Nothing new — those bookmarks are already here."
+                    said = if (r.tiles == 0) "Nothing new: those bookmarks are already here."
                     else "${r.tiles} bookmark${if (r.tiles == 1) "" else "s"} brought into the Bookmarks cabinet."
                 }
             },

@@ -54,21 +54,21 @@ data class Metric(
 
         /** One-line plain-language guidance shown under the type picker. */
         val description: String get() = when (this) {
-            BOOLEAN         -> "A yes/no logged with a tap — habits, events, did-it-or-not checks."
+            BOOLEAN         -> "A yes/no logged with a tap: habits, events, did-it-or-not checks."
             NUMERIC,
-            INTEGER         -> "A number you enter, tap or slide — weight, minutes, reps, totals."
-            STRING          -> "Short free-text entries logged over time — one line per entry."
+            INTEGER         -> "A number you enter, tap or slide: weight, minutes, reps, totals."
+            STRING          -> "Short free-text entries logged over time, one line per entry."
             MULTIPLE_CHOICE -> "Pick one of your own predefined options each time you log."
-            SURVEY          -> "A multi-question form — each completion is one dated response."
-            SPACER          -> "A blank tile for visual spacing on the home grid — holds no data."
-            WIDGET          -> "A tile that does something on this device — flashlight, camera, another app, a website. Holds no data."
-            NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
-            TODO            -> "A task list with markdown checkboxes. Tile colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
-            ROOM            -> "A separate homescreen you enter through this tile, with its own tiles and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
+            SURVEY          -> "A multi-question form: each completion is one dated response."
+            SPACER          -> "A blank tile for visual spacing on the home grid: holds no data."
+            WIDGET          -> "A tile that does something on this device: flashlight, camera, another app, a website. Holds no data."
+            NOTE            -> "A living document you keep editing: pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
+            TODO            -> "A task list with markdown checkboxes. Tile colour follows completion; an optional reset period clears finished tasks each cycle: unchecked ones carry over, completed ones stay in history."
+            ROOM            -> "A separate homescreen you enter through this tile, with its own tiles and its own record. Sessions are optional per room (off unless you switch them on), and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
             DURATION        -> "How long something took, typed in. Every entry is a duration."
             TIMER           -> "A countdown or a stopwatch. Tap to start the last length; tap the time to change it. A countdown rings like an alarm when it finishes. Every run is recorded, and can also be logged into a duration metric."
             ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
-            REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One tile manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
+            REMINDER        -> "Gentle nudges as ordinary notifications: no ringing, your device's sound rules decide. One tile manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
         }
 
         companion object {

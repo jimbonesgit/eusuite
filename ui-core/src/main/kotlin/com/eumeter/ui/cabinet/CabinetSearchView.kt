@@ -50,19 +50,7 @@ fun CabinetSearchField(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusAsks) { focus.requestFocus() }
-    com.eumeter.look.EuOutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingIcon = {
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close search") }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = {}),
-        textStyle = MaterialTheme.typography.bodyLarge,
-        modifier = modifier.fillMaxWidth().focusRequester(focus),
-    )
+    com.eumeter.look.EuSearchField(query, onQueryChange, modifier.fillMaxWidth().focusRequester(focus), placeholder = placeholder, onClear = onClose, closes = true, textStyle = MaterialTheme.typography.bodyLarge)
 }
 
 /**

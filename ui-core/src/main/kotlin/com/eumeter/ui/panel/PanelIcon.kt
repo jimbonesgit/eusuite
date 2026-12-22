@@ -500,11 +500,7 @@ fun PanelIconSection(
             }) { EuLabel("None") }
         }
         if (choosing) {
-            com.eumeter.look.EuOutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Search icons") },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-            )
+            com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 6.dp), placeholder = "Search icons")
             val shown = remember(query) { PanelIcons.search(query) }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(44.dp),

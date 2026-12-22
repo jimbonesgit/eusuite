@@ -68,18 +68,8 @@ const val FOLD_PREVIEW = 8
 /** The search field every folded chooser carries. */
 @Composable
 fun FoldSearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Find by name or place") {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    com.eumeter.look.EuOutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = muted) },
-        trailingIcon = if (query.isNotEmpty()) {
-            { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Outlined.Close, contentDescription = "Clear") } }
-        } else null,
-        modifier = modifier.fillMaxWidth(),
-    )
+    // the family's one search field (eu-look EuSearchField, 2026-12-22)
+    com.eumeter.look.EuSearchField(query, onQueryChange, modifier.fillMaxWidth(), placeholder = placeholder)
 }
 
 /** Case-blind match of [q] against a row's words; blank matches everything. */

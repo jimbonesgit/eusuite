@@ -102,21 +102,21 @@ import com.eumeter.ui.util.parseColorOrNull
 
 /** The phone's InputType.description, word for word. */
 internal fun typeDescription(type: PanelInputType): String = when (type) {
-    PanelInputType.BOOLEAN         -> "A yes/no logged with a tap — habits, events, did-it-or-not checks."
+    PanelInputType.BOOLEAN         -> "A yes/no logged with a tap: habits, events, did-it-or-not checks."
     PanelInputType.NUMERIC,
-    PanelInputType.INTEGER         -> "A number you enter, tap or slide — weight, minutes, reps, totals."
-    PanelInputType.STRING          -> "Short free-text entries logged over time — one line per entry."
+    PanelInputType.INTEGER         -> "A number you enter, tap or slide: weight, minutes, reps, totals."
+    PanelInputType.STRING          -> "Short free-text entries logged over time, one line per entry."
     PanelInputType.MULTIPLE_CHOICE -> "Pick one of your own predefined options each time you log."
-    PanelInputType.SURVEY          -> "A multi-question form — each completion is one dated response."
-    PanelInputType.SPACER          -> "A blank tile for visual spacing on the home grid — holds no data."
-    PanelInputType.WIDGET          -> "A tile that does something on a device — flashlight, camera, an app, a website. Holds no data."
-    PanelInputType.NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
-    PanelInputType.TODO            -> "A task list with markdown checkboxes. Tile colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
-    PanelInputType.ROOM            -> "A separate homescreen you enter through this tile, with its own tiles and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
+    PanelInputType.SURVEY          -> "A multi-question form: each completion is one dated response."
+    PanelInputType.SPACER          -> "A blank tile for visual spacing on the home grid: holds no data."
+    PanelInputType.WIDGET          -> "A tile that does something on a device: flashlight, camera, an app, a website. Holds no data."
+    PanelInputType.NOTE            -> "A living document you keep editing: pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
+    PanelInputType.TODO            -> "A task list with markdown checkboxes. Tile colour follows completion; an optional reset period clears finished tasks each cycle: unchecked ones carry over, completed ones stay in history."
+    PanelInputType.ROOM            -> "A separate homescreen you enter through this tile, with its own tiles and its own record. Sessions are optional per room (off unless you switch them on), and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
     PanelInputType.DURATION        -> "How long something took, typed in. Every entry is a duration."
     PanelInputType.TIMER           -> "A countdown or a stopwatch. Tap to start the last length; tap the time to change it. A countdown rings like an alarm when it finishes. Every run is recorded, and can also be logged into a duration metric."
     PanelInputType.ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
-    PanelInputType.REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One tile manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
+    PanelInputType.REMINDER        -> "Gentle nudges as ordinary notifications: no ringing, your device's sound rules decide. One tile manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
 }
 
 /** The phone's InputType.displayName. */
@@ -342,7 +342,7 @@ fun MetricEditorScreen(
                             onValueChange  = {},
                             readOnly       = true,
                             label          = { Text("Type") },
-                            supportingText = { Text("Text-based types are interchangeable — your entries carry over, and the switch is recorded in this metric's history.") },
+                            supportingText = { Text("Text-based types are interchangeable: your entries carry over, and the switch is recorded in this metric's history.") },
                             trailingIcon   = { ExposedDropdownMenuDefaults.TrailingIcon(typeSwitchExpanded) },
                             modifier       = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
@@ -368,7 +368,7 @@ fun MetricEditorScreen(
                         readOnly       = true,
                         enabled        = false,
                         label          = { Text("Type") },
-                        supportingText = { Text("This type can't be changed after data is collected — its storage differs from other types") },
+                        supportingText = { Text("This type can't be changed after data is collected: its storage differs from other types") },
                         modifier       = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -1035,22 +1035,22 @@ private fun MetricTypeFields(
             Spacer(Modifier.height(4.dp))
             when (form.noteColourMode) {
                 "auto" -> Text(
-                    text  = "Auto: unlit while empty, lit once it has content — a goal takes over when set.",
+                    text  = "Auto: unlit while empty, lit once it has content: a goal takes over when set.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "length" -> Text(
-                    text  = "Illumination grows with how much is written this period — dim when empty, fully lit at the length you set below.",
+                    text  = "Illumination grows with how much is written this period: dim when empty, fully lit at the length you set below.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "checkDone" -> Text(
-                    text  = "Task lists (\"- [ ]\") drive the colour: the tile goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
+                    text  = "Task lists (\"- [ ]\") drive the colour: the tile goes bright the moment every box is ticked. No tasks in the note: behaves like Auto.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "checkProgress" -> Text(
-                    text  = "Task lists (\"- [ ]\") drive the colour: illumination follows progress — 3 of 4 ticked is 75% lit. No tasks — behaves like Auto.",
+                    text  = "Task lists (\"- [ ]\") drive the colour: illumination follows progress: 3 of 4 ticked is 75% lit. No tasks: behaves like Auto.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -1084,9 +1084,9 @@ private fun MetricTypeFields(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text  = if (form.resetMode == "rolling")
-                        "If the note goes unedited for this long it submits itself: its content is logged to history and the note clears — the same as pressing Submit."
+                        "If the note goes unedited for this long it submits itself: its content is logged to history and the note clears, the same as pressing Submit."
                     else
-                        "At each boundary the note submits itself: its content is logged to history and the note clears — the same as pressing Submit.",
+                        "At each boundary the note submits itself: its content is logged to history and the note clears, the same as pressing Submit.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1111,7 +1111,7 @@ private fun MetricTypeFields(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text  = when (form.todoCleanup) {
-                        "never" -> "Finished tasks stay on the list until you remove them — nothing sweeps them out, resets included."
+                        "never" -> "Finished tasks stay on the list until you remove them: nothing sweeps them out, resets included."
                         "reset" -> "Finished tasks sweep out when the list's reset period passes (unchecked tasks always carry over)."
                         else    -> "Beyond any reset: finished tasks sweep themselves out on this cadence. Unchecked tasks always stay, and everything remains in history."
                     },
@@ -1424,7 +1424,7 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
     fun up(block: MetricForm.() -> MetricForm) = on(form.block())
     Spacer(Modifier.height(4.dp))
     Text(
-        text  = "Notifications only — never rings. Your device's sound and " +
+        text  = "Notifications only, never rings. Your device's sound and " +
             "Do-Not-Disturb rules decide how each one arrives.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1442,8 +1442,8 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         onSelect = { up { copy(reminderMode = it, reminderItems = if (it == "single") reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) } else reminderItems) } },
     )
     Text(
-        text  = if (single) "The tile is this one reminder — tap it to arm or disarm; long-press to edit."
-                else "The tile is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
+        text  = if (single) "The tile is this one reminder: tap it to arm or disarm; long-press to edit."
+                else "The tile is the door to a set: tap it to open the manager and add, edit or arm each reminder.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
@@ -1468,7 +1468,7 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
             value         = item.text,
             onValueChange = { v -> updateItem { copy(text = v) } },
             label         = { Text("Reminder") },
-            placeholder   = { Text("Optional — the time names it otherwise") },
+            placeholder   = { Text("Optional: the time names it otherwise") },
             singleLine    = true,
             modifier      = Modifier.fillMaxWidth(),
         )
@@ -1539,7 +1539,7 @@ private fun TimerTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         )
         Spacer(Modifier.weight(1f))
         Text(
-            text  = ringSoundLabel(form.alarmSound) + " — chosen on the phone",
+            text  = ringSoundLabel(form.alarmSound) + ", chosen on the phone",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
@@ -1618,7 +1618,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text  = ringSoundLabel(form.alarmSound) + " — chosen on the phone",
+                text  = ringSoundLabel(form.alarmSound) + ", chosen on the phone",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )
@@ -1662,7 +1662,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text  = "A ring, its snoozes and the final off (or miss) save as ONE event — snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock.",
+            text  = "A ring, its snoozes and the final off (or miss) save as ONE event: snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )
@@ -1697,9 +1697,9 @@ private fun PeriodResetFields(
     if (showHelper) {
         Text(
             text  = when (form.resetMode) {
-                "rolling" -> "Rolling: starts fresh a set time after your last entry — a sliding window."
-                "fixed"   -> "Fixed: starts fresh on a schedule — daily, weekly or monthly at a time you pick."
-                else      -> if (isEvent) "All time: entries simply accumulate — nothing ever resets."
+                "rolling" -> "Rolling: starts fresh a set time after your last entry: a sliding window."
+                "fixed"   -> "Fixed: starts fresh on a schedule: daily, weekly or monthly at a time you pick."
+                else      -> if (isEvent) "All time: entries simply accumulate: nothing ever resets."
                              else "Never: the value persists until you change it."
             },
             style = MaterialTheme.typography.bodySmall,
@@ -1814,12 +1814,12 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
+            "New period starts at this time, e.g. 04:00 means 4am (start of morning, not end of night)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "Day change time (global): ${com.eumeter.desktop.store.RecordSettings.dayChangeTime(null)} — change in Settings",
+            "Day change time (global): ${com.eumeter.desktop.store.RecordSettings.dayChangeTime(null)} (change in Settings)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
         )
@@ -2025,7 +2025,7 @@ private fun GoalPeriodExpander(form: MetricForm, on: (MetricForm) -> Unit, isEve
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text  = "The goal can run on its own period, separate from the reset — e.g. reset daily but aim for a weekly total.",
+                text  = "The goal can run on its own period, separate from the reset, e.g. reset daily but aim for a weekly total.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

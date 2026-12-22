@@ -51,7 +51,7 @@ object DisplayWake {
                 val nudged = nudge(activity)
                 FreezeWatch.event(
                     "display-stale: screen ON but the window drew nothing ${DRAW_WAIT_MS}ms after an invalidate " +
-                        "(the Android 15 cached-process display-event gap) — " + if (nudged) "nudged the refresh rate" else "no other display mode, recreating",
+                        "(the Android 15 cached-process display-event gap): " + if (nudged) "nudged the refresh rate" else "no other display mode, recreating",
                 )
                 if (!nudged) { stop(); activity.recreate(); return@postDelayed }
                 val afterNudge = draws
@@ -60,7 +60,7 @@ object DisplayWake {
                     stop()
                     if (activity.isFinishing || activity.isDestroyed) return@postDelayed
                     if (draws > afterNudge) FreezeWatch.event("display-stale: drawing again after the nudge")
-                    else { FreezeWatch.event("display-stale: still not drawing after the nudge — recreating"); activity.recreate() }
+                    else { FreezeWatch.event("display-stale: still not drawing after the nudge: recreating"); activity.recreate() }
                 }, AFTER_NUDGE_MS)
             }, DRAW_WAIT_MS)
         }, FIRST_CHECK_MS)

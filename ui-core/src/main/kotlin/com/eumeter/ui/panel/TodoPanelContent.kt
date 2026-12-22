@@ -142,7 +142,7 @@ fun TodoPanelContent(
                 Spacer(Modifier.height(4.dp))
                 if (tasks.isEmpty()) {
                     Text(
-                        text  = "No tasks yet — tap to add",
+                        text  = "No tasks yet. Tap to add",
                         style = MaterialTheme.typography.bodySmall,
                         color = contentColor.copy(alpha = 0.6f),
                     )

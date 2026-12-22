@@ -870,7 +870,7 @@ fun PanelEditSheet(
                 // same reason: in a drawer a panel looks like a file, and
                 // "Remove panel" reads as "delete the note".
                 Text(
-                    if (panel.drawerUid != null) "Take off this shelf — the note stays filed"
+                    if (panel.drawerUid != null) "Take off this shelf: the note stays filed"
                     else "Remove tile",
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,

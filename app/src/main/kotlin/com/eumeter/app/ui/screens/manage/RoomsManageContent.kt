@@ -164,7 +164,7 @@ class RoomsManageViewModel @Inject constructor(
             val roomUid = roomRow?.optString("uid")?.takeIf { it.isNotBlank() }
             if (roomUid == null) {
                 onResult(
-                    "That room's folder isn't shared yet — ask its owner to turn on " +
+                    "That room's folder isn't shared yet: ask its owner to turn on " +
                         "“Share live” for it first.",
                 )
                 return@launch
@@ -432,7 +432,7 @@ fun RoomsManageContent(
                         )
                         if (room.isArchived) {
                             Text(
-                                text  = "Archived — no room door on home",
+                                text  = "Archived: no room door on home",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -443,7 +443,7 @@ fun RoomsManageContent(
                         room.parentRoomUid?.takeIf { it.isNotBlank() }?.let { pUid ->
                             val parent = rooms.firstOrNull { it.uid == pUid }
                             Text(
-                                text  = parent?.let { "Inside “${it.name}” — shared with it" }
+                                text  = parent?.let { "Inside “${it.name}”, shared with it" }
                                     ?: "Inside another room",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -451,7 +451,7 @@ fun RoomsManageContent(
                         }
                         if (isShared && link == null) {
                             Text(
-                                text  = "Shared live — share the folder rooms/${room.name} " +
+                                text  = "Shared live: share the folder rooms/${room.name} " +
                                     "from your storage; others join by picking it",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
@@ -461,11 +461,11 @@ fun RoomsManageContent(
                             Text(
                                 text  = when {
                                     link.owned ->
-                                        "Shared through a folder — others sync through it"
+                                        "Shared through a folder: others sync through it"
                                     link.readOnly ->
-                                        "Joined (view-only) — your changes stay on this device"
+                                        "Joined (view-only): your changes stay on this device"
                                     else ->
-                                        "Joined from a shared folder — syncing both ways"
+                                        "Joined from a shared folder, syncing both ways"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
@@ -515,7 +515,7 @@ fun RoomsManageContent(
                 if (confirmDelete) {
                     Text(
                         text  = if (isShared || link != null) {
-                            "This is a shared room — deleting it here means LEAVING it. " +
+                            "This is a shared room: deleting it here means LEAVING it. " +
                                 "What you recorded in it stays with the room on this phone; the room " +
                                 "lives on for the others, and nothing new arrives. " +
                                 "Deleted rooms, below, brings it back, unshared."

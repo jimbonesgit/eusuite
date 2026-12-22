@@ -53,7 +53,7 @@ class AlarmRingService : Service() {
     private var tone: ToneGenerator? = null
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable {
-        AlarmLog.append(this, "service: ring reached ${MAX_RING_MS / 60_000} min unanswered — falling silent, ring stays pending")
+        AlarmLog.append(this, "service: ring reached ${MAX_RING_MS / 60_000} min unanswered: falling silent, ring stays pending")
         stopSound(); stopForegroundCompat(detach = true); stopSelf()
     }
     private val toneLoop = object : Runnable {
@@ -89,7 +89,7 @@ class AlarmRingService : Service() {
             handler.postDelayed({
                 val id = playingMetricId
                 if (id != null && !com.eumeter.app.AlarmRingActivity.inFront) {
-                    AlarmLog.append(this@AlarmRingService, "service: screen on with the alarm screen not in front — posting the way back")
+                    AlarmLog.append(this@AlarmRingService, "service: screen on with the alarm screen not in front: posting the way back")
                     postRingReturnNotification(this@AlarmRingService, id, ringName)
                 }
             }, 700L)
@@ -108,7 +108,7 @@ class AlarmRingService : Service() {
         }
         val metricId = intent.getLongExtra(EXTRA_METRIC_ID, -1L)
         if (flags and START_FLAG_REDELIVERY != 0) {
-            AlarmLog.append(this, "service: the process was killed mid-ring — the system has started the ring for metric=$metricId again")
+            AlarmLog.append(this, "service: the process was killed mid-ring: the system has started the ring for metric=$metricId again")
         }
         val notification = buildAlarmNotification(
             this, metricId,
@@ -137,7 +137,7 @@ class AlarmRingService : Service() {
             } else startForeground(id, notification)
         }
         fg.onFailure { e ->
-            AlarmLog.append(this, "service: startForeground REFUSED: $e — posting the notification plainly and ringing anyway")
+            AlarmLog.append(this, "service: startForeground REFUSED: $e. Posting the notification plainly and ringing anyway")
             runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(id, notification) }
         }
         AlarmLog.append(this, "service: ringing metric=$metricId (${AlarmLog.audioState(this)})")
@@ -181,14 +181,14 @@ class AlarmRingService : Service() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         for ((name, uri) in candidates(soundUri)) {
-            if (uri == null) { AlarmLog.append(this, "service: $name — no uri"); continue }
+            if (uri == null) { AlarmLog.append(this, "service: $name, no uri"); continue }
             val p = runCatching {
                 MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setOnErrorListener { _, what, extra ->
                         // A sound that dies after it started is a silent ring
                         // too: said, so the guard starts the ring again.
-                        AlarmLog.append(this@AlarmRingService, "service: player error $what/$extra — no longer sounding")
+                        AlarmLog.append(this@AlarmRingService, "service: player error $what/$extra, no longer sounding")
                         soundingNow = false
                         false
                     }
@@ -209,12 +209,12 @@ class AlarmRingService : Service() {
         }
         // NOTHING ON THIS PHONE WOULD PLAY. A generated tone needs no file,
         // no permission and no media service: it is the sound of last resort.
-        AlarmLog.append(this, "service: every sound failed — generated tone")
+        AlarmLog.append(this, "service: every sound failed: generated tone")
         tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
         handler.removeCallbacks(toneLoop)
         handler.post(toneLoop)
         sounding = tone != null
-        if (tone == null) AlarmLog.append(this, "service: NOT EVEN THE GENERATED TONE could be made — this ring is silent")
+        if (tone == null) AlarmLog.append(this, "service: NOT EVEN THE GENERATED TONE could be made: this ring is silent")
     }
 
     /** Did [play] get a sound going? Only then is the ring reported heard. */

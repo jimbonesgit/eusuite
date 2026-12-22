@@ -75,6 +75,6 @@ object EusyncRooms {
         } else "not synced yet"
         // the clock hidden (EuClock): under two days, how long ago is the hour
         val coarse = c.lastSyncAt <= 0L || System.currentTimeMillis() - c.lastSyncAt >= 48 * 3_600_000L
-        return "Shared through eusync on $where — $role" + com.eumeter.look.EuClock.ago(" · $ago", coarse = coarse)
+        return "Shared through eusync on $where: $role" + com.eumeter.look.EuClock.ago(" · $ago", coarse = coarse)
     }
 }

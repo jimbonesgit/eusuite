@@ -72,7 +72,7 @@ class PinWidgetActivity : ComponentActivity() {
         request = req
         val problem = when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "App widgets need Android 11 or newer"
-            !Euhome.installed(this) -> "This needs euhome — the small separate app that holds the home-screen accesses"
+            !Euhome.installed(this) -> "This needs euhome, the small separate app that holds the home-screen accesses"
             else -> null
         }
         if (problem != null) { Toast.makeText(this, problem, Toast.LENGTH_LONG).show(); finish(); return }

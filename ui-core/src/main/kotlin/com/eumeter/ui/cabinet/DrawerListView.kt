@@ -153,6 +153,8 @@ fun DrawerListView(
     onAltOpen: ((DrawerListItem) -> Unit)? = null,
     /** The given order stands for the Name column (see [sortDrawerItems]). */
     keepOrder: Boolean = false,
+    /** What a host adds to one row before its click: on a computer, a file's row can be dragged out of the window. */
+    rowModifier: (@Composable (DrawerListItem) -> Modifier)? = null,
 ) {
     val sorted = remember(items, sort, ascending, keepOrder) { sortDrawerItems(items, sort, ascending, keepOrder) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -189,6 +191,7 @@ fun DrawerListView(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(rowModifier?.invoke(item) ?: Modifier)
                         .mouseButtons(
                             onSecondary = actionsFor?.let { { menuFor = item.key } },
                             onTertiary = onAltOpen?.let { { it(item) } },

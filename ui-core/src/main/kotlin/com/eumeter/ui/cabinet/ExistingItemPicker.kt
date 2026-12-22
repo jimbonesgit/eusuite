@@ -132,7 +132,7 @@ fun DeleteAsk(item: PickItem, onConfirm: () -> Unit, onDismiss: () -> Unit) {
             Text(
                 when {
                     item.isCabinet -> "The cabinet goes, with any cabinets inside it and every cabinet door to them. " +
-                        "Its notes are archived, not deleted — Manage › Archived brings them back."
+                        "Its notes are archived, not deleted. Manage › Archived brings them back."
                     item.isNote -> "Every word and every version goes, for good. Archive keeps it instead."
                     else -> "Every entry goes, for good. Archive keeps its history instead."
                 },

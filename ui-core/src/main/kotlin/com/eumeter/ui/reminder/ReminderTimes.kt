@@ -333,8 +333,8 @@ fun QuietScheduleFields(
 /** The words for a one-off whose chosen moment is already gone. */
 internal fun passedNote(time: String, date: String, now: java.util.Calendar = java.util.Calendar.getInstance()): String {
     val today = "%04d-%02d-%02d".format(now.get(java.util.Calendar.YEAR), now.get(java.util.Calendar.MONTH) + 1, now.get(java.util.Calendar.DAY_OF_MONTH))
-    return if (date == today) "That time has passed today — set it for tomorrow?"
-    else "That day has passed — set it for the next ${time.ifBlank { "time" }}?"
+    return if (date == today) "That time has passed today. Set it for tomorrow?"
+    else "That day has passed. Set it for the next ${time.ifBlank { "time" }}?"
 }
 
 /** "No repeat ▾" / "Daily ▾" / "Weekly Mo, We ▾" — the repeat, and the way

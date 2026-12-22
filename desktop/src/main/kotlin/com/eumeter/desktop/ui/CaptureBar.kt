@@ -277,7 +277,7 @@ fun CaptureBar(
             onDismiss = { wordOpen = false },
             onSave = { text, tags ->
                 val row = Ops.addWordNote(store, text, tags)
-                recent?.add("Word — ${text.take(24)}", T.NOTES, row.optString("uid"), store)
+                recent?.add("Word: ${text.take(24)}", T.NOTES, row.optString("uid"), store)
                 wordOpen = false
             },
         )
@@ -293,7 +293,7 @@ fun CaptureBar(
             onDismiss = { noteOpen = false },
             onSave = { text, tags ->
                 val row = Ops.addQuickNote(store, text, tags)
-                recent?.add("Quick note — ${text.take(24)}", T.NOTES, row.optString("uid"), store)
+                recent?.add("Quick note: ${text.take(24)}", T.NOTES, row.optString("uid"), store)
                 noteOpen = false
             },
         )
@@ -833,7 +833,7 @@ private fun AudioDialog(
                 Text(
                     when {
                         recording -> "Click to stop"
-                        savedFile != null -> "Recorded — click to record again"
+                        savedFile != null -> "Recorded. Click to record again"
                         else -> "Click to record"
                     },
                     style = MaterialTheme.typography.bodySmall,

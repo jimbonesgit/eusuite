@@ -125,7 +125,7 @@ private fun Probe() {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1.2f).fillMaxSize()) {
-                Text("Events (newest first) — also in ~/.config/eumeter/swipe-probe.log", style = MaterialTheme.typography.labelMedium,
+                Text("Events (newest first), also in ~/.config/eumeter/swipe-probe.log", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     items(log, key = { it.at.toString() + it.line.hashCode() }) { ev ->

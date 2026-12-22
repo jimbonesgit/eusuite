@@ -119,7 +119,7 @@ fun EntryEditSheet(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title            = { Text("Edit — ${metric.name}") },
+        title            = { Text("Edit: ${metric.name}") },
         text             = {
             // The tallest dialog in the app — value, note, tags, the time
             // wheels, annotation — and it was clipped with no scroll on any
@@ -216,7 +216,7 @@ fun EntryEditSheet(
     if (askDiscard && onDiscard != null) {
         com.eumeter.look.EuConfirm(
             title       = "Discard this observation?",
-            text        = "What was recorded for ${metric.name.ifBlank { "this metric" }} — the value with its note, tags and annotation — is removed from the record. Changes typed here are not saved.",
+            text        = "What was recorded for ${metric.name.ifBlank { "this metric" }} (the value with its note, tags and annotation) is removed from the record. Changes typed here are not saved.",
             confirm     = "Discard",
             dismiss     = "Keep",
             destructive = true,

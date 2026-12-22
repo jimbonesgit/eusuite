@@ -409,7 +409,7 @@ class BackupUseCase @Inject constructor(
         settings.setLastBackupReport(
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
                 .format(Date()) +
-                " — nothing changed (fast check) · via $trigger · took ${"%.1f".format(took)}s",
+                " · nothing changed (fast check) · via $trigger · took ${"%.1f".format(took)}s",
         )
         flushDiagnostics(trigger, "fast-path: no changes anywhere")
         return BackupResult.Success(filesWritten = 0, filesCopied = 0)
@@ -800,7 +800,7 @@ class BackupUseCase @Inject constructor(
                 if (res.isFailure) {
                     if (!link.readOnly) sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = true) }
                     reportNotes += "shared room '${link.roomName.ifBlank { "linked" }}' is " +
-                        "view-only — your changes stay on this device"
+                        "view-only: your changes stay on this device"
                     diag("ROOM-READONLY ${link.roomUid.take(8)}: ${res.exceptionOrNull()?.message}")
                 } else {
                     written += res.getOrNull()?.first ?: 0
@@ -1009,7 +1009,7 @@ class BackupUseCase @Inject constructor(
         val what = summaries.joinToString(" · ").ifBlank { "nothing new from other devices" }
         settings.setLastBackupReport(
             SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date()) +
-                " — read other devices' changes: $what · via $trigger · took ${"%.1f".format(took)}s",
+                " · read other devices' changes: $what · via $trigger · took ${"%.1f".format(took)}s",
         )
         flushDiagnostics(trigger, "ingest-only: $what")
         return BackupResult.Success(filesWritten = 0, filesCopied = 0)
@@ -1116,7 +1116,7 @@ class BackupUseCase @Inject constructor(
     private fun noteJournalGap(journalName: String, readUpTo: Long, since: Long) {
         val who = journalName.removeSuffix(".jsonl").take(8)
         val note = "another device ($who…) compacted its journal past what this phone had read " +
-            "(${shortStamp(readUpTo)} → ${shortStamp(since)}) — fetching its record to fill the hole"
+            "(${shortStamp(readUpTo)} → ${shortStamp(since)}), fetching its record to fill the hole"
         diag("JOURNAL-GAP $journalName readUpTo=$readUpTo since=$since")
         com.eumeter.app.FreezeWatch.note("journal gap: $note")
         journalGaps += note
@@ -2731,7 +2731,7 @@ class BackupUseCase @Inject constructor(
                 throw IOException(
                     "The backup folder's listing is missing data.json even though this " +
                         "folder was backed up before (retried ${attempts}x). Treating it as " +
-                        "a storage provider error — nothing was written so no duplicates " +
+                        "a storage provider error: nothing was written so no duplicates " +
                         "are created. The backup will retry.",
                 )
             }
@@ -4077,7 +4077,7 @@ class BackupUseCase @Inject constructor(
         // the ground truth for "why did my sync client upload things tonight".
         val report = buildString {
             append(displayDateFmt.format(Date(System.currentTimeMillis())))
-            append(" \u2014 ")
+            append(" \u00B7 ")
             if (changedPaths.isEmpty()) append("nothing changed")
             else {
                 append("${changedPaths.size} file${if (changedPaths.size == 1) "" else "s"} changed: ")
@@ -4085,7 +4085,7 @@ class BackupUseCase @Inject constructor(
                 if (changedPaths.size > 12) append(" +${changedPaths.size - 12} more")
             }
             if (skippedSections.isNotEmpty()) {
-                append(" — WARNING: folder listing unreliable for ${skippedSections.joinToString(", ")}; ")
+                append(" · WARNING: folder listing unreliable for ${skippedSections.joinToString(", ")}; ")
                 append("those writes were skipped this run and will retry next run")
             }
         }
@@ -4097,7 +4097,7 @@ class BackupUseCase @Inject constructor(
             (if (journalGaps.isNotEmpty()) " · " + journalGaps.distinct().joinToString(" · ") else "") +
             (if (reportNotes.isNotEmpty()) " · " + reportNotes.distinct().joinToString(" · ") else "") +
             (if (healedDuplicates > 0) " · healed $healedDuplicates duplicate(s)" else "") +
-            (if (flakesCaught > 0) " · caught $flakesCaught listing flake(s) — duplicates PREVENTED" else "") +
+            (if (flakesCaught > 0) " · caught $flakesCaught listing flake(s), duplicates PREVENTED" else "") +
             " · took ${"%.1f".format((System.currentTimeMillis() - runT0) / 1000.0)}s"
         settings.setLastBackupReport(finalReport)
         if (healVerifyRun) manifest?.names?.put("__heal", "cross-clobber-v1")

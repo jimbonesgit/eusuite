@@ -185,7 +185,7 @@ fun MetricDataScreen(
             text = {
                 Text(
                     (if (row.optLong("editLockedAt", 0L) > 0L) "This entry is edit-locked. " else "") +
-                        "Deleting marks, never erases — the row stays in your record as deleted.",
+                        "Deleting marks, never erases: the row stays in your record as deleted.",
                 )
             },
             confirmButton = {
@@ -305,7 +305,7 @@ fun MetricDataScreen(
                 }
             } else if (grouping != DataGrouping.RAW) {
                 Text(
-                    text = "global calendar — same day/week boundaries as every other metric",
+                    text = "global calendar: same day/week boundaries as every other metric",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -365,9 +365,9 @@ fun MetricDataScreen(
         }
         Text(
             text = when {
-                isNote && noteFinalOnly -> "Entries — one final state per period, newest first"
-                isNote -> "Versions — every save, newest first"
-                else -> "Entries — newest first"
+                isNote && noteFinalOnly -> "Entries: one final state per period, newest first"
+                isNote -> "Versions: every save, newest first"
+                else -> "Entries, newest first"
             },
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
@@ -410,7 +410,7 @@ fun MetricDataScreen(
         }
         if (entries.size > 300) {
             Text(
-                text = "Showing the latest 300 of ${entries.size} — the timeline and your backup hold everything.",
+                text = "Showing the latest 300 of ${entries.size}: the timeline and your backup hold everything.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),

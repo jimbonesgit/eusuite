@@ -72,7 +72,7 @@ class AddWindowUseCase @Inject constructor(
             treeOf(null, out)
             rooms.forEach { r ->
                 out += WindowDestination(
-                    "room:${r.id}", r.name, "room — a window from the room; the note stays in your personal record",
+                    "room:${r.id}", r.name, "room: a window from the room; the note stays in your personal record",
                 )
             }
         } else {

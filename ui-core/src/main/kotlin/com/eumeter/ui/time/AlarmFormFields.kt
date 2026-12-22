@@ -164,7 +164,7 @@ fun AlarmFormFields(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text  = "A ring, its snoozes and the final off (or miss) save as ONE event — snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock.",
+            text  = "A ring, its snoozes and the final off (or miss) save as ONE event: snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )

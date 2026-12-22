@@ -78,7 +78,7 @@ private class PhoneBlocking(private val context: android.content.Context) : com.
 private class PhoneRoutineHost(private val vm: RoutinesViewModel, context: android.content.Context) : RoutineHost {
     override val blocking = PhoneBlocking(context.applicationContext)
     override val device = "this phone"
-    override val alarmNote = "Fires on this phone once the alarm is turned off — never while it rings, never on a snooze."
+    override val alarmNote = "Fires on this phone once the alarm is turned off, never while it rings, never on a snooze."
     override val askNote = "Asked with its own input: a notification when the routine fires, or straight away when eumeter is open."
     override fun save(r: Routine) = vm.save(r)
     override fun delete(uid: String) = vm.delete(uid)

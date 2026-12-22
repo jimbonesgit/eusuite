@@ -75,15 +75,15 @@ private fun tourPages(eusyncInstalled: Boolean): List<TutorialPage> = listOfNotN
     TutorialPage(
         "eumeter",
         listOf(
-            "A place to measure what matters to you — and nothing you didn't choose.",
-            "The home screen holds tiles. Each tile is a metric: something about your life you decided to track. What exists, what it's called, how it behaves — all yours.",
+            "A place to measure what matters to you, and nothing you didn't choose.",
+            "The home screen holds tiles. Each tile is a metric: something about your life you decided to track. What exists, what it's called, how it behaves: all yours.",
             "This tour takes about two minutes. Skip it any time; it's always in Settings.",
         ),
     ),
     TutorialPage(
         "A few gestures",
         listOf(
-            "Each tile records in its own way — most with a tap, some with sliders, choices, clocks or buttons. The tile shows you what it offers.",
+            "Each tile records in its own way: most with a tap, some with sliders, choices, clocks or buttons. The tile shows you what it offers.",
             "Double-tap any tile to open that metric's data.",
             "Long-press for edit mode: move and resize tiles, combine them, drag to an edge to reach other pages.",
             "Swipe sideways to move between pages. Tap empty space to add something new.",
@@ -96,51 +96,51 @@ private fun tourPages(eusyncInstalled: Boolean): List<TutorialPage> = listOfNotN
             "Yes / No, Number, and Duration for things you count, measure or time.",
             "Text, Multiple choice, Standing note and To-do list for things you write.",
             "Survey for multi-question check-ins; Alarm for scheduled rings that record how you respond; Room for a separate space with its own tiles and its own record.",
-            "Each type opens its own options when you create one — the picker explains as you go.",
+            "Each type opens its own options when you create one: the picker explains as you go.",
         ),
     ),
     TutorialPage(
         "Always within reach",
         listOf(
             "The glowing button at the bottom follows you everywhere.",
-            "Hold and release it to log a pulse — a quick reading of the moment. Tap it from any screen to jump back home.",
-            "The buttons beside it capture in other ways. Try them when you're curious — everything they take lands in your record, timestamped.",
+            "Hold and release it to log a pulse: a quick reading of the moment. Tap it from any screen to jump back home.",
+            "The buttons beside it capture in other ways. Try them when you're curious: everything they take lands in your record, timestamped.",
         ),
     ),
     TutorialPage(
         "Your data stays yours",
         listOf(
-            "Everything you record is visible in the log and in each metric's own data view — charts, groupings, periods, all under your control.",
+            "Everything you record is visible in the log and in each metric's own data view: charts, groupings, periods, all under your control.",
             "Tags and annotations can attach to anything. Deleting marks, never erases.",
-            "Point Settings at a backup folder and your record writes there as plain files — merged carefully, never overwritten. \"How data is recorded\" in Settings documents every field.",
+            "Point Settings at a backup folder and your record writes there as plain files, merged carefully, never overwritten. \"How data is recorded\" in Settings documents every field.",
         ),
     ),
     if (!eusyncInstalled) null else TutorialPage(
-        "Other devices & sharing — eusync",
+        "Other devices & sharing: eusync",
         listOf(
-            "eumeter records; eusync carries. Your record lives in a folder on this phone, and ALL backup and sync — your record between devices, shared rooms between people — go through the eusync companion app. eumeter itself never touches the internet.",
-            "Bringing an existing record to this phone? Open eusync, choose “My record is on another device”, and point it at the Drive/server folder your record lives in — it flows down into eumeter’s folder here.",
+            "eumeter records; eusync carries. Your record lives in a folder on this phone, and ALL backup and sync (your record between devices, shared rooms between people) go through the eusync companion app. eumeter itself never touches the internet.",
+            "Bringing an existing record to this phone? Open eusync, choose “My record is on another device”, and point it at the Drive/server folder your record lives in: it flows down into eumeter’s folder here.",
             "Starting here and adding a computer later? Install eumeter + eusync there, tap \u201CI already use eumeter\u201D, and your record follows you.",
-            "Shared rooms — spaces you share with other people — travel through eusync too: one invite code and the room appears, as its own room door on your home screen.",
+            "Shared rooms (spaces you share with other people) travel through eusync too: one invite code and the room appears, as its own room door on your home screen.",
         ),
     ),
     TutorialPage(
         FOLDER_PAGE_TITLE,
         listOf(
             if (eusyncInstalled)
-                "Pick a folder now and everything you record is written there as plain files you can open, copy and keep — and it is what eusync carries to your other devices."
+                "Pick a folder now and everything you record is written there as plain files you can open, copy and keep, and it is what eusync carries to your other devices."
             else "Pick a folder now and everything you record is written there as plain files you can open, copy and keep.",
             if (eusyncInstalled)
                 "Without one, eumeter still records perfectly well, but only inside the app: nothing to back up by hand, and nothing for eusync to carry until you choose one in Settings."
             else "Without one, eumeter still records perfectly well, but only inside the app: nothing to back up by hand until you choose one in Settings.",
-            "Somewhere ordinary is right — Documents is the usual answer. eumeter makes its own folder inside whatever you pick.",
+            "Somewhere ordinary is right: Documents is the usual answer. eumeter makes its own folder inside whatever you pick.",
         ),
     ),
     TutorialPage(
         "That's the tour",
         listOf(
-            "Start small — one or two metrics you actually care about. The rest will suggest itself as you go.",
-            "Whenever you want this tour again, it's in Settings — right next to \"How data is recorded\".",
+            "Start small: one or two metrics you actually care about. The rest will suggest itself as you go.",
+            "Whenever you want this tour again, it's in Settings, right next to \"How data is recorded\".",
         ),
     ),
 )
@@ -248,7 +248,7 @@ fun TutorialScreen(
                     Text(
                         text  = if (folderUri == null)
                             "You can also do this later in Settings."
-                        else "Set — your record writes here from now on.",
+                        else "Set: your record writes here from now on.",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (folderUri == null) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.primary,

@@ -854,7 +854,7 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             }
             spec.kind.basic -> {
                 if (!basicIntents(spec.kind).any { start(it) }) {
-                    Toast.makeText(context, "Nothing on this phone opens as $name — choose an app for it", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Nothing on this phone opens as $name. Choose an app for it", Toast.LENGTH_LONG).show()
                     configure(metricId, name, spec)
                 }
             }
@@ -1054,7 +1054,7 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         spec.kind == WidgetKind.CLOCK -> Text(
-            "The time, live. A tap does nothing — eumeter's own alarms and timers are here.",
+            "The time, live. A tap does nothing: eumeter's own alarms and timers are here.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         spec.kind in WidgetKind.quickSettings -> {
@@ -1079,8 +1079,8 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
                 WidgetKind.DISPLAY ->
                     "A tap brings up a brightness slider" + (if (installed) " (set through euhome)" else " (moving it needs euhome)") + ". Two taps open the display settings."
                 WidgetKind.WIFI, WidgetKind.MOBILE_DATA, WidgetKind.SOUND, WidgetKind.NFC ->
-                    "A tap opens the phone's small ${spec.kind.title} sheet — Android lets no app switch this itself. Two taps open its settings page."
-                else -> "A tap opens the phone's ${spec.kind.title} settings — Android lets no app switch this itself."
+                    "A tap opens the phone's small ${spec.kind.title} sheet: Android lets no app switch this itself. Two taps open its settings page."
+                else -> "A tap opens the phone's ${spec.kind.title} settings: Android lets no app switch this itself."
             }
             Text(how + lit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1091,7 +1091,7 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             Text(
                 when (spec.kind) {
                     WidgetKind.RESTART, WidgetKind.SHUTDOWN ->
-                        "Not possible on a phone — the power menu is (“Power menu”). Works on a computer."
+                        "Not possible on a phone: the power menu is (“Power menu”). Works on a computer."
                     else -> (when (spec.kind) {
                         WidgetKind.POWER -> "Opens the phone's power menu"
                         WidgetKind.NOTIFICATIONS -> "Pulls down the notification shade"
@@ -1099,8 +1099,8 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
                     }) +
                         when {
                             on -> "."
-                            installed -> " — once euhome is switched on."
-                            else -> " — through euhome, a small separate app, which isn't installed."
+                            installed -> ", once euhome is switched on."
+                            else -> ", through euhome, a small separate app, which isn't installed."
                         }
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1163,7 +1163,7 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             }
             if (spec.kind != WidgetKind.WEB) {
                 androidx.compose.material3.TextButton(onClick = { picking = !picking }) {
-                    Text(if (appName != null) "Opens $appName — change" else "Pick an app", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(if (appName != null) "Opens $appName · change" else "Pick an app", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 if (picking) AppGrid(host = host, compact = true, onPick = { app -> onChange(spec.copy(packageName = app.packageName)); picking = false })
             }
@@ -1620,7 +1620,7 @@ fun NewWidgetDialog(
                                 android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ->
                                     Toast.makeText(ctx, "App widgets need Android 11 or newer", Toast.LENGTH_SHORT).show()
                                 !com.eumeter.app.data.launcher.Euhome.installed(ctx) ->
-                                    Toast.makeText(ctx, "This needs euhome — the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(ctx, "This needs euhome, the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
                                 else -> runCatching { pickWidget.launch(com.eumeter.app.data.launcher.Euhome.widgetPickIntent()) }
                                     .onFailure { Toast.makeText(ctx, "euhome needs updating for widgets", Toast.LENGTH_SHORT).show() }
                             }
@@ -1646,7 +1646,7 @@ fun NewWidgetDialog(
                     kind == WidgetKind.APP -> Column {
                         Text(
                             if (picked.value.isEmpty()) "Tap an app to add it. Long-press to pick several."
-                            else "${picked.value.size} picked — tap to add or drop more.",
+                            else "${picked.value.size} picked. Tap to add or drop more.",
                             style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 6.dp),
                         )
@@ -1791,7 +1791,7 @@ private fun BrightnessSheet(onDismiss: () -> Unit) {
             when (val n = need) {
                 null -> Unit
                 "euhome" -> Text(
-                    "Moving this needs euhome — the small separate app that holds the home-screen accesses.",
+                    "Moving this needs euhome, the small separate app that holds the home-screen accesses.",
                     style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 4.dp),
                 )
                 else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

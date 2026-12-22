@@ -46,7 +46,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
         if ((action == ACTION_ALARM_RESPOND || action == ACTION_ALARM_SNOOZE_REQUEST) &&
             metricId > 0 && AlarmRingService.playing(metricId)
         ) {
-            AlarmLog.append(context, "signal ignored: a notification button while metric $metricId is sounding — a sounding alarm is answered on its screen")
+            AlarmLog.append(context, "signal ignored: a notification button while metric $metricId is sounding: a sounding alarm is answered on its screen")
             return
         }
         // OFF / SNOOZE SILENCE THE RING RIGHT HERE, synchronously, before

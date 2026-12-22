@@ -168,7 +168,7 @@ class EumeterApplication : Application() {
                             sb.append("=== UI FROZEN ")
                                 .append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
                                     .format(java.util.Date()))
-                                .append(" — main thread stack:\n")
+                                .append(", main thread stack:\n")
                             main.stackTrace.forEach { sb.append("  at ").append(it).append('\n') }
                             sb.append("--- other threads (truncated):\n")
                             Thread.getAllStackTraces().forEach { (t, st) ->

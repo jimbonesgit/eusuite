@@ -198,7 +198,7 @@ fun RoomsScreen(
             Text("Your rooms", style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary)
             Text(
-                "Each room's folder is its own complete record — open one and the " +
+                "Each room's folder is its own complete record: open one and the " +
                     "Log / notes / metrics / pulse tabs record into it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -210,7 +210,7 @@ fun RoomsScreen(
         if (ownRooms.isEmpty()) {
             item {
                 Text(
-                    "No room folders yet — they appear under rooms/ after a sync " +
+                    "No room folders yet: they appear under rooms/ after a sync " +
                         "run on any device that has rooms.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -226,7 +226,7 @@ fun RoomsScreen(
             RoomRow(
                 name = roomName,
                 subtitle = listOfNotNull(
-                    parent.takeIf { it.isNotEmpty() }?.let { "inside $it — shared with it" },
+                    parent.takeIf { it.isNotEmpty() }?.let { "inside $it, shared with it" },
                     // The folder keeps its original name after a rename, and
                     // it is what other devices link to — so say so rather than
                     // leaving the two looking inconsistent.
@@ -263,7 +263,7 @@ fun RoomsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary)
             Text(
-                "Link any room folder a transport put on this machine — a share " +
+                "Link any room folder a transport put on this machine: a share " +
                     "synced by Drive/Syncthing, or a eusync mirror.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -324,7 +324,7 @@ fun RoomsScreen(
                     )
                     Spacer(Modifier.padding(4.dp))
                     Text(
-                        "The folder keeps its current name — other devices link to " +
+                        "The folder keeps its current name: other devices link to " +
                             "that path, and moving it would break their link.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

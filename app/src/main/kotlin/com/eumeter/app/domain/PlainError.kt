@@ -9,9 +9,9 @@ package com.eumeter.app.domain
  */
 fun plainError(e: Throwable): String = when (e) {
     is SecurityException ->
-        "eumeter wasn't allowed to open that — choose it again."
+        "eumeter wasn't allowed to open that. Choose it again."
     is java.io.FileNotFoundException ->
-        "That file or folder can't be found any more — it may have been moved or deleted."
+        "That file or folder can't be found any more: it may have been moved or deleted."
     is OutOfMemoryError ->
         "That was too large for the phone's memory."
     is java.io.IOException ->

@@ -32,7 +32,7 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // MORE POWER (Jim, 2026-10-28). On a phone the lock and the menu go
     // through euhome, the separate app that holds that access; a restart
     // or a shutdown is a computer's thing only.
-    POWER("power", "Power menu", "The power menu — sleep, restart, shut down"),
+    POWER("power", "Power menu", "The power menu: sleep, restart, shut down"),
     SLEEP("sleep", "Sleep", "Suspends a computer; locks a phone"),
     RESTART("restart", "Restart", "Restarts a computer"),
     SHUTDOWN("shutdown", "Shut down", "Shuts a computer down"),
@@ -66,22 +66,22 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // enough"): the phone's own scanner where it names one (Android 13+
     // keeps the component the shade's tile opens), else any scanner app,
     // else the camera, which reads codes itself on every recent phone.
-    QR_SCANNER("qrscan", "Scan QR", "Reads a QR code — the phone's scanner, or its camera", basic = true),
+    QR_SCANNER("qrscan", "Scan QR", "Reads a QR code: the phone's scanner, or its camera", basic = true),
     // ONE "APP" FOR EVERY DEVICE (Jim, 2026-10-26: "app vs program
     // distinction not needed, just do whatever makes sense locally"): on
     // the phone it is an installed app, on a computer a program from the
     // menu; each device links its own. PROGRAM is not offered any more —
     // kept so an existing one still works.
-    APP("app", "App", "An app here, a program on a computer — each device links its own"),
+    APP("app", "App", "An app here, a program on a computer: each device links its own"),
     PROGRAM("program", "Program", "Opens a program on a computer"),
-    WEB("web", "Website", "Opens a web address — works on every device"),
+    WEB("web", "Website", "Opens a web address: works on every device"),
     APPS("apps", "App drawer", "Every app (or program) on this device, one tap away"),
     // THE SHADE as a button (Jim, 2026-10-28) — through euhome on a phone.
     NOTIFICATIONS("notifications", "Notifications", "Pulls down the notification shade"),
     // ANOTHER APP'S OWN WIDGET, live (Jim, 2026-10-30: "actual home screen
     // widgets from other apps … at least currently playing music"). A phone
     // hosts it through euhome; anywhere else it is that app's plain face.
-    HOSTED("hosted", "App widget", "Another app's live widget — music playing, weather… (through euhome)"),
+    HOSTED("hosted", "App widget", "Another app's live widget: music playing, weather… (through euhome)"),
     // THE SHADE'S TILES (Jim, 2026-11-01: "widgets for things in the top
     // bar … like Bluetooth on off and to settings, same for WiFi"). Android
     // lets no app switch these itself; a tap opens the phone's own panel for
@@ -104,7 +104,7 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // "efile:<device>:<folder>:<path>", from eufiles' folder lists); a tap
     // hands it to eufiles, which opens it here, offers the backup copy, or
     // says which device has it. Added from "+ › A file…", never this list.
-    FILE("file", "File", "A file from any of your devices — opens through eufiles"),
+    FILE("file", "File", "A file from any of your devices: opens through eufiles"),
     // A THING IN ANOTHER FAMILY APP (docs/INTEGRATION.md §3.1, 2026-11-18): a
     // person in eumessages, a place in eumaps or euweather, a folder in
     // eufiles. Its `url` is the family link (eu://<app>/<kind>/<id>?label=…,
@@ -112,7 +112,7 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // icon. Every device opens it in its own copy of the app; a device
     // without the app shows it ghosted, by its label. Put here from the
     // other app ("Put on home"), never from this list.
-    LINK("link", "Family link", "Something in another eu app — a person, a place, a folder"),
+    LINK("link", "Family link", "Something in another eu app: a person, a place, a folder"),
     // ANY APP'S PINNED SHORTCUT (a contact, a site "added to the home
     // screen", a playlist): what Android hands the home app when an app asks
     // to pin one. Device-local, like an app widget: `packageName` and
@@ -123,7 +123,7 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // "Run now" path; its face says when it last ran here. Added from
     // "+ › More › A routine", never this list. Works on every device that
     // runs routines; a routine since deleted is ghosted.
-    ROUTINE("routine", "Routine", "Runs one of your routines — a tap runs it now"),
+    ROUTINE("routine", "Routine", "Runs one of your routines: a tap runs it now"),
     // A TILE THAT ONLY SHOWS (Jim, 2026-12-04: "a tile type thats like
     // placeholder and just informative … showing information where we might
     // not need data entry"). It records nothing and a tap does nothing: its

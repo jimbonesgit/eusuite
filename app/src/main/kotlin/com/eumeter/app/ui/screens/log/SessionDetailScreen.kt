@@ -396,7 +396,7 @@ fun SessionDetailScreen(
                     TextButton(onClick = { showAllEdits = !showAllEdits }) {
                         Text(
                             text  = if (showAllEdits) "Hide edits"
-                                    else "${entries.size} save${if (entries.size == 1) "" else "s"} this session — show all edits",
+                                    else "${entries.size} save${if (entries.size == 1) "" else "s"} this session · show all edits",
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         )
@@ -458,7 +458,7 @@ fun SessionDetailScreen(
             )
             if (noCaptures) {
                 Text(
-                    text  = "No captures in this session — pulses, words, hues and audio land here.",
+                    text  = "No captures in this session: pulses, words, hues and audio land here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

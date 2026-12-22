@@ -165,12 +165,7 @@ fun OrganiseSheet(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
             )
-            com.eumeter.look.EuOutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                placeholder = { Text("Search") },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth())
             // WHERE: the slices of the layer, each with its count.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -180,7 +180,7 @@ fun PeriodReportsScreen(
     ) {
         // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
         EuTopBar("Period reports", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp),
-            sub = "${state.reports.size} of ${state.total} — grouped by the periods YOU defined")
+            sub = "${state.reports.size} of ${state.total}, grouped by the periods YOU defined")
         Spacer(Modifier.height(8.dp))
 
         if (state.shapes.size > 1) {
@@ -206,7 +206,7 @@ fun PeriodReportsScreen(
 
         if (state.total == 0) {
             Text(
-                text  = "No period reports yet — they generate automatically at each fixed-period boundary of your metrics.",
+                text  = "No period reports yet: they generate automatically at each fixed-period boundary of your metrics.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 24.dp),

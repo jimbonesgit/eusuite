@@ -269,9 +269,9 @@ class RoomLayoutUseCase @Inject constructor(
                 val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
                 when {
                     offer.updatedAt <= ownStamp ->
-                        report("LAYOUT-FOLLOW home: ${offer.by}'s arrangement (${offer.updatedAt}) is not newer than ours ($ownStamp) — kept ours")
+                        report("LAYOUT-FOLLOW home: ${offer.by}'s arrangement (${offer.updatedAt}) is not newer than ours ($ownStamp): kept ours")
                     sig == sigs.optString("home") ->
-                        report("LAYOUT-FOLLOW home: ${offer.by}'s arrangement is the one already followed — nothing to do")
+                        report("LAYOUT-FOLLOW home: ${offer.by}'s arrangement is the one already followed: nothing to do")
                     else -> {
                         adoptHome(offer)
                         settings.setFollowedLayoutSig("home", sig)

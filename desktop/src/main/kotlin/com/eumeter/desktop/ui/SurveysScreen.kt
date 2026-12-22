@@ -228,7 +228,7 @@ private fun SurveyHub(
                 if (surveyRows > 0) {
                     "This record contains $surveyRows survey" +
                         (if (surveyRows == 1) "" else "s") +
-                        " that could not be read — deleted, or missing the sync id " +
+                        " that could not be read: deleted, or missing the sync id " +
                         "every row needs. Backing up once from the phone rewrites them."
                 } else {
                     "No surveys here or in any room. Build one, or paste a shared " +
@@ -247,14 +247,14 @@ private fun SurveyHub(
               item {
                   SurveyPlaceHeading(
                       "Yours",
-                      "In your own record — usable anywhere, on every device.",
+                      "In your own record: usable anywhere, on every device.",
                   )
               }
           }
           if (surveys.isEmpty()) {
               item {
                   EmptyHint(
-                      "None of your own yet — the surveys below live in rooms. " +
+                      "None of your own yet: the surveys below live in rooms. " +
                           "“Copy to mine” takes one into your record.",
                   )
               }
@@ -465,7 +465,7 @@ private fun SurveyHub(
             body = if (taken > 0) {
                 "The survey stops being offered. Its $taken recorded " +
                     (if (taken == 1) "response stays" else "responses stay") +
-                    " in your record — answers you gave are not deleted with the form."
+                    " in your record: answers you gave are not deleted with the form."
             } else {
                 "The survey stops being offered. Nothing has been recorded with it yet."
             },
@@ -517,7 +517,7 @@ private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Bool
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    "Paste a shared survey. It arrives as its own copy — editing it " +
+                    "Paste a shared survey. It arrives as its own copy: editing it " +
                         "here does not change anyone else's.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -529,7 +529,7 @@ private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Bool
                     minLines = 5,
                     isError = rejected,
                     supportingText = if (rejected) {
-                        { Text("That is not a survey — check the whole text was copied.") }
+                        { Text("That is not a survey: check the whole text was copied.") }
                     } else null,
                     modifier = Modifier.fillMaxWidth(),
                 )

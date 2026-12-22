@@ -556,7 +556,7 @@ fun MetricDetailScreen(
                     onValueChange  = {},
                     readOnly       = true,
                     label          = { Text("Type") },
-                    supportingText = { Text("Text-based types are interchangeable — your entries carry over, and the switch is recorded in this metric's history.") },
+                    supportingText = { Text("Text-based types are interchangeable: your entries carry over, and the switch is recorded in this metric's history.") },
                     trailingIcon   = { ExposedDropdownMenuDefaults.TrailingIcon(typeSwitchExpanded) },
                     modifier       = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                 )
@@ -585,7 +585,7 @@ fun MetricDetailScreen(
                 readOnly       = true,
                 enabled        = false,
                 label          = { Text("Type") },
-                supportingText = { Text("This type can't be changed after data is collected — its storage differs from other types") },
+                supportingText = { Text("This type can't be changed after data is collected: its storage differs from other types") },
                 modifier       = Modifier.fillMaxWidth(),
             )
         } else {
@@ -796,7 +796,7 @@ internal fun ReminderTypeFields(
 ) {
     Spacer(Modifier.height(4.dp))
     Text(
-        text  = "Notifications only — never rings. Your device's sound and " +
+        text  = "Notifications only, never rings. Your device's sound and " +
             "Do-Not-Disturb rules decide how each one arrives.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -814,8 +814,8 @@ internal fun ReminderTypeFields(
         onSelect = { onUpdate { copy(reminderMode = it, reminderItems = if (it == "single") reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) } else reminderItems) } },
     )
     Text(
-        text  = if (single) "The tile is this one reminder — tap it to arm or disarm; long-press to edit."
-                else "The tile is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
+        text  = if (single) "The tile is this one reminder: tap it to arm or disarm; long-press to edit."
+                else "The tile is the door to a set: tap it to open the manager and add, edit or arm each reminder.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
@@ -844,7 +844,7 @@ internal fun ReminderTypeFields(
             value         = item.text,
             onValueChange = { v -> updateItem { copy(text = v) } },
             label         = { Text("Reminder") },
-            placeholder   = { Text("Optional — the time names it otherwise") },
+            placeholder   = { Text("Optional: the time names it otherwise") },
             singleLine    = true,
             modifier      = Modifier.fillMaxWidth(),
         )
@@ -968,9 +968,9 @@ internal fun PeriodResetFields(
     if (showHelper) {
         Text(
             text  = when (state.resetMode) {
-                "rolling" -> "Rolling: starts fresh a set time after your last entry — a sliding window."
-                "fixed"   -> "Fixed: starts fresh on a schedule — daily, weekly or monthly at a time you pick."
-                else      -> if (isEvent) "All time: entries simply accumulate — nothing ever resets."
+                "rolling" -> "Rolling: starts fresh a set time after your last entry: a sliding window."
+                "fixed"   -> "Fixed: starts fresh on a schedule: daily, weekly or monthly at a time you pick."
+                else      -> if (isEvent) "All time: entries simply accumulate: nothing ever resets."
                              else "Never: the value persists until you change it."
             },
             style = MaterialTheme.typography.bodySmall,
@@ -1014,14 +1014,14 @@ internal fun PeriodResetFields(
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
+            "New period starts at this time, e.g. 04:00 means 4am (start of morning, not end of night)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val settingsVmReset: SettingsViewModel = hiltViewModel()
         val dayChangeTimeReset by settingsVmReset.dayChangeTime.collectAsStateWithLifecycle()
         Text(
-            "Day change time (global): $dayChangeTimeReset — change in Settings",
+            "Day change time (global): $dayChangeTimeReset (change in Settings)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
         )
@@ -1192,14 +1192,14 @@ internal fun PeriodResetSubFields(
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
+            "New period starts at this time, e.g. 04:00 means 4am (start of morning, not end of night)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val settingsVmSub: SettingsViewModel = hiltViewModel()
         val dayChangeTimeSub by settingsVmSub.dayChangeTime.collectAsStateWithLifecycle()
         Text(
-            "Day change time (global): $dayChangeTimeSub — change in Settings",
+            "Day change time (global): $dayChangeTimeSub (change in Settings)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
         )
@@ -1408,7 +1408,7 @@ internal fun GoalPeriodExpander(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text  = "The goal can run on its own period, separate from the reset — e.g. reset daily but aim for a weekly total.",
+                text  = "The goal can run on its own period, separate from the reset, e.g. reset daily but aim for a weekly total.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2008,22 +2008,22 @@ internal fun MetricTypeFields(
             Spacer(Modifier.height(4.dp))
             when (state.noteColourMode) {
                 "auto" -> Text(
-                    text  = "Auto: unlit while empty, lit once it has content — a goal takes over when set.",
+                    text  = "Auto: unlit while empty, lit once it has content: a goal takes over when set.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "length" -> Text(
-                    text  = "Illumination grows with how much is written this period — dim when empty, fully lit at the length you set below.",
+                    text  = "Illumination grows with how much is written this period: dim when empty, fully lit at the length you set below.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "checkDone" -> Text(
-                    text  = "Task lists (\"- [ ]\") drive the colour: the tile goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
+                    text  = "Task lists (\"- [ ]\") drive the colour: the tile goes bright the moment every box is ticked. No tasks in the note: behaves like Auto.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "checkProgress" -> Text(
-                    text  = "Task lists (\"- [ ]\") drive the colour: illumination follows progress — 3 of 4 ticked is 75% lit. No tasks — behaves like Auto.",
+                    text  = "Task lists (\"- [ ]\") drive the colour: illumination follows progress: 3 of 4 ticked is 75% lit. No tasks: behaves like Auto.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -2062,9 +2062,9 @@ internal fun MetricTypeFields(
                     // two ways of asking for it — so the caption says so
                     // rather than describing the same thing in other words.
                     text  = if (state.resetMode == "rolling")
-                        "If the note goes unedited for this long it submits itself: its content is logged to history and the note clears — the same as pressing Submit."
+                        "If the note goes unedited for this long it submits itself: its content is logged to history and the note clears, the same as pressing Submit."
                     else
-                        "At each boundary the note submits itself: its content is logged to history and the note clears — the same as pressing Submit.",
+                        "At each boundary the note submits itself: its content is logged to history and the note clears, the same as pressing Submit.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2091,7 +2091,7 @@ internal fun MetricTypeFields(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text  = when (state.todoCleanup) {
-                        "never" -> "Finished tasks stay on the list until you remove them — nothing sweeps them out, resets included."
+                        "never" -> "Finished tasks stay on the list until you remove them: nothing sweeps them out, resets included."
                         "reset" -> "Finished tasks sweep out when the list's reset period passes (unchecked tasks always carry over)."
                         else    -> "Beyond any reset: finished tasks sweep themselves out on this cadence. Unchecked tasks always stay, and everything remains in history."
                     },
@@ -2134,7 +2134,7 @@ internal fun MetricTypeFields(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text  = "The room's colour everywhere — its room door and its banner.",
+            text  = "The room's colour everywhere: its room door and its banner.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2149,9 +2149,9 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text  = if (state.roomRequireSession)
-                                "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
+                                "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it: sessions export as units."
                             else
-                                "No sessions at all — the room is a space you record into freely, with nothing to start or end.",
+                                "No sessions at all: the room is a space you record into freely, with nothing to start or end.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -2171,7 +2171,7 @@ internal fun MetricTypeFields(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    text  = "Starting a session clears every metric in the room — a blank slate. Past data stays.",
+                    text  = "Starting a session clears every metric in the room: a blank slate. Past data stays.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -2197,7 +2197,7 @@ internal fun MetricTypeFields(
                     text  = if (state.roomStoreInPersonal)
                                 "This room's data is also woven into your main personal record."
                             else
-                                "Sectioned off (default): the room's data lives only in its own folder — sharing the room can never touch your personal record.",
+                                "Sectioned off (default): the room's data lives only in its own folder: sharing the room can never touch your personal record.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -2263,7 +2263,7 @@ internal fun MetricTypeFields(
             }
         }
         Text(
-            text  = "Asked when a session starts; answers save as normal survey responses linked to the session. Build or import surveys in Manage → Surveys — or import a room file below that carries its own.",
+            text  = "Asked when a session starts; answers save as normal survey responses linked to the session. Build or import surveys in Manage → Surveys, or import a room file below that carries its own.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2314,7 +2314,7 @@ internal fun MetricTypeFields(
                 Text(
                     text     = "Importing \"${importedRoom.name}\"" +
                         (if (importedRoom.startSurveyJson != null) " with its start survey" else "") +
-                        " — the file's definition will be used.",
+                        ": the file's definition will be used.",
                     style    = MaterialTheme.typography.bodySmall,
                     color    = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),

@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 
 private class DeskRoutineHost(private val store: DesktopStore) : RoutineHost {
     override val device = "this computer"
-    override val alarmNote = "Fires on the phone once the alarm is turned off — never while it rings, never on a snooze. " +
+    override val alarmNote = "Fires on the phone once the alarm is turned off, never while it rings, never on a snooze. " +
         "On this computer an alarm is only a notification, so it never fires here."
     override val askNote = "Asked with its own input: a notification when the routine fires, and the question waiting in eumeter's window."
     override fun save(r: Routine) { DesktopRoutines.save(store, r) }

@@ -384,21 +384,7 @@ fun LogScreen(
                         enter   = expandVertically(),
                         exit    = shrinkVertically(),
                     ) {
-                        OutlinedTextField(
-                            value         = metricSearchQuery,
-                            onValueChange = { metricSearchQuery = it },
-                            placeholder   = { Text("Search metrics") },
-                            singleLine    = true,
-                            trailingIcon  = if (metricSearchQuery.isNotEmpty()) ({
-                                IconButton(onClick = { metricSearchQuery = "" }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear")
-                                }
-                            }) else null,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            modifier      = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                        )
+                        com.eumeter.look.EuSearchField(metricSearchQuery, { metricSearchQuery = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), placeholder = "Search metrics")
                     }
                 }
 
@@ -623,7 +609,7 @@ private fun PulseRow(
             // not be copyable). Selection is a long press; a tap still acts.
             androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Text(
-                    text  = "Pulse — ${pulse.value?.let { v -> if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString() } ?: "—"}",
+                    text  = "Pulse: ${pulse.value?.let { v -> if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString() } ?: "—"}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -645,7 +631,7 @@ private fun PulseRow(
                 val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
                 val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.PULSE.name to pulse.id]
                 AnnotationDialog(
-                    title         = "Edit note & tags — pulse",
+                    title         = "Edit note & tags: pulse",
                     initialNote   = existing?.text ?: "",
                     initialTags   = pulse.tags,
                     availableTags = availableTags,
@@ -658,7 +644,7 @@ private fun PulseRow(
                 IconButton(onClick = { viewModel.requestEdit(key, true) }) {
                     Icon(
                         Icons.Outlined.Lock,
-                        contentDescription = "Locked — tap to edit",
+                        contentDescription = "Locked. Tap to edit",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -770,7 +756,7 @@ private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title   = { Text("Delete pulse?") },
-            text    = { Text("Deleting marks, never erases — the pulse stays in your record as deleted.") },
+            text    = { Text("Deleting marks, never erases: the pulse stays in your record as deleted.") },
             confirmButton = {
                 TextButton(
                     onClick = { viewModel.deletePulse(pulse.id) },
@@ -889,7 +875,7 @@ private fun MetricEntryRow(
                 val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
                 val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id]
                 AnnotationDialog(
-                    title         = "Edit note & tags — ${logEntry.metricName}",
+                    title         = "Edit note & tags: ${logEntry.metricName}",
                     initialNote   = existing?.text ?: "",
                     initialTags   = entry.tags,
                     availableTags = availableTags,
@@ -915,7 +901,7 @@ private fun MetricEntryRow(
                 IconButton(onClick = { viewModel.requestEdit(key, true) }) {
                     Icon(
                         Icons.Outlined.Lock,
-                        contentDescription = "Locked — tap to edit",
+                        contentDescription = "Locked. Tap to edit",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -966,7 +952,7 @@ private fun MetricEntryEditDetail(
                 TextEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
             PanelInputType.ALARM  -> {
                 Text(
-                    text  = "Alarm events record what actually happened — they can't be rewritten.",
+                    text  = "Alarm events record what actually happened: they can't be rewritten.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1179,7 +1165,7 @@ private fun NoteRow(
             if (showAnnotate) {
                 val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.NOTE.name to note.id]
                 AnnotationDialog(
-                    title         = "Edit note & tags — $label",
+                    title         = "Edit note & tags: $label",
                     initialNote   = existing?.text ?: "",
                     initialTags   = note.tags,
                     availableTags = availableTags,
@@ -1265,7 +1251,7 @@ private fun AudioRow(
                 // shown under hue entries). Always rendered so the row is
                 // discoverable as note-bearing — tap-expand to add one.
                 val subtitle = entry.audio.text?.takeIf { it.isNotBlank() }
-                    ?: "(no note — tap to add)"
+                    ?: "(no note: tap to add)"
                 Text(
                     text     = subtitle,
                     style    = MaterialTheme.typography.bodySmall,
@@ -1524,7 +1510,7 @@ private fun SessionRow(
                     text  = when {
                         durText != null -> durText +
                             (if (sess.pausedAccumMs > 0) "  (paused ${sess.pausedAccumMs / 60_000}m)" else "")
-                        sess.pauseStartedAt != null -> "active — paused"
+                        sess.pauseStartedAt != null -> "active, paused"
                         else -> "active"
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -1546,7 +1532,7 @@ private fun SessionRow(
                 val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
                 val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.ROOM_SESSION.name to sess.id]
                 AnnotationDialog(
-                    title         = "Edit note & tags — ${logEntry.session.roomName} session",
+                    title         = "Edit note & tags: ${logEntry.session.roomName} session",
                     initialNote   = existing?.text ?: "",
                     initialTags   = existing?.tags,
                     availableTags = availableTags,
@@ -1653,7 +1639,7 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
             val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
             val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.HUE.name to hue.id]
             AnnotationDialog(
-                title         = "Edit note & tags — hue",
+                title         = "Edit note & tags: hue",
                 initialNote   = existing?.text ?: "",
                 initialTags   = hue.tags,
                 availableTags = availableTags,
@@ -1760,7 +1746,7 @@ private fun SurveyResponseRow(
             val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
             val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.SURVEY_RESPONSE.name to logEntry.response.id]
             AnnotationDialog(
-                title         = "Edit note & tags — ${logEntry.response.surveyTitle}",
+                title         = "Edit note & tags: ${logEntry.response.surveyTitle}",
                 initialNote   = existing?.text ?: "",
                 // Survey responses carry no tags column; tags live on the registry row.
                 initialTags   = existing?.tags,
@@ -2065,20 +2051,14 @@ private fun BrowseView(
         if (metricsExpanded) {
         var browseQuery by remember { mutableStateOf("") }
         if (allMetricRows.size > 6) {
-            OutlinedTextField(
-                value         = browseQuery,
-                onValueChange = { browseQuery = it },
-                placeholder   = { Text("Search metrics…") },
-                singleLine    = true,
-                modifier      = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-            )
+            com.eumeter.look.EuSearchField(browseQuery, { browseQuery = it }, Modifier.fillMaxWidth().padding(bottom = 6.dp), placeholder = "Search metrics…")
         }
         val metricRows = allMetricRows.filter {
             browseQuery.isBlank() || it.label.contains(browseQuery, ignoreCase = true)
         }
         if (allMetricRows.isEmpty()) {
             Text(
-                text  = "No metrics yet — create tiles on the home screen and everything you log lands here.",
+                text  = "No metrics yet: create tiles on the home screen and everything you log lands here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2195,7 +2175,7 @@ private fun BrowseView(
                 onToggle = { streamsExpanded = !streamsExpanded },
             )
             if (streamsExpanded) Text(
-                text  = "One door per stream — everything of that kind, in one place.",
+                text  = "One door per stream: everything of that kind, in one place.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 2.dp),
@@ -2335,20 +2315,7 @@ private fun HabitGridView(
             }
         }
         // Search / filter
-        OutlinedTextField(
-            value         = searchText,
-            onValueChange = { searchText = it },
-            placeholder   = { Text("Filter metrics…", style = MaterialTheme.typography.bodySmall) },
-            singleLine    = true,
-            textStyle     = MaterialTheme.typography.bodySmall,
-            leadingIcon   = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            trailingIcon  = if (searchText.isNotEmpty()) {
-                { IconButton(onClick = { searchText = "" }) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
-                } }
-            } else null,
-            modifier      = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        )
+        com.eumeter.look.EuSearchField(searchText, { searchText = it }, Modifier.fillMaxWidth().padding(bottom = 6.dp), placeholder = "Filter metrics…", textStyle = MaterialTheme.typography.bodySmall)
         // Column headers: first column = "Today" (DAY) or actual label; rest = real dates.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(labelW))
@@ -2474,7 +2441,7 @@ private fun HabitGridView(
                             val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
                             val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id]
                             AnnotationDialog(
-                                title         = "Edit note & tags — ${metric.label()}",
+                                title         = "Edit note & tags: ${metric.label()}",
                                 initialNote   = existing?.text ?: "",
                                 initialTags   = entry.tags,
                                 availableTags = availableTags,
@@ -2700,7 +2667,7 @@ private fun BackfillEntrySheet(
                 (latestTs == null || timestampMs > latestTs!!)
             if (becomesCurrent) {
                 Text(
-                    text  = "No entry exists after this time — this will become the metric's most recent entry, and tiles will show it as the current value.",
+                    text  = "No entry exists after this time: this will become the metric's most recent entry, and tiles will show it as the current value.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )

@@ -227,9 +227,9 @@ fun TimerPanelContent(
                                 else -> Icons.Outlined.HourglassEmpty
                             },
                             contentDescription = when {
-                                run?.isFinished == true -> "Finished — tap to turn off"
-                                run != null && !run.isRunning -> "Paused — tap to resume"
-                                run != null -> "Running — tap to pause"
+                                run?.isFinished == true -> "Finished. Tap to turn off"
+                                run != null && !run.isRunning -> "Paused. Tap to resume"
+                                run != null -> "Running. Tap to pause"
                                 else -> "Tap to start"
                             },
                             tint     = contentColor.copy(alpha = if (run != null) 0.9f else 0.6f),

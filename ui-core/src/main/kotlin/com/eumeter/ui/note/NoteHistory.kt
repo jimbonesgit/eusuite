@@ -18,12 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.eumeter.app.domain.sync.TextPieces
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuTopBar
 import com.eumeter.ui.cabinet.FoldSearchField
 
 /** One saved version of a note, as its history lists it. */
@@ -317,7 +316,7 @@ private fun HistoryList(
             shown == null -> Text("Loading…", style = MaterialTheme.typography.bodySmall, color = muted)
             rows.isNullOrEmpty() -> SelectionContainer {
                 Text(
-                    if (showSubmits) "No submits yet — the Submit button and period resets land here." else "No saved versions yet.",
+                    if (showSubmits) "No submits yet: the Submit button and period resets land here." else "No saved versions yet.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
             }
@@ -369,15 +368,11 @@ private fun VersionView(
     }
     val same = runs?.all { it.kind == VersionDiff.Kind.SAME } == true
     Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to the list") }
-            SelectionContainer(Modifier.weight(1f)) {
-                Text(
-                    if (version.label.isBlank()) version.whenText else "${version.whenText} · ${version.label}",
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        // The family's one bar (Jim, 2026-12-22): Back to the list, and the version's moment as a title that can be copied.
+        EuTopBar(
+            if (version.label.isBlank()) version.whenText else "${version.whenText} · ${version.label}",
+            onBack = onBack, selectable = true,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = !whole, onClick = { whole = false }, label = { EuLabel("Changes") })
             FilterChip(selected = whole, onClick = { whole = true }, label = { EuLabel("Whole text") })
@@ -457,7 +452,7 @@ private fun DiffLines(runs: List<VersionDiff.Run>, words: List<String>) {
                 val l = lines[i]
                 if (l.kind == null) {
                     Text(
-                        "⋯ ${l.folded} ${if (l.folded == 1) "line" else "lines"} the same — show",
+                        "⋯ ${l.folded} ${if (l.folded == 1) "line" else "lines"} the same · show",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.fillMaxWidth().clickable { opened = opened + l.foldKey }.padding(start = 28.dp, top = 4.dp, bottom = 4.dp),
                     )

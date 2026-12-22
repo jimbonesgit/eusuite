@@ -118,7 +118,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             label = { Text("Day change time (HH:mm)") },
             singleLine = true,
             supportingText = {
-                Text("When your day rolls over — 04:00 means 4am starts the morning, not ends the night. Shared with your other devices.")
+                Text("When your day rolls over: 04:00 means 4am starts the morning, not ends the night. Shared with your other devices.")
             },
             trailingIcon = {
                 val valid = Regex("\\d{1,2}:\\d{2}").matches(dayChangeDraft.trim())
@@ -142,7 +142,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = "The calendar week used everywhere weeks are compared — the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
+            text = "The calendar week used everywhere weeks are compared: the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -199,7 +199,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
         // ── Theme colour (Jim, 2026-09-15) — the phone's row, ported.
         Text("Theme colour", style = MaterialTheme.typography.bodyMedium)
         Text(
-            "Standard amber, or your own — home is then treated as a room in that colour is. The top bar stays as it is.",
+            "Standard amber, or your own: home is then treated as a room in that colour is. The top bar stays as it is.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -219,7 +219,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             Column(Modifier.weight(1f)) {
                 Text("Home background image", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (backgroundFile == null) "None — the theme's plain background."
+                    if (backgroundFile == null) "None: the theme's plain background."
                     else "A picture of yours, behind home and its cabinets, on every device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -257,7 +257,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
                 scope.launch {
                     val live = withContext(Dispatchers.IO) { com.eumeter.desk.TonesPref.setAll(on) }
                     tonesSaid = "Tones ${if (on) "on" else "off"} for every family app" +
-                        (if (live.isEmpty()) "; each takes it when it next starts." else " — now in ${live.joinToString(", ") { it.name }}, the others when they start.")
+                        (if (live.isEmpty()) "; each takes it when it next starts." else ": now in ${live.joinToString(", ") { it.name }}, the others when they start.")
                     tonesBusy = false
                 }
             },
@@ -420,7 +420,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             modifier = Modifier.handCursor(),
         ) { EuLabel("Import a folder of notes…") }
         Text(
-            "Copy a vault or folder of markdown in as a new cabinet — every note filed where its folder was. " +
+            "Copy a vault or folder of markdown in as a new cabinet: every note filed where its folder was. " +
                 "One-time; the source is never touched.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -591,11 +591,11 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             when {
                 eusyncCarrying ->
                     "eumeter writes your record here and never touches the " +
-                        "network — the eusync companion (in your tray) carries it " +
+                        "network: the eusync companion (in your tray) carries it " +
                         "onward, picking up changes moments after you save."
                 eusyncInstalled ->
                     "eumeter writes your record here and never touches the " +
-                        "network. Right now it stays on this computer only — open " +
+                        "network. Right now it stays on this computer only: open " +
                         "eusync (the paper-plane tray app) to set up where it's " +
                         "carried. Any other channel (Syncthing, rclone) works on " +
                         "this folder too."
@@ -631,7 +631,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             Spacer(Modifier.height(8.dp))
             Text(
                 "${store.uidlessRows} rows in the folder predate the sync upgrade and are " +
-                    "hidden here. Run one backup on the phone with the current app — " +
+                    "hidden here. Run one backup on the phone with the current app: " +
                     "they gain identities and appear.",
                 style = MaterialTheme.typography.bodySmall,
                 color = WarmError,
@@ -644,7 +644,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             "Edits made here are stamped with this id, appended to this device's " +
-                "own journal in journal/, and merged into data.json — the phone " +
+                "own journal in journal/, and merged into data.json: the phone " +
                 "pulls them in on its next backup run, and its changes arrive here " +
                 "the same way. Nothing is ever deleted from the folder by this app.",
             style = MaterialTheme.typography.bodySmall,
@@ -665,7 +665,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             color = MaterialTheme.colorScheme.primary)
         if (com.eumeter.desktop.store.EusyncIdentity.exists()) {
             Text(
-                "Names are managed in eusync (Settings → Names & identity) — " +
+                "Names are managed in eusync (Settings → Names & identity), " +
                     "along with a separate name for each shared room. Edits " +
                     "here still work; the newer save wins.",
                 style = MaterialTheme.typography.labelSmall,
@@ -740,7 +740,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             launchEusync,
             onChange = { on -> Prefs.setLaunchEusync(on); launchEusync = on },
             modifier = Modifier.handCursor(),
-            about = "Brings the eusync tray up (hidden) whenever eumeter starts — " +
+            about = "Brings the eusync tray up (hidden) whenever eumeter starts: " +
                         "shared rooms stay carried without thinking about it.",
         )
         Spacer(Modifier.height(8.dp))
@@ -819,8 +819,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             color = MaterialTheme.colorScheme.primary)
         Text(
             "eumeter records; eusync carries. Your record is written here as " +
-                "you use the app, and eusync picks it up on its own schedule " +
-                "— set that in eusync. This chooses what the sync button at " +
+                "you use the app, and eusync picks it up on its own schedule: " +
+                "set that in eusync. This chooses what the sync button at " +
                 "the top of the window asks for.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -829,7 +829,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
         var syncMode by remember { mutableStateOf(Prefs.syncMode()) }
         listOf(
             "quick" to ("Quick sync" to
-                "Exchanges just what changed recently — a few seconds."),
+                "Exchanges just what changed recently: a few seconds."),
             "full" to ("Full check" to
                 "Compares every file here and in the folder. Use it when you want to " +
                     "be certain nothing is missing."),
@@ -867,7 +867,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
                             kotlinx.coroutines.delay(1500)
                             runCatching { store.load() }
                             "asked eusync for a quick sync"
-                        } else "eusync isn't installed — nothing was carried"
+                        } else "eusync isn't installed: nothing was carried"
                     }
                 }
             }) { EuLabel("Quick sync now") }
@@ -880,7 +880,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
                             kotlinx.coroutines.delay(1500)
                             runCatching { store.load() }
                             "asked eusync for a full check"
-                        } else "eusync isn't installed — nothing was carried"
+                        } else "eusync isn't installed: nothing was carried"
                     }
                 }
             }) { EuLabel("Full check now") }
@@ -912,7 +912,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
                 !EusyncCall.installed() && !eusyncRunning ->
                     "eusync isn't installed, so your record stays on this " +
                         "computer only. That is a fully supported way to use " +
-                        "eumeter — everything you record is safe and private " +
+                        "eumeter: everything you record is safe and private " +
                         "here. Add eusync whenever you want backup, other " +
                         "devices, or shared rooms."
                 eusyncRunning ->
@@ -1059,8 +1059,8 @@ private fun VoiceImportDialog(
                                     Text(
                                         if (r.at() == null) "Use yyyy-MM-dd HH:mm" else when (r.p.source) {
                                             com.eumeter.desktop.store.ImportOps.TimeSource.FILE_NAME -> "from the file name"
-                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_NAME_DATE -> "day from the file name — check the time"
-                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_DATE -> "file date — check it"
+                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_NAME_DATE -> "day from the file name: check the time"
+                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_DATE -> "file date: check it"
                                         },
                                     )
                                 },

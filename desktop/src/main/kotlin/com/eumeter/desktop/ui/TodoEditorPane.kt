@@ -263,7 +263,7 @@ IconButton(onClick = { showHistory = true }) {
         com.eumeter.look.EuOutlinedTextField(
             value = newTask,
             onValueChange = { newTask = it },
-            placeholder = { Text("Add a task — start with # for a heading") },
+            placeholder = { Text("Add a task: start with # for a heading") },
             singleLine = true,
             trailingIcon = {
                 LabelTooltip("Add task") {
@@ -437,7 +437,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
         com.eumeter.ui.note.NoteFindBar(find, onClose = {})
         TextButton(onClick = { commitEdit(); onEditAsText() }, modifier = Modifier.handCursor()) {
             Text(
-                "Edit as text — full markdown, everything",
+                "Edit as text: full markdown, everything",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -475,7 +475,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                         if (completions.isEmpty()) {
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(
-                                    "Nothing completed yet — checked-off tasks land here with their moment.",
+                                    "Nothing completed yet: checked-off tasks land here with their moment.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

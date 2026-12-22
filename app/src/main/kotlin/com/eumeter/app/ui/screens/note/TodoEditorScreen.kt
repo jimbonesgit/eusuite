@@ -567,7 +567,7 @@ fun TodoEditorScreen(
             OutlinedTextField(
                 value           = newTask,
                 onValueChange   = { newTask = it },
-                placeholder     = { Text("Add a task — start with # for a heading") },
+                placeholder     = { Text("Add a task: start with # for a heading") },
                 singleLine      = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
@@ -758,7 +758,7 @@ fun TodoEditorScreen(
                     }
                 }) {
                     Text(
-                        text  = "Edit as text — full markdown, everything",
+                        text  = "Edit as text: full markdown, everything",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -820,7 +820,7 @@ fun TodoEditorScreen(
                             if (h.completions.isEmpty()) {
                                 SelectionContainer {
                                     Text(
-                                        text  = "Nothing completed yet — checked-off tasks land here with their moment.",
+                                        text  = "Nothing completed yet: checked-off tasks land here with their moment.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

@@ -59,6 +59,7 @@ import com.eumeter.ui.log.MetricScope
 import com.eumeter.ui.log.buildLogState
 import com.eumeter.ui.util.label
 import org.json.JSONObject
+import com.eumeter.look.desk.dragOut
 
 /**
  * The log — Browse, Timeline and Grid, the same three the phone has.
@@ -307,6 +308,7 @@ fun LogScreen(
                 canPlay = { audio ->
                     player.canPlay(java.io.File(store.folder, audio.filePath))
                 },
+                audioFile = { audio -> java.io.File(store.folder, audio.filePath).takeIf { it.isFile } },
                 roomNameOf = { id -> state.browseRooms.firstOrNull { it.id == id }?.name },
                 sessionLabelOf = { id ->
                     state.days.flatMap { it.entries }
@@ -484,6 +486,8 @@ private fun TimelineView(
     positionMs: Long = 0L,
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
+    /** A recording's file in the record folder, to be dragged out; null when it never arrived. */
+    audioFile: (LogAudio) -> java.io.File? = { null },
     /** Names for the scope banner: which room / visit is being read. */
     roomNameOf: (Long) -> String? = { null },
     sessionLabelOf: (Long) -> String? = { null },
@@ -664,7 +668,7 @@ private fun TimelineView(
         Spacer(Modifier.height(8.dp))
 
         if (state.days.isEmpty()) {
-            EmptyHint("Nothing matches — widen the filters, or capture something.")
+            EmptyHint("Nothing matches: widen the filters, or capture something.")
             return@Column
         }
         ScrollableList(Modifier.fillMaxSize(), state = rememberKeptListState("log:timeline")) {
@@ -679,7 +683,7 @@ private fun TimelineView(
                 }
                 items(day.entries, key = { entryKey(it) }) { entry ->
                     TimelineRow(
-                        entry, onEdit, playingUid, progress, positionMs, onTogglePlay, canPlay,
+                        entry, onEdit, playingUid, progress, positionMs, onTogglePlay, canPlay, audioFile,
                         // Only offer the door when not already inside that visit.
                         onOpenSession = if (filter.sessionIdNarrow == null) {
                             { id -> onNarrowSession(id) }
@@ -712,6 +716,7 @@ private fun TimelineRow(
     positionMs: Long = 0L,
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
+    audioFile: (LogAudio) -> java.io.File? = { null },
     onOpenSession: ((Long) -> Unit)? = null,
     onOpenReport: (com.eumeter.ui.log.LogNote) -> Unit = {},
 ) {
@@ -776,6 +781,10 @@ private fun TimelineRow(
                     // than offering a button that cannot work.
                     enabled = playable,
                     onClick = { onTogglePlay(entry.audio) },
+                    // THE RECORDING GOES OUT OF THE WINDOW from its Play button, as a copy: dragged into a folder, a
+                    // mail or another program (eu-look dragOut, eu-desk DragOut; docs/FILES_ROADMAP.md 10.6). The row
+                    // itself is not the handle: its words are selected by dragging over them.
+                    modifier = Modifier.dragOut("eumeter") { _, _ -> audioFile(entry.audio)?.let { com.eumeter.desk.DragOut.files(listOf(it), copyOnly = true) } },
                 ) { EuLabel(if (playing) "Stop" else if (playable) "Play" else "Missing") }
             }
             // A period report's row shows its first lines only: Open is the whole report, its totals doors to their entries.
@@ -803,10 +812,10 @@ private fun titleOf(entry: LogEntry): String = when (entry) {
         val secs = entry.audio.durationMs / 1000
         "recording %d:%02d".format(secs / 60, secs % 60)
     }
-    is LogEntry.SessionLogEntry -> "${entry.session.roomName} — session"
+    is LogEntry.SessionLogEntry -> "${entry.session.roomName}: session"
     is LogEntry.SurveyLogEntry -> entry.response.surveyTitle
     is LogEntry.LifecycleLogEntry ->
-        "${entry.metricName} — ${entry.event.lowercase().replace('_', ' ')}"
+        "${entry.metricName}: ${entry.event.lowercase().replace('_', ' ')}"
     is LogEntry.MetricLogEntry -> {
         val value = com.eumeter.ui.data.saidEntry(entry.metric.inputType, entry.entry)
             ?: entry.entry.valueText

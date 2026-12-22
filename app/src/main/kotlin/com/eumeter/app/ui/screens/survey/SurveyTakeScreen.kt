@@ -197,7 +197,7 @@ private fun LikertInput(
                         onClick  = { onUpdate { it.copy(scalePoint = point) } },
                     )
                     Text(
-                        text  = if (labelled) "$point — ${question.pointLabels[i]}" else "$point",
+                        text  = if (labelled) "$point: ${question.pointLabels[i]}" else "$point",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }

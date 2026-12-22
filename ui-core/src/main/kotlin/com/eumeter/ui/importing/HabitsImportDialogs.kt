@@ -94,7 +94,7 @@ fun HabitsImportDialog(
                         )
                         when {
                             plan.nothingNew -> Text(
-                                "Nothing new — everything in this file is already in the record.",
+                                "Nothing new: everything in this file is already in the record.",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             plan.alreadyHere > 0 -> Text(
@@ -107,7 +107,7 @@ fun HabitsImportDialog(
                                 Text(HabitsExport.metricName(h.habit), style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     when (h.standing) {
-                                        HabitsExport.Standing.DELETED -> "deleted here earlier — left out"
+                                        HabitsExport.Standing.DELETED -> "deleted here earlier, left out"
                                         else -> (if (h.habit.numeric) "amount" + (h.habit.unit?.let { " ($it)" } ?: "") else "yes / no") +
                                             " · ${count(h.checkIns.size, "check-in")}"
                                     },
@@ -117,7 +117,7 @@ fun HabitsImportDialog(
                             }
                         }
                         Text(
-                            "Each habit becomes a metric of its own, kept out of home — find them under archived metrics. " +
+                            "Each habit becomes a metric of its own, kept out of home. Find them under archived metrics. " +
                                 "Only days you checked yourself are brought in. Nothing in the file is changed.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

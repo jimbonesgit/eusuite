@@ -158,9 +158,9 @@ class BackupRunner @Inject constructor(
  */
 fun plainBackupFailure(e: Throwable): String = when (e) {
     is SecurityException ->
-        "eumeter no longer has access to the record folder — choose it again under Storage folder."
+        "eumeter no longer has access to the record folder. Choose it again under Storage folder."
     is java.io.FileNotFoundException ->
-        "The record folder can't be found — it may have been moved or deleted. Choose it again under Storage folder."
+        "The record folder can't be found: it may have been moved or deleted. Choose it again under Storage folder."
     is OutOfMemoryError ->
         "The phone ran out of memory while writing the record. It will try again."
     is java.io.IOException -> e.message?.takeIf { it.isNotBlank() }

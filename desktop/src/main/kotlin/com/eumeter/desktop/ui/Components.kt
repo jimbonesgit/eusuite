@@ -326,7 +326,7 @@ fun EditCaptureDialog(
     )
     if (askDelete) ConfirmDialog(
         title = "Delete this entry?",
-        body = "What was recorded — its value, text and tags — is removed from the record. Changes typed here are not saved.",
+        body = "What was recorded (its value, text and tags) is removed from the record. Changes typed here are not saved.",
         confirmLabel = "Delete",
         dismissLabel = "Keep",
         destructive = true,
