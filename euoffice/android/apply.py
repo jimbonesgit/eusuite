@@ -212,6 +212,11 @@ def main(src):
          '             (the editor\'s dialogs are the platform\'s own, which read android:alertDialogTheme) -->\n'
          '        <item name="colorBackgroundFloating">@color/eu_dialog</item>\n'
          '        <item name="android:alertDialogTheme">@style/EuofficeDialog</item>\n'
+         '        <!-- euoffice 2026-12-22: the status and navigation bars\' icons in the tone of the chosen theme from\n'
+         '             the first frame (upstream sets it only once the editor is set up: white icons on the light\n'
+         '             ground while a document loaded with Light chosen) -->\n'
+         '        <item name="android:windowLightStatusBar">@bool/eu_light_bars</item>\n'
+         '        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/eu_light_bars</item>\n'
          '    </style>\n'),
         ("the new-document labels on the family's surface, corners 8 dp (eu_label.xml, branding folder)",
          '        <item name="android:background">?android:attr/colorPrimary</item>\n',

@@ -1861,5 +1861,31 @@ and its field still starts empty.
 Checked on an emulator (Android 17, the family-signed APK, a made-up document, the editor started with ACTION_EDIT as
 euview does): the build before, phone in light mode: "Your name" light. This build, the same: "Your name", the loading bar
 and the editor dark; the start screen and Settings › Theme's chooser dark. Light chosen in Settings, phone in dark mode:
-the loading bar and the editor light. **Not tried on a real phone**; "As the device" and the handing over from euview
-itself (the same intent was sent by hand) were not run.
+the loading bar and the editor light.
+
+**Second pass, the same day.** The status and navigation bars' icons take the tone of the chosen theme from the editor's
+first frame: `android:windowLightStatusBar` and `windowLightNavigationBar` on `LibreOfficeTheme.Base`, from `eu_light_bars`
+(`branding/android/values*/eu_family.xml`). Upstream sets the tone only once the editor is set up, so with Light chosen
+the icons were white on the light ground until then.
+
+Checked on the emulator, the launch captured as a run of pictures and the bars read in each:
+
+| Choice | Phone light | Phone dark |
+|---|---|---|
+| none (Dark) | dark ground, light icons, from the first frame of ours | the same |
+| Light | light ground, dark icons | the same, after one frame while Android turns the icons from its dark opening screen |
+| As the device | light ground, dark icons | dark ground, light icons |
+
+Under a dialog the ground is dimmed and Android shows light icons on it, in every case: that is the platform's.
+The opening screen (the mark, before the app runs) is Android's and follows the phone's mode, not the choice.
+The questions were brought up in both themes and follow it: "Confirm File Format" (a .txt), "Opened in read-only mode"
+(a document handed over without leave to write), "This document is read-only. Do you want to make a copy for editing?".
+
+**From euview, both installed** (euview's release build and this APK have the same signer; a fresh euoffice, phone in
+light mode, a made-up .docx): Edit in euoffice in euview; "Your name" dark, a made-up name typed; the document open in
+euoffice; Edit, a word typed into a line, Done: the file euview had opened holds the word (comments kept); opened in
+euview again, its Text view shows the word. Back from euoffice returns to euview. The first time round euview was gone
+on the way back and Back landed on the home screen: the emulator's WebView had ended euview's process while it was in
+the background (SIGILL in WebView's `onTrimMemory`, in its own library), on a 4 GB emulator with the engine loading.
+
+**Not tried on a real phone.**
