@@ -1218,9 +1218,10 @@ is never excused, so the count is honest. `--unused` names excuses that excuse n
 **A release runs it** (`scripts/publish-release.sh`, beside the store's check): one line when good, and since
 2026-12-22, the day the check first said "family look good", **a refusal when not** (`LOOK_MUST_PASS=1` there). The
 941 em dashes were rewritten that day, each as the sentence it was (a colon, a comma, a full stop, parentheses; a
-` · ` only between two things in a row). Excused, each with its reason: the headings and lines of the readable
-files eumeter writes into the record folder (their text is a file format every device already holds), the two
-tables that read `&mdash;` in other people's documents, and one pattern that reads a call's notification.
+` · ` only between two things in a row). Excused, each with its reason: the two
+tables that read `&mdash;` in other people's documents, and one pattern that reads a call's notification. The
+readable files eumeter writes into the record folder were excused that morning and reworded the same day
+(core-sync `RecordProse`); the check holds them now.
 
 What a machine cannot see, and a person still has to look at in pictures: a card inside a card, a sheet's top
 against what is under it, amber used for what is not news, a bar drawn by hand in a file that also has an

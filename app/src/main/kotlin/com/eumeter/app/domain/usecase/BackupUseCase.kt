@@ -3477,7 +3477,7 @@ class BackupUseCase @Inject constructor(
             }
             if (allFree.isNotEmpty()) {
                 val metaDoc = buildString {
-                    appendLine("# quick notes \u2014 all together")
+                    appendLine(com.eumeter.app.domain.sync.RecordProse.QUICK_NOTES_HEADING)
                     appendLine()
                     appendLine(
                         "${freeNotes.size} notes here \u00b7 " +
@@ -3804,7 +3804,7 @@ class BackupUseCase @Inject constructor(
                         ?: e.valueInt?.toString()
                         ?: e.valueBool?.let { if (it) "yes" else "no" }
                         ?: e.valueText ?: ""
-                    val note = (if (reminder) com.eumeter.ui.reminder.reminderNoteText(e.note) else e.note)?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: ""
+                    val note = com.eumeter.app.domain.sync.RecordProse.noteTail(if (reminder) com.eumeter.ui.reminder.reminderNoteText(e.note) else e.note)
                     return "- ${com.eumeter.app.domain.formatAtRecordedOffset(e.timestamp, e.tzOffsetMin)} \u00b7 " +
                         "${metricNames[e.metricId] ?: "metric-${e.metricId}"}: $value$note" +
                         recorderSuffix(e.writerId)
@@ -3818,7 +3818,7 @@ class BackupUseCase @Inject constructor(
                     val durMin = sess.endedAt?.let {
                         (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) / 60_000.0
                     }
-                    appendLine("# ${room.name} \u2014 session")
+                    appendLine(com.eumeter.app.domain.sync.RecordProse.sessionHeading(room.name))
                     appendLine()
                     appendLine(
                         "$startStr  \u2192  $endStr" +
@@ -3838,7 +3838,7 @@ class BackupUseCase @Inject constructor(
                         pulses.filter { it.sessionId == sess.id && it.deletedAt == null }.forEach { pu ->
                             add(pu.timestamp to (
                                 "- ${com.eumeter.app.domain.formatAtRecordedOffset(pu.timestamp, pu.tzOffsetMin)} \u00b7 pulse ${pu.score}" +
-                                    (pu.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "") +
+                                    com.eumeter.app.domain.sync.RecordProse.noteTail(pu.note) +
                                     recorderSuffix(pu.writerId)
                             ))
                         }
@@ -3856,7 +3856,7 @@ class BackupUseCase @Inject constructor(
                             val aName = displayNames[a.id] ?: "${a.timestamp}.m4a"
                             add(a.timestamp to (
                                 "- ${com.eumeter.app.domain.formatAtRecordedOffset(a.timestamp, a.tzOffsetMin)} \u00b7 audio $aName (${formatDuration(a.durationMs)})" +
-                                    (a.text?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "") +
+                                    com.eumeter.app.domain.sync.RecordProse.noteTail(a.text) +
                                     recorderSuffix(a.writerId)
                             ))
                         }
@@ -3885,7 +3885,7 @@ class BackupUseCase @Inject constructor(
                     pulses.filter { it.roomId == room.id && it.sessionId == null && it.deletedAt == null }.forEach { pu ->
                         add(pu.timestamp to (
                             "- ${com.eumeter.app.domain.formatAtRecordedOffset(pu.timestamp, pu.tzOffsetMin)} \u00b7 pulse ${pu.score}" +
-                                (pu.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "") +
+                                com.eumeter.app.domain.sync.RecordProse.noteTail(pu.note) +
                                 recorderSuffix(pu.writerId)
                         ))
                     }
@@ -3916,7 +3916,7 @@ class BackupUseCase @Inject constructor(
                 val roomUsesSessions = roomUsesSessions(room)
                 if (roomUsesSessions && (outside.isNotEmpty() || looseCapLines.isNotEmpty())) {
                     expected["outside-sessions.md"] = buildString {
-                        appendLine("# ${room.name} \u2014 outside sessions")
+                        appendLine(com.eumeter.app.domain.sync.RecordProse.outsideSessionsHeading(room.name))
                         appendLine()
                         appendLine("Recorded in this room while no session ran.")
                         if (outside.isNotEmpty()) {
@@ -4036,7 +4036,7 @@ class BackupUseCase @Inject constructor(
                             diag("QN-WRITE-FAIL room note=${note.id}: ${e.message}")
                         }
                         val metaDoc = buildString {
-                            appendLine("# ${room.name} \u2014 quick notes, all together")
+                            appendLine(com.eumeter.app.domain.sync.RecordProse.roomQuickNotesHeading(room.name))
                             appendLine()
                             appendLine("${roomNotes.size} note(s) \u00b7 this room's own copy \u00b7 " +
                                 "written by install ${writerInstallId.take(8)}")
@@ -4584,6 +4584,8 @@ class BackupUseCase @Inject constructor(
         // is the arbiter of "already written"; it has to look at what the
         // comparison looks at.
         val sig   = sha(normalize(content))
+        // Read before anything below records this run: did this device already write exactly this?
+        val wroteThisBefore = manifest?.entries?.get("$label/$filename")?.first == sig
         // Fast path: exactly one file of this name is present and the manifest
         // says we already wrote EXACTLY this content to it. Nothing to
         // download, compare or write — this is what keeps a no-change sync
@@ -4607,7 +4609,11 @@ class BackupUseCase @Inject constructor(
                 cr.openInputStream(file.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             }.getOrNull()
             if (existingContent != null) {
-                if (normalize(existingContent) == normalize(content)) {
+                // …or the one difference is the dash an older build still
+                // draws in these files: left alone, so two builds never take turns.
+                if (normalize(existingContent) == normalize(content) ||
+                    com.eumeter.app.domain.sync.RecordProse.sameButForDash(existingContent, content, wroteThisBefore)
+                ) {
                     manifest?.recordWritten("$label/$filename", sig, file.uri.toString())
                     return false
                 }
@@ -5207,7 +5213,7 @@ class BackupUseCase @Inject constructor(
                     appendLine("## $day")
                 }
                 val text = e.valueText!!.replace("\n", "\n  ")
-                val note = e.note?.takeIf { it.isNotBlank() }?.let { " — ${it.replace("\n", " ")}" } ?: ""
+                val note = com.eumeter.app.domain.sync.RecordProse.noteTail(e.note?.replace("\n", " "))
                 appendLine("- ${timeFmt.format(Date(e.timestamp))} $text$note")
             }
         }

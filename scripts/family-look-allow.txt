@@ -112,9 +112,6 @@ filled | eusync-desktop/src/main/kotlin/com/eumeter/eusync/desktop/Main.kt | // 
 filled | eusync/src/main/kotlin/com/eumeter/eusync/MainActivity.kt | // filled: "Join" | "Join": joins this record with other people's (§10 table)
 
 # ── em dashes that are not wording (2026-12-22, the em-dash pass) ──────────────────────────────────────────────────
-emdash | app/src/main/kotlin/com/eumeter/app/domain/usecase/BackupUseCase.kt | appendLine("# | a heading of a readable file written into the record folder (quick notes, a room's sessions): the file's format, the same on every device; changing it rewrites those files everywhere, so it waits for Jim's word
-emdash | app/src/main/kotlin/com/eumeter/app/domain/usecase/BackupUseCase.kt | "  \u2014  $it" | a line of a room's readable session file in the record folder, between an entry and its note: the file's format, as above
-emdash | app/src/main/kotlin/com/eumeter/app/domain/usecase/BackupUseCase.kt | " — ${it.replace( | a line of a metric's readable export in the record folder, between an entry and its note: the file's format, as above
 emdash | eumessages/src/main/kotlin/com/eumeter/eumessages/shared/Calls.kt | Regex( | reads the dash other apps write in their own notifications (a channel and its server); nothing eumessages shows
 emdash | eutube/android/layer/eutubephone/src/main/java/com/eumeter/eutube/phone/core/Xml.kt | "mdash" to | the table that turns a feed's &mdash; into the character its author wrote: content, not our words
 emdash | ui-core/src/main/kotlin/com/eumeter/ui/files/formats/MiniXml.kt | "mdash" to | the table that turns a document's &mdash; into the character its author wrote: content, not our words

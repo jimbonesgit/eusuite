@@ -422,7 +422,8 @@
     "On the computer, a cabinet's file can be dragged out of the window into a folder, a mail or another program (from its row in the list, or its chip), and a recording from its Play button in the log. It goes as a copy; the record keeps its own.",
     "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it. In eumeter that is the log, notes, cabinets, the icon picker and every chooser.",
     "On the computer, What is recorded can take in when messages arrived in eumessages and from which program, never who wrote or what: Messages arrived, and one figure for each program. Off until you switch it on, there or in eumessages.",
-    "A message that reaches both your phone and your computer is counted once in every figure, the same on both. Both devices' rows stay in your record. The phone now also shows messages that only the computer heard."
+    "A message that reaches both your phone and your computer is counted once in every figure, the same on both. Both devices' rows stay in your record. The phone now also shows messages that only the computer heard.",
+    "The readable files in your record folder (a room's sessions, the quick notes all together, a text metric's log) are written without long dashes: \"Lab: session\", and an entry's note after it as \", note: …\". Each file changes once, at the next backup."
    ]
   },
   {

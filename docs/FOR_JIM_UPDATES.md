@@ -251,8 +251,26 @@ the decisions' waiting list, so nothing leaves it.
 | eumeter on the computer: drag things out into other programs | Yes | Built: a cabinet's file (its row in the list, its chip) and a recording (its Play button in the log) drag out as a copy. Notes on the computer hold no pictures or files of their own. Never dragged in a real window |
 | eusafe's entry rows as cards (12) | Yes | As built |
 
-Two things left with a dash, on purpose: a lone "—" where a cell is empty, and the headings of the readable files
-eumeter writes into your record folder (backup notes, period reports). Both are questions in the decisions.
+The lone "—" where a cell is empty stays, as the mark for "nothing here" (your answer, 22 December).
+
+The readable files eumeter writes into your record folder have no dash any more (your word, 22 December: close what
+was left). A room's session file is headed "Lab: session" (it was "Lab — session"), with "Lab: outside sessions" and
+"Lab: quick notes, all together" beside it, and "quick notes, all together" for the main one; an entry's note follows
+it as ", note: slept badly" (it was two spaces, a dash, two spaces), in the session files and in a text metric's log.
+The period reports had nothing but the lone "—".
+
+- Nothing reads these files back: the phone draws them from the record at every backup, and the record is what is
+  merged. Every program was searched for a reader (phone, computer, eusync, import, the tests); the only uses are by
+  folder name.
+- Each file is rewritten once, at the first backup after the update, and then left. A second backup writes nothing.
+  Two phones on this build draw the same bytes from the same record (but for the "written by install" line of the two
+  all-together files, which names the phone that wrote it, as before).
+- A phone still on an older build leaves the new files alone in its ordinary backups. On one of its rare runs that
+  read every file it puts its dash back, once. The new build then leaves that file as it is until what the file says
+  changes, so the two never rewrite each other in turns.
+- Tested on made-up files in both forms (`RecordProseTest`: both forms are one file, a real change is still a change,
+  once and settled, two new builds, an old build beside a new one). Never tried on a phone: the backup itself runs
+  only on Android and has no test of its own there.
 
 ## eumessages on the computer, 22 December
 
