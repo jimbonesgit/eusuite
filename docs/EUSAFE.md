@@ -4092,7 +4092,7 @@ have a vault; the damaged-device page), phone and computer alike (`PiecesRebuild
   not say.
 - and the advice §14.28 had only in this file: "Whoever holds the phone or computer this is done on sees every
   piece typed here, and so the 24 words. Do it together, on one that belongs to the vault's owner or their family,
-  not on one holder's own." (`PIECES_WHERE`).
+  not on one holder's own." (`PIECES_WHERE`). Jim, 2026-12-22: this line stays on the page.
 
 **The other open points of the 2026-12-21 round, as answered.** Each had its recommendation in this file; "all
 recommendations good" settles them as recommended, and nothing else was waiting:
@@ -4260,9 +4260,11 @@ refused and says in its history that eusafe's pass in the room stopped; the two 
   is a room of eusync's, with the person's files in it, and nothing of eusafe's); eusync's history keeps its rows
   "eusafe, shared with people here: ..." for that room, with the collection files' paths, and its run log its
   lines; its book for the changes feed keeps the ids of folders in the room's storage, which is what the device's
-  own sign-in can list there anyway. As §14.25 says of the vault: Travel hides entries from a look through eusafe
-  on this device; it is not a claim that the device never had more. Clearing eusync's history is a question for
-  Jim (FOR_JIM_DECISIONS).
+  own sign-in can list there anyway; and its agreements for the VAULT (§14.25, kept so that the return brings it
+  back) name the vault's files, among them `shared/<a collection's id>/…`, so they say that the vault held shared
+  collections, by id only (seen in §14.31's run on the computer; the first write-up of this section left it out). As §14.25 says of the vault: Travel hides entries from a look through eusafe
+  on this device; it is not a claim that the device never had more. Jim, 2026-12-22: eusync's history is left as
+  it is after Travel.
 - *A half-done Travel.* Stopped before step 3: nothing changed (each refusal says so; tested for offline, an older
   eusync, no answer). Stopped between 3 and 5 (tested by making the record unwritable once): the vault is whole,
   `with/` is gone, the first page offers the switch, Keep it with eusync takes the vault again, and Travel can then
@@ -4283,7 +4285,7 @@ refused and says in its history that eusafe's pass in the room stopped; the two 
   to, and their lines are in the vault's folder like the others. The same where eusync itself has been removed
   from the device since: nothing can be sent and nothing is asked; the switch is forgotten and the folder goes.
 
-**Not built.** Travel does not clear eusync's history or run log. Nothing reminds of the return besides the row
+**Not built.** Travel does not clear eusync's history or run log (Jim, 2026-12-22: it stays so). Nothing reminds of the return besides the row
 and the question, both shown only once the vault is back.
 
 **Run:** eusafe-desktop `TravelRoomsFlowTest` (4, new: two people's real eusafes, eusync's real vault pass and
@@ -4299,8 +4301,87 @@ eu-common `VaultCarryTest` (one new), eu-seam `EuCarryDoorTest` (3, new: what a 
 through), eusync-core `CheapLookTest` (one new: a part not carried here is not named, and what moved meanwhile is
 owed). Whole suites the same day: eusafe-core 412, eusafe-desktop 166 (4 skipped: three that need a browser or a
 stand-in server started by hand, and the store's pictures), eusync-core 325, eusync-desktop 18, eu-common 251; no
-failure. Both phone apps compile. **Stood in for, not run:** the eusync APPS' own halves around the passes (the
-phone's `VaultDoor`, `RoomSync.forgetPeople` and `SeamCarryPort.eusafe`; the computer's `DeskVault` and
-`syncPeopleNow`): the flow test answers eusafe as they are written to, and they are compiled. The computer's cannot
-be run in a test without reading the real eusync's settings. **Never tried:** a phone; the real eusync running
-beside eusafe; Google Drive; any of these pages on a real screen.
+failure. Both phone apps compile. **Stood in for, not run, on that day:** the eusync APPS' own halves around the
+passes (the phone's `VaultDoor`, `RoomSync.forgetPeople` and `SeamCarryPort.eusafe`; the computer's `DeskVault`
+and `syncPeopleNow`). Closed the same day: §14.31. **Never tried:** a phone; the installed eusync running beside
+the installed eusafe; Google Drive; any of these pages on a real screen.
+
+### 14.31 eusync's own halves of Travel are run by the tests, 2026-12-22
+
+Jim, 2026-12-22: "the left undone stuff should be closed up while at it". §14.30 ended with what was stood in
+for: the eusync apps' own parts around the passes, and the phone door's wiring. They are run now. Two answers of
+Jim's the same day are recorded where they belong: the advice line on the rebuild page stays (§14.29), and
+eusync's history is left as it is after Travel (§14.30).
+
+**How they were made runnable.** The parts that decide were moved out of code that needs Android or a window
+into plain Kotlin that the phone, the computer and the tests all run. Nothing a person sees changed by the move.
+- *The phone's door* is `CarryDoor` (eu-common): what `carryList`, `carryRead`, `carryWrite` and `carryDelete`
+  answer for a folder and a door that is on, narrowed to one part or kept out of one, what hello says, and how
+  eusync reads a hello and a listing. eu-seam's `EuCarry` keeps the three switches in the phone's preferences and
+  packs the answers into a Bundle; eusync's `SeamCarryPort` reads them with the same class.
+- *Which wish opens the door* is `CarryWishes` (eusafe-core): Protect's backups, the vault, and what is shared
+  through rooms, with the door narrowed to `with/` or kept out of it. The phone's `CarryWants` is that class over
+  its preferences and `EuCarry`'s switches.
+- *eusync's answer to eusafe's ask* is `VaultAsk` (eusync-core), one for the phone and the computer: CARRY, LEAVE,
+  TAKE, PEOPLE, how it stands, whether something shared waits, and the forgetting of the people agreements. The
+  phone's `VaultDoor` and the computer's `DeskVault` each give it a `Host`: their store, their way of starting a
+  run, their way to eusafe's folder. A room's pass as an app makes it is `PeoplePass.carry` for both.
+- *The computer's eusync on settings of a test's own.* `DeskPrefs`, `DeskSuite` and the family socket already go
+  by `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_RUNTIME_DIR`; one file does not (eumeter's settings folder, where
+  eusync writes the names it goes by, is found from the home folder itself). eusafe-desktop's test task therefore
+  gives every test fresh folders for all four, the home folder included, and `TravelRoomsWiringTest` refuses to
+  run anywhere else. `SyncManager` takes a storage and the answer to "is there a connection?" from whoever makes
+  it (the program gives neither); eusafe's two asks are answered by `SyncManager.serveEusafe`, which the window
+  runs and the test runs; `DesktopPlatform` takes the path of the eusync program it may start, and the test names
+  one that is not there, so no test can ever start the installed eusync.
+
+**What is run.**
+- `TravelRoomsWiringTest` (eusafe-desktop, 5): the travelling device is this computer and every program in it
+  is the real one. The installed eusafe's own platform, on the folders the environment names, asks over the real
+  family socket; `DeskVault` answers from `DeskPrefs` and eusafe's folder; `SyncManager` runs the vault's pass
+  and the room's pass through its own `carry`. The three paths of §14.30 (the whole trip and the return; every
+  "cannot send" and the person's choice, with the return on another device; a Travel stopped half-way), and two of
+  its own: the asks cross the socket and are counted, eusync's history says what it carried and the room is still
+  eusync's; with no connection eusync starts no run, says so in its own line, nothing reaches the room, nothing is
+  taken off, and the same press goes through once the connection is back. The other person is a phone.
+- `TravelRoomsFlowTest` (eusafe-desktop, 6): the same three paths with a phone travelling. eusafe's five calls
+  are `AndroidPlatform`'s lines with the Context taken away, over the real `CarryWishes`; eusync reaches eusafe's
+  folder only through the real `CarryDoor` as a `PortTree`; eusafe's ask is answered by the real `VaultAsk`, with
+  runs started on a queue of their own as WorkManager starts them. Two of its own: a room this phone was removed
+  from; and the door through a trip as eusync sees it in hello (whole, closed, the vault again with `with/` kept
+  out, during which eusync's runs write no room's name there, whole again after the one press). And the
+  computer's two marks, as before.
+- `CarryWantsTest` (the phone app's own unit tests, 4): `CarryWants`, `EuCarry`'s switches and door, and
+  `FamilyOffers`' hello, as compiled for the phone, on a Context that holds preferences in memory and a files
+  folder on disk: a new phone offers nothing; the door through a trip as eusafe's calls set it, read and written
+  through; sharing alone shows the rooms and nothing else; an eusafe updated over one whose door was on for the
+  backups is right from its first hello.
+- `CarryDoorTest` (eu-common, 5), `CarryWishesTest` (eusafe-core, 7), `VaultAskTest` (eusync-core, 7): the rules
+  each on their own, the door on real files.
+
+**What this found, fixed.**
+1. *A room this device was removed from.* The phone's eusync runs no pass for such a room, and it also left the
+   room out when asked whether something shared waits. So with a change unsent for that room, eusync answered
+   "nothing waits" and Travel took the change off the phone without the person's choice. `VaultAsk` counts such a
+   room: nothing is started for it, what waits still waits, and Travel says "could not send" and asks. The line
+   is not lost either way (it is in the vault's folder), but §14.30's rule is that nothing unsent goes unsaid.
+2. *An eusafe that does not answer.* The phone's code said in a comment that it counts as waiting, and answered
+   "nothing waits". It counts as waiting now, as on the computer a folder that cannot be read does.
+3. *Two asks close together on the computer.* The vault's "asked" mark was taken down when a run STARTED, so a
+   second ask that came before the first run began was unsaid for the moment between the two runs, and eusafe,
+   which waits while eusync says "running", could read that moment as the end. It is taken down when the run for
+   the latest ask ends. Both asks are answered by one collector each, never restarted by a new ask.
+4. *In the test, not in a program:* asked for the vault without any pause (every 15 ms), the real eusync is
+   "running" without end, rightly, and eusafe's wait for a run to end before it writes a vault into eusync's
+   place then times out. The stand-in had hidden that. The tests ask as the page does.
+
+**What is still not run by any test**, plainly. On the phone, the Android layer under the plain parts: the
+packing of an answer into a Bundle and the check of the caller's package (`EuCarry.answer`, `FamilyOffers.answer`),
+the calls across the family's door (`EuSeam`), `AndroidPlatform`'s five lines (they are copied in the test, not
+called), `VaultDoor`'s `Host` (the phone's store, its work queue, its network check) and the lock and history
+lines of `RoomSync.syncPeople`. On the computer: the one line in the window that starts `serveEusafe`, the one
+line of the socket's handler that hands `vault` to `DeskVault` (the test writes the same line), and the real
+storages (Google Drive, WebDAV) and the real connection check. **Never tried:** a phone; the installed eusafe and
+eusync together in Jim's own session; Google Drive; any of these pages on a real screen.
+
+**Run, the same day, whole suites, none failed:** `:eu-common:test` 261, `:eusafe-core:test` 419, `:eusync-core:test` 332, `:eusync-desktop:test` 18, `:eusafe-desktop:test` 173 (4 skipped: the ones that need the browser, a stand-in server or the store pictures), and the phone unit tests `:eu-seam:testDebugUnitTest` 8, `:eusync:testDebugUnitTest` 6, `:eusafe:testDebugUnitTest` 34.

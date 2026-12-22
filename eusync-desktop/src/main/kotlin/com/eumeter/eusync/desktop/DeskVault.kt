@@ -3,12 +3,19 @@ package com.eumeter.eusync.desktop
 import com.eumeter.common.VaultCarry
 import com.eumeter.desk.FamilySocket
 import com.eumeter.desk.XdgPaths
-import com.eumeter.eusync.core.SuitePass
-import com.eumeter.eusync.core.VaultPass
+import com.eumeter.eusync.core.FileState
+import com.eumeter.eusync.core.LocalTree
+import com.eumeter.eusync.core.VaultAsk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
-/** eusafe's ask over the family socket ([VaultCarry]): carry its vault now, and how that stands. */
+/**
+ * eusafe's ask over the family socket ([VaultCarry]): carry its vault now, and how that stands. The answer is
+ * eusync-core's [VaultAsk], the same rules as the phone's and run by the tests; here is only what this computer gives
+ * it: its settings ([DeskPrefs]), eusafe's folder ([DeskSuite]), and the two requests the window's runs answer
+ * ([SyncManager.serveEusafe]).
+ */
 object DeskVault {
     /** Asked, and not started yet: said as "running" so the one who asked never sees a gap. */
     @Volatile var asked = 0L
@@ -19,53 +26,45 @@ object DeskVault {
     @Volatile var peopleAsked = 0L
     @Volatile var peopleRunning = false
 
+    /** eusafe asked for its vault to be carried now (the family socket's `vault` op): the nth request. */
+    val vaultRequests = MutableStateFlow(0L)
+    /** eusafe asked for what it shares through rooms to be carried now ([VaultCarry.PEOPLE]). */
+    val peopleRequests = MutableStateFlow(0L)
+
     private fun elsewhere() = com.eumeter.eusync.core.FileTree(DeskSuite.elsewhereDir(XdgPaths.data).apply { mkdirs() })
 
-    fun answer(req: JSONObject): JSONObject {
-        // eusafe's Travel: this computer stops carrying the vault and keeps nothing of it, or carries it again (VaultPass.LEFT)
-        val act = req.optString("act")
-        if (act == VaultCarry.LEAVE) runCatching { VaultPass.leave(elsewhere()); forgetPeople() }
-        if (act == VaultCarry.TAKE) runCatching { VaultPass.take(elsewhere()) }
-        if ((act == VaultCarry.CARRY || act == VaultCarry.TAKE) && main() != null) { asked = System.currentTimeMillis(); why = null; vaultRequests.update { it + 1 } }
-        // eusafe's Travel, before it takes what is shared through rooms off this computer: send what waits for them, now
-        if (act == VaultCarry.PEOPLE && peopleRooms().isNotEmpty()) { peopleAsked = System.currentTimeMillis(); peopleRequests.update { it + 1 } }
-        return FamilySocket.ok().put("state", state().toJson())
-    }
+    private val ask = VaultAsk(object : VaultAsk.Host {
+        override fun rooms(): List<VaultAsk.Room> = DeskPrefs.rooms().map { VaultAsk.Room(it.key, it.kind == "main", it.localDir.isNotBlank()) }
+        override fun eusafe(): LocalTree? = DeskSuite.eusafe(XdgPaths.data)
+        override fun vault(): LocalTree? = DeskSuite.vault(XdgPaths.data)
+        override fun elsewhere(): LocalTree = this@DeskVault.elsewhere()
+        override fun agreed(stateKey: String): Map<String, FileState> = DeskPrefs.loadSyncState(stateKey)
+        override fun forget(stateKey: String) = DeskPrefs.dropSyncState(stateKey)
+        override fun askRooms(keys: List<String>) { peopleAsked = System.currentTimeMillis(); peopleRequests.update { it + 1 } }
+        override fun roomsRunning(): Boolean = peopleRunning || peopleAsked > 0
+        override fun askVault(recordKey: String) = synchronized(this@DeskVault) { asked = System.currentTimeMillis(); why = null; vaultRequests.update { it + 1 } }
+        override fun vaultRunning(): Boolean = running || asked > 0
+        override fun vaultLine(): String = line
+        override fun vaultAt(recordKey: String): Long = DeskPrefs.vaultAt(recordKey)
+        override fun vaultWhy(recordKey: String): String? = why
+    })
 
     /**
-     * TRAVEL TOOK WHAT IS SHARED THROUGH ROOMS OFF THIS COMPUTER (docs/EUSAFE.md §14.30): this computer does not carry
-     * the vault ([VaultPass.LEFT]) and eusafe lets eusync carry nothing of `with/` any more. The people agreements of
-     * every room said which collection files this computer held (their ids, sizes and times): forgotten, file and all.
-     * Nothing is lost by it: back from the trip the pass finds nothing here and brings everything from the room.
-     * Asked at LEAVE (eusafe asks once more after it removed the folder) and at every run while both are so.
+     * The run for the [nth] request ended, however it ended (also one that never started: no connection, no record).
+     * Only while no later request waits: that one is still "asked", so the one who asked sees no gap before its run.
      */
-    fun forgetPeople() {
-        if (DeskSuite.eusafe(XdgPaths.data) != null || !runCatching { VaultPass.left(elsewhere()) }.getOrDefault(false)) return
-        for (r in DeskPrefs.rooms()) if (r.kind != "main") DeskPrefs.dropSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(r.key))
-    }
+    fun vaultDone(nth: Long) = synchronized(this) { if (vaultRequests.value == nth) asked = 0L }
+
+    fun answer(req: JSONObject): JSONObject = FamilySocket.ok().put("state", ask.answer(req.optString("act")).toJson())
+
+    /** Travel took what is shared through rooms off this computer: the people agreements go ([VaultAsk.forgetPeople]). */
+    fun forgetPeople() = ask.forgetPeople()
 
     /** The rooms with a storage of their own: the ones the people pass carries eusafe's collections through. */
-    internal fun peopleRooms() = DeskPrefs.rooms().filter { it.kind != "main" && it.localDir.isNotBlank() }
+    internal fun peopleRooms(): List<DeskPrefs.Room> = ask.peopleRooms().map { it.key }.toSet().let { keys -> DeskPrefs.rooms().filter { it.key in keys } }
 
-    /**
-     * Is something eusafe shares through one of this computer's rooms here and not sent? No network: eusafe's folder by
-     * names, sizes and times against each room's agreements. False while eusafe lets eusync carry none of it (nothing of
-     * it is eusync's to send). A folder that cannot be read counts as waiting.
-     */
-    fun peopleWaiting(): Boolean = runCatching {
-        val eusafe = DeskSuite.eusafe(XdgPaths.data) ?: return false
-        val stats = eusafe.statAll()
-        peopleRooms().any { com.eumeter.eusync.core.PeoplePass.waiting(stats, it.key, DeskPrefs.loadSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(it.key))) }
-    }.getOrDefault(true)
+    /** Is something eusafe shares through one of this computer's rooms here and not sent ([VaultAsk.peopleWaiting])? */
+    fun peopleWaiting(): Boolean = ask.peopleWaiting()
 
-    private fun main() = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
-
-    fun state(): VaultCarry.State {
-        val busyPeople = peopleRunning || peopleAsked > 0
-        val room = main() ?: return VaultCarry.State(false, busyPeople, null, 0, people = peopleWaiting())
-        val waiting = DeskSuite.vault(XdgPaths.data)?.let { VaultPass.waiting(it, DeskPrefs.loadSyncState(SuitePass.stateKey(room.key))) }
-        val stored = runCatching { VaultPass.stored(DeskPrefs.loadSyncState(SuitePass.stateKey(room.key)), DeskPrefs.vaultAt(room.key)) }.getOrNull()
-        val left = runCatching { elsewhere().let { VaultPass.left(it) && !VaultPass.keeps(it) } }.getOrDefault(false)
-        return VaultCarry.State(true, running || asked > 0 || busyPeople, waiting, DeskPrefs.vaultAt(room.key), why, line, stored, left, people = peopleWaiting())
-    }
+    fun state(): VaultCarry.State = ask.state()
 }

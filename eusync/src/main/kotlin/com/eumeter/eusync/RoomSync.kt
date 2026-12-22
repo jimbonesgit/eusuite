@@ -77,13 +77,7 @@ class RoomSync(
          * everything from the room. Asked at LEAVE (eusafe asks once more after it removed the folder) and at every run
          * while both are so. An eusafe that does not answer is not "closed": nothing is forgotten then.
          */
-        fun forgetPeople(context: Context) {
-            val store = EusyncStore.get(context)
-            val left = runCatching { com.eumeter.eusync.core.VaultPass.left(com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })) }.getOrDefault(false)
-            if (!left || runCatching { SeamCarryPort.eusafe(context) != null }.getOrDefault(true)) return
-            if (com.eumeter.seam.EuSeam.installed(context, com.eumeter.common.EuApps.EUSAFE) && com.eumeter.seam.EuSeam.hello(context, com.eumeter.common.EuApps.EUSAFE) == null) return
-            for (r in store.rooms()) if (r.kind != "main") store.dropSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(r.key))
-        }
+        fun forgetPeople(context: Context) = VaultDoor.ask(context).forgetPeople()
 
         /** How often every room is walked in full regardless of the cheap
          *  check — the foolproof backstop behind the fast path. */
@@ -430,19 +424,12 @@ class RoomSync(
             val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, "people-elsewhere").apply { mkdirs() })
             // what the room held for eusafe past what a pass brings in (PeoplePass, bounded): said in the history
             val leftOut = ArrayList<String>()
-            val outcome = try {
-                com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
-                com.eumeter.eusync.core.PeoplePass.run(
-                    eusafe, room.key, elsewhere, endpoint, state,
-                    onProgress = { op -> currentOp = "Room \u201C${room.name}\u201D, eusafe: $op"; lastStep = op; lastOp = currentOp },
-                    onCheckpoint = { store.saveSyncState(key, it) },
-                    onRefused = { leftOut += it },
-                )
-            } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
-                throw e
-            } catch (e: Exception) {
-                com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
-            }
+            val outcome = com.eumeter.eusync.core.PeoplePass.carry(
+                eusafe, room.key, room.name, elsewhere, { endpoint }, state,
+                onProgress = { op -> currentOp = "Room \u201C${room.name}\u201D, eusafe: $op"; lastStep = op; lastOp = currentOp },
+                onCheckpoint = { store.saveSyncState(key, it) },
+                onRefused = { leftOut += it },
+            )
             store.saveSyncState(key, state)
             outcome.error?.let { android.util.Log.w("eusync", "eusafe's pass in a room stopped", it) }
             if (outcome.moved || outcome.failed || leftOut.isNotEmpty()) {

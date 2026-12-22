@@ -155,7 +155,16 @@ fun trayStatusText(kind: TrayKind, status: String): String = when (kind) {
     TrayKind.IDLE -> status.ifBlank { "Idle" }.take(90)
 }
 
-class SyncManager {
+class SyncManager(
+    /**
+     * Where a room's storage is, when it is neither of the two this program knows (WebDAV, Google Drive): null for
+     * the program itself. A test gives one in memory, with its settings in a folder of its own (XDG_CONFIG_HOME),
+     * and so runs the real runs with no network (eusafe-desktop TravelRoomsWiringTest).
+     */
+    private val storage: ((DeskPrefs.Room) -> Endpoint)? = null,
+    /** The one cheap question before every run ([internetReachable]). */
+    private val reachable: () -> Boolean = ::internetReachable,
+) {
     val rooms = MutableStateFlow(DeskPrefs.rooms())
     val status = MutableStateFlow("idle")
     val error = MutableStateFlow<String?>(null)
@@ -218,7 +227,7 @@ class SyncManager {
             // nothing: the icon rests, the line says so, and the probe
             // loop asks for one quick sync the moment the connection is
             // back. A run already in flight keeps the tray.
-            if (!internetReachable()) {
+            if (!reachable()) {
                 if (activeRuns.get() == 0) {
                     error.value = null
                     status.value = OFFLINE_NOTE
@@ -315,7 +324,7 @@ class SyncManager {
         }
     }
 
-    private fun endpointFor(room: DeskPrefs.Room): Endpoint = when (room.recipe) {
+    private fun endpointFor(room: DeskPrefs.Room): Endpoint = storage?.invoke(room) ?: when (room.recipe) {
         "webdav" -> WebDavClient(
             baseUrl = room.endpoint.optString("url"),
             user = room.endpoint.optString("user").takeIf { it.isNotBlank() },
@@ -866,13 +875,41 @@ class SyncManager {
         } finally { carryDepth.decrementAndGet(); refresh() }
     }
 
+    /** eusafe asked for its vault ([DeskVault.vaultRequests]): seconds, and nothing else is carried. */
+    suspend fun vaultAsked() {
+        val nth = DeskVault.vaultRequests.value
+        val said = carry("carrying eusafe's vault\u2026") {
+            syncVaultNow().also { o -> if (o.failed && DeskVault.why == null) DeskVault.why = o.note }
+        }
+        // (no connection: carry() ran nothing at all)
+        if (said == OFFLINE_NOTE) DeskVault.why = OFFLINE_MARK
+        DeskVault.vaultDone(nth)
+    }
+
+    /** eusafe asked for what it shares through rooms (its Travel; [DeskVault.peopleRequests]): the people pass of each such room, now. */
+    suspend fun peopleAsked() {
+        DeskVault.peopleRunning = true; DeskVault.peopleAsked = 0L
+        try { carry("carrying what eusafe shares with people\u2026") { syncPeopleNow() } } finally { DeskVault.peopleRunning = false }
+    }
+
+    /**
+     * EUSAFE'S ASKS, ANSWERED AS THEY COME, for as long as the caller lives: one collector each, conflated, never a
+     * restart (asks that arrive during a run make one more run, not one each; see the record's collector in runApp).
+     * The window runs this; so does the test that asks through the real socket.
+     */
+    suspend fun serveEusafe(): Unit = kotlinx.coroutines.coroutineScope {
+        launch { DeskVault.vaultRequests.collect { if (it > 0L) vaultAsked() } }
+        launch { DeskVault.peopleRequests.collect { if (it > 0L) peopleAsked() } }
+    }
+
     /** eusafe's vault both ways ([com.eumeter.eusync.core.VaultPass]), with the family pass's own agreements. Never throws for a failure of its own; a Stop is passed on. Called under [syncLock]. */
     private fun carryVault(room: DeskPrefs.Room): com.eumeter.eusync.core.SuitePass.Outcome {
         val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
         val state = DeskPrefs.loadSyncState(key)
         val startedAt = System.currentTimeMillis()
         val data = com.eumeter.desk.XdgPaths.data
-        DeskVault.running = true; DeskVault.asked = 0L; DeskVault.line = ""
+        // ("asked" is taken down when the run eusafe asked for ends, DeskVault.vaultDone: a second ask that came meanwhile stays said)
+        DeskVault.running = true; DeskVault.line = ""
         try {
         val outcome = runCatching {
             com.eumeter.eusync.core.VaultPass.run(
@@ -1036,18 +1073,12 @@ class SyncManager {
         val startedAt = System.currentTimeMillis()
         // what the room held for eusafe past what a pass brings in (PeoplePass, bounded): said in the history
         val leftOut = ArrayList<String>()
-        val outcome = runCatching {
-            com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
-            com.eumeter.eusync.core.PeoplePass.run(
-                eusafe, room.key, DeskSuite.peopleElsewhere(data), endpointFor(room), state,
-                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Room \u201C${room.name}\u201D, eusafe", op) },
-                onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
-                onRefused = { leftOut += it },
-            )
-        }.getOrElse { e ->
-            if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
-            com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
-        }
+        val outcome = com.eumeter.eusync.core.PeoplePass.carry(
+            eusafe, room.key, room.name, DeskSuite.peopleElsewhere(data), { endpointFor(room) }, state,
+            onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Room \u201C${room.name}\u201D, eusafe", op) },
+            onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+            onRefused = { leftOut += it },
+        )
         DeskPrefs.saveSyncState(key, state)
         // The feed is checked against what this pass took and sent. What was left where it is (too many, too large, more
         // than a pass brings) keeps the look owed: the next one is a full one again, as every one was before.
@@ -1463,10 +1494,6 @@ private const val SUITE_HISTORY_ROW = "family apps"
 /** eusafe's vault in the sync history (docs/EUSUITE.md; it goes with every run). */
 private const val VAULT_HISTORY_ROW = "eusafe's vault"
 
-/** eusafe asked for its vault to be carried now (the family socket's `vault` op): the nth request. */
-internal val vaultRequests = MutableStateFlow(0L)
-/** eusafe asked for what it shares through rooms to be carried now ([DeskVault], VaultCarry.PEOPLE). */
-internal val peopleRequests = MutableStateFlow(0L)
 
 /** A FULL check asked for while a run is in flight must not be lost to
  *  conflation behind a later quick ask — remembered here until a run
@@ -1928,24 +1955,9 @@ private fun runApp(args: Array<String>) = application {
             manager.syncRecord(main, thorough = !quick, quick = quick)
         }
     }
-    // EUSAFE'S VAULT, asked for by eusafe itself: seconds, and nothing else is carried.
-    val vaultRequest by vaultRequests.collectAsState()
-    LaunchedEffect(vaultRequest) {
-        if (vaultRequest <= 0L) return@LaunchedEffect
-        val said = manager.carry("carrying eusafe's vault\u2026") {
-            manager.syncVaultNow().also { o -> if (o.failed && DeskVault.why == null) DeskVault.why = o.note }
-        }
-        // (no connection: carry() ran nothing at all)
-        if (said == OFFLINE_NOTE) DeskVault.why = OFFLINE_MARK
-        DeskVault.asked = 0L
-    }
-    // WHAT EUSAFE SHARES THROUGH ROOMS, asked for by eusafe itself (its Travel): the people pass of each such room, now.
-    val peopleRequest by peopleRequests.collectAsState()
-    LaunchedEffect(peopleRequest) {
-        if (peopleRequest <= 0L) return@LaunchedEffect
-        DeskVault.peopleRunning = true; DeskVault.peopleAsked = 0L
-        try { manager.carry("carrying what eusafe shares with people\u2026") { manager.syncPeopleNow() } } finally { DeskVault.peopleRunning = false }
-    }
+    // EUSAFE'S VAULT, and WHAT EUSAFE SHARES THROUGH ROOMS (its Travel), asked for by eusafe itself: seconds, and
+    // nothing else is carried (SyncManager.serveEusafe).
+    LaunchedEffect(manager) { manager.serveEusafe() }
     // ONE COLLECTOR, CONFLATED — never a restart. This used to be a
     // LaunchedEffect keyed on the request: every new ask cancelled the
     // coroutine owning the run in flight (see carry) and started another

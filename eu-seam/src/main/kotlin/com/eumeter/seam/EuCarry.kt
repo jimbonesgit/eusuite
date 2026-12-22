@@ -2,9 +2,8 @@ package com.eumeter.seam
 
 import android.content.Context
 import android.os.Bundle
-import com.eumeter.common.CarryLent
+import com.eumeter.common.CarryDoor
 import com.eumeter.common.EuApps
-import com.eumeter.common.SafeFile
 import java.io.File
 
 /**
@@ -27,8 +26,8 @@ import java.io.File
  * A file is at most [MAX_BYTES] (a Binder call carries about a megabyte).
  */
 object EuCarry {
-    const val MAX_BYTES = 512 * 1024
-    val METHODS = listOf("carryList", "carryRead", "carryWrite", "carryDelete")
+    const val MAX_BYTES = CarryDoor.MAX_BYTES
+    val METHODS = CarryDoor.METHODS
 
     fun root(ctx: Context): File = File(ctx.filesDir, "carry")
 
@@ -54,64 +53,38 @@ object EuCarry {
     fun setWithout(ctx: Context, prefix: String?) = prefs(ctx).edit().apply { if (prefix == null) remove("without") else putString("without", prefix) }.apply()
     fun without(ctx: Context): String? = prefs(ctx).getString("without", null)
 
+    /** The door as it stands now: the folder, and the three switches ([CarryDoor], plain Kotlin, where the rules are). */
+    fun door(ctx: Context): CarryDoor = CarryDoor(root(ctx), enabled(ctx), only(ctx), without(ctx))
+
     /** Does a door narrowed to [only] and kept out of [without] let [relpath] through? */
-    fun lets(only: String?, without: String?, relpath: String?): Boolean =
-        relpath != null && (only == null || relpath.startsWith(only)) && (without == null || !relpath.startsWith(without))
+    fun lets(only: String?, without: String?, relpath: String?): Boolean = CarryDoor.lets(only, without, relpath)
 
     /** What to list in hello when on. */
-    fun offers(ctx: Context): List<String> = if (!enabled(ctx)) emptyList() else
-        METHODS + listOfNotNull(only(ctx)?.let { "$ONLY_MARK$it" }, without(ctx)?.let { "$NOT_MARK$it" })
+    fun offers(ctx: Context): List<String> = door(ctx).offers()
     /**
      * Said in hello beside the methods when the door is narrowed ([setOnly]): "carryOnly:with/". eusync then carries
      * only that part through the door and keeps the rest in its own folder (2026-12-21, a hostile pass: told nothing,
      * it wrote the vault's files into a door that refuses them, and every vault and family pass failed).
      */
-    const val ONLY_MARK = "carryOnly:"
+    const val ONLY_MARK = CarryDoor.ONLY_MARK
     /** Said in hello when a part is kept out ([setWithout]): "carryNot:with/". eusync then runs no pass for that part. */
-    const val NOT_MARK = "carryNot:"
+    const val NOT_MARK = CarryDoor.NOT_MARK
 
     /** The file [relpath] names inside the folder, or null when it would step outside it. */
-    fun resolve(root: File, relpath: String?): File? {
-        if (relpath.isNullOrBlank() || relpath.startsWith("/") || relpath.split('/').any { it == ".." || it.isEmpty() }) return null
-        val f = File(root, relpath)
-        return f.takeIf { it.canonicalPath.startsWith(root.canonicalPath + File.separator) }
-    }
+    fun resolve(root: File, relpath: String?): File? = CarryDoor.resolve(root, relpath)
 
     /** Every file under [root]: relpath → "size:mtime". */
-    fun list(root: File): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        fun walk(dir: File, prefix: String) {
-            for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
-                if (f.name.startsWith(".") && f.name.endsWith(".part")) continue   // a write in flight
-                val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
-                if (f.isDirectory) walk(f, rel) else if (f.name != CarryLent.FILE) out[rel] = CarryLent.stat(rel, f.length()) ?: "${f.length()}:${f.lastModified()}"
-            }
-        }
-        walk(root, "")
-        return out
-    }
+    fun list(root: File): Map<String, String> = CarryDoor.list(root)
 
-    /** The answer to a carry method; null when it isn't one, it's off, or [caller] isn't eusync. */
+    /** The answer to a carry method; null when it isn't one, it's off, or [caller] isn't eusync. What is answered is [CarryDoor]'s. */
     fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
-        if (method !in METHODS || !enabled(ctx) || caller != EuApps.EUSYNC.androidPackage) return null
-        val root = root(ctx).apply { mkdirs() }
-        val only = only(ctx)
-        val without = without(ctx)
-        if ((only != null || without != null) && method != "carryList" && !lets(only, without, arg)) return null
+        if (method !in METHODS || caller != EuApps.EUSYNC.androidPackage) return null
+        val door = door(ctx)
         return when (method) {
-            "carryList" -> Bundle().apply { putString("files", list(root).entries.filter { lets(only, without, it.key) }.joinToString("\n") { "${it.key}\t${it.value}" })
-                // large files lent in pieces: a line each, and not one a piece (CarryLent)
-                if (only == null) CarryLent.pack(root).takeIf { it.isNotEmpty() }?.let { putString("lent", it) }
-            }
-            "carryRead" -> resolve(root, arg)?.takeIf { it.isFile && it.length() <= MAX_BYTES }?.let { Bundle().apply { putByteArray("bytes", it.readBytes()) } }
-                ?: arg?.let { CarryLent.bytes(root, it) }?.let { Bundle().apply { putByteArray("bytes", it) } }
-            "carryWrite" -> {
-                val f = resolve(root, arg) ?: return null
-                val bytes = extras?.getByteArray("bytes")?.takeIf { it.size <= MAX_BYTES } ?: return null
-                SafeFile.write(f, bytes)
-                Bundle().apply { putBoolean("ok", true) }
-            }
-            "carryDelete" -> { resolve(root, arg)?.delete(); Bundle().apply { putBoolean("ok", true) } }
+            "carryList" -> door.list()?.let { l -> Bundle().apply { putString("files", l.files); l.lent?.let { putString("lent", it) } } }
+            "carryRead" -> door.read(arg)?.let { Bundle().apply { putByteArray("bytes", it) } }
+            "carryWrite" -> if (door.write(arg, extras?.getByteArray("bytes"))) Bundle().apply { putBoolean("ok", true) } else null
+            "carryDelete" -> if (door.delete(arg)) Bundle().apply { putBoolean("ok", true) } else null
             else -> null
         }
     }

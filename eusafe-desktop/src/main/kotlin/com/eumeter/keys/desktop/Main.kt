@@ -84,6 +84,11 @@ class DesktopPlatform(
      * must never empty the real one.
      */
     val opened: OpenedFiles = OpenedFiles(if (dataDir == xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe")) OpenedFiles.defaultRoot() else File(dataDir, "opened")),
+    /**
+     * The installed eusync, started in the tray when the person wants the vault carried and none answers. A test that
+     * runs this platform on its real folders names a file that is not there: no program is ever started by a test.
+     */
+    private val eusyncProgram: File = File("/opt/eusync/bin/eusync"),
     /** Hands an unsealed copy to the program the person's desktop opens such a file with; null once handed over, else why not. */
     private val handOver: (File) -> String? = OpenedFiles::handOver,
 ) : LockPlatform {
@@ -174,7 +179,6 @@ class DesktopPlatform(
 
     /** The real eusafe of this person; one made on other folders (the tests) asks no program anything. */
     private val real get() = dataDir == xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe")
-    private val eusyncProgram = File("/opt/eusync/bin/eusync")
 
     override suspend fun eusyncVault(carry: Boolean): com.eumeter.common.VaultCarry.State? = eusyncVaultAct(if (carry) com.eumeter.common.VaultCarry.CARRY else com.eumeter.common.VaultCarry.STATE)
 

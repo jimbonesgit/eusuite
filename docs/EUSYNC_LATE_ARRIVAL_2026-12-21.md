@@ -12,6 +12,10 @@ ways fit what is known, what was changed, and what to look at on the phone.
 only record of its own runs. What follows ranks the ways; the phone's history
 (last section) settles it.
 
+**Since 2026-12-22 it is explained** (the section "Answered" near the end):
+Jim confirmed that the phone's battery was low that evening, and the timed
+look then asked for a battery that is not low.
+
 ## What is known
 
 From the computer's own history (`~/.config/eusync/sync-log.json`; times,
@@ -326,6 +330,31 @@ returns retry; nothing cancels the timed lanes.
   is made to a public service from tests).
 - The gap row is the phone's; the computer has the span and the kept words but
   no gap row.
+
+## Answered: the battery was low (Jim, 2026-12-22)
+
+Jim, 2026-12-22: the phone's battery was low on 2026-12-21 between 18:00 and
+19:39.
+
+That is the first cause under "If the passes did not run", the one that needs
+no fault anywhere. The timed pass was asked for with "battery not low", a
+condition eusync set itself, and Unrestricted does not lift it. With the
+battery low and the phone off the charger, Android started no 15-minute look
+at all. What the computer had sent between 18:06 and 18:36 waited in the
+folder until the press at 19:39. It fits everything that is known: nothing
+from the phone reached the computer after 17:32, the phone's history has no
+row from 18:00, and the row at 19:39 says "1 down".
+
+The condition is gone from the 15-minute look since the same evening (commit
+75f919be, "the look every 15 minutes does not wait for a charged battery"):
+that look is two small requests and now needs the network only. The six-hourly
+pass and the books' lane still wait for a battery that is not low.
+
+What this is and is not: it is Jim's word on the battery, joined to what the
+code did. Nothing was measured on the phone, because the build it had could
+not show a pass that did not run. The builds since can (the gap row, and the
+LATE line with the battery level). The other faults found on the way were real
+and stay fixed; none of them is needed to explain that evening.
 
 ## What to look at on the phone now
 

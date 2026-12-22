@@ -12,15 +12,6 @@ you say nothing, the answer named is the one in force.
 | Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
 
-**Yours to decide: should Travel also clear what eusync's own history says about sharing?** Travel now takes
-what you share through a room off the device (built 22 December, [the updates](FOR_JIM_UPDATES.md)). eusafe then
-holds nothing that says you shared, and eusync forgets its list of the shared files. eusync's history still has
-its rows for that room ("eusafe, shared with people here: 2 changes pulled", with file names that are only
-numbers), and it still lists the room itself. Clearing those rows would leave a history with a hole in it, and
-eusync is a separate app that a person looking through the phone can open anyway. My advice is no: leave eusync's
-history as it is, as it already is for the vault. Until you say, that is how it stays.
-
-
 ## B. Answer these (a word each is enough)
 
 **B1. eumail jumping out of the browser tab on Send** (not proved; these settle it):

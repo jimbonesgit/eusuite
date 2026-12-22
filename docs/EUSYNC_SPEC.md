@@ -264,6 +264,12 @@ the engine (`eusync-core`) is under test.
   folded row's span, keeps a quiet row's words (`SyncNote.shown`) and writes a
   gap row (`SyncNote.gapNote`); eumeter's hourly pass at open waits for
   eusync's report. docs/EUSYNC_LATE_ARRIVAL_2026-12-21.md, "Second round".
+- **Explained, 2026-12-22.** Jim confirmed that the phone's battery was low on
+  2026-12-21 between 18:00 and 19:39. The timed pass was asked for with
+  "battery not low", so no 15-minute look ran in that time and what the
+  computer had sent waited for a press. Commit 75f919be took that condition
+  off the 15-minute look (it needs the network only); the six-hourly pass and
+  the books' lane keep it. The same note, "Answered".
 
 ## 11. The cheap look: one small request when nothing moved (2026-12-21)
 
@@ -411,6 +417,23 @@ people agreements of every room are forgotten, file and all (asked at LEAVE,
 and at each run's people pass): they named the collection files this device
 held. Back from the trip the pass finds nothing here and brings everything
 from the room; carry mode never deletes for being absent.
+
+The answer to eusafe's ask is one piece of plain Kotlin for the phone and the
+computer (`eusync-core` `VaultAsk`; the phone's `VaultDoor` and the computer's
+`DeskVault` give it their store, their way of starting a run and their way to
+eusafe's folder), and a room's pass as an app makes it is `PeoplePass.carry`
+for both. So the tests run what the apps run (docs/EUSAFE.md §14.31):
+`VaultAskTest` for the rules, and eusafe-desktop's `TravelRoomsFlowTest` and
+`TravelRoomsWiringTest` for the whole trip, the second with eusync-desktop's
+own `DeskVault`, `DeskPrefs` and `SyncManager` asked over the family socket in
+a home of the test's own. For that, `SyncManager` takes a storage and the
+answer to "is there a connection?" from whoever makes it (the program gives
+neither, and so uses WebDAV or Drive and its own check), and eusafe's two asks
+are answered by `SyncManager.serveEusafe`, one conflated collector each.
+A room this device was removed from is not sent to, and what waits for it
+counts as waiting (it said "nothing waits" until 2026-12-22, so Travel took
+unsent lines off without asking). eusync's history is left as it is by Travel
+(Jim, 2026-12-22).
 
 ### The run line
 

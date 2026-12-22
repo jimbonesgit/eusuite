@@ -31,6 +31,8 @@ dependencies {
     // reading codes, and eusync for its invite). An encoder: no camera, no network.
     implementation("com.google.zxing:core:3.5.3")
     testImplementation(project(":eusync-core"))   // the whole way of a vault between two devices (VaultOnItsWayTest)
+    // eusync on the computer itself, asked over the family socket as the installed eusafe asks it (TravelRoomsWiringTest)
+    testImplementation(project(":eusync-desktop"))
     testImplementation(libs.junit)
 }
 
@@ -104,4 +106,26 @@ compose.desktop {
 // ModelFlowTest renders the main screens to PNGs when -Peusafe.shots=<dir> is given.
 tasks.test {
     (project.findProperty("eusafe.shots") as String?)?.let { systemProperty("eusafe.shots", it) }
+    // A HOME OF THE TESTS' OWN. A test that runs the family's real desktop programs together (eusafe asking eusync over
+    // the family socket, TravelRoomsWiringTest) reads and writes where those programs keep their settings. That is
+    // never the person's: settings, data, the socket folder and the home folder itself are folders made new for each
+    // run, and such a test refuses to start anywhere else. The socket folder is short on purpose (a socket's path
+    // holds 108 bytes).
+    val home = layout.buildDirectory.dir("test-home").get().asFile
+    val run = File(System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() } ?: System.getProperty("java.io.tmpdir"), "eusafe-test-run")
+    doFirst {
+        home.deleteRecursively(); run.deleteRecursively()
+        listOf("config", "data", "cache").forEach { File(home, it).mkdirs() }
+        run.mkdirs()
+        run.setReadable(false, false); run.setWritable(false, false); run.setExecutable(false, false)
+        run.setReadable(true, true); run.setWritable(true, true); run.setExecutable(true, true)
+    }
+    doLast { run.deleteRecursively() }
+    systemProperty("user.home", home.path)
+    systemProperty("eu.test.home", home.path)
+    systemProperty("eu.test.run", run.path)
+    environment("XDG_CONFIG_HOME", File(home, "config").path)
+    environment("XDG_DATA_HOME", File(home, "data").path)
+    environment("XDG_CACHE_HOME", File(home, "cache").path)
+    environment("XDG_RUNTIME_DIR", run.path)
 }

@@ -2,7 +2,7 @@ package com.eumeter.eusync
 
 import android.content.Context
 import android.os.Bundle
-import com.eumeter.common.CarryLent
+import com.eumeter.common.CarryDoor
 import com.eumeter.common.EuApps
 import com.eumeter.eusync.core.CarryPort
 import com.eumeter.eusync.core.LocalTree
@@ -28,10 +28,8 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
     override fun list(): Map<String, String>? =
         EuSeam.call(ctx, app, "carryList", timeoutMs = 5_000)?.let { b ->
             want = b.getString("want")
-            b.getString("files")?.let { text ->
-                // what it lends in pieces (CarryLent), under the files that are really there
-                CarryLent.expand(CarryLent.unpack(b.getString("lent"))) + text.lineSequence().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
-            }
+            // what it lends in pieces (CarryLent), under the files that are really there
+            b.getString("files")?.let { text -> CarryDoor.parse(text, b.getString("lent")) }
         }
 
     override fun read(relpath: String): ByteArray? =
@@ -53,7 +51,7 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
             if (!EuSeam.installed(ctx, EuApps.EUSAFE)) return null
             val hello = EuSeam.hello(ctx, EuApps.EUSAFE, timeoutMs = 5_000) ?: throw java.io.IOException("eusafe did not answer")
             // narrowed to its shared rooms (EuCarry.ONLY_MARK): the vault is not let through, so it waits in eusync's folder
-            return if ("carryList" in hello.offers && hello.offers.none { it.startsWith(EuCarry.ONLY_MARK) }) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+            return if (CarryDoor.whole(hello.offers)) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
         }
 
         /**
@@ -63,7 +61,7 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
          */
         fun eusafe(ctx: Context): LocalTree? {
             val offers = EuSeam.hello(ctx, EuApps.EUSAFE)?.offers ?: return null
-            return if ("carryList" in offers && (EuCarry.NOT_MARK + com.eumeter.eusync.core.PeoplePass.WITH + "/") !in offers) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+            return if (CarryDoor.carries(offers, com.eumeter.eusync.core.PeoplePass.WITH + "/")) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
         }
 
         /** eubooks' carry folder, when eubooks is here and lets eusync carry; null otherwise. */

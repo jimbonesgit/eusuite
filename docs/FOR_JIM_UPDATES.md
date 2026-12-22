@@ -145,10 +145,30 @@ advised (detail: docs/EUSAFE.md §14.29):
   folder whether or not you had said yes to sharing through a room. It no longer can: eusafe's door keeps that
   folder out until you say yes. Install eusafe and eusync together: an older eusync beside the new eusafe says
   in its history that eusafe's part of a shared room stopped.
-- One new question from it is [yours to decide](FOR_JIM_DECISIONS.md): whether Travel should also clear eusync's
-  history. Advice: no.
-- Not tried: anything against Google Drive, a phone, any of these pages on a real screen, Travel with the real
-  eusync running.
+- **You, 22 December, two answers.** Travel leaves eusync's history as it is (it still says that a sync for
+  that room moved something, with file names that are only numbers, and it still lists the room). And the
+  trusted people page keeps its line about on whose phone or computer to type the pieces.
+- **"The left undone stuff should be closed up": done for Travel** (docs/EUSAFE.md §14.31). My last report said
+  that eusync's own part of Travel was only compiled, not run. It is run now. On the computer the test starts the
+  real eusafe and the real eusync parts side by side, in folders of its own (never yours), and eusafe asks eusync
+  the way the installed programs do; the whole trip, every "cannot send" and the return pass. For the phone, the
+  rules that decide (what eusafe's door lets through, which wish opens it, what eusync answers) were moved out of
+  the Android code into plain code that phone and computer both use, and the same trip is run through them. What
+  stays unrun is the thin Android layer under them: a test on a computer cannot run it.
+- **It found two things, both fixed.** On a phone, if you had been removed from a shared room and had changed
+  something for it, eusync said nothing was waiting, so Travel took the unsent change off without asking. It
+  now tells you and asks, like every other "cannot send". On the computer, two asks from eusafe close together
+  could show "not running" for a moment between them; they no longer can.
+- Not tried: anything against Google Drive, a phone, any of these pages on a real screen, Travel between the
+  installed eusafe and eusync in your own session.
+
+## eusync, 22 December: the late evening of 21 December is explained
+
+You confirmed that the phone's battery was low on 21 December between 18:00 and 19:39. That explains it without
+any fault: the 15-minute check asked Android for a battery that is not low, so with a low battery and no charger
+it did not run at all, and what the computer had sent waited until you pressed. That condition was taken off the
+15-minute check the same evening (it is two small requests). The six-hourly check and the books still wait for a
+battery that is not low. Written down in docs/EUSYNC_LATE_ARRIVAL_2026-12-21.md ("Answered") and eusync's spec §10.
 
 ## eusafe, 15 and 16 December
 

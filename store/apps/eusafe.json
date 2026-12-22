@@ -267,6 +267,7 @@
     "What you share with someone through a room of eusync's is checked for nearly nothing while nothing changes. A change still goes with the next sync.",
     "Travel also takes what you share through a room off the device. eusync first sends what you last changed; if it cannot, eusafe tells you and takes nothing off unless you say so. Back home, eusafe's first page offers to switch sharing through a room on again, and everything returns.",
     "On a phone, eusync can no longer put the names of your shared rooms into eusafe's folder before you have said yes to sharing through a room.",
+    "Travel, when you were removed from a shared room and had changed something for it: eusafe now tells you it could not be sent and asks, as it does whenever eusync cannot send.",
     "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it. What it looks for is said inside the field."
    ]
   },

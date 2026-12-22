@@ -1,6 +1,7 @@
 package com.eumeter.keys
 
 import android.content.Context
+import com.eumeter.keys.core.CarryWishes
 import com.eumeter.seam.EuCarry
 
 /**
@@ -16,52 +17,39 @@ import com.eumeter.seam.EuCarry
  * copy left in the folder by a switch since turned off stay where they are, unseen.
  */
 object CarryWants {
-    const val PROTECT = "protect"
-    const val VAULT = "vault"
-    const val PEOPLE = "people"
+    const val PROTECT = CarryWishes.PROTECT
+    const val VAULT = CarryWishes.VAULT
+    const val PEOPLE = CarryWishes.PEOPLE
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("eusafe-carry-wants", Context.MODE_PRIVATE)
 
-    fun set(ctx: Context, who: String, on: Boolean) {
+    /** The rules ([CarryWishes], plain Kotlin in eusafe-core, run by its tests) over this phone's preferences and its door's switches. */
+    private fun wishes(ctx: Context): CarryWishes {
         val p = prefs(ctx)
-        // Before the vault could be carried there was one wish, Protect's, and the door's own switch said it.
-        if (!p.contains(PROTECT)) p.edit().putBoolean(PROTECT, EuCarry.enabled(ctx) && !p.getBoolean(VAULT, false)).apply()
-        if (p.contains(who) && p.getBoolean(who, false) == on) { sync(ctx); return }
-        p.edit().putBoolean(who, on).apply()
-        sync(ctx)
+        return CarryWishes(
+            object : CarryWishes.Said {
+                override fun get(who: String): Boolean? = if (p.contains(who)) p.getBoolean(who, false) else null
+                override fun put(who: String, on: Boolean?) { p.edit().apply { if (on == null) remove(who) else putBoolean(who, on) }.apply() }
+            },
+            object : CarryWishes.Door {
+                override var on: Boolean get() = EuCarry.enabled(ctx); set(v) { EuCarry.setEnabled(ctx, v) }
+                override var only: String? get() = EuCarry.only(ctx); set(v) { EuCarry.setOnly(ctx, v) }
+                override var without: String? get() = EuCarry.without(ctx); set(v) { EuCarry.setWithout(ctx, v) }
+            },
+        )
     }
+
+    fun set(ctx: Context, who: String, on: Boolean) = wishes(ctx).set(who, on)
 
     /** [who]'s wish is off and was never said (Travel: no "no" is left behind that a person did not say). The door follows. */
-    fun forget(ctx: Context, who: String) {
-        prefs(ctx).edit().remove(who).apply()
-        sync(ctx)
-    }
+    fun forget(ctx: Context, who: String) = wishes(ctx).forget(who)
 
     /** What was said to [who]'s wish: null when it was never said. */
-    fun said(ctx: Context, who: String): Boolean? = prefs(ctx).let { if (it.contains(who)) it.getBoolean(who, false) else null }
+    fun said(ctx: Context, who: String): Boolean? = wishes(ctx).said(who)
 
     /**
      * The door as the wishes stand. Also asked each time the door answers (FamilyOffers), so an eusafe updated over an
      * older one, whose door was set before `with/` could be kept out, is right from its first answer.
      */
-    fun settle(ctx: Context) {
-        val p = prefs(ctx)
-        // (as in [set]: before the vault could be carried there was one wish, Protect's, and the door's own switch said it)
-        if (!p.contains(PROTECT)) p.edit().putBoolean(PROTECT, EuCarry.enabled(ctx) && !p.getBoolean(VAULT, false)).apply()
-        sync(ctx)
-    }
-
-    private fun sync(ctx: Context) {
-        val p = prefs(ctx)
-        val whole = p.getBoolean(PROTECT, false) || p.getBoolean(VAULT, false)
-        val people = p.getBoolean(PEOPLE, false)
-        val want = whole || people
-        val only = if (whole) null else "with/"
-        // open for the backups or the vault while sharing through a room is off, never said, or taken off for a trip:
-        // `with/` is kept out, so eusync names no room there and brings no collection (it did, until 2026-12-22)
-        val without = if (whole && !people) "with/" else null
-        if (EuCarry.only(ctx) != only) EuCarry.setOnly(ctx, only)
-        if (EuCarry.without(ctx) != without) EuCarry.setWithout(ctx, without)
-        if (EuCarry.enabled(ctx) != want) EuCarry.setEnabled(ctx, want)
-    }
+    fun settle(ctx: Context) = wishes(ctx).settle()
 }

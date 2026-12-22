@@ -16,14 +16,21 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import com.eumeter.common.CarryDoor
 import com.eumeter.common.VaultCarry
-import com.eumeter.eusync.core.CarryFolderTree
+import com.eumeter.eusync.core.CarryPort
 import com.eumeter.eusync.core.Digest
 import com.eumeter.eusync.core.Endpoint
 import com.eumeter.eusync.core.FileState
 import com.eumeter.eusync.core.FileTree
+import com.eumeter.eusync.core.LocalTree
 import com.eumeter.eusync.core.PeoplePass
+import com.eumeter.eusync.core.PortTree
+import com.eumeter.eusync.core.SuitePass
+import com.eumeter.eusync.core.VaultAsk
 import com.eumeter.eusync.core.VaultPass
+import com.eumeter.keys.core.CarryFolder
+import com.eumeter.keys.core.CarryWishes
 import com.eumeter.keys.core.DeviceRecord
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.PersonCode
@@ -33,9 +40,11 @@ import com.eumeter.keys.ui.LockPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,19 +55,24 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
- * TRAVEL ON A DEVICE THAT SHARES THROUGH A ROOM (Jim, 2026-12-22; docs/EUSAFE.md §14.30). Travel takes `with/` off the
- * device too: eusync first sends what waits there for the room, sharing through a room is switched off as if never
- * asked, the folder is removed, and on return eusafe offers to switch it on again and everything comes back.
+ * TRAVEL ON A DEVICE THAT SHARES THROUGH A ROOM (Jim, 2026-12-22; docs/EUSAFE.md §14.30, §14.31). Travel takes `with/`
+ * off the device too: eusync first sends what waits there for the room, sharing through a room is switched off as if
+ * never asked, the folder is removed, and on return eusafe offers to switch it on again and everything comes back.
  *
- * The eusafes are real, and so are eusync's passes ([VaultPass] for the vault, [PeoplePass] for the room); the record's
- * storage and the room's storage are memory. What stands in for the eusync APP is the small part around the passes:
- * its answer to eusafe's questions, and its forgetting of the people agreements once it has left and eusafe carries
- * nothing of `with/` (phone `RoomSync.forgetPeople`, computer `DeskVault.forgetPeople`). Made-up people throughout.
+ * THE SAME PATHS, RUN TWICE, each through the wiring the device really has. Nothing of eusync is stood in for:
+ *  - [TravelRoomsFlowTest]: the travelling device is a PHONE. eusafe's wishes set its door ([CarryWishes], what the
+ *    phone's CarryWants runs), eusync reaches eusafe's folder only through that door ([CarryDoor], what eu-seam's
+ *    EuCarry answers) as a [PortTree], and eusafe's ask is answered by [VaultAsk], what the phone's VaultDoor runs.
+ *  - [TravelRoomsWiringTest]: the travelling device is THIS COMPUTER. The real eusafe platform asks over the real
+ *    family socket; eusync-desktop's own DeskVault answers from its own settings (DeskPrefs) and its own SyncManager
+ *    runs the passes, all in a home of the test's own (never the person's).
+ * The passes are eusync-core's ([VaultPass], [PeoplePass]); the record's storage and the room's are memory. What a
+ * test on a computer cannot run of the phone is said in docs/EUSAFE.md §14.31. Made-up people throughout.
  */
-class TravelRoomsFlowTest {
+abstract class TravelRoomsScenarios {
     @get:Rule val tmp = TemporaryFolder()
 
-    private class Cloud : Endpoint {
+    protected class Cloud : Endpoint {
         val files = sortedMapOf<String, ByteArray>(); private val dirs = sortedSetOf<String>()
         override val rootRef = ""
         private fun at(d: String, n: String) = if (d.isEmpty()) n else "$d/$n"
@@ -74,14 +88,27 @@ class TravelRoomsFlowTest {
         @Synchronized override fun delete(ref: String) { files.remove(ref) }
     }
 
-    private val roomKey = "a made-up room"
-    private val roomName = "Flat 3"
-    private val tag = PeoplePass.tag(roomKey)
-    private val pin = "271828"
+    /** One device's line to a storage: it fails, as a storage that cannot be reached does, while [down] says so. */
+    protected class Line(private val cloud: Cloud, private val down: () -> Boolean) : Endpoint {
+        private fun <T> up(f: () -> T): T { if (down()) throw java.io.IOException("made-up: the storage cannot be reached"); return f() }
+        override val rootRef get() = cloud.rootRef
+        override fun list(dirRef: String) = up { cloud.list(dirRef) }
+        override fun download(ref: String) = up { cloud.download(ref) }
+        override fun uploadNew(dirRef: String, name: String, bytes: ByteArray) = up { cloud.uploadNew(dirRef, name, bytes) }
+        override fun uploadUpdate(ref: String, bytes: ByteArray) = up { cloud.uploadUpdate(ref, bytes) }
+        override fun createDir(parentRef: String, name: String) = up { cloud.createDir(parentRef, name) }
+        override fun delete(ref: String) = up { cloud.delete(ref) }
+    }
+
+    /** (new for every test: eusync's settings on the computer are one place for all of them) */
+    protected val recordKey = "a made-up record " + java.util.UUID.randomUUID()
+    protected val roomKey = "a made-up room " + java.util.UUID.randomUUID()
+    protected val roomName = "Flat 3"
+    protected val tag = PeoplePass.tag(roomKey)
 
     /** What a page says, composed off screen: every text on it, a dialog's too. */
     @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
-    private fun wordsOf(wait: String? = null, content: @Composable () -> Unit): String = runBlocking(Dispatchers.Swing) {
+    protected fun wordsOf(wait: String? = null, content: @Composable () -> Unit): String = runBlocking(Dispatchers.Swing) {
         val owners = LinkedHashSet<SemanticsOwner>()
         val ctx = object : PlatformContext by PlatformContext.Empty {
             override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
@@ -107,81 +134,223 @@ class TravelRoomsFlowTest {
             words()
         } finally { scene.close() }
     }
-    private fun travelPage(d: Device) = wordsOf(wait = "Coming back") { com.eumeter.keys.ui.TravelPage(d.m, {}, {}, {}) }
-    private fun home(d: Device) = wordsOf { com.eumeter.keys.ui.HomeScreen(d.m, {}, {}, {}) }
-    private val ROW = "Sharing through a room is off on this phone: switch it on again"
+    protected fun travelPage(d: Device) = wordsOf(wait = "Coming back") { com.eumeter.keys.ui.TravelPage(d.m, {}, {}, {}) }
+    protected fun home(d: Device) = wordsOf { com.eumeter.keys.ui.HomeScreen(d.m, {}, {}, {}) }
+    private fun row(d: Device) = "Sharing through a room is off on this ${d.word}: switch it on again"
 
-    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(15) } }
-    private fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
+    protected fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(15) } }
+    protected fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
 
-    /** One device: a real eusafe, and beside it what eusync keeps and answers. [vault]: the person's record; [room]: the shared room's own storage. */
-    private inner class Device(val name: String, val vault: Cloud, val room: Cloud) {
-        val data: File = tmp.newFolder("$name-data")
-        val config: File = tmp.newFolder("$name-config")
-        val keptDir: File = tmp.newFolder("$name-kept")
-        private val kept = FileTree(keptDir)
-        private val peopleKept = FileTree(tmp.newFolder("$name-people-kept"))
-        private val agreed = HashMap<String, FileState>()
-        /** eusync's people agreements for the room: which collection files this device held, by id, size and time. */
-        val peopleAgreed = HashMap<String, FileState>()
-        val phone = PhoneFlowTest.FakePhone(config, data).also { it.hasFinger = false; it.eusync = true }
+    /** One device: a real eusafe, and the eusync beside it. [vault]: the person's record; [room]: the shared room's own storage. */
+    protected abstract inner class Device(val name: String, val vault: Cloud, val room: Cloud) {
+        abstract val word: String
+        /** What opens eusafe here: a PIN on the phone, a passphrase on the computer. */
+        abstract val secret: String
+        abstract val data: File
+        abstract val config: File
+        /** eusafe's platform on this device, as the device has it. */
+        protected abstract val base: LockPlatform
         /** eusync cannot reach the room's storage. */
-        var roomOffline = false
-        /** An eusync from before the question: it answers, and does not say whether something shared waits. */
-        var oldEusync = false
+        @Volatile var roomOffline = false
+        /** This device has no connection at all: eusync runs nothing. */
+        @Volatile var noConnection = false
+        /** An eusync from before the question: it does not know the word, and does not say whether something shared waits. */
+        @Volatile var oldEusync = false
         /** eusync gives no answer to the new question. */
-        var silent = false
+        @Volatile var silent = false
         /** The device's record cannot be written (once): a Travel stopped half-way, after sharing through a room was taken off. */
-        var breakSave = false
-        var at = 0L; var why: String? = null
-        private val carry get() = File(data, "carry")
-        /** eusync's own question: does eusafe let it carry anything of `with/`? (the mark on a computer, the door on a phone) */
-        private fun shares() = phone.said == true
-        @Synchronized fun quick() {
-            val o = VaultPass.run(carry.takeIf { it.isDirectory }?.let(::CarryFolderTree), kept, vault, agreed)
-            why = VaultPass.problem(o); if (why == null) at = System.currentTimeMillis()
-        }
+        @Volatile var breakSave = false
+        protected val vaultLine = Line(vault) { false }
+        protected val roomLine = Line(room) { roomOffline }
+
+        /** eusync's vault pass, as a run makes it. */
+        abstract fun quick()
         /** eusync's people pass for the room, as a run makes it. */
-        @Synchronized fun people() {
-            if (!shares()) { if (VaultPass.left(kept)) peopleAgreed.clear(); return }
-            if (roomOffline) return
-            val tree = CarryFolderTree(carry)
-            PeoplePass.announce(tree, roomKey, roomName)
-            val o = PeoplePass.run(tree, roomKey, peopleKept, room, peopleAgreed)
-            assertFalse(o.error?.toString(), o.failed)
-        }
-        fun peopleWaiting(): Boolean = shares() && PeoplePass.waiting(CarryFolderTree(carry).statAll(), roomKey, peopleAgreed)
-        private fun said() = VaultCarry.State(true, false, carry.takeIf { it.isDirectory }?.let { VaultPass.waiting(CarryFolderTree(it), agreed) }, at, why,
-            stored = VaultPass.stored(agreed, at), left = VaultPass.left(kept) && !VaultPass.keeps(kept), people = if (oldEusync) null else peopleWaiting())
-        val platform = object : LockPlatform by phone {
-            override fun carryDir(): File = File(data, "carry")
-            override fun saveDevice(record: DeviceRecord) { if (breakSave) { breakSave = false; throw java.io.IOException("made-up: the record could not be written") }; phone.saveDevice(record) }
+        abstract fun people()
+        abstract fun peopleWaiting(): Boolean
+        /** eusync holds no list of the shared files it carried here. */
+        abstract fun agreedForgotten(): Boolean
+        /** eusync was told to let go of the vault here. */
+        abstract fun left(): Boolean
+        /** Through a room: off, and as if never asked, in whatever this device keeps the answer in. */
+        abstract fun wishForgotten()
+        /** eusync's own folders here that a seized device would give up with eusafe's. */
+        abstract fun eusyncKeeps(): List<File>
+        /** The end of a test: this device's eusafe stops (the computer's folders are the next test's too). */
+        open fun close() { scope.cancel() }
+        /** How eusync stands here, for a failed check's words. */
+        open fun eusyncStands(): String = ""
+
+        // The faults a test sets are set HERE, at the edge, and nowhere inside: the device's own wiring is whole.
+        val platform: LockPlatform by lazy { object : LockPlatform by base {
+            override fun saveDevice(record: DeviceRecord) { if (breakSave) { breakSave = false; throw java.io.IOException("made-up: the record could not be written") }; base.saveDevice(record) }
             override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? = eusyncVaultAct(if (carry) VaultCarry.CARRY else VaultCarry.STATE)
             override suspend fun eusyncVaultAct(act: String): VaultCarry.State? {
                 if (silent && act == VaultCarry.PEOPLE) return null
-                if (act == VaultCarry.LEAVE) { VaultPass.leave(kept); if (!shares()) peopleAgreed.clear() }
-                if (act == VaultCarry.TAKE) VaultPass.take(kept)
-                if (act == VaultCarry.CARRY || act == VaultCarry.TAKE) quick()
-                if (act == VaultCarry.PEOPLE && !oldEusync) people()   // (an older eusync does not know the word, and does nothing for it)
-                return VaultCarry.parse(said().toJson())
+                // (an older eusync does not know the word: it says how the vault stands, does nothing more, and says nothing of what is shared)
+                if (oldEusync) return base.eusyncVaultAct(if (act == VaultCarry.PEOPLE) VaultCarry.STATE else act)?.copy(people = null)
+                return base.eusyncVaultAct(act)
             }
-        }
+        } }
         /** Something the model did not catch: a test must not pass, or fail in other words, over it. */
         @Volatile var crashed: Throwable? = null
-        val m = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> crashed = e })).also { it.start() }
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> crashed = e })
+        val m: LockModel by lazy { LockModel(platform, scope).also { it.start() } }
         /** How this device stands, for a failed check's words. */
-        fun stands() = "notice=${m.notice} | waits=${m.travelWaits} | folder=${m.record?.folderRef} | people=${m.peopleCarry} | logins=${titles()} | left=${VaultPass.left(kept)} | crashed=${crashed?.stackTraceToString()?.take(1500)}"
+        fun stands() = "notice=${m.notice} | waits=${m.travelWaits} | folder=${m.record?.folderRef} | people=${m.peopleCarry} | logins=${titles()} | left=${left()} | eusync said ${m.eusync} | ${eusyncStands()} | crashed=${crashed?.stackTraceToString()?.take(1500)}"
         /** The logins here (a vault that shares also keeps its people as entries of their own kind). */
         fun titles() = m.vault.live.filter { it.current.kind == com.eumeter.keys.core.EntryVersion.KIND_LOGIN }.map { it.current.title }.toSet()
         fun withDir() = File(data, "carry/with")
-        /** Every file on this device that is eusafe's or eusync's, by path and as text. */
-        fun everything(): List<Pair<String, String>> = listOf(data, config, keptDir).flatMap { root ->
+        /** Every file on this device that is eusafe's, or eusync's own keeping, by path and as text. */
+        fun everything(): List<Pair<String, String>> = (listOf(data, config) + eusyncKeeps()).flatMap { root ->
             root.walkTopDown().filter { it != root }.map { it.path to (if (it.isFile) String(it.readBytes(), Charsets.ISO_8859_1) else "") }.toList()
         }
         fun <T> now(block: (VaultSession) -> T): T = runBlocking { m.changeNow(block) }!!
         fun look() { m.refresh(); settled(m) }
-        fun sent() = until("$name: the vault is in the record's folder") { runBlocking { m.askEusync(carry = true) }?.sent == true }
+        /**
+         * The vault is in the record's folder, said by eusync. Asked as the page asks: carry it, follow that run, and
+         * ask again only once no run is under way (asked without a pause, eusync is rightly "running" without end, and
+         * whoever waits for a run to END, as eusafe does before it writes a vault into eusync's place, waits in vain).
+         */
+        fun sent() {
+            val end = System.currentTimeMillis() + 40_000
+            var s = runBlocking { m.askEusync(carry = true) }
+            while (s?.sent != true) {
+                check(System.currentTimeMillis() < end) { "never: $name: the vault is in the record's folder | " + stands() }
+                Thread.sleep(40)
+                s = runBlocking { m.askEusync(carry = s?.running != true) }
+            }
+        }
+        /** "Keep it with eusync", and the answer: eusafe asks eusync first whether the record already holds a vault, then writes its own there. */
+        fun keepWithEusync() {
+            m.keepWithEusync()
+            val end = System.currentTimeMillis() + 60_000
+            while (!m.withEusync || m.busy) { check(System.currentTimeMillis() < end) { "never: $name: kept with eusync | " + stands() }; Thread.sleep(20) }
+        }
     }
+
+    /**
+     * A PHONE. eusafe's side is what AndroidPlatform does with its Context taken away: each line below is one of its
+     * lines, over the same [CarryWishes] and the same door ([CarryDoor]). eusync's side is the phone's VaultDoor
+     * ([VaultAsk]) over a store in memory, a queue of its own for the runs it is asked for (WorkManager's on a phone),
+     * and eusafe's folder reached through the door and nothing else.
+     */
+    protected inner class Phone(name: String, vault: Cloud, room: Cloud) : Device(name, vault, room) {
+        override val word = "phone"
+        override val secret = "271828"
+        override val data: File = tmp.newFolder("$name-data")
+        override val config: File = tmp.newFolder("$name-config")
+        private val keptDir: File = tmp.newFolder("$name-kept")
+        private val kept = FileTree(keptDir)
+        private val peopleKept = FileTree(tmp.newFolder("$name-people-kept"))
+        private val root = File(data, "carry")
+
+        // ── eusafe on the phone: its wishes (CarryWants' preferences) and its door (EuCarry's switches) ──
+        private val prefs = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        @Volatile private var doorOn = false
+        @Volatile private var doorOnly: String? = null
+        @Volatile private var doorWithout: String? = null
+        val wishes = CarryWishes(
+            object : CarryWishes.Said {
+                override fun get(who: String): Boolean? = prefs[who]
+                override fun put(who: String, on: Boolean?) { if (on == null) prefs.remove(who) else prefs[who] = on }
+            },
+            object : CarryWishes.Door {
+                override var on: Boolean
+                    get() = doorOn
+                    set(v) { doorOn = v }
+                override var only: String?
+                    get() = doorOnly
+                    set(v) { doorOnly = v }
+                override var without: String?
+                    get() = doorWithout
+                    set(v) { doorWithout = v }
+            },
+        )
+        private fun door() = CarryDoor(root, doorOn, doorOnly, doorWithout)
+        private val fake = PhoneFlowTest.FakePhone(config, data).also { it.hasFinger = false; it.eusync = true }
+        override val base: LockPlatform = object : LockPlatform by fake {
+            override fun saveDevice(record: DeviceRecord) { wishes.set(CarryWishes.VAULT, record.folderRef == LockModel.EUSYNC_REF); fake.saveDevice(record) }
+            override fun openFolder(ref: String) = run { if (ref == LockModel.EUSYNC_REF) wishes.set(CarryWishes.VAULT, true); fake.openFolder(ref) }
+            override fun carryDir(): File = root
+            override fun roomsDir(): File? = if (peopleCarry == true) File(root, "with").also { it.mkdirs() } else null
+            override val peopleCarry: Boolean? get() = wishes.said(CarryWishes.PEOPLE)
+            override fun setPeopleCarry(on: Boolean) = wishes.set(CarryWishes.PEOPLE, on)
+            override fun forgetPeopleCarry() = wishes.forget(CarryWishes.PEOPLE)
+            override fun dropRooms(): Boolean = CarryFolder.dropRooms(root)
+            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? = eusyncVaultAct(if (carry) VaultCarry.CARRY else VaultCarry.STATE)
+            // (eusync's FamilyOffers puts VaultDoor's answer in a Bundle as this text, and eusafe reads it so)
+            override suspend fun eusyncVaultAct(act: String): VaultCarry.State? = withContext(Dispatchers.IO) { VaultCarry.parse(ask.answer(act).toJson()) }
+        }
+
+        // ── eusync on the phone ──
+        /** eusafe's hello (its FamilyOffers.offers): the door is settled first, then says how it stands. */
+        fun hello(): List<String> { wishes.settle(); return door().offers() }
+        /** eusafe's folder over the family's door (eusync's SeamCarryPort; eusafe's FamilyOffers.answer settles the door before each). */
+        private val port = object : CarryPort {
+            override fun list(): Map<String, String>? { wishes.settle(); return door().list()?.let { CarryDoor.parse(it.files, it.lent) } }
+            override fun read(relpath: String): ByteArray? { wishes.settle(); return door().read(relpath) }
+            override fun write(relpath: String, bytes: ByteArray): Boolean { wishes.settle(); return bytes.size <= CarryDoor.MAX_BYTES && door().write(relpath, bytes) }
+            override fun delete(relpath: String) { wishes.settle(); door().delete(relpath) }
+        }
+        /** eusync's store: each pass's agreements as last saved, and how the vault's last pass ended. */
+        private val saved = java.util.concurrent.ConcurrentHashMap<String, Map<String, FileState>>()
+        @Volatile private var at = 0L
+        @Volatile private var why: String? = null
+        /** The person was removed from the room: this phone may not send to it any more. */
+        @Volatile var removedFromRoom = false
+        private val queue = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "$name-eusync").apply { isDaemon = true } }
+        private val roomRuns = java.util.concurrent.atomic.AtomicInteger(0)
+        private val vaultRuns = java.util.concurrent.atomic.AtomicInteger(0)
+        /** How often eusafe's ask started a run of the room. */
+        val roomsAsked = java.util.concurrent.atomic.AtomicInteger(0)
+        private val host = object : VaultAsk.Host {
+            override fun rooms() = listOf(VaultAsk.Room(recordKey, main = true, carried = true), VaultAsk.Room(roomKey, main = false, carried = true, revoked = removedFromRoom))
+            override fun eusafe(): LocalTree? = if (CarryDoor.carries(hello(), PeoplePass.WITH + "/")) PortTree(port) else null
+            override fun vault(): LocalTree? = if (CarryDoor.whole(hello())) PortTree(port) else null
+            override fun elsewhere(): LocalTree = kept
+            override fun agreed(stateKey: String): Map<String, FileState> = saved[stateKey].orEmpty()
+            override fun forget(stateKey: String) { saved.remove(stateKey) }
+            override fun askRooms(keys: List<String>) { roomsAsked.incrementAndGet(); roomRuns.incrementAndGet(); queue.execute { try { if (!noConnection) people() } finally { roomRuns.decrementAndGet() } } }
+            override fun roomsRunning(): Boolean = roomRuns.get() > 0
+            override fun askVault(recordKey: String) { vaultRuns.incrementAndGet(); queue.execute { try { if (!noConnection) quick() } finally { vaultRuns.decrementAndGet() } } }
+            override fun vaultRunning(): Boolean = vaultRuns.get() > 0
+            override fun vaultAt(recordKey: String): Long = at
+            override fun vaultWhy(recordKey: String): String? = why
+            override fun offline(): String? = if (noConnection) "No connection" else null
+        }
+        val ask = VaultAsk(host)
+
+        @Synchronized override fun quick() {
+            val key = SuitePass.stateKey(recordKey); val state = HashMap(saved[key].orEmpty())
+            val o = VaultPass.run(host.vault(), kept, vaultLine, state, onCheckpoint = { saved[key] = HashMap(it) })
+            saved[key] = state
+            // (a pass here takes no time at all: two could end in one millisecond, and eusafe tells a new pass by its later time)
+            why = VaultPass.problem(o); if (why == null) at = maxOf(at + 1, System.currentTimeMillis())
+        }
+        /** (the phone's RoomSync.syncPeople: no pass for a room this phone was removed from, or while eusafe's door is closed to it) */
+        @Synchronized override fun people() {
+            if (removedFromRoom) return
+            val eusafe = host.eusafe() ?: run { ask.forgetPeople(); return }
+            val key = PeoplePass.stateKey(roomKey); val state = HashMap(saved[key].orEmpty())
+            PeoplePass.carry(eusafe, roomKey, roomName, peopleKept, { roomLine }, state, onCheckpoint = { saved[key] = HashMap(it) })
+            saved[key] = state
+        }
+        override fun peopleWaiting(): Boolean = ask.peopleWaiting()
+        override fun agreedForgotten(): Boolean = !saved.containsKey(PeoplePass.stateKey(roomKey))
+        override fun left(): Boolean = VaultPass.left(kept)
+        override fun wishForgotten() {
+            assertNull("through a room: off, and as if never asked", wishes.said(CarryWishes.PEOPLE))
+            assertFalse("and the door lets nothing of it through", CarryDoor.carries(hello(), PeoplePass.WITH + "/"))
+        }
+        override fun eusyncKeeps(): List<File> = listOf(keptDir)
+    }
+
+    /** The device that travels: a phone or this computer, by the test. */
+    protected abstract fun traveller(vault: Cloud, room: Cloud): Device
+    private val made = ArrayList<Device>()
+    protected fun <D : Device> made(d: D): D = d.also { made += it }
+    @org.junit.After fun closeDevices() { made.forEach { runCatching { it.close() } } }
 
     private fun add(d: Device, title: String, password: String = "pw-$title"): String =
         runBlocking { d.m.saveNow(null, EntryDraft(title = title, user = "ada", password = password)) }!!.also { settled(d.m) }
@@ -190,7 +359,7 @@ class TravelRoomsFlowTest {
     private fun start(d: Device): String {
         until("welcome") { d.m.screen == LockModel.Screen.Welcome }
         d.m.begin(null); val ph = (d.m.screen as LockModel.Screen.Start).phrase; val words = ph.words().joinToString(" ")
-        d.m.startVault(ph, pin.toCharArray(), false); until("open") { d.m.screen == LockModel.Screen.Open && !d.m.busy }
+        d.m.startVault(ph, d.secret.toCharArray(), false); until("open") { d.m.screen == LockModel.Screen.Open && !d.m.busy }
         d.m.wordsWritten(d.m.takeFirstWords()!!); until("words") { d.m.record!!.wordsKept }
         return words
     }
@@ -208,7 +377,7 @@ class TravelRoomsFlowTest {
 
     private fun peopleOn(d: Device) { d.m.setPeopleCarry(true); until("the yes") { d.m.peopleCarry == true }; settled(d.m); d.people(); d.look() }
 
-    private inner class Shared(val ada: Device, val ben: Device, val words: String, val uid: String, val cid: String) {
+    protected inner class Shared(val ada: Device, val ben: Device, val words: String, val uid: String, val cid: String) {
         fun atBen() = ben.m.vault.kept.single { it.share == cid }.current.password
         fun atAda(d: Device = ada) = d.m.vault.live.firstOrNull { it.current.title == "Alarm" }?.current?.password
         fun adaWrites(code: String, d: Device = ada) {
@@ -237,12 +406,12 @@ class TravelRoomsFlowTest {
     }
 
     /** Ada keeps her vault with eusync and shares "Alarm" with Ben through the room; Ben has said yes. */
-    private fun shared(): Shared {
+    protected fun shared(): Shared {
         val vault = Cloud(); val room = Cloud()
-        val a = Device("ada", vault, room); val words = start(a)
+        val a = made(traveller(vault, room)); val words = start(a)
         for (t in listOf("Mail", "Border")) add(a, t)
-        a.m.keepWithEusync(); settled(a.m); a.sent()
-        val b = Device("ben", Cloud(), room); start(b)
+        a.keepWithEusync(); a.sent()
+        val b = made(Phone("ben", Cloud(), room)); start(b)
         peopleOn(a); peopleOn(b)
         a.now { it.setMyName("Ada") }; b.now { it.setMyName("Ben") }
         val ben = PersonCode.parse(b.m.myCode())!!
@@ -257,18 +426,18 @@ class TravelRoomsFlowTest {
         val s = Shared(a, b, words, uid, cid)
         assertEquals("first-code", s.atBen())
         assertTrue("the collection is in eusafe's folder for the room", File(a.withDir(), "$tag/$cid").isDirectory)
-        assertTrue("and eusync has agreed files for it", a.peopleAgreed.isNotEmpty())
+        assertFalse("and eusync has agreed files for it", a.agreedForgotten())
         return s
     }
 
     /** After Travel, nothing on the device that is eusafe's or eusync's says that this device shared anything. */
-    private fun saysNothingOfSharing(s: Shared) {
+    protected fun saysNothingOfSharing(s: Shared) {
         val a = s.ada
         assertFalse("the folder for rooms is gone, not emptied", a.withDir().exists())
         assertNull("through a room: off, and as if never asked", a.m.peopleCarry)
-        assertNull(a.phone.said)
+        a.wishForgotten()
         assertFalse(File(a.data, "carry/with/.on").exists()); assertFalse(File(a.config, "people-carry-asked").exists())
-        assertTrue("eusync's list of the shared files it carried here is forgotten", a.peopleAgreed.isEmpty())
+        assertTrue("eusync's list of the shared files it carried here is forgotten", a.agreedForgotten())
         val told = a.everything().filter { (path, text) -> listOf(tag, s.cid, roomName).any { it in path || it in text } }.map { it.first }
         assertEquals("no file names the room, its tag or the collection", emptyList<String>(), told)
         assertEquals(emptyList<String>(), a.everything().map { it.first }.filter { it.endsWith(".eushare") || "/with/" in it || it.endsWith("/with") })
@@ -287,7 +456,7 @@ class TravelRoomsFlowTest {
         // the page says it plainly, before anything is pressed, and what the return will be
         travelPage(a).let { page ->
             assertTrue(page, "What you share through a room" in page)
-            assertTrue(page, "Sharing through a room is switched off on this phone for the trip, and its folder is taken off with the rest." in page)
+            assertTrue(page, "Sharing through a room is switched off on this ${a.word} for the trip, and its folder is taken off with the rest." in page)
             assertTrue(page, "if it cannot, you are told, and nothing is taken off unless you say so" in page)
             assertTrue(page, "eusafe's first page offers to switch sharing through a room on again" in page)
             assertFalse("no em dash in what is shown", '\u2014' in page)
@@ -305,7 +474,7 @@ class TravelRoomsFlowTest {
         repeat(3) { a.people(); a.quick() }
         runBlocking { a.m.askEusync(carry = true); a.m.lookForNews() }; a.look()
         a.m.lock(); until("locked") { a.m.screen == LockModel.Screen.Locked }
-        a.m.unlockTyped(pin.toCharArray()); until("open again") { a.m.screen == LockModel.Screen.Open }; settled(a.m)
+        a.m.unlockTyped(a.secret.toCharArray()); until("open again") { a.m.screen == LockModel.Screen.Open }; settled(a.m)
         add(a, "Bought on the trip")
         assertEquals(setOf("Border", "Bought on the trip"), a.titles())
         saysNothingOfSharing(s)
@@ -316,7 +485,7 @@ class TravelRoomsFlowTest {
         until("the vault is back") { a.titles() == setOf("Mail", "Border", "Alarm", "Bought on the trip") }
         settled(a.m)
         assertTrue("the first page offers to switch it on again", a.m.roomsToSwitchOn)
-        home(a).let { assertTrue(it, ROW in it) }
+        home(a).let { assertTrue(it, row(a) in it) }
         wordsOf { com.eumeter.keys.ui.PeopleCarryAsk(a.m) }.let { ask ->
             assertTrue(ask, "Switch sharing through a room on again?" in ask)
             assertTrue(ask, "what they change does not arrive here and what you change does not reach them" in ask)
@@ -328,7 +497,7 @@ class TravelRoomsFlowTest {
         a.m.setPeopleCarry(true); until("the yes") { a.m.peopleCarry == true }; settled(a.m)
         until("what Ben changed meanwhile is here") { a.people(); a.look(); s.atAda() == "bens-code" }
         assertFalse(a.m.roomsToSwitchOn)
-        assertFalse("the row goes once it is on", ROW in home(a))
+        assertFalse("the row goes once it is on", row(a) in home(a))
         assertTrue(File(a.withDir(), "$tag/${s.cid}").isDirectory)
         // and it goes both ways again
         s.adaWrites("home-code"); a.people(); s.benLooks()
@@ -345,7 +514,7 @@ class TravelRoomsFlowTest {
             assertEquals(why, true, a.m.peopleCarry)
             assertTrue(why, File(a.withDir(), "$tag/${s.cid}").isDirectory)
             assertTrue(why, a.peopleWaiting())
-            assertFalse("$why: eusync was not told to let go", VaultPass.left(FileTree(a.keptDir)))
+            assertFalse("$why: eusync was not told to let go", a.left())
         }
 
         // the room's storage cannot be reached
@@ -359,8 +528,15 @@ class TravelRoomsFlowTest {
             assertFalse('\u2014' in page)
         }
         untouched("offline")
+        // no connection at all: eusync starts no run, and says why
+        a.roomOffline = false; a.noConnection = true
+        assertFalse(s.travel())
+        // (said of the room, or of the vault first when eusafe's own look had set a line down for it: either way, why)
+        (a.m.travelWaits ?: a.m.notice).orEmpty().let { said -> assertTrue(s.last, "could not send" in said && "(No " in said && "connection)" in said) }
+        untouched("no connection")
+        a.noConnection = false
         // an eusync that cannot say
-        a.roomOffline = false; a.oldEusync = true
+        a.oldEusync = true
         assertFalse(s.travel()); assertTrue(a.m.travelWaits, a.m.travelWaits!!.contains("older one")); untouched("an older eusync")
         a.oldEusync = false
         // an eusync that does not answer
@@ -378,7 +554,7 @@ class TravelRoomsFlowTest {
         assertEquals("Ben does not have it yet, as the page said", "first-code", s.atBen())
 
         // THE RETURN ON ANOTHER DEVICE: a phone new to the vault. It offers the same press, and the line reaches Ben from there.
-        val a2 = Device("ada2", a.vault, a.room)
+        val a2 = made(Phone("ada2", a.vault, a.room))
         join(a2, s.words)
         until("the vault on the new device") { runBlocking { a2.m.askEusync(carry = true); a2.m.lookForNews() }; s.atAda(a2) == "second-code" }
         assertTrue("people here have a room chosen, and it is off on this device", a2.m.roomsToSwitchOn)
@@ -400,8 +576,8 @@ class TravelRoomsFlowTest {
         assertFalse(a.withDir().exists()); assertNull(a.m.peopleCarry)
         assertTrue("and eusafe says so on its first page", a.m.roomsToSwitchOn)
         // put right as the pages say: the vault with eusync again, then the one press
-        a.m.keepWithEusync(); settled(a.m); a.sent()
-        assertFalse("eusync carries the vault again", VaultPass.left(FileTree(a.keptDir)))
+        a.keepWithEusync(); a.sent()
+        assertFalse("eusync carries the vault again", a.left())
         s.benWrites("bens-code")
         a.m.setPeopleCarry(true); until("the yes") { a.m.peopleCarry == true }; settled(a.m)
         until("sharing goes on") { a.people(); a.look(); s.atAda() == "bens-code" }
@@ -409,6 +585,45 @@ class TravelRoomsFlowTest {
         a.sent()
         s.travel().let { assertTrue(s.last, it) }
         saysNothingOfSharing(s)
+    }
+}
+
+/** The travelling device is a phone (see [TravelRoomsScenarios]). */
+class TravelRoomsFlowTest : TravelRoomsScenarios() {
+    override fun traveller(vault: Cloud, room: Cloud): Device = Phone("ada", vault, room)
+
+    /**
+     * A ROOM THIS PHONE WAS REMOVED FROM. What waits for it can never be sent from here, and eusync runs no pass for
+     * it. Until 2026-12-22 eusync then said that nothing waited, and Travel took the unsent lines off without a word.
+     */
+    @Test fun whatWaitsForARoomThisPhoneWasRemovedFromIsSaidAndAskedNeverTakenOffSilently() {
+        val s = shared(); val a = s.ada as Phone
+        s.adaWrites("second-code"); a.sent()
+        a.removedFromRoom = true
+        val asked = a.roomsAsked.get()
+        assertFalse(s.travel())
+        assertEquals("no run is started for a room it may not send to", asked, a.roomsAsked.get())
+        assertTrue(s.last, a.m.travelWaits?.contains("could not send everything you share through a room") == true)
+        assertEquals(setOf("Mail", "Border", "Alarm"), a.titles()); assertEquals(true, a.m.peopleCarry)
+        assertTrue(File(a.withDir(), "$tag/${s.cid}").isDirectory); assertFalse(a.left())
+        // the person's own choice
+        a.m.clearTravelWaits()
+        s.travel(leaveWaiting = true).let { assertTrue(s.last, it) }
+        saysNothingOfSharing(s)
+    }
+
+    /** The phone's door through a whole trip, as eusync sees it in eusafe's hello. */
+    @Test fun thePhonesDoorThroughATrip() {
+        val s = shared(); val a = s.ada as Phone
+        assertEquals("the vault and the rooms: whole", CarryDoor.METHODS, a.hello())
+        s.travel().let { assertTrue(s.last, it) }
+        assertEquals("away: closed", emptyList<String>(), a.hello())
+        a.m.keepWithEusync(); until("the vault is back") { "Alarm" in a.titles() }; settled(a.m)
+        assertEquals("the vault again, the rooms kept out until the one press", CarryDoor.METHODS + "carryNot:with/", a.hello())
+        repeat(2) { a.people() }
+        assertFalse("and eusync wrote no room's name there meanwhile", a.withDir().exists())
+        a.m.setPeopleCarry(true); until("the yes") { a.m.peopleCarry == true }; settled(a.m)
+        assertEquals(CarryDoor.METHODS, a.hello())
     }
 
     /** The computer's own two marks (`carry/with/.on` and the "asked" mark): both go, and the folder with them, eusync there or not. */

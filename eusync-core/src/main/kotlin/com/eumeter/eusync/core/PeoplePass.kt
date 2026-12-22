@@ -95,6 +95,22 @@ object PeoplePass {
     }
 
     /**
+     * A ROOM'S PASS AS AN APP MAKES IT, the phone and the computer alike: the room is named to eusafe ([announce]),
+     * then carried ([run]). A failure of its own is the outcome's error, never thrown; a Stop is passed on.
+     */
+    fun carry(
+        eusafe: LocalTree, roomKey: String, name: String, elsewhere: LocalTree, endpoint: () -> Endpoint, state: MutableMap<String, FileState>,
+        onProgress: (String) -> Unit = {}, onCheckpoint: (Map<String, FileState>) -> Unit = {}, onRefused: (String) -> Unit = {},
+    ): SuitePass.Outcome = try {
+        announce(eusafe, roomKey, name)
+        run(eusafe, roomKey, elsewhere, endpoint(), state, onProgress, onCheckpoint, onRefused)
+    } catch (e: SyncInterruptedException) {
+        throw e
+    } catch (e: Exception) {
+        SuitePass.Outcome(null, 0, e)
+    }
+
+    /**
      * THE CHEAP LOOK'S QUESTION (docs/EUSYNC_SPEC.md §11, 2026-12-22): is something of this room's shared
      * collections on this device that has not been sent? [stats]: eusafe's whole carry folder by size and time
      * ([LocalTree.statAll]), null when eusafe could not say. Asked of this device alone, no network, and no file is
