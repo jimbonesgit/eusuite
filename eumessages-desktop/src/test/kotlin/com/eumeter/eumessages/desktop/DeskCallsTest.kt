@@ -56,7 +56,7 @@ class DeskCallsTest {
         val call = store.messages(conv.id).single().call!!
         assertTrue(call.isRoom)
         assertEquals(listOf("Ana", "Ben"), call.people)
-        assertEquals("In a voice channel: General (Friends) — Ana, Ben", store.conv(conv.id)!!.lastText)
+        assertEquals("In a voice channel: General (Friends), with Ana, Ben", store.conv(conv.id)!!.lastText)
     }
 
     @Test fun discordWordsInAMessageAreNotAChannel() {

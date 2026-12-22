@@ -64,7 +64,7 @@ class CallsTest {
         assertEquals(Calls.ROOM, c.state); assertTrue(c.isRoom)
         assertEquals(listOf("Ana", "Ben"), c.people)
         assertEquals("General", c.room); assertEquals("Friends", c.place)
-        assertEquals("In a voice channel: General (Friends) — Ana, Ben", Calls.line(c))
+        assertEquals("In a voice channel: General (Friends), with Ana, Ben", Calls.line(c))
         assertEquals("", c.link)
     }
 

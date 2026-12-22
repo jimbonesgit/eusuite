@@ -397,7 +397,7 @@ class BusTest {
         val family = store.conversations(null, "", false, false).first { it.conv.title == "Family" }.conv.id
         store.addOutgoing(family, "I'll bring bread", System.currentTimeMillis() + 1000)
         // how a message written here can stand: handed to the program, and not sent (each says so on its bubble)
-        store.addOutgoing(family, "and wine", System.currentTimeMillis() + 2000, SendState.HANDED, "Copied — paste in Signal")
+        store.addOutgoing(family, "and wine", System.currentTimeMillis() + 2000, SendState.HANDED, "Copied. Paste in Signal")
         store.addOutgoing(family, "running 10 minutes late", System.currentTimeMillis() + 3000, SendState.FAILED, "The phone did not answer. It may have gone out of reach.")
         fun shot(name: String, open: Long?, settings: Boolean = false, of: Store = store, find: String? = null, new: Boolean = false) {
             val scene = ImageComposeScene(1080, 740, Density(1f)) { App(of, null, startOpen = open, startSettings = settings, startFind = find, startNew = new, send = { _, _ -> Outcome() }) }

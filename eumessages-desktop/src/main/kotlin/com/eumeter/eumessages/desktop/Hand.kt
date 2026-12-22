@@ -57,16 +57,16 @@ object Hand {
         val name = Sources.label(c.pkg)
         val number = c.addr.filter { it.isDigit() }
         // the clipboard refused: the words are still here (the box, or the bubble), to be copied by hand
-        val paste = if (copied) "Your message is copied — " else "Your message could not be copied (copy it from here) — "
+        val paste = if (copied) "Your message is copied: " else "Your message could not be copied (copy it from here): "
         val done = when {
             whatsappChat(c, exe, number) &&
                 launch(command(exe) + ("https://web.whatsapp.com/send/?phone=$number&text=" + URLEncoder.encode(text, "UTF-8").replace("+", "%20"))) ->
-                Handed(true, "Handed to WhatsApp", "Opened in WhatsApp with your message in the box — press Enter there to send it.")
+                Handed(true, "Handed to WhatsApp", "Opened in WhatsApp with your message in the box. Press Enter there to send it.")
             signalChat(c, number) && launch(command(exe.ifBlank { "signal-desktop" }) + "sgnl://signal.me/#p/+$number") ->
-                Handed(true, if (copied) "Copied — paste in Signal" else "Handed to Signal", "Opened in Signal. ${paste}paste it there and press Enter.")
+                Handed(true, if (copied) "Copied. Paste in Signal" else "Handed to Signal", "Opened in Signal. ${paste}paste it there and press Enter.")
             exe.isNotBlank() && (com.eumeter.desk.X11.raiseExe(exe) || (!Sources.isBrowser(Note("", "", "", "", 0, exe = exe)) && launch(command(exe)))) ->
-                Handed(true, if (copied) "Copied — paste in $name" else "Handed to $name", "$name is in front. ${paste}open ${c.title} there, paste and press Enter.")
-            copied -> Handed(false, "", "Not sent. eumessages could not open $name from here. Your message is copied, and stays in the box — paste it in $name yourself.")
+                Handed(true, if (copied) "Copied. Paste in $name" else "Handed to $name", "$name is in front. ${paste}open ${c.title} there, paste and press Enter.")
+            copied -> Handed(false, "", "Not sent. eumessages could not open $name from here. Your message is copied, and stays in the box. Paste it in $name yourself.")
             else -> Handed(false, "", "Not sent. eumessages could not open $name from here, and the clipboard did not take your message. It stays in the box.")
         }
         if (done.opened) store.addOutgoing(c.id, text, System.currentTimeMillis(), SendState.HANDED, done.note)

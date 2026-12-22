@@ -91,7 +91,7 @@ object Calls {
         val kind = if (c.video) "video call" else "voice call"
         if (c.isRoom) {
             val where = listOfNotNull(c.room.ifBlank { null }, c.place.ifBlank { null }?.let { "($it)" }).joinToString(" ")
-            val who = if (c.people.isEmpty()) "" else " — " + c.people.joinToString(", ")
+            val who = if (c.people.isEmpty()) "" else ", with " + c.people.joinToString(", ")
             return (if (c.live) "In a voice channel" else "Was in a voice channel") + (if (where.isNotEmpty()) ": $where" else "") + who
         }
         return when (c.state) {

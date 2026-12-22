@@ -671,23 +671,14 @@ private fun Inbox(
                 Action("Quit eumessages") { quit() }
             }
         }
-        if (!arranging) Row(
-            Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(EuShapes.Pill).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(if (inApp != null) "Search in ${Sources.label(inApp)}" else "Search names and messages", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-                BasicTextField(query, ::search, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary),
-                    modifier = Modifier.fillMaxWidth().focusRequester(searchBox))
+        // the family's one search field; the way out of a search is on the box itself (its ×)
+        if (!arranging) com.eumeter.look.EuSearchField(
+            query, ::search, Modifier.padding(horizontal = 12.dp).fillMaxWidth().focusRequester(searchBox),
+            placeholder = if (inApp != null) "Search in ${Sources.label(inApp)}" else "Search names and messages",
+        )
         // a round in waiting (the phone's line): how many are held, and when they come
         // (opened: the shared inbox's unread where it is on; without it All apps, whose orbs say where they are)
         HeldLine(store, engine) { if (stripOn) go(if (look.inbox) Places.INBOX else Places.APPS); clear(); unreadOnly = look.inbox }
-            }
-            // the way out of a search is on the box itself
-            if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear search", Modifier.clip(CircleShape).clickable { search("") }.size(18.dp), tint = c.onSurfaceVariant)
-        }
         // TWO SIDES: Messages | Email — the phone's tabs (TabRow + Tab + EuLabel); a search reaches both, so they step aside
         if (shows == MailView.Shows.TWO_SIDES && query.isBlank()) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0, modifier = Modifier.padding(top = 6.dp)) {
             Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { emailSide = false; clear() } }, text = { EuLabel(MailView.SIDE_MESSAGES) })
@@ -1396,7 +1387,7 @@ private fun ThreadPane(
             }
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f).clip(EuShapes.Sheet).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 11.dp)) {
-                    if (draft.isEmpty()) Text(if (viaPhone) "Message — sent by your phone" else "Message", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    if (draft.isEmpty()) Text(if (viaPhone) "Message, sent by your phone" else "Message", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                     BasicTextField(
                         draft, { draft = it; store.setDraft(id, it) }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary), maxLines = 8,
                         modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
@@ -1430,15 +1421,10 @@ private fun FindBar(find: String, focusTick: Int, count: String, many: Boolean, 
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusTick) { runCatching { focus.requestFocus() } }
     Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+        com.eumeter.look.EuSearchField(find, set, Modifier.weight(1f).padding(vertical = 4.dp).focusRequester(focus).onPreviewKeyEvent { e ->
+            if (e.key == Key.Enter) { if (e.type == KeyEventType.KeyDown) step(if (e.isShiftPressed) -1 else 1); true } else false
+        }, placeholder = "Find in this conversation")
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) {
-            if (find.isEmpty()) Text("Find in this conversation", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-            BasicTextField(find, set, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
-                    if (e.key == Key.Enter) { if (e.type == KeyEventType.KeyDown) step(if (e.isShiftPressed) -1 else 1); true } else false
-                })
-        }
     /** Its words back into the box, and the line gone (a message that did not go, or was only handed over). */
     putBack: () -> Unit = {},
         Text(count, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, softWrap = false)
@@ -1560,7 +1546,7 @@ private fun Picture(store: Store, name: String, app: String) {
     else SelectionContainer {
         Text(
             if (stamp > 0) "A picture eumessages cannot draw. Its file is ${file.path}."
-            else "A picture came with this. It is not on this computer — open $app to see it.",
+            else "A picture came with this. It is not on this computer. Open $app to see it.",
             Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = c.onSurfaceVariant,
         )
     }
@@ -1638,7 +1624,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 val listening = remember(v) { bus?.listening ?: false }
                 SelectionContainer {
                     Text(
-                        if (listening) "eumessages reads what programs hand the desktop to show you — the same text as their own notifications. A program must be running (a web messenger's tab open) for its messages to arrive."
+                        if (listening) "eumessages reads what programs hand the desktop to show you: the same text as their own notifications. A program must be running (a web messenger's tab open) for its messages to arrive."
                         else "Not listening" + (bus?.trouble?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."),
                         style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
                     )
@@ -1711,7 +1697,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
             com.eumeter.look.EuSettingAnchor("Phone") {
                 Head("Phone")
                 SelectionContainer {
-                    Text("Linked with eumessages on your phone over Bluetooth, this computer shows every message the phone hears, and what you write here is sent by the phone — Enter, and it has gone. Switch on Computer in the phone app's settings, and choose the phone here.",
+                    Text("Linked with eumessages on your phone over Bluetooth, this computer shows every message the phone hears, and what you write here is sent by the phone: Enter, and it has gone. Switch on Computer in the phone app's settings, and choose the phone here.",
                         style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 }
                 // eusync's Nearby, when it is on here, carries the messages instead of this program's own helper (Link.recheck)

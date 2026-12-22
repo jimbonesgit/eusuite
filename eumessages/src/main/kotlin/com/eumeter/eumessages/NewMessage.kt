@@ -228,10 +228,7 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
         else if (app == null) Quiet("No messaging app found on this phone.", waiting = false)
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             item {
-                OutlinedTextField(
-                    query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = EuShapes.Pill,
-                    placeholder = { Text("A name or a number") },
-                )
+                com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "A name or a number")
                 // WHAT HAPPENS, said before anyone is picked — it was a paragraph at the bottom of the list
                 Text(
                     if (app == Sms.PKG) "Texts go from here: eumessages is this phone's SMS app."

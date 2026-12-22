@@ -264,7 +264,7 @@ fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (c.remindAt > 0) Text("Set for ${momentLabel(context, c.remindAt)}.", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(note, { note = it }, singleLine = true, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth(), placeholder = { Text("A word to yourself (optional)") })
+                OutlinedTextField(note, { note = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("A word to yourself (optional)") })
                 if (eumeterHere) Row(Modifier.fillMaxWidth().clickable { inEumeter = !inEumeter }.padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Also in eumeter's reminders", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     EuSwitch(inEumeter, { inEumeter = it })

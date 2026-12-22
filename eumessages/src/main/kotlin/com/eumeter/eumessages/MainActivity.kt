@@ -748,10 +748,7 @@ private fun Inbox(
             InboxSelectionBar(store, selection, hits.orEmpty().map { it.conv }, roomy = maxWidth >= 520.dp, shownMail = mail) { c, expanded, dismiss -> ConvMenu(store, c, expanded, dismiss) }
         } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (!searching && (picking != null || archived || later || space != null || communities)) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true, shape = EuShapes.Pill,
-                    placeholder = { Text(if (inApp != null) "Search in ${appLabel(context, inApp)}" else "Search names and messages") }, modifier = Modifier.weight(1f),
-                )
+                com.eumeter.look.EuSearchField(query, { query = it }, Modifier.weight(1f), placeholder = if (inApp != null) "Search in ${appLabel(context, inApp)}" else "Search names and messages")
                 IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, "Close search") }
             } else {
                 // anything but the whole inbox has its way back at the left, like every page (2026-12-20)
@@ -1234,7 +1231,7 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
                 for (sp in spaces) Row(Modifier.fillMaxWidth().clickable { put(sp) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(sp, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (sp == c.space) FontWeight.Bold else FontWeight.Normal)
                 }
-                OutlinedTextField(name, { name = it }, singleLine = true, shape = EuShapes.Card, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("A new group's name") })
+                OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("A new group's name") })
             }
         },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { put(name) }) { EuLabel("Add") } },
@@ -1651,10 +1648,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
         }
         // the find bar: the words, which match of how many, older / newer, close
         if (finding) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = find, onValueChange = { find = it; findAt = 0 }, singleLine = true, shape = EuShapes.Pill,
-                placeholder = { Text("Search in this conversation") }, modifier = Modifier.weight(1f),
-            )
+            com.eumeter.look.EuSearchField(find, { find = it; findAt = 0 }, Modifier.weight(1f), placeholder = "Search in this conversation")
             Spacer(Modifier.width(8.dp))
             EuLabel(if (find.isBlank()) "" else ThreadFind.label(if (matches.isEmpty()) -1 else findAt.coerceIn(0, matches.size - 1), matches.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // the list runs newest first: one further on is one older
@@ -2085,7 +2079,7 @@ private fun LinkedReact(doors: LinkedDoors, m: Msg, reactions: List<Msg>, tint: 
                 ) { Text(e, fontSize = 20.sp) }
             }
             OutlinedTextField(
-                value = typed, onValueChange = { typed = it }, singleLine = true, shape = EuShapes.Card, placeholder = { Text("Another emoji") },
+                value = typed, onValueChange = { typed = it }, singleLine = true, placeholder = { Text("Another emoji") },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).width(220.dp),
                 trailingIcon = { if (SignalWords.emoji(typed) != null) IconButton(onClick = { SignalWords.emoji(typed)?.let(::give) }) { Icon(Icons.Outlined.Check, "React with it") } },
             )
@@ -2321,7 +2315,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 // the same rows to eumeter, the family's measure tracker — only when asked, and only what the mirror counts
                 var sharing by remember { mutableStateOf(store.shareWithEumeter) }
                 EuSwitchRow("Let eumeter record these", sharing, { store.shareWithEumeter = it; sharing = it },
-                    about = "When messages arrived and through which app — never who sent them, never what they said. eumeter keeps them as its own data.")
+                    about = "When messages arrived and through which app, never who sent them, never what they said. eumeter keeps them as its own data.")
             }
             gap()
             EuSettingAnchor("Earlier messages") {
