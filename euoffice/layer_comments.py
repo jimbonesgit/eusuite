@@ -72,6 +72,22 @@ EDITS = {
         ("no room is kept beside the page for a column of comments a small screen never draws",
          "\t\t\t\tif (app.activeDocument.partHasComments) {\n\t\t\t\t\tif ((recalcFirstFit",
          "\t\t\t\tif (app.activeDocument.partHasComments && !window.mode.isSmallScreenDevice()) { // euoffice (layer_comments.py)\n\t\t\t\t\tif ((recalcFirstFit"),
+        # 2026-12-22: the same on the way in. A document opened with comments takes its first zoom in
+        # setInitialZoom, which also left the column's width out: the page was 40 % of a phone's width.
+        # Mended where both ways meet, so neither can keep the room on a small screen.
+        ("... nor when the page is first fitted as the document opens",
+         "\t\tif (bringCommentsIntoView && commentSection)\n\t\t\tcontainerWidth -= commentSection.sectionProperties.commentWidth;\n",
+         "\t\tif (bringCommentsIntoView && commentSection && !window.mode.isSmallScreenDevice()) // euoffice (layer_comments.py)\n"
+         "\t\t\tcontainerWidth -= commentSection.sectionProperties.commentWidth;\n"),
+        # 2026-12-22: slides while only looking. A phone shows them one under the other ("file based view"),
+        # and the first fit took the height of all of them together: it asked for less than the smallest zoom
+        # and got the smallest, slides at 60 % of the width upright and a quarter of it on its side. One slide
+        # is what has to fit; the rest is scrolled to.
+        ("slides one under the other are fitted by one slide, not by all of them together",
+         "\t\t\tconst documentHeight = app.activeDocument.fileSize.pY;\n",
+         "\t\t\tconst documentHeight = app.file.fileBasedView && this._partWidthTwips // euoffice (layer_comments.py)\n"
+         "\t\t\t\t? Math.min(app.activeDocument.fileSize.pY, documentWidth * this._partHeightTwips / this._partWidthTwips)\n"
+         "\t\t\t\t: app.activeDocument.fileSize.pY;\n"),
         ("a touched comment opens alone, and its bar is a handle",
          "\t\tvar menuData = this._map._docLayer.getCommentWizardStructure();\n\t\tthis._map.fire('mobilewizard', {data: menuData});\n\n"
          "\t\t// if annotation is provided we can select particular comment\n\t\tif (annotation) {\n"

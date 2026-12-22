@@ -171,7 +171,8 @@
    "date": "2026-12-22",
    "items": [
     "Opened from another app, the first questions (Your name, the loading bar) are dark like the rest, unless you chose Light.",
-    "The status bar's icons are in the tone of the theme you chose from the moment a document opens."
+    "The status bar's icons are in the tone of the theme you chose from the moment a document opens.",
+    "On a phone a document with comments opens as wide as the screen, and so do slides you are only looking at."
    ]
   },
   {

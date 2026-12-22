@@ -1889,3 +1889,37 @@ on the way back and Back landed on the home screen: the emulator's WebView had e
 the background (SIGILL in WebView's `onTrimMemory`, in its own library), on a 4 GB emulator with the engine loading.
 
 **Not tried on a real phone.**
+
+## 23. The page as wide as the phone when a document opens (2026-12-22)
+
+Seen in §22's round: a made-up text document with comments opened with its page 37 % of the phone's width, though §21
+says a page fits it. Two faults, both in the page's first fit, neither the emulator's nor the hand-over's (the same
+from the start screen, upright and on its side, with and without the "Your name" ask):
+
+- **Text with comments.** §21 mended one of the two places that keep room beside the page for a column of comments a
+  phone never draws. The other is the first zoom as the document opens (`setInitialZoom`). Mended where both meet
+  (`_writerDynamicZoom`).
+- **Slides while only looking.** A phone shows them one under the other, and the first fit took the height of all of
+  them together: it asked for less than the smallest zoom and got the smallest. One slide is what has to fit
+  (`_recalcZoom`).
+
+Both in `layer_comments.py` (the phone's page). Measured on the emulator (1080 × 2400, Light chosen, the white page's
+width read from the picture; made-up documents handed over with ACTION_EDIT):
+
+| Document | Upright, before | Upright, now | On its side, before | On its side, now |
+|---|---|---|---|---|
+| A4 text | 93 % | 93 % | 87 % | 87 % |
+| A4 text with a comment | 37 % | 93 % | (not turned) | 87 % |
+| Letter text | 80 % | 80 % | | |
+| Letter text with a comment | 38 % | 80 % | (not turned) | 89 % |
+| A5 text | 79 % | 79 % | | |
+| A4 text, lying | 91 % | 91 % | | |
+| one slide, 16:9 | 87 % | 87 % | | |
+| two slides, 4:3 | 94 % | 94 % | 20 % | 42 %, a whole slide in the height |
+| eight slides, 16:9 | 60 % | 87 % | 27 % | 56 %, a whole slide in the height |
+
+A4 with a comment from the start screen's Open: 93 %. Entering Edit in the eight slides keeps the slide at 87 %.
+A sheet has no page to fit. What is left of the width is the zoom's steps: the page takes the largest of the
+editor's zoom levels (each 1.2 times the last) that fits, so Letter and A5 stand a step short at 80 %; the layer's
+zoom (§20) glides to those levels on purpose. `tests/phone/run.sh --apk` and `tests/phone/comments.sh` pass.
+**Not tried on a real phone.**
