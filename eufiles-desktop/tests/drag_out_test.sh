@@ -11,7 +11,7 @@ if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --heavy --mem 8G --hou
 if [ -z "${DROP_IN:-}" ]; then
   OUT="$(realpath -m "${1:-$(mktemp -d)}")"; mkdir -p "$OUT"
   SH="$HOME/.local/share"
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 DROP_IN=1 EUFILES=/tmp/eufiles ${DROP_HAND:+DROP_HAND=1} USER="$USER" HOME="$HOME" \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 DROP_IN=1 EUFILES=/tmp/eufiles ${DROP_HAND:+DROP_HAND=1} ${EU_SCALE:+EU_SCALE=$EU_SCALE} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
     sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out --ro-bind "$SH/eubrowser/firefox" /tmp/engine-fx --ro-bind "${EUFILES:-/opt/eufiles}" /tmp/eufiles \
@@ -22,9 +22,17 @@ dbus-daemon --session --fork --nopidfile --address=unix:path=/run/dbus/system_bu
 ext="$HOME/.local/share/gnome-shell/extensions/eushell@eumeter.com"; mkdir -p "$ext" "$HOME/.config/glib-2.0/settings"
 cp "$REPO/eushell/eushell@eumeter.com/"* "$ext/"
 printf "[org/gnome/shell]\nenabled-extensions=['eushell@eumeter.com']\ndisable-user-extensions=false\nwelcome-dialog-last-shown-version='99'\n" > "$HOME/.config/glib-2.0/settings/keyfile"
+# EU_SCALE=2: A DENSE SCREEN, AS JIM'S (2880x1800 at 2, with the two settings his session has: programs that are not
+# Wayland's own, eufiles among them, then draw at the screen's own pixels and count in them). The screen is twice as
+# many pixels, so every place the test presses is where it is at 1.
+S="${EU_SCALE:-1}"
+[ "$S" = 1 ] || printf "[org/gnome/mutter]\nexperimental-features=['scale-monitor-framebuffer', 'xwayland-native-scaling']\n" >> "$HOME/.config/glib-2.0/settings/keyfile"
 export GSETTINGS_BACKEND=keyfile XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
-gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1600x1000 --wayland-display eu-t > /tmp/out/shell.log 2>&1 &
+gnome-shell --headless --wayland --unsafe-mode --virtual-monitor "$((1600 * S))x$((1000 * S))" --wayland-display eu-t > /tmp/out/shell.log 2>&1 &
 sleep 7
+[ "$S" = 1 ] || { python3 "$HERE/set_scale.py" "$S"; sleep 3; }
 export WAYLAND_DISPLAY=eu-t DISPLAY="$(sed -n 's/.*public X11 display \(:[0-9]*\).*/\1/p' /tmp/out/shell.log | head -1)"
 export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
+# (at a scale, what tells X programs the scale in a real session: without it eufiles would draw at 1 and be half the size)
+[ "$S" = 1 ] || { /usr/libexec/gsd-xsettings >/tmp/out/xsettings.log 2>&1 & sleep 4; }
 python3 "$HERE/drag_out.py"

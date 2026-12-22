@@ -210,6 +210,81 @@ object X11 {
         return Watch(x, d, x.XDefaultRootWindow(d))
     }
 
+    // ── a drag out of one of our windows, onto a Wayland program ───────────────────────
+
+    /**
+     * THE COMPOSITOR'S STAND-IN FOR A DROP, PUT WHERE THE POINTER IS (found 2026-12-21, for eufiles: Jim, "from eufiles
+     * dragdrop … it just doesnt go", on a dense screen). Our windows are X programs under GNOME's Wayland. When one drags
+     * something over a Wayland program, mutter maps a window of its own for the drag to land on (XDND needs an X window
+     * under the pointer) and hands the drop on. With the screen at a scale other than 1 and X programs drawing at the
+     * screen's own pixels (`xwayland-native-scaling`), mutter puts that window at the Wayland program's place counted in
+     * the desktop's units while the pointer is counted in pixels: at 2 it lies at half the distance and half the size
+     * (measured: the window under the pointer at 2486,1004, the stand-in at 900,40 690×900). The drag finds nothing under
+     * the pointer and the drop goes nowhere, except near the screen's top left corner.
+     *
+     * [cover], called as the drag moves: where a stand-in is mapped and the pointer is not in it, it is made to cover the
+     * screen. Mutter maps it only while the pointer is over a Wayland program and takes it away again itself, so that is
+     * what it should have been. Where mutter is right (scale 1, or a mutter that has this put right) nothing is touched;
+     * where there is no mutter nothing is found. Never an error to the caller.
+     */
+    class DropPeers internal constructor(private val x: Any, private val display: Pointer, private val root: NativeLong) : AutoCloseable {
+        private val lib get() = x as Xlib
+        private var peers: List<Long>? = null
+        private val attrs = Memory(192).also { it.clear() }
+        private val out = List(7) { Memory(8).also { m -> m.clear() } }
+        /** How many times a stand-in had to be put right. */
+        @Volatile var moved = 0; private set
+
+        @Synchronized
+        fun cover(): Boolean = runCatching {
+            val ids = peers ?: find().also { peers = it }
+            var did = false
+            for (id in ids) {
+                val w = NativeLong(id)
+                if (lib.XGetWindowAttributes(display, w, attrs) == 0 || attrs.getInt(MAP_STATE) != VIEWABLE) continue
+                if (lib.XQueryPointer(display, root, out[0], out[1], out[2], out[3], out[4], out[5], out[6]) == 0) continue
+                val px = out[2].getInt(0); val py = out[3].getInt(0)
+                val gx = attrs.getInt(0); val gy = attrs.getInt(4); val gw = attrs.getInt(8); val gh = attrs.getInt(12)
+                if (px >= gx && px < gx + gw && py >= gy && py < gy + gh) continue
+                val screen = lib.XDefaultScreen(display)
+                lib.XMoveResizeWindow(display, w, 0, 0, lib.XDisplayWidth(display, screen), lib.XDisplayHeight(display, screen))
+                did = true; moved++
+            }
+            if (did) lib.XSync(display, 0)
+            did
+        }.getOrDefault(false)
+
+        /** Mutter's stand-ins: its own top windows (the same owner as its "guard window") that take drops and are not managed. */
+        private fun find(): List<Long> {
+            val kids = PointerByReference(); val n = IntByReference()
+            if (lib.XQueryTree(display, root, out[0], out[1], kids, n) == 0) return emptyList()
+            val p = kids.value ?: return emptyList()
+            val ids = try { if (NativeLong.SIZE == 8) p.getLongArray(0, n.value).toList() else p.getIntArray(0, n.value).map { it.toLong() and 0xffffffffL } } finally { lib.XFree(p) }
+            val guard = ids.firstOrNull { bytes(lib, display, NativeLong(it), "WM_NAME")?.toString(Charsets.ISO_8859_1) == "mutter guard window" } ?: return emptyList()
+            return ids.filter { id ->
+                (id xor guard) < 0x200000L && lib.XGetWindowAttributes(display, NativeLong(id), attrs) != 0 && attrs.getInt(OVERRIDE_REDIRECT) != 0 &&
+                    property(lib, display, NativeLong(id), "XdndAware")?.also { lib.XFree(it.first) } != null
+            }
+        }
+
+        @Synchronized
+        override fun close() { forget(display); runCatching { lib.XCloseDisplay(display) } }
+
+        private companion object {
+            // XWindowAttributes, 64-bit: x, y, width, height at 0, 4, 8, 12; map_state at 92; override_redirect at 120
+            const val MAP_STATE = 92L; const val OVERRIDE_REDIRECT = 120L; const val VIEWABLE = 2
+        }
+    }
+
+    /** For one drag out of a window of ours; null where it cannot be (no X display). Close it when the drag ends. */
+    fun dropPeers(): DropPeers? {
+        if (!possible() || NativeLong.SIZE != 8) return null
+        val x = xlib ?: return null
+        val d = runCatching { x.XOpenDisplay(null) }.getOrNull() ?: return null
+        quiet(x, d)
+        return DropPeers(x, d, x.XDefaultRootWindow(d))
+    }
+
     /** Xlib ends the program on an error nobody handles (a window that closed as it was asked about): on our own connections it is nothing. */
     private interface OnError : com.sun.jna.Callback { fun invoke(display: Pointer?, event: Pointer?): Int }
     private val ours = java.util.concurrent.ConcurrentHashMap.newKeySet<Pointer>()
@@ -261,6 +336,13 @@ object X11 {
         ): Int
         fun XSendEvent(display: Pointer, window: NativeLong, propagate: Int, mask: NativeLong, event: Pointer): Int
         fun XFlush(display: Pointer): Int
+        fun XSync(display: Pointer, discard: Int): Int
+        fun XQueryTree(display: Pointer, window: NativeLong, root: Pointer, parent: Pointer, children: PointerByReference, count: IntByReference): Int
+        fun XGetWindowAttributes(display: Pointer, window: NativeLong, attributes: Pointer): Int
+        fun XQueryPointer(display: Pointer, window: NativeLong, root: Pointer, child: Pointer, rootX: Pointer, rootY: Pointer, winX: Pointer, winY: Pointer, mask: Pointer): Int
+        fun XDefaultScreen(display: Pointer): Int
+        fun XDisplayWidth(display: Pointer, screen: Int): Int
+        fun XDisplayHeight(display: Pointer, screen: Int): Int
     }
 
     private val xlib: Xlib? by lazy { runCatching { Native.load("X11", Xlib::class.java) }.getOrNull() }

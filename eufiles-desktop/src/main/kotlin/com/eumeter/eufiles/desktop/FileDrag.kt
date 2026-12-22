@@ -99,6 +99,9 @@ internal object FileDrag {
     fun starting(files: List<File>, ctrl: Boolean, shift: Boolean, copyOnly: Boolean = false) {
         install()
         this.copyOnly = copyOnly
+        entered = 0; carried = DragNotes.kinds(files)
+        // (the compositor's stand-in for a drop on a Wayland program is put right as the drag moves: eu-desk X11.DropPeers)
+        runCatching { peers?.close() }; peers = runCatching { com.eumeter.desk.X11.dropPeers() }.getOrNull()
         paths = files.mapTo(HashSet()) { it.absolutePath }
         mods = (if (ctrl) InputEvent.CTRL_DOWN_MASK else 0) or (if (shift) InputEvent.SHIFT_DOWN_MASK else 0)
         active = true
@@ -112,7 +115,12 @@ internal object FileDrag {
     }
 
     /** The system drag never began (nothing to carry, or it refused). */
-    fun abandoned() { active = false; hide() }
+    fun abandoned() { active = false; hide(); runCatching { peers?.close() }; peers = null; DragNotes.say("out: $carried; the drag never began") }
+    private var peers: com.eumeter.desk.X11.DropPeers? = null
+
+    /** How many times this drag came over something that takes drops, and what it carries (kinds and counts, never names). */
+    @Volatile private var entered = 0
+    @Volatile private var carried = ""
 
     private fun install() {
         if (installed) return
@@ -124,13 +132,22 @@ internal object FileDrag {
                 mods = e.gestureModifiersEx
                 follow(e.x, e.y)
                 steer()
+                peers?.cover()
             }
         })
         ds.addDragSourceListener(object : DragSourceAdapter() {
-            override fun dragEnter(e: DragSourceDragEvent) { if (active) { mods = e.gestureModifiersEx; steer() } }
+            override fun dragEnter(e: DragSourceDragEvent) { if (active) { entered++; mods = e.gestureModifiersEx; steer() } }
             override fun dragOver(e: DragSourceDragEvent) { if (active) { mods = e.gestureModifiersEx; steer() } }
             override fun dropActionChanged(e: DragSourceDragEvent) { if (active) { mods = e.gestureModifiersEx; steer() } }
-            override fun dragDropEnd(e: DragSourceDropEvent) { if (active) { active = false; hide() } }
+            override fun dragDropEnd(e: DragSourceDropEvent) {
+                if (!active) return
+                active = false; hide()
+                val righted = peers?.moved ?: 0
+                runCatching { peers?.close() }; peers = null
+                DragNotes.say("out: $carried; offered ${DragNotes.OFFERED}; came over a place that takes drops ${entered}x; " +
+                    (if (righted > 0) "the screen's stand-in for the drop was put right ${righted}x; " else "") +
+                    (if (e.dropSuccess) "taken (${DragNotes.action(e.dropAction)})" else if (entered == 0) "not taken: no program took notice of it" else "not taken"))
+            }
         })
     }
 
@@ -252,6 +269,36 @@ internal object FileDrag {
             is VectorPath -> drawPath(n.pathData.toPath().apply { fillType = n.pathFillType }, color)
             is VectorGroup -> translate(n.translationX, n.translationY) { drawGroup(n, color) }
         }
+    }
+}
+
+/**
+ * THE LAST DRAGS, FOR WHEN ONE DOES NOT WORK (Jim, 2026-12-21: "from eufiles dragdrop … it just doesnt go"): one line for
+ * each drag out of eufiles and each drop into it, in `~/.local/share/eufiles/last-drags.txt`: the time, how many things
+ * of which kinds (a file's ending, "folder"), what was offered, and how it ended. Never a name, never a path. The last
+ * forty are kept. It is only ever read by a person who opens it.
+ */
+internal object DragNotes {
+    const val OFFERED = "text/uri-list, x-special/gnome-copied-files, a Java file list; copy, move or link"
+    var file: File = File(com.eumeter.desk.XdgPaths.data, "eufiles/last-drags.txt")
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "eufiles-drag-notes").apply { isDaemon = true } }
+
+    /** "3 things: 2 pdf, 1 folder". */
+    fun kinds(files: List<File>): String {
+        val by = files.groupingBy { f -> if (f.isDirectory) "folder" else f.name.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }.take(8).ifEmpty { "no ending" } }.eachCount()
+        return (if (files.size == 1) "1 thing" else "${files.size} things") + ": " + by.entries.joinToString(", ") { "${it.value} ${it.key}" }
+    }
+
+    fun action(a: Int) = when (a) { DnDConstants.ACTION_COPY -> "copy"; DnDConstants.ACTION_MOVE -> "move"; DnDConstants.ACTION_LINK -> "link"; else -> "no action" }
+
+    fun say(line: String) {
+        val at = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
+        val f = file
+        runCatching { writer.execute { runCatching {
+            f.parentFile?.mkdirs()
+            val kept = (if (f.exists()) f.readLines() else emptyList()).takeLast(39) + "$at  $line"
+            com.eumeter.common.SafeFile.write(f, (kept.joinToString("\n") + "\n").toByteArray())
+        } } }
     }
 }
 
