@@ -366,6 +366,15 @@ class EusyncWorker(
                 }
             }
         }
+        // THE CHEAP LOOK (eusync-core CheapLook; docs/EUSYNC_SPEC.md §11; Jim, 2026-12-21: "most of the checks a lil
+        // ping no changes and its done"). The timed look asks Drive's changes feed once, for everything this account's
+        // eusync carries; only a part the feed says moved (or one of its belts asks for) has its folders listed. Every
+        // other run (a press, eumeter's ask, a full check, a catch-up, one room, the vault's or books' own lane) looks
+        // in the folders as before: `plan` is null and every part below runs as it always did.
+        val cheap = if (isPeriodic() && quick && !thorough && changedPath == null && onlyRoom == null && scope == null && !vaultOnly && !booksOnly && account != null) Looks.of(applicationContext) else null
+        val plan = cheap?.let { c -> runCatching { c.plan(Looks.surfaces(store)) }.getOrNull() }
+        plan?.let { log("look | " + it.line()) }
+        val part = com.eumeter.eusync.core.CheapLook
         for (room in ordered) {
             if (!room.mirrored || stopped) continue
             // Already stood down for this record: don't touch the network
@@ -448,6 +457,7 @@ class EusyncWorker(
                 val result = RoomSync(applicationContext, endpoint, store, background = true)
                     .sync(
                         room, thorough = thorough, changedPath = changedPath, quick = quick,
+                        far = plan?.look(room.key, part.RECORD) ?: true, lookNote = plan?.kind(room.key, part.RECORD),
                         // Hand-asked and eumeter-triggered runs QUEUE behind
                         // a sync already in flight; only the timers skip.
                         waitIfBusy = !isPeriodic(),
@@ -528,9 +538,25 @@ class EusyncWorker(
             // rule, and nothing this phone has to know first: eusafe's folder beside the record is listed each time.
             // Also when the record's own quick exchange was declined (the vault has no part in that). A vault that
             // could not go is SAID: on the card, in eumeter's line and the history, never under a plain success.
-            if ((recordCarried || quickDeclined) && room.kind == "main" && scope == null && !stopped && !booksOnly) {
+            // CHEAP LOOK HOOK, the one place the changes feed touches the vault's carrying: on a timed look whose feed
+            // said the vault's folder did not move, and with nothing of the vault waiting on this phone, the pass is
+            // not run (vaultLook); when it ran, the feed is told what it took and sent (vaultDone).
+            val vaultLook = plan == null || plan.look(room.key, part.VAULT) || runCatching {
+                part.vaultWaiting(SeamCarryPort.vault(applicationContext), store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)))
+            }.getOrDefault(true)
+            if (!vaultLook && room.kind == "main") log("eusafe's vault | " + plan!!.kind(room.key, part.VAULT) + " | nothing waits here | 0 requests")
+            fun vaultDone(v: com.eumeter.eusync.core.SuitePass.Outcome?) = runCatching {
+                if (room.recipe != "webdav") Looks.of(applicationContext)?.let { c ->
+                    val agreed = store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key))
+                    c.done(room.key, part.VAULT, looked = v != null, ok = v != null && !v.failed,
+                        took = part.refs(agreed, v?.result?.pulledPaths.orEmpty()), sent = part.refs(agreed, v?.result?.pushedPaths.orEmpty()),
+                        dirs = v?.result?.dirs.orEmpty())
+                }
+            }
+            if (vaultLook && (recordCarried || quickDeclined) && room.kind == "main" && scope == null && !stopped && !booksOnly) {
                 try {
                     val v = RoomSync(applicationContext, endpoint, store, background = true).syncVault(room)
+                    vaultDone(v)
                     val why = v?.let { com.eumeter.eusync.core.VaultPass.problem(it) }
                     if (why != null) {
                         store.rooms().firstOrNull { it.key == room.key }?.let {
@@ -561,9 +587,36 @@ class EusyncWorker(
             if (recordCarried && room.kind == "main" && scope == null && !stopped && !vaultOnly && !booksOnly) {
                 val due = System.currentTimeMillis() - store.lastSuiteAt(room.key) >=
                     com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
-                if (thorough || ((!quick || isPeriodic()) && due)) {
+                // CHEAP LOOK: on a timed look the family's pass runs when the feed says one of its folders moved, and
+                // at its hourly turn only if a full look is wanted (the belt, a feed not yet proven) or something of an
+                // app waits here to be sent (asked of the apps on this phone, no network). Otherwise the hour is
+                // counted as kept: the feed looked.
+                val suiteLook = when {
+                    plan == null -> due
+                    plan.moved(room.key, part.SUITE) -> true
+                    !due -> false
+                    plan.look(room.key, part.SUITE) -> true
+                    else -> runCatching {
+                        val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(applicationContext.filesDir, RoomSync.SUITE_ELSEWHERE_DIR).apply { mkdirs() })
+                        part.waiting(
+                            com.eumeter.eusync.core.UnderTree(com.eumeter.eusync.core.MirrorSync.SUITE_DIR, SeamCarryPort.suite(applicationContext, elsewhere)).statAll(),
+                            store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)),
+                        ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) }
+                    }.getOrDefault(true).also { waits ->
+                        if (!waits) { store.setLastSuiteAt(room.key, System.currentTimeMillis()); log("family apps | " + plan.kind(room.key, part.SUITE) + " | nothing waits here | 0 requests") }
+                    }
+                }
+                if (thorough || ((!quick || isPeriodic()) && suiteLook)) {
                     try {
-                        RoomSync(applicationContext, endpoint, store, background = true).syncSuite(room)
+                        val s = RoomSync(applicationContext, endpoint, store, background = true).syncSuite(room)
+                        if (room.recipe != "webdav") runCatching {
+                            Looks.of(applicationContext)?.let { c ->
+                                val agreed = store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key))
+                                c.done(room.key, part.SUITE, looked = s != null, ok = s != null && !s.failed,
+                                    took = part.refs(agreed, s?.result?.pulledPaths.orEmpty()), sent = part.refs(agreed, s?.result?.pushedPaths.orEmpty()),
+                                    dirs = s?.result?.dirs.orEmpty())
+                            }
+                        }
                     } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
                         stopped = true
                     } catch (e: Exception) {
@@ -588,7 +641,16 @@ class EusyncWorker(
                             booksOnly -> if (charging) pass.BUDGET_MS else BOOKS_OFF_CHARGER_MS
                             else -> pass.BUDGET_ALONGSIDE_MS
                         },
+                        far = plan?.look(room.key, part.BOOKS) ?: true,
                     )
+                    if (o != null && room.recipe != "webdav") runCatching {
+                        Looks.of(applicationContext)?.let { c ->
+                            val agreed = store.loadSyncState(pass.stateKey(room.key))
+                            c.done(room.key, part.BOOKS, looked = true, ok = !o.failed && !o.more,
+                                took = part.refs(agreed, o.pass.result?.pulledPaths.orEmpty()), sent = part.refs(agreed, o.pass.result?.pushedPaths.orEmpty()),
+                                dirs = o.pass.result?.dirs.orEmpty())
+                        }
+                    }
                     if (o?.more == true) booksSoon(applicationContext, room.key, again = booksOnly)
                 } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
                     stopped = true

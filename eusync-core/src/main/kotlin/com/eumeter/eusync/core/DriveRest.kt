@@ -229,6 +229,57 @@ class DriveRest(
         }
     }
 
+    /**
+     * THE CHANGES FEED (docs/EUSYNC_SPEC.md §11). A token for "from now on": changes.getStartPageToken, one request.
+     */
+    fun startPageToken(): String =
+        expectJson(request("GET", "$API/changes/startPageToken?fields=${enc("startPageToken")}"), "start the changes feed")
+            .optString("startPageToken").takeIf { it.isNotBlank() } ?: throw IOException("the changes feed gave no token")
+
+    /**
+     * Everything this app can see that changed since [token] (changes.list), oldest first: one request when there
+     * is nothing, one more per further page of 1000, at most [maxPages]; past that [ChangeFeed.Since.next] is null
+     * and the caller starts again. Removals are asked for; changes to what is shared with this account are in it by
+     * Drive's default (restrictToMyDrive is not set). A token Drive does not take (any answer in the 400s that is
+     * not about signing in or the rate) is [FeedRefused].
+     */
+    fun changesSince(token: String, maxPages: Int = 3): ChangeFeed.Since {
+        val out = mutableListOf<Changed>()
+        var page = token
+        var requests = 0
+        val fields = enc("nextPageToken,newStartPageToken,changes(fileId,removed,file(name,mimeType,parents,md5Checksum,trashed))")
+        while (true) {
+            if (requests >= maxPages) return ChangeFeed.Since(out, null, requests)
+            requests++
+            val r = request("GET", "$API/changes?pageToken=${enc(page)}&pageSize=1000&includeRemoved=true&spaces=drive&fields=$fields")
+            if (r.first in 400..499 && r.first != 401 && r.first != 403 && r.first != 429) {
+                throw FeedRefused("the changes feed refused its token: HTTP ${r.first} ${r.second.toString(Charsets.UTF_8).take(200)}")
+            }
+            val o = expectJson(r, "ask the changes feed")
+            val changes: JSONArray = o.optJSONArray("changes") ?: JSONArray()
+            for (i in 0 until changes.length()) {
+                val c = changes.getJSONObject(i)
+                val id = c.optString("fileId").takeIf { it.isNotBlank() } ?: continue
+                val f = c.optJSONObject("file")
+                val parents = f?.optJSONArray("parents")
+                out += Changed(
+                    ref = id,
+                    removed = c.optBoolean("removed", false) || f == null || f.optBoolean("trashed", false),
+                    isDir = f?.optString("mimeType") == FOLDER_MIME,
+                    name = f?.optString("name")?.takeIf { it.isNotBlank() },
+                    parents = if (parents == null) emptyList() else (0 until parents.length()).map { parents.getString(it) },
+                    sig = f?.optString("md5Checksum")?.takeIf { it.isNotBlank() },
+                )
+            }
+            val next = o.optString("nextPageToken").takeIf { it.isNotBlank() }
+            if (next == null) {
+                val fresh = o.optString("newStartPageToken").takeIf { it.isNotBlank() } ?: throw IOException("the changes feed gave no token to go on from")
+                return ChangeFeed.Since(out, fresh, requests)
+            }
+            page = next
+        }
+    }
+
     /** The folder(s) a file sits in — readable for any file the app can see. */
     fun parentsOf(fileId: String): List<String> {
         val f = expectJson(
@@ -460,6 +511,12 @@ class DriveRest(
 /** Drive's data plane: refs are file ids, sigs are content md5 (which Drive
  *  computes server-side identically to [Digest.md5], so a pushed file's sig
  *  is known without a round trip). */
+/** Google Drive's changes feed as a [ChangeFeed]: one per account, whatever folders the surfaces are. */
+class DriveFeed(private val rest: DriveRest) : ChangeFeed {
+    override fun start(): String = rest.startPageToken()
+    override fun since(token: String): ChangeFeed.Since = rest.changesSince(token)
+}
+
 class DriveEndpoint(
     private val rest: DriveRest,
     override val rootRef: String,

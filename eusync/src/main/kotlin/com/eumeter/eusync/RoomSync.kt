@@ -91,6 +91,11 @@ class RoomSync(
          *  anyone else's that did. A couple of requests against one folder,
          *  so it can run often; it never reconciles the whole record. */
         quick: Boolean = false,
+        /** False: the change feed said nothing here moved (CheapLook): this run sends what is this phone's and does
+         *  not list the folders for other devices' changes. Only the timed look ever passes false. */
+        far: Boolean = true,
+        /** CheapLook.Plan.kind, for the run line. */
+        lookNote: String? = null,
         /**
          * What to do when another sync already holds the lock. A run someone
          * ASKED for waits its turn — "quick sync" pressed during a long
@@ -190,7 +195,7 @@ class RoomSync(
             // that ends on the fast path finishes long before that and never
             // announces a carry it did not do.
             var lastPing = System.currentTimeMillis()
-            val result = syncLocked(room, thorough, changedPath, quick, escalate, scope = scope) { rawOp ->
+            val result = syncLocked(room, thorough, changedPath, quick, escalate, scope = scope, far = far) { rawOp ->
                 // THE SUBJECT FOLLOWS THE FILE. A record run carries every
                 // room folder under rooms/ too; while it is inside one the
                 // line is headed by that room ("Room “Gym” — pushing recent
@@ -255,8 +260,23 @@ class RoomSync(
             store.stamp(room.key, looked = result.looked && !result.lookFailed, took = result.pulled > 0, sent = result.pushed > 0)
             RunLog.note(context, com.eumeter.eusync.core.SyncNote.runLine(
                 runKind + (if (quick) " quick" else if (thorough) " full check" else "") + (scope?.let { " ($it)" } ?: ""),
-                if (room.kind == "main") "record" else "room ${room.name}", result, System.currentTimeMillis() - runningSince,
+                if (room.kind == "main") "record" else "room ${room.name}", result, System.currentTimeMillis() - runningSince, lookNote,
             ))
+            // THE CHANGE FEED IS CHECKED AGAINST EVERY RUN (CheapLook.done): what this run took and sent must turn up
+            // in the feed's next answer, and a run that looked into the folders counts as this part's full look.
+            if (room.recipe != "webdav") runCatching {
+                Looks.of(context)?.let { cheap ->
+                    val agreed = store.loadSyncState(room.key)
+                    cheap.done(
+                        room.key, com.eumeter.eusync.core.CheapLook.RECORD,
+                        looked = far && scope == null && changedPath == null && result.looked && !result.lookFailed,
+                        ok = result.tookAll && !result.retrySoon,
+                        took = com.eumeter.eusync.core.CheapLook.refs(agreed, result.pulledPaths),
+                        sent = com.eumeter.eusync.core.CheapLook.refs(agreed, result.pushedPaths),
+                        behind = result.listingBehind.isNotEmpty(), dirs = result.dirs,
+                    )
+                }
+            }
             if (room.kind == "main") {
                 // WHAT THIS RUN BROUGHT, AND WHAT EARLIER RUNS BROUGHT THAT EUMETER HAS NOT SAID IT READ (store.owe).
                 store.owe(result.pulled)
@@ -480,6 +500,8 @@ class RoomSync(
         /** How long the pieces of books may take this time: a run that came for the record gives them
          *  BooksPass.BUDGET_ALONGSIDE_MS, the books' own lane (EusyncWorker.booksSoon) BUDGET_MS. */
         budgetMs: Long = if (whole) com.eumeter.eusync.core.BooksPass.BUDGET_FULL_MS else com.eumeter.eusync.core.BooksPass.BUDGET_MS,
+        /** False: the change feed said eubooks' folder did not move (CheapLook): only what waits here is a reason to run. */
+        far: Boolean = true,
     ): com.eumeter.eusync.core.BooksPass.Outcome? {
         val pass = com.eumeter.eusync.core.BooksPass
         if (room.kind != "main" || !room.mirrored || store.revoked(room.key) != null) return null
@@ -487,6 +509,7 @@ class RoomSync(
         val key = pass.stateKey(room.key)
         val state = store.loadSyncState(key)
         val waiting = runCatching { pass.waiting(tree, state) }.getOrDefault(false)
+        if (!far && !waiting) return null
         if (!pass.due(asked || whole, waiting, store.booksAt(room.key), System.currentTimeMillis())) return null
         if (!LOCK.tryLock()) return null
         try {
@@ -599,6 +622,7 @@ class RoomSync(
          *  the walk is the thing that settles it, so go straight there. */
         walkNow: Boolean = false,
         scope: String? = null,
+        far: Boolean = true,
         onProgress: (String) -> Unit,
     ): MirrorSync.Result {
         require(room.mirrored) { "room has no local mirror" }
@@ -783,8 +807,10 @@ class RoomSync(
             // through other paths while receiving nothing — the "stuff goes
             // up but never comes down" asymmetry (Jim). Uncoupled, a phone
             // that cannot speak can still hear.
-            onProgress("checking for changes from other devices")
-            val got = mirror.pullRecentChanges(state, me)
+            if (far) onProgress("checking for changes from other devices")
+            // NOT FAR: the change feed was asked a moment ago and said nothing here moved (CheapLook, the timed look
+            // only). The look was made, by one request for everything; no folder is listed.
+            val got = if (far) mirror.pullRecentChanges(state, me) else MirrorSync.Result(0, 0, 0, 0, skipped = true, looked = true)
             store.saveSyncState(room.key, state)
             if (ownDeclined) onProgress("this device's journal needs a full check")
             // THE LOOK FAILED AND OURS WENT: NOT "nothing had changed". With `got` null (the folder's listing
@@ -833,6 +859,7 @@ class RoomSync(
                     lookFailed = got == null,
                     retrySoon = got == null || got.retrySoon,
                     listingBehind = got?.listingBehind ?: emptyList(),
+                    dirs = got?.dirs ?: emptyMap(),
                 )
             }
             // ESCALATION IS RATIONED. The periodic tick may escalate a

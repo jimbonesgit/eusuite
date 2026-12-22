@@ -256,6 +256,9 @@ class MirrorSync(
         /** Journals the folder's LISTING showed unchanged while the file itself had moved ([Endpoint.sigNow]): taken
          *  all the same, and named, so a listing that lags is seen the day it happens instead of guessed at. */
         val listingBehind: List<String> = emptyList(),
+        /** Folders this run saw in the storage: ref to path from the root. For [CheapLook], which places a new file
+         *  the change feed names by the folder it is in. */
+        val dirs: Map<String, String> = emptyMap(),
     ) {
         fun note(): String = SyncNote.summarise(
             pulled = pulled, pushed = pushed, conflicts = conflicts, deleted = deleted,
@@ -766,6 +769,9 @@ class MirrorSync(
         var retrySoon = false
         val listingBehind = mutableListOf<String>()
         var asked = 0
+        val seenDirs = HashMap<String, String>()
+        seenDirs[endpoint.rootRef] = ""
+        root.filter { it.isDir }.forEach { seenDirs[it.ref] = it.name }
         fun <T> listed(block: () -> T): T {
             val a = System.currentTimeMillis()
             val r = block()
@@ -883,11 +889,13 @@ class MirrorSync(
                 if (requests > 48) return
                 requests++
                 val rp = "$prefix$ROOMS_DIR/${room.name}/"
+                seenDirs[room.ref] = rp.trimEnd('/')
                 val inside = listed { runCatching { endpoint.list(room.ref) }.getOrNull() }
                     ?: run { if (onScopePath(rp.trimEnd('/'))) { untaken += "${rp.trimEnd('/')}: the folder could not be listed"; retrySoon = true }; null }
                     ?: continue
                 // Scoped: only rooms on the way to, or inside, the scope.
                 if (!onScopePath(rp.trimEnd('/'))) continue
+                inside.filter { it.isDir }.forEach { seenDirs[it.ref] = rp + it.name }
                 inside.firstOrNull { it.isDir && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME }
                     ?.let { jd ->
                         requests++
@@ -914,6 +922,7 @@ class MirrorSync(
             looked = true,
             retrySoon = retrySoon,
             listingBehind = listingBehind.toList(),
+            dirs = seenDirs,
         )
     }
 
@@ -1491,6 +1500,7 @@ class MirrorSync(
             listRequests = listRequests,
             transferMs = transferMs,
             looked = true,
+            dirs = remoteDirs.entries.associate { (path, ref) -> ref to path },
         )
     }
 

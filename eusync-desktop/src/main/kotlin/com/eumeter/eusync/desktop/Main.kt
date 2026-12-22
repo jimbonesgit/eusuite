@@ -261,6 +261,57 @@ class SyncManager {
         )
     }
 
+    // THE CHEAP LOOK ON THE COMPUTER (eusync-core CheapLook; docs/EUSYNC_SPEC.md §11): one for the Drive account in
+    // use, its book in ~/.config/eusync/look.json. Null while Drive is not connected: WebDAV has no change feed.
+    private var cheapWho: String? = null
+    private var cheapLook: com.eumeter.eusync.core.CheapLook? = null
+    /** The timed look's plan while that look runs ([syncAll]); null for every other run, which looks in the folders. */
+    @Volatile private var lookPlan: com.eumeter.eusync.core.CheapLook.Plan? = null
+
+    @Synchronized
+    private fun cheap(): com.eumeter.eusync.core.CheapLook? = runCatching {
+        val refresh = DeskPrefs.driveRefreshToken?.takeIf { it.isNotBlank() } ?: return null
+        // a fingerprint of the sign-in, never the token: another account's feed token is not used
+        val id = java.security.MessageDigest.getInstance("SHA-256").digest(refresh.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        cheapLook?.takeIf { cheapWho == id }?.let { return it }
+        val book = com.eumeter.eusync.core.CheapLook.Book.parse(runCatching { DeskPrefs.lookFile.readText() }.getOrNull(), id)
+        com.eumeter.eusync.core.CheapLook(com.eumeter.eusync.core.DriveFeed(driveRest()), book, save = { b ->
+            runCatching { com.eumeter.common.SafeFile.writeText(DeskPrefs.lookFile, b.text()) }
+        }).also { cheapLook = it; cheapWho = id }
+    }.getOrNull()
+
+    private fun lookSurfaces(): List<com.eumeter.eusync.core.CheapLook.Surface> {
+        val part = com.eumeter.eusync.core.CheapLook
+        return DeskPrefs.rooms().filter { it.localDir.isNotBlank() }.map { room ->
+            val parts = if (room.kind == "main") {
+                val suite by lazy { DeskPrefs.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)) }
+                listOf(
+                    com.eumeter.eusync.core.CheapLook.Part(part.RECORD) { DeskPrefs.loadSyncState(room.key) },
+                    com.eumeter.eusync.core.CheapLook.Part(part.VAULT) { suite.filterKeys { com.eumeter.eusync.core.VaultPass.isVault(it) } },
+                    com.eumeter.eusync.core.CheapLook.Part(part.BOOKS) { DeskPrefs.loadSyncState(com.eumeter.eusync.core.BooksPass.stateKey(room.key)) },
+                    com.eumeter.eusync.core.CheapLook.Part(part.SUITE) { suite.filterKeys { !com.eumeter.eusync.core.VaultPass.isVault(it) } },
+                )
+            } else listOf(
+                com.eumeter.eusync.core.CheapLook.Part(part.RECORD) { DeskPrefs.loadSyncState(room.key) },
+                com.eumeter.eusync.core.CheapLook.Part(part.PEOPLE) { DeskPrefs.loadSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(room.key)) },
+            )
+            com.eumeter.eusync.core.CheapLook.Surface(room.key, room.endpoint.optString("folderId"), room.recipe != "webdav", parts)
+        }
+    }
+
+    /** Tells the change feed what a part's run took and sent, and whether it looked ([com.eumeter.eusync.core.CheapLook.done]). */
+    private fun lookDone(room: DeskPrefs.Room, partName: String, stateKey: String, r: MirrorSync.Result?, looked: Boolean, ok: Boolean) {
+        if (room.recipe == "webdav") return
+        runCatching {
+            val c = cheap() ?: return
+            val agreed = DeskPrefs.loadSyncState(stateKey)
+            c.done(room.key, partName, looked = looked, ok = ok,
+                took = com.eumeter.eusync.core.CheapLook.refs(agreed, r?.pulledPaths.orEmpty()),
+                sent = com.eumeter.eusync.core.CheapLook.refs(agreed, r?.pushedPaths.orEmpty()),
+                behind = r?.listingBehind?.isNotEmpty() == true, dirs = r?.dirs.orEmpty())
+        }
+    }
+
     private fun endpointFor(room: DeskPrefs.Room): Endpoint = when (room.recipe) {
         "webdav" -> WebDavClient(
             baseUrl = room.endpoint.optString("url"),
@@ -294,6 +345,8 @@ class SyncManager {
     private fun quickExchange(
         room: DeskPrefs.Room,
         state: MutableMap<String, FileState>,
+        /** False: the change feed said nothing here moved (CheapLook, the timed look only): ours is sent, no folder is listed. */
+        far: Boolean = true,
     ): MirrorSync.Result? {
         val local = FileTree(File(room.localDir))
         val mirror = MirrorSync(
@@ -371,7 +424,7 @@ class SyncManager {
                 }
             }
         // THEIRS: whatever changed remotely in journal/, in one listing.
-        val got = mirror.pullRecentChanges(state, eumeterWriterId()) ?: run {
+        val got = (if (far) mirror.pullRecentChanges(state, eumeterWriterId()) else MirrorSync.Result(0, 0, 0, 0, skipped = true, looked = true)) ?: run {
             val why = "quick pass couldn't list recent changes — running a full check"
             status.value = why
             Forensics.note("${room.name}: $why")
@@ -391,6 +444,7 @@ class SyncManager {
             transferMs = transferMs + got.transferMs,
             // what was seen in the folder and not taken is said, never a quiet run (MirrorSync.Result.untaken)
             untaken = got.untaken, looked = true, retrySoon = got.retrySoon, listingBehind = got.listingBehind,
+            dirs = got.dirs,
         )
         // Only a folder that actually moved invalidates the fingerprint —
         // the quiet quick pass must leave it standing (the phone's rule).
@@ -508,6 +562,9 @@ class SyncManager {
         val progress: (String) -> Unit = { op ->
             status.value = com.eumeter.eusync.core.ChangeSummary.progressLine(subject, op)
         }
+        // The timed look's plan (CheapLook), when this run is part of one; null: look in the folders as always.
+        val plan = if (unattended && quick && !thorough && scope == null) lookPlan else null
+        val part = com.eumeter.eusync.core.CheapLook
         try {
         val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
@@ -525,7 +582,7 @@ class SyncManager {
             if (scope == null && quick && !thorough &&
                 !com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(room.key))
             ) {
-                runCatching { quickExchange(room, state) }.getOrNull()
+                runCatching { quickExchange(room, state, far = plan?.look(room.key, part.RECORD) ?: true) }.getOrNull()
                     ?.also { DeskPrefs.saveSyncState(room.key, state) }
             } else null
         // A FULL CHECK EXCHANGES JOURNALS FIRST (same rule as the phone):
@@ -651,7 +708,12 @@ class SyncManager {
         Forensics.note("run | " + com.eumeter.eusync.core.SyncNote.runLine(
             (if (unattended) "timed" else "asked") + (if (quickResult != null) " quick" else if (thorough) " full check" else " walk") + (scope?.let { " ($it)" } ?: ""),
             if (room.kind == "main") "record" else "room ${room.name}", result, System.currentTimeMillis() - startedAt,
+            plan?.kind(room.key, part.RECORD),
         ))
+        // The change feed is checked against every run: what was taken and sent must turn up in its next answer.
+        lookDone(room, part.RECORD, room.key, result,
+            looked = (plan?.look(room.key, part.RECORD) ?: true) && scope == null && result.looked && !result.lookFailed,
+            ok = result.tookAll && !result.retrySoon)
         // SEEN AND NOT TAKEN for a reason that passes: looked for again in a minute, not at the next timed pass.
         lookAgainSoon(result.retrySoon)
         var said = note
@@ -699,8 +761,16 @@ class SyncManager {
         // quick sync"): quick or full, pressed, timed or a follow-up, both ways. No hourly rule and nothing this
         // machine has to know first: eusafe's folder beside the record is listed each time. A vault that could not
         // go is said: in the run's note, on the card, and by the tray (vaultProblem), never a plain success.
-        if (room.kind == "main" && scope == null) {
+        // CHEAP LOOK HOOK, the one place the changes feed touches the vault's carrying: on a timed look whose feed said
+        // the vault's folder did not move, and with nothing of the vault waiting on this machine, the pass is not run;
+        // when it ran, the feed is told what it took and sent (lookDone).
+        val vaultLook = plan == null || plan.look(room.key, part.VAULT) || runCatching {
+            part.vaultWaiting(DeskSuite.vault(com.eumeter.desk.XdgPaths.data), DeskPrefs.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)))
+        }.getOrDefault(true)
+        if (!vaultLook && room.kind == "main" && scope == null) Forensics.note("run | timed | eusafe's vault | " + plan!!.kind(room.key, part.VAULT) + " | nothing waits here | 0 requests")
+        if (vaultLook && room.kind == "main" && scope == null) {
             val v = carryVault(room)
+            lookDone(room, part.VAULT, com.eumeter.eusync.core.SuitePass.stateKey(room.key), v.result, looked = true, ok = !v.failed)
             vaultProblem = com.eumeter.eusync.core.VaultPass.problem(v)
             said = com.eumeter.eusync.core.VaultPass.withRecord(note, com.eumeter.eusync.core.VaultPass.note(v))
             if (said != note) DeskPrefs.rooms().firstOrNull { it.key == room.key }?.let { DeskPrefs.putRoom(it.copy(lastSyncNote = said)) }
@@ -715,8 +785,25 @@ class SyncManager {
         if (room.kind == "main" && scope == null) {
             val due = System.currentTimeMillis() - DeskPrefs.lastSuiteAt(room.key) >=
                 com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
-            if (thorough || ((!quick || unattended) && due)) syncSuite(room)
-            syncBooks(room, asked = !unattended, whole = thorough)
+            // CHEAP LOOK: on a timed look the family's pass runs when the feed says one of its folders moved, and at
+            // its hourly turn only if a full look is wanted (the belt, a feed not yet proven) or something of an app
+            // waits here to be sent (no network). Otherwise the hour counts as kept: the feed looked.
+            val suiteLook = when {
+                plan == null -> due
+                plan.moved(room.key, part.SUITE) -> true
+                !due -> false
+                plan.look(room.key, part.SUITE) -> true
+                else -> runCatching {
+                    part.waiting(
+                        com.eumeter.eusync.core.UnderTree(MirrorSync.SUITE_DIR, DeskSuite.tree(com.eumeter.desk.XdgPaths.data)).statAll(),
+                        DeskPrefs.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)),
+                    ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) }
+                }.getOrDefault(true).also { waits ->
+                    if (!waits) { DeskPrefs.setLastSuiteAt(room.key, System.currentTimeMillis()); Forensics.note("run | timed | family apps | " + plan.kind(room.key, part.SUITE) + " | nothing waits here | 0 requests") }
+                }
+            }
+            if (thorough || ((!quick || unattended) && suiteLook)) syncSuite(room)
+            syncBooks(room, asked = !unattended, whole = thorough, far = plan?.look(room.key, part.BOOKS) ?: true)
         }
         // WHAT EUSAFE SHARES WITH THE PEOPLE OF THIS ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room
         // with its own storage also carries the sealed collections eusafe put in its carry folder for it. eusync
@@ -798,7 +885,7 @@ class SyncManager {
      * eubooks' places, highlights and books, both ways (eusync-core BooksPass), when it is due: a pass of its own, so a
      * library never holds the record up. Called under [syncLock] from [syncRoom]; a Stop is passed on.
      */
-    private fun syncBooks(room: DeskPrefs.Room, asked: Boolean, whole: Boolean) {
+    private fun syncBooks(room: DeskPrefs.Room, asked: Boolean, whole: Boolean, /** False: the change feed said eubooks' folder did not move; only what waits here is a reason to run. */ far: Boolean = true) {
         // A RUN SOMEONE ASKED FOR GIVES BOOKS A MOMENT (BooksPass.BUDGET_ALONGSIDE_MS), the timed pass a few minutes,
         // and either gives way before every piece once anything else is asked: under the one sync lock, three
         // minutes of a library was three minutes in which nothing of the record could leave or arrive (2026-12-21).
@@ -810,7 +897,9 @@ class SyncManager {
         val key = pass.stateKey(room.key)
         val state = DeskPrefs.loadSyncState(key)
         val startedAt = System.currentTimeMillis()
-        if (!pass.due(asked || whole, runCatching { pass.waiting(tree, state) }.getOrDefault(false), DeskPrefs.booksAt(room.key), startedAt)) return
+        val waiting = runCatching { pass.waiting(tree, state) }.getOrDefault(false)
+        if (!far && !waiting) return
+        if (!pass.due(asked || whole, waiting, DeskPrefs.booksAt(room.key), startedAt)) return
         val outcome = runCatching {
             pass.run(tree, FileTree(DeskSuite.elsewhereDir(data).apply { mkdirs() }), endpointFor(room), state,
                 if (whole) pass.BUDGET_FULL_MS else if (asked) pass.BUDGET_ALONGSIDE_MS else pass.BUDGET_MS,
@@ -822,6 +911,7 @@ class SyncManager {
         }
         DeskPrefs.saveSyncState(key, state)
         DeskPrefs.setBooksAt(room.key, System.currentTimeMillis())
+        lookDone(room, com.eumeter.eusync.core.CheapLook.BOOKS, key, outcome.pass.result, looked = true, ok = !outcome.failed && !outcome.more)
         outcome.pass.error?.let { Forensics.note("eubooks' pass stopped: ${it.stackTraceToString()}") }
         pass.note(outcome)?.let { note ->
             DeskPrefs.addSyncEvent(SUITE_HISTORY_ROW, ok = !outcome.failed, note = note, pulled = outcome.pass.result?.pulledPaths.orEmpty(),
@@ -854,6 +944,7 @@ class SyncManager {
         }
         DeskPrefs.saveSyncState(key, state)
         DeskPrefs.setLastSuiteAt(room.key, System.currentTimeMillis())
+        lookDone(room, com.eumeter.eusync.core.CheapLook.SUITE, key, outcome.result, looked = true, ok = !outcome.failed)
         outcome.error?.let { Forensics.note("family apps' pass stopped: ${it.stackTraceToString()}") }
         if (outcome.moved || outcome.failed) {
             val r = outcome.result
@@ -948,6 +1039,11 @@ class SyncManager {
         var roomsOk = 0
         var roomsTotal = 0
         var stopped = false
+        // THE CHEAP LOOK (CheapLook; Jim, 2026-12-21): the timed look asks Drive's changes feed once for everything
+        // carried; only a part it says moved, or one of its belts asks for, has its folders listed. Every other run
+        // (pressed, eumeter's, a full check, a walk that is due) looks in the folders as before.
+        lookPlan = if (unattended && quick && !thorough) runCatching { cheap()?.plan(lookSurfaces()) }.getOrNull() else null
+        lookPlan?.let { Forensics.note("run | timed | look | " + it.line()) }
         for (room in list) {
             if (stopped) break
             val isRecord = room.kind == "main"
@@ -968,6 +1064,7 @@ class SyncManager {
         // before them left carryDepth raised for good, so eumeter's arrow
         // saw "running" forever and the tray never came to rest.
         val failed = !stopped && ok != list.size
+        lookPlan = null
         carryDepth.decrementAndGet()
         if (stopped) return Outcome("stopped by you \u2014 the next run carries on")
         // THE CONNECTION WENT mid-run: offline, not an error.

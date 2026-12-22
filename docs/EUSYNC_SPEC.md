@@ -264,3 +264,157 @@ the engine (`eusync-core`) is under test.
   folded row's span, keeps a quiet row's words (`SyncNote.shown`) and writes a
   gap row (`SyncNote.gapNote`); eumeter's hourly pass at open waits for
   eusync's report. docs/EUSYNC_LATE_ARRIVAL_2026-12-21.md, "Second round".
+
+## 11. The cheap look: one small request when nothing moved (2026-12-21)
+
+Jim, 2026-12-21: "pings of yes/no any changes waiting should be very
+battery-light usage wise right? i think this is key, most of the checks a lil
+ping no changes and its done, then if theres something the quick sync gets it
+together nicely. but we want low cost checking. books/passwords/record all
+going, references structure will too before long".
+
+### What a quiet timed look cost until now (counted from the code)
+
+A timed look that finds nothing still listed every folder it is responsible
+for. Requests, phone and computer alike (the engine is shared):
+
+| Part | When | Requests when nothing moved |
+|---|---|---|
+| The record | every look | 1 (the record's folder) + 1 (`journal/`) + 1 for each other device's live journal, at most 4 (asked by id since the morning of 2026-12-21) + if there are rooms inside the record: 1 (`rooms/`) + 2 for each room (the room, its `journal/`), to a ceiling of about 48 |
+| eusafe's vault | every look | 1 (the record's folder) + 1 (`eusuite/`) + 1 (`eusuite/eulock/`) + 1 for every folder inside it |
+| eubooks | every look that comes 14 minutes or more after its last, so every 15-minute look | 1 + 1 + 1 (`eusuite/eubooks/`) + 1 for every folder inside it |
+| The rest of the family | once an hour | 1 + 1 + 1 for every folder anywhere under `eusuite/` |
+| A room with its own storage | every look | the record's sum for that folder, and eusafe's shared collections there: 1 + 1 for every folder under its `eusuite/` |
+
+For the made-up record of the test (`CheapLookTest`, "what a quiet look cost
+before": one other device, one room inside the record, a vault with one
+folder, books with one folder, one other app) that is 6 + 4 + 4 = **14
+requests every 15 minutes, and 21 on the look that also carries the family**;
+about 60 an hour, each a connection of its own. Bytes were not measured: a
+listing's answer is some 150 to 200 bytes an entry, and the saving is in
+connections and in how long the radio is up, not in bytes.
+
+### After
+
+**One request**: Drive's changes feed, asked "what moved since this token?",
+for everything this account's eusync carries at once. When it says nothing, no
+folder is listed and nothing else is asked. When it names a file, only the part
+that file belongs to (the record with its rooms, the vault, eubooks, the rest
+of the family, a room's own storage) has its folders looked into, by the same
+code as before. What this device has to send still goes at once: that was
+never a listing (a local size and time against the last agreement).
+
+Seven looks of eight are that one request. The eighth is a full look as before
+plus the one request (the belt, below): in the test's record 1,1,1,1,1,1,1,22
+where it was 14 or 21 every time.
+
+### What Google's documentation says, and what it does not
+
+Read on 2026-12-21 (the reference of `changes.list`, of the Change resource,
+and the guide "Retrieve changes"); nothing was asked of the service itself.
+
+Said there:
+- `changes.list` is allowed with the scope eusync has (`drive.file` is in its
+  list of scopes).
+- "The page token doesn't expire", for `nextPageToken` and for
+  `newStartPageToken`.
+- Entries are "in chronological order (the oldest changes appear first)".
+  A page holds at most 1000.
+- A change names the file (`fileId`), carries its present state (`file`,
+  "present if the type is file and the file has not been removed from this
+  list of changes") and `removed`: "whether the file or shared drive has been
+  removed from this list of changes, for example by deletion or loss of
+  access".
+- The changes collection can "detect all file changes, including those shared
+  with a user"; `restrictToMyDrive` would leave those out (eusync does not set
+  it), `includeRemoved` asks for removals (eusync sets it).
+
+NOT said there, so not relied on:
+- What the feed shows **under `drive.file`** for a file another install of
+  eusync made (the computer's journal, seen from the phone), or for a room
+  owned by another account that was given through the Picker. `files.list`
+  under this scope is known to answer an empty list without an error for what
+  the app was not given; the feed may do the same.
+- How soon after a write the change is in the feed.
+- What is answered for a token it does not take, and how long the log reaches
+  back.
+
+### So the feed is never simply believed (`eusync-core` `CheapLook`)
+
+1. **Proof, per storage folder.** A record's folder, and each room with its own
+   storage, relies on the feed only after the feed has SHOWN a change that came
+   from another device there. Every file any run takes (timed, pressed,
+   eumeter's) must be in the feed: announced before the look, or in the next
+   answer. Until the first such proof every timed look is a full one, at the
+   old cost plus one request. A change the feed failed to show (after a minute
+   to settle) ends the trust, and three proofs are wanted before it returns.
+   What this device itself sends is checked the same way and can only count
+   against the feed. This is what answers the `drive.file` question on the
+   real account, in the run log, without anybody having to test it by hand:
+   "the changes feed has not yet shown a change from another device here".
+2. **The belt.** Every 8th look of a part, and at the latest 2 hours after its
+   last, is a full look whatever the feed says (`BELT_LOOKS`, `BELT_MS`). A
+   change the feed never shows waits at most that long, once; after it, rule 1
+   has every look full again.
+3. **Owed.** A part the feed named stays owed until a look of it has ended
+   well. A look that failed (no network, a fetch that did not come) is not
+   forgotten because the token has moved on. The book is saved before the look
+   starts.
+4. **Anything unclear is a full look of everything:** a first token, a refused
+   one (any answer in the 400s that is not about signing in or the rate; a new
+   token is taken first, then the folders are listed), more than three pages
+   of changes, a change in a folder this device has never seen, a listing that
+   was behind the file last time, a feed that could not be asked.
+5. **Only the timed look uses it.** A press, eumeter's ask, a full check, a
+   catch-up, a room's own button, the vault's and the books' own lanes look in
+   the folders as before, and tell `CheapLook.done` what they took and sent.
+
+A removal is passed on as "moved" for a file this device has agreed on, and
+ignored for one it never had. The token is one per Google account (a book kept
+for another sign-in is not used). WebDAV has no feed: such a storage keeps the
+present look, every time.
+
+**Not covered, and kept as it was:** eusafe's shared collections in a room
+with its own storage (`PeoplePass`) still list that room's `eusuite/` on every
+timed look: the check for "something waits here" needs a rule that is private
+to eusafe's code, which was not touched. The six-hourly pass, the nightly walk
+and every asked run are unchanged.
+
+### The run line
+
+Every timed look writes one line for the feed and one per part that ran:
+
+    timed pass | look | changes feed asked: nothing moved, 1 request(s) | no folder needs looking into
+    timed pass quick | record | feed look: nothing moved (3 of 7 before the next full look) | looked in the folder | took 0 | sent 0 | 0 listings ...
+    timed pass | look | changes feed asked: 1 change(s), 1 request(s) | folders looked into for: record
+    timed pass quick | record | full look (the changes feed says it moved) | looked in the folder | took 1 (journal/…) ...
+
+### A new app with a folder of its own (eureferences)
+
+`CheapLook.OWN_PASS` maps a folder under `eusuite/` to a part with its own
+pass: `eubooks` to "books" today. An app's folder that is not listed there
+belongs to the family's hourly pass ("suite"), so a change under
+`eusuite/eureferences/` already wakes that pass and nothing else. When
+eureferences gets its own pass, one line there, a part of that name on the
+record's surface with the pass's agreements, and the pass gated as books' is.
+
+### Tested, and not
+
+`CheapLookTest` (a stand-in storage with ids that say nothing about paths, a
+changes feed, a count of every request, and switches for a feed that hides
+other installs' writes, lags, refuses its token or has too much): a quiet look
+is 1 request and lists nothing; the old cost counted; a change in the
+computer's journal, a room inside the record, a room with its own storage, the
+vault, a book's highlights, another app, and new files in known and in new
+folders each wake only their part; what the phone sends wakes nothing; a feed
+that has shown nothing is not relied on; a feed that hides another device's
+write is found out at the belt and not relied on until three proofs; a refused
+token and an overflow fall back; a failed look stays owed; the belt at the 8th
+look and after 2 hours; an asked sync does not ask the feed and is checked
+against it; 60 mixed rounds with every fault never leave anything untaken past
+the belt.
+
+Not tried: anything against Google Drive itself, and nothing on a phone. The
+phone's worker and the computer's loop compile; whether the real feed shows
+another install's files under `drive.file` will be read from the run log of
+the first days ("has not yet shown" turning into "feed look: nothing moved").

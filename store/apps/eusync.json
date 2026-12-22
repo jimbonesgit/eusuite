@@ -197,7 +197,9 @@
     "Sync history shows from when to when a quiet stretch ran, and says so when no look was made for a long while.",
     "If the phone has not looked in the folder for over half an hour, the next thing you do in eumeter makes it look at once.",
     "On the phone, eusync says when its battery use is not Unrestricted and opens Android's page for it.",
-    "A look no longer trusts the folder's list alone for another device's newest entries: it asks the file itself."
+    "A look no longer trusts the folder's list alone for another device's newest entries: it asks the file itself.",
+    "The look every 15 minutes is now one small question to Google Drive when nothing has changed, for your record, rooms, vault and books together. Folders are opened only for the part that changed.",
+    "That question is not simply believed: until Drive has shown a change from your other device, and again every two hours at the latest, eusync looks through the folders as before."
    ]
   },
   {

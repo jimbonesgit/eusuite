@@ -159,8 +159,9 @@ object SyncNote {
     const val GAP_WORTH_SAYING_MS = 35 * 60_000L
 
     /** One plain line of a run for the run log both devices keep: what it looked at, what it decided, why. */
-    fun runLine(kind: String, surface: String, r: MirrorSync.Result, tookMs: Long): String = buildString {
+    fun runLine(kind: String, surface: String, r: MirrorSync.Result, tookMs: Long, /** [CheapLook.Plan.kind], on a timed look. */ look: String? = null): String = buildString {
         append(kind).append(" | ").append(surface).append(" | ")
+        if (look != null) append(look).append(" | ")
         append(when { r.lookFailed -> "could NOT look in the folder"; r.looked -> "looked in the folder"; else -> "did not look in the folder" })
         append(" | took ").append(r.pulled)
         if (r.pulledPaths.isNotEmpty()) append(" (").append(r.pulledPaths.take(4).joinToString(", ")).append(if (r.pulledPaths.size > 4) ", ..." else "").append(")")
