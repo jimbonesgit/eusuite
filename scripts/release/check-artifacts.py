@@ -26,7 +26,7 @@ OURS = re.compile(
     rb"\b" + G + rb"(?:,\s|:\s|'s\b|\s\(|\)| \d{4}\b)|\(" + G + rb"\b|FOR_" + G.upper() + rb"|/home/" + g + rb"\b|-home-" + g + rb"-|\b" + g
     + rb"-CFSV|" + b"jg" + b"b2|" + g + b"ger" + b"ard", re.I)
 OURS_CASED = re.compile(rb"\b" + G + rb"(?:,\s|:\s|'s\b|\s\(|\)| \d{4}\b)|\(" + G + rb"\b")
-OTHERS = re.compile(G + rb"(?:'s)? (?:Hacker|Clark|Gosling|Yu)\b|King " + G + rb"|Saint " + G + rb"|St\.? " + G)
+OTHERS = re.compile(G + rb"(?:'s)? (?:Hacker|Clark|Gosling|Yu)\b|King " + G + rb"|Saint " + G + rb"|St\.? ?" + G)
 
 
 def hit(body):
