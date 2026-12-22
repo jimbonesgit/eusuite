@@ -55,13 +55,15 @@ data class BridgeSettings(
     val clients: List<Client> = emptyList(),
     /** eusafe is this computer's SSH agent (2026-12-21, docs/EUSAFE.md §14.21). Off until switched on. */
     val sshAgent: Boolean = false,
+    /** A command in the terminal may ask for a secret, each time with a question in the window (2026-12-21, docs/EUSAFE.md §14.27). Off until switched on. */
+    val terminal: Boolean = false,
 ) {
     data class Client(val name: String, val tokenHash: String, val added: Long)
 
     /** Something is switched on that other programs reach eusafe for: closing its window then puts it away, and does not end it. */
-    val staysOn: Boolean get() = enabled || sshAgent
+    val staysOn: Boolean get() = enabled || sshAgent || terminal
 
-    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("lockOnClose", lockOnClose).put("sshAgent", sshAgent)
+    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("lockOnClose", lockOnClose).put("sshAgent", sshAgent).put("terminal", terminal)
         .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
         .toString(2) + "\n"
 
@@ -70,7 +72,7 @@ data class BridgeSettings(
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
             BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true), o.optBoolean("passkeys", true), o.optBoolean("lockOnClose"),
-                List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } }, o.optBoolean("sshAgent"))
+                List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } }, o.optBoolean("sshAgent"), o.optBoolean("terminal"))
         }.getOrDefault(BridgeSettings())
 
         /** As kept on this computer, read without starting anything (a start at login asks before it makes a window). */

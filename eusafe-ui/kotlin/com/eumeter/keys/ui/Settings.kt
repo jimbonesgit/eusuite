@@ -214,7 +214,7 @@ object SettingsWords {
                 if (problems) s("Lines that couldn't be read", "problems damaged") else null,
                 s("If eusafe itself is gone", "Recover.java README without the app"),
             ),
-            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions passkeys passkey" + if (typedOnly) " quick find shortcut key anywhere small window ssh key agent git terminal sign" else "") }),
+            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions passkeys passkey" + if (typedOnly) " quick find shortcut key anywhere small window ssh key agent git terminal sign login start command script secret print" else "") }),
             GROUP_MOVING to listOfNotNull(
                 s("Bring in passwords", "import 1Password Bitwarden KeePass KeePassXC Proton Pass LastPass NordPass Dashlane Chrome Edge Firefox Safari browser csv undo eusafe export"),
                 s("Export", "csv encrypted copy take everything out another password manager"),
@@ -844,6 +844,7 @@ fun EulockApp(model: LockModel) {
             }
             model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
             model.sshAsk?.let { ask -> SshAskDialog(model, ask) }
+            model.secretAsk?.let { ask -> SecretAskDialog(model, ask) }
             model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
@@ -948,6 +949,49 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
                 if (card.code) TextButton(onClick = { answer(true, withoutCode = true) }) { Label("Fill without the code") }
                 if (likely) TextButton(onClick = { answer(false) }) { Label("Don't fill") }
                 else TextButton(onClick = { answer(true) }) { Label("Fill") }
+            }
+        },
+    )
+}
+
+/**
+ * A command in the terminal asks for a secret (docs/EUSAFE.md §14.27). Asked every time, with nothing to tick: the
+ * default is no, and a question nobody answers is a no after a minute.
+ */
+@Composable
+fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
+    val from = if (ask.asker != null) "What this computer says ran it: ${ask.asker}." else "eusafe could not find out what ran the command."
+    if (ask.entry == null) {
+        // nothing to give: said, so that a command guessing at names is seen. The command is told no more than for a no.
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("A command asked for something eusafe does not have") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectionContainer { Text("It asked for ${ask.what} of \u201c${ask.asked}\u201d. No entry of your own has exactly that name, or two have it, or it keeps no such value. Nothing was given, and the command was not told why.") }
+                    SelectionContainer { Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { model.secretAsk = null; ask.answer.complete(false) }) { Label("Close") } },
+            dismissButton = { TextButton(onClick = { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) }) { Label("Close, and switch this off") } },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Give ${ask.what} of \u201c${ask.entry}\u201d to a command?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("A command in a terminal asks eusafe to print it. Whatever ran the command has it afterwards, and eusafe cannot take it back.")
+                SelectionContainer { Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("Give it only if you ran eusafe --get just now. eusafe asks every time: it cannot be told to stop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { model.secretAsk = null; ask.answer.complete(true) }) { Label("Give it") } },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) }) { Label("Don't, and switch this off") }
+                TextButton(onClick = { model.secretAsk = null; ask.answer.complete(false) }) { Label("Don't give it") }
             }
         },
     )

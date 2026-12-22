@@ -72,6 +72,10 @@
      "text": "Keeps your SSH keys and shows the public half to give to a server. On the computer ssh and git can sign with them through eusafe, which asks you first; the key never leaves it."
     },
     {
+     "title": "A secret for a script",
+     "text": "On the computer, eusafe --get prints one password or code for a command you run, so a script need not keep it in a file. The window asks you every time."
+    },
+    {
      "title": "Known leaks",
      "text": "Off until you switch it on: asks whether a password has appeared in a leak, without ever sending the password."
     }
@@ -258,6 +262,7 @@
     "Travel, in Settings: choose the entries to keep on this device for a trip. The others leave it and come back when you choose your backup folder again.",
     "Travel now works where eusync carries your vault: eusync lets go of its locked copy on this device for the trip, and Keep it with eusync brings everything back.",
     "On the computer, switching on the SSH agent now also starts eusafe when you log in, out of sight and locked, so ssh and git find it without you opening it first. One row in Settings turns that off.",
+    "On the computer, a command for scripts: eusafe --get \"entry name\" prints one password, user name, code or field. eusafe's window asks every single time, naming the entry and what ran the command; it cannot be told to stop asking. Off until you switch it on in Settings.",
     "On the computer, quick find: Ctrl+Shift+Space from any program opens a small window to find an entry and copy its password, user name or code. Set the key in Settings.",
     "SSH keys: a private key in a Server entry shows its public key and fingerprint. On the computer, eusafe can be the SSH agent for ssh and git, asking before a program first signs with a key. Settings can make a new key.",
     "The first page says what a vault is before it asks about one.",

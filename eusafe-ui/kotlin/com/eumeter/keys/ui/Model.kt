@@ -2149,8 +2149,8 @@ class LockModel(
 
     /** The questions another program waits on: with eusafe locked or going nobody can answer them here, so each is a no, at once. */
     private fun closeAsks() {
-        pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false); sshAsk?.answer?.complete(false)
-        pairAsk = null; passkeyAsk = null; fillAsk = null; sshAsk = null
+        pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false); sshAsk?.answer?.complete(false); secretAsk?.answer?.complete(false)
+        pairAsk = null; passkeyAsk = null; fillAsk = null; sshAsk = null; secretAsk = null
         locks++
         clearGiving()   // a hand-over to another device ends with the lock: the proof it held is wiped
     }
@@ -2235,6 +2235,20 @@ class LockModel(
     class SshAsk(val key: String, val kind: String, val fingerprint: String, val program: String?, val what: String, val mayRemember: Boolean,
         val answer: kotlinx.coroutines.CompletableDeferred<Boolean>) { @Volatile var untilLock = false }
     var sshAsk by mutableStateOf<SshAsk?>(null)
+
+    /**
+     * A command in the terminal asks for one value of one entry (the computer's SecretDoor, docs/EUSAFE.md §14.27).
+     * Asked on EVERY call: there is nothing to tick that would stop it asking. [entry]: the entry's name; null when
+     * what was asked for ([asked]) names no single entry of the person's own, or no such value: then there is
+     * nothing to give and the person is only told (the command gets the same refusal as for a no, after the same
+     * wait). [what]: which value, in words. [asker]: what ran the command, as the computer says; null when it could
+     * not be told. A command that asks over and over would hold the window: every question can end that.
+     */
+    class SecretAsk(val entry: String?, val asked: String, val what: String, val asker: String?, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>) {
+        /** The person's "and switch this off", read after a no: the command's way in is closed until Settings opens it again. */
+        @Volatile var switchOff = false
+    }
+    var secretAsk by mutableStateOf<SecretAsk?>(null)
     /** Counts every lock and close: what was allowed "until eusafe locks" is void once this has moved. */
     @Volatile var locks = 0; private set
 

@@ -714,7 +714,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | One-time codes brought from another authenticator | Built 2026-12-21 (§14.18): Aegis and 2FAS backups (plain or with their password), andOTP, Proton Authenticator, lists of otpauth links, Google's migration link; no camera | Authy, Microsoft Authenticator and Duo write no file: said on the page. Files made here from the formats' descriptions; none written by the real apps was tried. |
 | Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder. Where eusync carries the vault (Jim's own devices) eusync lets go of it for the trip and takes it again after (§14.25) | Never tried on a real phone or with the real eusync running. Refused with an eusync from before the switch. |
 | Quick find from any program | Built 2026-12-21 (§14.20), the computer: one key, a small window, copy with the timed clear | Typing into other programs' windows: not built (Wayland), said on the page. |
-| SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands; there from the login on (§14.26) | A command that prints a secret: not built. |
+| SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands; there from the login on (§14.26); a command that prints one secret, asked about in the window on every call (§14.27) | Never tried against a real server, at a real login, or with the question seen on a screen. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
 | Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
 
@@ -3667,11 +3667,11 @@ the page says how to remove the passphrase (eusafe is what protects it here).
 
 **The commands.** `eusafe --ssh-env` prints the line that points one terminal at the agent; `eusafe --ssh-keys`
 prints the public keys the agent offers (or why it gives none). Both start no window, open no vault and change
-nothing. **Not built: a command that prints a secret** (`op read` in 1Password). It needs its own design: every
-call asked about in the window, what the terminal's scroll-back and shell history then keep. Not half-built.
+nothing. A command that prints a secret (`op read` in 1Password) was left out of this stage as needing its own
+design; it has it now: §14.27.
 
 **Limits, said plainly.** eusafe has to be running for ssh to find its keys (with the switch on, closing the window
-puts it away rather than quitting); it is not started at login by this stage. "Until eusafe locks" is for a
+puts it away rather than quitting); it is not started at login by this stage (it is since: §14.26). "Until eusafe locks" is for a
 program's file: allowed for `/usr/bin/ssh`, it covers everything run through ssh until the lock, an agent forwarded
 to a server (`ssh -A`) included, and an interpreter (`python3`) allowed covers every script it runs. The list of
 public keys with their entries' names is given to any program of this account while eusafe is open, as every agent
@@ -3919,3 +3919,70 @@ starts with its window not shown. Switching the agent off removes the entry.
 **Run:** `SshAgentTest` (the new one: which program is written, what is refused, when a hidden start stays). The
 real autostart folder is never written by a test. **Never tried:** an actual login with the entry in place; the
 window coming up from a hidden start on a real desktop.
+
+### 14.27 A secret for a command in the terminal, 2026-12-21
+
+Jim, 2026-12-21: yes, "with a question in eusafe's window on EVERY call (no remember)". For a script that would
+otherwise keep a password in a file.
+
+**What a person does.** Settings › A secret for a command: one switch, off until switched on, and the two lines to
+copy. Then, in a terminal or a script:
+
+    eusafe --get "entry name"                  the password (for a kind without one, its first hidden value)
+    eusafe --get "entry name" --field user     the user name
+    eusafe --get "entry name" --field code     the one-time code of now
+    eusafe --get "entry name" --field "Token"  the field of that name
+
+eusafe's window comes up and asks: "Give the password of “Deploy key” to a command?", with what ran the command.
+Give it / Don't give it / Don't, and switch this off. A yes prints the value and a line end; the command ends 0.
+Anything else: one line on the error stream, "eusafe did not give it: look at eusafe's window", and it ends 1. Not
+running or switched off: 2.
+
+**How.** `SecretDoor` (eusafe-desktop): a socket `$XDG_RUNTIME_DIR/eusafe/cli.sock` (folder 0700, socket 0600, the
+kernel asked whose the other end is, and nobody let in where it does not say), there only while the switch is on.
+One line of JSON in, one out, closed. `eusafe --get` is this same program asking the running one; it starts no
+window and opens no vault itself. The question is `LockModel.SecretAsk`, shown by `SecretAskDialog`.
+
+**The rules it keeps.**
+- Every call is asked about. There is no tick, no "for a minute", no "until it locks": a command that has the value
+  keeps it, so each giving is a decision. Nobody answering for a minute is a no.
+- One entry, named exactly (its whole name, any case, or its id), among the vault's own, not archived. Never an
+  entry of a shared collection (a member could plant one under a name a script asks for).
+- Never the private half of an SSH key: the agent's promise (§14.21) is that it does not leave eusafe.
+- Locked: the window comes up to be unlocked and the command waits (45 s).
+- With the switch on, closing eusafe's window puts it away instead of ending it, as for the agent.
+
+**Hostile pass.**
+- *A program guessing at names.* "No such entry", "two entries of that name", "no such value", "the person said
+  no" and "nobody answered" are one answer to the command, in the same words. Time would still tell them apart (a
+  miss answered at once, a hit after the person's press), so a miss is shown in the window too ("A command asked
+  for something eusafe does not have", with the name it asked for) and its answer is held until that is closed or
+  a minute has passed. The test measures both waits. The person, for their part, sees every guess.
+- *A program asking in the person's name.* Any program of this account can run the command; that is what a
+  terminal command is. What stands against it is the question itself, every time, naming the entry, the value and
+  what ran it: the program at the other end of the socket and those that started it, read from the kernel's own
+  tables (`ss`, `/proc/<pid>/exe`, `/proc/<pid>/stat`), never from what the program says. That names what RAN, not
+  who wanted it: a hostile program can have a shell run the command, or cut itself loose so that the list ends at
+  the system's own first program. So the dialog's last line is the rule: give it only if you ran it just now. A
+  person who presses yes to a question they did not cause has given the value away; nothing here can stop that,
+  and the page says "there is no way to make it stop asking" so that nobody expects a quieter mode later.
+- *A program asking over and over* would hold the window (each question is in front of everything). Every
+  question has "and switch this off": that answers no, turns the setting off and takes the socket away at once.
+  At most 4 commands wait at a time; the rest are closed.
+- *Racing the person's own command.* A hostile program that asks at the moment the person runs their script puts
+  a second question behind the first. They are shown one at a time, each with its own "what ran it"; two
+  questions for one command is the sign.
+- *The value afterwards.* On the terminal it stays in the scroll-back; in a script it is in a variable, perhaps an
+  environment that child programs inherit. eusafe cannot take it back; the question says so. Use it as
+  `"$(eusafe --get …)"`, not printed bare.
+- *Locked between the yes and the giving:* nothing is given (tested). *A request that is not one, or never ends:*
+  refused or closed, nothing asked (tested).
+- *The question while eusafe locks:* closed as a no, with every other question (`closeAsks`).
+
+**Not built:** writing a value (the command only reads); notes and web addresses as values; a list of entries
+(that would be the name oracle the rules above close); starting eusafe from the command when it is not running.
+
+**Run:** `SecretDoorTest` (6, over the real socket through the command line's own code: a yes and every call
+asking again; every refusal alike and each waiting; locked; the SSH key and the switch-off press; switched off and
+bad requests; what ran it, from the real /proc). **Never tried:** the installed `eusafe --get` in a real terminal
+(how long the program takes to start), the question seen on a screen, `ss` naming the asker on Jim's computer.

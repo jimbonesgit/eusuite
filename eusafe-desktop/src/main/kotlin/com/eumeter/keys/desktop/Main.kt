@@ -237,6 +237,8 @@ class DesktopPlatform(
     var find: () -> Unit = {}
     /** Set by main(): the SSH agent (docs/EUSAFE.md §14.21). */
     var ssh: SshAgent? = null
+    /** Set by main(): the terminal command's door (docs/EUSAFE.md §14.27). */
+    var door: SecretDoor? = null
 
     @Composable
     override fun ExtraSettings(model: LockModel) {
@@ -244,6 +246,8 @@ class DesktopPlatform(
         QuickFindSection(model, open = find)
         val b = bridge; val a = ssh
         if (b != null && a != null) SshSection(model, b, a)
+        val d = door
+        if (b != null && d != null) TerminalSection(model, b, d)
     }
 
     /**
@@ -514,6 +518,8 @@ fun main(args: Array<String>) {
     // OldHome). Folders under both names are left exactly as they are, and said in the window.
     // the command line's part of the SSH agent (docs/EUSAFE.md §14.21): words on the terminal, no window, no vault, nothing changed
     SshAgent.commandLine(args)?.let { kotlin.system.exitProcess(it) }
+    // a secret for a command (§14.27): asked of the running eusafe, which asks the person in its window every time
+    SecretDoor.commandLine(args)?.let { kotlin.system.exitProcess(it) }
     val adopted = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUSAFE)
     // One eusafe per person: opening it again brings the running one forward.
     // A link to an entry while eusafe runs: that window shows it (after its unlock) and comes forward; never a second window.
@@ -597,14 +603,19 @@ fun main(args: Array<String>) {
                 val agent = SshAgent(model, raise = { visible = true; raised++ }, raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ })
                 platform.ssh = agent
                 if (b.settings.sshAgent) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
-                platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); exitApplication() }
+                // a secret for a command (§14.27): there only once switched on; every call is a question in this window
+                val door = SecretDoor(model, raise = { visible = true; raised++ }, raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ },
+                    switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." })
+                platform.door = door
+                if (b.settings.terminal) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
+                platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
             }
         }
         // Unlocked for eubrowser, and for nothing else: the window goes, eubrowser is in front again with its list, as a
         // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
         LaunchedEffect(model.screen) {
             if (awayAfter && model.screen !is LockModel.Screen.Loading) {
-                if (model.screen is LockModel.Screen.Open && (bridge.settings.staysOn) && model.wanted == null && model.pairAsk == null && model.sshAsk == null) visible = false
+                if (model.screen is LockModel.Screen.Open && (bridge.settings.staysOn) && model.wanted == null && model.pairAsk == null && model.sshAsk == null && model.secretAsk == null) visible = false
                 if (model.screen !is LockModel.Screen.Locked) awayAfter = false
             }
         }
