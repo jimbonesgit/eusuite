@@ -338,7 +338,7 @@ public class Recover {
             try { shows = java.nio.charset.Charset.forName(System.getProperty("stdout.encoding", java.nio.charset.Charset.defaultCharset().name())).newEncoder(); }
             catch (RuntimeException ex) { shows = java.nio.charset.Charset.defaultCharset().newEncoder(); }
         }
-        out.println("eusafe vault " + keyId + " — " + live.size() + " entr" + (live.size() == 1 ? "y" : "ies") +
+        out.println("eusafe vault " + keyId + ": " + live.size() + " entr" + (live.size() == 1 ? "y" : "ies") +
             ", " + deleted.size() + " deleted, " + count + " versions in all");
         out.println();
         for (List<Map<String, Object>> h : live) print(out, h, history);

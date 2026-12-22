@@ -601,7 +601,7 @@ class VaultSession(
     /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
     fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null, files: FileEdit? = null,
              passkeys: PasskeyEdit? = null): String {
-        check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+        check(!readOnly) { "this vault was written by a newer eusafe: update eusafe before changing it" }
         val id = uid ?: newUid()
         val entry = state.entry(id)
         // An entry of a shared collection is written there, signed, under that collection's key (never the vault's).
@@ -820,7 +820,7 @@ class VaultSession(
      * [strangers]: rule 2 of [planImport], for a file a person chose.
      */
     fun importItems(items: List<Import.Item>, from: String? = null, strangers: Boolean = false, files: Import.Files? = null): ImportReport {
-        check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+        check(!readOnly) { "this vault was written by a newer eusafe: update eusafe before changing it" }
         var seq = state.maxSeq[deviceId] ?: 0L
         val now = clock()
         val plan = planImport(items, strangers)
@@ -966,7 +966,7 @@ class VaultSession(
      * undo can itself be taken back, entry by entry; bringing the same file in again brings everything back.
      */
     fun undoImport(id: String): UndoReport {
-        check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+        check(!readOnly) { "this vault was written by a newer eusafe: update eusafe before changing it" }
         val (can, changed) = undoable(id)
         var seq = state.maxSeq[deviceId] ?: 0L
         val now = clock()
@@ -1107,7 +1107,7 @@ class VaultSession(
     /** The owner's code, as text and as what a QR picture holds ([PersonCode]). */
     fun myCode(): String = PersonCode.make(keys.share, myName)
 
-    private fun writable() = check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+    private fun writable() = check(!readOnly) { "this vault was written by a newer eusafe: update eusafe before changing it" }
 
     /** The name this person gives themselves in their code and in collections. Kept as a person entry of their own. */
     fun setMyName(name: String) {
@@ -1412,7 +1412,7 @@ class VaultSession(
     }
 
     private fun entryForFiles(uid: String): EntryHistory {
-        check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+        check(!readOnly) { "this vault was written by a newer eusafe: update eusafe before changing it" }
         val h = state.entry(uid) ?: throw IllegalArgumentException("that entry is not in the vault")
         require(h.share == null) { "A shared entry keeps no files yet. Files stay with entries of your own vault." }
         return h

@@ -288,7 +288,7 @@ fun WordsFeedback(text: String) {
     val r = remember(text) { PhraseReader.read(text) }
     val unknown = remember(text) { unknownWords(text) }
     Hint(when {
-        r.phrase != null -> "24 words — they fit together."
+        r.phrase != null -> "24 words. They fit together."
         unknown > 0 && r.slots.size + unknown == 24 -> "24 words, $unknown unreadable: eusafe works out one."
         else -> r.problem ?: "${r.slots.size + unknown} of 24 words"
     })

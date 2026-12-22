@@ -161,7 +161,7 @@ object Export {
         val o = JSONObject(text)
         require(o.optString("kind") == KIND) { "this isn't an eusafe export" }
         val v = o.opt("v")
-        require(!(v is Number && v.toLong() > VERSION)) { "this export was made by a newer eusafe — update eusafe to bring it in" }
+        require(!(v is Number && v.toLong() > VERSION)) { "this export was made by a newer eusafe: update eusafe to bring it in" }
         require((v == 1 && PassphraseWrap.isPbkdf2(o)) || (v == 2 && PassphraseWrap.readable(o) && !PassphraseWrap.isPbkdf2(o))) {
             "this export does not say how it was sealed in a way this eusafe reads (it is damaged, or was made by a newer eusafe)"
         }

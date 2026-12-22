@@ -16,7 +16,7 @@ object Bip39 {
         val bytes = (list.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
         check(list.size == 2048 && hash == OFFICIAL_SHA256) {
-            "eusafe's wordlist does not match the official BIP39 list — refusing to run"
+            "eusafe's wordlist does not match the official BIP39 list, refusing to run"
         }
         list
     }
@@ -139,7 +139,7 @@ object PhraseReader {
             slots.isEmpty() -> null
             unknown.isNotEmpty() -> unknown.joinToString("; ") { (i, s) ->
                 "word ${i + 1} \"${s.typed}\" isn't on the list" +
-                    (if (s.suggestions.isNotEmpty()) " — " + s.suggestions.joinToString(" / ") + "?" else "")
+                    (if (s.suggestions.isNotEmpty()) ": " + s.suggestions.joinToString(" / ") + "?" else "")
             }
             slots.size != Phrase.WORDS -> "${slots.size} of ${Phrase.WORDS} words"
             else -> null
@@ -147,7 +147,7 @@ object PhraseReader {
         if (problem != null || slots.size != Phrase.WORDS) return Reading(slots, null, problem)
         val entropy = PhraseCodec.fromIndexes(IntArray(Phrase.WORDS) { slots[it].index!! })
             ?: return Reading(slots, null,
-                "every word is on the list, but they don't fit together — one is probably wrong or two are swapped")
+                "every word is on the list, but they don't fit together: one is probably wrong or two are swapped")
         return Reading(slots, Phrase(entropy).also { entropy.fill(0) }, null)
     }
 

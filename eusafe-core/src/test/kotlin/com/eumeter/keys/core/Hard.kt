@@ -163,7 +163,7 @@ object Hard {
             val live = state.live.size; val gone = state.bin.size
             val head = run.out.lineSequence().first()
             org.junit.Assert.assertTrue("$at: the counts ($live, $gone deleted, ${state.versionCount} versions) in \"$head\"",
-                head.endsWith("— $live entr${if (live == 1) "y" else "ies"}, $gone deleted, ${state.versionCount} versions in all"))
+                head.endsWith(": $live entr${if (live == 1) "y" else "ies"}, $gone deleted, ${state.versionCount} versions in all"))
             val shown = blocks(run.out.substringBefore("=== Lines that could not be read"))
             org.junit.Assert.assertEquals("$at: one block for each entry", state.entries.size, run.out.split("\n## ").size - 1)
             val deletedPart = run.out.substringAfter("=== Deleted", "")

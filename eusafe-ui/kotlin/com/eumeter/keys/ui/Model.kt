@@ -1025,7 +1025,7 @@ class LockModel(
         if (carried) sendWithEusync()
         if (otherThere) { notice = "Opened. What you kept is here, but the copy in eusync now holds a different vault (other 24 words), so this one is not kept with eusync."
             screen = if (typedWrap == null && (platform.quickAvailable() || platform.offersPin)) Screen.Quick(p, settingUp = true) else { p.wipe(); Screen.Open }; return@work }
-        notice = "Opened" + (if (change != null) " — one slip fixed: $change" else "") + ". What you kept is here" +
+        notice = "Opened" + (if (change != null) ", one slip fixed: $change" else "") + ". What you kept is here" +
             (if (carried) ", still kept in step by eusync." else if (folder == null) "; choose your backup folder again." else ".") +
             (if (typedWrap != null) " From now on it opens with your $typedWord." else "")
         screen = if (typedWrap == null && (platform.quickAvailable() || platform.offersPin)) Screen.Quick(p, settingUp = true) else { p.wipe(); Screen.Open }
@@ -1061,7 +1061,7 @@ class LockModel(
         val found = phraseFor(text, setOf(r.keyId))
         if (found == null) { fail("Those words don't open this vault."); return@work }
         val (p, change) = found
-        if (change != null) notice = "Opened — one slip fixed: $change."
+        if (change != null) notice = "Opened, one slip fixed: $change."
         // Typed whole and right, the words are plainly kept; the PIN's wrong tries count for nothing after them.
         val now = record ?: r
         if (now.fails != 0 || !now.wordsKept) now.copy(fails = 0, wordsKept = true).let { platform.saveDevice(it); record = it }
@@ -1082,7 +1082,7 @@ class LockModel(
         if (found == null) { fail("Those words don't open this vault."); return@work }
         val (p, change) = found
         (record ?: r).copy(wordsByChoice = true, fails = 0, wordsKept = true).let { platform.saveDevice(it); record = it }
-        if (change != null) notice = "Opened — one slip fixed: $change."
+        if (change != null) notice = "Opened, one slip fixed: $change."
         openWith(p.entropy(), null)
     }
 

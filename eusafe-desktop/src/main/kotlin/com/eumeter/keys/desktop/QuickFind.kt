@@ -113,8 +113,7 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
         }
     } }
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        com.eumeter.look.EuOutlinedTextField(query, { query = it; at = 0 }, label = { Label("Find in eusafe") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        com.eumeter.look.EuSearchField(query, { query = it; at = 0 }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = "Find in eusafe")
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             if (hits.isEmpty()) Hint(if (all.isEmpty()) "Nothing is kept in eusafe yet." else "Nothing kept matches that.")
             hits.forEachIndexed { i, h ->

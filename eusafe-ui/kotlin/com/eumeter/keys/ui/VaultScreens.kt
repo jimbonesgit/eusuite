@@ -469,10 +469,7 @@ fun NextAsk(model: LockModel, go: (Route) -> Unit) {
 @Composable
 internal fun SearchField(query: String, onChange: (String) -> Unit, label: String = "Search",
                         requester: androidx.compose.ui.focus.FocusRequester? = null, onFocus: (Boolean) -> Unit = {}) {
-    com.eumeter.look.EuOutlinedTextField(query, onChange, label = { Label(label) }, singleLine = true,
-        modifier = Modifier.fillMaxWidth().let { if (requester != null) it.focusRequester(requester) else it }.onFocusChanged { onFocus(it.isFocused) },
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-        trailingIcon = { if (query.isNotEmpty()) IconAction(Icons.Outlined.Close, "Clear the search", onClick = { onChange("") }) })
+    com.eumeter.look.EuSearchField(query, onChange, Modifier.fillMaxWidth().let { if (requester != null) it.focusRequester(requester) else it }.onFocusChanged { onFocus(it.isFocused) }, placeholder = label)
 }
 
 /** How many of the entries used last home shows. */

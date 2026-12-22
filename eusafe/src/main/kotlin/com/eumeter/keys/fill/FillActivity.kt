@@ -274,7 +274,7 @@ private fun PickScreen(model: LockModel, domain: String?, pkg: String, inside: S
             }
         }
         if (onSuggest != null) TextButton(onClick = onSuggest) { Label("Suggest a password") }
-        OutlinedTextField(query, { query = it }, label = { Label("Another login") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Another login")
         val q = query.trim().lowercase()
         // The most recently used first, never by name; looked for wherever home's search looks.
         if (q.isNotEmpty()) {
@@ -621,7 +621,7 @@ fun AutofillSettings(activity: ComponentActivity) {
             Text("Have your logins filled in for you", style = MaterialTheme.typography.titleMedium)
             Hint("In apps and browsers, eubrowser among them, a login box then offers \"Fill with eusafe\". Nothing is filled until you unlock eusafe and pick the login.")
             Hint("What the button shows: Android's own list, \"Autofill service\". Choose eusafe there. Android then warns that the app you pick " +
-                "can see what is on screen to fill it in — that is what filling is; eusafe has no internet and sends nothing anywhere. Press OK, then Back to return here.")
+                "can see what is on screen to fill it in. That is what filling is; eusafe has no internet and sends nothing anywhere. Press OK, then Back to return here.")
             FilledTonalButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Label("Open Android's autofill list") }
             Hint("Some browsers also need it switched on in their own settings (\"autofill using another service\").")
         }
