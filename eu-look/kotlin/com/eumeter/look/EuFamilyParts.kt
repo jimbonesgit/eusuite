@@ -161,6 +161,8 @@ fun EuTopBar(
     onForward: (() -> Unit)? = null,
     /** Icon buttons at the very edge, before the arrow (a drawer's door, Back and Forward as a dimmed pair): no gutter before them. */
     lead: (@Composable RowScope.() -> Unit)? = null,
+    /** The title can be selected and copied (a page whose title is the thing to copy: an entry's name). For a plain title: not with [sub] or [onTitle], where a press on it means something else. */
+    selectable: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -183,6 +185,9 @@ fun EuTopBar(
                     if (onTitle != null) Icon(androidx.compose.material.icons.Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = subLines, softWrap = subLines > 1, overflow = TextOverflow.Ellipsis)
+            }
+            else if (onTitle == null && selectable) Box(Modifier.weight(1f)) {
+                androidx.compose.foundation.text.selection.SelectionContainer { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis) }
             }
             else if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             else Row(Modifier.weight(1f)) {

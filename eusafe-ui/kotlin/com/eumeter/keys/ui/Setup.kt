@@ -116,17 +116,8 @@ fun Page(
     PageBack(onBack)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            if (title.isNotEmpty() || onBack != null) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack) else Spacer(Modifier.width(12.dp))
-                    // Selectable: a title is often the thing to copy (an entry's name).
-                    Box(Modifier.weight(1f)) {
-                        SelectionContainer { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
-                    actions()
-                }
-                HorizontalDivider()
-            }
+            // the family's bar (eu-look EuTopBar). Selectable: a title is often the thing to copy (an entry's name).
+            if (title.isNotEmpty() || onBack != null) com.eumeter.look.EuTopBar(title, onBack, selectable = true, actions = actions)
             Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
