@@ -516,6 +516,15 @@ on THUNDERBIRD_25_0; `:legacy:ui:legacy` compiles (release, offline) and its ass
 `android/tests/translate_test.sh` passes (75 + 12 checks). **App not assembled, never run on a phone, no real
 translation ever run** (Mozilla's files may not be fetched by a test); the line was never seen.
 
+2026-12-22 (desktop and phone): **quoted text at a mail's end starts closed**
+(Jim: "collapsed and expandable"). Desktop: `layer/ui/EumailQuotes.sys.mjs`, attached to every
+message page (the conversation view and a mail read alone), pref `eumail.quotes.fold`
+(Settings, Reading). Phone: `android/layer/kotlin/EumailQuoteFoldCore.kt` and
+`EumailQuoteFold.kt` (no script in the mail page: a checkbox, its label and one style rule),
+Settings, Display. Only a quote at the END closes; print and Reply carry the whole mail.
+26 made-up mails in `desktop/tests/quotes/` serve both: `desktop/tests/quotes_test.py`,
+`android/tests/quotes_test.sh`. docs/EUMAIL.md §22. Never seen in a real window or with a real account.
+
 2026-11-24 (desktop): **conversation view of our own**
 (`layer/ui/EumailConversation.sys.mjs` + `conversation.css`; each open mail is
 Thunderbird's about:message), **whole-window family look**

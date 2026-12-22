@@ -73,9 +73,9 @@ with the keyboard from outside (adding one from inside the settings stays).
   but signature. The hostile reading and what it changed: docs/EUKEYBOARD.md §13.
 - **A debug build with real text.** HeliBoard's `--debug` kind logs what is
   typed. It is for the emulator and made-up words only.
-- **Any mark but the chosen one.** None is chosen yet: **Q1 stands in**
-  (`art/mark-Q1.xml`) until Jim picks from `docs/marks/eukeyboard-candidates.png`.
-  Do not wire another, and do not restyle the stand-in.
+- **Any mark but the chosen one.** The mark is **Q1** (`art/mark-Q1.xml`; Jim,
+  2026-12-22, from `docs/marks/eukeyboard-candidates.png`). Do not wire another,
+  and do not restyle it.
 - **HeliBoard's name as ours, or a version without the credit.** The app is
   **eukeyboard**, lowercase. About keeps "Built on HeliBoard (GPL-3.0)", their
   licence text and the link to their source, as the GPL requires.
@@ -106,7 +106,7 @@ LeanBitLab/LeanType-Swipe-Plugin), `MODEL_SHA256` (the swipe model, MIT,
 | `android/layer/app/src/main/java/com/eumeter/eukeyboard/japanese/` | Japanese: the client of Mozc, the two keyboards (rōmaji, 12 keys), composing text and the candidates row. Plan and what was typed: `docs/EUKEYBOARD.md` §10. |
 | `android/tests/swipe_desk.sh`, `android/tests/mozc_desk.sh` | Desk tests: the swipe engine with the model as the keyboard reads it; Mozc's session tool with scenarios of ours. Made-up input only. |
 | `android/tests/apk_test.py` | Reads the built APK: no network permission, no Contacts, only known native libraries, the licences and the English and French dictionaries inside. |
-| `art/mark-Q1.xml`, `android/icon/`, `android/make_icon.py` | The stand-in mark and its launcher pictures (run by hand). |
+| `art/mark-Q1.xml`, `android/icon/`, `android/make_icon.py` | The mark (Q1) and its launcher pictures (run by hand). |
 
 ## Updating to a new HeliBoard release
 
