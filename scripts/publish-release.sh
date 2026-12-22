@@ -23,12 +23,12 @@ LAYER_APKS=(eubrowser/android/out/eubrowser.apk eumail/android/out/eumail.apk eu
 name_of() { case "$1" in app|desktop) echo eumeter ;; *) echo "${1%-desktop}" ;; esac; }
 
 if [ "${1:-}" = build ]; then
-  T=(); for m in "${PHONE[@]}"; do T+=(":$m:assembleRelease"); done; for m in "${DESK[@]}"; do T+=(":$m:packageDeb"); done
   # ONE NUMBER FOR THE WHOLE RELEASE (gradle/eu-version.properties, docs/EUINSTALLER.md "One number"): moved on first,
   # so every phone app built from here carries a versionCode above every release before it, and Android itself
   # refuses an older build over this one. The layer apps' builds below read the same file: build them after this.
   V=$(scripts/release/eu-version.py next) || { echo "NOT BUILT: the family's version number could not be moved on (above)."; exit 1; }
   echo "This release is number ${V% *}, named ${V#* } (gradle/eu-version.properties: commit it with the release)."
+  T=(); for m in "${PHONE[@]}"; do T+=(":$m:assembleRelease"); done; for m in "${DESK[@]}"; do T+=(":$m:packageDeb"); done
   echo "Building ${#PHONE[@]} phone apps (release key) and ${#DESK[@]} computer packages. The layer apps' phone builds:"
   echo "  eubrowser/android/build.sh --release, eumail/android/build.sh --release, euoffice/android/build.sh --release,"
   echo "  eutube/android/build.sh --release, eukeyboard/android/build.sh --release (each long; one at a time)"
@@ -169,6 +169,12 @@ SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
 EOF
 
 echo "Gathered in $OUT:"; for x in "${IN[@]}"; do echo "  $x"; done
+# A phone app built before the family had one number (2026-12-21) still carries its own: said, not left out. Android
+# guards it against an older build only once it has been built again (its android/build.sh reads the number).
+old=$(python3 -I -c 'import json,sys
+d = json.load(open(sys.argv[1])); a, c = "app", "versionCode"
+print(", ".join("%s (%s)" % (e[a], e[c]) for e in d.get("phone", []) if e.get(c, 0) < 2026122100))' "$OUT/eu-index.json" 2>/dev/null)
+[ -n "$old" ] && echo "Still carrying a version number of their own, until each is built again: $old."
 [ "${#LEFT[@]}" -gt 0 ] && { echo "Left out:"; for x in "${LEFT[@]}"; do echo "  $x"; done; }
 echo "In all $(du -sh "$OUT" | cut -f1)."
 [ "${#IN[@]}" -gt 0 ] || { echo "NOTHING GATHERED: nothing is built yet."; exit 1; }
@@ -177,12 +183,6 @@ echo "In all $(du -sh "$OUT" | cut -f1)."
 if nm=$(python3 -I scripts/release/check-artifacts.py "$OUT" 2>&1); then echo "No name in any file gathered."
 else echo "$nm" | tail -40; echo "NOT PUBLISHED: a name is in the files above. Take it out of the source, build again."; exit 1; fi
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
-# A phone app built before the family had one number (2026-12-21) still carries its own: said, not left out. Android
-# guards it against an older build only once it has been built again (its android/build.sh reads the number).
-old=$(python3 -I -c 'import json,sys
-d = json.load(open(sys.argv[1])); a, c = "app", "versionCode"
-print(", ".join("%s (%s)" % (e[a], e[c]) for e in d.get("phone", []) if e.get(c, 0) < 2026122100))' "$OUT/eu-index.json" 2>/dev/null)
-[ -n "$old" ] && echo "Still carrying a version number of their own, until each is built again: $old."
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then
   echo "PUBLISHED: https://github.com/$OWNER/$REPO/releases/tag/$TAG"
