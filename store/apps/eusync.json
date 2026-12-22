@@ -186,6 +186,13 @@
  ],
  "new": [
   {
+   "date": "2026-12-22",
+   "items": [
+    "eureferences can fetch one PDF at a time: your computer's PDFs are kept with your record, and a phone gets only the ones you ask for there.",
+    "A library of PDFs never holds up your record, and is no longer carried to devices that did not ask for it."
+   ]
+  },
+  {
    "date": "2026-12-21",
    "items": [
     "The look every 15 minutes no longer waits for a charged battery: a phone low on battery still takes what your other devices recorded.",

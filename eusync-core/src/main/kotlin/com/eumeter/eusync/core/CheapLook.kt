@@ -399,13 +399,15 @@ class CheapLook(
         /** What eusafe shares with the people of a room with its own storage ([PeoplePass]). */
         const val PEOPLE = "people"
 
+        /** eureferences beside the record ([RefsPass]): its PDFs in pieces, and what else it carries. */
+        const val REFERENCES = "references"
+
         /**
          * AN APP WITH A PASS OF ITS OWN, by its folder under `eusuite/`: a change there wakes that part and no other.
-         * eureferences' library and PDFs come in here: add `"eureferences" to "references"`, give the record's surface
-         * a part of that name with its pass's agreements, and gate its pass as [BOOKS] is gated. Until an app has its
-         * own pass, its folder is the family's ([SUITE]).
+         * The next one is a line here, a part of that name on the record's surface with its pass's agreements, and
+         * its pass gated as [BOOKS] is. Until an app has its own pass, its folder is the family's ([SUITE]).
          */
-        val OWN_PASS: Map<String, String> = mapOf("eubooks" to BOOKS)
+        val OWN_PASS: Map<String, String> = mapOf("eubooks" to BOOKS, "eureferences" to REFERENCES)
 
         /** Which part a path from a surface's root belongs to. */
         fun partOf(path: String): String = when {

@@ -40,6 +40,7 @@ object Looks {
                 CheapLook.Part(CheapLook.VAULT) { suite.filterKeys { com.eumeter.eusync.core.VaultPass.isVault(it) } },
                 CheapLook.Part(CheapLook.BOOKS) { store.loadSyncState(com.eumeter.eusync.core.BooksPass.stateKey(room.key)) },
                 CheapLook.Part(CheapLook.SUITE) { suite.filterKeys { !com.eumeter.eusync.core.VaultPass.isVault(it) } },
+                CheapLook.Part(CheapLook.REFERENCES) { store.loadSyncState(com.eumeter.eusync.core.RefsPass.stateKey(room.key)) },
             )
         } else listOf(
             CheapLook.Part(CheapLook.RECORD) { store.loadSyncState(room.key) },

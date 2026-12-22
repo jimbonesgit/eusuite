@@ -48,6 +48,7 @@ class RoomSync(
         const val SUITE_SUBJECT_ROW = "family apps"
         /** The books, carried after the family's small files ([syncBooks]). */
         const val BOOKS_SUBJECT = "eubooks"
+        const val REFS_SUBJECT = "eureferences"
         const val VAULT_SUBJECT = "eusafe\u2019s vault"
         const val VAULT_SUBJECT_ROW = "eusafe's vault"
         /** The vault is being carried now (for eusafe's own page, [VaultDoor]). */
@@ -541,6 +542,59 @@ class RoomSync(
         }
     }
 
+    /**
+     * EUREFERENCES' PDFs, ONE AT A TIME (eusync-core RefsPass; Jim, 2026-12-21: "phone app doesnt need to store whole
+     * pdf library, keep it available to download"). Only the pieces of what eureferences on this phone asked for are
+     * brought. It runs when a wanted piece is not here yet, when something of eureferences' waits to be sent, or (with
+     * [far]) at the books' rhythm to look; never otherwise. [wait]: eureferences asked for it now (`carryNow`) and its
+     * person is watching: wait for a run in flight instead of leaving it. A library never holds the record: it gives
+     * way before every piece. Null when there was nothing to do.
+     */
+    fun syncRefs(
+        room: EusyncStore.Room, asked: Boolean, whole: Boolean, budgetMs: Long, far: Boolean = true, wait: Boolean = false,
+    ): com.eumeter.eusync.core.RefsPass.Outcome? {
+        val pass = com.eumeter.eusync.core.RefsPass
+        if (room.kind != "main" || !room.mirrored || store.revoked(room.key) != null) return null
+        val refs = runCatching { SeamCarryPort.references(context) }.getOrNull() ?: return null
+        val key = pass.stateKey(room.key)
+        val state = store.loadSyncState(key)
+        val lacking = pass.lacking(refs.here, refs.want)
+        val waiting = runCatching { pass.waiting(refs.tree, state) }.getOrDefault(false)
+        // WANTED AND NOT IN THE FOLDER (the computer has not lent it yet): a whole pass found that out once; the same
+        // want is looked for again only when the folder is looked into anyway ([far]) or eureferences asks ([wait]).
+        val lack = refs.want.keys.sorted().joinToString("\n").hashCode().toString()
+        val worthLooking = lacking && (far || wait || store.refsLack(room.key) != lack)
+        if (!worthLooking && !waiting && !(far && com.eumeter.eusync.core.BooksPass.due(asked || whole, false, store.refsAt(room.key), System.currentTimeMillis()))) return null
+        if (wait) LOCK.lock() else if (!LOCK.tryLock()) return null
+        try {
+            runningSince = System.currentTimeMillis()
+            booksRunning = true
+            currentOp = "$REFS_SUBJECT \u2014 looking"
+            lastOp = currentOp
+            val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })
+            val outcome = pass.run(refs.tree, refs.want, elsewhere, endpoint, state, budgetMs,
+                onProgress = { op -> currentOp = "$REFS_SUBJECT \u2014 $op"; lastOp = currentOp }, onCheckpoint = { store.saveSyncState(key, it) },
+                giveWay = { !wait && giveWay() })
+            RunLog.note(context, "$runKind | eureferences | wanted ${refs.want.size} file(s), brought ${outcome.result?.pulled ?: 0} piece(s), ${outcome.whole.size} whole, sent ${outcome.result?.pushed ?: 0}" +
+                (if (outcome.more) ", more to carry" else "") + (if (outcome.failed) ", stopped: ${outcome.books.pass.error?.message?.take(160)}" else "") +
+                " | ${outcome.result?.listRequests ?: 0} listings, ${(System.currentTimeMillis() - runningSince) / 1000} s of at most ${budgetMs / 1000} s")
+            store.saveSyncState(key, state)
+            store.setRefsAt(room.key, System.currentTimeMillis())
+            val still = !outcome.more && !outcome.failed && pass.lacking(runCatching { refs.tree.statAll()?.keys }.getOrNull() ?: refs.here, refs.want)
+            store.setRefsLack(room.key, if (still) lack else "")
+            pass.note(outcome)?.let { note ->
+                store.addSyncEvent(SUITE_SUBJECT_ROW, ok = !outcome.failed, note = note, pulled = outcome.result?.pulledPaths.orEmpty(),
+                    pushed = outcome.result?.pushedPaths.orEmpty(), tookMs = System.currentTimeMillis() - runningSince)
+            }
+            return outcome
+        } finally {
+            booksRunning = false
+            runningSince = 0L
+            currentOp = ""
+            LOCK.unlock()
+        }
+    }
+
     fun syncSuite(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
         if (room.kind != "main" || !room.mirrored) return null
         // Stood down for this record = stood down for the family's folder too.
@@ -560,7 +614,8 @@ class RoomSync(
                 SeamCarryPort.suite(context, elsewhere), endpoint,
                 onProgress = { op -> currentOp = "$SUITE_SUBJECT \u2014 $op"; lastOp = currentOp },
                 onCheckpoint = { store.saveSyncState(key, it) },
-                leaveOut = com.eumeter.eusync.core.BooksPass::leftOutOfSuite,
+                // eubooks and eureferences have passes of their own: a library is never carried by the hour
+                leaveOut = { com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) || com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) },
             ).run(state)
             store.saveSyncState(key, state)
             store.setLastSuiteAt(room.key, System.currentTimeMillis())

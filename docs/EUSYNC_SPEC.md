@@ -418,3 +418,56 @@ Not tried: anything against Google Drive itself, and nothing on a phone. The
 phone's worker and the computer's loop compile; whether the real feed shows
 another install's files under `drive.file` will be read from the run log of
 the first days ("has not yet shown" turning into "feed look: nothing moved").
+
+## 12. eureferences' PDFs, one at a time (2026-12-22)
+
+Jim, 2026-12-21: "phone app doesnt need to store whole pdf library, keep it
+available to download not downloaded everything all at once instantly its too
+many pdfs for that", and "we'll move zotero pdfs to gdrive storage that
+eureferences can access". eureferences' side and the brief are in
+docs/EUREFERENCES.md ("What eusync must do"); this is eusync's half.
+
+- **A pass of its own** (`eusync-core` `RefsPass`), built on the books'
+  carrying: `eusuite/eureferences/` is left out of the family's hourly pass on
+  the phone and on the computer (before this, the hourly pass would have taken
+  every lent PDF to every device, into eusync's own keeping where eureferences
+  is not installed). It has the books' limits on time, gives way to the record
+  before every piece, and shares the books' lane on the phone.
+- **The computer** reads `<data>/eureferences/carry/.lent` with eu-common's
+  `CarryLent` and sends the pieces, full or hollow, to
+  `<record>/eusuite/eureferences/files/`. It takes a piece only if its file is
+  named in `<carry>/.want`, which no computer writes today: it takes none.
+- **The phone** reads eureferences' want list in the same `carryList` answer as
+  its files (`want`, lines `files/<hash>⇥<size>`). Under `files/` only the
+  pieces of a wanted file are brought; a piece already there in its size is
+  not brought again; what eureferences deletes there is neither brought again
+  nor deleted or sent back. Hollow pieces of a wanted file come too, empty.
+  Everything else in its carry folder goes both ways as any app's.
+- **Now:** the seam method `carryNow` (arg = the app's name, answered only to
+  that app, eureferences today) queues a run for its pieces alone at once
+  (`EusyncWorker.refsNow`), which waits its turn instead of stepping aside and
+  goes on in further runs until the file is whole.
+- **Said in hello:** `carryWant` and `carryNow`, while eusync carries a record.
+- **Not asked for in a circle:** a wanted file that a whole pass did not find
+  in the folder is looked for again only when the folder is looked into anyway
+  (the cheap look says eureferences' folder moved, or its belt) or when
+  eureferences asks again.
+- **The cheap look** has a part for it (`CheapLook.REFERENCES`,
+  `eusuite/eureferences`): a quiet timed look costs it nothing.
+- **History:** "1 PDF brought for eureferences (3.2 MB)" when a file's last
+  piece has come; nothing per piece.
+
+Tested (`RefsPassTest`, eureferences' own stand-in for eusync done by the real
+pass, made-up files): three lent files become six pieces in the folder and none
+is written into the computer's folder; nothing comes by itself, and nothing is
+kept for an app that is not there; one wanted file of three pieces comes alone,
+byte for byte, and not twice; a second without the first being touched; pieces
+the phone deleted are not brought again, nothing is deleted in the folder, and
+asked for again it comes again; a file no longer lent comes empty; a long file
+gives way and goes on; the family's pass leaves the folder alone.
+
+Not tried: on a phone or the emulator (the door's `want`, `carryNow`, the
+lane); with eureferences' real windows on both sides; thousands of PDFs (the
+first pass sends every lent PDF once, in turns of at most three minutes; how
+long that takes was not measured). A second computer cannot fetch yet: nothing
+writes `.want` there.

@@ -39,6 +39,17 @@ object DeskSuite {
     /** eubooks' carry folder, or null while eubooks has made none here (its switch is off, or it was never opened). */
     fun books(data: File): LocalTree? = carryDir(data, EuApps.EUBOOKS).takeIf { it.isDirectory }?.let { CarryFolderTree(it) }
 
+    /** eureferences' carry folder (eusync-core RefsPass), or null while eureferences has made none here (it lends nothing). */
+    fun references(data: File): LocalTree? = carryDir(data, EuApps.EUREFERENCES).takeIf { it.isDirectory }?.let { CarryFolderTree(it) }
+
+    /**
+     * What this computer wants of the PDFs kept with the record: `<carry>/.want`, lines `files/<hash>⇥<size>`, beside
+     * `.lent` and like it never carried. Absent (as today: a computer lends, it does not fetch): no piece is ever
+     * written into this computer's folder.
+     */
+    fun referencesWant(data: File): Map<String, Long> =
+        com.eumeter.eusync.core.RefsPass.parseWant(runCatching { File(carryDir(data, EuApps.EUREFERENCES), com.eumeter.eusync.core.RefsPass.WANT_FILE).takeIf { it.isFile }?.readText() }.getOrNull())
+
     /** What arrived for a room's people pass while eusafe was not here: kept in eusync's own folder, apart from the record's. */
     fun peopleElsewhere(data: File): FileTree = FileTree(File(File(data, EuApps.EUSYNC.name), "people-elsewhere").apply { mkdirs() })
 

@@ -25,7 +25,7 @@ class FamilyOffers : EuOffers {
         val carrying = runCatching {
             EusyncStore.get(ctx).rooms().any { it.kind == "main" && it.mirrored }
         }.getOrDefault(false)
-        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP + com.eumeter.common.VaultCarry.OP
+        return (if (carrying) listOf(CARRIER, CARRY_WANT, CARRY_NOW) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP + com.eumeter.common.VaultCarry.OP
     }
 
     /** Nearby (the device link, docs/DEVICE_LINK.md): "nearby" while on, and "nearby.<ch>" per channel on here. */
@@ -84,6 +84,16 @@ class FamilyOffers : EuOffers {
      */
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
         if (method == com.eumeter.common.LinkFamily.STATUS || method == com.eumeter.common.LinkFamily.SEND) return nearby(ctx, method, arg, extras, caller)
+        if (method == CARRY_NOW) {
+            // An app with pieces on demand asks for its own pass now (eureferences: "Get the PDF"). Only the app
+            // itself, by the name Android gives its caller; nothing is said about what is carried.
+            val app = com.eumeter.common.EuApps.EUREFERENCES
+            if (arg != app.name || caller != app.androidPackage) return null
+            val main = runCatching { EusyncStore.get(ctx).rooms().firstOrNull { it.kind == "main" && it.mirrored } }.getOrNull()
+                ?: return Bundle().apply { putBoolean("ok", false) }
+            EusyncWorker.refsNow(ctx, main.key)
+            return Bundle().apply { putBoolean("ok", true) }
+        }
         if (method == com.eumeter.common.VaultCarry.OP) {
             // eusafe alone: carry its vault now, or how that stands (eu-common VaultCarry)
             if (caller != com.eumeter.common.EuApps.EUSAFE.androidPackage) return null
@@ -103,6 +113,10 @@ class FamilyOffers : EuOffers {
 
     companion object {
         const val CARRIER = "carrier"
+        /** In hello: eusync brings an app's pieces only as its `carryList` says it wants them (`want`), and answers [CARRY_NOW]. */
+        const val CARRY_WANT = "carryWant"
+        /** arg = the asking app's own name: run its pieces pass now. */
+        const val CARRY_NOW = "carryNow"
         const val RUNS = "runs"
     }
 }

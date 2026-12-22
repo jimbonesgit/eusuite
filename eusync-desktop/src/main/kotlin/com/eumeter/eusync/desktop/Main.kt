@@ -290,6 +290,7 @@ class SyncManager {
                     com.eumeter.eusync.core.CheapLook.Part(part.VAULT) { suite.filterKeys { com.eumeter.eusync.core.VaultPass.isVault(it) } },
                     com.eumeter.eusync.core.CheapLook.Part(part.BOOKS) { DeskPrefs.loadSyncState(com.eumeter.eusync.core.BooksPass.stateKey(room.key)) },
                     com.eumeter.eusync.core.CheapLook.Part(part.SUITE) { suite.filterKeys { !com.eumeter.eusync.core.VaultPass.isVault(it) } },
+                    com.eumeter.eusync.core.CheapLook.Part(part.REFERENCES) { DeskPrefs.loadSyncState(com.eumeter.eusync.core.RefsPass.stateKey(room.key)) },
                 )
             } else listOf(
                 com.eumeter.eusync.core.CheapLook.Part(part.RECORD) { DeskPrefs.loadSyncState(room.key) },
@@ -797,13 +798,14 @@ class SyncManager {
                     part.waiting(
                         com.eumeter.eusync.core.UnderTree(MirrorSync.SUITE_DIR, DeskSuite.tree(com.eumeter.desk.XdgPaths.data)).statAll(),
                         DeskPrefs.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)),
-                    ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) }
+                    ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) && !com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) }
                 }.getOrDefault(true).also { waits ->
                     if (!waits) { DeskPrefs.setLastSuiteAt(room.key, System.currentTimeMillis()); Forensics.note("run | timed | family apps | " + plan.kind(room.key, part.SUITE) + " | nothing waits here | 0 requests") }
                 }
             }
             if (thorough || ((!quick || unattended) && suiteLook)) syncSuite(room)
             syncBooks(room, asked = !unattended, whole = thorough, far = plan?.look(room.key, part.BOOKS) ?: true)
+            syncRefs(room, asked = !unattended, whole = thorough, far = plan?.look(room.key, part.REFERENCES) ?: true)
         }
         // WHAT EUSAFE SHARES WITH THE PEOPLE OF THIS ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room
         // with its own storage also carries the sealed collections eusafe put in its carry folder for it. eusync
@@ -920,6 +922,47 @@ class SyncManager {
     }
 
     /**
+     * EUREFERENCES' PDFs (eusync-core RefsPass; docs/EUREFERENCES.md): what eureferences lends here goes to
+     * `<record>/eusuite/eureferences/files/` in pieces, to be fetched one at a time by a device that asks. This
+     * computer takes a piece only if its base path is in the carry folder's `.want` (absent today: it takes none).
+     * A pass of its own with a limit on its time, giving way to anything asked. Called under [syncLock] from [syncRoom].
+     */
+    private fun syncRefs(room: DeskPrefs.Room, asked: Boolean, whole: Boolean, far: Boolean = true) {
+        val asks = syncRequests.value.first to (recordSyncRequests.value.first to roomSyncRequests.value.first)
+        val giveWay = { asks != (syncRequests.value.first to (recordSyncRequests.value.first to roomSyncRequests.value.first)) }
+        val pass = com.eumeter.eusync.core.RefsPass
+        val books = com.eumeter.eusync.core.BooksPass
+        val data = com.eumeter.desk.XdgPaths.data
+        val tree = DeskSuite.references(data) ?: return
+        val want = DeskSuite.referencesWant(data)
+        val key = pass.stateKey(room.key)
+        val state = DeskPrefs.loadSyncState(key)
+        val startedAt = System.currentTimeMillis()
+        val waiting = runCatching { pass.waiting(tree, state) }.getOrDefault(false)
+        val lacking = far && runCatching { pass.lacking(tree.statAll()?.keys ?: emptySet(), want) }.getOrDefault(false)
+        if (!waiting && !lacking && !(far && books.due(asked || whole, false, DeskPrefs.refsAt(room.key), startedAt))) return
+        val outcome = runCatching {
+            pass.run(tree, want, FileTree(DeskSuite.elsewhereDir(data).apply { mkdirs() }), endpointFor(room), state,
+                if (whole) books.BUDGET_FULL_MS else if (asked) books.BUDGET_ALONGSIDE_MS else books.BUDGET_MS,
+                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("eureferences", op) }, onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+                giveWay = giveWay)
+        }.getOrElse { e ->
+            if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
+            com.eumeter.eusync.core.RefsPass.Outcome(com.eumeter.eusync.core.BooksPass.Outcome(com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e), false), emptyMap())
+        }
+        DeskPrefs.saveSyncState(key, state)
+        DeskPrefs.setRefsAt(room.key, System.currentTimeMillis())
+        lookDone(room, com.eumeter.eusync.core.CheapLook.REFERENCES, key, outcome.result, looked = true, ok = !outcome.failed && !outcome.more)
+        Forensics.note("run | eureferences | sent ${outcome.result?.pushed ?: 0} piece(s), brought ${outcome.result?.pulled ?: 0}" + (if (outcome.more) ", more to carry" else "") +
+            " | ${outcome.result?.listRequests ?: 0} listings, ${(System.currentTimeMillis() - startedAt) / 1000} s")
+        outcome.books.pass.error?.let { Forensics.note("eureferences' pass stopped: ${it.stackTraceToString()}") }
+        pass.note(outcome)?.let { note ->
+            DeskPrefs.addSyncEvent(SUITE_HISTORY_ROW, ok = !outcome.failed, note = note, pulled = outcome.result?.pulledPaths.orEmpty(),
+                pushed = outcome.result?.pushedPaths.orEmpty(), tookMs = System.currentTimeMillis() - startedAt)
+        }
+    }
+
+    /**
      * The family apps' carry folders (DeskSuite: `~/.local/share/<app>/carry`)
      * to `<record>/eusuite/` and back, with the suite's OWN agreements. Called
      * under [syncLock] from [syncRoom]. Never throws for a failure of its own;
@@ -935,7 +978,8 @@ class SyncManager {
                 DeskSuite.tree(com.eumeter.desk.XdgPaths.data), endpointFor(room),
                 onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Family apps", op) },
                 onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
-                leaveOut = com.eumeter.eusync.core.BooksPass::leftOutOfSuite,
+                // eubooks and eureferences have passes of their own: a library is never carried by the hour
+                leaveOut = { com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) || com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) },
             ).run(state)
         }.getOrElse { e ->
             if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e

@@ -21,8 +21,13 @@ import com.eumeter.seam.EuSeam
  * ([FamilyOffers]) while it carries a record, so apps show their switch.
  */
 class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : CarryPort {
+    /** The app's want list as its last `carryList` gave it (lines `files/<hash>⇥<size>`); null: it gave none, it takes whatever is carried. */
+    @Volatile var want: String? = null
+        private set
+
     override fun list(): Map<String, String>? =
         EuSeam.call(ctx, app, "carryList", timeoutMs = 5_000)?.let { b ->
+            want = b.getString("want")
             b.getString("files")?.let { text ->
                 // what it lends in pieces (CarryLent), under the files that are really there
                 CarryLent.expand(CarryLent.unpack(b.getString("lent"))) + text.lineSequence().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
@@ -58,6 +63,21 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
         /** eubooks' carry folder, when eubooks is here and lets eusync carry; null otherwise. */
         fun books(ctx: Context): LocalTree? =
             if (EuSeam.offers(ctx, EuApps.EUBOOKS, "carryList")) PortTree(SeamCarryPort(ctx, EuApps.EUBOOKS)) else null
+
+        /** eureferences' carry folder and what it wants of the PDFs kept with the record (eusync-core RefsPass). */
+        class References(val tree: LocalTree, val want: Map<String, Long>, val here: Set<String>)
+
+        /**
+         * eureferences' carry folder, when it is here and lets eusync carry, with its want list read in the same
+         * answer; null otherwise, and when it does not answer (the pass is then not run: nothing is brought on a guess).
+         */
+        fun references(ctx: Context): References? {
+            if (!EuSeam.offers(ctx, EuApps.EUREFERENCES, "carryList")) return null
+            val port = SeamCarryPort(ctx, EuApps.EUREFERENCES)
+            val tree = PortTree(port)
+            val here = tree.statAll()?.keys ?: return null
+            return References(tree, com.eumeter.eusync.core.RefsPass.parseWant(port.want), here)
+        }
 
         /** Every family app on this phone whose carry is switched on, as one tree; absent apps' files kept in eusync's own folder. */
         fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {

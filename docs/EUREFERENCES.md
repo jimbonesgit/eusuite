@@ -560,8 +560,11 @@ longer lent; a library without hashes; the phone-width screen through all four s
 Also checked there: Bring my PDFs over (the count and sizes before, two files copied from a made-up "Zotero" folder
 and another, the links and the mark following, the originals byte for byte and untouched, lent from the own folder,
 nothing done twice, a copy cut short made again).
-**Not checked, not built:** eusync's half (above), so on a real phone today "Get the PDF" answers "This eusync cannot
-bring a single PDF yet", and on the computer the PDFs are listed for eusync and not yet taken to Drive. Never run on a
+**eusync's half, built 2026-12-22** (docs/EUSYNC_SPEC.md §12; `eusync-core` `RefsPass`, `RefsPassTest`): the computer
+sends the lent pieces, the phone's `want` is read with `carryList` and only those pieces come, `carryNow` runs it at
+once, `carryWant` and `carryNow` are said in hello, the history says "1 PDF brought for eureferences (3.2 MB)". The two
+halves have met only in tests, each against a stand-in for the other: never together, and never on a phone.
+**Not checked:** a real phone and a real computer end to end. Never run on a
 phone or the emulator, nor on a real Zotero folder (rule: Jim's is never read by a test; the first real run is his).
 How long thousands of PDFs take was not measured.
 

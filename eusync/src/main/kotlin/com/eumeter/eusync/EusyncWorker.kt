@@ -96,7 +96,11 @@ class EusyncWorker(
         val vaultOnly = inputData.getBoolean(KEY_VAULT, false)
         // EUBOOKS' LIBRARY AND NOTHING ELSE: the books' own lane ([booksSoon]). The record is left alone.
         val booksOnly = inputData.getBoolean(KEY_BOOKS, false)
+        // EUREFERENCES ASKED FOR ITS PDF NOW ([refsNow]): the libraries' lane, for eureferences alone, and its person
+        // is watching: it does not step aside, it waits its turn.
+        val refsOnly = inputData.getBoolean(KEY_REFS, false)
         val kind = when {
+            refsOnly -> "eureferences' ask"
             booksOnly -> "books lane"
             vaultOnly -> "eusafe's ask"
             isCatchUp() -> "catch-up ${inputData.getInt(KEY_CATCHUP, 0)}"
@@ -105,7 +109,7 @@ class EusyncWorker(
             else -> "pressed"
         }
         fun log(line: String) = RunLog.note(applicationContext, "$kind | $line")
-        if (booksOnly) {
+        if (booksOnly && !refsOnly) {
             // Nobody is waiting on a library: it steps aside for a run in flight, an open screen and the pause, and
             // comes round again by itself.
             val busy = RoomSync.runningSince != 0L
@@ -601,7 +605,7 @@ class EusyncWorker(
                         part.waiting(
                             com.eumeter.eusync.core.UnderTree(com.eumeter.eusync.core.MirrorSync.SUITE_DIR, SeamCarryPort.suite(applicationContext, elsewhere)).statAll(),
                             store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)),
-                        ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) }
+                        ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) && !com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) }
                     }.getOrDefault(true).also { waits ->
                         if (!waits) { store.setLastSuiteAt(room.key, System.currentTimeMillis()); log("family apps | " + plan.kind(room.key, part.SUITE) + " | nothing waits here | 0 requests") }
                     }
@@ -634,7 +638,7 @@ class EusyncWorker(
                     // check by hand is the person asking for everything and keeps its long turn.
                     val pass = com.eumeter.eusync.core.BooksPass
                     val charging = isCharging(applicationContext)
-                    val o = RoomSync(applicationContext, endpoint, store, background = true).syncBooks(
+                    val o = if (refsOnly) null else RoomSync(applicationContext, endpoint, store, background = true).syncBooks(
                         room, asked = !isPeriodic() || booksOnly, whole = thorough,
                         budgetMs = when {
                             thorough -> pass.BUDGET_FULL_MS
@@ -652,6 +656,27 @@ class EusyncWorker(
                         }
                     }
                     if (o?.more == true) booksSoon(applicationContext, room.key, again = booksOnly)
+                    // EUREFERENCES' PDFs (RoomSync.syncRefs): the pieces of what its person asked for on this phone,
+                    // and nothing else of that library. Same lane and same manners as the books.
+                    val refs = RoomSync(applicationContext, endpoint, store, background = true).syncRefs(
+                        room, asked = !isPeriodic() || booksOnly, whole = thorough,
+                        budgetMs = when {
+                            thorough -> pass.BUDGET_FULL_MS
+                            refsOnly -> pass.BUDGET_MS
+                            booksOnly -> if (charging) pass.BUDGET_MS else BOOKS_OFF_CHARGER_MS
+                            else -> pass.BUDGET_ALONGSIDE_MS
+                        },
+                        far = plan?.look(room.key, part.REFERENCES) ?: true, wait = refsOnly,
+                    )
+                    if (refs != null && room.recipe != "webdav") runCatching {
+                        Looks.of(applicationContext)?.let { c ->
+                            val agreed = store.loadSyncState(com.eumeter.eusync.core.RefsPass.stateKey(room.key))
+                            c.done(room.key, part.REFERENCES, looked = true, ok = !refs.failed && !refs.more,
+                                took = part.refs(agreed, refs.result?.pulledPaths.orEmpty()), sent = part.refs(agreed, refs.result?.pushedPaths.orEmpty()),
+                                dirs = refs.result?.dirs.orEmpty())
+                        }
+                    }
+                    if (refs?.more == true) { if (refsOnly) refsNow(applicationContext, room.key, again = true) else booksSoon(applicationContext, room.key, again = booksOnly) }
                 } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
                     stopped = true
                 } catch (e: Exception) {
@@ -992,6 +1017,33 @@ class EusyncWorker(
                         .build(),
                 )
                 RunLog.note(context, "books lane | asked for a turn in " + (if (delayMin == 0L) "30 s (charging)" else "$delayMin min (not charging)"))
+            }
+        }
+        /** eureferences alone, now ([refsNow]). Always with [KEY_BOOKS]: it is the libraries' lane. */
+        const val KEY_REFS = "refs"
+        private const val REFS_WORK = "eusync-refs"
+
+        /**
+         * EUREFERENCES' PDF, NOW (the seam's `carryNow`, FamilyOffers): its person pressed "Get the PDF" and is looking
+         * at the progress. A run for eureferences' pieces alone, at once; the record is left alone, and one waiting
+         * at most. [again]: more pieces are to come, chained behind the run that says so.
+         */
+        fun refsNow(context: Context, recordKey: String, again: Boolean = false) {
+            if (recordKey.isBlank()) return
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    REFS_WORK,
+                    if (again) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+                    OneTimeWorkRequestBuilder<EusyncWorker>()
+                        .addTag(ONESHOT_TAG).setConstraints(NET)
+                        .apply { if (!again) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
+                        .setInputData(
+                            androidx.work.Data.Builder().putString(KEY_ROOM, recordKey)
+                                .putBoolean(KEY_QUICK, true).putBoolean(KEY_BOOKS, true).putBoolean(KEY_REFS, true).build(),
+                        )
+                        .build(),
+                )
+                RunLog.note(context, "eureferences' ask | a run for its PDF queued" + (if (again) ", the next pieces" else ", starts now"))
             }
         }
         private const val VAULT_WORK = "eusync-vault"

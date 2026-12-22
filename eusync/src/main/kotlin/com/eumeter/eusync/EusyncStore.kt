@@ -661,6 +661,13 @@ class EusyncStore private constructor(private val context: Context) {
     fun booksAt(key: String): Long = load().optLong("booksat-${key.hashCode()}", 0L)
     fun setBooksAt(key: String, at: Long) { edit { it.put("booksat-${key.hashCode()}", at) } }
 
+    /** When eureferences' pass (eusync-core RefsPass) last ran beside this record. */
+    fun refsAt(key: String): Long = load().optLong("refsat-${key.hashCode()}", 0L)
+    fun setRefsAt(key: String, at: Long) { edit { it.put("refsat-${key.hashCode()}", at) } }
+    /** What eureferences wanted that a whole pass did not find in the folder: not asked for again at every look. */
+    fun refsLack(key: String): String = load().optString("refslack-${key.hashCode()}")
+    fun setRefsLack(key: String, what: String) { edit { it.put("refslack-${key.hashCode()}", what) } }
+
     // When eusafe's vault was last carried whole, both ways (eusync-core VaultPass), and why it last was not.
     fun vaultAt(key: String): Long = load().optLong("vaultat-${key.hashCode()}", 0L)
     fun vaultWhy(key: String): String? = load().optString("vaultwhy-${key.hashCode()}").takeIf { it.isNotBlank() }
