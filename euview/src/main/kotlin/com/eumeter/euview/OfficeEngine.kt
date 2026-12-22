@@ -388,7 +388,7 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                                         // the engine; what was parked then is offered back when the file opens again
                                         val lost = pageDirty
                                         changed = false; pageDirty = false; editing = false
-                                        state = OfficeState.Failed("The page engine stopped — this file may be too big for the phone's memory." +
+                                        state = OfficeState.Failed("The page engine stopped: this file may be too big for the phone's memory." +
                                             if (lost) " The changes you had not saved were lost with it." else "")
                                         if (lost) euviewSay(ctx, "The page engine stopped, and the changes not yet saved were lost with it.")
                                     },

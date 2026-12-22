@@ -157,7 +157,7 @@ object RecordNav {
             return if (n > 0) "this session: " + counted(n, if (note) "version" else "entry", if (note) "versions" else "entries")
             else if (t.emptyNow) "empty in this session so far" else null
         }
-        return if (t.emptyNow) "empty now — no session open" else null
+        return if (t.emptyNow) "empty now, no session open" else null
     }
 
     // ── sessions: when, how long, by whom ──
@@ -238,9 +238,9 @@ object RecordNav {
             open.isNotEmpty() && inOpen > 0 -> Row("i:per:" + t.uid, RowKind.STATUS, "Session open now",
                 listOf("written in it: " + counted(inOpen, word.first, word.second)), glyph = Glyph.SESSION_OPEN)
             open.isNotEmpty() -> Row("i:per:" + t.uid, RowKind.STATUS, "Session open now",
-                listOf(if (t.emptyNow) "nothing written in it yet — empty so far" else "nothing written in it yet"), glyph = Glyph.SESSION_OPEN)
+                listOf(if (t.emptyNow) "nothing written in it yet, empty so far" else "nothing written in it yet"), glyph = Glyph.SESSION_OPEN)
             t.emptyNow -> Row("i:per:" + t.uid, RowKind.STATUS, "No session open now",
-                listOf("empty until the next one" + (if (t.entries > 0) " — what was written is kept with each session below" else "")), glyph = Glyph.IDLE)
+                listOf("empty until the next one" + (if (t.entries > 0) ": what was written is kept with each session below" else "")), glyph = Glyph.IDLE)
             else -> Row("i:per:" + t.uid, RowKind.STATUS, "No session open now",
                 listOf("shows what was written last"), glyph = Glyph.IDLE)
         }
@@ -418,7 +418,7 @@ object RecordNav {
     }
     private fun tidyBlurb(g: String) = when (g) {
         "archived" -> "Out of view; history kept"
-        "removed" -> "Tiles taken off a grid in the last 30 days — restore them in eumeter (gear › Removed tiles)"
+        "removed" -> "Tiles taken off a grid in the last 30 days: restore them in eumeter (gear › Removed tiles)"
         "notile" -> "Housed, but shown nowhere"
         "doorless" -> "No door leads to them: archived or forgotten"
         "rooms" -> "Each with everything recorded in it; restore brings it back"

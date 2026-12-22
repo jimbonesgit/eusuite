@@ -588,11 +588,7 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
             )
             tools()
         }
-        if (filterOpen) com.eumeter.look.EuOutlinedTextField(
-            value = filter, onValueChange = { filter = it }, singleLine = true,
-            placeholder = { Text("Rows containing…") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        )
+        if (filterOpen) com.eumeter.look.EuSearchField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), placeholder = "Rows containing…")
         note()
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {

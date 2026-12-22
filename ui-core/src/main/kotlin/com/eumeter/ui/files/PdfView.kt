@@ -174,7 +174,7 @@ private fun PdfPages(doc: PdfDoc, source: FileSource) {
             }
             if (find.open) FindBar(find, hits.size)
             if (find.open && find.query.isNotBlank() && hits.isNotEmpty()) Text(
-                "On " + counted(hits.size, "page") + " — now page ${(hits.getOrNull(find.current) ?: 0) + 1}",
+                "On " + counted(hits.size, "page") + ", now page ${(hits.getOrNull(find.current) ?: 0) + 1}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
@@ -351,7 +351,7 @@ private fun PageText(doc: PdfDoc, i: Int, onDismiss: () -> Unit) {
                 val t = text
                 when {
                     t == null -> Text("Reading…")
-                    t.isBlank() -> Text("No words on this page that can be copied — it may be a scan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    t.isBlank() -> Text("No words on this page that can be copied: it may be a scan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else -> SelectionContainer { Text(t, style = MaterialTheme.typography.bodyMedium) }
                 }
             }

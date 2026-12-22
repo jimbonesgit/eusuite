@@ -27,7 +27,7 @@ class OpWordsTest {
             OpWords.partial("Copied", 3, 12, "big.mkv", java.io.IOException("/a/b -> /c/d: No space left on device")))
         assertEquals("Moved 0 of 2, then stopped at “x”: writing there isn't allowed.",
             OpWords.partial("Moved", 0, 2, "x", java.nio.file.AccessDeniedException("/c/x", null, "Permission denied")))
-        assertEquals("Stopped. Copied 1 of 4 — “b” and what came after were left as they were.", OpWords.partial("Copied", 1, 4, "b", OpStopped()))
+        assertEquals("Stopped. Copied 1 of 4: “b” and what came after were left as they were.", OpWords.partial("Copied", 1, 4, "b", OpStopped()))
     }
 
     @Test fun `a stopped copy leaves nothing half-made and the original whole`() {

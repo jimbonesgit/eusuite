@@ -537,7 +537,7 @@ private fun buildPlayer(ctx: Context, video: Boolean): ExoPlayer {
 /** A playback failure in words a person can act on. */
 private fun describe(e: PlaybackException): String = when (e.errorCode) {
     PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The file is no longer there."
-    PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "The app that shared this no longer lets euview read it — share it again."
+    PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "The app that shared this no longer lets euview read it. Share it again."
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "euview can't read this kind of file, or it is damaged."
     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,

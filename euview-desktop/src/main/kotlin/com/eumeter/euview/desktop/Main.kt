@@ -146,7 +146,7 @@ private fun EuviewWindow(win: Win) {
         // closing the window closes every tab; each with unsaved changes asks for itself
         onCloseRequest = { Session.quit() },
         // (a dot before the name while there are unsaved changes, as editors on this desktop do)
-        title = (if (win.unsaved) "• " else "") + (if (name != null) "$name — euview" else "euview"),
+        title = (if (win.unsaved) "• " else "") + (if (name != null) "$name · euview" else "euview"),
         icon = painterResource("euview-icon.png"),
         state = state,
         onPreviewKeyEvent = { e -> Keys.first(win, e) },

@@ -106,8 +106,8 @@ object DocLegacy {
     fun read(bytes: ByteArray): RichDoc {
         val cfb = Cfb(bytes)
         val wd = cfb.stream("WordDocument") ?: throw FormatException(
-            if (cfb.names.any { it == "Workbook" || it == "Book" }) "This is an old Excel workbook (.xls) — that kind can't be opened here yet."
-            else if (cfb.names.any { it == "PowerPoint Document" }) "This is an old PowerPoint deck (.ppt) — that kind can't be opened here yet."
+            if (cfb.names.any { it == "Workbook" || it == "Book" }) "This is an old Excel workbook (.xls). That kind can't be opened here yet."
+            else if (cfb.names.any { it == "PowerPoint Document" }) "This is an old PowerPoint deck (.ppt). That kind can't be opened here yet."
             else "This old-format file isn't a Word document.")
         if (wd.size < 0x200) throw FormatException("This Word document is cut short.")
         fun u16(i: Int) = (wd[i].toInt() and 0xFF) or ((wd[i + 1].toInt() and 0xFF) shl 8)
@@ -121,7 +121,7 @@ object DocLegacy {
             String(wd, from, to - from, cp1252)
         } else {
             val table = cfb.stream(if (flags and 0x0200 != 0) "1Table" else "0Table") ?: cfb.stream("1Table") ?: cfb.stream("0Table")
-                ?: throw FormatException("This Word document is missing its table of contents — it may be damaged.")
+                ?: throw FormatException("This Word document is missing its table of contents: it may be damaged.")
             val (fcClx, lcbClx) = if (nFib >= 0x00C1) i32(0x01A2) to i32(0x01A6) else i32(0x0160) to i32(0x0164)
             pieces(wd, table, fcClx, lcbClx, unicode = nFib >= 0x00C1)
         }
@@ -134,14 +134,14 @@ object DocLegacy {
 
     private fun pieces(wd: ByteArray, table: ByteArray, fcClx: Int, lcbClx: Int, unicode: Boolean): String {
         fun t32(i: Int) = (table[i].toInt() and 0xFF) or ((table[i + 1].toInt() and 0xFF) shl 8) or ((table[i + 2].toInt() and 0xFF) shl 16) or ((table[i + 3].toInt() and 0xFF) shl 24)
-        if (fcClx < 0 || lcbClx <= 0 || fcClx + lcbClx > table.size) throw FormatException("This Word document's text can't be located — it may be damaged.")
+        if (fcClx < 0 || lcbClx <= 0 || fcClx + lcbClx > table.size) throw FormatException("This Word document's text can't be located: it may be damaged.")
         var p = fcClx; val end = fcClx + lcbClx
         // property blocks come first (type 1), then the piece table (type 2)
         while (p < end && table[p].toInt() == 1) p += 3 + ((table[p + 1].toInt() and 0xFF) or ((table[p + 2].toInt() and 0xFF) shl 8))
-        if (p >= end || table[p].toInt() != 2) throw FormatException("This Word document's text can't be located — it may be damaged.")
+        if (p >= end || table[p].toInt() != 2) throw FormatException("This Word document's text can't be located: it may be damaged.")
         val lcb = t32(p + 1); p += 5
         val n = (lcb - 4) / 12
-        if (n <= 0 || p + lcb > table.size) throw FormatException("This Word document's text can't be located — it may be damaged.")
+        if (n <= 0 || p + lcb > table.size) throw FormatException("This Word document's text can't be located: it may be damaged.")
         val sb = StringBuilder()
         for (k in 0 until n) {
             val cpStart = t32(p + 4 * k); val cpEnd = t32(p + 4 * (k + 1))

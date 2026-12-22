@@ -169,7 +169,7 @@ private fun open(name: String, mime: String?, kind: FileKind, bytes: ByteArray):
 } catch (e: OutOfMemoryError) {
     Opened.Failed("This file is too large to open here.")
 } catch (e: Exception) {
-    Opened.Failed("This file can't be read — it may be damaged.")
+    Opened.Failed("This file can't be read. It may be damaged.")
 }
 
 @Composable
@@ -469,7 +469,7 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(note ?: if (writable) "Text only — formatting, tables and pictures stay as they are." else "Lent to read: your changes save as a copy.", style = MaterialTheme.typography.bodySmall,
+            Text(note ?: if (writable) "Text only: formatting, tables and pictures stay as they are." else "Lent to read: your changes save as a copy.", style = MaterialTheme.typography.bodySmall,
                 color = if (note != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 4.dp))
             TextButton(onClick = leave, enabled = !saving) { EuLabel(if (dirty) "Cancel" else "Done") }
             // A FILE LENT TO READ keeps its edits as a new file (the host's save-as): offered from the start, and
@@ -494,7 +494,7 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
                         runCatching {
                             // never over a file that changed underneath: what is on disk must still be what was opened
                             val now = source.read(original.size + 1)
-                            if (!now.contentEquals(original)) throw java.io.IOException("The file changed since it was opened — close it and open it again before editing.")
+                            if (!now.contentEquals(original)) throw java.io.IOException("The file changed since it was opened. Close it and open it again before editing.")
                             val out = Docx.withEdits(original, changed)
                             save(source, out)
                             out
@@ -604,7 +604,7 @@ private fun ArchiveView(source: FileSource, bytes: ByteArray, entries: List<Arch
                         val r = withContext(Dispatchers.IO) { runCatching { ArchiveBytes.read(source.name, bytes, e.path, FileLimits.INNER_BYTES) } }
                         busy = null
                         r.onSuccess(then)
-                            .onFailure { problem = (it as? FormatException)?.message ?: "Couldn't open ${e.name} — the archive may be damaged." }
+                            .onFailure { problem = (it as? FormatException)?.message ?: "Couldn't open ${e.name}: the archive may be damaged." }
                     }
                 }
                 val open = { if (e.isDir) { problem = null; dir = e.path } else take { openInner(BytesSource(e.name, it)) } }
@@ -712,7 +712,7 @@ internal fun CardsBody(source: FileSource, kind: FileKind, edit: Boolean, onSave
         val text = loaded.text ?: return@TwoViews InfoBody(source, kind, reason = "This file isn't text.")
         val cards = remember(text) { runCatching { if (kind == FileKind.CONTACT) Cards.readVcf(text) else Cards.readIcs(text) } }
         val list = cards.getOrNull()
-        if (list == null) return@TwoViews InfoBody(source, kind, reason = (cards.exceptionOrNull() as? FormatException)?.message ?: "This file can't be read as cards — see Source.")
+        if (list == null) return@TwoViews InfoBody(source, kind, reason = (cards.exceptionOrNull() as? FormatException)?.message ?: "This file can't be read as cards. See Source.")
         if (list.isEmpty()) return@TwoViews InfoBody(source, kind, reason = if (kind == FileKind.CONTACT) "No contacts in this file." else "No events in this file.")
         val prefs = LocalFileViewerPrefs.current
         SelectionContainer {
@@ -740,7 +740,7 @@ private fun CardView(c: Card, modifier: Modifier) {
 internal fun WebBody(source: FileSource, edit: Boolean, onSaved: (Long) -> Unit) {
     TwoViews("Page", "Source", source, FileKind.CODE, startInSource = edit, onSaved = onSaved) {
         val whole = rememberWhole(source, FileLimits.TABLE_BYTES) ?: return@TwoViews Loading()
-        if (whole.tooLarge || whole.failed) return@TwoViews InfoBody(source, FileKind.WEB, reason = if (whole.tooLarge) "Too large to show as a page — see Source." else "Couldn't read this file.")
+        if (whole.tooLarge || whole.failed) return@TwoViews InfoBody(source, FileKind.WEB, reason = if (whole.tooLarge) "Too large to show as a page. See Source." else "Couldn't read this file.")
         val html = remember(whole) { HtmlDoc.decode(whole.bytes) }
         val web = LocalFilePlatform.current.web
         if (web != null) Column(Modifier.fillMaxSize()) {
@@ -749,7 +749,7 @@ internal fun WebBody(source: FileSource, edit: Boolean, onSaved: (Long) -> Unit)
             web(html, "text/html", Modifier.weight(1f).fillMaxWidth())
         } else {
             val doc = remember(html) { runCatching { HtmlDoc.read(html).let { RichDoc(it.blocks, it.title, listOf("Read as a document: scripts, styles and pictures from the network aren't used.")) } }.getOrNull() }
-            if (doc == null) InfoBody(source, FileKind.WEB, reason = "This page can't be read — see Source.") else RichDocView(doc, source, docx = null) {}
+            if (doc == null) InfoBody(source, FileKind.WEB, reason = "This page can't be read. See Source.") else RichDocView(doc, source, docx = null) {}
         }
     }
 }
@@ -760,7 +760,7 @@ internal fun SvgBody(source: FileSource, edit: Boolean, onSaved: (Long) -> Unit)
         val web = LocalFilePlatform.current.web
         if (web == null) return@TwoViews ImageBody(source, FileKind.IMAGE)
         val whole = rememberWhole(source, FileLimits.TABLE_BYTES) ?: return@TwoViews Loading()
-        if (whole.tooLarge || whole.failed) return@TwoViews InfoBody(source, FileKind.IMAGE, reason = if (whole.tooLarge) "Too large to draw here — see Source." else "Couldn't read this file.")
+        if (whole.tooLarge || whole.failed) return@TwoViews InfoBody(source, FileKind.IMAGE, reason = if (whole.tooLarge) "Too large to draw here. See Source." else "Couldn't read this file.")
         web(remember(whole) { HtmlDoc.decode(whole.bytes) }, "image/svg+xml", Modifier.fillMaxSize())
     }
 }

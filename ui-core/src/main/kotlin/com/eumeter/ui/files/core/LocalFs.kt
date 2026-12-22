@@ -154,7 +154,7 @@ object OpWords {
      * it got ([done] of [total]) and where, never only the system's words.
      */
     fun partial(verbed: String, done: Int, total: Int, at: String, e: Throwable): String =
-        if (e is OpStopped) "Stopped. $verbed $done of $total" + (if (done < total) " — “$at” and what came after were left as they were." else ".")
+        if (e is OpStopped) "Stopped. $verbed $done of $total" + (if (done < total) ": “$at” and what came after were left as they were." else ".")
         else "$verbed $done of $total, then stopped at “$at”: ${why(e)}."
 }
 

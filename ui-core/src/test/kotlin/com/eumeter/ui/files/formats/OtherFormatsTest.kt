@@ -89,7 +89,7 @@ class EpubTest {
 
     @Test fun `chapters in spine order, named by the contents list, pictures from the book`() {
         val d = Epub.read(book())
-        assertEquals("The Book — A. Writer", d.title)
+        assertEquals("The Book · A. Writer", d.title)
         assertTrue(d.paged)
         assertEquals(listOf("The Beginning", "Part 2"), d.sections.map { it.title })
         val one = d.sections[0].blocks

@@ -175,7 +175,7 @@ object Epub {
         val spine = opf.child("spine")?.all("itemref")?.mapNotNull { items[it.attr("idref").orEmpty()]?.href }?.filter { zip.has(it) }.orEmpty()
         if (spine.isEmpty()) throw FormatException("This e-book has no chapters that can be read.")
         val locked = zip.text("META-INF/encryption.xml")?.let(MiniXml::tree)?.find("CipherReference")?.map { decodeHref(it.attr("URI").orEmpty()) }?.toSet().orEmpty()
-        if (spine.any { it in locked }) throw FormatException("This book is copy-protected — it can't be opened here.")
+        if (spine.any { it in locked }) throw FormatException("This book is copy-protected: it can't be opened here.")
 
         // chapter names from the book's own contents list (EPUB 2's toc.ncx, EPUB 3's nav page)
         val names = HashMap<String, String>()
@@ -207,7 +207,7 @@ object Epub {
         val meta = opf.child("metadata")
         val title = meta?.find("title")?.firstOrNull()?.deepText()?.trim()?.takeIf { it.isNotEmpty() }
         val author = meta?.find("creator")?.firstOrNull()?.deepText()?.trim()?.takeIf { it.isNotEmpty() }
-        return RichDoc(sections, listOfNotNull(title, author).joinToString(" — ").takeIf { it.isNotEmpty() }, paged = true)
+        return RichDoc(sections, listOfNotNull(title, author).joinToString(" · ").takeIf { it.isNotEmpty() }, paged = true)
     }
 
     private fun decodeHref(h: String): String = runCatching { java.net.URLDecoder.decode(h.replace("+", "%2B"), "UTF-8") }.getOrDefault(h)

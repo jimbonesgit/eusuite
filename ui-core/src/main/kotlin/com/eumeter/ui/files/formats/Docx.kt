@@ -61,7 +61,7 @@ object Docx {
      */
     fun withEdits(bytes: ByteArray, edits: Map<Int, String>): ByteArray {
         val pkg = open(bytes)
-        if (!pkg.utf8) throw FormatException("This document isn't stored as UTF-8 — it can't be edited here safely.")
+        if (!pkg.utf8) throw FormatException("This document isn't stored as UTF-8: it can't be edited here safely.")
         val before = parse(pkg, withImages = false)
         val changes = edits.filter { (k, v) -> (before.spots[k] ?: throw FormatException("That paragraph can't be edited here.")).text != clean(v) }
         if (changes.isEmpty()) return bytes
@@ -72,22 +72,22 @@ object Docx {
         val xml = sb.toString()
         // PROOF, before anything is handed back: the new document reads as the old one with exactly these texts changed…
         val after = parse(Package(pkg.zip, pkg.mainPath, xml, pkg.bom, true), withImages = false)
-        if (after.texts.size != before.texts.size) throw FormatException("The edit would change the document's structure — not saved.")
+        if (after.texts.size != before.texts.size) throw FormatException("The edit would change the document's structure. Not saved.")
         var key = -1
         for (i in before.texts.indices) {
             val want = changes[i]?.let(::clean) ?: before.texts[i]
             if (after.texts[i] != want) { key = i; break }
         }
-        if (key >= 0) throw FormatException("The edit didn't read back as typed — not saved.")
+        if (key >= 0) throw FormatException("The edit didn't read back as typed. Not saved.")
         val data = xml.toByteArray(Charsets.UTF_8).let { if (pkg.bom) byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + it else it }
         val out = pkg.zip.with(mapOf(pkg.mainPath to data))
         // …and every other part of the package is byte for byte what it was.
         val check = ZipBytes(out)
-        if (check.entries.map { it.name } != pkg.zip.entries.map { it.name }) throw FormatException("The package didn't rebuild the same — not saved.")
+        if (check.entries.map { it.name } != pkg.zip.entries.map { it.name }) throw FormatException("The package didn't rebuild the same. Not saved.")
         for (e in pkg.zip.entries) {
             if (e.isDir) continue
             val a = if (e.name == pkg.mainPath) data else pkg.zip.read(e.name)
-            if (a == null || !a.contentEquals(check.read(e.name))) throw FormatException("“${e.name}” didn't carry over unchanged — not saved.")
+            if (a == null || !a.contentEquals(check.read(e.name))) throw FormatException("“${e.name}” didn't carry over unchanged. Not saved.")
         }
         return out
     }

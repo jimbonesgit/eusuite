@@ -382,7 +382,7 @@ private fun PdfTrouble(win: Win, source: FileSource, problem: Throwable?, onPass
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val sentence = when (problem) {
             is PdfProblem.Missing -> "PDF pages are drawn with the system's poppler tools, which aren't installed here ('${problem.tool}' wasn't found).\n\n" +
-                "Install the package ${PopplerCmd.PACKAGE} — on Ubuntu or Debian: sudo apt install ${PopplerCmd.PACKAGE} — then Try again. Nothing else is needed."
+                "Install the package ${PopplerCmd.PACKAGE} (on Ubuntu or Debian: sudo apt install ${PopplerCmd.PACKAGE}), then Try again. Nothing else is needed."
             is PdfProblem.Locked -> problem.message!!
             is PdfProblem.TimedOut -> "Opening ${source.name} took longer than ${problem.seconds} seconds and was stopped. It may be very large, or on a slow disk."
             is PdfProblem.Damaged -> "This PDF can't be opened: ${problem.reason}. It may be damaged, cut short, or not a PDF at all."

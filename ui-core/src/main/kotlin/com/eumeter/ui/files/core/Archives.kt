@@ -49,7 +49,7 @@ object Archives {
     /** Where an entry lands under [root] — never outside it (zip slip / tar slip). */
     private fun safeTarget(root: File, name: String): File {
         val target = File(root, name).canonicalFile
-        if (target != root && !target.path.startsWith(root.path + File.separator)) error("This archive tries to put “$name” outside its folder — stopped.")
+        if (target != root && !target.path.startsWith(root.path + File.separator)) error("This archive tries to put “$name” outside its folder. Stopped.")
         return target
     }
 
@@ -106,7 +106,7 @@ object Archives {
                 val name = e.name.trimEnd('/')
                 if (only != null && only.none { name == it || name.startsWith("$it/") }) continue
                 val target = File(out, name).canonicalFile
-                if (target != root && !target.path.startsWith(root.path + File.separator)) error("This archive tries to put “$name” outside its folder — stopped.")
+                if (target != root && !target.path.startsWith(root.path + File.separator)) error("This archive tries to put “$name” outside its folder. Stopped.")
                 if (e.isDirectory) { target.mkdirs(); continue }
                 target.parentFile.mkdirs()
                 z.getInputStream(e).use { input -> target.outputStream().use { input.copyTo(it) } }
@@ -136,7 +136,7 @@ object Archives {
                     while (true) {
                         val n = input.read(buf); if (n < 0) break
                         total += n
-                        if (total > max) error("“$name” is too large to open from inside the archive — extract it instead.")
+                        if (total > max) error("“$name” is too large to open from inside the archive. Extract it instead.")
                         out.write(buf, 0, n)
                     }
                 }
@@ -146,7 +146,7 @@ object Archives {
             Kind.GZ -> java.util.zip.GZIPInputStream(archive.inputStream().buffered()).use(::copy)
             Kind.TAR, Kind.TGZ -> tarStream(archive).use { t ->
                 val e = Tar.entries(t).firstOrNull { it.name == path && it.isFile } ?: error("“$name” isn't in this archive.")
-                if (e.size > max) error("“$name” is too large to open from inside the archive — extract it instead.")
+                if (e.size > max) error("“$name” is too large to open from inside the archive. Extract it instead.")
                 copy(e.stream())
             }
             else -> ZipFile(archive).use { z ->

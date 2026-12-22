@@ -374,7 +374,7 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
                             val now = runCatching { state.source.read(was.size + 1) }.getOrNull()
                             if (now != null && !now.contentEquals(was)) {
                                 state.overwriteTold = true
-                                throw java.io.IOException("This file changed since it was opened. Copy your text if you need what's there now — Save again writes over it.")
+                                throw java.io.IOException("This file changed since it was opened. Copy your text if you need what's there now: Save again writes over it.")
                             }
                         }
                         save(state.source, bytes)

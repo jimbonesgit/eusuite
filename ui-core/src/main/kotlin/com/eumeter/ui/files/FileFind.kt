@@ -157,38 +157,26 @@ fun FindBar(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
             ) {
-        Box(
-            Modifier.weight(1f)
-                .background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Small)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            if (state.query.isEmpty()) Text(
-                "Find",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            BasicTextField(
-                value = field,
-                onValueChange = { next ->
-                    val line = next.text.replace("\n", "")
-                    field = if (line == next.text) next else TextFieldValue(line, TextRange(line.length))
-                    if (line != state.query) { state.query = line; state.current = 0 }
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { next() }, onDone = { next() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
-                    val back = e.isShiftPressed
-                    when (e.key) {
-                        Key.Enter, Key.NumPadEnter, Key.F3 -> { if (e.type == KeyEventType.KeyDown) { if (back) prev() else next() }; true }
-                        Key.Escape -> { if (e.type == KeyEventType.KeyDown) onClose(); true }
-                        else -> false
-                    }
-                },
-            )
-        }
+        // the family's one search field (eu-look EuSearchField); the count and the steps stand beside it
+        com.eumeter.look.EuSearchField(
+            value = field,
+            onValueChange = { next ->
+                val line = next.text.replace("\n", "")
+                field = if (line == next.text) next else TextFieldValue(line, TextRange(line.length))
+                if (line != state.query) { state.query = line; state.current = 0 }
+            },
+            placeholder = "Find",
+            textStyle = MaterialTheme.typography.bodyMedium,
+            onSearch = { next() },
+            modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e ->
+                val back = e.isShiftPressed
+                when (e.key) {
+                    Key.Enter, Key.NumPadEnter, Key.F3 -> { if (e.type == KeyEventType.KeyDown) { if (back) prev() else next() }; true }
+                    Key.Escape -> { if (e.type == KeyEventType.KeyDown) onClose(); true }
+                    else -> false
+                }
+            },
+        )
         Text(
             TextFind.label(state.current, count, state.query),
             style = MaterialTheme.typography.labelMedium,

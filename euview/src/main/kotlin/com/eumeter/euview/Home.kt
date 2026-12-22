@@ -146,13 +146,7 @@ private fun HomeList(
             // ── recent ──
             item { SectionHead("Recent") }
             if (library.recents.size > 6 || query.isNotEmpty()) item {
-                androidx.compose.material3.OutlinedTextField(
-                    value = query, onValueChange = { query = it.replace("\n", "") }, singleLine = true,
-                    placeholder = { Text("Search recent files") },
-                    leadingIcon = { Icon(EuIcons.Search, contentDescription = null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(EuIcons.Close, contentDescription = "Clear the search") } },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+                com.eumeter.look.EuSearchField(query, { query = it.replace("\n", "") }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = "Search recent files")
             }
             if (recents.isEmpty()) item {
                 Text(

@@ -111,7 +111,7 @@ class RecordSessionsTest {
         assertEquals(listOf("2 sessions", "last " + RecordNav.whenWords(s2)), rows[1].facts)
         // the note: told by its sessions, empty now, and a tap shows its sessions here
         val note = rows.single { it.key == "t:n-lab" }
-        assertEquals(listOf("2 sessions", "4 versions", "empty now — no session open", "no tile"), note.facts)
+        assertEquals(listOf("2 sessions", "4 versions", "empty now, no session open", "no tile"), note.facts)
         assertEquals(RecordNav.per("n-lab"), note.opens)
         assertTrue("its menu still opens it in eumeter", RecordNav.Act.OPEN_IN_EUMETER in RecordNav.acts(m, listOf(note.item!!)))
         // the room's row in the main record counts its sessions
@@ -190,7 +190,7 @@ class RecordSessionsTest {
             "metricEntries" to entry("r5", "n-lab", s3, reset = true),
         )))
         val per = RecordNav.rows(m, RecordNav.per("n-lab"), now)
-        assertEquals(listOf("nothing written in it yet — empty so far"), per[1].facts)
+        assertEquals(listOf("nothing written in it yet, empty so far"), per[1].facts)
         assertTrue(RecordNav.rows(m, RecordNav.room(LAB), now).single { it.key == "t:n-lab" }.facts.contains("empty in this session so far"))
     }
 

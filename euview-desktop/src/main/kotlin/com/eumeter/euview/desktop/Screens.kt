@@ -179,13 +179,7 @@ fun StartScreen(win: Win) {
                         }) { EuLabel("Clear recents") }
                     }
                     // (a list short enough to see whole needs no search — but the key must always find its field)
-                    com.eumeter.look.EuOutlinedTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        placeholder = { Text("Search recent files") },
-                        leadingIcon = { Icon(EuIcons.Search, contentDescription = null) },
-                        trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(EuIcons.Close, contentDescription = "Clear the search") } }) else null,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).focusRequester(searchFocus),
-                    )
+                    com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp).focusRequester(searchFocus), placeholder = "Search recent files")
                 }
                 if (shown.isEmpty()) item {
                     Text("No recent file has “${query.trim()}” in its name or folder.", style = MaterialTheme.typography.bodyMedium,
@@ -324,7 +318,7 @@ private fun OpenWithDialog(win: Win) {
                 Text("For this kind (${c.mime})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
                 if (mine.isEmpty()) Text(
-                    if (q.isBlank()) "No app here says it opens this kind — any app below may still manage it." else "Nothing matches.",
+                    if (q.isBlank()) "No app here says it opens this kind. Any app below may still manage it." else "Nothing matches.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp),
                 )
                 Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {

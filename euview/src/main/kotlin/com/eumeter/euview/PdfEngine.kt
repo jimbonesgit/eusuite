@@ -414,7 +414,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                                 // never silent: annotations the engine held are gone with it (what was parked the last
                                 // time euview was left comes back when the page is rebuilt)
                                 if (engineDirty) toast("The page engine stopped, and the annotations made since euview was last left were lost with it.")
-                                if (gone >= 2) failed = "The page engine stopped — this PDF may be too big for the phone's memory." else gone++
+                                if (gone >= 2) failed = "The page engine stopped: this PDF may be too big for the phone's memory." else gone++
                             }, extra = mapOf("/pick/" to picks)).also { wv ->
                                 view = wv
                                 val q = "doc=" + android.net.Uri.encode(Engines.docUrl(wv)) + "&page=$startPage&night=${if (night) 1 else 0}" +

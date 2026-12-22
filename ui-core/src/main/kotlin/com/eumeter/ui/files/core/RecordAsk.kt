@@ -156,7 +156,7 @@ object RecordAsk {
 
     private fun listed(found: List<Found>): String {
         val shown = found.take(12).joinToString("\n") { f ->
-            "• " + q(f.item.name) + " — " + f.noun + (f.detail?.let { " · $it" } ?: "") + if (f.sharedWithYou) " · shared with you: you leave it" else ""
+            "• " + q(f.item.name) + ": " + f.noun + (f.detail?.let { " · $it" } ?: "") + if (f.sharedWithYou) " · shared with you: you leave it" else ""
         }
         return if (found.size > 12) "$shown\n• and ${found.size - 12} more" else shown
     }

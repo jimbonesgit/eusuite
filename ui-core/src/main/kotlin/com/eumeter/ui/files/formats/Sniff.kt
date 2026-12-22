@@ -142,7 +142,7 @@ object ArchiveBytes {
 
     /** The entry at [path], unpacked — at most [limit] bytes, or it is refused. */
     fun read(name: String, bytes: ByteArray, path: String, limit: Int): ByteArray {
-        fun tooLarge(): Nothing = throw FormatException("“${path.substringAfterLast('/')}” is too large to open from inside the archive — extract it first.")
+        fun tooLarge(): Nothing = throw FormatException("“${path.substringAfterLast('/')}” is too large to open from inside the archive. Extract it first.")
         fun copy(input: java.io.InputStream): ByteArray {
             val out = ByteArrayOutputStream(); val buf = ByteArray(64 * 1024)
             while (true) { val n = input.read(buf); if (n < 0) break; if (out.size() + n > limit) tooLarge(); out.write(buf, 0, n) }

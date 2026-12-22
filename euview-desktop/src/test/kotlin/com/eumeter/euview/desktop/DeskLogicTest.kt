@@ -53,6 +53,23 @@ class DeskLogicTest {
         assertTrue(OpenArgs.handed(asks.first()).edit)
     }
 
+    /** The launcher that starts no Java (eu-open) sends the family's plain ask; it opens what a second start would have. */
+    @Test fun theQuickLaunchersAskOpensTheSameFiles() {
+        val a = File(tmp, "a.md").apply { writeText("a") }
+        val sub = File(tmp, "sub").apply { mkdirs() }
+        val ask = org.json.JSONObject().put("op", "open").put("path", a.path).put("paths", org.json.JSONArray(listOf(
+            a.path, File(tmp, "sub/../a.md").path, sub.path, File(tmp, "not there.txt").path, File(tmp, "https:/example.org/x").path)))
+        val got = OpenArgs.handed(ask)
+        assertEquals(listOf(a.path, File(tmp, "not there.txt").path), got.files.map { it.path })   // twice named once; a web link left out
+        assertEquals(listOf(sub.path), got.folders.map { it.path })
+        assertEquals(false, got.edit)
+        // what a second start would have opened from the same words
+        val second = OpenArgs.parse(arrayOf(a.path, "sub/../a.md", "sub", "not there.txt", "https://example.org/x"), cwd = tmp)
+        assertEquals(second.files, got.files); assertEquals(second.folders, got.folders)
+        // one path alone, as an older launcher would send it
+        assertEquals(listOf(a.path), OpenArgs.handed(org.json.JSONObject().put("op", "open").put("path", a.path)).files.map { it.path })
+    }
+
     // ── recents ─────────────────────────────────────────────────────────────
 
     private fun r(path: String, at: Long) = DeskRecent(path, File(path).name, 10, at)

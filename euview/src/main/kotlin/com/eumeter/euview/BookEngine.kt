@@ -193,7 +193,7 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                         factory = { c ->
                             Engines.webView(c, source, source.mime ?: "application/octet-stream", ground, bridge, onGone = {
                                 view = null; ready = false
-                                if (gone >= 2) failed = "The page engine stopped — this book may be too big for the phone's memory." else gone++
+                                if (gone >= 2) failed = "The page engine stopped: this book may be too big for the phone's memory." else gone++
                             }).also { wv ->
                                 view = wv
                                 val enc: (String) -> String = { android.net.Uri.encode(it) }

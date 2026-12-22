@@ -245,7 +245,7 @@ fun LentPage(win: Win) {
     Window(
         onCloseRequest = { Lending.bringHome(win) },
         visible = p?.shown == true,
-        title = (if (win.unsaved) "• " else "") + "${win.source?.name ?: "euview"} — euview",
+        title = (if (win.unsaved) "• " else "") + "${win.source?.name ?: "euview"} · euview",
         icon = painterResource("euview-icon.png"),
         undecorated = true,
         state = state,

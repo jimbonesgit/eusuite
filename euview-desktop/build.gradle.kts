@@ -50,6 +50,8 @@ tasks.withType<Test>().configureEach {
 // ("euview"), StartupWMClass pinned, a version-stamped icon path (fresh cache key).
 tasks.matching { it.name == "packageDeb" }.configureEach {
     val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
+    val euOpen = rootProject.file("scripts/desktop-runtime/eu-open").absolutePath
+    inputs.file(euOpen)
     doLast {
         val debDir = debDirProvider.get().asFile
         val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
@@ -92,6 +94,13 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # window), so the desktop offers it under "Open with" and can make it the default for a kind
             # (Settings › Default applications, or: xdg-mime default euview.desktop text/markdown).
             grep -q '%F' "${'$'}f" || sed -i '/^Exec=/ s/${'$'}/ %F/' "${'$'}f"
+            # ASKED FOR AGAIN WHILE IT RUNS ("Open with euview", a double click on a file, the dock): the entry runs
+            # the family's small launcher, which hands the files to the running euview over the family socket without
+            # starting Java, and starts the program itself for everything else: none running, --edit, any other
+            # option (scripts/desktop-runtime/eu-open, as eufiles has it; docs/FILES_ROADMAP.md 10.5).
+            install -m 755 '$euOpen' patch-work/opt/euview/bin/euview-open
+            sed -i 's#^Exec=/opt/euview/bin/euview %F#Exec=/opt/euview/bin/euview-open %F#' "${'$'}f"
+            grep -q '^Exec=/opt/euview/bin/euview-open %F${'$'}' "${'$'}f"
             sed -i 's/^Name=.*/Name=euview/' "${'$'}f"
             sed -i '/^MimeType=/d' "${'$'}f"
             echo 'MimeType=$mimes' >> "${'$'}f"

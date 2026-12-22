@@ -566,7 +566,7 @@ class ViewActivity : ComponentActivity() {
         print = { src -> Printing.actionFor(this, src) },
         onSettings = { showSettings = true },
         backHandler = { enabled, onBack -> BackHandler(enabled, onBack) },
-        save = { src, bytes -> (src as? UriSource)?.write(bytes) ?: throw java.io.IOException("This isn't a file — nothing to save it to.") },
+        save = { src, bytes -> (src as? UriSource)?.write(bytes) ?: throw java.io.IOException("This isn't a file: there is nothing to save it to.") },
         canSave = { it is UriSource },
         onUnsavedChange = { unsaved = it },
         web = { content, mime, modifier -> OfflinePage(content, mime, modifier) },
@@ -938,7 +938,7 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
         }
         // Read it back: a provider that ignored the truncate would leave the old tail behind.
         val back = runCatching { read(bytes.size + 1) }.getOrNull() ?: return
-        if (!back.contentEquals(bytes)) throw java.io.IOException("Saved, but the file reads back differently — check it before closing.")
+        if (!back.contentEquals(bytes)) throw java.io.IOException("Saved, but the file reads back differently. Check it before closing.")
     }
 
     override fun read(limit: Int): ByteArray =

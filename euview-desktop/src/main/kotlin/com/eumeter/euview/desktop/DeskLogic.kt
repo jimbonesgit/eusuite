@@ -78,8 +78,18 @@ object OpenArgs {
     fun handed(req: JSONObject): OpenAsk {
         val a = req.optJSONArray("files") ?: JSONArray()
         // a family link from another app (eu-desk FamilyOpen sends `open {link}`): the file it names
-        val files = (0 until a.length()).mapNotNull { a.optString(it).takeIf { p -> p.isNotBlank() }?.let(::File) } +
-            listOfNotNull(linkedFile(req.optString("link")))
+        val own = (0 until a.length()).mapNotNull { a.optString(it).takeIf { p -> p.isNotBlank() }?.let(::File) }
+        // THE FAMILY'S PLAIN ASK, `open {path, paths}` (eu-desk FamilyOpen.request): what the launcher that starts no
+        // Java sends (scripts/desktop-runtime/eu-open, laid as /opt/euview/bin/euview-open). It hands whole paths
+        // as they were written, so they are read here as [parse] reads a command line: made plain (`a/../b`), a
+        // link of another kind left out (it arrives as a path under the folder the launcher ran in, which no file
+        // has), and the same file named twice opened once.
+        val p = req.optJSONArray("paths") ?: JSONArray()
+        val plain = (0 until p.length()).mapNotNull { p.optString(it).takeIf { t -> t.isNotBlank() } }
+            .ifEmpty { listOfNotNull(req.optString("path").takeIf { it.isNotBlank() }) }
+            .filter { !FOREIGN_LINK.containsMatchIn(it) || File(it).exists() }
+            .map { File(it).absoluteFile.normalize() }
+        val files = (own + plain + listOfNotNull(linkedFile(req.optString("link")))).distinctBy { it.path }
         return OpenAsk(files.filter { !it.isDirectory }, files.filter { it.isDirectory }, req.optBoolean("edit", false))
     }
 
@@ -89,6 +99,9 @@ object OpenArgs {
         ?.let { File("/" + it.id.trimStart('/')) }
 
     const val OP_OPEN = "open"
+
+    /** `…/https:/example.org/x`: what a link of another kind looks like once the launcher has read it as a path. */
+    private val FOREIGN_LINK = Regex("/[a-zA-Z][a-zA-Z0-9+.-]*:/")
 }
 
 // ── the start screen's recents ──────────────────────────────────────────────
