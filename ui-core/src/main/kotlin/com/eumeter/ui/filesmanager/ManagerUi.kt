@@ -274,6 +274,7 @@ private data class Op(val move: Boolean, val fromUid: String, val entry: InvEntr
 fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened: () -> Unit = {},
                  /** A place handed in while open gets a tab of its own (desktop); false = a step in the pane in view (phone). */
                  openInTab: Boolean = true) {
+    StartMarks.once("manager")
     val prefs = remember(lib) { UiPrefs(lib) }
     // OPENED ON A PLACE (a folder tile on eumeter's home, the bookmarks widget, another app's "open folder"): eufiles'
     // top with that place on it, so Back goes to the top, then leaves (2026-11-21). It was the ONLY screen — the
@@ -281,13 +282,13 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     // KEPT WHEN THE SYSTEM ENDS EUFILES IN THE BACKGROUND (rememberSaveable; a rotation no longer rebuilds the window at
     // all — the phone's manifest): the tabs' histories and which one is in front, so coming back is to the same folder.
     val tabs = androidx.compose.runtime.saveable.rememberSaveable(saver = tabsSaver) {
-        val kept = if (lib.keepsTabs) keptTabs(lib)?.second.orEmpty() else emptyList()
-        // a computer reopens the tabs that were open; a place it was started on is one more, in front
+        val kept = if (lib.keepsTabs && lib.reopensTabs) keptTabs(lib)?.second.orEmpty() else emptyList()
+        // where the person asked for it (FilesHost.reopensTabs) a computer reopens the tabs that were open; a place it was started on is one more, in front
         if (kept.isEmpty()) androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Pane.jump(it) }))))
         else androidx.compose.runtime.mutableStateListOf<Tab>().apply { addAll(kept); if (start != null) add(Tab(Pane(listOf(Screen.Home, Pane.jump(start))))) }
     }
     var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(
-        if (!lib.keepsTabs) 0 else if (start != null) tabs.lastIndex else keptTabs(lib)?.first?.coerceIn(0, tabs.lastIndex) ?: 0) }
+        if (!lib.keepsTabs || !lib.reopensTabs) 0 else if (start != null) tabs.lastIndex else keptTabs(lib)?.first?.coerceIn(0, tabs.lastIndex) ?: 0) }
     if (lib.keepsTabs) LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { "${current.coerceIn(0, tabs.lastIndex)}|${tabsText(tabs)}" }.collect { lib.setPref("tabs", it) }
     }
@@ -556,7 +557,11 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
         // UNDO: the last change, offered for ten seconds (Ctrl+Z works for the last thirty)
         var shownUndo by remember { mutableStateOf<Undo?>(null) }
         val newest = prefs.undos.lastOrNull()
-        LaunchedEffect(newest) { shownUndo = newest; if (newest != null) { kotlinx.coroutines.delay(10_000); if (shownUndo === newest) shownUndo = null } }
+        var undoSince by remember { mutableStateOf(0L) }
+        LaunchedEffect(newest) { shownUndo = newest; undoSince = System.currentTimeMillis(); if (newest != null) { kotlinx.coroutines.delay(10_000); if (shownUndo === newest) shownUndo = null } }
+        // a word that comes LATER than that change (a name that could not be taken, say) is the newer
+        // news and is shown; one that comes with the change itself stays behind its Undo, as before
+        LaunchedEffect(lib.lastNote) { if (lib.lastNote != null && shownUndo != null && System.currentTimeMillis() - undoSince > 700) shownUndo = null }
         val u = shownUndo
         // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): the last change with its Undo,
         // or the one-line result, as a recorded metric's word is drawn in eumeter.
@@ -1501,7 +1506,8 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                 com.eumeter.look.EuSetting("View", "list grid icons"),
                 *(if (lib.deviceNoun == "phone") emptyArray() else arrayOf(
                     com.eumeter.look.EuSetting("Open files with a double click", "single one two mouse"),
-                    com.eumeter.look.EuSetting("Open folders with a double click", "single one two mouse"))),
+                    com.eumeter.look.EuSetting("Open folders with a double click", "single one two mouse"),
+                    com.eumeter.look.EuSetting("Reopen last time's tabs", "remember restore start"))),
                 com.eumeter.look.EuSetting("Sort by", "order name date size"),
             ),
         ) {
@@ -1514,10 +1520,12 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
             gap()
             // ONE CLICK OR TWO, files and folders apart (ClickRules); a computer's. A double click always opens, either way.
             if (lib.deviceNoun != "phone") {
-                com.eumeter.look.EuSettingAnchor("Open files with a double click", "Open folders with a double click") {
+                com.eumeter.look.EuSettingAnchor("Open files with a double click", "Open folders with a double click", "Reopen last time's tabs") {
                     com.eumeter.look.EuSection("Opening")
                     com.eumeter.look.EuSwitchRow("Open files with a double click", prefs.twoForFiles, { prefs.chooseTwoForFiles(it) }, about = "Off: one click opens a file. On: one click selects it")
                     com.eumeter.look.EuSwitchRow("Open folders with a double click", prefs.twoForFolders, { prefs.chooseTwoForFolders(it) }, about = "Off: one click opens a folder. On: one click selects it")
+                    // LAST TIME'S TABS: not opened again unless asked for here (Jim, 2026-12-21)
+                    if (lib.keepsTabs) com.eumeter.look.EuSwitchRow("Reopen last time's tabs", prefs.reopenTabs, { prefs.chooseReopenTabs(it) }, about = "Off: eufiles starts on the folder asked for, or on its home")
                 }
                 gap()
             }

@@ -108,11 +108,32 @@ class TabsKeptTest {
                 assertTrue("Escape did not leave the tab as scrolled", scrolled.contentEquals(body("6-unchosen")))
             }
             println("kept: " + lib.pref("tabs"))
+            // THE WINDOW MADE AGAIN while eufiles runs (its bar changed): its tabs are still there, at their scroll
+            lib.windowRemade = true
             run(lib, null) {
                 settle(2_500)
-                val again = body("7-restarted")
-                assertTrue("after a restart the tab came back elsewhere: " + scrolled.indices.count { scrolled[it] != again[it] } + " pixels", scrolled.contentEquals(again))
+                val again = body("7-window-made-again")
+                assertTrue("the window made again brought the tab back elsewhere: " + scrolled.indices.count { scrolled[it] != again[it] } + " pixels", scrolled.contentEquals(again))
             }
+            // A NEW START (Jim, 2026-12-21: "tabs dont need to be remembered thru closing and reopening"): eufiles' home, one tab
+            fun fresh() = DesktopLibrary(CoroutineScope(Dispatchers.Swing + SupervisorJob()), DeskConfig(File(home, "cfg.properties")))
+            cfg.flush()
+            val second = fresh()
+            assertTrue("a new start reopens tabs without being asked to", !second.reopensTabs)
+            run(second, null) {
+                settle(2_500)
+                assertTrue("a new start opened last time's folder", !scrolled.contentEquals(body("8-new-start")))
+            }
+            // ...and on the folder it was asked for, alone
+            val third = fresh()
+            run(third, Loc("fs", File(home, "Big").absolutePath)) {
+                settle(2_500)
+                assertTrue("a new start on a folder did not open it", !scrolled.contentEquals(body("9-new-start-on-a-folder")))
+                assertTrue("a new start on a folder kept last time's tabs beside it: " + third.pref("tabs"), third.pref("tabs").orEmpty().let { "Big" in it && "],[" !in it })
+            }
+            // WHERE THE PERSON TURNED IT ON (Settings › Reopen last time's tabs), they come back as before
+            third.setPref("tabs.reopen", "1")
+            assertTrue(third.reopensTabs)
         } finally { System.setProperty("user.home", before) }
     }
 }

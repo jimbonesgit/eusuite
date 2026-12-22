@@ -318,11 +318,6 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     private fun mimeOf(f: File): String? = MimeTable.system.of(f.name)
     override fun mimeOf(name: String): String? = MimeTable.system.of(name)
-    private fun attrsOf(f: File, follow: Boolean = false): java.nio.file.attribute.BasicFileAttributes? = runCatching {
-        if (follow) Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
-        else Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-    }.getOrNull()
-
     private fun invDir(rec: File) = File(rec, InventoryCodec.DIR)
 
     private fun publish(rec: File) {
@@ -783,27 +778,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         }
     }
 
-    override suspend fun list(loc: Loc, showHidden: Boolean): List<Item> {
-        val dir = File(loc.path)
-        val kids = dir.list() ?: error(if (!dir.exists()) "This folder isn't there any more." else "This folder can't be read (no permission).")
-        val table = MimeTable.system
-        // counting what is in a folder on a server is a round trip for each: there the count is left out
-        val count = !loc.path.contains("/gvfs/")
-        return kids.filter { showHidden || !it.startsWith(".") }.map { name ->
-            val f = File(dir, name)
-            // one look at each file (a link: one more, at what it points to)
-            var a = attrsOf(f)
-            val link = if (a?.isSymbolicLink == true) linkOf(f) else null
-            if (link != null) a = attrsOf(f, follow = true) ?: a
-            val isDir = a?.isDirectory == true
-            Item(Loc("fs", f.absolutePath), name, isDir, if (isDir) 0 else a?.size() ?: 0, a?.lastModifiedTime()?.toMillis() ?: 0,
-                if (isDir) null else table.of(name), if (isDir && count) f.list()?.size else null, link)
-        }
-    }
-
-    /** Where a symbolic link points, as a whole path (a relative link read from its own folder); null for anything else. */
-    private fun linkOf(f: File): String? = f.toPath().takeIf { Files.isSymbolicLink(it) }?.let { p ->
-        runCatching { p.parent.resolve(Files.readSymbolicLink(p)).normalize().toString() }.getOrNull() }
+    override suspend fun list(loc: Loc, showHidden: Boolean): List<Item> =
+        EarlyListing.take(loc.path, showHidden) ?: readFolder(loc, showHidden)
 
     override fun label(loc: Loc) = when (loc.path) { home.absolutePath -> "Home"; "/" -> "Computer"; else -> File(loc.path).name }
 
@@ -935,6 +911,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override val canTerminal = true
     override val keepsTabs = true
+    /** The window is being made again while the program runs (its bar changed: Main.kt): its tabs are still its own. */
+    var windowRemade = false
+    override val reopensTabs: Boolean get() = windowRemade || cfg.pref("tabs.reopen") == "1"
     /** A tab's right-click menu: the manager fills it, Main.kt's strip menu shows it. */
     override val tabActs = com.eumeter.ui.filesmanager.TabActs()
     /** Set by the window: its own close (Main.kt). */
@@ -1241,7 +1220,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                     val keys = if (ours) FileDrag.keys()
                         else com.eumeter.ui.filesmanager.DropRules.Keys(shift = event.action == androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move)
                     val items = files.map { f -> Item(Loc("fs", f.absolutePath), f.name, f.isDirectory, if (f.isDirectory) 0 else f.length(), f.lastModified()) }
-                    return drop.value(com.eumeter.ui.filesmanager.Dropped(items, fromEufiles = ours, keys = keys))
+                    val took = drop.value(com.eumeter.ui.filesmanager.Dropped(items, fromEufiles = ours, keys = keys))
+                    DragNotes.say("in: ${DragNotes.kinds(files)}; from ${if (ours) "eufiles itself" else "another program"}; " + if (took) "taken" else "not taken here")
+                    return took
                 }
             }
         }
@@ -1402,4 +1383,62 @@ fun pickDir(title: String): String? {
     }
     val ch = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY; dialogTitle = title }
     return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile.absolutePath else null
+}
+
+private fun attrsOf(f: File, follow: Boolean = false): java.nio.file.attribute.BasicFileAttributes? = runCatching {
+    if (follow) Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+    else Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+}.getOrNull()
+
+/** Where a symbolic link points, as a whole path (a relative link read from its own folder); null for anything else. */
+private fun linkOf(f: File): String? = f.toPath().takeIf { Files.isSymbolicLink(it) }?.let { p ->
+    runCatching { p.parent.resolve(Files.readSymbolicLink(p)).normalize().toString() }.getOrNull() }
+
+/** What is in the folder [loc], read from the disk now. */
+internal fun readFolder(loc: Loc, showHidden: Boolean): List<Item> {
+    val dir = File(loc.path)
+    val kids = dir.list() ?: error(if (!dir.exists()) "This folder isn't there any more." else "This folder can't be read (no permission).")
+    val table = MimeTable.system
+    // counting what is in a folder on a server is a round trip for each: there the count is left out
+    val count = !loc.path.contains("/gvfs/")
+    return kids.filter { showHidden || !it.startsWith(".") }.map { name ->
+        val f = File(dir, name)
+        // one look at each file (a link: one more, at what it points to)
+        var a = attrsOf(f)
+        val link = if (a?.isSymbolicLink == true) linkOf(f) else null
+        if (link != null) a = attrsOf(f, follow = true) ?: a
+        val isDir = a?.isDirectory == true
+        Item(Loc("fs", f.absolutePath), name, isDir, if (isDir) 0 else a?.size() ?: 0, a?.lastModifiedTime()?.toMillis() ?: 0,
+            if (isDir) null else table.of(name), if (isDir && count) f.list()?.size else null, link)
+    }
+}
+
+/**
+ * THE FOLDER ASKED FOR IS READ WHILE THE WINDOW IS STILL BEING MADE (Jim, 2026-12-21: eufiles "opens quite slowly in
+ * many cases, like opening a download location from eubrowser"). A start takes most of a second to have a window; the
+ * folder it was started for is known from its first moment, so it is read then, beside the window's making, and the
+ * first listing asked of it is this one. Once, for that folder, within a few seconds; anything else is read as ever.
+ * docs/FILES_ROADMAP.md §10.5.
+ */
+internal object EarlyListing {
+    private class One(val path: String, val at: Long, val items: java.util.concurrent.CompletableFuture<List<Item>>)
+    @Volatile private var one: One? = null
+    private const val GOOD_MS = 8_000L
+
+    fun begin(path: String) {
+        if (one != null) return
+        val o = One(path, System.currentTimeMillis(), java.util.concurrent.CompletableFuture()); one = o
+        Thread({ runCatching { o.items.complete(readFolder(Loc("fs", path), true)) }.onFailure { o.items.complete(null) } }, "eufiles-early-listing")
+            .apply { isDaemon = true }.start()
+    }
+
+    /** The listing begun for [path], waited for where it is still being read; null for any other folder, a later ask, or a folder that could not be read. */
+    fun take(path: String, showHidden: Boolean): List<Item>? {
+        val o = one ?: return null
+        if (o.path != path) return null
+        one = null
+        if (System.currentTimeMillis() - o.at > GOOD_MS) return null
+        val all = runCatching { o.items.get(GOOD_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull() ?: return null
+        return if (showHidden) all else all.filter { !it.name.startsWith(".") }
+    }
 }

@@ -115,6 +115,15 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
         val field = nodes().firstOrNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText) != null } ?: throw AssertionError("no field: ${words()}")
         field.config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString(text)); settle(200)
     }
+    /** What is picked in the field that has the cursor: from where to where. */
+    fun selection(): Pair<Int, Int>? = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TextSelectionRange) }?.let { it.min to it.max }
+    /** How many of [r]'s pixels are not the colour of its middle: more than a few means something is drawn round it (a circle's line). */
+    fun ink(r: Rect): Int {
+        draw(); val bmp = org.jetbrains.skia.Bitmap.makeFromImage(surface.makeImageSnapshot())
+        val mid = bmp.getColor(r.center.x.toInt(), r.center.y.toInt()); var n = 0
+        for (y in r.top.toInt() until r.bottom.toInt()) for (x in r.left.toInt() until r.right.toInt()) if (bmp.getColor(x, y) != mid) n++
+        return n
+    }
     /** A picture of it, for looking at by hand: only where EUFILES_SHOTS names a folder. */
     fun shot(name: String) { val d = System.getenv("EUFILES_SHOTS") ?: return
         draw(); surface.makeImageSnapshot().use { im -> File(d, "$name.png").writeBytes(im.encodeToData()!!.bytes) } }

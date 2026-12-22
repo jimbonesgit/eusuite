@@ -116,6 +116,9 @@ internal class UiPrefs(private val lib: FilesHost) {
     var twoForFiles by mutableStateOf(lib.pref("click.files") == "2"); private set
     var twoForFolders by mutableStateOf(lib.pref("click.folders") == "2"); private set
     fun chooseTwoForFiles(on: Boolean) { twoForFiles = on; lib.setPref("click.files", if (on) "2" else null) }
+    /** Last time's tabs are opened again at the start (a computer's; off unless chosen: FilesHost.reopensTabs reads the same key). */
+    var reopenTabs by mutableStateOf(lib.pref("tabs.reopen") == "1"); private set
+    fun chooseReopenTabs(on: Boolean) { reopenTabs = on; lib.setPref("tabs.reopen", if (on) "1" else null) }
     fun chooseTwoForFolders(on: Boolean) { twoForFolders = on; lib.setPref("click.folders", if (on) "2" else null) }
     /** The window's clicks ([ClickRules]), shared by its screens: a double click's second half may land on the next one. */
     val clicks = ClickRules()

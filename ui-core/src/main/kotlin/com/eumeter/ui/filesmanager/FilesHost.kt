@@ -248,6 +248,12 @@ interface FilesHost {
     val systemStarred: List<Bookmark> get() = emptyList()
     /** The open tabs are kept and reopened, and the strip always shows (a computer). */
     val keepsTabs: Boolean get() = false
+    /**
+     * Last time's tabs are opened again when the program starts. Off unless the person turned it on (Jim, 2026-12-21:
+     * "tabs dont need to be remembered thru closing and reopening"): a start opens what was asked for, or home. The same
+     * window made again while the program runs (its bar changed) always has its tabs.
+     */
+    val reopensTabs: Boolean get() = false
     /** A tab's own menu (a computer): the manager fills it, the host's strip menu shows it ([TabActs]). Null where tabs have no menu. */
     val tabActs: TabActs? get() = null
     /** The last tab's ✕: what closing the window does (a computer); null where the last tab stays (the phone). */

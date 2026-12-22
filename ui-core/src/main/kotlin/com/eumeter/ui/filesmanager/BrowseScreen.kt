@@ -88,8 +88,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -101,6 +103,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -112,6 +115,8 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -293,7 +298,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // (a star given or taken, a file taken out of Recent, changes those lists)
     val mine = if (Gathered.isOne(loc)) prefs.starred.hashCode() * 31 + prefs.recentHidden.size else 0
     LaunchedEffect(loc, showHidden, lib.browseVersion, tick, mine, if (Gathered.isOne(loc)) lib.fullAccess else null) {
+        StartMarks.once("asked " + loc.path)
         listing = withContext(Dispatchers.IO) { runCatching { listAny(lib, loc, showHidden) } }
+        StartMarks.once("listed " + loc.path)
         listing?.getOrNull()?.let { LastListings.keep(loc, showHidden, lib.browseVersion, it) }
     }
     // RETURNING TO A FOLDER (Back, or up to the one you came from) finds it where it was left
@@ -549,6 +556,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         // this folder itself (a room's, a cabinet's): eumeter asks, or it is said why it stays
         what == "delete-here" && folderRole?.item != null && com.eumeter.ui.files.core.RecordAsk.DELETE in offers ->
             folderRole?.item?.let { i -> scope.launch { askDelete(lib, listOf(i)) { tick++ } } }.let {}
+        // RENAME ONE THING: in its own line (RenameInPlace), wherever it is shown
+        what == "rename" && t.size == 1 && shown.any { keyOf(it) == keyOf(t[0]) } -> acts.renaming = keyOf(t[0])
         t.isNotEmpty() || what == "new" || what == "newfile" || what == "delete-here" || what == "match" || what == "templates" -> { targets = t; asking = what }
         else -> {}
     }
@@ -597,7 +606,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     fun fromTemplate(t: Item) {
         if (fixed) return
         put.paste(Clip(listOf(t), move = false), loc, here = items.map { it.name }, fromClipboard = false) { d ->
-            d.landed.singleOrNull()?.second?.let { landed -> targets = listOf(landed); asking = "rename" }
+            // named where it lands, in its own line, once the folder shows it
+            d.landed.singleOrNull()?.second?.let { landed -> acts.renaming = keyOf(landed) }
         }
     }
     fun rename(t: List<Item>) { if (t.isNotEmpty() && cutOk(t)) ask(if (t.size == 1) "rename" else "rename-many", t) }
@@ -648,6 +658,23 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             if (top < sc.value || bottom > sc.value + sc.viewportSize) sc.scrollTo(maxOf(0, top - stride.toInt())) } }
         else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
     }
+    // THE NAME TYPED IN ITS LINE: its row is brought into view; what was typed is taken or left (RenameInPlace)
+    acts.renameProblem = { i, n -> renameProblem(i, n, listing?.getOrNull().orEmpty()) }
+    acts.renameDone = { i, n ->
+        acts.renaming = null
+        if (n != null) { leaveSelection(); renameWithUndo(i, n) }
+        runCatching { focus.requestFocus() }
+    }
+    acts.renamePopup = { i -> acts.renaming = null; targets = listOf(i); asking = "rename" }
+    acts.say = { lib.lastNote = it }
+    androidx.compose.runtime.LaunchedEffect(acts.renaming, shown) {
+        val k = acts.renaming ?: return@LaunchedEffect
+        val idx = shown.indexOfFirst { keyOf(it) == k }
+        if (idx >= 0) { cursor = idx; bringIntoView(idx) }
+    }
+    LaunchedEffect(loc) { acts.renaming = null }
+    // (the phone's Back leaves the name as it was, as Escape does)
+    lib.BackHandler(enabled = acts.renaming != null) { acts.renaming = null }
     // A FILE ANOTHER PROGRAM ASKED TO SEE ("Show in folder"): picked as by one click, and brought into view
     androidx.compose.runtime.LaunchedEffect(Reveal.wanted, shown) {
         val w = Reveal.wanted ?: return@LaunchedEffect
@@ -655,7 +682,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         val idx = shown.indexOfFirst { it.loc == w }
         if (idx < 0) return@LaunchedEffect
         Reveal.wanted = null
-        selected = setOf(keyOf(shown[idx])); anchor = keyOf(shown[idx]); plain = true; cursor = idx; bringIntoView(idx)
+        selected = setOf(keyOf(shown[idx])); anchor = keyOf(shown[idx]); plain = true; cursor = idx; bringIntoView(idx).join()
+        StartMarks.once("revealed " + w.path)
     }
     fun columns(): Int = if (!gridOn) 1 else (com.eumeter.ui.grid.GRID_COLUMNS / zoomSpan).coerceAtLeast(1)
     // what the pointer handlers read now (they are started once, so they read these rather than what was there then)
@@ -703,7 +731,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         awaitPointerEventScope {
             while (true) {
                 val e = awaitPointerEvent(PointerEventPass.Initial)
-                if (e.type != PointerEventType.Press || !editingNow) continue
+                if (e.type != PointerEventType.Press) continue
+                // A PRESS ELSEWHERE WHILE A NAME IS BEING TYPED takes the name, and is that press's one thing
+                if (acts.renaming != null) {
+                    val me = screenAt[0]; val field = acts.renameAt
+                    val at = e.changes.firstOrNull()?.position
+                    val inField = me != null && field != null && at != null && me.isAttached && field.isAttached && me.localBoundingBoxOf(field).contains(at)
+                    if (!inField) { e.changes.forEach { it.consume() }; acts.renameAway?.invoke() ?: run { acts.renaming = null } }
+                    continue
+                }
+                if (!editingNow) continue
                 val me = screenAt[0]; val bar = screenAt[1]
                 val p = e.changes.firstOrNull()?.position ?: continue
                 val inBar = me != null && bar != null && me.isAttached && bar.isAttached && me.localBoundingBoxOf(bar).contains(p)
@@ -712,6 +749,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         }
     }.focusRequester(focus).focusable().onKeyEvent { e ->
         if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        // (a name is being typed in its line: the keys are the field's)
+        if (acts.renaming != null) return@onKeyEvent false
         val ctrl = e.isCtrlPressed || e.isMetaPressed; val shift = e.isShiftPressed; val alt = e.isAltPressed
         val cur = shown.getOrNull(cursor)
         val t = if (selected.isNotEmpty()) chosen else listOfNotNull(cur)
@@ -1232,6 +1271,19 @@ private class RowActs {
     var drop: (Dropped, Loc) -> Boolean = { _, _ -> false }
     var closed: (Loc) -> Boolean = { true }
     var rename: (Item) -> Unit = {}
+    /** THE NAME BEING TYPED IN ITS OWN LINE ([RenameInPlace]): that thing's key, or null. */
+    var renaming by mutableStateOf<String?>(null)
+    /** The typed name is taken (a new name), or left as it was (null). */
+    var renameDone: (Item, String?) -> Unit = { _, _ -> }
+    /** Why [Item] can't be called that, in a few words; null when it can. */
+    var renameProblem: (Item, String) -> String? = { _, _ -> null }
+    /** Where the name can't be typed in its line (a tile too small to show a name): the dialog. */
+    var renamePopup: (Item) -> Unit = {}
+    /** A quiet word (why a name typed and then left was not taken). */
+    var say: (String) -> Unit = {}
+    /** The field, while it is up: where it is, and what a press anywhere else does (the name is taken, as the family's editors keep what was typed). */
+    var renameAt: androidx.compose.ui.layout.LayoutCoordinates? = null
+    var renameAway: (() -> Unit)? = null
     var unstar: (Item) -> Unit = {}
     var editNote: (com.eumeter.ui.files.core.RecordRefs.NoteRef) -> Unit = {}
 }
@@ -1250,11 +1302,89 @@ private fun Modifier.opens(acts: RowActs, i: Item, n: Int, over: androidx.compos
 private fun Modifier.ticks(acts: RowActs, i: Item, side: Boolean, over: androidx.compose.foundation.interaction.MutableInteractionSource): Modifier =
     onGloballyPositioned { acts.tickAt[keyOf(i)] = it to side }.hoverable(over)
 
-/** The empty circle that says "tick here": while the pointer is on the thing, and on everything once something is ticked. */
+/**
+ * WHERE A THING IS TICKED, ALWAYS TO BE SEEN (Jim, 2026-12-21: "the tickbox area to select items needs to be visibly
+ * there. i found it, but there no visual to tell me i can do that"): an empty circle on every row and tile before
+ * anything is ticked, quiet (the muted ink, thin); firmer under the pointer ([hot]) and while several are being ticked
+ * ([firm]); filled in the accent with its tick only once the thing is ticked ([ticked]). Phone and computer alike.
+ */
 @Composable
-private fun TickCircle(hot: Boolean, modifier: Modifier = Modifier) =
-    Box(modifier.size(20.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-        .border(if (hot) 2.dp else 1.5.dp, if (hot) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(50)))
+private fun TickCircle(name: String, hot: Boolean, modifier: Modifier = Modifier, ticked: Boolean = false, firm: Boolean = false) {
+    val round = RoundedCornerShape(50)
+    if (ticked) Box(modifier.size(TICK_SIZE).clip(round).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.Check, "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
+    }
+    else Box(modifier.size(TICK_SIZE).semantics { contentDescription = "Select $name" }.clip(round).background(MaterialTheme.colorScheme.surface.copy(alpha = if (hot || firm) 0.6f else 0.25f))
+        .border(if (hot) 2.dp else 1.5.dp, when { hot -> MaterialTheme.colorScheme.onSurface; firm -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f) }, round))
+}
+private val TICK_SIZE = 20.dp
+/** A row's left edge, where its circle stands: as wide as the row's old margin and the circle together. */
+internal val TICK_GUTTER = 34.dp
+
+/**
+ * RENAME, IN THE LINE (Jim, 2026-12-21: "rename should be in place in the line not a pop up"): the thing's name becomes
+ * a field where it stands, in a row and on a tile alike, the name picked without its extension ([stemEnd]). Enter takes
+ * the name; Escape (the phone's Back) leaves it as it was; a press anywhere else takes it too, as the family's editors
+ * keep what was typed. A name that can't be used says why under the field and the field stays; left by a press elsewhere
+ * with such a name, the old name stays and the reason is said quietly. Never a dialog.
+ */
+@Composable
+private fun RenameInPlace(acts: RowActs, i: Item, style: androidx.compose.ui.text.TextStyle, center: Boolean, modifier: Modifier = Modifier) {
+    var name by remember(i.loc) { mutableStateOf(TextFieldValue(i.name, TextRange(0, stemEnd(i.name, i.isDir)))) }
+    var said by remember(i.loc) { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    var had by remember { mutableStateOf(false) }
+    val over = remember { BooleanArray(1) }
+    fun finish(save: Boolean, away: Boolean) {
+        if (over[0]) return
+        val n = name.text.trim()
+        if (!save || n == i.name || (away && n.isEmpty())) { over[0] = true; acts.renameDone(i, null); return }
+        val why = acts.renameProblem(i, n)
+        if (why == null) { over[0] = true; acts.renameDone(i, n) }
+        else if (away) { over[0] = true; acts.renameDone(i, null); acts.say(why) }
+        else said = why
+    }
+    androidx.compose.runtime.DisposableEffect(i.loc) {
+        acts.renameAway = { finish(save = true, away = true) }
+        onDispose { acts.renameAt = null; acts.renameAway = null }
+    }
+    LaunchedEffect(i.loc) { runCatching { focus.requestFocus() } }
+    val ink = MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(6.dp)
+    Column(modifier, horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+        androidx.compose.foundation.text.BasicTextField(value = name, onValueChange = { name = it; said = null }, singleLine = true,
+            textStyle = style.copy(color = ink, textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.None),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { finish(save = true, away = false) }),
+            modifier = Modifier.fillMaxWidth().onGloballyPositioned { acts.renameAt = it }
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, shape)
+                .border(1.dp, if (said != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline, shape)
+                .focusRequester(focus)
+                .onFocusChanged { if (it.isFocused) had = true else if (had) finish(save = true, away = true) }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) false
+                    else when (e.key) {
+                        Key.Escape -> { finish(save = false, away = false); true }
+                        Key.Enter, Key.NumPadEnter -> { finish(save = true, away = false); true }
+                        else -> false
+                    }
+                }
+                .padding(horizontal = 6.dp, vertical = 3.dp))
+        said?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = if (center) TextAlign.Center else TextAlign.Start) }
+    }
+}
+
+/** Why [i] can't be called [n] in a folder holding [here]; null when it can. Said in the line, never in a dialog. */
+internal fun renameProblem(i: Item, n: String, here: List<Item>): String? = when {
+    n.isBlank() -> "A name is needed."
+    '/' in n -> "A name can't have / in it."
+    n == "." || n == ".." -> "That name can't be used."
+    else -> here.firstOrNull { it.loc != i.loc && it.name.equals(n, ignoreCase = true) }?.let { "“${it.name}” is already here." }
+}
 
 /** The name's style while the pointer is on what opens it. */
 private fun androidx.compose.ui.text.TextStyle.opening(on: Boolean) = if (on) copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else this
@@ -1326,24 +1456,28 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
     val opening = onName && acts.opensAtOnce(i)
     val tint = acts.computer && over && !opening && !sel && !dropLit
     val turnedDown = lib.picking && !i.isDir && !lib.pickAccepts(i)
+    val renaming = acts.renaming == keyOf(i)
     Row(Modifier.fillMaxWidth().background(ground).then(if (tint) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)) else Modifier)
         .then(if (cols != null || acts.computer) Modifier.hoverable(source) else Modifier)
         // (with columns the row's own margins are inside the name's part: as tall as the row, so there is no edge to miss it by)
-        .itemInput(lib, acts, i, readOnly).padding(start = 16.dp, end = 4.dp, top = if (cols != null) 0.dp else pad, bottom = if (cols != null) 0.dp else pad),
+        .then(if (renaming) Modifier else Modifier.itemInput(lib, acts, i, readOnly)).padding(end = 4.dp, top = if (cols != null) 0.dp else pad, bottom = if (cols != null) 0.dp else pad),
         verticalAlignment = Alignment.CenterVertically) {
         val tickSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val onTick by tickSource.collectIsHoveredAsState()
+        // ITS CIRCLE, at the row's left edge, there before anything is ticked (TickCircle); the picture beside it ticks too,
+        // as before. While another program is choosing a file there are no ticks: the picture says what is chosen, as it did.
+        Box(Modifier.width(TICK_GUTTER).then(if (lib.picking) Modifier else Modifier.hoverable(tickSource)), contentAlignment = Alignment.Center) {
+            if (!lib.picking) TickCircle(i.name, hot = acts.computer && (onTick || over) && !sel, ticked = sel, firm = picking)
+        }
         @Composable fun picture() = Box(if (lib.picking) Modifier else Modifier.ticks(acts, i, side = true, tickSource)) {
-            // the circle stands where the tick will, the picture faint behind it, so what kind of thing it is can still be seen
-            val circle = !sel && !lib.picking && (picking || (acts.computer && over))
-            Box(Modifier.graphicsLayer { alpha = if (circle) 0.35f else 1f }) { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
-            if (circle) TickCircle(onTick, Modifier.align(Alignment.Center))
+            ItemThumb(lib, i, thumb, sel && lib.picking); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd))
         }
         if (cols == null) { picture(); Spacer(Modifier.width(16.dp)) }
         if (cols != null) {
             Row(Modifier.width(thumb + 12.dp + cols.of(ListColumns.Col.NAME).dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 40.dp + pad * 2).padding(vertical = pad), contentAlignment = Alignment.Center) { picture() }
-                Row(Modifier.weight(1f, fill = false).opens(acts, i, 0, nameSource).heightIn(min = 40.dp + pad * 2).padding(start = 12.dp, top = pad, bottom = pad), verticalAlignment = Alignment.CenterVertically) {
+                if (renaming) RenameInPlace(acts, i, MaterialTheme.typography.bodyMedium, center = false, modifier = Modifier.weight(1f).padding(start = 6.dp, top = pad, bottom = pad))
+                else Row(Modifier.weight(1f, fill = false).opens(acts, i, 0, nameSource).heightIn(min = 40.dp + pad * 2).padding(start = 12.dp, top = pad, bottom = pad), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(i.name, style = MaterialTheme.typography.bodyMedium.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     listOfNotNull(where.takeIf { ListColumns.Col.WHERE !in cols.cols }, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
@@ -1367,11 +1501,12 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
             }
             // RENAME, ONE CLICK, on the row under the pointer (its place is kept, so nothing moves as the pointer passes)
             Box(Modifier.width(36.dp)) {
-                if (over && !picking && !readOnly && !lib.picking) IconButton(onClick = { acts.rename(i) }, modifier = Modifier.size(36.dp)) {
+                if (over && !picking && !readOnly && !lib.picking && !renaming) IconButton(onClick = { acts.rename(i) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Outlined.DriveFileRenameOutline, "Rename ${i.name}", tint = muted, modifier = Modifier.size(20.dp)) }
             }
         } else Column(Modifier.weight(1f)) {
-            Text(i.name, style = MaterialTheme.typography.bodyLarge.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.opens(acts, i, 1, nameSource))
+            if (renaming) RenameInPlace(acts, i, MaterialTheme.typography.bodyLarge, center = false)
+            else Text(i.name, style = MaterialTheme.typography.bodyLarge.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.opens(acts, i, 1, nameSource))
             Text(listOfNotNull(
                 where,
                 i.link?.let { "→ $it" },
@@ -1719,29 +1854,34 @@ private fun BrowseTile(lib: FilesHost, acts: RowActs, i: Item, sel: Boolean, lit
         .then(if (tint) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)) else Modifier)
         .then(if (acts.computer) Modifier.hoverable(source) else Modifier)
         .then(input).padding(6.dp), contentAlignment = Alignment.Center) {
-        @Composable fun picture(size: androidx.compose.ui.unit.Dp) = Box(Modifier.opens(acts, i, 0, nameSource)) { ItemThumb(lib, i, size, sel, iconSize = size * 0.6f) }
+        @Composable fun picture(size: androidx.compose.ui.unit.Dp) = Box(Modifier.opens(acts, i, 0, nameSource)) { ItemThumb(lib, i, size, sel && lib.picking, iconSize = size * 0.6f) }
         val words = MaterialTheme.typography.bodySmall.opening(opening)
         val small = maxHeight < 72.dp
+        val renaming = acts.renaming == keyOf(i)
+        // (a tile that shows its picture alone has no line to type in: the one place the dialog is still used)
+        if (renaming && small && maxWidth < maxHeight * 2) LaunchedEffect(i.loc) { acts.renamePopup(i) }
         val thumb = (if (small) minOf(maxHeight, maxWidth) else minOf(maxHeight - 34.dp, maxWidth)).coerceIn(16.dp, 96.dp)
         if (small && maxWidth >= maxHeight * 2) Row(verticalAlignment = Alignment.CenterVertically) {
             picture(thumb)
             Spacer(Modifier.width(6.dp))
-            Text(i.name, style = words, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.opens(acts, i, 1, nameSource))
+            if (renaming) RenameInPlace(acts, i, MaterialTheme.typography.bodySmall, center = false, modifier = Modifier.weight(1f))
+            else Text(i.name, style = words, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.opens(acts, i, 1, nameSource))
         } else if (small) picture(thumb)
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
             picture(thumb)
             Spacer(Modifier.height(4.dp))
-            Text(i.name, style = words, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.opens(acts, i, 1, nameSource))
+            if (renaming) RenameInPlace(acts, i, MaterialTheme.typography.bodySmall, center = true)
+            else Text(i.name, style = words, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.opens(acts, i, 1, nameSource))
             where?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         // starred: the mark in the tile's corner, as the list's rows carry it
         if (starred) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).size(14.dp))
         if (i.link != null) LinkMark(Modifier.align(if (acts.computer) Alignment.BottomStart else Alignment.TopStart))
-        // its circle, where the pointer is or while several are being ticked: a click there ticks, the rest of the tile is as it was
-        if (!lib.picking && !sel && (picking || (acts.computer && over))) {
+        // ITS CIRCLE, in the tile's corner, there before anything is ticked (TickCircle): a press there ticks, the rest of the tile is as it was
+        if (!lib.picking) {
             val tickSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val onTick by tickSource.collectIsHoveredAsState()
-            Box(Modifier.align(Alignment.TopStart).size(26.dp).ticks(acts, i, side = false, tickSource)) { TickCircle(onTick) }
+            Box(Modifier.align(Alignment.TopStart).size(26.dp).ticks(acts, i, side = false, tickSource)) { TickCircle(i.name, hot = acts.computer && (onTick || over) && !sel, ticked = sel, firm = picking) }
         }
     }
 }
@@ -1761,7 +1901,7 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     // THE LIST WITH COLUMNS on a wide window (GNOME's list view: Name, Size, Type, Modified, each heading
     // sorts, each edge drags); the two-line rows on a phone or a narrow window
     val wide = maxWidth >= 640.dp && lib.deviceNoun != "phone"
-    val lead = 16.dp + listThumb + 12.dp
+    val lead = TICK_GUTTER + listThumb + 12.dp
     // while a column's edge is dragged the rows follow it; the widths are kept once it is let go
     var dragged by remember { mutableStateOf<Map<ListColumns.Col, Int>?>(null) }
     val widths = dragged ?: prefs.columnWidths
@@ -1953,7 +2093,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
             awaitPointerEventScope {
                 while (true) {
                     val e = awaitPointerEvent(PointerEventPass.Initial)
-                    if (e.type == PointerEventType.Press) {
+                    if (e.type == PointerEventType.Press && acts.renaming == null) {
                         // the click that puts a menu away does nothing to what is under it
                         if (computer && e.buttons.isPrimaryPressed && (ctx != null || System.currentTimeMillis() - ctxGone[0] < 60)) { e.changes.forEach { it.consume() }; ctx = null }
                         pressAt = e.changes.first().position
@@ -2002,6 +2142,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                 while (true) {
                     val down = awaitPointerEvent(PointerEventPass.Initial)
                     if (down.type != PointerEventType.Press || !down.buttons.isPrimaryPressed) continue
+                    if (acts.renaming != null) continue
                     val ch = down.changes.firstOrNull() ?: continue
                     if (ch.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
                     val box = boxRef[0] ?: continue
@@ -2042,6 +2183,8 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
             }
         }
         .onGloballyPositioned { boxRef[0] = it }
+        // (timed starts only: the moment this folder's rows were first drawn)
+        .then(if (StartMarks.out == null) Modifier else Modifier.drawWithContent { drawContent(); if (shown.isNotEmpty()) StartMarks.once("rows " + loc.path) })
         // a drop on the folder's own space lands here; lit while a drag is over it
         .dropInto(loc, "")
         .then(if (dropOver == "") Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium) else Modifier)) {
@@ -2119,7 +2262,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                 }) { i ->
                 val idx = shown.indexOf(i)
                 BrowseTile(lib, acts, i, sel = keyOf(i) in selected, lit = kbd && idx == cursor, dropLit = dropOver == keyOf(i),
-                    input = if (arranging) Modifier else Modifier.itemInput(i), starred = i.loc in starredKeys, where = where(i), picking = picking && !arranging)
+                    input = if (arranging || acts.renaming == keyOf(i)) Modifier else Modifier.itemInput(i), starred = i.loc in starredKeys, where = where(i), picking = picking && !arranging)
             }
         } else BrowseList(lib, prefs, loc, acts, shown, sortNow, listState, listThumb, inv, entryOf = { entryOf(it) }, selected = selected,
             lit = if (kbd) cursor else -1, dropOver = dropOver, starredKeys = starredKeys, where = where, roles = roles, picking = picking,

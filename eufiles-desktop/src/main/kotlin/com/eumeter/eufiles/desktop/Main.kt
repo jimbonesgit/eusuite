@@ -39,6 +39,18 @@ private val windowWanted = androidx.compose.runtime.mutableStateOf(true)
 internal val systemFiles = SystemFiles()
 /** A folder a family link asked for while eufiles runs: opened in a new tab. */
 private val handedFolder = androidx.compose.runtime.mutableStateOf<com.eumeter.ui.filesmanager.Loc?>(null)
+/**
+ * STARTED FOR SOMEONE'S ASK (the bus, for another program's "Show in folder"; `--wait`, for a tab elsewhere): the folders'
+ * screens are not made until the ask says which folder, and that folder is then what eufiles starts on, its one tab, as if
+ * it had been named on the command line (Jim, 2026-12-21: a new start opens what was asked for). It used to start on its
+ * home and then open the folder as a second tab.
+ */
+private val begun = androidx.compose.runtime.mutableStateOf(true)
+@Volatile private var firstAsk: com.eumeter.ui.filesmanager.Loc? = null
+/** [loc] is handed in: the start itself where nothing was begun yet, else a new tab. */
+private fun hand(loc: com.eumeter.ui.filesmanager.Loc) {
+    if (!begun.value) { if (loc.root == "fs") EarlyListing.begin(loc.path); firstAsk = loc; begun.value = true } else handedFolder.value = loc
+}
 
 /**
  * eufiles' family socket (eu-desk): `show`, and `place {place}` — eumeter's
@@ -54,16 +66,16 @@ private val door = com.eumeter.desk.FamilySocket("eufiles", offers = listOf("pla
             val loc = req.optString("path").takeIf { it.isNotEmpty() }?.let { startLoc(arrayOf(it)) }
                 ?: com.eumeter.ui.filesmanager.FolderLinks.locOf(com.eumeter.common.EuLink.parse(req.optString("link")))
                 ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-folder")
-            handedFolder.value = loc
+            hand(loc)
             // `quiet`: a folder opened only to be lent at once (eubrowser's address bar): the window is not asked for
             if (!req.optBoolean("quiet")) { windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise() }
             com.eumeter.desk.FamilySocket.ok()
         }
-        "show" -> { windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
+        "show" -> { begun.value = true; windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
         "place" -> {
             val loc = placeArg(arrayOf("--place=" + req.optString("place")))
                 ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-place")
-            handedPlace.value = loc; windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise()
+            handedPlace.value = loc; begun.value = true; windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise()
             com.eumeter.desk.FamilySocket.ok()
         }
         else -> null
@@ -83,7 +95,7 @@ private val ownerTabs = com.eumeter.look.desk.OwnerTabs("eufiles",
     // home again: the folder as a tab here
     // (the one tab eufiles kept when it was lent is that tab already: no second copy)
     home = { it, _ ->
-        windowWanted.value = true
+        begun.value = true; windowWanted.value = true
         val kept = stripNow?.let { x -> (0 until 64).any { i -> x.ownLink(i)?.first == it.link } } == true
         if (kept) com.eumeter.desk.SelfWindow.raise()
         else com.eumeter.ui.filesmanager.FolderLinks.locOf(com.eumeter.common.EuLink.parse(it.link))?.let { l -> handedFolder.value = l; com.eumeter.desk.SelfWindow.raise() } })
@@ -92,6 +104,13 @@ fun main(args: Array<String>) {
     // ANOTHER PROGRAM'S "CHOOSE A FILE" (eumail's Attach…): a window of its own, no door, no tabs; the chosen paths
     // go back on standard output (PickMode)
     if (PickMode.ARG in args) { PickMode.run(args); return }
+    // started to be timed (docs/FILES_ROADMAP.md, "How fast it opens"): each moment of the start, one line in the file named
+    System.getenv("EUFILES_MARKS")?.takeIf { it.isNotEmpty() }?.let { f ->
+        val file = java.io.File(f)
+        com.eumeter.ui.filesmanager.StartMarks.out = { name -> runCatching { synchronized(file) { file.appendText("${System.currentTimeMillis()}\t$name\n") } } }
+        runCatching { file.appendText("${ProcessHandle.current().info().startInstant().map { it.toEpochMilli() }.orElse(0L)}\tjvm\n") }
+        com.eumeter.ui.filesmanager.StartMarks.once("main")
+    }
     if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) {
         val place = args.firstOrNull { it.startsWith("--place=") }?.removePrefix("--place=")
         if (place != null) com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUFILES, org.json.JSONObject().put("op", "place").put("place", place))
@@ -102,25 +121,28 @@ fun main(args: Array<String>) {
         else if (SystemFiles.START_ARG !in args) com.eumeter.desk.FamilyOpen.handOver("eufiles", args)
         return
     }
+    // the folder this start is for is read from now, beside the window's making (EarlyListing)
+    if (args.none { it.startsWith("--place=") } && linkArg(args) == null) startLoc(args)?.let { EarlyListing.begin(it.path) }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eufiles") { com.eumeter.look.EuTide.enabled = it }
     // this program's theme: dark unless the person chose light or the computer's (eu-look EuTheme, eu-desk ThemePref)
     com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eufiles")) { com.eumeter.desk.ThemePref.set("eufiles", it) }
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
-    if (com.eumeter.look.desk.HostTabs.WAIT in args) windowWanted.value = false
+    if (com.eumeter.look.desk.HostTabs.WAIT in args) { windowWanted.value = false; begun.value = false }
     // IN GNOME FILES' PLACE (Settings › This computer's file manager): other programs' folders and "Show in folder";
     // started by the bus for one of those calls, no window until the call asks for one
-    if (SystemFiles.START_ARG in args) windowWanted.value = false
+    if (SystemFiles.START_ARG in args) { windowWanted.value = false; begun.value = false }
     systemFiles.onAsk = { ask ->
         val dir = ask.folders.firstOrNull()
         if (dir != null) {
             ask.pick?.let { com.eumeter.ui.filesmanager.Reveal.wanted = com.eumeter.ui.filesmanager.Loc("fs", it.absolutePath) }
-            handedFolder.value = com.eumeter.ui.filesmanager.Loc("fs", dir.absolutePath)
+            hand(com.eumeter.ui.filesmanager.Loc("fs", dir.absolutePath))
             windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise()
         }
     }
     systemFiles.startIfOn()
+    com.eumeter.ui.filesmanager.StartMarks.once("ready")
     run(args)
 }
 
@@ -173,12 +195,16 @@ private fun run(args: Array<String>) = application {
         // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
         androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eufiles"); onDispose { m.close() } }
         val scope = rememberCoroutineScope()
-        val host = remember { DesktopLibrary(scope) }
+        com.eumeter.ui.filesmanager.StartMarks.once("window")
+        val host = remember { DesktopLibrary(scope).also { it.windowRemade = remade.value } }
+        com.eumeter.ui.filesmanager.StartMarks.once("library")
         // the last tab's ✕ is the window's close (docs/SHARED_TABS.md §16)
         host.closeWindow = close
         androidx.compose.runtime.SideEffect { if (lib.value !== host) lib.value = host }
         val extras = remember { com.eumeter.look.StripExtras() }
-        val tabsHere = remember { com.eumeter.look.desk.HostTabs("eufiles", extras, host.pref("guests"), keep = { host.setPref("guests", it) }, say = { host.lastNote = it }) }
+        val tabsHere = remember { com.eumeter.look.desk.HostTabs("eufiles", extras,
+            // (other programs' tabs in this strip are last time's tabs too: opened again only where the person asked)
+            if (host.reopensTabs) host.pref("guests") else null, keep = { host.setPref("guests", it) }, say = { host.lastNote = it }) }
         androidx.compose.runtime.DisposableEffect(tabsHere) {
             hostTabs = tabsHere
             stripNow = extras
@@ -215,7 +241,7 @@ private fun run(args: Array<String>) = application {
                     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                     // a narrow window with one tab shows no strip of its own
                     if (extras.strips == 0 && (oneBar.value || extras.guests.isNotEmpty())) com.eumeter.look.FamilyTabs(listOf(com.eumeter.look.TabItem("own", "eufiles")), 0, onSelect = {}, onClose = { close() }, onNew = null, standIn = true)
-                    Box(Modifier.weight(1f)) { FilesManager(host, start = if (remade.value) null else placeArg(args)?.let { com.eumeter.ui.filesmanager.Loc(it.root, it.path.substringBeforeLast('/', "")) } ?: linkArg(args) ?: startLoc(args),
+                    Box(Modifier.weight(1f)) { if (begun.value) FilesManager(host, start = if (remade.value) null else firstAsk ?: placeArg(args)?.let { com.eumeter.ui.filesmanager.Loc(it.root, it.path.substringBeforeLast('/', "")) } ?: linkArg(args) ?: startLoc(args),
                         open = handedFolder.value, onOpened = { handedFolder.value = null }) }
                     }
                     if (oneBar.value) EuWindowEdges(window)
