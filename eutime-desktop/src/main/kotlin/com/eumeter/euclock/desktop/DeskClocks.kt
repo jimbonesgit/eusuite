@@ -98,7 +98,7 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
     override fun homeWays(): List<String> = if (com.eumeter.desk.XdgPaths.socket(EuApps.EUMETER.name).exists()) listOf("Put on home") else emptyList()
     override suspend fun putOnHome(link: EuLink, label: String, way: String): String? = withContext(Dispatchers.IO) {
         val ok = FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "pin").put("link", link.format()).put("label", label), 3_000)?.optBoolean("ok") == true
-        if (ok) null else "eumeter isn't running — open it, then try again."
+        if (ok) null else "eumeter isn't running. Open it, then try again."
     }
 
     private fun ask(op: String, arg: String): FamilyClock.Ok? =

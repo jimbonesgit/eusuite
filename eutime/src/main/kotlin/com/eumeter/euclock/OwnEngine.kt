@@ -190,7 +190,7 @@ class OwnEngine private constructor(private val app: Context) {
             when {
                 alarmClock && canExact() -> am.setAlarmClock(AlarmManager.AlarmClockInfo(at, showIntent()), p)
                 canExact() -> am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)
-                else -> { log("signal: exact alarms NOT allowed — set inexact (may be late)"); am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p) }
+                else -> { log("signal: exact alarms NOT allowed: set inexact (may be late)"); am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p) }
             }
         }.onFailure { log("signal: could not set: $it") }
     }
@@ -276,13 +276,13 @@ class OwnEngine private constructor(private val app: Context) {
             val title = titleOf(l.id, false)
             val due = fmt.format(java.util.Date(l.at))
             if (l.verdict == com.eumeter.ui.time.LateFire.RING_LATE) {
-                log("missed signal: '$title' was armed for $due and its signal NEVER ARRIVED — sent again, rings now (late)")
+                log("missed signal: '$title' was armed for $due and its signal NEVER ARRIVED: sent again, rings now (late)")
                 late[l.id] = l.at
                 continue
             }
             val off = l.verdict == com.eumeter.ui.time.LateFire.PHONE_WAS_OFF
-            log(if (off) "missed alarm: '$title' was armed for $due and the PHONE WAS OFF then — not rung late, written down as did not ring"
-                else "missed signal: '$title' was armed for $due and its signal NEVER ARRIVED — written down as did not ring")
+            log(if (off) "missed alarm: '$title' was armed for $due and the PHONE WAS OFF then: not rung late, written down as did not ring"
+                else "missed signal: '$title' was armed for $due and its signal NEVER ARRIVED: written down as did not ring")
             addEvents(listOf(row(ClockUse.MISSED, l.at, l.at, 0, title + " · did not ring" + if (off) " · phone was off" else "")))
             val a = _book.value.alarm(l.id)
             if (a != null && a.oneShot) change { it.put(a.withArmed(false)) }
@@ -307,7 +307,7 @@ class OwnEngine private constructor(private val app: Context) {
     /** With [except] answered, the other ring that is still unanswered sounds again at once ([OwnBook.soundingBeside]). */
     private fun soundBeside(except: String) {
         val r = _book.value.soundingBeside(except, System.currentTimeMillis()) ?: return
-        log("ring: ${titleOf(r.id, r.timer)} is still unanswered — sounding again")
+        log("ring: ${titleOf(r.id, r.timer)} is still unanswered, sounding again")
         val a = _book.value.alarm(r.id)
         RingService.start(app, r.id, titleOf(r.id, r.timer), if (r.timer) "" else a?.message.orEmpty(), if (r.timer) emptyList() else a?.snooze.orEmpty(), soundOf(r.id, r.timer))
     }
@@ -334,7 +334,7 @@ class OwnEngine private constructor(private val app: Context) {
             val edit = b.handOver()[b.alarms.indexOf(a)]
             val sound = ClockSounds.carry(app, edit.sound.orEmpty())
             val ok = sound != null && Eumeter.edit(app, edit.copy(sound = sound))?.ok == true
-            log("hand-over: alarm '${a.name.ifBlank { a.times.firstOrNull()?.hhmm ?: "?" }}' to eumeter — ${if (ok) "taken" else "NOT taken, kept here"}")
+            log("hand-over: alarm '${a.name.ifBlank { a.times.firstOrNull()?.hhmm ?: "?" }}' to eumeter: ${if (ok) "taken" else "NOT taken, kept here"}")
             if (ok) change { it.dropAlarm(a.id) }
         }
     }
@@ -348,24 +348,24 @@ class OwnEngine private constructor(private val app: Context) {
         val b = _book.value
         when (kind) {
             OwnBook.Signal.SNOOZE -> {
-                val r = b.ring(id) ?: run { log("signal: snooze for $id, no ring — dropped"); return }
+                val r = b.ring(id) ?: run { log("signal: snooze for $id, no ring: dropped"); return }
                 change { it.put(r.copy(snoozedUntil = null, ringingSince = now)) }
                 ring(id, r.timer, "snooze over")
             }
             OwnBook.Signal.TIMER -> {
-                val t = b.timer(id) ?: run { log("signal: timer $id gone — dropped"); return }
-                val due = t.run.dueAt ?: run { log("signal: timer $id paused — dropped"); return }
+                val t = b.timer(id) ?: run { log("signal: timer $id gone: dropped"); return }
+                val due = t.run.dueAt ?: run { log("signal: timer $id paused: dropped"); return }
                 if (due > now + 1_500) { reschedule(); return }
                 change { it.put(t.finished(due)).put(OwnRing(id, timer = true, firedAt = due)) }
                 showTimers()
                 ring(id, true, "timer finished")
             }
             else -> {
-                val a = b.alarm(id) ?: run { log("signal: alarm $id gone — dropped"); return }
-                if (!a.armed) { log("signal: alarm $id is off — dropped"); return }
+                val a = b.alarm(id) ?: run { log("signal: alarm $id gone: dropped"); return }
+                if (!a.armed) { log("signal: alarm $id is off: dropped"); return }
                 // the same ring signalled twice (a signal sent again for a lost one, beside the first arriving late): one ring
                 b.ring(id)?.let { same ->
-                    if (!same.timer && same.snoozedUntil == null && now - same.firedAt < 45_000L) { log("signal: alarm $id signalled again ${(now - same.firedAt) / 1000}s after it rang — the same ring"); reschedule(); return }
+                    if (!same.timer && same.snoozedUntil == null && now - same.firedAt < 45_000L) { log("signal: alarm $id signalled again ${(now - same.firedAt) / 1000}s after it rang: the same ring"); reschedule(); return }
                 }
                 // ALARMS MUST RING: even if eumeter has just arrived, this one rings now (it is not
                 // eumeter's yet, so nothing rings twice); it is handed over after it is answered.
@@ -413,7 +413,7 @@ class OwnEngine private constructor(private val app: Context) {
         log("ring: ${titleOf(id, timer)} ($why)")
         val ok = RingService.start(app, id, titleOf(id, timer), if (timer) "" else a?.message.orEmpty(), if (timer) emptyList() else a?.snooze.orEmpty(),
             soundOf(id, timer))
-        if (!ok) log("ring: Android REFUSED the ring service — the ring screen is shown instead, with its own sound")
+        if (!ok) log("ring: Android REFUSED the ring service: the ring screen is shown instead, with its own sound")
         RingActivity.show(app)
         // the guard: is it actually sounding? (restarts a silent ring)
         setExact(System.currentTimeMillis() + 30_000L, pi(SignalReceiver.GUARD, id, if (timer) "timer" else "alarm"), alarmClock = false)
@@ -429,7 +429,7 @@ class OwnEngine private constructor(private val app: Context) {
         // in the book for good, and its alarm was never signalled again (OwnBook.signals).
         if (!r.live(now)) { writeOff(r, "the guard"); return }
         if (!RingService.playing(id)) {
-            log("guard: ${titleOf(id, r.timer)} NOT SOUNDING — ringing again")
+            log("guard: ${titleOf(id, r.timer)} NOT SOUNDING: ringing again")
             val a = _book.value.alarm(id)
             RingService.start(app, id, titleOf(id, r.timer), if (r.timer) "" else a?.message.orEmpty(), if (r.timer) emptyList() else a?.snooze.orEmpty(), soundOf(id, r.timer))
         }
@@ -441,7 +441,7 @@ class OwnEngine private constructor(private val app: Context) {
      * is stopped only when it is THIS ring's (another one sounding is not this one's to silence).
      */
     private fun writeOff(r: OwnRing, by: String) {
-        log("missed: ${titleOf(r.id, r.timer)} unanswered past the hour — written off by $by")
+        log("missed: ${titleOf(r.id, r.timer)} unanswered past the hour: written off by $by")
         if (RingService.playing(r.id)) RingService.stop(app)
         runCatching { am.cancel(pi(SignalReceiver.GUARD, r.id, "alarm")) }
         runCatching { am.cancel(pi(SignalReceiver.GUARD, r.id, "timer")) }
@@ -505,7 +505,7 @@ class OwnEngine private constructor(private val app: Context) {
         val now = System.currentTimeMillis()
         _book.value.rings.filter { it.snoozedUntil == null && now - it.ringingSince > LATE_MS }.forEach { missed(it.id) }
         _book.value.timers.filter { t -> t.run.dueAt?.let { now - it > LATE_MS } == true }.forEach { t ->
-            log("boot: timer was due while the phone was off — recorded, not rung late")
+            log("boot: timer was due while the phone was off: recorded, not rung late")
             change { it.put(t.finished(t.run.dueAt!!)) }
             stopTimer(t.id, record = true)
         }

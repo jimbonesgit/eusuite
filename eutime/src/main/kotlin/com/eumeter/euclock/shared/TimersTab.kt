@@ -177,7 +177,7 @@ fun ColumnScope.TimersTab(
     }
     fun act(a: FamilyClock.Act, t: FamilyClock.Item, secs: Long? = null) {
         scope.launch {
-            if (!ringing.timer(a, t.uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take — $notTaken")
+            if (!ringing.timer(a, t.uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take. $notTaken")
             else if (a == FamilyClock.Act.START) onStarted()
         }
     }
@@ -408,7 +408,7 @@ fun ColumnScope.TimerPage(
     val finished = run?.finishedAt != null
     val notTaken = if (eumeter == true) "eumeter didn't take it." else "it couldn't be kept."
     fun act(a: FamilyClock.Act, secs: Long? = null) {
-        scope.launch { if (!ringing.timer(a, uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take — $notTaken") }
+        scope.launch { if (!ringing.timer(a, uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take. $notTaken") }
     }
     EuTopBar(itemTitle(t), onBack = onBack) {
         if (!t.quick) IconButton(onClick = { onEdit(t) }) { androidx.compose.material3.Icon(EuIcons.Edit, contentDescription = "Name, length and sound") }

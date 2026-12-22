@@ -46,7 +46,7 @@ class RingService : Service() {
     private var ringId: String? = null
     private val timeout = Runnable {
         val id = ringId
-        OwnEngine.get(this).log("service: unanswered for ${MAX_RING_MS / 60_000} min — falling silent, written off as missed")
+        OwnEngine.get(this).log("service: unanswered for ${MAX_RING_MS / 60_000} min: falling silent, written off as missed")
         stopSound(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         if (id != null) Thread { OwnEngine.get(applicationContext).missed(id) }.start()
     }
@@ -68,7 +68,7 @@ class RingService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(NOTIFICATION_ID, n)
         }.onFailure {
-            log.log("service: startForeground REFUSED: $it — notification posted plainly, ringing anyway")
+            log.log("service: startForeground REFUSED: $it. Notification posted plainly, ringing anyway")
             runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, n) }
         }
         ringId = id
@@ -77,7 +77,7 @@ class RingService : Service() {
         // the guard (OwnEngine.guard) rings a silent one again instead of trusting a flag set beforehand.
         val sounding = play(intent.getStringExtra(EXTRA_SOUND).orEmpty())
         playingId = if (sounding) id else null
-        if (!sounding) log.log("service: NOTHING would play, not even a generated tone — the guard will ring again")
+        if (!sounding) log.log("service: NOTHING would play, not even a generated tone: the guard will ring again")
         vibrate()
         handler.removeCallbacks(timeout); handler.postDelayed(timeout, MAX_RING_MS)
         return START_REDELIVER_INTENT
@@ -111,7 +111,7 @@ class RingService : Service() {
                 log.log("service: $uri failed: $e"); runCatching { mp.release() }; false
             }
         }) {
-            log.log("service: every sound failed — generated tone")
+            log.log("service: every sound failed: generated tone")
             tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
             handler.post(toneLoop)
             true

@@ -62,7 +62,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
             val uid = Eumeter.edit(app, com.eumeter.euclock.core.TimerShelf.handOver(d))?.takeIf { it.ok }?.uid ?: continue
             layout[d.id]?.let { c -> layout = LinkedHashMap(layout).apply { remove(d.id); put(uid, c) } }
             keepShelf(shelf.filter { it.id != d.id })
-            own.log("hand-over: timer '${d.name}' to eumeter — taken")
+            own.log("hand-over: timer '${d.name}' to eumeter: taken")
         }
         keeper.setLayout("timers", com.eumeter.ui.filesmanager.FolderLayout.encode(layout))
     }

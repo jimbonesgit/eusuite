@@ -158,7 +158,7 @@ fun ColumnScope.ClockDataPage(
                     Spacer(Modifier.height(20.dp))
                     EuSection("Laps per run")
                     for ((start, n) in s.lapsPerRun.filter { it.second > 0 }.takeLast(12).reversed()) Text(
-                        com.eumeter.look.EuClock.fullDate(start, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(start))) + " — $n ${if (n == 1) "lap" else "laps"}",
+                        com.eumeter.look.EuClock.fullDate(start, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(start)))+ ", $n ${if (n == 1) "lap" else "laps"}",
                         Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = Behinds.lapsOf(rows, start) }.padding(vertical = 5.dp),
                         style = MaterialTheme.typography.bodyMedium)
                 }
@@ -192,7 +192,7 @@ fun ColumnScope.ClockDataPage(
                         s.meanAnswerSecs?.let { Stat("to answer", TimeText.length(it * 1000)) { behind = Behinds.ownToAnswer(rows) } }
                     }
                     for ((week, t) in s.alarmWeeks.takeLast(8).reversed()) Text(
-                        "Week of $week — ${t.first} answered, ${t.second} missed, ${t.third} snoozes",
+                        "Week of $week: ${t.first} answered, ${t.second} missed, ${t.third} snoozes",
                         Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { behind = Behinds.ownWeek(rows, week) }.padding(vertical = 5.dp),
                         style = MaterialTheme.typography.bodySmall)
                 }

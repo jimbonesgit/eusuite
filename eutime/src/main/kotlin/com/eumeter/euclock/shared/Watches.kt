@@ -720,7 +720,7 @@ private fun RunWhere(into: Tie?, reaches: Boolean, going: Outgoing?, records: Bo
     val c = MaterialTheme.colorScheme
     when {
         going != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Going into ${going.tie.words} — waiting for eumeter", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("Going into ${going.tie.words}, waiting for eumeter", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
             TextButton(onClick = onTakeOut) { EuLabel("Don't record") }
         }
         into != null && reaches -> Row(verticalAlignment = Alignment.CenterVertically) {
