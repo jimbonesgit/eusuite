@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -26,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import com.eumeter.eusync.core.ConflictSet
+import com.eumeter.look.EuShapes
 
 /**
  * THE CONFLICTS AREA on the desktop — a port of the phone's ConflictsScreen
@@ -382,7 +382,7 @@ internal fun ConflictsSection(
 private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp2p()),
+        shape = EuShapes.Card,
         color = Eu.SurfaceDark,
     ) {
         Column(
@@ -516,7 +516,7 @@ private fun ConflictResolver(
                         else "only in $otherSide"
                     Surface(
                         color = Eu.SurfaceElevated,
-                        shape = RoundedCornerShape(8.dp2p()),
+                        shape = EuShapes.Small,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp2p()),
                     ) {
                         Row(

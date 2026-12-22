@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,6 +26,7 @@ import com.eumeter.eusync.core.WhatTravels
 import com.eumeter.look.EuLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.eumeter.look.EuShapes
 import org.json.JSONObject
 import java.io.File
 
@@ -137,7 +137,7 @@ private fun ItemRow(item: WhatTravels.Item, installed: Boolean, state: String?) 
 
 @Composable
 private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark) {
+    Surface(modifier = Modifier.fillMaxWidth(), shape = EuShapes.Card, color = Eu.SurfaceDark) {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(4.dp2p()), content = content)
     }
 }

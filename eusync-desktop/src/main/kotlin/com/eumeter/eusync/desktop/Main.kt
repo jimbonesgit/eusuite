@@ -34,6 +34,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,17 +89,17 @@ import java.io.File
 // recipes and the sync algorithm live once in :eusync-core.
 
 // The family's roles (docs/FAMILY_UI.md) by name, for the places that colour
-// something by hand. The theme itself is ui-core's EuFamilyTheme, taken in
-// at build time, so these can only repeat it.
+// something by hand: eu-look's EuPalette, the same values the family theme
+// (EuFamilyTheme) is made of.
 internal object Eu {
-    val BackgroundDeep = Color(0xFF14110E)
-    val SurfaceDark = Color(0xFF1C1815)
-    val SurfaceElevated = Color(0xFF262119)
+    val BackgroundDeep = com.eumeter.look.EuPalette.BackgroundDeep
+    val SurfaceDark = com.eumeter.look.EuPalette.SurfaceDark
+    val SurfaceElevated = com.eumeter.look.EuPalette.SurfaceElevated
     val AmberGlow = Color(0xFFD4860A)
-    val OnSurfaceWarm = Color(0xFFE4DACD)
-    val OnSurfaceMuted = Color(0xFF9A8878)
-    val OutlineSubtle = Color(0xFF332C26)
-    val WarmError = Color(0xFFCF4A35)
+    val OnSurfaceWarm = com.eumeter.look.EuPalette.OnSurfaceWarm
+    val OnSurfaceMuted = com.eumeter.look.EuPalette.OnSurfaceMuted
+    val OutlineSubtle = com.eumeter.look.EuPalette.OutlineSubtle
+    val WarmError = com.eumeter.look.EuPalette.WarmError
 }
 
 /** A label that folds a section open and shut: the words, then the family's
@@ -2585,7 +2586,7 @@ private fun EusyncWindow(manager: SyncManager) {
                             Text("Which room?", style = MaterialTheme.typography.labelSmall)
                             candidates.forEach { rn ->
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp2p()),
+                                    shape = EuShapes.Small,
                                     color = Eu.SurfaceElevated,
                                     modifier = Modifier.fillMaxWidth().clickable { picked = rn },
                                 ) {
@@ -3161,7 +3162,7 @@ private fun MainView(
         if (historyOpen) {
             val events = remember(rooms) { DeskPrefs.syncLog() }
             Surface(
-                shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+                shape = EuShapes.Card, color = Eu.SurfaceDark,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 // COPYABLE, all of it — headings, timestamps, summaries,
@@ -3394,7 +3395,7 @@ private fun RoomCard(
     var confirmRemove by remember(room.key) { mutableStateOf(false) }
     var confirmStopShare by remember(room.key) { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+        shape = EuShapes.Card, color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(6.dp2p())) {
@@ -3602,7 +3603,7 @@ private fun WhatIsRecorded() {
 
 @Composable
 private fun NamesCard() {
-    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+    Surface(shape = EuShapes.Card, color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
             Text("Names & identity", style = MaterialTheme.typography.titleMedium)
@@ -3629,7 +3630,7 @@ private fun NamesCard() {
 
 @Composable
 private fun DriveCard(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+    Surface(shape = EuShapes.Card, color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
             Text("Google Drive", style = MaterialTheme.typography.titleMedium)
@@ -3714,7 +3715,7 @@ private fun DriveCard(manager: SyncManager, job: (String, suspend () -> Unit) ->
 
 @Composable
 private fun HowItRuns() {
-    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+    Surface(shape = EuShapes.Card, color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
             var interval by remember { mutableStateOf(DeskPrefs.syncIntervalMin.toString()) }
@@ -3753,7 +3754,7 @@ private fun HowItRuns() {
 
 @Composable
 private fun AppearanceCard() {
-    Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+    Surface(shape = EuShapes.Card, color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
             Text("Appearance", style = MaterialTheme.typography.titleMedium)
@@ -4009,7 +4010,7 @@ private fun WebDavFormDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
+            Button(onClick = {   // filled: "Use this server" (FAMILY_UI §10)
                 if (url.isNotBlank()) onConfirm(url.trim(), user.trim(), secret.trim())
             }) { EuLabel("Use this server") }
         },
@@ -4020,7 +4021,7 @@ private fun WebDavFormDialog(
 @Composable
 private fun ChoiceCard(title: String, sub: String, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(14.dp2p()), color = Eu.SurfaceDark,
+        shape = EuShapes.Card, color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     ) {
         Column(Modifier.padding(16.dp2p()), verticalArrangement = Arrangement.spacedBy(4.dp2p())) {

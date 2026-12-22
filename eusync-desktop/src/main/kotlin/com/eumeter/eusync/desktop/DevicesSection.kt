@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.eumeter.eusync.core.DeviceRoster
+import com.eumeter.look.EuShapes
 
 /**
  * WHAT IS CONNECTED TO YOUR RECORD — a port of the phone's DevicesScreen
@@ -392,7 +392,7 @@ private fun DeviceCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp2p()),
+        shape = EuShapes.Card,
         color = Eu.SurfaceDark,
     ) {
         Column(

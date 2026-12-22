@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -18,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 
 /**
  * eusync wears the family's look (docs/FAMILY_UI.md) — the theme itself is
@@ -51,7 +51,7 @@ fun SectionCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = EuShapes.Card,
         color = EuColors.SurfaceDark,
     ) {
         Column(
@@ -70,8 +70,8 @@ fun Chip(text: String, emphasized: Boolean = false) {
         style = MaterialTheme.typography.labelSmall,
         color = if (emphasized) EuColors.AmberGlow else EuColors.OnSurfaceMuted,
         modifier = Modifier
-            .border(1.dp, EuColors.OutlineSubtle, RoundedCornerShape(50))
-            .background(EuColors.SurfaceElevated, RoundedCornerShape(50))
+            .border(1.dp, EuColors.OutlineSubtle, EuShapes.Pill)
+            .background(EuColors.SurfaceElevated, EuShapes.Pill)
             .padding(horizontal = 10.dp, vertical = 3.dp),
     )
 }

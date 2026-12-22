@@ -2,6 +2,7 @@ package com.eumeter.eusync
 
 import androidx.compose.foundation.background
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -513,7 +513,7 @@ private fun ConflictResolver(
                         else "only in $otherSide"
                     Surface(
                         color = EuColors.SurfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = EuShapes.Small,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     ) {
                         Row(

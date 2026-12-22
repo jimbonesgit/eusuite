@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -28,13 +27,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.LinkFrames
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Surface1 = Color(0xFF1C1815)
-private val Muted = Color(0xFF9A8878)
+private val Surface1 = com.eumeter.look.EuPalette.SurfaceDark
+private val Muted = com.eumeter.look.EuPalette.OnSurfaceMuted
 
 /** What the tray, the settings and the CLI share: sending to the phone. */
 object NearbyActions {
@@ -77,7 +77,7 @@ fun NearbySection() {
     val home = desk.home
     val on = remember(v) { home.on }
     val scope = rememberCoroutineScope()
-    Surface(shape = RoundedCornerShape(12.dp), color = Surface1, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = EuShapes.Card, color = Surface1, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Nearby", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -160,7 +160,7 @@ fun NearbyPairingCard() {
     val state by Nearby.desk.state.collectAsState()
     val s = state ?: return
     val code = s.code ?: return
-    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF262119), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = EuShapes.Card, color = com.eumeter.look.EuPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Pair with ${s.peer}", style = MaterialTheme.typography.titleMedium)
             Text(code, style = MaterialTheme.typography.headlineMedium)

@@ -4171,7 +4171,7 @@ private fun JoinDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
+            Button(onClick = {   // filled: "Join" (FAMILY_UI §10)
                 onJoin(text, yourName.trim(), saveAsDefault)
             }) { EuLabel("Join") }
         },
