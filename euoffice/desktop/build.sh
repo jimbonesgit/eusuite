@@ -266,5 +266,7 @@ EOF
 [ ! -f "$STAGE/etc/apparmor.d/euoffice" ] || echo /etc/apparmor.d/euoffice > "$STAGE/DEBIAN/conffiles"
 chmod 755 "$STAGE/DEBIAN/postinst"
 rm -f "$OUT"/euoffice_*.deb
+# no path of this machine goes out inside the package (scripts/release/neutral-tree.py; Jim, 2026-12-21)
+python3 -I "$REPO/scripts/release/neutral-tree.py" "$STAGE"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT/euoffice_${VER}_amd64.deb"
 echo "built: $OUT/euoffice_${VER}_amd64.deb"
