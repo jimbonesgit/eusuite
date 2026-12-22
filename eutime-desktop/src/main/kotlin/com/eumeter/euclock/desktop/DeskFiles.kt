@@ -60,8 +60,11 @@ class DeskPrefs {
         get() {
             val kept = get("presets")?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: return DEFAULT_PRESETS
             // a list changed by hand before 30 min and 2 h were offered gets them once; taken out after that, they stay out
-            if (get(TimerPresets.TOPPED_UP) == "true") return kept
-            return TimerPresets.topUp(kept).also { synchronized(p) { p.setProperty("presets", it.joinToString(",")) }; set(TimerPresets.TOPPED_UP, "true") }
+            // (and 20 min the same way, 2026-12-22)
+            val had = get(TimerPresets.TOPPED_UP) == "true"; val had20 = get(TimerPresets.TOPPED_UP_20) == "true"
+            if (had && had20) return kept
+            val full = (if (had) kept else TimerPresets.topUp(kept)).let { if (had20) it else TimerPresets.topUp(it, TimerPresets.ADDED_20) }
+            return full.also { synchronized(p) { p.setProperty("presets", it.joinToString(",")) }; set(TimerPresets.TOPPED_UP, "true"); set(TimerPresets.TOPPED_UP_20, "true") }
         }
         set(v) = set("presets", v.distinct().joinToString(","))
 

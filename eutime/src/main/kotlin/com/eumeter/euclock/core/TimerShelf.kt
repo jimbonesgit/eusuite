@@ -133,11 +133,15 @@ object TimerShelf {
  * option? Or multi hours?"); any other length is typed ("Other…").
  */
 object TimerPresets {
-    val DEFAULT = listOf(1L, 3, 5, 10, 15, 25, 30, 45, 60, 120).map { it * 60 }
+    val DEFAULT = listOf(1L, 3, 5, 10, 15, 20, 25, 30, 45, 60, 120).map { it * 60 }
     /** What was added on 2026-11-23. */
     val ADDED = listOf(30 * 60L, 120 * 60L)
     /** The settings key that says a list kept before then has been given them, once. */
     const val TOPPED_UP = "presets30m2h"
     /** A list the person had changed before [ADDED] were offered, with them put in at their places. */
-    fun topUp(kept: List<Long>): List<Long> = if (kept.containsAll(ADDED)) kept else (kept + ADDED).distinct().sorted()
+    fun topUp(kept: List<Long>, added: List<Long> = ADDED): List<Long> = if (kept.containsAll(added)) kept else (kept + added).distinct().sorted()
+    /** What was added on 2026-12-22 (Jim: "had 15 and 25 but no 20"). */
+    val ADDED_20 = listOf(20 * 60L)
+    /** The settings key that says a kept list has been given [ADDED_20], once. */
+    const val TOPPED_UP_20 = "presets20m"
 }

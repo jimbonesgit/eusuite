@@ -48,8 +48,11 @@ class Prefs(ctx: Context) {
         get() {
             val kept = p.getString("presets", null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: return DEFAULT_PRESETS
             // a list changed by hand before 30 min and 2 h were offered gets them once; taken out after that, they stay out
-            if (p.getBoolean(TimerPresets.TOPPED_UP, false)) return kept
-            return TimerPresets.topUp(kept).also { p.edit().putString("presets", it.joinToString(",")).putBoolean(TimerPresets.TOPPED_UP, true).apply() }
+            // (and 20 min the same way, 2026-12-22)
+            val had = p.getBoolean(TimerPresets.TOPPED_UP, false); val had20 = p.getBoolean(TimerPresets.TOPPED_UP_20, false)
+            if (had && had20) return kept
+            val full = (if (had) kept else TimerPresets.topUp(kept)).let { if (had20) it else TimerPresets.topUp(it, TimerPresets.ADDED_20) }
+            return full.also { p.edit().putString("presets", it.joinToString(",")).putBoolean(TimerPresets.TOPPED_UP, true).putBoolean(TimerPresets.TOPPED_UP_20, true).apply() }
         }
         set(v) = p.edit().putString("presets", v.distinct().joinToString(",")).apply()
 

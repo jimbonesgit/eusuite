@@ -14,6 +14,9 @@ class TimerPresetsTest {
 
     @Test fun `a list changed by hand gets the new lengths at their places, once`() {
         assertEquals(listOf(60L, 420L, 1800L, 3600L, 7200L), TimerPresets.topUp(listOf(60, 420, 3600)))
+        // 20 min the same way (2026-12-22), and it is there from the start between 15 and 25
+        assertEquals(listOf(900L, 1200L, 1500L), TimerPresets.topUp(listOf(900, 1500), TimerPresets.ADDED_20))
+        assertEquals(listOf(15L, 20, 25), TimerPresets.DEFAULT.map { it / 60 }.filter { it in 15..25 })
         val full = listOf(7200L, 1800L, 60L)
         assertEquals(full, TimerPresets.topUp(full))            // nothing to add: the person's order is left alone
     }

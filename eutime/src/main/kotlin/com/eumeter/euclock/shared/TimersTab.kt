@@ -322,8 +322,12 @@ object TimerRecent {
     const val KEPT = 3
     /** [recent] with [secs] just used: first, once, and no more than [KEPT]. */
     fun used(recent: List<Long>, secs: Long): List<Long> = (listOf(secs) + recent.filter { it != secs }).filter { it > 0 }.take(KEPT)
-    /** What the one-tap row offers: the recent lengths first, then the presets that aren't among them. */
-    fun offered(recent: List<Long>, presets: List<Long>): List<Long> = (recent.take(KEPT) + presets).filter { it > 0 }.distinct()
+    /**
+     * What the one-tap row offers: the presets and the recent lengths as ONE row in order of size, each once
+     * (Jim, 2026-12-22: the recent ones stood in front, so 40 came before 15 and the row read as chaos;
+     * "order of size is easy for users to understand").
+     */
+    fun offered(recent: List<Long>, presets: List<Long>): List<Long> = (recent.take(KEPT) + presets).filter { it > 0 }.distinct().sorted()
 }
 
 /**
