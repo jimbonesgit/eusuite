@@ -116,12 +116,6 @@ const val LINK_PLACE = "place"
 fun placeLink(p: Place) =
     com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUWEATHER.name, LINK_PLACE, p.page, label = p.name)
 
-enum class ThemeMode(val key: String, private val word: String) {
-    DARK("dark", "Dark"), LIGHT("light", "Light"), SYSTEM("system", "");
-    /** "As the phone" / "As the computer": following the system's own light or dark. */
-    fun label(device: String): String = if (this == SYSTEM) "As the $device" else word
-}
-
 /** Whether euweather is drawn dark — the one answer every screen asks, so a chart and the screen round it never disagree. */
 val LocalDark = staticCompositionLocalOf { true }
 

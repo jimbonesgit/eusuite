@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.eumeter.look.EuFamily
+import com.eumeter.look.EuThemeChoice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             // The family is warm and DARK; euweather is too unless asked otherwise (More › Appearance).
-            val dark = when (store.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
+            val dark = when (store.theme) { EuThemeChoice.DARK -> true; EuThemeChoice.LIGHT -> false; EuThemeChoice.SYSTEM -> isSystemInDarkTheme() }
             // The status and navigation bars' icons follow euweather's theme, not only the system's.
             // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
             com.eumeter.look.EuBars(this@MainActivity, dark)

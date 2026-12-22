@@ -480,6 +480,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Switch("Notify me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
             Switch("Notify me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
             Divider()
+            // Dark, Light, As the device: the family's one gear item, on euweather's own kept choice (Settings › Appearance has the row)
+            Theme(store.theme) { store.useTheme(it) }
             // The page's tiles: moved, resized, taken off, put back (also: a hold on the empty space under the last tile).
             Action("Arrange tiles", enabled = store.places.isNotEmpty()) { overlay = Overlay.NONE; leavePeek(); goTo = store.selected?.page; arranging = true }
         }

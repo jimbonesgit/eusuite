@@ -34,6 +34,23 @@ class DeskStoreTest {
         assertNull(DeskPrefs(File(dir, "euweather.properties")).getString("theme", null))
     }
 
+    /**
+     * The theme went to the family's one control on 2026-12-22. A settings file written before that, by the
+     * old control, opens in the theme it named; a new choice is written in the same words.
+     */
+    @Test fun aThemeChosenBeforeTheFamilysControlIsKept() {
+        for ((word, choice) in listOf("light" to com.eumeter.look.EuThemeChoice.LIGHT, "system" to com.eumeter.look.EuThemeChoice.SYSTEM, "dark" to com.eumeter.look.EuThemeChoice.DARK)) {
+            val dir = home()
+            File(dir, "euweather.properties").writeText("theme=$word\n")
+            assertEquals(choice, Store(DeskEnv(dir)).theme)
+        }
+        val dir = home()
+        assertEquals(com.eumeter.look.EuThemeChoice.DARK, Store(DeskEnv(dir)).theme)      // nothing kept: dark
+        Store(DeskEnv(dir)).useTheme(com.eumeter.look.EuThemeChoice.SYSTEM)
+        assertEquals("system", DeskPrefs(File(dir, "euweather.properties")).getString("theme", null))
+        assertEquals(com.eumeter.look.EuThemeChoice.SYSTEM, Store(DeskEnv(dir)).theme)
+    }
+
     /** Settings › Chance of rain is the shared store's: kept, read again, and only one of the offered figures. */
     @Test fun chanceOfRainSettingIsKept() {
         val dir = home()

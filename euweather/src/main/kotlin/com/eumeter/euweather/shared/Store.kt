@@ -18,6 +18,7 @@ import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.Units
 import com.eumeter.euweather.core.WindUnit
 import com.eumeter.euweather.core.parseForecast
+import com.eumeter.look.EuThemeChoice
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -112,9 +113,15 @@ class Store(
     /** Is the 24-hour clock wanted, given what the device itself uses ([system])? */
     fun h24(system: Boolean): Boolean = when (clock) { ClockMode.SYSTEM -> system; ClockMode.H24 -> true; ClockMode.H12 -> false }
 
-    var theme by mutableStateOf(ThemeMode.entries.firstOrNull { it.key == prefs.getString("theme", null) } ?: ThemeMode.DARK); private set
+    /**
+     * Dark, Light or As the device: the family's one choice (eu-look [EuThemeChoice], docs/FAMILY_UI.md §19),
+     * kept by euweather itself under "theme". The words kept are the ones euweather's own control wrote
+     * until 2026-12-22 ("dark", "light", "system"), so a choice made then is the choice now; nothing kept,
+     * or a word that is none of the three, is Dark.
+     */
+    var theme by mutableStateOf(EuThemeChoice.of(prefs.getString("theme", null))); private set
 
-    fun useTheme(t: ThemeMode) { theme = t; prefs.edit().putString("theme", t.key).apply() }
+    fun useTheme(t: EuThemeChoice) { theme = t; prefs.edit().putString("theme", t.key).apply() }
 
     /** The last exploration on Explore › Data (places, days, plot) — it opens as it was left. */
     var exploration by mutableStateOf(com.eumeter.euweather.core.Exploration.parse(prefs.getString("exploration", null))); private set

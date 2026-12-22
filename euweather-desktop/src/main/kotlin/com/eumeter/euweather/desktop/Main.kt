@@ -2,6 +2,7 @@ package com.eumeter.euweather.desktop
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
+import com.eumeter.look.EuThemeChoice
 import com.eumeter.look.desk.euMouseBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,7 +35,6 @@ import com.eumeter.euweather.LINK_PLACE
 import com.eumeter.euweather.LocalDark
 import com.eumeter.euweather.LocalHost
 import com.eumeter.euweather.PageTurn
-import com.eumeter.euweather.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import com.eumeter.euweather.SETTINGS_PAGE
@@ -148,7 +148,7 @@ private fun run(startedHidden: Boolean) = application {
     val back = remember { DeskBack() }
     var turn by remember { mutableStateOf<PageTurn?>(null) }
     val darkSystem = isSystemInDarkTheme()
-    val darkNow = when (deskStore.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> darkSystem }
+    val darkNow = when (deskStore.theme) { EuThemeChoice.DARK -> true; EuThemeChoice.LIGHT -> false; EuThemeChoice.SYSTEM -> darkSystem }
     // ── THE TRAY (TrayRun, DeskTray): while its switch is on, an icon with the weather at home and a menu ──
     val trayHost = remember { DeskHost(DeskBack(), deskStore) }
     val quit = { javax.swing.SwingUtilities.invokeLater { pageTabs.quit { exitApplication() } } }

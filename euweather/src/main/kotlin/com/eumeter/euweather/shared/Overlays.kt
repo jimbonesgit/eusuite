@@ -326,6 +326,18 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
 }
 
 /**
+ * Settings › Units and appearance › Appearance: the family's own two rows and nothing of euweather's
+ * (docs/FAMILY_UI.md §19; until 2026-12-22 the theme was a row of chips of its own here, worded
+ * "As the phone" / "As the computer"). The choice is still kept by the store, in the words it always was.
+ */
+@Composable
+internal fun AppearanceChoices(store: Store) {
+    // the family's one theme control (eu-look): its own heading "Theme", then Dark, Light, As the device
+    com.eumeter.look.EuThemeRow(store.theme, { store.useTheme(it) }, Modifier.padding(horizontal = 8.dp))
+    com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
+}
+
+/**
  * MORE: how the forecast is shown and where it comes from — the settings,
  * each a fold headed by what it is set to now, so the closed list reads as
  * the current state. (What the data SAYS — climate, the models' scores,
@@ -476,12 +488,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                 }
             }
             EuSettingAnchor("Appearance") {
-                Fold("Appearance", store.theme.label(host.device), key = "more-theme") {
-                    ChipRow {
-                        for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label(host.device)) })
-                    }
-                    com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
-                }
+                Fold("Appearance", store.theme.label, key = "more-theme") { AppearanceChoices(store) }
             }
             EuSettingAnchor(host.widgetsTitle) {
                 // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing); the desktop's tray icon.

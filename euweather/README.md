@@ -124,7 +124,13 @@ only, each a fold headed by its current value: lines on the graph (incl.
 "How sure": the 51 ensemble runs' spread; "Air quality"; and which other
 models are drawn), forecast from, your conditions, tell me, units, widgets
 (both: "Weather now" and "Weather graph"), appearance (family dark by
-default), what leaves the phone.
+default), what leaves the phone. Appearance holds the family's own two rows
+and nothing of euweather's (2026-12-22): eu-look's `EuThemeRow` ("Theme":
+Dark, Light, As the device) and `EuTonesRow`; the gear has the same choice
+as its `Theme` item. The choice is still euweather's to keep (`Store.theme`,
+an `EuThemeChoice`, under "theme" in the words the old control of its own
+wrote: dark, light, system), so a theme chosen before is the theme now
+(`ThemeKeptTest`, `DeskStoreTest`, `AppearanceTest`).
 
 **The look is the family's**, not a copy of it: `EuFamilyTheme.kt`,
 `EuFamilyParts.kt` and `EuGlyphs.kt` are copied in from ui-core at build

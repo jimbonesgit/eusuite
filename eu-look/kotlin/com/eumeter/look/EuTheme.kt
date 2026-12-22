@@ -93,7 +93,7 @@ fun EuThemeRow(modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") devi
 
 /**
  * THE ONE THEME CONTROL (docs/SWEEP_2026-12-20.md E1), for an app that keeps the choice itself
- * (eumeter, eutime, euview, eumessages): the same heading, chips, words and order as everywhere.
+ * (eumeter, eutime, euview, eumessages, euweather): the same heading, chips, words and order as everywhere.
  */
 @Composable
 fun EuThemeRow(choice: EuThemeChoice, onChoose: (EuThemeChoice) -> Unit, modifier: Modifier = Modifier) {
