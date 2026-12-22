@@ -76,6 +76,7 @@ import com.eumeter.look.EuTonesRow
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.eumeter.look.EuSearchField
 
 const val SOURCE = "https://github.com/jimbonesgit/eusuite"
 
@@ -151,9 +152,7 @@ private fun Apps(ui: StoreUi, host: StoreHost, scroll: ScrollState, asked: Strin
     val tv = host.device == Device.TV
     PlacePage("euinstaller", tv, scroll, actions = { CheckIcon(ui, host) }) {
         Notices(ui, host)
-        if (!tv) EuOutlinedTextField(asked, onAsk, Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Search the apps and what they do") }, leadingIcon = { Icon(EuIcons.Search, null) },
-            trailingIcon = if (asked.isEmpty()) null else ({ IconButton({ onAsk("") }) { Icon(EuIcons.Close, "Clear the search") } }))
+        if (!tv) EuSearchField(asked, onAsk, Modifier.fillMaxWidth(), placeholder = "Search the apps and what they do")
         val words = asked.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         var at = 0
         val row: @Composable (Item) -> Unit = { i ->

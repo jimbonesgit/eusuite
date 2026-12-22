@@ -71,6 +71,7 @@ import com.eumeter.look.rememberEuSettingsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.eumeter.look.EuSearchField
 
 /** A book to open, and where: null = where this device was. [notes]: on its list of highlights. */
 private class Opening(val book: Shelved, val at: Pair<Int, Int>? = null, val notes: Boolean = false)
@@ -169,9 +170,8 @@ fun LibraryScreen(
         if (query != null) {
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
-            OutlinedTextField(query, { onQuery(it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), singleLine = true,
-                placeholder = { EuLabel("A title, an author, words you highlighted") }, leadingIcon = { Icon(EuIcons.Search, null) },
-                trailingIcon = { EuIconAction(EuIcons.Close, "Close the search", onClick = { onQuery(null) }) })
+            EuSearchField(query, { onQuery(it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
+                placeholder = "A title, an author, words you highlighted", onClear = { onQuery(null) }, closes = true)
         }
         said?.let { s ->
             Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { said = null }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {

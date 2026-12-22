@@ -194,7 +194,8 @@
     "A highlight from such a book goes exactly where its Kindle location says, also when the same words stand twice in the book.",
     "A KFX file eubooks can't read yet stays on the shelf and says so; it is tried again when eubooks learns more. This reader was proven only on files made for its own tests.",
     "A locked book says plainly that it is locked, that eubooks opens no locks, and what you can do instead.",
-    "Old Word files (.doc) open as text. Comics packed as 7z or tar (CB7, CBT) open beside CBZ."
+    "Old Word files (.doc) open as text. Comics packed as 7z or tar (CB7, CBT) open beside CBZ.",
+    "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it."
    ]
   },
   {
