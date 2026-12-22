@@ -69,6 +69,22 @@ class RoomSync(
         /** eusync's keeping for apps not on this phone (SuiteTree.elsewhere), under filesDir. */
         const val SUITE_ELSEWHERE_DIR = "eusuite-elsewhere"
 
+        /**
+         * TRAVEL TOOK WHAT IS SHARED THROUGH ROOMS OFF THIS PHONE (docs/EUSAFE.md §14.30): this phone does not carry the
+         * vault ([com.eumeter.eusync.core.VaultPass.LEFT]) and eusafe lets nothing of `with/` through its door any more.
+         * The people agreements of every room said which collection files this phone held (their ids, sizes and times):
+         * forgotten, file and all. Nothing is lost by it: back from the trip the pass finds nothing here and brings
+         * everything from the room. Asked at LEAVE (eusafe asks once more after it removed the folder) and at every run
+         * while both are so. An eusafe that does not answer is not "closed": nothing is forgotten then.
+         */
+        fun forgetPeople(context: Context) {
+            val store = EusyncStore.get(context)
+            val left = runCatching { com.eumeter.eusync.core.VaultPass.left(com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() })) }.getOrDefault(false)
+            if (!left || runCatching { SeamCarryPort.eusafe(context) != null }.getOrDefault(true)) return
+            if (com.eumeter.seam.EuSeam.installed(context, com.eumeter.common.EuApps.EUSAFE) && com.eumeter.seam.EuSeam.hello(context, com.eumeter.common.EuApps.EUSAFE) == null) return
+            for (r in store.rooms()) if (r.kind != "main") store.dropSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(r.key))
+        }
+
         /** How often every room is walked in full regardless of the cheap
          *  check — the foolproof backstop behind the fast path. */
         const val FULL_WALK_EVERY_MS = 24 * 60 * 60_000L
@@ -405,7 +421,7 @@ class RoomSync(
     fun syncPeople(room: EusyncStore.Room): Pair<com.eumeter.eusync.core.SuitePass.Outcome, Boolean>? {
         if (room.kind == "main" || !room.mirrored) return null
         if (store.revoked(room.key) != null) return null
-        val eusafe = SeamCarryPort.eusafe(context) ?: return null
+        val eusafe = SeamCarryPort.eusafe(context) ?: run { forgetPeople(context); return null }
         if (!LOCK.tryLock()) return null
         try {
             runningSince = System.currentTimeMillis()

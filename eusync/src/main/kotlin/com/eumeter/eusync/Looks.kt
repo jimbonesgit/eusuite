@@ -30,8 +30,11 @@ object Looks {
         }).also { cheap = it; who = id }
     }.getOrNull()
 
-    /** The surfaces and parts of this phone's storage, for [CheapLook.plan]. */
-    fun surfaces(store: EusyncStore): List<CheapLook.Surface> = store.rooms().filter { it.mirrored }.map { room ->
+    /**
+     * The surfaces and parts of this phone's storage, for [CheapLook.plan]. [eusafeHere]: eusafe is on this phone and
+     * lets eusync carry what it shares through rooms; asked at most once a plan, and only where a room has its own storage.
+     */
+    fun surfaces(store: EusyncStore, eusafeHere: () -> Boolean = { true }): List<CheapLook.Surface> = store.rooms().filter { it.mirrored }.map { room ->
         val covered = room.recipe != "webdav"
         val parts = if (room.kind == "main") {
             val suite by lazy { store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)) }
@@ -44,7 +47,7 @@ object Looks {
             )
         } else listOf(
             CheapLook.Part(CheapLook.RECORD) { store.loadSyncState(room.key) },
-            CheapLook.Part(CheapLook.PEOPLE) { store.loadSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(room.key)) },
+            CheapLook.Part(CheapLook.PEOPLE, here = eusafeHere) { store.loadSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(room.key)) },
         )
         CheapLook.Surface(room.key, room.endpoint.optString("folderId"), covered, parts)
     }

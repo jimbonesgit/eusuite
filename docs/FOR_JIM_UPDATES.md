@@ -120,16 +120,35 @@ advised (detail: docs/EUSAFE.md §14.29):
   here: 2 more people to go."), and on whose phone or computer to do it (whoever holds it sees every piece, and so
   the words). Phone and computer. Never seen on a screen.
 - **The terminal command** keeps asking on every call, with no quieter mode; it still only reads. **Travel**
-  still leaves shared collections behind and keeps no "take these" mark; its switch stays asked by eusafe only.
+  keeps no "take these" mark; its switch stays asked by eusafe only.
   A piece sealed to a trusted person's own eusafe, and a printed sheet per piece, stay for later.
 - **Undone until now, done:** what you share with someone through a room of eusync's had been left out of the
   small 15-minute check: every check listed that room's folders. It is part of the one small request now. A
   change still goes with the next sync; a full look every 8th check or 2 hours stands behind it, as for
   everything else. eusafe itself still touches no network: the change is in eusync.
 - **The hostile read of that stage** found nothing new that someone with the Drive folder, a stolen phone or a
-  trusted person could do. It found one older thing, which is [yours to decide](FOR_JIM_DECISIONS.md): Travel
-  leaves the folder of what is shared through a room.
-- Not tried: anything against Google Drive, a phone, either page on a real screen.
+  trusted person could do. It found one older thing: Travel left the folder of what is shared through a room.
+- **You, 22 December, on that: yes, "done right rather than fast".** Built (docs/EUSAFE.md §14.30). On a device
+  that shares through a room, Travel now: has eusync send what you last changed to the people you share with;
+  switches sharing through a room off on that device for the trip; deletes its folder, the room's name with it;
+  and has eusync forget its list of those files. The Travel page says all of this before you press. If eusync
+  cannot send (no network, an older eusync, no answer) Travel stops with nothing taken off, says which it was
+  and who is waiting for what, and offers "Try to send it again" and "Take them off without sending it". Nothing
+  is lost either way: what was not sent is in your vault's folder and reaches the others when sharing through a
+  room is on again. **Coming back:** bring the vault back as before (Keep it with eusync). eusafe's first page
+  then has a row, "Sharing through a room is off on this phone: switch it on again"; one press and everything
+  returns, what the others changed meanwhile included. The same row shows on a phone that is new to your vault,
+  so a return on a different phone goes the same way. While you are away the page shows nothing about it: a
+  reminder would say what Travel hides.
+- **Found while building it, and closed:** on a phone, with "Carry with eusync" on for the backups or the vault
+  kept with eusync, eusync wrote the names of your shared rooms and the rooms' locked collections into eusafe's
+  folder whether or not you had said yes to sharing through a room. It no longer can: eusafe's door keeps that
+  folder out until you say yes. Install eusafe and eusync together: an older eusync beside the new eusafe says
+  in its history that eusafe's part of a shared room stopped.
+- One new question from it is [yours to decide](FOR_JIM_DECISIONS.md): whether Travel should also clear eusync's
+  history. Advice: no.
+- Not tried: anything against Google Drive, a phone, any of these pages on a real screen, Travel with the real
+  eusync running.
 
 ## eusafe, 15 and 16 December
 

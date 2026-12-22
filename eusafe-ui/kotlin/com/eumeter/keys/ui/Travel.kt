@@ -47,7 +47,8 @@ fun TravelPage(model: LockModel, back: () -> Unit, done: () -> Unit, backup: () 
     // starts with the favourites ticked: what a person keeps close is what they mostly take
     var chosen by remember { mutableStateOf(all.filter { it.current.favourite }.map { it.uid }.toSet()) }
     val folder = model.record?.folderLabel.orEmpty()
-    LaunchedEffect(Unit) { refusal = model.travelRefusal(); asked = true }
+    // (what an earlier visit to this page was told is not said again as if it were news)
+    LaunchedEffect(Unit) { model.clearTravelWaits(); refusal = model.travelRefusal(); asked = true }
     Page("Travel", onBack = back) {
         Hint("For a trip on which this $d might be looked through: you tick what you need with you, and everything else is taken off this $d. " +
             "What is left looks like a small vault, and nothing in eusafe here says there was ever more. The rest stays whole " + (if (model.platform.eusyncHere) "in your record's folder" else "in your backup folder") + " and on your other devices.")
@@ -68,9 +69,17 @@ fun TravelPage(model: LockModel, back: () -> Unit, done: () -> Unit, backup: () 
             "So the folder ($folder) must not travel with it. " +
             (if (model.platform.quickNeedsSecret) "If that folder is on this computer, move it to a drive that stays at home before you leave." else "If that folder is on this phone's own storage, move it off before you leave.") +
             " Files that were deleted may also be found on a disk by someone with the tools for it.")
+        // WHAT IS SHARED THROUGH A ROOM goes too (Jim, 2026-12-22): said before anything is done, with what it means for the others
+        if (model.sharesThroughRooms) {
+            Section("What you share through a room")
+            Hint("Sharing through a room is switched off on this $d for the trip, and its folder is taken off with the rest. " +
+                "First eusync sends what you last changed to the people you share with; if it cannot, you are told, and nothing is taken off unless you say so. " +
+                "While you are away nothing they change arrives here and nothing leaves; they and your other devices go on as before.")
+        }
         Section("Coming back")
         Hint((if (model.platform.eusyncHere) "Home › Your other devices › Keep it with eusync." else "Choose the same backup folder again (Settings › Recovery).") +
-            " Everything returns, and what you changed on the trip goes home with it. eusafe will not remind you: a reminder would say what this page hides.")
+            " Everything returns, and what you changed on the trip goes home with it. eusafe will not remind you: a reminder would say what this page hides." +
+            (if (model.sharesThroughRooms) " Once your vault is back, eusafe's first page offers to switch sharing through a room on again: one press, and what was shared comes back by itself." else ""))
         if (!proven) {
             Reconfirm(model, "First, show it is you: this takes entries off this $d.", action = "Continue") { e -> e.fill(0); proven = true }
             return@Page
@@ -109,13 +118,29 @@ fun TravelPage(model: LockModel, back: () -> Unit, done: () -> Unit, backup: () 
         val go = all.size - stay
         Hint("${counted(stay, "entry comes", "entries come")} with you; $go ${if (go == 1) "is" else "are"} taken off this $d, with everything shared with you, the people you share with, " +
             "what eusafe remembers per site, and the earlier versions of what you take. All of it is in your backup folder.")
-        if (!sure) FilledTonalButton(onClick = { sure = true }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Take the rest off this $d") }
+        // COULD NOT BE SENT FIRST: said in full, and going on is the person's own press. Nothing was taken off.
+        if (model.travelWaits != null) TravelWaits(model, chosen, done)
+        else if (!sure) FilledTonalButton(onClick = { sure = true }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Take the rest off this $d") }
         else {
             Warning("Take $go ${if (go == 1) "entry" else "entries"} off this $d now? They stay in your backup folder ($folder), which is checked once more first.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { sure = false; model.travel(chosen, done) }, enabled = !model.busy) { Label("Take them off") }
+                Button(onClick = { sure = false; model.travel(chosen, then = done) }, enabled = !model.busy) { Label("Take them off") }
                 TextButton(onClick = { sure = false }) { Label("Not now") }
             }
         }
     }
+}
+
+/**
+ * What is shared through a room could not be sent before the trip ([LockModel.travelWaits]): why, who waits for what,
+ * and the three ways on, one under the other so that none is cut short on a narrow phone. Going on without sending is
+ * the person's own press, never a default.
+ */
+@Composable
+internal fun TravelWaits(model: LockModel, chosen: Set<String>, done: () -> Unit) {
+    val waits = model.travelWaits ?: return
+    Warning(waits)
+    FilledTonalButton(onClick = { model.travel(chosen, then = done) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Try to send it again") }
+    TextButton(onClick = { model.travel(chosen, leaveWaiting = true, then = done) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Take them off without sending it") }
+    TextButton(onClick = { model.clearTravelWaits() }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Not now") }
 }

@@ -70,8 +70,13 @@ class CheapLook(
         val parts: List<Part>,
     )
 
-    /** One thing carried inside a surface, with its own agreements: paths from the surface's root. */
-    class Part(val name: String, val agreed: () -> Map<String, FileState>)
+    /**
+     * One thing carried inside a surface, with its own agreements: paths from the surface's root. [here]: false while
+     * nothing of this part is carried on this device (what eusafe shares through a room, where eusafe is not installed
+     * or lets eusync carry none of it): its pass does not run, so it is not named among the folders looked into; what
+     * the feed or a belt asks of it meanwhile stays owed, for the day it is carried here.
+     */
+    class Part(val name: String, val here: () -> Boolean = { true }, val agreed: () -> Map<String, FileState>)
 
     class Plan internal constructor(
         /** Requests made to the feed for this plan. */
@@ -79,6 +84,7 @@ class CheapLook(
         private val asked: String,
         private val why: Map<String, String>,
         private val quiet: Map<String, String>,
+        private val away: Set<String> = emptySet(),
     ) {
         /** Must this part's folders be looked into this time? */
         fun look(surface: String, part: String): Boolean = why["$surface\u0000$part"] != null || "$surface\u0000$part" !in quiet
@@ -88,7 +94,7 @@ class CheapLook(
 
         /** For the run line: what kind of look this part gets, and why. */
         fun kind(surface: String, part: String): String =
-            why["$surface\u0000$part"]?.let { "full look ($it)" } ?: quiet["$surface\u0000$part"]?.let { "feed look: nothing moved ($it)" } ?: "full look"
+            if ("$surface\u0000$part" in away) NOT_HERE else why["$surface\u0000$part"]?.let { "full look ($it)" } ?: quiet["$surface\u0000$part"]?.let { "feed look: nothing moved ($it)" } ?: "full look"
 
         /** One line for the run log: what the feed was asked, what it cost, and what follows. */
         fun line(): String {
@@ -159,6 +165,7 @@ class CheapLook(
         }
         val why = LinkedHashMap<String, String>()
         val quiet = HashMap<String, String>()
+        val away = HashSet<String>()
         for (s in surfaces) {
             val sb = book.surface(s.key)
             for (p in s.parts) {
@@ -175,7 +182,12 @@ class CheapLook(
                     mark.cheap + 1 >= BELT_LOOKS || t - mark.fullAt >= BELT_MS || mark.fullAt > t -> "the full look made every $BELT_LOOKS looks or ${BELT_MS / 3_600_000L} hours"
                     else -> null
                 }
-                if (reason != null) {
+                if (!runCatching { p.here() }.getOrDefault(true)) {
+                    // Not carried here: no folder is looked into for it, and the line does not say one is. What was asked
+                    // of it is kept, so its first look once it is carried here is a full one.
+                    away += k
+                    if (reason != null && s.covered && feed != null) mark.owed = true
+                } else if (reason != null) {
                     why[k] = reason
                     if (s.covered && feed != null) mark.owed = true
                 } else {
@@ -185,7 +197,7 @@ class CheapLook(
             }
         }
         save(book)
-        return Plan(requests, asked, why, quiet)
+        return Plan(requests, asked, why, quiet, away)
     }
 
     /** Places every change; returns how many could not be placed. Checks what was expected of the feed. */
@@ -431,6 +443,8 @@ class CheapLook(
         fun refs(state: Map<String, FileState>, paths: List<String>): Map<String, String> =
             paths.mapNotNull { p -> state[p]?.takeIf { it.ref.isNotEmpty() }?.let { it.ref to it.remoteSig } }.toMap()
 
+        /** [Plan.kind] of a part nothing of which is carried on this device. */
+        const val NOT_HERE = "not carried here"
         private const val MOVED = "the changes feed says it moved"
         private const val OWED = "a look is still owed from last time"
 

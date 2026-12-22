@@ -179,6 +179,21 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
             return clean && root.listFiles().orEmpty().all { it.name in stays }
         }
 
+        /**
+         * TRAVEL, ON A DEVICE THAT SHARES THROUGH A ROOM (2026-12-22): `with/` is removed whole: every room's sealed
+         * collection lines (this device's own files among them), the rooms' names, and the mark that said eusync may
+         * carry them. Really removed, not emptied: eusync has been told (by that mark going, or by the phone's door
+         * closing) that nothing of it is carried here. Nothing is lost by it: every line of a collection this device
+         * can open is in the vault's folder (Travel checks that first), and every line it cannot open came from the
+         * room's own storage. True when nothing of it is left.
+         */
+        fun dropRooms(root: File): Boolean {
+            val with = File(root, "with")
+            if (!with.exists()) return true
+            with.deleteRecursively()
+            return !with.exists()
+        }
+
         /** The longest line in a vault, in bytes: over [DOOR] it cannot pass the phone's door, and the page says so. */
         fun longestLine(folder: VaultFolder): Int = folder.vaultFiles().maxOfOrNull { n -> folder.readVault(n).orEmpty().lineSequence().maxOfOrNull { it.length } ?: 0 } ?: 0
     }

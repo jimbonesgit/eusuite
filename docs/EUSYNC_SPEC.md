@@ -390,6 +390,28 @@ one is a full look again, as every look was before. A room's new name reaches
 eusafe at the next pass that runs, no longer every 15 minutes. The six-hourly
 pass, the nightly walk and every asked run are unchanged.
 
+**A part that carries nothing here** (2026-12-22). Where eusafe is not on the
+device, or lets eusync carry nothing of what it shares through rooms (never
+said yes to, switched off, or taken off for a trip), the "people" part has no
+folder to look into. Until then the look's line named it among the "folders
+looked into" whenever a belt or the feed asked for it, though the pass then
+did nothing. A part now says whether it is carried here (`CheapLook.Part.here`;
+the computer: `carry/with/.on`, the phone: eusafe's door, with `carryNot:with/`
+in its hello counting as closed). One that is not is left out of the line's
+list, `Plan.kind` answers "not carried here" for it, and what was asked of it
+stays owed, so its first look once it is carried here is a full one.
+
+**eusafe's Travel** (docs/EUSAFE.md §14.30). eusafe may ask, through the door
+that already carries LEAVE and TAKE, for what it shares through rooms to be
+sent now (`VaultCarry.PEOPLE`): the people pass of every room with its own
+storage, looked into fully. The answer says `people`: whether a collection
+file in eusafe's folder still waits (`PeoplePass.waiting`, no network). Once
+eusync has left the vault AND eusafe carries nothing of `with/` any more, the
+people agreements of every room are forgotten, file and all (asked at LEAVE,
+and at each run's people pass): they named the collection files this device
+held. Back from the trip the pass finds nothing here and brings everything
+from the room; carry mode never deletes for being absent.
+
 ### The run line
 
 Every timed look writes one line for the feed and one per part that ran:

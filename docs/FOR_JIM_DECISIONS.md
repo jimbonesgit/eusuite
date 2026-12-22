@@ -9,19 +9,16 @@ you say nothing, the answer named is the one in force.
 | What it holds up | The decision |
 |---|---|
 | Telegram in eumessages | Register an app for an `api_id` ([developer steps, 6](DEVELOPER_STEPS.md#6-telegram-5-minutes)) |
-| Travel on a device that shares through a room | Just below |
 | Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
 
-**Yours to decide: should Travel also take what you share through a room off the device?** Found on 22 December
-by the hostile read, and older than that day's work. Travel takes everything but the ticked entries off a phone or
-computer. If you share a collection with someone through a room of eusync's, one folder of eusafe's is left as it
-was: the sealed lines of those collections and the room's name (`carry/with/`). Nobody can read an entry or its
-name from them, and the travelling vault can no longer open them; but they do say that this device shared
-something, which the Travel page promises not to. Closing it means: Travel first has eusync send what waits for
-the room, then switches "through a room" off on that device for the trip and deletes the folder; on the way back
-you switch it on again (Sharing), and everything returns by itself. My advice is yes. Until you say, it stays as
-it is, and it only concerns a device that shares through a room.
+**Yours to decide: should Travel also clear what eusync's own history says about sharing?** Travel now takes
+what you share through a room off the device (built 22 December, [the updates](FOR_JIM_UPDATES.md)). eusafe then
+holds nothing that says you shared, and eusync forgets its list of the shared files. eusync's history still has
+its rows for that room ("eusafe, shared with people here: 2 changes pulled", with file names that are only
+numbers), and it still lists the room itself. Clearing those rows would leave a history with a hole in it, and
+eusync is a separate app that a person looking through the phone can open anyway. My advice is no: leave eusync's
+history as it is, as it already is for the vault. Until you say, that is how it stays.
 
 
 ## B. Answer these (a word each is enough)

@@ -295,7 +295,8 @@ class SyncManager {
                 )
             } else listOf(
                 com.eumeter.eusync.core.CheapLook.Part(part.RECORD) { DeskPrefs.loadSyncState(room.key) },
-                com.eumeter.eusync.core.CheapLook.Part(part.PEOPLE) { DeskPrefs.loadSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(room.key)) },
+                // (carried here only once eusafe's person said yes to rooms: until then the look does not name it)
+                com.eumeter.eusync.core.CheapLook.Part(part.PEOPLE, here = { DeskSuite.eusafe(com.eumeter.desk.XdgPaths.data) != null }) { DeskPrefs.loadSyncState(com.eumeter.eusync.core.PeoplePass.stateKey(room.key)) },
             )
             com.eumeter.eusync.core.CheapLook.Surface(room.key, room.endpoint.optString("folderId"), room.recipe != "webdav", parts)
         }
@@ -852,6 +853,19 @@ class SyncManager {
         } finally { carryDepth.decrementAndGet(); refresh() }
     }
 
+    /**
+     * WHAT EUSAFE SHARES THROUGH ROOMS, NOW: eusafe asked (VaultCarry.PEOPLE), before its Travel takes that folder off
+     * this computer. The people pass of every room with its own storage, looked into fully; nothing else is carried.
+     */
+    fun syncPeopleNow(): Outcome = synchronized(syncLock) {
+        carryDepth.incrementAndGet()
+        com.eumeter.eusync.core.SyncInterrupt.reset()
+        try {
+            for (room in DeskVault.peopleRooms()) syncPeople(room)
+            Outcome(if (DeskVault.peopleWaiting()) "eusafe: something shared with people could not be sent" else "eusafe: what is shared with people is up to date", failed = DeskVault.peopleWaiting())
+        } finally { carryDepth.decrementAndGet(); refresh() }
+    }
+
     /** eusafe's vault both ways ([com.eumeter.eusync.core.VaultPass]), with the family pass's own agreements. Never throws for a failure of its own; a Stop is passed on. Called under [syncLock]. */
     private fun carryVault(room: DeskPrefs.Room): com.eumeter.eusync.core.SuitePass.Outcome {
         val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
@@ -1008,7 +1022,7 @@ class SyncManager {
     /** A room's people pass ([com.eumeter.eusync.core.PeoplePass]). Nothing happens while eusafe has made no carry folder here. History: a row only when something moved or it stopped. */
     private fun syncPeople(room: DeskPrefs.Room, plan: com.eumeter.eusync.core.CheapLook.Plan? = null) {
         val data = com.eumeter.desk.XdgPaths.data
-        val eusafe = DeskSuite.eusafe(data) ?: return
+        val eusafe = DeskSuite.eusafe(data) ?: run { DeskVault.forgetPeople(); return }
         val key = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
         val state = DeskPrefs.loadSyncState(key)
         // THE CHEAP LOOK (docs/EUSYNC_SPEC.md §11): the feed was asked a moment ago and named nothing of eusafe's in
@@ -1451,6 +1465,8 @@ private const val VAULT_HISTORY_ROW = "eusafe's vault"
 
 /** eusafe asked for its vault to be carried now (the family socket's `vault` op): the nth request. */
 internal val vaultRequests = MutableStateFlow(0L)
+/** eusafe asked for what it shares through rooms to be carried now ([DeskVault], VaultCarry.PEOPLE). */
+internal val peopleRequests = MutableStateFlow(0L)
 
 /** A FULL check asked for while a run is in flight must not be lost to
  *  conflation behind a later quick ask — remembered here until a run
@@ -1922,6 +1938,13 @@ private fun runApp(args: Array<String>) = application {
         // (no connection: carry() ran nothing at all)
         if (said == OFFLINE_NOTE) DeskVault.why = OFFLINE_MARK
         DeskVault.asked = 0L
+    }
+    // WHAT EUSAFE SHARES THROUGH ROOMS, asked for by eusafe itself (its Travel): the people pass of each such room, now.
+    val peopleRequest by peopleRequests.collectAsState()
+    LaunchedEffect(peopleRequest) {
+        if (peopleRequest <= 0L) return@LaunchedEffect
+        DeskVault.peopleRunning = true; DeskVault.peopleAsked = 0L
+        try { manager.carry("carrying what eusafe shares with people\u2026") { manager.syncPeopleNow() } } finally { DeskVault.peopleRunning = false }
     }
     // ONE COLLECTOR, CONFLATED — never a restart. This used to be a
     // LaunchedEffect keyed on the request: every new ask cancelled the

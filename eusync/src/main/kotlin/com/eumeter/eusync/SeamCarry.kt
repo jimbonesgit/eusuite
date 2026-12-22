@@ -56,9 +56,15 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
             return if ("carryList" in hello.offers && hello.offers.none { it.startsWith(EuCarry.ONLY_MARK) }) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
         }
 
-        /** eusafe's whole carry folder, when eusafe is here and its door is open; null otherwise. */
-        fun eusafe(ctx: Context): LocalTree? =
-            if (EuSeam.offers(ctx, EuApps.EUSAFE, "carryList")) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+        /**
+         * eusafe's whole carry folder for what it shares through rooms, when eusafe is here, its door is open and it
+         * does not keep `with/` out of it ([EuCarry.NOT_MARK]: sharing through a room is off there, was never said yes
+         * to, or was taken off for a trip); null otherwise, and then no room is named to eusafe and no pass runs.
+         */
+        fun eusafe(ctx: Context): LocalTree? {
+            val offers = EuSeam.hello(ctx, EuApps.EUSAFE)?.offers ?: return null
+            return if ("carryList" in offers && (EuCarry.NOT_MARK + com.eumeter.eusync.core.PeoplePass.WITH + "/") !in offers) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+        }
 
         /** eubooks' carry folder, when eubooks is here and lets eusync carry; null otherwise. */
         fun books(ctx: Context): LocalTree? =

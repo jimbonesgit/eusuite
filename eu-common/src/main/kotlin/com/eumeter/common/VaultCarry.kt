@@ -23,6 +23,12 @@ object VaultCarry {
      */
     const val LEAVE = "leave"
     const val TAKE = "take"
+    /**
+     * Carry now what eusafe shares with people through rooms (its `with/` folder, eusync's people pass), both ways, then
+     * answer how it stands: [State.people]. eusafe's Travel asks it before it takes that folder off the device
+     * (2026-12-22), so that nothing written here is left unsent. The vault is not carried by it.
+     */
+    const val PEOPLE = "people"
 
     /**
      * @param carrying eusync carries a record here, so it has somewhere to take a vault; false: it is not set up yet.
@@ -34,18 +40,23 @@ object VaultCarry {
      *   none yet says "your vault is in eusync, bring it here" first, never "set up eusafe"); null: an older eusync.
      * @param left this device does not carry the vault AND eusync keeps nothing of it here; false: it carries it, or
      *   something of it is still in eusync's keeping; null: an eusync too old to be asked.
+     * @param people something eusafe shares through a room is on this device and has not been sent to that room's
+     *   storage (or eusafe could not be asked); false: nothing of it waits; null: an eusync too old to say.
+     *   [running] is also true while that is being carried.
      */
-    data class State(val carrying: Boolean, val running: Boolean, val waiting: Boolean?, val at: Long, val why: String? = null, val line: String = "", val stored: Boolean? = null, val left: Boolean? = null) {
+    data class State(val carrying: Boolean, val running: Boolean, val waiting: Boolean?, val at: Long, val why: String? = null, val line: String = "", val stored: Boolean? = null, val left: Boolean? = null,
+        val people: Boolean? = null) {
         /** Everything here is there too. */
         val sent: Boolean get() = waiting == false && at > 0
         fun toJson(): String = JSONObject().put("carrying", carrying).put("running", running).put("at", at).put("line", line)
-            .apply { waiting?.let { put("waiting", it) }; why?.let { put("why", it) }; stored?.let { put("stored", it) }; left?.let { put("left", it) } }.toString()
+            .apply { waiting?.let { put("waiting", it) }; why?.let { put("why", it) }; stored?.let { put("stored", it) }; left?.let { put("left", it) }; people?.let { put("people", it) } }.toString()
     }
 
     fun parse(json: String?): State? = runCatching {
         val o = JSONObject(json ?: return null)
         State(o.getBoolean("carrying"), o.optBoolean("running"), if (o.has("waiting")) o.getBoolean("waiting") else null, o.optLong("at"),
             o.optString("why").takeIf { it.isNotBlank() }?.take(300), o.optString("line").take(200),
-            if (o.has("stored")) o.optBoolean("stored") else null, if (o.has("left")) o.optBoolean("left") else null)
+            if (o.has("stored")) o.optBoolean("stored") else null, if (o.has("left")) o.optBoolean("left") else null,
+            if (o.has("people")) o.optBoolean("people") else null)
     }.getOrNull()
 }

@@ -712,7 +712,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Second round the same day: a shared entry stays one entry where it was (no row under Deleted, comes back as itself); between two PEOPLE through an eusync room both carry, nothing handed over after the room is chosen once. Not built: files and passkeys inside shared entries; a member other than the owner adding people (designed and found not sound enough, §14.11 second round); emergency access. |
 | Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person (ask, wait, refuse): designed 2026-12-21 and found not sound without a server (§14.22); not built. The sound relative is built 2026-12-21 (§14.28): the 24 words in pieces for trusted people, any k of n. Never seen on a screen. |
 | One-time codes brought from another authenticator | Built 2026-12-21 (§14.18): Aegis and 2FAS backups (plain or with their password), andOTP, Proton Authenticator, lists of otpauth links, Google's migration link; no camera | Authy, Microsoft Authenticator and Duo write no file: said on the page. Files made here from the formats' descriptions; none written by the real apps was tried. |
-| Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder. Where eusync carries the vault (Jim's own devices) eusync lets go of it for the trip and takes it again after (§14.25) | Never tried on a real phone or with the real eusync running. Refused with an eusync from before the switch. |
+| Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder. Where eusync carries the vault (Jim's own devices) eusync lets go of it for the trip and takes it again after (§14.25). What is shared through a room leaves the device too and is offered back on return (§14.30, 2026-12-22) | Never tried on a real phone or with the real eusync running. Refused with an eusync from before the switch. |
 | Quick find from any program | Built 2026-12-21 (§14.20), the computer: one key, a small window, copy with the timed clear | Typing into other programs' windows: not built (Wayland), said on the page. |
 | SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands; there from the login on (§14.26); a command that prints one secret, asked about in the window on every call (§14.27) | Never tried against a real server, at a real login, or with the question seen on a screen. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
@@ -3844,6 +3844,7 @@ did not answer (open it), eusync is an older one (update it), not everything has
 3. The device's record lets go of the folder, and the vault is cut down to the chosen entries, as in §14.19.
 4. eusafe empties its own carry folder of the vault (`CarryFolder.dropVault`: everything but `backups/` and
    `with/`, which are not the vault and which the family pass and the people pass go on carrying).
+   Since 2026-12-22 `with/` goes too, before the vault is cut down: §14.30.
 
 **What the mark does in eusync** (`VaultPass`, `SuiteTree`, `SuitePass`): while it is there, every path of the vault
 (`eusuite/eulock/` but `backups/` and `with/`) is left out of the vault pass AND of the family pass, both ways:
@@ -4162,6 +4163,7 @@ room list at the next pass that runs (at the latest the belt's), no longer every
   rooms" off for the trip and deleting `with/`, and eusync being asked to send what waits for the room first
   (a removal written a minute before the trip would otherwise not reach the others until the return). That
   changes what Travel does for people who share, so it is Jim's to say (FOR_JIM_DECISIONS).
+  Jim, 2026-12-22: yes. Built the same day: §14.30.
 - *A malicious trusted person.* The two new lines on the rebuild give nothing away: k and n are on every piece's
   paper. A forged first piece could make the page say "2 of the 3 people are needed" to hurry the others; the
   next true piece is then refused as not of the same set, before anything is combined, and the forger has seen
@@ -4182,3 +4184,123 @@ words, and both pages composed off screen). **Never tried:** anything against Go
 shows another ACCOUNT's files in a shared room under `drive.file` is what the proof rule finds out, in the run
 log: "has not yet shown a change from another device here" turning into "feed look: nothing moved"); a phone;
 either rebuild page on a real screen.
+
+### 14.30 Travel takes what is shared through a room off the device, 2026-12-22
+
+Jim, 2026-12-22: yes to the recommendation of §14.29's hostile pass, "done right rather than fast", and: "make the
+return hard to get wrong", "nothing waiting is ever dropped".
+
+**What a person sees.** The same Travel page. On a device where sharing through a room is on, it has one more
+part, "What you share through a room": sharing through a room is switched off on this device for the trip and its
+folder is taken off with the rest; eusync first sends what was last changed; if it cannot, the person is told and
+nothing is taken off unless they say so; while away nothing the others change arrives and nothing leaves, and the
+others and the person's other devices go on as before. "Coming back" says that once the vault is back, eusafe's
+first page offers to switch sharing through a room on again. If eusync could not send (no network, an older
+eusync, no answer), Travel stops with nothing taken off and says which of the three it was, that what was changed
+may not have reached the others, that it is not lost (it is in the vault's folder and reaches them when sharing
+through a room is on again) and that until then they do not have it. Three ways on, one under the other: "Try to
+send it again", "Take them off without sending it", "Not now". Coming to the page again does not repeat what an
+earlier visit was told. On return, with the vault back, the first page has a row in the accent, "Sharing
+through a room is off on this phone: switch it on again", and the pages of Sharing ask the plain question in the
+words of that case ("Switch sharing through a room on again?"). One press; what was shared comes back by itself.
+
+**What happens, in this order** (`LockModel.travel`, after steps 1 of §14.25):
+1. eusync is asked to send what eusafe shares through rooms, now (eu-common `VaultCarry.PEOPLE`, new; phone
+   `VaultDoor`: a whole run of every room with its own storage; computer `DeskVault` and `syncPeopleNow`: the people
+   pass of each such room). Its answer has a new word, `people`: true while a collection file in eusafe's folder
+   has no agreement or is not as agreed (`PeoplePass.waiting`, the cheap look's own question, no network). Travel
+   goes on only on `people == false`, said after the pass. No answer, an answer without the word (an older eusync)
+   and `true` each stop Travel with nothing changed, `travelWaits` set, and the choice above. This is after the last
+   look of the vault, so nothing is set down for the room after it.
+2. eusync is asked to LEAVE, as before.
+3. Sharing through a room is forgotten on the device (`LockPlatform.forgetPeopleCarry`: the phone's wish is
+   removed, `CarryWants.forget`; the computer's two marks `carry/with/.on` and `people-carry-asked` are deleted), the
+   open vault stops reading the rooms' folder, and `with/` is deleted whole (`CarryFolder.dropRooms`,
+   `LockPlatform.dropRooms`: also where eusync has since been removed and an old folder stayed). FORGOTTEN, NOT
+   "NO": a "no" the person never said would be a mark of its own, and would never be asked about again. A "no" that
+   was said stays a no (the folder still goes). If the folder cannot be removed, sharing through a room is switched
+   on again, eusync is told to TAKE, and Travel stops.
+4. eusync is asked to LEAVE once more. It now finds `with/` closed to it and forgets its people agreements, file
+   and all (phone `RoomSync.forgetPeople`, computer `DeskVault.forgetPeople`: only while it has left AND eusafe lets
+   it carry nothing of `with/`; an eusafe that does not answer is not "closed"). The same is done at each run's
+   people pass while both hold, in case this ask did not arrive or a pass under way wrote them back.
+5. The record lets go of the folder and the vault is cut down, as before; then the carry folder is swept of the
+   vault and of `with/` once more (a pass of eusync's under way at step 3 could have set a file down since).
+
+Step 3 is before the cut-down on purpose. A device stopped between the two holds its whole vault with sharing
+through a room off: the first page says so and one press puts it right. The other order could leave a small vault
+beside a folder that says there was more.
+
+**The return is read from the vault, not from a note.** Nothing on the travelling device records that there was a
+trip. `LockModel.roomsToSwitchOn` is true when eusync is on the device, the question was never answered there, and a
+person kept in the vault has a room chosen. A travelling vault holds no person, so it shows nothing; the moment the
+vault is back it shows. The same holds on a device that is new to the vault, which is how a return on a different
+phone is not got wrong: it offers the same press. Switching on is the ordinary yes: eusync names the rooms again at
+its next pass, brings the rooms' files, and eusafe sets down for each room what it holds that the room does not
+(`ShareBook.stepOne`, unchanged), whichever device wrote it. So a line that was taken off unsent reaches the others
+from whichever of the person's devices switches sharing through a room on first.
+
+**Found on the way, and closed: the phone's door let `with/` through whenever it was open for something else.**
+§14.11's rule ("until yes, eusafe reads and writes nothing under `with/`; on the phone the family door is not
+opened for it") held only while nothing else kept the door open. With Protect's "Carry with eusync" on, or the vault
+kept with eusync, the door was open whole, and eusync's people pass named every shared room in `with/` and brought
+the room's collections there, yes or no. After Travel on such a phone it would have written the room's name back
+at its next run. Now (eu-seam `EuCarry.setWithout`, `NOT_MARK`; eusafe `CarryWants`): while the door is open for the
+backups or the vault and sharing through a room is not on, `with/` is kept out of it (not listed, read, written or
+deleted) and hello says `carryNot:with/`; eusync's phone then treats eusafe's shared rooms as not carried
+(`SeamCarryPort.eusafe`). The door is settled again each time it answers, so an eusafe updated over an older one is
+right from its first answer. An eusync from before this, beside the new eusafe, finds its writes into `with/`
+refused and says in its history that eusafe's pass in the room stopped; the two are installed together.
+
+**Hostile pass.**
+- *A seized device after Travel: what still says it shared anything?* In eusafe: nothing. No `with/`, no mark of
+  the switch, no person, collection or room in the travelling vault; the flow test reads every file of eusafe's and
+  of eusync's keeping for the room's name, its tag and the collection's id, and finds none. In eusync: its people
+  agreements are forgotten (step 4). What stays, and is not hidden: eusync still lists the shared room itself (it
+  is a room of eusync's, with the person's files in it, and nothing of eusafe's); eusync's history keeps its rows
+  "eusafe, shared with people here: ..." for that room, with the collection files' paths, and its run log its
+  lines; its book for the changes feed keeps the ids of folders in the room's storage, which is what the device's
+  own sign-in can list there anyway. As §14.25 says of the vault: Travel hides entries from a look through eusafe
+  on this device; it is not a claim that the device never had more. Clearing eusync's history is a question for
+  Jim (FOR_JIM_DECISIONS).
+- *A half-done Travel.* Stopped before step 3: nothing changed (each refusal says so; tested for offline, an older
+  eusync, no answer). Stopped between 3 and 5 (tested by making the record unwritable once): the vault is whole,
+  `with/` is gone, the first page offers the switch, Keep it with eusync takes the vault again, and Travel can then
+  be done whole. Stopped inside the cut-down: §14.19's "not finished" as before, with `with/` already gone.
+- *A return on a different device.* Tested: the first device travels with a line unsent by choice and is left as
+  it is; a phone new to the vault brings the vault with the 24 words, shows the offer, and after the one press the
+  line reaches the other person from there.
+- *Nothing waiting dropped.* A line is never only in `with/`: eusafe writes it to its own copy first and the
+  vault's folder holds every line of every collection the device can open, which Travel checks line by line before
+  anything is removed (§14.19). The lines of collections the device cannot open came from the room's storage and
+  are still there. "Without sending it" therefore delays and never loses, and the page says who waits for what.
+- *A pass of eusync's in flight while the folder is removed.* The second sweep (step 5) and the run-time forgetting
+  (step 4). On the phone the door refuses `with/` from the moment of step 3, so nothing can be written after it.
+- *eusync asked PEOPLE by another program.* It sends what is waiting to where it was going anyway. Nothing new.
+- *The person adds someone on the trip and says yes to the question.* Then sharing through a room is on again on
+  the travelling device and eusync names the rooms there. Their own act, after a plain question; not prevented.
+- *Rooms eusync no longer carries.* Their folders in `with/` are deleted without a send: there is no room to send
+  to, and their lines are in the vault's folder like the others. The same where eusync itself has been removed
+  from the device since: nothing can be sent and nothing is asked; the switch is forgotten and the folder goes.
+
+**Not built.** Travel does not clear eusync's history or run log. Nothing reminds of the return besides the row
+and the question, both shown only once the vault is back.
+
+**Run:** eusafe-desktop `TravelRoomsFlowTest` (4, new: two people's real eusafes, eusync's real vault pass and
+people pass, the record's and the room's storage in memory. One: a change made a moment before the trip is sent
+first; after Travel no file of eusafe's or of eusync's keeping names the room, its tag or the collection; the
+other person has the change; nothing comes back through three runs, a look, a lock and an unlock; on return the
+first page and the question say it, one press brings what the other changed meanwhile, and it goes both ways
+again. Two: offline, an older eusync and no answer each stop Travel with everything as it was and the words on
+the page; "without sending it" goes on; a phone new to the vault shows the offer and the unsent line reaches the
+other person from there. Three: a Travel stopped between the rooms and the cut-down. Four: the computer's two
+marks. The pages' words are read from the pages composed off screen), eusafe-core `CarryFolderTest` (one new),
+eu-common `VaultCarryTest` (one new), eu-seam `EuCarryDoorTest` (3, new: what a door kept out of `with/` lets
+through), eusync-core `CheapLookTest` (one new: a part not carried here is not named, and what moved meanwhile is
+owed). Whole suites the same day: eusafe-core 412, eusafe-desktop 166 (4 skipped: three that need a browser or a
+stand-in server started by hand, and the store's pictures), eusync-core 325, eusync-desktop 18, eu-common 251; no
+failure. Both phone apps compile. **Stood in for, not run:** the eusync APPS' own halves around the passes (the
+phone's `VaultDoor`, `RoomSync.forgetPeople` and `SeamCarryPort.eusafe`; the computer's `DeskVault` and
+`syncPeopleNow`): the flow test answers eusafe as they are written to, and they are compiled. The computer's cannot
+be run in a test without reading the real eusync's settings. **Never tried:** a phone; the real eusync running
+beside eusafe; Google Drive; any of these pages on a real screen.

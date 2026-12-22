@@ -376,7 +376,10 @@ class EusyncWorker(
         // other run (a press, eumeter's ask, a full check, a catch-up, one room, the vault's or books' own lane) looks
         // in the folders as before: `plan` is null and every part below runs as it always did.
         val cheap = if (isPeriodic() && quick && !thorough && changedPath == null && onlyRoom == null && scope == null && !vaultOnly && !booksOnly && account != null) Looks.of(applicationContext) else null
-        val plan = cheap?.let { c -> runCatching { c.plan(Looks.surfaces(store)) }.getOrNull() }
+        // (whether eusafe lets eusync carry what it shares through rooms: asked once, and only if a room has its own storage;
+        // no answer counts as yes, so the look is named as it always was)
+        val eusafeShares by lazy { runCatching { SeamCarryPort.eusafe(applicationContext) != null }.getOrDefault(true) }
+        val plan = cheap?.let { c -> runCatching { c.plan(Looks.surfaces(store) { eusafeShares }) }.getOrNull() }
         plan?.let { log("look | " + it.line()) }
         val part = com.eumeter.eusync.core.CheapLook
         for (room in ordered) {
@@ -1083,6 +1086,11 @@ class EusyncWorker(
                     .build(),
             )
         }
+
+        /** A run of one room that somebody asked for ([syncRoomNow]) waits or runs. */
+        fun roomPending(context: Context, roomKey: String): Boolean = runCatching {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWork("eusync-room-$roomKey").get().any { !it.state.isFinished }
+        }.getOrDefault(false)
 
         /** An ask of eusafe's waits or runs. */
         fun vaultPending(context: Context): Boolean = runCatching {

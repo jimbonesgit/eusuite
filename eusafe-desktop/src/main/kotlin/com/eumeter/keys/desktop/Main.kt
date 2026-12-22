@@ -210,6 +210,9 @@ class DesktopPlatform(
         if (on) { privateDir(File(dataDir, "carry")); privateDir(File(dataDir, "carry/with")); peopleOn.writeText("") } else peopleOn.delete()
     }
 
+    override fun forgetPeopleCarry() { peopleOn.delete(); peopleAsked.delete() }
+    override fun dropRooms(): Boolean = com.eumeter.keys.core.CarryFolder.dropRooms(File(dataDir, "carry"))
+
     override fun roomsDir(): File? = if (eusyncHere && peopleCarry == true) File(dataDir, "carry/with") else null
     override fun handoverDir(): File? = if (eusyncHere) File(dataDir, "carry/" + com.eumeter.keys.core.Handover.DIR).also { privateDir(File(dataDir, "carry")); privateDir(it) } else null
 

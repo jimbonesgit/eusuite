@@ -270,6 +270,9 @@ class EusyncStore private constructor(private val context: Context) {
     private fun syncStateFile(key: String) =
         File(context.filesDir, "sync-state-${key.hashCode()}.json")
 
+    /** Forget a pass's agreements whole, file and all (eusafe's Travel: what was shared through a room, [RoomSync.forgetPeople]). */
+    fun dropSyncState(key: String) { AtomicFile(syncStateFile(key)).delete() }
+
     fun loadSyncState(key: String): MutableMap<String, FileState> {
         val out = mutableMapOf<String, FileState>()
         // A torn sync-state only costs a re-walk (every file re-read once

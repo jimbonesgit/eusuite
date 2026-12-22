@@ -82,6 +82,8 @@ class PhoneFlowTest {
         var said: Boolean? = null
         override val peopleCarry: Boolean? get() = said
         override fun setPeopleCarry(on: Boolean) { said = on }
+        override fun forgetPeopleCarry() { said = null }
+        override fun dropRooms(): Boolean = com.eumeter.keys.core.CarryFolder.dropRooms(File(dataDir, "carry"))
         override fun roomsDir(): File? = if (eusync && said == true) File(dataDir, "carry/with").also { it.mkdirs() } else null
 
         override suspend fun enrolQuick(entropy: ByteArray, deviceId: String, secret: CharArray?): JSONObject? {

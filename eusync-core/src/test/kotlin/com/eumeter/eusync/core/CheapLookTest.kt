@@ -111,6 +111,8 @@ class CheapLookTest {
         val withDir: File get() = File(safeDir, "with/${PeoplePass.tag(ROOM)}")
         private val peopleKept = FileTree(tmp.newFolder())
         val leftOut = ArrayList<String>()
+        /** eusafe lets eusync carry what it shares through rooms (false: not installed, or its person said no). */
+        var sharing = true
         val recordFolder = drive.idOf("record") ?: drive.run { put("record/journal/desk.jsonl", "h\n"); idOf("record")!! }
         val roomFolder = if (withRoom) drive.idOf("shared") ?: drive.run { put("shared/journal/friend.jsonl", "hello\n", by = "friend"); idOf("shared")!! } else null
         val record = drive.at(recordFolder)
@@ -125,7 +127,7 @@ class CheapLookTest {
                 CheapLook.Part(CheapLook.RECORD) { rec }, CheapLook.Part(CheapLook.VAULT) { suite.filterKeys { VaultPass.isVault(it) } },
                 CheapLook.Part(CheapLook.BOOKS) { books }, CheapLook.Part(CheapLook.SUITE) { suite.filterKeys { !VaultPass.isVault(it) } },
             )),
-            roomFolder?.let { CheapLook.Surface(ROOM, it, true, listOf(CheapLook.Part(CheapLook.RECORD) { room }, CheapLook.Part(CheapLook.PEOPLE) { people })) },
+            roomFolder?.let { CheapLook.Surface(ROOM, it, true, listOf(CheapLook.Part(CheapLook.RECORD) { room }, CheapLook.Part(CheapLook.PEOPLE, here = { sharing }) { people })) },
         )
 
         /** The look every 15 minutes, as the worker makes it. Returns the requests it cost. */
@@ -164,6 +166,7 @@ class CheapLookTest {
         }
         /** What eusafe shares with the people of the room ([PeoplePass]), gated as the worker gates it. */
         private fun shared(l: CheapLook, far: Boolean) {
+            if (!sharing) return
             val eusafe = FileTree(safeDir)
             if (!far && !PeoplePass.waiting(eusafe.statAll(), ROOM, people)) return
             ran += CheapLook.PEOPLE
@@ -351,6 +354,37 @@ class CheapLookTest {
             assertTrue("still looked into, as before the cheap look: ${phone2.lastPlan!!.kind(ROOM, CheapLook.PEOPLE)}", CheapLook.PEOPLE in phone2.ran)
             assertTrue(phone2.lastPlan!!.kind(ROOM, CheapLook.PEOPLE).contains("still owed"))
         }
+    }
+
+    /**
+     * A PART THAT CARRIES NOTHING HERE (2026-12-22). A room with its own storage on a device where eusafe shares nothing
+     * through rooms: the look's line named "people" among the folders looked into on every look, though none was. It
+     * says "not carried here" now, the quiet look reads as quiet, and what moved meanwhile is owed for the day eusafe
+     * does share: its first look then is a full one.
+     */
+    @Test
+    fun `a part that carries nothing here is not named among the folders looked into, and what moved meanwhile is owed`() {
+        val drive = StandInDrive(); val phone = Phone(drive, withRoom = true)
+        phone.sharing = false
+        phone.settled()
+        repeat(3) {
+            assertEquals(1, phone.timed())
+            assertTrue(phone.lastPlan!!.line(), phone.lastPlan!!.line().endsWith("no folder needs looking into"))
+            assertEquals(CheapLook.NOT_HERE, phone.lastPlan!!.kind(ROOM, CheapLook.PEOPLE))
+        }
+        // a friend's collection arrives in the room's storage: nothing is fetched here, and the line still names no folder of it
+        drive.put("shared/eusuite/eulock/$CID/friend.eushare", "ESK1 sealed-one\n", by = "friend")
+        phone.timed()
+        assertTrue(phone.lastPlan!!.line(), !phone.lastPlan!!.line().contains("people"))
+        assertEquals(emptyList<String>(), phone.ran)
+        assertTrue(!File(phone.withDir, "$CID/friend.eushare").exists())
+        assertEquals(1, phone.timed())
+        // eusafe's person says yes: the very next look is a full one of that part, and takes it
+        phone.sharing = true
+        phone.timed()
+        assertEquals(listOf(CheapLook.PEOPLE), phone.ran)
+        assertEquals("ESK1 sealed-one\n", File(phone.withDir, "$CID/friend.eushare").readText())
+        assertEquals("and quiet again", 1, phone.timed())
     }
 
     @Test

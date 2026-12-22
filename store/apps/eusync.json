@@ -195,7 +195,9 @@
     "eureferences can fetch one PDF at a time: your computer's PDFs are kept with your record, and a phone gets only the ones you ask for there.",
     "A library of PDFs never holds up your record, and is no longer carried to devices that did not ask for it.",
     "eureferences' library can be kept the same on your devices: eusync carries what each device changed, and its history says it in plain words, such as “3 works changed for eureferences”.",
-    "What eusafe shares with people through a room is part of the small check too: when nothing changed there, nothing is listed for it."
+    "What eusafe shares with people through a room is part of the small check too: when nothing changed there, nothing is listed for it.",
+    "For eusafe's Travel: eusync sends what you share through a room when eusafe asks, says whether it all went, and afterwards forgets its list of those files on that device.",
+    "The run log no longer names eusafe's shared rooms among the folders looked into on a device where eusafe shares nothing through a room."
    ]
   },
   {

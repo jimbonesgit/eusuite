@@ -153,4 +153,23 @@ class CarryFolderTest {
         }
         assertTrue(n >= 15)
     }
+
+    /** Travel on a device that shares through a room (docs/EUSAFE.md §14.30): `with/` goes whole, and nothing else does. */
+    @Test fun whatIsSharedThroughRoomsIsRemovedWholeAndNothingElse() {
+        val root = tmp.newFolder()
+        assertTrue("nothing there: nothing left", CarryFolder.dropRooms(root))
+        assertFalse("and no folder is made for it", File(root, "with").exists())
+        val room = File(root, "with/" + "ab".repeat(12)).apply { mkdirs() }
+        File(root, "with/.on").writeText("")
+        File(room, "room.json").writeText("{\"name\":\"Flat 3\"}")
+        File(room, "c".repeat(32)).mkdirs(); File(room, "c".repeat(32) + "/" + "d".repeat(16) + ".eushare").writeText("ES1 made-up\n")
+        File(root, "backups").mkdirs(); File(root, "backups/one.eubak").writeText("sealed")
+        File(root, "vault").mkdirs(); File(root, "vault/" + "d".repeat(16) + ".eulock").writeText("EL1 made-up\n")
+        assertTrue(CarryFolder.dropRooms(root))
+        assertFalse(File(root, "with").exists())
+        assertEquals("the backups and the vault are not its to remove", setOf("backups", "vault"), root.list()!!.toSet())
+        // and the vault's own sweep still leaves the backups, with or without a rooms folder
+        assertTrue(CarryFolder.dropVault(root))
+        assertEquals(setOf("backups"), root.list()!!.toSet())
+    }
 }

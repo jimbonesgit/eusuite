@@ -184,10 +184,16 @@ fun SharingPage(model: LockModel, back: () -> Unit, go: (Route) -> Unit, fromHom
 @Composable
 internal fun PeopleCarryAsk(model: LockModel) {
     if (!model.platform.eusyncHere || model.peopleCarry != null || model.readOnly || model.people().isEmpty()) return
+    // BACK FROM A TRIP, OR A DEVICE NEW TO THE VAULT (2026-12-22): people here have a room chosen, and it is off on this
+    // device. The same question, in the words of that case; the answer is the same switch.
+    val again = model.roomsToSwitchOn
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("Let eusync carry what you share?") },
-        text = { Text("eusync will carry what you share with people, locked, so offers and changes arrive by themselves. " +
+        title = { Text(if (again) "Switch sharing through a room on again?" else "Let eusync carry what you share?") },
+        text = { Text(if (again) "People you share with have a room chosen in eusync, and on this ${model.platform.deviceWord} sharing through a room is off: " +
+            "it is off after Travel, and on a ${model.platform.deviceWord} that is new to your vault. Until it is on, what they change does not arrive here and what you change does not reach them.\n\n" +
+            "Yes: eusync carries it again, locked, and what was shared comes back by itself. You can change this any time under Sharing."
+        else "eusync will carry what you share with people, locked, so offers and changes arrive by themselves. " +
             "eusync and the storage of the room you share see that something is shared and when, never what.\n\n" +
             "Without it, sharing still works: you hand over a file. You can change this any time under Sharing.") },
         confirmButton = { TextButton(onClick = { model.setPeopleCarry(true) }) { Label("Yes") } },

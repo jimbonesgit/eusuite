@@ -15,7 +15,7 @@ import com.eumeter.seam.EuOffers
  * And, to eumeter alone, Protect's switches for its "What is recorded" (ProtectSwitches).
  */
 class FamilyOffers : EuOffers {
-    override fun offers(ctx: Context): List<String> = EuCarry.offers(ctx) + com.eumeter.seam.EuSwitches.OPS
+    override fun offers(ctx: Context): List<String> { CarryWants.settle(ctx); return EuCarry.offers(ctx) + com.eumeter.seam.EuSwitches.OPS }
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
         // eumeter's "What is recorded": which apps are sealed into backups, and carrying them (ProtectSwitches; eumeter alone)
@@ -25,6 +25,7 @@ class FamilyOffers : EuOffers {
             return com.eumeter.seam.EuSwitches.answer(method, arg, caller,
                 com.eumeter.keys.ui.ProtectSwitches.offers(runner) { ProtectWorker.soon(ctx) })
         }
+        if (method in EuCarry.METHODS) CarryWants.settle(ctx)
         return EuCarry.answer(ctx, method, arg, extras, caller)
     }
 }

@@ -372,6 +372,9 @@ object DeskPrefs {
 
     private fun stateFile(key: String) = File(dir, "sync-state-${key.hashCode()}.json")
 
+    /** Forget a pass's agreements whole, file and all (eusafe's Travel: what was shared through a room, [DeskVault.forgetPeople]). */
+    fun dropSyncState(key: String) { stateFile(key).delete() }
+
     fun loadSyncState(key: String): MutableMap<String, FileState> {
         val out = mutableMapOf<String, FileState>()
         val o = runCatching { JSONObject(stateFile(key).readText()) }.getOrDefault(JSONObject())

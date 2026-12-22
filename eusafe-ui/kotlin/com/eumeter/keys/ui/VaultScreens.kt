@@ -600,6 +600,11 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             NavRow("Sharing", null, (v.owner?.let { model.nameOf(it) } ?: "Someone") + " shares \u201c${v.name}\u201d with you" +
                 (if (model.vault.offered.size > 1) ", and ${model.vault.offered.size - 1} more" else "")) { go(Route.Sharing(fromHome = true)) }
         }
+        // BACK FROM A TRIP (or new to the vault): sharing through a room is off here though people have a room chosen.
+        // News the person must have to get the return right, so in the accent; read from the vault, so a travelling
+        // device (which holds no people) never shows it.
+        if (front && remember(model.vault, model.peopleCarry) { model.roomsToSwitchOn })
+            NavRow("Sharing", null, "Sharing through a room is off on this ${model.platform.deviceWord}: switch it on again") { go(Route.Sharing(fromHome = true)) }
         if (front) {
             // a password found in a breach is news they could not have had: in the accent, on home itself
             if (breached > 0) NavRow("Password health", health.line.ifEmpty { null }, news = "$breached found in known breaches") { model.launch { if (model.confirmSecret()) go(Route.Health()) } }

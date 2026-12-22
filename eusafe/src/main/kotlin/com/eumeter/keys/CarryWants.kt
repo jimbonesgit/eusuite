@@ -31,15 +31,37 @@ object CarryWants {
         sync(ctx)
     }
 
+    /** [who]'s wish is off and was never said (Travel: no "no" is left behind that a person did not say). The door follows. */
+    fun forget(ctx: Context, who: String) {
+        prefs(ctx).edit().remove(who).apply()
+        sync(ctx)
+    }
+
     /** What was said to [who]'s wish: null when it was never said. */
     fun said(ctx: Context, who: String): Boolean? = prefs(ctx).let { if (it.contains(who)) it.getBoolean(who, false) else null }
+
+    /**
+     * The door as the wishes stand. Also asked each time the door answers (FamilyOffers), so an eusafe updated over an
+     * older one, whose door was set before `with/` could be kept out, is right from its first answer.
+     */
+    fun settle(ctx: Context) {
+        val p = prefs(ctx)
+        // (as in [set]: before the vault could be carried there was one wish, Protect's, and the door's own switch said it)
+        if (!p.contains(PROTECT)) p.edit().putBoolean(PROTECT, EuCarry.enabled(ctx) && !p.getBoolean(VAULT, false)).apply()
+        sync(ctx)
+    }
 
     private fun sync(ctx: Context) {
         val p = prefs(ctx)
         val whole = p.getBoolean(PROTECT, false) || p.getBoolean(VAULT, false)
-        val want = whole || p.getBoolean(PEOPLE, false)
+        val people = p.getBoolean(PEOPLE, false)
+        val want = whole || people
         val only = if (whole) null else "with/"
+        // open for the backups or the vault while sharing through a room is off, never said, or taken off for a trip:
+        // `with/` is kept out, so eusync names no room there and brings no collection (it did, until 2026-12-22)
+        val without = if (whole && !people) "with/" else null
         if (EuCarry.only(ctx) != only) EuCarry.setOnly(ctx, only)
+        if (EuCarry.without(ctx) != without) EuCarry.setWithout(ctx, without)
         if (EuCarry.enabled(ctx) != want) EuCarry.setEnabled(ctx, want)
     }
 }

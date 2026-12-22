@@ -15,4 +15,11 @@ class VaultCarryTest {
         assertFalse("nothing of it here", VaultCarry.parse(VaultCarry.State(true, false, null, 12L, "no").toJson())!!.sent)
         assertNull(VaultCarry.parse(null)); assertNull(VaultCarry.parse("{}")); assertNull(VaultCarry.parse("no"))
     }
+
+    @Test fun `whether something shared through a room still waits comes over, and an older eusync that does not say is told apart`() {
+        assertEquals(true, VaultCarry.parse(VaultCarry.State(true, false, false, 12L, people = true).toJson())!!.people)
+        assertEquals(false, VaultCarry.parse(VaultCarry.State(false, false, null, 0L, people = false).toJson())!!.people)
+        assertNull("an eusync from before the question", VaultCarry.parse(VaultCarry.State(true, false, false, 12L, left = false).toJson())!!.people)
+        assertFalse("people" in VaultCarry.State(true, false, false, 12L).toJson())
+    }
 }

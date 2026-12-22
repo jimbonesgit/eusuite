@@ -147,6 +147,16 @@ interface LockPlatform {
      */
     val peopleCarry: Boolean? get() = null
     fun setPeopleCarry(on: Boolean) {}
+    /**
+     * Off, and as if never asked on this device ([peopleCarry] null again): Travel, which may leave no "no" behind
+     * that a person never said. The plain question is then asked again when there is someone to share with.
+     */
+    fun forgetPeopleCarry() = setPeopleCarry(false)
+    /**
+     * Remove `with/` whole ([com.eumeter.keys.core.CarryFolder.dropRooms]), whether eusync is here now or not: Travel
+     * must not leave a folder that an eusync since removed once filled. True when nothing of it is left.
+     */
+    fun dropRooms(): Boolean = carryDir()?.let { com.eumeter.keys.core.CarryFolder.dropRooms(it) } ?: true
 
     /**
      * Ask eusync about the vault kept with it ([com.eumeter.common.VaultCarry]): [carry] it now, both ways, or only how
@@ -1822,6 +1832,33 @@ class LockModel(
         return s?.left == true
     }
 
+    /**
+     * TRAVEL ON A DEVICE THAT SHARES THROUGH A ROOM (Jim, 2026-12-22; docs/EUSAFE.md §14.30). eusync carries what is
+     * shared with people through `with/` in eusafe's carry folder; left there, that folder said that this device
+     * shared something. Travel takes it off too: eusync is first asked to send what waits there for the room, then
+     * "through a room" is switched off as if never asked, and the folder is removed.
+     */
+    val sharesThroughRooms: Boolean get() = platform.eusyncHere && peopleCarry == true
+
+    /**
+     * Travel stopped because what is shared through a room could not be sent first: why, as whole sentences, for the
+     * page to show beside the person's choice to go on all the same. Null otherwise. Nothing was taken off.
+     */
+    var travelWaits: String? by mutableStateOf(null); private set
+    fun clearTravelWaits() { travelWaits = null }
+
+    /**
+     * Sharing through a room is not on here though people of this vault have a room chosen: this device is back from a
+     * trip, or new to the vault. Read from the vault itself, never from a note kept about a trip (a travelling vault
+     * holds no people, so this is false there). The home page and the plain question say it.
+     */
+    val roomsToSwitchOn: Boolean get() = platform.eusyncHere && peopleCarry == null && !readOnly &&
+        (session?.let { s -> s.people().any { (_, p) -> s.roomOf(p.eKey).isNotEmpty() } } ?: false)
+
+    private suspend fun roomsBack(s: com.eumeter.keys.core.VaultSession) = withContext(Dispatchers.IO) {
+        runCatching { platform.setPeopleCarry(true); s.roomsDir = platform.roomsDir(); s.refresh() }
+    }.also { peopleCarry = platform.peopleCarry }
+
     /** (under the vault's lock) */
     private fun travelVault(): String? {
         val r = record ?: return "eusafe is locked."
@@ -1836,11 +1873,13 @@ class LockModel(
      * Take everything but [keep] off this device ([VaultSession.travel]). The record lets go of the folder
      * FIRST; if the vault then refuses (nothing was removed), the record is put back as it was.
      */
-    fun travel(keep: Set<String>, then: () -> Unit) = work {
+    fun travel(keep: Set<String>, leaveWaiting: Boolean = false, then: () -> Unit) = work {
         val s = session ?: return@work
         val r = record ?: return@work
+        travelWaits = null
         (travelEusync() ?: travelVault())?.let { fail(it); return@work }
         val eusyncToo = platform.eusyncHere
+        val rooms = sharesThroughRooms
         if (eusyncToo) {
             // everything must be in the record's folder, said freshly by eusync, before anything is let go of
             if (withEusync) {
@@ -1848,16 +1887,56 @@ class LockModel(
                 if (st?.sent != true) { fail("Not done, and nothing was taken off: eusync could not send all of your vault just now" + (st?.why?.let { " ($it)" } ?: "") + ". Try again when it can."); return@work }
                 travelVault()?.let { fail(it); return@work }
             }
+            // WHAT IS SHARED THROUGH A ROOM is sent before its folder goes: what this device wrote for the people it
+            // shares with must be in their room's storage, said freshly by eusync. After the last look of the vault
+            // above (a look can set a line down for the room), and nothing looks again before the folder is removed.
+            // [leaveWaiting]: the person was told it could not be sent and chose to go on; the lines are in the
+            // vault's folder (checked above) and go to the room when sharing through it is on again.
+            if (rooms && !leaveWaiting) {
+                val st = eusyncSettled(eusyncAct(com.eumeter.common.VaultCarry.PEOPLE))
+                val no = when {
+                    st == null -> "eusync on this ${platform.deviceWord} did not answer, so eusafe cannot tell whether everything you share through a room has reached the people you share with"
+                    st.people == null -> "eusync on this ${platform.deviceWord} is an older one and cannot say whether everything you share through a room has reached the people you share with"
+                    st.people == true -> "eusync could not send everything you share through a room just now" + (st.why?.let { " ($it)" } ?: "")
+                    else -> null
+                }
+                if (no != null) {
+                    travelWaits = "$no. Nothing was taken off. Something you changed in what you share may not have reached the others yet. " +
+                        "It is not lost: it is in your vault's folder, and it reaches them when you are back and sharing through a room is on again. Until then they do not have it."
+                    fail("Not done, and nothing was taken off: $no."); return@work
+                }
+            }
             if (!eusyncLeaves()) {
                 eusyncAct(com.eumeter.common.VaultCarry.TAKE)
                 fail("Not done, and nothing was taken off: eusync could not let go of the locked copy of your vault it keeps on this ${platform.deviceWord}."); return@work
             }
         }
+        // THROUGH A ROOM: off for the trip, as if never asked here, and its folder removed, BEFORE the vault is cut
+        // down. A stop between the two leaves a whole vault with sharing through a room off, which the home page
+        // says and one press puts right; the other order could leave a small vault beside a folder that says more.
+        // (Also where eusync is gone and the folder it once filled is still here, or the switch is off and an old folder
+        // stayed: the folder goes on every Travel. Only a switch that was ON is forgotten: a "no" said here stays a no.)
+        val wasOn = platform.peopleCarry == true
+        val gone = withContext(Dispatchers.IO) { runCatching {
+            if (wasOn) platform.forgetPeopleCarry()
+            s.roomsDir = null
+            platform.dropRooms()
+        }.getOrDefault(false) }
+        peopleCarry = platform.peopleCarry
+        if (!gone || peopleCarry == true) {
+            if (wasOn) { roomsBack(s); adopt(s) }
+            if (eusyncToo) eusyncAct(com.eumeter.common.VaultCarry.TAKE)
+            fail("Not done, and nothing was taken off: eusafe could not remove the folder of what you share through a room from this ${platform.deviceWord}."); return@work
+        }
+        // eusync is told once more that this device has let go: it now finds that folder closed to it, and forgets its
+        // own list of the shared files it carried here (it does the same at its next run if this ask does not reach it)
+        if (eusyncToo && wasOn) eusyncAct(com.eumeter.common.VaultCarry.LEAVE)
         val again = if (r.folderRef == EUSYNC_REF || (eusyncToo && r.folderRef.isEmpty())) "Keep it with eusync again (Home › Your other devices)" else "Choose the folder again (Settings › Recovery)"
         val away = r.copy(folderRef = "", folderLabel = "", recent = r.recent.filter { it in keep })
         platform.saveDevice(away); record = away
         val t = try { s.travel(keep) } catch (e: IllegalStateException) {
             platform.saveDevice(r); record = r
+            if (wasOn) { roomsBack(s); adopt(s) }
             if (eusyncToo) eusyncAct(com.eumeter.common.VaultCarry.TAKE)
             fail("Not done, and nothing was taken off: ${e.message}."); return@work
         } catch (e: Exception) {
@@ -1866,8 +1945,9 @@ class LockModel(
                 "$again and start over."); return@work
         }
         // eusafe's own folder for eusync held the whole vault too: emptied of it, now that eusync neither reads nor fills it
-        if (eusyncToo) {
-            val left = withContext(Dispatchers.IO) { runCatching { platform.carryDir()?.let { com.eumeter.keys.core.CarryFolder.dropVault(it) } ?: true }.getOrDefault(false) }
+        // (the folder of what is shared through a room once more: a pass of eusync's that was under way when it was removed may have set a file down since)
+        run {
+            val left = withContext(Dispatchers.IO) { runCatching { (platform.carryDir()?.let { !eusyncToo || com.eumeter.keys.core.CarryFolder.dropVault(it) } ?: true) && platform.dropRooms() }.getOrDefault(false) }
             if (!left) { session = t; adopt(t); fail("Not finished: eusafe could not empty its own folder for eusync, so this ${platform.deviceWord} still holds more than you chose. $again and start over."); return@work }
         }
         session = t

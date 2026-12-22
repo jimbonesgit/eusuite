@@ -44,14 +44,31 @@ object EuCarry {
     fun setOnly(ctx: Context, prefix: String?) = prefs(ctx).edit().apply { if (prefix == null) remove("only") else putString("only", prefix) }.apply()
     fun only(ctx: Context): String? = prefs(ctx).getString("only", null)
 
+    /**
+     * Keep one folder of the carry folder ("with/") out of a door that is otherwise whole, or null for none (the
+     * default). The other half of [setOnly], for the same kind of app: a part whose own switch is off (or was never
+     * said) while another part is carried. It is not listed, read, written or deleted through the door, and hello
+     * says so ([NOT_MARK]) so that eusync does not try. (2026-12-22: eusafe's backups carried, sharing through a room
+     * never said yes to or taken off for a trip, and eusync still wrote the rooms' names and collections into `with/`.)
+     */
+    fun setWithout(ctx: Context, prefix: String?) = prefs(ctx).edit().apply { if (prefix == null) remove("without") else putString("without", prefix) }.apply()
+    fun without(ctx: Context): String? = prefs(ctx).getString("without", null)
+
+    /** Does a door narrowed to [only] and kept out of [without] let [relpath] through? */
+    fun lets(only: String?, without: String?, relpath: String?): Boolean =
+        relpath != null && (only == null || relpath.startsWith(only)) && (without == null || !relpath.startsWith(without))
+
     /** What to list in hello when on. */
-    fun offers(ctx: Context): List<String> = if (!enabled(ctx)) emptyList() else METHODS + listOfNotNull(only(ctx)?.let { "$ONLY_MARK$it" })
+    fun offers(ctx: Context): List<String> = if (!enabled(ctx)) emptyList() else
+        METHODS + listOfNotNull(only(ctx)?.let { "$ONLY_MARK$it" }, without(ctx)?.let { "$NOT_MARK$it" })
     /**
      * Said in hello beside the methods when the door is narrowed ([setOnly]): "carryOnly:with/". eusync then carries
      * only that part through the door and keeps the rest in its own folder (2026-12-21, a hostile pass: told nothing,
      * it wrote the vault's files into a door that refuses them, and every vault and family pass failed).
      */
     const val ONLY_MARK = "carryOnly:"
+    /** Said in hello when a part is kept out ([setWithout]): "carryNot:with/". eusync then runs no pass for that part. */
+    const val NOT_MARK = "carryNot:"
 
     /** The file [relpath] names inside the folder, or null when it would step outside it. */
     fun resolve(root: File, relpath: String?): File? {
@@ -79,9 +96,10 @@ object EuCarry {
         if (method !in METHODS || !enabled(ctx) || caller != EuApps.EUSYNC.androidPackage) return null
         val root = root(ctx).apply { mkdirs() }
         val only = only(ctx)
-        if (only != null && method != "carryList" && arg?.startsWith(only) != true) return null
+        val without = without(ctx)
+        if ((only != null || without != null) && method != "carryList" && !lets(only, without, arg)) return null
         return when (method) {
-            "carryList" -> Bundle().apply { putString("files", list(root).entries.filter { only == null || it.key.startsWith(only) }.joinToString("\n") { "${it.key}\t${it.value}" })
+            "carryList" -> Bundle().apply { putString("files", list(root).entries.filter { lets(only, without, it.key) }.joinToString("\n") { "${it.key}\t${it.value}" })
                 // large files lent in pieces: a line each, and not one a piece (CarryLent)
                 if (only == null) CarryLent.pack(root).takeIf { it.isNotEmpty() }?.let { putString("lent", it) }
             }

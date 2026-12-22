@@ -102,7 +102,7 @@
     },
     {
      "title": "Travel",
-     "text": "Before a trip, choose what stays on this device. The rest leaves it, with nothing in eusafe here saying it exists; eusync lets go of its copy too. It comes back when you choose your backup folder, or eusync, again."
+     "text": "Before a trip, choose what stays on this device. The rest leaves it, what you share with people included, with nothing in eusafe here saying it exists; eusync lets go of its copy too. It comes back when you choose your backup folder, or eusync, again, and eusafe then offers to switch sharing back on."
     },
     {
      "title": "Share an entry",
@@ -218,7 +218,8 @@
   "Sharing and importing are new and little tried. Keep your old password manager until you have checked what came over.",
   "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password.",
   "Authy, Microsoft Authenticator and Duo cannot write their codes to a file, so those codes cannot be brought over; set each one up again from the site.",
-  "Travel with eusync on the device needs a current eusync, and has not been tried on real devices yet. eusync stays signed in on the trip unless you sign it out.",
+  "Travel with eusync on the device needs a current eusync, and has not been tried on real devices yet. eusync stays signed in on the trip unless you sign it out, and its own history still says what it carried.",
+  "While you travel, what the people you share with change does not reach that device, and what you change there does not reach them, until you are back and switch sharing through a room on again.",
   "Quick find copies; it does not type into other programs' windows.",
   "Trusted people's pieces work with no asking and no waiting time: enough of them together can open your vault at once. A piece cannot be taken back.",
   "Codes from other apps, Travel, quick find, SSH keys, the terminal command, trusted people and letting a new device in are new: tested by program, not yet used on a real phone or seen on a real screen."
@@ -264,6 +265,8 @@
     "Entries, codes and boxes of words have the family's corner, a little rounder than before. In Travel, \"Take the rest off this phone\" is a quiet button until its confirm.",
     "Trusted people: where their pieces are typed back, eusafe says how many people are needed, how many are still to come, and on whose phone or computer to do it.",
     "What you share with someone through a room of eusync's is checked for nearly nothing while nothing changes. A change still goes with the next sync.",
+    "Travel also takes what you share through a room off the device. eusync first sends what you last changed; if it cannot, eusafe tells you and takes nothing off unless you say so. Back home, eusafe's first page offers to switch sharing through a room on again, and everything returns.",
+    "On a phone, eusync can no longer put the names of your shared rooms into eusafe's folder before you have said yes to sharing through a room.",
     "The search field is the same in every eu app now: a rounded field with the search sign, a quiet hint of what it looks for, and a × that empties it. What it looks for is said inside the field."
    ]
   },

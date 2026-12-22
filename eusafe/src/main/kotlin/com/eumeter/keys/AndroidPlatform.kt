@@ -214,6 +214,8 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     override val peopleCarry: Boolean? get() = CarryWants.said(ctx, CarryWants.PEOPLE)
     override fun setPeopleCarry(on: Boolean) = CarryWants.set(ctx, CarryWants.PEOPLE, on)
+    override fun forgetPeopleCarry() = CarryWants.forget(ctx, CarryWants.PEOPLE)
+    override fun dropRooms(): Boolean = com.eumeter.keys.core.CarryFolder.dropRooms(com.eumeter.seam.EuCarry.root(ctx))
 
     override fun openEusync(): Boolean = runCatching {
         val pkg = com.eumeter.common.EuApps.EUSYNC.androidPackage ?: return false
