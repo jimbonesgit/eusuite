@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -125,6 +124,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.grid.freeRightClick
 import com.eumeter.ui.files.FileKinds
 import com.eumeter.ui.files.counted
@@ -1310,7 +1310,7 @@ private fun Modifier.ticks(acts: RowActs, i: Item, side: Boolean, over: androidx
  */
 @Composable
 private fun TickCircle(name: String, hot: Boolean, modifier: Modifier = Modifier, ticked: Boolean = false, firm: Boolean = false) {
-    val round = RoundedCornerShape(50)
+    val round = EuShapes.Pill
     if (ticked) Box(modifier.size(TICK_SIZE).clip(round).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.Check, "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
     }
@@ -1351,7 +1351,7 @@ private fun RenameInPlace(acts: RowActs, i: Item, style: androidx.compose.ui.tex
     }
     LaunchedEffect(i.loc) { runCatching { focus.requestFocus() } }
     val ink = MaterialTheme.colorScheme.onSurface
-    val shape = RoundedCornerShape(6.dp)
+    val shape = EuShapes.Small
     Column(modifier, horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
         androidx.compose.foundation.text.BasicTextField(value = name, onValueChange = { name = it; said = null }, singleLine = true,
             textStyle = style.copy(color = ink, textAlign = if (center) TextAlign.Center else TextAlign.Start,
@@ -1517,7 +1517,7 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
         }
         // the star is its own switch: a tap takes it off again (GNOME's star column); with columns its place is kept
         if (starred) Icon(Icons.Outlined.Star, "Starred — tap to unstar", tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 4.dp).size(28.dp).clip(RoundedCornerShape(50)).clickable { acts.unstar(i) }.padding(6.dp))
+            modifier = Modifier.padding(start = 4.dp).size(28.dp).clip(EuShapes.Pill).clickable { acts.unstar(i) }.padding(6.dp))
         else if (cols != null) Spacer(Modifier.width(32.dp))
         if (cols == null) {
             // while another app is choosing, a file of a kind it didn't ask for says so instead of looking pickable

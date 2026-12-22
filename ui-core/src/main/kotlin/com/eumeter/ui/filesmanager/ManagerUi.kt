@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -123,6 +122,7 @@ import com.eumeter.ui.files.core.Tree
 import com.eumeter.ui.files.counted
 import com.eumeter.ui.files.humanSize
 import kotlinx.coroutines.launch
+import com.eumeter.look.EuShapes
 
 // THE EUFILES SCREENS — shared by the phone app (eufiles/) and the desktop
 // app (eufiles-desktop/) through [FilesHost]. Moved here from the Android
@@ -1006,7 +1006,7 @@ internal fun NavRow(icon: ImageVector, title: String, sub: String?, accent: Bool
 
 @Composable
 internal fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(16.dp),
+    Column(Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 

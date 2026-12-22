@@ -24,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import com.eumeter.look.EuShapes
 
 /**
  * WHERE YOU ARE, AND THE WAY UP (docs/EUFILES_RECORD_OPS.md §7.2): ⌂ (eufiles'
@@ -128,7 +128,7 @@ internal fun PathBar(path: String, editing: Boolean, seed: String?, onEditing: (
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onGo(text.text.trim()) }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(36.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, EuShapes.Small)
                 .focusRequester(focus)
                 // back to the crumbs as soon as the focus has gone elsewhere — quietly, nothing to close
                 .onFocusChanged { if (it.isFocused) had = true else if (had) onEditing(false) }

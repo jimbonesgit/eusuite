@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.core.Catalog
 import com.eumeter.ui.files.core.FolderLink
 import com.eumeter.ui.files.core.InvEntry
@@ -77,7 +77,7 @@ fun FolderLinkPicker(catalog: Catalog, current: FolderLink?, onPick: (FolderLink
                     val s = inv.source
                     val on = current?.deviceId == s.deviceId && current.folderUid == s.uid
                     Row(Modifier.fillMaxWidth().clickable { onPick(FolderLink(s.deviceId, s.uid, s.name)) }
-                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface, EuShapes.Small)
                         .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
@@ -99,7 +99,7 @@ fun FolderLinkPicker(catalog: Catalog, current: FolderLink?, onPick: (FolderLink
 @Composable
 fun LinkedFolderStrip(catalog: Catalog, link: FolderLink, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val inv = catalog.inventoryOf(link)
-    Row(modifier.fillMaxWidth().clickable(onClick = onClick).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+    Row(modifier.fillMaxWidth().clickable(onClick = onClick).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), EuShapes.Small)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(10.dp))

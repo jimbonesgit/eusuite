@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.ui.files.FileKind
 import com.eumeter.ui.files.FileKinds
 import kotlinx.coroutines.Dispatchers
@@ -324,7 +324,7 @@ internal fun hasThumb(i: Item) = !i.isDir && FileKinds.of(i.name, i.mime).let { 
 internal fun ItemThumb(lib: FilesHost, i: Item, size: Dp, selected: Boolean = false, iconSize: Dp = 24.dp) {
     if (selected) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(minOf(size, 32.dp)).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(minOf(size, 32.dp)).clip(EuShapes.Pill).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Check, "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
@@ -343,7 +343,7 @@ internal fun ItemThumb(lib: FilesHost, i: Item, size: Dp, selected: Boolean = fa
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val p = pic
-        if (p != null) Image(p, null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(if (size > 48.dp) 12.dp else 6.dp)))
+        if (p != null) Image(p, null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(if (size > 48.dp) EuShapes.Card else EuShapes.Small))
         else Icon(itemIcon(i), null, modifier = Modifier.size(iconSize),
             tint = if (i.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -537,7 +537,7 @@ private fun SideRow(e: SideEntry, onClick: () -> Unit, onNewTab: (() -> Unit)? =
     val newTab by androidx.compose.runtime.rememberUpdatedState(onNewTab)
     val canMenu = onArrange != null
     Box {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(10.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(EuShapes.Small)
         .background(if (lit) MaterialTheme.colorScheme.primaryContainer else if (e.on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
         .then(drop)
         .then(if (grip != null) Modifier else Modifier
@@ -561,7 +561,7 @@ private fun SideRow(e: SideEntry, onClick: () -> Unit, onNewTab: (() -> Unit)? =
             fontWeight = if (e.bold) FontWeight.SemiBold else null, modifier = Modifier.weight(1f),
             color = if (e.dim) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
         if (e.eject != null && grip == null) Icon(Icons.Outlined.Eject, "Eject", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(50)).clickable(onClick = e.eject).padding(5.dp))
+            modifier = Modifier.size(28.dp).clip(EuShapes.Pill).clickable(onClick = e.eject).padding(5.dp))
     }
     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
         @Composable fun entry(label: String, run: () -> Unit) = com.eumeter.look.EuMenuItem(text = { Text(label) }, onClick = { menu = false; run() })
@@ -584,7 +584,7 @@ internal fun PlaceTiles(places: List<BrowseRoot>, onBrowse: (Loc) -> Unit) {
         places.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { r ->
-                    Column(Modifier.weight(1f).padding(4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    Column(Modifier.weight(1f).padding(4.dp).clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable { onBrowse(r.loc) }.padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(rootIcon(r.kind), null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(6.dp))
@@ -603,9 +603,9 @@ internal fun RecentStrip(lib: FilesHost, items: List<Item>, onOpen: (Item) -> Un
     Row(Modifier.fillMaxWidth().horizontalScrollable().padding(horizontal = 16.dp, vertical = 4.dp)) {
         items.forEach { i ->
             // a recent file is dragged out from here as from its folder (attached to a message, put in a page…)
-            Column(Modifier.width(96.dp).padding(4.dp).clip(RoundedCornerShape(12.dp)).then(lib.dragSource(copyOnly = false) { listOf(i) }).clickable { onOpen(i) }.padding(4.dp),
+            Column(Modifier.width(96.dp).padding(4.dp).clip(EuShapes.Card).then(lib.dragSource(copyOnly = false) { listOf(i) }).clickable { onOpen(i) }.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(80.dp).clip(EuShapes.Card).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                     ItemThumb(lib, i, 80.dp, iconSize = 32.dp)
                 }
                 Spacer(Modifier.height(4.dp))

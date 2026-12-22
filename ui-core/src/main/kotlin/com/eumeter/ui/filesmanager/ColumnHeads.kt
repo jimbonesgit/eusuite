@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSort
 
 /** What sits after the columns on each row: the rename's place (36), the star's (32) and the ⋮ (44), and the row's end (4). */
@@ -68,7 +68,7 @@ internal fun ColumnHeads(sort: EuSort<SortBy>, widths: Map<ListColumns.Col, Int>
             Spacer(Modifier.width(lead - 8.dp))
             for (c in drawn.cols) {
                 val on = sort.key == c.sort
-                Row(Modifier.width(drawn.of(c).dp + if (c == ListColumns.Col.NAME) 8.dp else 0.dp).height(32.dp).clip(RoundedCornerShape(6.dp))
+                Row(Modifier.width(drawn.of(c).dp + if (c == ListColumns.Col.NAME) 8.dp else 0.dp).height(32.dp).clip(EuShapes.Small)
                     .clickable { onSort(c) }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(labelOf(c), style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.SemiBold else null,
                         color = if (on) MaterialTheme.colorScheme.onSurface else muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -168,7 +168,7 @@ internal fun SidewaysBar(state: androidx.compose.foundation.ScrollState) {
             }
         }) {
             Box(Modifier.align(Alignment.CenterStart).offset { androidx.compose.ui.unit.IntOffset(at().toInt(), 0) }
-                .width(with(LocalDensity.current) { thumb().toDp() }).height(6.dp).clip(RoundedCornerShape(3.dp))
+                .width(with(LocalDensity.current) { thumb().toDp() }).height(6.dp).clip(EuShapes.Pill)
                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (held) 0.7f else 0.35f)))
         }
     }
@@ -177,7 +177,7 @@ internal fun SidewaysBar(state: androidx.compose.foundation.ScrollState) {
 /** A link's mark: a small chain over the corner of its picture (GNOME's link emblem). */
 @Composable
 internal fun LinkMark(modifier: Modifier = Modifier) {
-    Box(modifier.size(16.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+    Box(modifier.size(16.dp).clip(EuShapes.Pill).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.Link, "Link", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
     }
 }

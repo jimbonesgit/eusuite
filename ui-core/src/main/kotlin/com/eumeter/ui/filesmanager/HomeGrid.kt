@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -57,6 +56,7 @@ import com.eumeter.ui.grid.PanelGridItem
 import com.eumeter.ui.grid.PanelGridLayout
 import com.eumeter.ui.grid.UndoChip
 import com.eumeter.ui.model.PanelBox
+import com.eumeter.look.EuShapes
 
 // ──────────────────────────────────────────────────────────────────────────────
 // EUFILES' HOME AS TILES (Jim, 2026-11-23; docs/GRID_PRINCIPLE.md).
@@ -231,7 +231,7 @@ internal fun ArrangeHome(
                 if (off.isNotEmpty()) {
                     Text("Not on home", Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                     for (p in off) Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        Modifier.fillMaxWidth().clip(EuShapes.Small)
                             .clickable(role = Role.Button, onClickLabel = "Put ${titleOf(p.key)} back on home") { picked = emptySet(); change(HomeLayout.added(cells, parts, p.key), "Undo") }
                             .heightIn(min = 48.dp).padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
