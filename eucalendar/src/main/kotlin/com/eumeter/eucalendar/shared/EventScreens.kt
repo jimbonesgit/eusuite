@@ -235,7 +235,7 @@ private fun plainKind(r: Rrule?, start: LocalDate): String = when {
  * deleted from its page, not changed by itself (v1).
  */
 @Composable
-internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: LocalDate, done: (saved: Boolean) -> Unit) {
+internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: LocalDate, at: LocalTime? = null, done: (saved: Boolean) -> Unit) {
     val host = LocalCalHost.current
     val c = MaterialTheme.colorScheme
     val own = store.ownCalendars
@@ -244,17 +244,18 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
     val endOf = event?.endOrDefault
     var title by remember { mutableStateOf(event?.summary.orEmpty()) }
     var allDay by remember { mutableStateOf(event?.allDay ?: false) }
-    val nextHour = remember { LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0) }
+    // a new event starts at the slot pressed in a column of hours ([at]), else at the next whole hour
+    val nextHour = remember { at ?: LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0) }
     // A NEW EVENT IS ADDED TO THE PERSON'S DAY [day]: a time before that day ends is on the next calendar date
     // (01:00 added to Saturday is written Sunday 01:00), and the fields show that real date. The date follows
     // the time this way until the person picks a date by hand.
     val dayEnd = store.dayEnd
-    fun clockDate(t: LocalTime) = com.eumeter.eucalendar.core.Agenda.clockDate(day, t, dayEnd)
     var dateFollows by remember { mutableStateOf(event == null) }
-    var startDate by remember { mutableStateOf(iso(startOf?.date ?: clockDate(nextHour))) }
+    val fresh = remember { com.eumeter.eucalendar.core.EditWhen.fresh(day, nextHour, dayEnd) }
+    var startDate by remember { mutableStateOf(iso(startOf?.date ?: fresh.startDate)) }
     var startTime by remember { mutableStateOf(hhmm(startOf?.time ?: nextHour)) }
     // an all-day event's kept end is the day AFTER its last day: the field shows the last day
-    var endDate by remember { mutableStateOf(iso(if (event?.allDay == true) endOf!!.date.minusDays(1) else endOf?.date ?: clockDate(nextHour).let { if (nextHour.hour == 23) it.plusDays(1) else it })) }
+    var endDate by remember { mutableStateOf(iso(if (event?.allDay == true) endOf!!.date.minusDays(1) else endOf?.date ?: fresh.endDate)) }
     var endTime by remember { mutableStateOf(hhmm(endOf?.time ?: nextHour.plusHours(1))) }
     var place by remember { mutableStateOf(event?.location.orEmpty()) }
     var note by remember { mutableStateOf(event?.description.orEmpty()) }
@@ -333,16 +334,10 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
                 if (was != null && now != null && end != null) endDate = iso(end.plusDays(java.time.temporal.ChronoUnit.DAYS.between(was, now)))
                 startDate = d; dateFollows = false
             }, onTime = { t ->
-                // still on the day it was added to: a time after midnight takes the next calendar date, and the end goes with it
-                val wasDate = dateOf(startDate); val picked = timeOf(t)
-                if (dateFollows && !allDay && wasDate != null && picked != null) clockDate(picked).let { d ->
-                    if (d != wasDate) { dateOf(endDate)?.let { e -> endDate = iso(e.plusDays(java.time.temporal.ChronoUnit.DAYS.between(wasDate, d))) }; startDate = iso(d) }
-                }
-                val was = timeOf(startTime); val now = timeOf(t); val end = timeOf(endTime)
-                if (was != null && now != null && end != null && startDate == endDate) {
-                    val moved = end.plusMinutes(java.time.Duration.between(was, now).toMinutes())
-                    // only while it stays inside the day: a length is never wrapped round midnight unasked
-                    if (moved > now) endTime = hhmm(moved)
+                val w = com.eumeter.eucalendar.core.EditWhen.of(startDate, startTime, endDate, endTime, dateFollows)
+                val picked = timeOf(t)
+                if (w != null && picked != null) w.withStartTime(picked, day, dayEnd, allDay).let { n ->
+                    startDate = iso(n.startDate); endDate = iso(n.endDate); endTime = hhmm(n.endTime)
                 }
                 startTime = t
             })

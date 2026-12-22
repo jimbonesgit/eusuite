@@ -19,6 +19,10 @@
      "text": "Swipe from month to month or jump to any; pull the day up or down to give it more or less room under the month."
     },
     {
+     "title": "Week and day by the hour",
+     "text": "Each day a column from when your day starts to when it ends, so a late night is one block under its evening. The hours are the real clock's, the line at 00:00 names the date that begins there, and a press on an empty half hour adds an event."
+    },
+    {
      "title": "All calendars in one space",
      "text": "Yours, imported ones and the phone's, each with its dot and switch."
     },
@@ -126,7 +130,7 @@
   "It shows no notification of its own: a reminder is handed to eumeter or eutime from the event's page.",
   "The phone's other calendars can be seen but not changed here.",
   "It does not sync with an online calendar. Bring in a newer file instead.",
-  "There is no week page yet."
+  "A block in the week or the day cannot be dragged to another time yet: open it and edit."
  ],
  "source": "eucalendar",
  "builton": "",
@@ -150,12 +154,18 @@
    "file": "eucalendar-eumeter.webp",
    "where": "phone",
    "caption": "Your events in eumeter's calendar, under the greeting"
+  },
+  {
+   "file": "eucalendar-week.webp",
+   "where": "computer",
+   "caption": "The week by the hour: Saturday night whole under Saturday, and the line where Sunday begins"
   }
  ],
  "new": [
   {
    "date": "2026-12-21",
    "items": [
+    "A week page and a day page drawn by the hour, from the start of your day to its end: a party from 22:00 to 03:00 is one block, and the night the clocks change is as long as it really is.",
     "The calendar's day is your day: set when it ends (with eumeter, its day change time) and anything before that hour is shown with the evening before, in the month, the day and eumeter's small calendar.",
     "A time after midnight shown under the day before always carries its real weekday, as in “Sun 01:00”, and an event's page gives its real date first.",
     "An event added to a late hour of a day is written on the next date, and the editor says so before you save.",

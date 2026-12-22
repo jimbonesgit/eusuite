@@ -146,8 +146,7 @@ Calendars page; nothing is added unasked.
 - **VTIMEZONE** blocks are not written for own events: times carry an IANA zone name, which every current calendar
   reads. Imported files keep their own.
 - Attendees, invitations, free/busy, tasks (VTODO is kept in the file, not shown).
-- A week view, and a day drawn as a column of hours (so §11's "the day column runs 04:00 to 04:00" has nothing to
-  apply to yet: the day is a list, in the order of the person's day); search; a home-screen widget; eusafe backup and eusync carrying of eucalendar's folder.
+- Dragging a block to move it or change its length (§12); search; a home-screen widget; eusafe backup and eusync carrying of eucalendar's folder.
 - Registering the app's icon with eumeter's and euhome's family icon lists (waits for the mark).
 
 ## 7. The mark: K2 (Jim, 2026-12-09)
@@ -287,5 +286,65 @@ the dial. The clock's hiding (eumeter's "Hide the clock") covers the marked time
 10. eumeter's glance now lights the person's today (before the day change it is still yesterday's date). Right for
     eumeter's own greeting calendar too? Recommended: yes, it is what the rest of eumeter already does.
 11. Alone, after "Not for me", the day view shows nothing about the day's end (Settings still has it). Recommended: keep.
-12. A week page and a day drawn by the hour (04:00 to 04:00, a late night one unbroken block) are not built.
-    Wanted next? Recommended: yes, as its own piece; the placing it needs is done.
+12. (Built the same day: §12.)
+
+## 12. The week and the day as columns of hours (2026-12-21/22)
+
+The lead's call within Jim's words of §11 ("where/how things are shown should reflect this"): a week page and a day
+page, each day a column that runs **from the person's day start to the next** (04:00 to 04:00 when the day ends at
+04:00), so a late night is one unbroken block under the evening it belongs to.
+
+- **Three views, one control.** Month (the month with the day's list, as it was), Week, Day: eu-look `EuViewPick`, three
+  glyphs in one pill, the chosen one lit, in that order (the widest first, never by name). In a bar 720 dp wide or more
+  it stands in the top bar; in a narrower one (a phone) it is the gear's first row. The view is kept (`view` in
+  `calendars.json`). The bar's arrows step by what is shown (a month, a week, a day), a sideways drag turns the page
+  (`EuEndlessPager`), "Today" comes back, and a press on a day's name in the week looks at that day alone.
+- **Real elapsed time** (`core/Hours.kt`): an hour of the column is an hour that passes, 44 dp. So the night the
+  clocks go forward is a column of 23 hours with no 02:00, and the night they go back one of 25 with 02:00 twice. In
+  the day page its head says so ("25 hours long: the clocks go back."); in the week, a column whose hours are not the
+  scale's writes its own over its lines.
+- **The scale is the real clock** (… 22, 23, **00**, 01, 02, 03), and **where the clock's date turns is said on the
+  line itself**: a stronger line at 00:00 with a small mark on it, "Sun 27", over everything in the column, in every
+  column. A block's own words are the day list's ("Sun 01:00 – 03:10"), shown where the block is wide and tall enough
+  to read them; a slim block (a phone's week) shows what fits of its title on one line, and opens its page on a press.
+- **All day on top**: each day's all-day rows, and the timed ones that fill the whole day, in a strip over the
+  columns (two, then "+n").
+- **Overlapping rows side by side**: rows that touch form a group, each takes the first free lane, all of a group
+  are as wide as the group needs. A thing with no length (a reminder, an alarm of eumeter's) is given half an hour of
+  room. A row that began before the day or goes on after it runs to the column's edge.
+- **eumeter's alarms and reminders** stand in the columns as in the other views, quieter, and open their own page.
+- **A press on an empty half hour adds an event there**, written on the date the clock has at that hour: 02:30
+  pressed in Saturday's column opens the editor on Sunday 02:30, with its line ("This is Sunday … on the clock, and
+  is written so. It is shown in Saturday's night …") before Save.
+- **It opens on the morning** (07:00), or an hour and a half before now when today is on show; the small hours are a
+  scroll away. Now is a line across today's column (not while eumeter hides the clock).
+- **Not built: dragging a block to move it or resize it.** Done properly it needs a hold to pick up (so the
+  column still scrolls and the page still turns under a finger), snapping to the quarter hour, the real date said
+  while it moves, the choice "this day or every day" for a repeat, and Undo. Left out rather than done by halves.
+
+**The editor's date follows its time** is now a plain thing of its own (`core EditWhen`: `fresh`, `withStartTime`,
+`withStartDate`, `shownUnder`), which the editor calls and `HoursTest` drives step by step: added on Saturday at
+22:00, moved to 01:00 (Sunday, the end with it), to 04:00 (Saturday again), a date picked by hand (it no longer
+follows), an existing event (never moves), all day (nothing to follow).
+
+**Checked.** `HoursTest` (9 tests: the scale and its date turn, both clock-change nights, the late night as one
+block, lanes, moments and cuts and the strip, a press's half hour and date, the week's days, the editor's date).
+`PersonDayScenesTest` draws the week and the day at a phone's size and a window's, the week the clocks go forward
+and the day they go back, and presses an empty half hour of Saturday's small hours and Save: the event written is
+Sunday 02:30 and stands in Saturday's column. The pictures were looked at; two faults they showed were put right
+(titles broken letter by letter in a phone's slim blocks; a clock-change column's own hours hidden under a block).
+
+**Not tried.** A phone, an emulator, a real window. The time dial itself was not pressed in a test (the function
+under it is driven). The scenes run in this computer's zone; the clock-change pictures show a change only where the
+zone has one. A finger's scroll against the page's sideways drag was not felt on glass.
+
+**For Jim.**
+
+13. On a phone the view control is in the gear (the bar has no room beside the month's name and the arrows). Move
+    the two month arrows into the gear on a phone instead, so the three glyphs can stand in the bar? Recommended:
+    keep as built until it is felt on the phone; a sideways drag already turns the page there.
+14. Dragging a block to move or resize it: wanted? Recommended: yes, later, as its own piece with the hold, the
+    snapping, the repeat's question and Undo named above.
+15. In a phone's week a slim block shows only the start of its title, and its times on its page. Enough?
+    Recommended: yes; the day page is one press on the day's name away.
+

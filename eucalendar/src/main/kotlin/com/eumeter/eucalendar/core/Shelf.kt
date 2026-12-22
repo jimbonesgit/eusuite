@@ -69,6 +69,8 @@ class Shelf(val dir: File) {
         val eumeterDay: Int? = null,
         /** "Does your day end after midnight?" was put before the person once (alone, never chosen): not again. */
         val dayOffered: Boolean = false,
+        /** The view last looked at: "month" (the month with the day's list), "week" or "day" (columns of hours). */
+        val view: String = "month",
     ) {
         /** WHEN THE PERSON'S DAY ENDS, minutes after midnight: eumeter's where it has said, else eucalendar's own, else midnight. */
         val dayEndMinute: Int get() = (eumeterDay ?: dayEnd ?: 0).coerceIn(0, 24 * 60 - 1)
@@ -113,6 +115,7 @@ class Shelf(val dir: File) {
             dayEnd = s?.takeIf { it.has("dayEnd") }?.optInt("dayEnd", -1)?.takeIf { it in 0 until 24 * 60 },
             eumeterDay = s?.takeIf { it.has("eumeterDay") }?.optInt("eumeterDay", -1)?.takeIf { it in 0 until 24 * 60 },
             dayOffered = s?.optBoolean("dayOffered", false) ?: false,
+            view = s?.optString("view")?.takeIf { it in VIEWS } ?: "month",
         )
         return State(cals, settings)
     }
@@ -131,6 +134,7 @@ class Shelf(val dir: File) {
                 s.dayEnd?.let { put("dayEnd", it) }
                 s.eumeterDay?.let { put("eumeterDay", it) }
                 if (s.dayOffered) put("dayOffered", true)
+                if (s.view != "month") put("view", s.view)
             })
         SafeFile.writeText(index, o.toString(2))
     }
@@ -198,6 +202,8 @@ class Shelf(val dir: File) {
         const val FIRST_NAME = "My calendar"
         /** The most of the height the day may take: the month keeps a row's worth. */
         const val DAY_MOST = 0.8f
+        /** The views, in the order they are offered: the widest first. Never by name. */
+        val VIEWS = listOf("month", "week", "day")
         val DAYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         private val ID = Regex("^[a-z]+-[0-9]{1,6}$")
     }

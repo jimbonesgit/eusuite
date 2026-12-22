@@ -239,3 +239,53 @@ object ReminderChoices {
         else -> "$min minutes before"
     }
 }
+
+/**
+ * THE EDITOR'S START AND END AS THE PERSON MOVES THEM (plain, so it is tested by driving it: EditWhenTest). The
+ * dates are the REAL calendar dates, as they are written.
+ *
+ * [follows]: a new event still stands on the person's day it was added to, so its date FOLLOWS ITS TIME: a start
+ * before that day ends is on the next calendar date (01:00 added to Saturday is Sunday 01:00), and a later time
+ * brings it back. A date picked by hand ends that: the date is then the person's.
+ */
+data class EditWhen(val startDate: LocalDate, val startTime: java.time.LocalTime, val endDate: LocalDate, val endTime: java.time.LocalTime, val follows: Boolean) {
+
+    /** The start's time picked: on the day [day] it was added to, whose end is [dayEnd] minutes after midnight. */
+    fun withStartTime(t: java.time.LocalTime, day: LocalDate, dayEnd: Int, allDay: Boolean = false): EditWhen {
+        var sd = startDate; var ed = endDate; var et = endTime
+        // still on the day it was added to: the date goes with the time, and the end goes with the start
+        if (follows && !allDay) Agenda.clockDate(day, t, dayEnd).let { d ->
+            if (d != sd) { ed = ed.plusDays(java.time.temporal.ChronoUnit.DAYS.between(sd, d)); sd = d }
+        }
+        if (sd == ed) {
+            val moved = et.plusMinutes(java.time.Duration.between(startTime, t).toMinutes())
+            // only while it stays inside the date: a length is never wrapped round midnight unasked
+            if (moved > t) et = moved
+        }
+        return copy(startDate = sd, startTime = t, endDate = ed, endTime = et)
+    }
+
+    /** The start's date picked by hand: the end keeps its distance, and the date no longer follows the time. */
+    fun withStartDate(d: LocalDate): EditWhen =
+        copy(startDate = d, endDate = endDate.plusDays(java.time.temporal.ChronoUnit.DAYS.between(startDate, d)), follows = false)
+
+    /** The end's date picked by hand. */
+    fun withEndDate(d: LocalDate): EditWhen = copy(endDate = d, follows = false)
+
+    /** The person's day the start is shown under, when that is not its own date (said before saving); else null. */
+    fun shownUnder(dayEnd: Int): LocalDate? =
+        FamilyDay.dateOf(java.time.LocalDateTime.of(startDate, startTime), dayEnd).takeIf { it != startDate }
+
+    companion object {
+        /** A new event added to the person's day [day]: at [at] (a slot pressed, or the next whole hour), an hour long. */
+        fun fresh(day: LocalDate, at: java.time.LocalTime, dayEnd: Int): EditWhen {
+            val d = Agenda.clockDate(day, at, dayEnd)
+            return EditWhen(d, at, if (at.hour == 23) d.plusDays(1) else d, at.plusHours(1), follows = true)
+        }
+
+        /** From the editor's fields ("2026-12-27", "01:00"); null when one of them is not a date or a time. */
+        fun of(startDate: String, startTime: String, endDate: String, endTime: String, follows: Boolean): EditWhen? = runCatching {
+            EditWhen(LocalDate.parse(startDate), java.time.LocalTime.parse(startTime), LocalDate.parse(endDate), java.time.LocalTime.parse(endTime), follows)
+        }.getOrNull()
+    }
+}

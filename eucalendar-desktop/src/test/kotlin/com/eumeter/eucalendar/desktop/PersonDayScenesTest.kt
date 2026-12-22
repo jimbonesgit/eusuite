@@ -66,8 +66,8 @@ class PersonDayScenesTest {
         while (System.currentTimeMillis() < end) { render(System.nanoTime()).close(); delay(8) }
     }
 
-    private fun scene(w: Int, h: Int, content: @Composable () -> Unit) =
-        ImageComposeScene(w, h, Density(1f), coroutineContext = Dispatchers.Swing) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() } } }
+    private fun scene(w: Int, h: Int, density: Float = 1f, content: @Composable () -> Unit) =
+        ImageComposeScene(w, h, Density(density), coroutineContext = Dispatchers.Swing) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() } } }
 
     private fun events(zone: String) = listOf(
         Event("flight@test", "Flight to Lisbon", start = EvTime(sun, LocalTime.of(1, 0), zone), end = EvTime(sun, LocalTime.of(3, 10), zone)),
@@ -174,6 +174,95 @@ class PersonDayScenesTest {
             assertEquals(listOf("Dinner", "Party", "Flight to Lisbon", "Last train"), Agenda.day(store.rows(sat, sat), sat).map { it.title })
             until { Shelf(home).load().settings.dayEnd == 240 }
             assertEquals(Shelf.Settings(dayEnd = 240, dayOffered = true), Shelf(home).load().settings.copy(dayShare = Shelf.Settings().dayShare))
+        }
+    }
+
+    private fun ImageComposeScene.png(to: File) = to.writeBytes(render(System.nanoTime()).use { i -> i.encodeToData()!!.bytes })
+
+    private suspend fun ImageComposeScene.tap(x: Float, y: Float) {
+        sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, androidx.compose.ui.geometry.Offset(x, y), type = androidx.compose.ui.input.pointer.PointerType.Touch); settle(40)
+        sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, androidx.compose.ui.geometry.Offset(x, y), type = androidx.compose.ui.input.pointer.PointerType.Touch)
+    }
+
+    /**
+     * THE WEEK AND THE DAY AS COLUMNS OF HOURS (docs/EUCALENDAR.md §12), from the person's day start to the next:
+     * drawn at a phone's size and a window's, a night the clocks move among them, and a press on an empty half hour
+     * of Saturday's small hours, which must write Sunday. STORE_SHOTS=folder keeps the store's picture.
+     */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
+    @Test fun `the week and the day are columns from the day's start to the next, and a late slot pressed writes the next date`() = withHome { home, shots ->
+        runBlocking(Dispatchers.Swing) {
+            val stand = Stand(here = true, day = 4 * 60)
+            val host = DeskHost(DeskBack(), stand)
+            val store = Store(host)
+            until { store.ready && store.settings.eumeterDay != null }
+            val cal = store.ownCalendars.first().id
+            val zone = store.zone.id
+            (events(zone) + listOf(
+                Event("yoga@test", "Yoga", start = EvTime(sat, LocalTime.of(19, 30), zone), end = EvTime(sat, LocalTime.of(20, 30), zone)),
+                Event("work@test", "Work", start = EvTime(sat.minusDays(3), LocalTime.of(9, 0), zone), end = EvTime(sat.minusDays(3), LocalTime.of(17, 0), zone)),
+                Event("lunch@test", "Lunch with Ines", start = EvTime(sat.minusDays(3), LocalTime.of(12, 30), zone), end = EvTime(sat.minusDays(3), LocalTime.of(13, 30), zone)),
+                Event("trip@test", "Lisbon", start = EvTime(sun), end = EvTime(sun.plusDays(4))),
+                Event("spring@test", "Night train", start = EvTime(LocalDate.parse("2026-03-28"), LocalTime.of(23, 0), zone), end = EvTime(LocalDate.parse("2026-03-29"), LocalTime.of(3, 30), zone)),
+            )).forEach { store.saveEvent(cal, it) }
+            store.set { copy(view = "week") }
+            for ((name, w, h) in listOf(Triple("phone", 412, 860), Triple("window", 1100, 720))) {
+                val s = scene(w, h) { CompositionLocalProvider(LocalCalHost provides host) { CalendarApp(store) } }
+                try {
+                    s.settle(1000); store.wantedDay = sat; s.settle(1500)
+                    shots?.let { s.png(File(it, "hours-$name-week.png")) }
+                    // down to the small hours, where the night is
+                    s.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.geometry.Offset(w / 2f, h / 2f), scrollDelta = androidx.compose.ui.geometry.Offset(0f, 200f)); s.settle(500)
+                    shots?.let { s.png(File(it, "hours-$name-week-night.png")) }
+                    // the week the clocks go forward (where this computer's zone has such a night)
+                    store.wantedDay = LocalDate.parse("2026-03-28"); s.settle(1500)
+                    s.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.geometry.Offset(w / 2f, h / 2f), scrollDelta = androidx.compose.ui.geometry.Offset(0f, 200f)); s.settle(500)
+                    shots?.let { s.png(File(it, "hours-$name-week-clocks.png")) }
+                } finally { s.close() }
+            }
+            // the store's picture: the week in a window, Saturday's night whole under Saturday
+            System.getenv("STORE_SHOTS")?.let(::File)?.apply { mkdirs() }?.let { folder ->
+                val s = scene(1680, 1050, 1.5f) { CompositionLocalProvider(LocalCalHost provides host) { CalendarApp(store) } }
+                try {
+                    s.settle(1000); store.wantedDay = sat; s.settle(1500)
+                    s.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.geometry.Offset(800f, 600f), scrollDelta = androidx.compose.ui.geometry.Offset(0f, 200f)); s.settle(500)
+                    s.png(File(folder, "eucalendar-week.png"))
+                } finally { s.close() }
+            }
+            // THE DAY, and a press on it
+            store.set { copy(view = "day") }
+            val s = scene(412, 860) { CompositionLocalProvider(LocalCalHost provides host) { CalendarApp(store) } }
+            try {
+                s.settle(1000); store.wantedDay = sat; s.settle(1500)
+                shots?.let { s.png(File(it, "hours-phone-day.png")) }
+                s.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.geometry.Offset(200f, 500f), scrollDelta = androidx.compose.ui.geometry.Offset(0f, 200f)); s.settle(500)
+                shots?.let { s.png(File(it, "hours-phone-day-night.png")) }
+                // the column ends 8 dp above the foot (04:00 on Sunday): 52 dp above that is 02:49, the 02:30 half hour.
+                // At the right edge, clear of the blocks.
+                val before = store.eventsOf(cal).size
+                s.tap(404f, 800f); s.settle(900)
+                shots?.let { s.png(File(it, "hours-phone-day-pressed.png")) }
+                // Save, as the person would
+                s.tap(360f, 24f); s.settle(900)
+                val made = store.eventsOf(cal)
+                assertEquals(before + 1, made.size)
+                val e = made.last()
+                // WRITTEN SUNDAY 02:30, shown in Saturday's column
+                assertEquals(sun, e.start.date)
+                assertEquals(LocalTime.of(2, 30), e.start.time)
+                assertEquals(sat, store.rows(sat, sat).first { it.occurrence?.event?.uid == e.uid }.firstDay)
+                s.settle(600)
+                shots?.let { s.png(File(it, "hours-phone-day-saved.png")) }
+            } finally { s.close() }
+            // the night the clocks go back, as a day: 25 hours
+            val t = scene(412, 860) { CompositionLocalProvider(LocalCalHost provides host) { CalendarApp(store) } }
+            try {
+                t.settle(1000); store.wantedDay = LocalDate.parse("2026-10-24"); t.settle(1500)
+                t.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.geometry.Offset(200f, 500f), scrollDelta = androidx.compose.ui.geometry.Offset(0f, 200f)); t.settle(500)
+                shots?.let { t.png(File(it, "hours-phone-day-clocks-back.png")) }
+            } finally { t.close() }
+            until { Shelf(home).load().settings.view == "day" }
+            assertEquals("day", Shelf(home).load().settings.view)
         }
     }
 }

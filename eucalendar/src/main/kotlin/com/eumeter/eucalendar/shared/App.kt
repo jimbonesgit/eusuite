@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.eucalendar.core.Agenda
 import com.eumeter.eucalendar.core.Event
+import com.eumeter.eucalendar.core.Hours
+import com.eumeter.look.EuViewPick
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,8 +86,8 @@ sealed interface Page {
     data class Detail(val row: Shown, val day: LocalDate) : Page
     /** One of eumeter's alarms or reminders, whole, to read and change (EumeterPages.kt). */
     data class Eumeter(val row: Shown) : Page
-    /** A new event on [day] ([event] null), or an own event being changed. */
-    data class Edit(val calId: String?, val event: Event?, val day: LocalDate) : Page
+    /** A new event on [day] ([event] null; [at]: the time of the slot pressed in a column of hours), or an own event being changed. */
+    data class Edit(val calId: String?, val event: Event?, val day: LocalDate, val at: java.time.LocalTime? = null) : Page
     data object Calendars : Page
     data object Settings : Page
 }
@@ -152,7 +154,7 @@ fun CalendarApp(store: Store) {
                 toDayEnd = { settingsPages.go("calendar", DAY_END_SETTING); stack.add(Page.Settings) })
             is Page.Detail -> DetailScreen(store, p.row, p.day, back = ::back, edit = { calId, e -> stack.add(Page.Edit(calId, e, p.day)) })
             is Page.Eumeter -> EumeterScreen(store, p.row, back = ::back)
-            is Page.Edit -> EditorScreen(store, p.calId, p.event, p.day, done = { saved ->
+            is Page.Edit -> EditorScreen(store, p.calId, p.event, p.day, at = p.at, done = { saved ->
                 back()
                 // the page under an edited event showed what it was: back to the day, which shows what it is
                 if (saved && stack.lastOrNull() is Page.Detail) back()
@@ -203,9 +205,17 @@ private fun MonthScreen(
 ) {
     val host = LocalCalHost.current
     val today = today(store)
-    val away = month != YearMonth.from(today)
+    val view = store.settings.view
+    val weekStart = weekStartOf(store.settings.weekStart)
+    // the way home is there only when what is shown does not hold today
+    val away = when (view) { "week" -> today !in Hours.weekOf(selected, weekStart); "day" -> selected != today; else -> month != YearMonth.from(today) }
+    // the arrows step by what is shown: a month, a week, a day
+    fun step(by: Long) = when (view) { "week" -> onSelect(selected.plusWeeks(by)); "day" -> onSelect(selected.plusDays(by)); else -> onMonth(month.plusMonths(by)) }
+    val unit = when (view) { "week" -> "week"; "day" -> "day"; else -> "month" }
     var jumping by remember { mutableStateOf(false) }
     if (jumping) MonthJump(month, YearMonth.from(today), onPick = { jumping = false; onMonth(it) }, onDismiss = { jumping = false })
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val roomy = maxWidth >= 720.dp
     Column(Modifier.fillMaxSize()) {
         EuTopBar(
             title = monthWords(month),
@@ -214,11 +224,16 @@ private fun MonthScreen(
         ) {
             // the way home: back to today, there only when the month shown is another
             if (away) TextButton(onClick = { onMonth(YearMonth.from(today)); onSelect(today) }) { EuLabel("Today") }
-            IconButton(onClick = { onMonth(month.minusMonths(1)) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous month") }
-            IconButton(onClick = { onMonth(month.plusMonths(1)) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next month") }
+            // MONTH · WEEK · DAY, the family's one view control (eu-look EuViewPick: glyphs, the chosen one lit); in a
+            // narrow bar it is the gear's first row
+            if (roomy) EuViewPick(calViews(), view, { v -> store.set { copy(view = v) } }, Modifier.padding(end = 4.dp))
+            IconButton(onClick = { step(-1) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous $unit") }
+            IconButton(onClick = { step(1) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next $unit") }
             IconButton(onClick = { open(Page.Calendars) }) { Icon(Icons.Outlined.Layers, "Calendars") }
             // the family's gear: the calendars shown, the week, the theme, then everything
             EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
+                View(calViews(), view) { v -> store.set { copy(view = v) } }
+                Divider()
                 store.calendars.forEach { c -> Switch(c.name, c.on) { on -> store.change(c.id) { copy(on = on) } } }
                 if (store.eumeterHere) Switch("eumeter's alarms and reminders", store.settings.eumeterLayer) { on -> store.set { copy(eumeterLayer = on) } }
                 Divider()
@@ -226,7 +241,13 @@ private fun MonthScreen(
                 Theme()
             }
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (view == "week") com.eumeter.look.EuEndlessPager(
+            selected, index = { weekIndex(it, weekStart) }, at = { weekAt(it, weekStart) }, onValue = onSelect, modifier = Modifier.fillMaxSize(),
+        ) { shown -> WeekPage(store, Hours.weekOf(shown, weekStart), today, open, toDay = { d -> onSelect(d); store.set { copy(view = "day") } }) }
+        else if (view == "day") com.eumeter.look.EuEndlessPager(
+            selected, index = { it.toEpochDay().toInt() }, at = { LocalDate.ofEpochDay(it.toLong()) }, onValue = onSelect, modifier = Modifier.fillMaxSize(),
+        ) { shown -> DayPage(store, shown, today, open, toDayEnd) }
+        else BoxWithConstraints(Modifier.fillMaxSize()) {
             val grid: @Composable (Modifier) -> Unit = { m -> com.eumeter.look.EuEndlessPager(
                 month, index = { it.year * 12 + it.monthValue - 1 }, at = { YearMonth.of(it.floorDiv(12), it.mod(12) + 1) }, onValue = onMonth, modifier = m,
             ) { shown -> MonthGrid(store, shown, today, selected, onSelect, addOn = { onSelect(it); open(Page.Edit(null, null, it)) }) } }
@@ -259,6 +280,7 @@ private fun MonthScreen(
             }
         }
     }
+}
 }
 
 /** Below this share the day is folded to its name. */
@@ -409,15 +431,15 @@ private fun Modifier.dot(colour: Int, ring: Boolean): Modifier = Color(0xFF00000
 
 // ── the day ──────────────────────────────────────────────────────────────
 
-/** The day looked at (it stays the day looked at while the month above is turned): its name, "Add", and its rows in the day's order. */
+/**
+ * A day's head, the same over its list and over its column of hours: its name, "Today", where it ends when that is
+ * after midnight (one press from the setting), "Add", and once, alone, the offer of a day that ends later. [more] is a
+ * further quiet line (a clock-change night says how long it is).
+ */
 @Composable
-private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page) -> Unit, toDayEnd: () -> Unit, modifier: Modifier) {
+internal fun DayHead(store: Store, day: LocalDate, today: LocalDate, open: (Page) -> Unit, toDayEnd: () -> Unit, more: String = "") {
     val c = MaterialTheme.colorScheme
     val end = store.dayEnd
-    // null while they are being read: never an empty day shown as if it were true
-    val read by produceState<List<Shown>?>(null, day, store.changes, store.ready) { value = if (store.ready) Agenda.day(store.rows(day, day), day) else null }
-    val rows = read
-    Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(dayWords(day), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -431,6 +453,7 @@ private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page)
                             modifier = Modifier.clip(EuShapes.Small).clickable(onClickLabel = DAY_END_SETTING, onClick = toDayEnd))
                     }
                 }
+                if (more.isNotEmpty()) Text(more, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
             }
             FilledTonalButton(onClick = { open(Page.Edit(null, null, day)) }) {
                 Icon(EuIcons.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Add")
@@ -445,6 +468,16 @@ private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page)
                 TextButton(onClick = { store.set { copy(dayOffered = true) } }) { EuLabel("Not for me") }
             }
         }
+}
+
+/** The day looked at (it stays the day looked at while the month above is turned): its name, "Add", and its rows in the day's order. */
+@Composable
+private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page) -> Unit, toDayEnd: () -> Unit, modifier: Modifier) {
+    // null while they are being read: never an empty day shown as if it were true
+    val read by produceState<List<Shown>?>(null, day, store.changes, store.ready) { value = if (store.ready) Agenda.day(store.rows(day, day), day) else null }
+    val rows = read
+    Column(modifier) {
+        DayHead(store, day, today, open, toDayEnd)
         when {
             rows == null -> Text("Reading the calendars…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.isEmpty() -> Text("Nothing on this day.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
