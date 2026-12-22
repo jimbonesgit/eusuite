@@ -109,6 +109,10 @@
    "text": "On the computer, one switch makes folders opened by other programs open here. Off until you turn it on."
   },
   {
+   "title": "Last time's tabs",
+   "text": "On the computer, a start opens what was asked for, or home. One switch reopens the tabs that were open last time."
+  },
+  {
    "title": "A folder on your home screen",
    "text": "A widget that shows one folder."
   },
@@ -193,7 +197,12 @@
     "The bar at the top of home, of a folder, of your record and of an archive is the family's one bar, the same height and lettering as in every other app. Everything it offered is where it was.",
     "The theme choice reads the same in every eu app: Dark, Light, As the device.",
     "On a computer, pushing sideways with two fingers no longer goes back a folder, several at a time; the mouse's own back and forward buttons do, one folder each.",
-    "On the computer, other programs can ask eufiles to choose files: eumail's Attach does when eufiles stands in for GNOME Files. Tick the files, then Send."
+    "On the computer, other programs can ask eufiles to choose files: eumail's Attach does when eufiles stands in for GNOME Files. Tick the files, then Send.",
+    "Rename is typed in the line itself, in the list and on a tile, on the phone and the computer (F2 there): the name is picked without its ending, Enter takes it, Escape leaves it, a press elsewhere takes it. A name already there is said under the field.",
+    "Where a thing is ticked can be seen: a quiet empty circle at the start of every row and in the corner of every tile, before anything is selected. It fills when ticked; the rest of the row still opens.",
+    "On the computer, dragging files out of eufiles into other programs works on dense screens (GNOME at 200%), where it used to go nowhere. What the last drags offered and whether they were taken is kept in ~/.local/share/eufiles/last-drags.txt, in kinds and counts, never names.",
+    "On the computer, eufiles starts on the folder it was asked for, or on its home: last time's tabs are no longer opened again. Settings, Reopen last time's tabs, brings that back.",
+    "On the computer, a folder asked for by another program (a browser's Show in folder) is read while the window is still being made, and the file named is selected and scrolled to."
    ]
   },
   {

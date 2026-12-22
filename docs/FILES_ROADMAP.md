@@ -1132,3 +1132,184 @@ showed a nameless icon that cannot be pinned. The launcher entry itself
 `eufiles-desktop/build.gradle.kts`; it takes a reinstall. The same line is
 missing from eusafe, eutime, euweather, eumessages and euview's desktop
 builds, which set the class the same way.
+
+## 10. Opening, tabs, rename, ticks, drags (2026-12-21)
+
+Jim, 2026-12-21: "also for eufiles-- opens quite slowly in many cases, like
+opening a download location from eubrowser. tabs dont need to be remembered
+thru closing and reopening. and rename should be in place in the line not a
+pop up ideally." Then: "the tickbox area to select items needs to be visibly
+there. i found it, but there no visual to tell me i can do that." And: "from
+eufiles dragdrop atttachments never seems to work im trying in other programs
+it just doesnt go … its an issue with all eufiles dragdrops."
+
+### 10.1 Dragging out of eufiles on a dense screen: the cause, and what was done
+
+**The cause, measured.** eufiles on the computer is an X program under
+GNOME's Wayland. When an X program drags over a Wayland program, mutter maps
+a small window of its own under the pointer for the drag to land on, and
+hands the drop on. On Jim's session the screen is at 2 and the two mutter
+settings `scale-monitor-framebuffer` and `xwayland-native-scaling` are on, so
+X programs count in the screen's own pixels. Mutter (50.1 here) puts that
+stand-in window at the Wayland program's place counted in the desktop's
+units: with the pointer at 2486,1004 over a window at 1800,80 of 1380×1800,
+the stand-in lay at 900,40 and was 690×900. The drag found nothing under the
+pointer, the other program was never told a drag had come, and letting go
+did nothing. It only ever worked near the screen's top left corner. At scale
+1 the same drag works, which is why every earlier test passed.
+
+Shown in a private Wayland desktop at scale 2 with those settings
+(`EU_SCALE=2 eufiles-desktop/tests/drag_out_test.sh`): the installed eufiles
+dragged three times into a GTK 4 window, which saw nothing, not even the
+drag arriving.
+
+**What was done** (`eu-desk` `X11.DropPeers`, used by `FileDrag`): as a drag
+of eufiles' own moves, mutter's stand-in is looked at; where it is mapped and
+the pointer is not in it, it is made to cover the screen. Mutter maps it only
+while the pointer is over a Wayland program and takes it away itself, so that
+is what it should have been. Where mutter is right nothing is touched. With
+this the same three drags are taken, as `text/uri-list` (`file:///…`,
+percent-encoded, CRLF).
+
+What is offered did not change: `FILE_NAME`, `text/uri-list`,
+`x-special/gnome-copied-files`, with copy, move and link, copy suggested
+(Shift moves). No `text/plain`, on purpose: an editor or a page would take
+the path as words instead of the file.
+
+**The other way** (another program's files dropped into eufiles) was right
+already at scale 2: onto a folder's row and onto the folder's own space, in
+the same test.
+
+**For when a drag still fails on somebody's screen:** every drag out and
+every drop in leaves one line in `~/.local/share/eufiles/last-drags.txt`
+(`DragNotes`): the time, how many things of which kinds, what was offered,
+how often the drag came over something that takes drops, whether the
+stand-in had to be put right, and how it ended. Never a name or a path; the
+last forty lines.
+
+**Proven where.** In the private desktop only, at scale 2 and at scale 1,
+with today's build: three drags into the GTK 4 Wayland window, the browser's
+page (the Firefox engine), a page in Chrome, a slow drag, a quick one, from
+Home's recent strip and from the Trash, and GNOME's Files into eufiles: all
+taken. Never tried: Jim's own session; a fractional scale (150%); two
+screens at different scales; KDE.
+
+**Not looked at:** running eufiles as a Wayland program of its own (the
+family's Java is 17, which has no Wayland toolkit); a helper program that
+starts the drag (a Wayland drag can only be started by the program that got
+the press).
+
+### 10.2 Tabs are not remembered through closing
+
+A new start opens the folder asked for, or eufiles' home: one tab. The tabs
+of a running window are as before, and the same window made again while
+eufiles runs (its bar changed) keeps them. Settings › Opening › "Reopen last
+time's tabs" brings the old way back for whoever wants it; it is off.
+(`FilesHost.reopensTabs`; other programs' tabs kept in the strip follow the
+same switch.)
+
+Started by the bus for another program's "Show in folder", eufiles used to
+open its home (and last time's tabs) and then the folder as one more tab. It
+now waits for the ask and starts on that folder alone.
+
+### 10.3 Rename in the line
+
+Rename (F2, the row's pencil, the menu's "Rename…", a new file from a
+template) turns the name into a field where it stands, in the list's rows
+(with columns and without) and on a grid's tile, phone and computer. The name
+is picked without its ending. Enter takes it. Escape, and the phone's Back,
+leave it. A press anywhere else takes it too, and is only that: this is the
+family's habit (what was typed is kept), and not the path bar's, which is not
+an edit of anything. A name that is taken or cannot be one says so under the
+field, in the line, and the field stays; left by a press elsewhere with such a
+name, the old name stays and the reason is the quiet note at the bottom.
+
+The dialog remains in three places: several things renamed together (find
+and replace, or numbering: it shows every new name first); a grid tile so
+small that it shows its picture alone, with no line for a name; and the two
+renames that are not a file's name: a bookmark's own label in the side list
+and a linked folder's entry in the record's screens. (`RenameInPlace`.)
+
+### 10.4 Where a thing is ticked can be seen
+
+Every row has an empty circle at its left edge and every tile one in its
+corner, before anything is ticked and without the pointer near: thin, in the
+muted ink. Under the pointer it is firmer; ticked it is filled in the accent
+with its tick. The picture is no longer replaced by the tick, so what kind of
+file it is stays visible. On the phone the same circle stands on every row
+(18 dp more at the row's left); a hold still ticks as before. A press on the
+circle, or anywhere left of the name, ticks; the name opens. (`TickCircle`.)
+
+### 10.5 How fast it opens
+
+**How eufiles is asked.** Where it stands in GNOME Files' place, a browser's
+"Show in folder" is a call to `org.freedesktop.FileManager1` on the session
+bus (`ShowItems`, with the file), and a folder opened by another program is
+`xdg-open`, which runs eufiles' command with the folder. eufiles ends when
+its window is closed, so the usual ask finds none running: the bus starts
+`eufiles --file-manager1`, a whole Java program, for the one call.
+
+**Measured** by `eufiles-desktop/tests/open_time_test.sh` (a private desktop,
+GNOME on Wayland at 200%, an empty home, a made-up Downloads of 3,000 files,
+150 pictures and 40 folders; five runs each, the middle one; an i7-1185G7
+with nothing else running). From the ask to the folder's rows on the screen.
+The installed copy says no moments of its own; for it the moment its program
+read the folder is used (the rows came about 0.15 s after that in the copy
+that says both), so its figures are that much on the low side.
+
+| | installed 2026/12/20 (its own Java) | today's code, its own Java | today's code on the family's shared Java |
+|---|---|---|---|
+| none running, Show in folder | about 1.6 s (folder read at 1.47 s) | 1.63 s | 1.16 s |
+| none running, by its command | about 1.85 s (folder read at 1.68 s) | 1.82 s | 1.31 s |
+| one running, Show in folder | folder read at 0.05 s | 0.08 s; the file selected and in view at 0.10 s | 0.08 s; 0.11 s |
+| one running, by its command | folder read at 0.46 s | 0.53 s | 0.49 s |
+
+**Where the time goes** (today's code, its own Java, by its command): Java
+itself to the program's first line 0.43 s; the family socket and the bus
+0.02 s; the window (AWT, Compose, the drawing library) 0.63 s; the screens
+composed for the first time 0.6 s; the first frame, which already has the
+rows, 0.15 s. Reading the folder itself is 0.02 s and was never the cost.
+"One running, by its command" is 0.5 s because the command is itself a Java
+program that starts only to hand the folder to the one that runs.
+
+**What was done here.**
+- The folder is read from the program's first moment, beside the window's
+  making (`EarlyListing`), not after the screens are composed: about 0.15 s.
+- Started by the bus, eufiles opens on the folder asked for alone, not on its
+  home, last time's tabs and then the folder (10.2). With many tabs kept, each
+  a folder to read and draw, that was the slow case; with the two small tabs
+  of the measurement it made little difference.
+- The file named by "Show in folder" is selected and scrolled to (it was; now
+  measured: 0.02 s after the rows).
+- Nothing waits on the linked folders' walk (it starts four seconds later, as
+  before), and the first frame drawn is the folder, not an empty window.
+
+**What is not eufiles' code, and counts for more.**
+- The installed eufiles (and eleven more of the family's programs on this
+  computer) runs on its own copy of Java with no class archive; only eumeter
+  and eusync run on the shared one (`/opt/euruntime`, docs/SHARED_RUNTIME.md).
+  `share.py` takes today's eufiles package without complaint, so why the
+  installed one is whole is not known from here (an install before the shared
+  Java, or by another road). On the shared Java the same code opens 0.5 s
+  sooner. This is the install scripts' and was not changed.
+- A start is still a second or more because it is a Java program started for
+  one call. The only way under half a second is a eufiles that stays: with one
+  running, "Show in folder" has its rows in 0.08 s. That is Jim's decision
+  (a program that stays uses memory: 367 MB resident for the eufiles that had
+  been open through these runs; one that held no window until asked would hold
+  less, not measured) and was not built.
+- `xdg-open` of a folder while eufiles runs costs 0.5 s for a Java that only
+  passes the folder on. A small launcher that speaks to the family socket
+  itself would make that 0.05 s; it belongs to the package's `.desktop` file
+  and the install scripts.
+
+**Measured and not taken:** Java's quick compiler alone
+(`-XX:TieredStopAtLevel=1`) opens 0.07 to 0.13 s sooner and holds 40 MB less,
+at the cost of slower code for as long as the program runs (a long list
+scrolled, pictures made); without the limit of two compiler threads it is
+0.05 s slower and holds 50 MB more. The options stay as they were.
+
+**Not tried:** Jim's own session and his own Downloads (never read); a cold
+disk after a restart (every run here had the program's files in memory, so
+the first open after logging in is slower than these figures); a network
+folder.
