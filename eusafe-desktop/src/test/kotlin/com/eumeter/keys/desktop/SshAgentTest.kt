@@ -253,4 +253,24 @@ class SshAgentTest {
         val (ok, why) = tool("ssh-keygen", "-Y", "verify", "-f", allowed.path, "-I", "me@example.org", "-n", "git", "-s", msg.path + ".sig", input = msg.readText())
         assertEquals(why, 0, ok)
     }
+
+    /** §14.26: what a start at login runs, and when it has nothing to stay for. The real autostart folder is never written here. */
+    @Test fun `started at login only for an installed eusafe with the agent on`() {
+        assertEquals("/opt/eusafe/bin/eusafe", AtLogin.launcher("/opt/eusafe/bin/eusafe") { true })
+        assertNull("a build run by hand", AtLogin.launcher("/usr/lib/jvm/java-17/bin/java") { true })
+        assertNull("not there", AtLogin.launcher("/opt/eusafe/bin/eusafe") { false })
+        assertNull(AtLogin.launcher("eusafe") { true }); assertNull(AtLogin.launcher("") { true })
+        assertEquals("/opt/eusafe/bin/eusafe --hidden", AtLogin.exec("/opt/eusafe/bin/eusafe"))
+        assertNull("nothing is written for a path that would need escaping", AtLogin.exec("/home/a b/eusafe"))
+        assertNull(AtLogin.exec("/opt/\"x\"/eusafe")); assertNull(AtLogin.exec("/opt/%f/eusafe")); assertNull(AtLogin.exec("/opt/x\n/eusafe"))
+        // what is kept on the computer decides whether a hidden start stays: read without starting anything
+        val config = tmp.newFolder("cfg")
+        assertFalse("nothing kept: nothing to stay for", AtLogin.wanted(BridgeSettings.kept(config)))
+        File(config, "bridge.json").writeText(BridgeSettings(enabled = true).toJson())
+        assertFalse("filling in eubrowser alone does not start it at login (eubrowser starts it itself)", AtLogin.wanted(BridgeSettings.kept(config)))
+        File(config, "bridge.json").writeText(BridgeSettings(sshAgent = true).toJson())
+        assertTrue(AtLogin.wanted(BridgeSettings.kept(config))); assertTrue(BridgeSettings.kept(config).staysOn)
+        File(config, "bridge.json").writeText("{ not json")
+        assertFalse(AtLogin.wanted(BridgeSettings.kept(config)))
+    }
 }

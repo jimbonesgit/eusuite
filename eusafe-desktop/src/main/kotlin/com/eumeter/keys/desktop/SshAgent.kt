@@ -272,6 +272,36 @@ class SshAgent(
 }
 
 /**
+ * EUSAFE STARTED WITH THE COMPUTER, for the SSH agent (docs/EUSAFE.md §14.26): an entry in `~/.config/autostart`
+ * (eu-desk [com.eumeter.desk.Autostart], as eusync's own) that runs the installed program with [ARG]. Written when
+ * the agent is switched on, taken away when it is switched off or the person says so. Started so, eusafe makes no
+ * window and stays locked; the agent brings the window up for the unlock when a key is first asked for.
+ */
+internal object AtLogin {
+    const val ARG = "--hidden"
+
+    /** Whether a start with [ARG] has anything to stay for. */
+    fun wanted(s: BridgeSettings): Boolean = s.sshAgent
+
+    /** The installed program this eusafe was started from; null for one run another way (a build run by hand, a test): then no entry is written. */
+    fun launcher(me: String = ProcessHandle.current().info().command().orElse(""), there: (String) -> Boolean = { File(it).canExecute() }): String? =
+        me.takeIf { it.startsWith("/") && File(it).name == "eusafe" && there(it) }
+
+    /** What the entry runs; null for a path the entry's own rules would need escaping for (none that eusafe is installed at): then nothing is written. */
+    fun exec(launcher: String): String? =
+        if (launcher.all { it.isLetterOrDigit() || it in "/._-+" }) "$launcher $ARG" else null
+
+    fun isOn(): Boolean = com.eumeter.desk.Autostart.isOn("eusafe")
+
+    /** On or off. False: it could not be put on (this eusafe is not an installed one). */
+    fun set(on: Boolean): Boolean {
+        val e = launcher()?.let(::exec)
+        if (on && e == null) return false
+        return runCatching { com.eumeter.desk.Autostart.set("eusafe", e, on) }.isSuccess
+    }
+}
+
+/**
  * The programs connected to a socket right now, as the kernel says: "/path/to/program (process 1234)"; null where
  * that cannot be told. Asked of `ss -Hxp`, which reads the kernel's own table of sockets; `/proc/<pid>/exe` is the
  * file that process runs. None of it is said by the program itself. (Bridge.peers, for the bridge's socket, is this.)
@@ -302,13 +332,22 @@ internal object Peers {
 @Composable
 fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
     var name by remember { mutableStateOf("") }
+    var atLogin by remember { mutableStateOf(AtLogin.isOn()) }
     Section("SSH keys")
     SwitchRow("Let ssh and git use the SSH keys kept in eusafe", bridge.settings.sshAgent,
         detail = "eusafe signs for them; a key itself never leaves it. This window asks before a program first uses a key, and again after every lock.") { on ->
         bridge.update { it.copy(sshAgent = on) }
         if (on) runCatching { agent.start() }.onFailure { model.fail("The SSH agent couldn't start: ${it.message ?: it.javaClass.simpleName}.") } else agent.stop()
+        // with the switch, eusafe is there from the login on (§14.26); without it, it is not started for nothing
+        AtLogin.set(on); atLogin = AtLogin.isOn()
     }
     if (!bridge.settings.sshAgent) return
+    val installed = remember { AtLogin.launcher()?.let(AtLogin::exec) != null }
+    SwitchRow("Start eusafe when you log in", atLogin, enabled = installed || atLogin,
+        detail = if (installed) "Out of sight and locked, so that ssh and git find it without you opening it first. Its window comes up to be unlocked when a key is first asked for."
+            else "Only an eusafe installed on this computer can be started at login; this one was started another way.") { on ->
+        AtLogin.set(on); atLogin = AtLogin.isOn()
+    }
     Hint("Point ssh at eusafe once: put these two lines in ~/.ssh/config. (For one terminal only: eval \"\$(${FindShortcut.command().removeSuffix(" --find")} --ssh-env)\".)")
     SelectionContainer { Text("Host *\n    IdentityAgent ${agent.socketPath}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
     val keys = remember(model.vault) { agent.keys(model.vault) }

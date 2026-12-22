@@ -714,7 +714,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | One-time codes brought from another authenticator | Built 2026-12-21 (§14.18): Aegis and 2FAS backups (plain or with their password), andOTP, Proton Authenticator, lists of otpauth links, Google's migration link; no camera | Authy, Microsoft Authenticator and Duo write no file: said on the page. Files made here from the formats' descriptions; none written by the real apps was tried. |
 | Travel mode | Built 2026-12-21 (§14.19): chosen entries stay, the rest leaves this device and comes back by choosing the backup folder. Where eusync carries the vault (Jim's own devices) eusync lets go of it for the trip and takes it again after (§14.25) | Never tried on a real phone or with the real eusync running. Refused with an eusync from before the switch. |
 | Quick find from any program | Built 2026-12-21 (§14.20), the computer: one key, a small window, copy with the timed clear | Typing into other programs' windows: not built (Wayland), said on the page. |
-| SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands | A command that prints a secret: not built. |
+| SSH keys and an agent | Built 2026-12-21 (§14.21): keys kept, public half shown (phone too), the computer's agent asks per program and key, two commands; there from the login on (§14.26) | A command that prints a secret: not built. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
 | Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
 
@@ -3885,3 +3885,37 @@ while eusafe still holds everything (which would look like travelling and hide n
 opened meanwhile, taken again and everything back with the trip's own line sent), `TravelEusyncFlowTest` (2: a real
 eusafe travelling and returning through real `VaultPass.leave`/`take` and passes over a stand-in folder; an older
 eusync refused with nothing changed). Never tried with the real eusync running, on a phone, or over Drive.
+
+### 14.26 The SSH agent from the login on, 2026-12-21
+
+Jim, 2026-12-21: yes. Before this, `ssh` found no agent until eusafe had been opened by hand once.
+
+**What a person sees.** Nothing new to switch on: turning on "Let ssh and git use the SSH keys kept in eusafe"
+also puts eusafe among the programs started at login, and the row under it, "Start eusafe when you log in", says so
+and takes it off again. Started so, eusafe makes no window and is locked. The first `ssh` or `git` that asks for a
+key brings its window up to be unlocked (as before, §14.21), and it goes out of the way again after.
+
+**How.** eu-desk `Autostart` (the freedesktop entry eusync already uses) writes `~/.config/autostart/eusafe.desktop`
+running the installed program with `--hidden` (`AtLogin`, in SshAgent.kt). `main` with `--hidden`: ends at once
+where an eusafe already runs or where the agent is off (read from `bridge.json` before anything is started), else
+starts with its window not shown. Switching the agent off removes the entry.
+
+**Hostile pass.**
+- *An entry that starts something else.* What is written is the path this eusafe was itself started from, only if
+  that file is named `eusafe`, is there, and holds nothing but letters, figures and `/._-+`; anything else and no
+  entry is written (the row says why). A build run by hand writes none.
+- *Does being started unseen open anything?* No: it starts locked, and nothing unlocks it but the person. What a
+  locked, running eusafe offers is what it offered before with its window closed (the bridge's "show", the agent's
+  socket answering "no keys").
+- *A switch nobody asked for.* It is one decision, not two: the agent is useless at login without it. The row is
+  shown the moment the agent is on, with what it does, and can be turned off alone.
+- *Left behind.* Removing eusafe from the computer leaves the entry, pointing at a file that is gone; the desktop
+  skips it. Turning the agent off by editing `bridge.json` by hand leaves it too: the start then ends at once.
+- *Cost.* One more program in memory from login on (about what the window costs). Said here; the row says "out of
+  sight", not "free".
+
+**Not built:** the same for filling in eubrowser (eubrowser starts eusafe itself when a page needs it).
+
+**Run:** `SshAgentTest` (the new one: which program is written, what is refused, when a hidden start stays). The
+real autostart folder is never written by a test. **Never tried:** an actual login with the entry in place; the
+window coming up from a hidden start on a real desktop.

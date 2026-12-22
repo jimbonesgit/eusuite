@@ -522,6 +522,11 @@ fun main(args: Array<String>) {
     // quick find (docs/EUSAFE.md §14.20): the key's command. A running eusafe shows its small window; else this one starts with it.
     val forFind = "--find" in args
     if (forFind && com.eumeter.desk.FamilySocket.ask("eusafe", "find")?.optBoolean("ok") == true) return
+    // started with the computer for the SSH agent (docs/EUSAFE.md §14.26): no window. It ends at once where an eusafe
+    // already runs, or where the agent was switched off since (the login entry is taken away with the switch; one left
+    // behind by hand starts nothing)
+    val hidden = AtLogin.ARG in args
+    if (hidden && (com.eumeter.desk.FamilySocket.isRunning("eusafe") || !AtLogin.wanted(BridgeSettings.kept()))) return
     if (!forFind && Bridge.showRunning()) return
     // eubrowser started it for a login box (EulockFill.sys.mjs "Open eusafe to fill"): out of the way again once unlocked
     val forFill = "--fill" in args
@@ -543,7 +548,7 @@ fun main(args: Array<String>) {
             }
         }
         val scope = rememberCoroutineScope()
-        var visible by remember { mutableStateOf(!forFind) }
+        var visible by remember { mutableStateOf(!forFind && !hidden) }
         var raised by remember { mutableStateOf(0) }
         // quick find: asked for (by the key, or in settings); showing; how many times it was shown (each starts it afresh)
         var findWanted by remember { mutableStateOf(forFind) }
@@ -599,7 +604,7 @@ fun main(args: Array<String>) {
         // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
         LaunchedEffect(model.screen) {
             if (awayAfter && model.screen !is LockModel.Screen.Loading) {
-                if (model.screen is LockModel.Screen.Open && (bridge.settings.enabled || bridge.settings.sshAgent) && model.wanted == null && model.pairAsk == null && model.sshAsk == null) visible = false
+                if (model.screen is LockModel.Screen.Open && (bridge.settings.staysOn) && model.wanted == null && model.pairAsk == null && model.sshAsk == null) visible = false
                 if (model.screen !is LockModel.Screen.Locked) awayAfter = false
             }
         }
@@ -616,7 +621,7 @@ fun main(args: Array<String>) {
         }
         // Started by the key alone, with nothing else keeping eusafe going: it ends once the copy has been cleared.
         LaunchedEffect(finding, visible, findWanted) {
-            if (!finding && !visible && !findWanted && !bridge.settings.enabled && !bridge.settings.sshAgent) {
+            if (!finding && !visible && !findWanted && !bridge.settings.staysOn) {
                 kotlinx.coroutines.delay(((model.record?.clipSeconds ?: 45) + 3) * 1000L)
                 platform.quit()
             }
@@ -650,7 +655,7 @@ fun main(args: Array<String>) {
             // background, locking by its own rules (or at once, where the person set that); otherwise it quits.
             onCloseRequest = {
                 awayAfter = false   // (closed instead of unlocked: opened again later, it is the person's window and stays)
-                if (bridge.settings.enabled || bridge.settings.sshAgent) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
+                if (bridge.settings.staysOn) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
                 else platform.quit()
             },
             visible = visible,
