@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.time.Duration
 
 // euweather desktop — the forecast graph, the folds, Climate, Explore's data
 // and tables, places and settings, on THE SAME CODE AS THE PHONE: euweather's
@@ -125,4 +126,12 @@ compose.desktop {
             linux { iconFile.set(project.file("src/main/resources/euweather-icon.png")) }
         }
     }
+}
+
+// A fresh test process for every class (2026-12-22): these tests draw off-screen frames held outside Java's heap,
+// and run in one process the suite reached the 7 GB cap of scripts/gb and was ended by the kernel every time, so
+// it had never run whole. Same cure as eumeter's computer suite (desktop/build.gradle.kts).
+tasks.withType<Test>().configureEach {
+    forkEvery = 1
+    timeout.set(Duration.ofMinutes(45))
 }
