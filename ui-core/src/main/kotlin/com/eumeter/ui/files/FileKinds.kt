@@ -75,6 +75,17 @@ object FileKinds {
         put(FileKind.ARCHIVE, "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst")
     }
 
+    /**
+     * Is this a file an office editor edits: a document, a workbook or a deck? What the hosts ask before they offer
+     * "Edit in euoffice" ([FilePlatform.editInOffice]). A BOOK IS NOT: an EPUB reads through the document viewer (so
+     * its kind is DOCUMENT), and so does a web page where no page view is at hand, and neither is anything euoffice
+     * opens to edit. Found 2026-12-22: the computer offered "Edit in euoffice" on both.
+     */
+    fun forOffice(name: String, mime: String? = null): Boolean {
+        if (extensionOf(name) == "epub" || mime?.lowercase()?.substringBefore(';')?.trim() == "application/epub+zip") return false
+        return when (of(name, mime)) { FileKind.DOCUMENT, FileKind.SLIDES, FileKind.SPREADSHEET -> true; else -> false }
+    }
+
     /** The extension, lowercased, without the dot; "" when there is none.
      *  A leading dot alone (".bashrc") is a name, not an extension. */
     fun extensionOf(name: String): String {

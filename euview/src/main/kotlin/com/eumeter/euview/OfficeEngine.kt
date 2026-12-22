@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -173,7 +174,8 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     val controls = LocalEuview.current
 
     // the family's editor, when it is on the phone and this is a file it can be handed (FilePlatform.editInOffice)
-    val inOffice = remember(source) { platform.editInOffice?.invoke(source) }
+    // (a derived state: the host may answer from state, so the button follows euoffice arriving or leaving)
+    val inOffice by remember(source, platform) { derivedStateOf { platform.editInOffice?.invoke(source) } }
     var state by remember(source) { mutableStateOf<OfficeState>(OfficeState.Opening) }
     var password by remember(source) { mutableStateOf<String?>(null) }
     var textView by remember(source) { mutableStateOf(false) }
@@ -332,7 +334,8 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             }
             if (!textView && ready != null) {
                 EuIconAction(EuIcons.Search, "Find", onClick = { find.open = !find.open })
-                if (inOffice != null && !editing && !changed) TextButton(onClick = inOffice) { EuLabel("Edit in euoffice") }
+                val toOffice = inOffice
+                if (toOffice != null && !editing && !changed) TextButton(onClick = toOffice) { EuLabel("Edit in euoffice") }
                 else if (ready.doc != null && ready.editable) TextButton(
                     onClick = { call(if (editing) "odr.editing.disable()" else "odr.editing.enable()"); editing = !editing },
                 ) { EuLabel(if (editing) "Stop editing" else "Edit in page", color = if (editing) scheme.primary else Color.Unspecified) }

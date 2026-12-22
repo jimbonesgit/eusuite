@@ -18,6 +18,18 @@ import java.io.File
  * they move into ui-core both apps should take them from there.
  */
 
+// ── one editor in the family ────────────────────────────────────────────────
+
+/**
+ * ONE EDITOR IN THE FAMILY (Jim, 2026-12-13; docs/EUOFFICE.md §1.0): where euoffice is on this computer ([euoffice],
+ * its program) an office file is handed to it to edit, and euview's own light editing is not offered. This is the
+ * whole rule for "which file": a document, a workbook or a deck ([FileKinds.forOffice]) that is a file on this
+ * computer (one lying inside an archive has no path to hand over). Null: euview keeps its own light edit, as it does
+ * alone. Until 2026-12-22 any file with a path qualified, so a book and a web page said "Edit in euoffice" too.
+ */
+fun officeFor(source: com.eumeter.ui.files.FileSource, euoffice: File?): File? =
+    euoffice?.takeIf { source is PathSource && FileKinds.forOffice(source.name, source.mime) }
+
 // ── the command line ────────────────────────────────────────────────────────
 
 /** What a launch asked for: the files to open (in the order named), what could not be one, and whether to start in the editor. */

@@ -68,6 +68,71 @@ class ScreensHarnessTest {
         javax.imageio.ImageIO.write(img, "png", f)
     }
 
+    // ── one editor in the family: with euoffice on the computer, euview only looks at an office file ──
+
+    private fun zip(name: String, parts: List<Pair<String, String>>): File = File(tmp, name).also { f ->
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z -> for ((k, v) in parts) { z.putNextEntry(java.util.zip.ZipEntry(k)); z.write(v.toByteArray()); z.closeEntry() } }
+    }
+    private val head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+    private fun madeUpDocx() = zip("Made-up letter.docx", listOf(
+        "[Content_Types].xml" to "$head<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>",
+        "_rels/.rels" to "$head<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>",
+        "word/document.xml" to "$head<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" +
+            listOf("A made-up letter", "Dear Ada Berg,", "The tide tables for the made-up harbour of Saltmouth are enclosed.").joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">$it</w:t></w:r></w:p>" } + "</w:body></w:document>"))
+    private fun madeUpXlsx() = zip("Made-up tides.xlsx", listOf(
+        "[Content_Types].xml" to "$head<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>",
+        "_rels/.rels" to "$head<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",
+        "xl/workbook.xml" to "$head<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Tides\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+        "xl/_rels/workbook.xml.rels" to "$head<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>",
+        "xl/worksheets/sheet1.xml" to "$head<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>" +
+            listOf("High water" to "4.2", "Low water" to "0.7").mapIndexed { i, (a, b) -> "<row r=\"${i + 1}\"><c r=\"A${i + 1}\" t=\"inlineStr\"><is><t>$a</t></is></c><c r=\"B${i + 1}\"><v>$b</v></c></row>" }.joinToString("") + "</sheetData></worksheet>"))
+    private fun madeUpEpub() = zip("Made-up book.epub", listOf(
+        "mimetype" to "application/epub+zip",
+        "META-INF/container.xml" to "<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>",
+        "content.opf" to "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>A made-up book</dc:title></metadata><manifest><item id=\"c1\" href=\"c1.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"c1\"/></spine></package>",
+        "c1.xhtml" to "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>One</title></head><body><h1>One</h1><p>Herons stood on a made-up shore.</p></body></html>"))
+
+    /**
+     * ONE EDITOR IN THE FAMILY (Jim, 2026-12-13), checked for the first time 2026-12-22. The same made-up files in a
+     * window that has euoffice and in one that has not; euoffice is stood in for by a script that writes down the file
+     * it was started with. Pictures of each: build/shots/office-*.png.
+     */
+    @Test fun withEuofficeAnOfficeFileIsHandedOverWholeAndAloneEuviewKeepsItsOwnEditing() {
+        val docx = madeUpDocx(); val xlsx = madeUpXlsx(); val epub = madeUpEpub()
+        val page = File(tmp, "Made-up page.html").apply { writeText("<html><body><h1>A made-up page</h1><p>Nothing here is real.</p></body></html>") }
+        val text = File(tmp, "Made-up list.txt").apply { writeText("salt\nmud\nherons\n") }
+        val before = listOf(docx, xlsx, epub, page, text).associateWith { it.readBytes().toList() }
+        val handed = File(tmp, "handed.txt")
+        val stand = File(tmp, "euoffice-stand-in").apply { writeText("#!/bin/sh\nprintf '%s' \"\$1\" > '${handed.absolutePath}'\n"); setExecutable(true) }
+        fun offered(w: Win, f: File): (() -> Unit)? { assertTrue(w.show(f)); return w.platform().editInOffice!!.invoke(w.source!!) }
+
+        // ALONE: nothing is handed anywhere, and a .docx keeps euview's own "Edit text"
+        val alone = Win(120).apply { euoffice = { null } }
+        for (f in listOf(docx, xlsx, epub, page, text)) assertNull(f.name, offered(alone, f))
+        alone.show(docx); drive(alone, "office-alone-docx")
+        alone.show(xlsx); drive(alone, "office-alone-xlsx")
+
+        // WITH EUOFFICE: the document and the workbook are handed over, by their own path
+        val with = Win(121).apply { euoffice = { stand } }
+        for (f in listOf(docx, xlsx)) {
+            val edit = offered(with, f); assertNotNull(f.name, edit)
+            drive(with, "office-with-" + f.extension)
+            handed.delete(); edit!!()
+            val end = System.currentTimeMillis() + 5000; while (!handed.exists() && System.currentTimeMillis() < end) Thread.sleep(20)
+            Thread.sleep(50); assertEquals("euoffice is started with the very file", f.absolutePath, handed.readText())
+        }
+        // a book, a web page and a text file are not office files: never "Edit in euoffice" (the first two said it until 2026-12-22)
+        for (f in listOf(epub, page, text)) assertNull(f.name, offered(with, f))
+        with.show(epub); drive(with, "office-with-epub")
+        // a text file keeps its editor either way: euoffice is the OFFICE editor
+        with.show(text); drive(with, "office-with-text") { frames -> assertTrue(with.commands.has(FileCommands.EDIT)); frames(50) }
+        // looking, and handing over, changed no file
+        for ((f, b) in before) assertEquals(f.name, b, f.readBytes().toList())
+        // euoffice that will not start is said, and nothing else happens
+        val gone = Win(122).apply { euoffice = { File(tmp, "not-there") } }
+        offered(gone, docx)!!(); assertFalse(gone.unsaved)
+    }
+
     @Test fun theStartScreenIsUsefulOnAFirstRun() {
         val win = Win(100)
         drive(win, "start")

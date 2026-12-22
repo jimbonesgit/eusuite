@@ -202,6 +202,15 @@ family's Java, in an empty home with no network. Nothing needed mending. It can 
 now (Dark, Light, As the device), and the gear has it too. What you had chosen stays. Of the recorded question (the
 order of the phone's page with location off), the answer was "as built": nothing was changed.
 
+**euview, looking only where euoffice edits:** checked now, on a test phone and on the computer, with made-up files.
+Without euoffice, euview edits office files lightly as before. With it, a document, sheet or deck says "Edit in
+euoffice" and nothing else edits it, and euoffice is given the very same file, to write when euview could write it.
+Three things were wrong and are mended: the computer offered "Edit in euoffice" on a book and on a web page; a
+sheet had no button to euoffice at all in the plain table view; and when euoffice was removed while a file was open
+the button stayed and led nowhere. Not seen on your own phone. One thing I could not finish: the real euoffice
+opened on the press and asked for a name, but the test phone ran out of room before the document showed.
+Detail: docs/EUVIEW.md, the last part.
+
 ## The family's look, 22 December
 
 **You, 22 December: "All recommendations good."** The twelve questions about the look, each as advised (detail:

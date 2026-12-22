@@ -274,4 +274,16 @@ class DeskLogicTest {
         assertTrue(FolderWalk.isPicture("a.png")); assertFalse(FolderWalk.isPicture("a.svg")); assertFalse(FolderWalk.isPicture("a.txt"))
         assertTrue(FolderWalk.isPlayed("song.mp3")); assertTrue(FolderWalk.isPlayed("clip.mkv")); assertFalse(FolderWalk.isPlayed("a.png"))
     }
+
+    /** One editor in the family: which files go to euoffice where it is installed, and that none do where it is not. */
+    @Test fun onlyAnOfficeFileOnThisComputerIsHandedToEuoffice() {
+        val dir = Files.createTempDirectory("euview-office").toFile(); val euoffice = File(dir, "euoffice")
+        fun src(name: String) = PathSource(File(dir, name))
+        for (n in listOf("letter.docx", "notes.odt", "old.doc", "tides.xlsx", "tides.ods", "talk.pptx", "talk.odp")) assertEquals(n, euoffice, officeFor(src(n), euoffice))
+        for (n in listOf("novel.epub", "page.html", "list.txt", "notes.md", "export.csv", "paper.pdf", "photo.png", "backup.zip")) assertNull(n, officeFor(src(n), euoffice))
+        // not installed: nothing is handed over, whatever the file
+        for (n in listOf("letter.docx", "tides.xlsx", "talk.pptx", "novel.epub")) assertNull(n, officeFor(src(n), null))
+        // a file that is not a path on this computer (one inside an archive) has nothing to hand over
+        assertNull(officeFor(com.eumeter.ui.files.BytesSource("letter.docx", "abc".toByteArray()), euoffice))
+    }
 }

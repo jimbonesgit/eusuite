@@ -79,4 +79,15 @@ class FileKindsTest {
         assertEquals(FileKind.IMAGE, FileKinds.of("logo.svg"))
         assertTrue(FileKind.WEB.isTextLike && FileKind.CALENDAR.isTextLike && !FileKind.MAIL.isTextLike)
     }
+
+    /** What "Edit in euoffice" is offered on: documents, workbooks and decks, never a book or a page. */
+    @Test fun whatAnOfficeEditorEdits() {
+        for (n in listOf("letter.docx", "Letter.DOC", "notes.odt", "notes.rtf", "tides.xlsx", "tides.ods", "old.xls", "talk.pptx", "talk.odp", "talk.pps"))
+            assertTrue(n, FileKinds.forOffice(n))
+        assertTrue("by its kind when the name says nothing", FileKinds.forOffice("attachment", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+        // a book is read through the document viewer, and is nothing an office editor edits
+        assertFalse(FileKinds.forOffice("novel.epub")); assertFalse(FileKinds.forOffice("novel.EPUB", "application/epub+zip")); assertFalse(FileKinds.forOffice("novel", "application/epub+zip"))
+        for (n in listOf("page.html", "list.txt", "notes.md", "export.csv", "paper.pdf", "photo.jpg", "backup.zip", "song.mp3", "README", "data.json"))
+            assertFalse(n, FileKinds.forOffice(n))
+    }
 }

@@ -274,6 +274,8 @@ class Backs {
 class Win(val id: Int) {
     var source by mutableStateOf<PathSource?>(null)
         private set
+    /** Where euoffice is on this computer, or null: asked each time a file is shown, so installing it needs no restart. Only a test puts another answer here. */
+    var euoffice: () -> File? = { com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUOFFICE.desktopProgram ?: "euoffice") }
     /** Opened with `--edit`: start in the editor (when the file can be edited). */
     var startEdit by mutableStateOf(false)
         private set
@@ -587,13 +589,13 @@ class Win(val id: Int) {
         renderMarkdown = { src, accent, onSurface, codeBg ->
             com.eumeter.ui.note.renderLiveMarkdown(src, accent, onSurface, codeBg, revealRange = null).text
         },
-        // euoffice on this computer edits office files (FilePlatform.editInOffice): started with the file, as its menu entry does
+        // euoffice on this computer edits office files (FilePlatform.editInOffice): started with the file, as its menu
+        // entry does. Only a document, workbook or deck that is a file here (officeFor): never a book or a web page.
         editInOffice = { src ->
-            val bin = com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUOFFICE.desktopProgram ?: "euoffice")
-            (src as? PathSource)?.takeIf { bin != null }?.let { p ->
+            officeFor(src, euoffice())?.let { bin ->
                 {
                     val started = runCatching {
-                        ProcessBuilder(bin!!.absolutePath, p.file.absolutePath)
+                        ProcessBuilder(bin.absolutePath, (src as PathSource).file.absolutePath)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
                     }.isSuccess
                     if (!started) chips.say("euoffice didn't start. ⋮ › Open with… lists the other programs.")

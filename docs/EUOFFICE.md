@@ -14,6 +14,9 @@ decisions, the findings and the open questions. Background research:
    Without euoffice, euview keeps its light edit: basics alone, richer together. The hook is
    `FilePlatform.editInOffice` (ui-core), filled by each host. Seen on the emulator 2026-12-14: a made-up .docx
    opened in euview shows the button, and it opens the file in euoffice. This is row E5's hand-off, built.
+   Checked wider 2026-12-22, with and without euoffice, phone and computer, and three things mended (a book and
+   a web page were offered on the computer, a workbook had no button, the button did not follow euoffice being
+   removed): docs/EUVIEW.md, "With euoffice, euview only looks at office files".
 1. **euview keeps light office editing** (OpenDocument.core, another
    agent's work). euoffice is the separate app for FULL editing; euview may
    offer "Edit fully in euoffice" — offered, never forced.

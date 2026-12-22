@@ -43,6 +43,7 @@ import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -347,8 +348,10 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
             // in words: the pencil alone means three things across the viewers
-            val inOffice = platform.editInOffice?.invoke(source)
-            if (inOffice != null) TextButton(onClick = inOffice) { EuLabel("Edit in euoffice") }
+            // asked once a file, not at every redraw: the host looks whether euoffice is installed
+            val inOffice by remember(source, platform) { derivedStateOf { platform.editInOffice?.invoke(source) } }
+            val toOffice = inOffice
+            if (toOffice != null) TextButton(onClick = toOffice) { EuLabel("Edit in euoffice") }
             else if (canEdit) TextButton(onClick = { find.close(); editing = true }) { EuLabel("Edit text") }
             Spacer(Modifier.weight(1f))
             platform.saveCopy?.let { copy ->
@@ -547,16 +550,24 @@ private fun SheetsView(sheets: List<Sheet>, source: FileSource) {
     var at by remember(sheets) { mutableIntStateOf(0) }
     val sheet = sheets[at.coerceIn(0, sheets.lastIndex)]
     val copy = LocalFilePlatform.current.saveCopy
+    // a workbook has no editing of euview's own; where the family's editor is at hand it is one press away, as for a document
+    val platform = LocalFilePlatform.current
+    val inOffice by remember(source, platform) { derivedStateOf { platform.editInOffice?.invoke(source) } }
     Column(Modifier.fillMaxSize()) {
         // the sheets as tabs, in the workbook's own order
         if (sheets.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             sheets.forEachIndexed { i, s -> FilterChip(selected = i == at, onClick = { at = i }, label = { EuLabel(s.name) }) }
         }
         if (sheet.rows.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("This sheet is empty.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("This sheet is empty.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // an empty sheet is the one a person most wants to fill: the way to the editor stays
+                inOffice?.let { go -> TextButton(onClick = go) { EuLabel("Edit in euoffice") } }
+            }
         } else TableGrid(
             sheet.rows,
             tools = {
+                inOffice?.let { go -> TextButton(onClick = go) { EuLabel("Edit in euoffice") } }
                 if (copy != null) TextButton(onClick = {
                     copy(baseName(source.name) + (if (sheets.size > 1) " - ${sheet.name}" else "") + ".csv", "text/csv", Csv.write(sheet.rows).toByteArray(Charsets.UTF_8))
                 }) { EuLabel("Save as CSV") }

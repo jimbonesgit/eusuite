@@ -162,6 +162,14 @@
  ],
  "new": [
   {
+   "date": "2026-12-22",
+   "items": [
+    "With euoffice installed, a sheet has \"Edit in euoffice\" in its table view too, beside \"Save as CSV\".",
+    "On the computer, \"Edit in euoffice\" is offered only on documents, sheets and slides. It had also shown on a book and on a web page.",
+    "When euoffice is installed or removed while a file is open, the Edit button follows: euview's own light editing is back as soon as euoffice is gone."
+   ]
+  },
+  {
    "date": "2026-12-21",
    "items": [
     "The theme choice reads the same in every eu app: Dark, Light, As the device.",

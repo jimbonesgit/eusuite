@@ -68,6 +68,13 @@ class ViewActivity : ComponentActivity() {
     private var current by mutableStateOf<FileSource?>(null)
     /** Opened with ACTION_EDIT: start in the editor (when the file can be edited). */
     private var startEdit by mutableStateOf(false)
+    /**
+     * euoffice is on this phone. Looked at each time euview comes to the front, and read as state where a viewer
+     * decides between "Edit in euoffice" and its own editing: installed or removed while a file is open, the button
+     * follows when the person is back. Seen on the emulator 2026-12-22: it had stayed "Edit in euoffice" after
+     * euoffice was removed, and the press ended on the system's "No apps can perform this action".
+     */
+    private var officeHere by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
     /** The open file has unsaved edits or annotations (the viewer says so). */
     private var unsaved by mutableStateOf(false)
@@ -136,6 +143,11 @@ class ViewActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        officeHere = EuofficeDoor.here(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -557,7 +569,7 @@ class ViewActivity : ComponentActivity() {
         },
         // euoffice on this phone edits office files; one it would not take goes to the person's own choice
         editInOffice = { src ->
-            (src as? UriSource)?.takeIf { Office.isOffice(it) && EuofficeDoor.here(this) }
+            (src as? UriSource)?.takeIf { officeHere && Office.isOffice(it) }
                 ?.let { u -> { if (!EuofficeDoor.edit(this, u)) openElsewhere(u) } }
         },
         openWith = { src -> (src as? UriSource)?.let { openElsewhere(it) } ?: chips.say("${src.name} isn't a file on this phone: there is nothing to hand to another app. Share sends its text.") },

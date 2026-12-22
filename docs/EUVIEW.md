@@ -726,3 +726,51 @@ euview is not the editor, but the same work got euoffice to usable and applies h
 
 A table in a Markdown file shows as columns that line up where the page is wide enough, and row by row ("heading: value")
 where it is not (`MarkdownFences.tables`, ui-core). Find and copy see the same text.
+
+## With euoffice, euview only looks at office files (checked 2026-12-22)
+
+The rule is Jim's of 2026-12-13 (docs/EUOFFICE.md §1.0): one editor in the family. Where euoffice is installed,
+euview's Edit on a document, workbook or deck says "Edit in euoffice" and hands over the same file, and euview's own
+editing of it (the page edit of OpenDocument.core, the text edit of a .docx's paragraphs) is not offered. Alone, euview
+keeps its light editing. The hook is `FilePlatform.editInOffice` (ui-core), answered by each host. Until this day it
+had been seen once, for one .docx on the phone. What was looked at, with made-up files only:
+
+**On an Android emulator** (the Pixel 8 image, Android 17, today's debug build of euview, started through
+`scripts/eu-run` and ended after):
+
+| | Without euoffice | With euoffice |
+|---|---|---|
+| .docx, .odt, .xlsx, .pptx, Pages view | "Edit in page"; pressed, it edits and reads "Stop editing" | "Edit in euoffice", and no "Edit in page" |
+| the same, Text view | "Edit text" on the .docx, "Save a copy" | "Edit in euoffice", no "Edit text"; "Save a copy" stays |
+| a .txt | "Edit text" | "Edit text": it is not an office file |
+
+Pressing "Edit in euoffice": with the real euoffice (the built APK, signed again with the test key so that it could
+sit beside a test build of euview) euoffice came to the front, asked for a name as it does at its first start, and
+was given `ACTION_EDIT` with read and write on the file. The document inside euoffice was not seen that time: the
+emulator filled the temporary disk and was ended. With a stand-in app under euoffice's name that prints what it is
+given: the same `content://` address, the file's own kind, all 1,028 bytes read, and "may write: yes"; for a file
+that had been lent to euview for reading only, "may write: no", so euoffice gets what euview holds and no more.
+
+**On the computer** (the desktop harness, `ScreensHarnessTest`, with a stand-in program for euoffice): the same two
+columns for a .docx, and the stand-in is started with the file's path; every file is byte for byte as it was.
+
+**Wrong, and mended the same day:**
+
+- *The computer offered "Edit in euoffice" on a book and on a web page.* Its hook had no check of the kind, and an
+  EPUB reads through the document viewer. Now only a document, workbook or deck that is a file on the computer is
+  handed over (`FileKinds.forOffice`, `officeFor` in DeskLogic.kt); a book keeps no edit at all and a page keeps its
+  Source view.
+- *A workbook had no way to the editor* in the shared sheet view (the computer, and the phone's Text view): euview has
+  no editing of sheets there, so nothing said euoffice was a press away. It has "Edit in euoffice" beside "Save as
+  CSV" now, on an empty sheet too.
+- *The button did not follow euoffice leaving or arriving while a file was open.* Seen on the emulator: euoffice
+  removed with a document open, the button still read "Edit in euoffice", and the press ended on the system's "No
+  apps can perform this action", with euview's own editing still hidden. The phone now looks each time euview comes
+  to the front (`ViewActivity.officeHere`), and the viewers read the answer as state. Seen after the mend, the same
+  way: euoffice removed, back in euview the button reads "Edit in page" (and "Edit text" in the Text view) and
+  edits; installed again, it reads "Edit in euoffice" and hands the file over.
+
+**Left as it is, on purpose:** text put back from a draft that was never saved still opens in euview's own editor
+with euoffice installed, because typed text is never dropped; euview still answers another app's "Edit" for a .docx
+(it then shows the document with "Edit in euoffice"). **Not tried:** a real phone; the family-signed builds side by
+side (only the test signing was used); euoffice refusing a file (the code then shows "Open with…").
