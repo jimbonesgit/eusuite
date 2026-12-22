@@ -15,6 +15,6 @@ object EuSwipeJni {
     }
 
     @JvmStatic external fun nativeCreate(model: ByteArray, labels: IntArray, boxes: FloatArray, words: ByteArray, out: IntArray): Long
-    @JvmStatic external fun nativeDecode(handle: Long, points: FloatArray, aspect: Float, count: Int): ByteArray
+    @JvmStatic external fun nativeDecode(handle: Long, points: FloatArray, aspect: Float, count: Int): ByteArray?
     @JvmStatic external fun nativeDestroy(handle: Long)
 }

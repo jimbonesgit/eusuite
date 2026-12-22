@@ -77,6 +77,7 @@ object EuSwipe {
     private var wanted: String? = null          // guarded by lock: the keyboard last asked for
     private var making: String? = null          // guarded by lock
     private var failed: String? = null          // guarded by lock: not tried again on every swipe
+    private var dirty = false                   // guarded by lock: the words changed while an engine was being made
     private val maker by lazy { Executors.newSingleThreadExecutor { Thread(it, "euswipe-make").apply { priority = Thread.MIN_PRIORITY + 1 } } }
 
     /** What the settings page says of the engine: null when none is made yet. */
@@ -112,7 +113,8 @@ object EuSwipe {
         synchronized(lock) {
             last = context to board
             wanted = board.id
-            if (making == board.id) return
+            // a change of words while this very board is being made: it is made once more when that ends
+            if (making == board.id) { if (again) dirty = true; return }
             if (!again && (engine?.id == board.id || failed == board.id)) return
             making = board.id
         }
@@ -123,7 +125,8 @@ object EuSwipe {
                 Log.e(TAG, "the swipe engine could not be made", e)
                 synchronized(lock) { failed = board.id }
             } finally {
-                synchronized(lock) { if (making == board.id) making = null }
+                val more = synchronized(lock) { if (making == board.id) making = null; dirty.also { dirty = false } }
+                if (more) start(context, board, true)
             }
         }
     }
@@ -221,7 +224,29 @@ object EuSwipe {
      * for this keyboard yet (it is then being made); an empty answer when the engine found nothing.
      */
     @JvmStatic fun results(
-        composed: ComposedData, ngram: NgramContext, keyboard: Keyboard, source: Dictionary?, blocked: (String) -> Boolean
+        composed: ComposedData, ngram: NgramContext, keyboard: Keyboard, source: Dictionary?, blocked: (String) -> Boolean,
+        likely: () -> List<String>
+    ): SuggestionResults? = try {
+        found(composed, ngram, keyboard, source, blocked, likely)
+    } catch (e: Throwable) {
+        // nothing of ours may take the keyboard down: HeliBoard then answers the swipe as it would without us (nothing)
+        Log.e(TAG, "swipe failed", e); null
+    }
+
+    /** What the words before lead one to expect, kept for the length of one swipe (asked at every passing update). */
+    @Volatile private var expected: Pair<String, List<String>>? = null
+    private fun expected(ngram: NgramContext, likely: () -> List<String>): List<String> {
+        if (!ngram.isValid) return emptyList()
+        val key = ngram.extractPrevWordsContext()
+        expected?.let { if (it.first == key) return it.second }
+        val words = runCatching(likely).getOrDefault(emptyList())
+        expected = key to words
+        return words
+    }
+
+    private fun found(
+        composed: ComposedData, ngram: NgramContext, keyboard: Keyboard, source: Dictionary?, blocked: (String) -> Boolean,
+        likely: () -> List<String>
     ): SuggestionResults? {
         if (!available()) return null
         val board = Board(keyboard)
@@ -244,16 +269,19 @@ object EuSwipe {
                 App.getApp()?.let { prepare(it, keyboard) }
                 return null
             }
-            answer = if (n < 2) "" else String(EuSwipeJni.nativeDecode(e.handle, points, board.height.toFloat() / board.width, SuggestedWords.MAX_SUGGESTIONS))
+            answer = if (n < 2) "" else EuSwipeJni.nativeDecode(e.handle, points, board.height.toFloat() / board.width, SuggestedWords.MAX_SUGGESTIONS)?.let { String(it) } ?: ""
         }
         val results = SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngram.isBeginningOfSentenceContext, false)
         val from = source ?: Dictionary.DICTIONARY_HARDCODED
-        for (line in answer.split('\n')) {
+        val heard = answer.split('\n').mapNotNull { line ->
             val tab = line.indexOf('\t')
-            if (tab <= 0) continue
+            if (tab <= 0) return@mapNotNull null
             val word = line.substring(0, tab)
-            if (blocked(word)) continue
-            val nats = line.substring(tab + 1).toFloatOrNull() ?: continue
+            if (blocked(word)) return@mapNotNull null
+            word to (line.substring(tab + 1).toFloatOrNull() ?: return@mapNotNull null)
+        }
+        // the sentence has a say between words whose paths are nearly the same (EuSwipeOrder)
+        for ((word, nats) in if (heard.size < 2) heard else EuSwipeOrder.order(heard, expected(ngram, likely))) {
             // the engine's scores are relative to its best word, in nats, 0 or less: kept in that order, well above
             // the mark below which HeliBoard drops a suggestion
             val score = (1_000_000 + (nats.coerceIn(-90f, 0f) * 10_000f).toInt()).coerceAtLeast(1)

@@ -215,7 +215,12 @@ def main(src, swipe, model_dir):
     edit(F, "a swipe goes to the open engine",
          "        val proximityInfoHandle = keyboard.proximityInfo.nativeProximityInfo\n        val weightOfLangModelVsSpatialModel = floatArrayOf(Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL)\n",
          "        if (composedData.mIsBatchMode) // eukeyboard: the open swipe engine answers; null only while it is being made\n"
-         f"            {SW}.results(composedData, ngramContext, keyboard, dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN), ::isBlacklisted)?.let {{ return it }}\n"
+         f"            {SW}.results(composedData, ngramContext, keyboard, dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN), ::isBlacklisted) {{\n"
+         "                // what HeliBoard's own dictionaries (the language's and the person's history) expect after the words before\n"
+         "                val nothingTyped = ComposedData(helium314.keyboard.latin.common.InputPointers(1), false, \"\")\n"
+         "                dictionaryGroups.flatMap { g -> getSuggestions(nothingTyped, ngramContext, settingsValuesForSuggestion, sessionId,\n"
+         "                    keyboard.proximityInfo.nativeProximityInfo, floatArrayOf(Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL), g) }.map { it.word }\n"
+         "            }?.let { return it }\n"
          "        val proximityInfoHandle = keyboard.proximityInfo.nativeProximityInfo\n        val weightOfLangModelVsSpatialModel = floatArrayOf(Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL)\n")
     edit(J + "keyboard/KeyboardSwitcher.java", "the engine is made when a keyboard is shown",
          "            keyboardView.setKeyboard(newKeyboard);\n            mCurrentInputView.setKeyboardTopPadding(newKeyboard.mTopPadding);\n",
@@ -247,17 +252,69 @@ def main(src, swipe, model_dir):
          "        }\n")
     edit(F, "a word taken back counts against it",
          "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n",
-         f"        {W}.EuWords.undone(currentlyPreferredDictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)?.mContext, word, currentlyPreferredDictionaryGroup.locale) // eukeyboard\n"
+         f"        if (!Settings.getValues().mIncognitoModeEnabled) // eukeyboard: a password or incognito field teaches nothing, in either direction\n"
+         f"            {W}.EuWords.undone(currentlyPreferredDictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)?.mContext, word, currentlyPreferredDictionaryGroup.locale)\n"
          "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n")
     edit(J + "latin/LatinIME.java", "the strip's bin forgets the word in the files too",
          "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n",
          "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n"
-         f"        {W}.EuWords.forget(this, word); // eukeyboard\n")
+         f"        {W}.EuWords.forgetFromStrip(this, word); // eukeyboard: forgotten in the files too, and the strip offers to undo it\n")
+    # Two languages on one layout (Jim types English and French together): HeliBoard corrects a word that is a real
+    # word of the OTHER language to the nearest word of the language it currently believes in ("the" became "thé"
+    # at the start of a text, seen on the emulator 2026-12-22). A word typed exactly, which one of the person's own
+    # languages knows well, stands; the other language's word stays one press away on the strip.
+    edit(J + "latin/Suggest.kt", "a real word of the person's other language is never corrected into this one",
+         "                    return true to (dictLocale == firstSuggestion.mSourceDict.mLocale)\n",
+         "                    return true to false // eukeyboard (was: dictLocale == firstSuggestion.mSourceDict.mLocale)\n")
+    # the first screens a person meets were HeliBoard's blue on pale blue: the family's tones, like the settings
+    WZ = J + "settings/WelcomeWizard.kt"
+    edit(WZ, "the welcome in the family's tones: its boxes",
+         "    val stepBackgroundColor = Color(ContextCompat.getColor(ctx, R.color.setup_step_background))\n",
+         "    val stepBackgroundColor = MaterialTheme.colorScheme.surfaceVariant // eukeyboard\n")
+    edit(WZ, "its texts",
+         "    val textColor = Color(ContextCompat.getColor(ctx, R.color.setup_text_action))\n",
+         "    val textColor = MaterialTheme.colorScheme.onSurface // eukeyboard\n")
+    edit(WZ, "its title",
+         "    val titleColor = Color(ContextCompat.getColor(ctx, R.color.setup_text_title))\n",
+         "    val titleColor = MaterialTheme.colorScheme.onSurface // eukeyboard\n")
+    # the person's words reach the typing engine as a dictionary of its own kind, inside the app: nothing of ours is
+    # written to Android's shared user dictionary (every other keyboard and spell checker on the phone reads that)
+    DF = J + "latin/DictionaryFacilitator.java"
+    edit(DF, "the person's words are a dictionary the engine asks",
+         "            Dictionary.TYPE_USER_HISTORY,\n            Dictionary.TYPE_USER};\n",
+         "            Dictionary.TYPE_USER_HISTORY,\n            Dictionary.TYPE_USER,\n"
+         f"            {W}.EuWordsDictionary.TYPE}}; // eukeyboard\n", count=2)
+    edit(F, "that dictionary is always in use",
+         "        val subDictTypesToUse = listOfNotNull(\n            Dictionary.TYPE_USER,\n",
+         f"        val subDictTypesToUse = listOfNotNull(\n            Dictionary.TYPE_USER,\n            {W}.EuWordsDictionary.TYPE, // eukeyboard\n")
+    edit(F, "and is made like the others",
+         "                    Dictionary.TYPE_USER -> UserBinaryDictionary.getDictionary(context, locale, dictFile, dictNamePrefix)\n",
+         "                    Dictionary.TYPE_USER -> UserBinaryDictionary.getDictionary(context, locale, dictFile, dictNamePrefix)\n"
+         f"                    {W}.EuWordsDictionary.TYPE -> {W}.EuWordsDictionary.getDictionary(context, locale, dictFile, dictNamePrefix) // eukeyboard\n")
+    edit(F, "a word forgotten on another device leaves this engine's history; an undone Forget is offered again",
+         "    private var dictionaryGroups = listOf(DictionaryGroup())\n",
+         "    private var dictionaryGroups = listOf(DictionaryGroup())\n"
+         f"    private val euEngine = {W}.EuWords.Engine( // eukeyboard\n"
+         "        forget = { w -> dictionaryGroups.forEach { it.getSubDict(Dictionary.TYPE_USER_HISTORY)?.removeUnigramEntryDynamically(w) } },\n"
+         "        unblock = { w -> dictionaryGroups.forEach { it.removeFromBlacklist(w) } }\n"
+         f"    ).also {{ {W}.EuWords.engine(it) }}\n")
+    # HeliBoard's own "Restore" empties the files folder first: the words are part of what it saves and puts back
+    edit(J + "settings/preferences/BackupRestorePreference.kt", "HeliBoard's backup holds the words, so its restore does not lose them",
+         '    "clipboard/.*".toRegex(),\n',
+         '    "clipboard/.*".toRegex(),\n    "carry${File.separator}words${File.separator}[A-Za-z0-9_-]{1,64}(\\\\.conflict-copy)?\\\\.jsonl".toRegex(), // eukeyboard\n')
+    edit(J + "settings/preferences/BackupRestorePreference.kt", "and a restore from a backup without them keeps the ones here",
+         "                Database.copyFromDb(restoredDb, ctx)\n                filesDir2.deleteRecursively()\n",
+         "                Database.copyFromDb(restoredDb, ctx)\n"
+         f"                {W}.EuWords.afterRestore(ctx, filesDir2) // eukeyboard\n"
+         "                filesDir2.deleteRecursively()\n")
+    # Android's own backup (to the account's cloud, or to a computer over a cable) would carry out everything the
+    # keyboard holds: the learnt words, the typing history, the clipboard. Never.
+    edit(M, "nothing leaves by Android's backup", '            android:allowBackup="true"\n', '            android:allowBackup="false"\n')
     S = J + "latin/suggestions/SuggestionStripView.kt"
     edit(S, "keep this word for good, in one press",
          "            context, suggestedWords, suggestionsStrip, this\n        )\n        isExternalSuggestionVisible = false\n",
          "            context, suggestedWords, suggestionsStrip, this\n        )\n"
-         f"        {W}.EuStrip.mark(this, suggestionsStrip, suggestedWords, if (::listener.isInitialized) listener else null) // eukeyboard\n"
+         f"        {W}.EuStrip.mark(this, suggestionsStrip, wordViews, suggestedWords, if (::listener.isInitialized) listener else null) // eukeyboard\n"
          "        isExternalSuggestionVisible = false\n")
     N = J + "settings/SettingsNavHost.kt"
     edit(N, "Your words has a page",

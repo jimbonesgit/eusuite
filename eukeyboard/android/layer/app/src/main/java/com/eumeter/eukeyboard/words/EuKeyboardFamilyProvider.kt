@@ -18,8 +18,10 @@ import java.io.File
  *  - `carryList`, `carryRead`, `carryWrite`, `carryDelete` (eu-seam EuCarry's four, the same answers): the folder
  *    `files/carry/`, which holds the person's words and nothing else. Answered ONLY to eusync (by the package
  *    Android names as the caller) and ONLY while "Carry with eusync" is on in Your words; otherwise absent, and
- *    not listed in hello. Only `words/<name>.jsonl` may be written or deleted: the door cannot be used to put
- *    anything else into the keyboard.
+ *    not listed in hello. Only `words/<name>.jsonl` may be written or deleted, never this device's own file,
+ *    at most 512 KB a file and [WordStore.MAX_FILES] files: the door cannot be used to put anything else into
+ *    the keyboard, or to flood it. What arrives is read under [WordStore.fold]'s checks (a file speaks only for
+ *    the device it is named for; a line dated ahead is not believed).
  *
  * This is how the keyboard's words travel without the keyboard ever having an internet permission: eusync, which
  * has the network, carries the folder; the keyboard only ever reads and writes its own files.
@@ -42,6 +44,9 @@ class EuKeyboardFamilyProvider : ContentProvider() {
     private fun carry(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
         if (!EuWords.carryOn(ctx) || callingPackage != EUSYNC) return null
+        // a second lock behind the permission (eu-seam's rule): the caller is signed as this app is, asked of
+        // Android by uid, so the door does not rest on the permission's definition alone
+        if (ctx.packageManager.checkSignatures(android.os.Binder.getCallingUid(), android.os.Process.myUid()) != android.content.pm.PackageManager.SIGNATURE_MATCH) return null
         val root = EuWords.carryRoot(ctx).apply { mkdirs() }
         return when (method) {
             "carryList" -> Bundle().apply { putString("files", list(root).entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
@@ -51,6 +56,8 @@ class EuKeyboardFamilyProvider : ContentProvider() {
                 // this device's own file is written by this device alone
                 if (f.name == EuWords.device(ctx) + ".jsonl") return null
                 val bytes = extras?.getByteArray("bytes")?.takeIf { it.size <= MAX_BYTES } ?: return null
+                // a folder of words is small: past this many files nothing new is taken (a flood would starve the keyboard)
+                if (!f.exists() && f.parentFile?.listFiles().orEmpty().size >= WordStore.MAX_FILES) return null
                 SafeFile.write(f, bytes)
                 EuWords.reconcile(ctx)
                 Bundle().apply { putBoolean("ok", true) }

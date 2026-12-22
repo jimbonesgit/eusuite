@@ -42,6 +42,52 @@ def main(apk):
     extra = perms - ALLOWED
     if extra: bad.append(f"permissions nobody agreed to: {sorted(extra)}")
     if not re.search(r"application-label(?:-[\w-]+)?:'eukeyboard'", out): bad.append("its name is not eukeyboard")
+    # the manifest as a tree: what another app on the phone can reach, and what the system may copy out
+    tree = subprocess.run([tools[-1], "dump", "xmltree", "--file", "AndroidManifest.xml", apk], check=True, capture_output=True, text=True).stdout
+    nodes = []          # (indent, tag, {attribute: value}), in the file's order
+    for line in tree.splitlines():
+        indent = len(line) - len(line.lstrip())
+        e = re.match(r"\s*E: (\S+)", line)
+        a = re.match(r"\s*A: (?:\S+?:)?([A-Za-z]+)(?:\(0x[0-9a-f]+\))?=(?:\"([^\"]*)\"|(\S+))", line)
+        if e: nodes.append((indent, e.group(1), {}))
+        elif a and nodes: nodes[-1][2][a.group(1)] = a.group(2) if a.group(2) is not None else a.group(3)
+    yes = ("true", "0xffffffff")
+    app = [n for n in nodes if n[1] == "application"]
+    if len(app) != 1: bad.append("the manifest has no single <application>")
+    else:
+        if app[0][2].get("allowBackup") != "false": bad.append("android:allowBackup is not false: the system's backup would carry out the learnt words, the typing history and the clipboard")
+        if app[0][2].get("debuggable") in yes and not os.environ.get("EUKEYBOARD_DEBUG_BUILD"): bad.append("it is debuggable")
+    # every part another app can address, by name: a new one is a new door and must be looked at before it ships
+    OPEN = {"activity": {"helium314.keyboard.settings.SettingsActivity", "helium314.keyboard.settings.SettingsActivity2",
+                         "helium314.keyboard.latin.spellcheck.SpellCheckerSettingsActivity"},
+            "activity-alias": set(),
+            "service": {"helium314.keyboard.latin.LatinIME", "helium314.keyboard.latin.spellcheck.AndroidSpellCheckerService"},
+            "receiver": {"helium314.keyboard.latin.SystemBroadcastReceiver", "androidx.profileinstaller.ProfileInstallReceiver"},
+            "provider": {"com.eumeter.eukeyboard.words.EuKeyboardFamilyProvider"}}
+    # these two are open only to the system itself, which is the only holder of the permission each asks
+    SYSTEM_ONLY = {"helium314.keyboard.latin.LatinIME": "android.permission.BIND_INPUT_METHOD",
+                   "helium314.keyboard.latin.spellcheck.AndroidSpellCheckerService": "android.permission.BIND_TEXT_SERVICE",
+                   "androidx.profileinstaller.ProfileInstallReceiver": "android.permission.DUMP"}
+    seen = {}
+    for i, (indent, tag, at) in enumerate(nodes):
+        if tag not in OPEN: continue
+        filtered = False
+        for deeper in nodes[i + 1:]:
+            if deeper[0] <= indent: break
+            if deeper[1] == "intent-filter": filtered = True
+        name = at.get("name")
+        # no android:exported and an intent filter: open, by Android's old rule
+        if not (at.get("exported") in yes or (at.get("exported") is None and filtered)): continue
+        seen.setdefault(tag, set()).add(name)
+        if name in SYSTEM_ONLY and at.get("permission") != SYSTEM_ONLY[name]: bad.append(f"{name} is open without {SYSTEM_ONLY[name]}")
+        if name == "com.eumeter.eukeyboard.words.EuKeyboardFamilyProvider":
+            if at.get("permission") != "com.eumeter.permission.FAMILY_SEAM": bad.append("the family's door does not ask for the family's permission")
+            if at.get("grantUriPermissions") in yes: bad.append("the family's door can hand out single files")
+    for kind, found in seen.items():
+        if found - OPEN[kind]: bad.append(f"another app can reach a {kind} the layer does not know: {sorted(found - OPEN[kind])}")
+    if "com.eumeter.eukeyboard.words.EuKeyboardFamilyProvider" not in seen.get("provider", set()): bad.append("the family's door is not there")
+    level = [at.get("protectionLevel") for _, tag, at in nodes if tag == "permission" and at.get("name") == "com.eumeter.permission.FAMILY_SEAM"]
+    if level != ["0x00000002"]: bad.append(f"the family's permission is not signature-level here ({level}): any app could ask for it")
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
         manifest = z.read("AndroidManifest.xml")
@@ -60,7 +106,7 @@ def main(apk):
         if need not in names: bad.append(f"{need} is not in the APK")
     model = "assets/euswipe/swipe-model.bin" in names
     if bad: sys.exit("eukeyboard's APK is not right:\n  " + "\n  ".join(bad))
-    print(f"apk good: no network permission, {len(perms)} permissions ({', '.join(sorted(p.split('.')[-1] for p in perms))}), "
+    print(f"apk good: no network permission, no system backup, {sum(len(v) for v in seen.values())} parts open to other apps (all known), {len(perms)} permissions ({', '.join(sorted(p.split('.')[-1] for p in perms))}), "
           f"swipe engine {'with its model' if model else 'WITHOUT a model (shape alone)'}, French and English dictionaries inside")
 
 

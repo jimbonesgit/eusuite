@@ -61,6 +61,17 @@ permission.
   permission, eusync's package only, only while "Carry with eusync" is on, and
   only `words/<name>.jsonl` may be written. Never loosen a check there without
   a test for what it now lets through.
+- **A copy the person did not make.** `android:allowBackup` is false (HeliBoard
+  has it true): Android's backup would carry the learnt words, the typing
+  history and the clipboard to an account or a computer. And nothing of ours
+  is written to Android's shared personal dictionary, which every other
+  keyboard and spell checker on the phone can read: the person's words reach
+  the typing engine through a dictionary inside the app (`EuWordsDictionary`).
+  `apk_test.py` fails a build with backup on, with a part open to other apps
+  that it does not know by name, or with the family's permission at any level
+  but signature. The hostile reading and what it changed: docs/EUKEYBOARD.md §13.
+- **A debug build with real text.** HeliBoard's `--debug` kind logs what is
+  typed. It is for the emulator and made-up words only.
 - **Any mark but the chosen one.** None is chosen yet: **Q1 stands in**
   (`art/mark-Q1.xml`) until Jim picks from `docs/marks/eukeyboard-candidates.png`.
   Do not wire another, and do not restyle the stand-in.

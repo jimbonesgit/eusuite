@@ -19,6 +19,9 @@ class WordStoreTest {
     private fun dir(): File = Files.createTempDirectory("euwords").toFile().also { it.deleteOnExit() }
     private fun store(d: File, device: String = "phone") = WordStore(d, device) { clock++ }
     private fun day() { clock += 86_400_000L }
+    private fun fold(vararg files: Pair<String, String>) = WordStore.fold(files.asSequence(), clock)
+    private fun line(by: String, at: Long, word: String, lang: String, how: How, uses: Int = 1) =
+        CarryJournal.line(WordStore.uid(lang, word), at, by, WordStore.data(WordStore.Word(word, lang, how, uses, "2026/12/01", "2026/12/21", at, by)))
 
     @Test fun aTypoTypedOnceIsNeverLearnt() {
         val s = store(dir())
@@ -89,6 +92,47 @@ class WordStoreTest {
         assertEquals(listOf("Marloweby"), store(d).known(listOf("en")).map { it.first })
     }
 
+    @Test fun aForgetUndoneLeavesTheWordAsItWas() {
+        val d = dir(); val s = store(d)
+        repeat(3) { s.used("zorblat", "en", false) }
+        val was = s.find("zorblat", "en")!!
+        assertEquals(How.LEARNED, was.how)
+        s.forget("zorblat", "en")
+        s.restore(was)
+        assertFalse(s.forgotten("zorblat"))
+        assertEquals(listOf("zorblat"), s.known(listOf("en")).map { it.first })
+        // and it is so in the file, for the next start and for the other devices
+        val again = store(d).find("zorblat", "en")!!
+        assertEquals(How.LEARNED, again.how); assertEquals(3, again.uses)
+    }
+
+    @Test fun aWordIsNeverBothKeptAndForgotten() {
+        val d = dir(); val s = store(d)
+        // seen under a language, kept, forgotten, typed again, forgotten, kept: as a thumb does it
+        s.used("zorblat", "en", false); s.keep("zorblat"); s.forget("zorblat", "en")
+        assertEquals(listOf(How.FORGOTTEN), s.all().filter { it.word == "zorblat" }.map { it.how })
+        s.used("zorblat", "en", false)
+        assertEquals(listOf(How.CANDIDATE), s.all().filter { it.word == "zorblat" }.map { it.how })
+        assertFalse(s.forgotten("zorblat"))
+        s.forget("zorblat"); s.keep("zorblat")
+        assertEquals(listOf(How.KEPT), s.all().filter { it.word == "zorblat" }.map { it.how })
+        assertEquals(listOf(How.KEPT), store(d).all().filter { it.word == "zorblat" }.map { it.how })
+        assertEquals(listOf("zorblat"), store(d).known(listOf("fr")).map { it.first })
+    }
+
+    @Test fun forgettingHereOutweighsWhatAnotherDeviceLearntBefore() {
+        val d = dir(); val words = File(d, WordStore.KIND).apply { mkdirs() }
+        File(words, "tablet.jsonl").writeText(line("tablet", clock - 1000, "zorblat", "fr", How.LEARNED, 9) + "\n")
+        val s = store(d)
+        assertEquals(listOf("zorblat"), s.known(listOf("fr")).map { it.first })
+        s.forget("zorblat")
+        assertTrue(s.known(listOf("fr", "en")).isEmpty())
+        // and a line the tablet writes after the forget, having typed it again, starts it again there
+        File(words, "tablet.jsonl").writeText(line("tablet", clock + 1000, "zorblat", "fr", How.CANDIDATE, 1) + "\n")
+        clock += 2000
+        assertEquals(listOf(How.CANDIDATE), store(d).all().filter { it.word == "zorblat" }.map { it.how })
+    }
+
     @Test fun takingAWordBackCountsAgainstIt() {
         val s = store(dir())
         s.used("teh", "en", false); s.used("teh", "en", false)
@@ -126,16 +170,17 @@ class WordStoreTest {
         phone.keep("Marloweby"); repeat(4) { tablet.used("zorblat", "en", false) }; repeat(2) { phone.used("zorblat", "en", false) }
         tablet.forget("teh", "en"); phone.used("teh", "en", false)
         val a = File(d, "words/phone.jsonl").readText(); val b = File(d, "words/tablet.jsonl").readText()
-        val one = WordStore.fold(listOf(a, b))
-        assertEquals(one, WordStore.fold(listOf(b, a)))
-        assertEquals(one, WordStore.fold(listOf(a, b, a, b)))
+        val pa = "phone.jsonl" to a; val pb = "tablet.jsonl" to b
+        val one = fold(pa, pb)
+        assertEquals(one, fold(pb, pa))
+        assertEquals(one, fold(pa, pb, pa, pb))
         assertEquals(3, one["en|zorblat"]!!.uses)            // as the tablet last wrote it
         assertEquals(How.CANDIDATE, one["en|teh"]!!.how)     // typed after the forget
     }
 
     @Test fun countsAreTheLargestNeverTheSum() {
         fun l(by: String, at: Long, uses: Int) = CarryJournal.line("en|zorblat", at, by, WordStore.data(WordStore.Word("zorblat", "en", How.LEARNED, uses, "2026/12/01", "2026/12/21", at, by)))
-        val m = WordStore.fold(listOf(l("phone", 10, 5), l("tablet", 20, 9), l("desk", 30, 4)))
+        val m = fold("phone.jsonl" to l("phone", 10, 5), "tablet.jsonl" to l("tablet", 20, 9), "desk.jsonl" to l("desk", 30, 4))
         assertEquals(9, m["en|zorblat"]!!.uses)
     }
 
@@ -143,7 +188,7 @@ class WordStoreTest {
         val good = CarryJournal.line("|Marloweby", 5, "phone", WordStore.data(WordStore.Word("Marloweby", "", How.KEPT, 2, "2026/12/21", "2026/12/21", 5, "phone")))
         val liar = CarryJournal.line("|Other", 6, "phone", WordStore.data(WordStore.Word("Marloweby", "", How.FORGOTTEN, 0, "", "", 6, "phone")))
         val odd = CarryJournal.line("en|x y", 7, "phone", org.json.JSONObject().put("word", "x y").put("lang", "en").put("how", "kept"))
-        val m = WordStore.fold(listOf("$good\n{\"uid\":\"|Marl\n$liar\n$odd\nnot json at all\n{\"uid\":\"en|q\",\"at\":1,\"by\":\"p\",\"data\":{\"how\":\"shouted\",\"word\":\"q\",\"lang\":\"en\"}}"))
+        val m = fold("phone.jsonl" to "$good\n{\"uid\":\"|Marl\n$liar\n$odd\nnot json at all\n{\"uid\":\"en|q\",\"at\":1,\"by\":\"phone\",\"data\":{\"how\":\"shouted\",\"word\":\"q\",\"lang\":\"en\"}}")
         assertEquals(setOf("|Marloweby"), m.keys)
         assertEquals(How.KEPT, m["|Marloweby"]!!.how)
     }
@@ -162,10 +207,62 @@ class WordStoreTest {
 
     @Test fun whatIsNotAWord() {
         val s = store(dir())
-        for (w in listOf("", "  ", "12345", "two words", "a\tb", "x".repeat(49), "!!!")) {
+        for (w in listOf("", "  ", "12345", "two words", "a\tb", "x".repeat(49), "!!!", "someone@host", "http://x.y", "a/b", "a\u202Eb", "a\u200Bb", "a_b")) {
             assertEquals(w, Seen.NOT_A_WORD, s.used(w, "en", false)); assertNull(s.keep(w))
         }
         assertNotNull(s.keep("aujourd'hui")); assertNotNull(s.keep("C-3PO")); assertNotNull(s.keep("日本語"))
+    }
+
+    @Test fun aCodeIsNeverCountedByItself() {
+        val s = store(dir())
+        assertEquals(Seen.NOT_A_WORD, s.used("x7Gh9Kp2", "en", false))
+        assertTrue(s.all().isEmpty())
+        assertNotNull(s.keep("x7Gh9Kp2"))            // but the person may keep what they like
+    }
+
+    @Test fun aLineFromTheFutureIsNotBelieved() {
+        // a forged or wrong-clock "forgotten" far ahead would beat every later Keep for ever
+        val far = clock + 400L * 86_400_000L
+        val m = fold("tablet.jsonl" to line("tablet", far, "Marloweby", "", How.FORGOTTEN), "phone.jsonl" to line("phone", clock - 5, "Marloweby", "", How.KEPT))
+        assertEquals(How.KEPT, m["|Marloweby"]!!.how)
+        // a clock a few hours ahead is still a clock
+        val near = clock + 3_600_000L
+        assertEquals(How.FORGOTTEN, fold("tablet.jsonl" to line("tablet", near, "Marloweby", "", How.FORGOTTEN), "phone.jsonl" to line("phone", clock - 5, "Marloweby", "", How.KEPT))["|Marloweby"]!!.how)
+    }
+
+    @Test fun aFileSpeaksOnlyForTheDeviceItIsNamedFor() {
+        // sent under another name, lines that claim to be this phone's are not this phone's
+        val forged = line("phone", clock - 1, "Marloweby", "", How.FORGOTTEN)
+        val mine = line("phone", clock - 10, "Marloweby", "", How.KEPT)
+        assertEquals(How.KEPT, fold("phone.jsonl" to mine, "other.jsonl" to forged)["|Marloweby"]!!.how)
+        // a conflict copy of a device's own file is that device's
+        assertEquals(How.FORGOTTEN, fold("phone.jsonl" to mine, "phone.conflict-1.jsonl" to forged)["|Marloweby"]!!.how)
+    }
+
+    @Test fun oneDevicesDeletionDoesNotEraseAnothersLearntWord() {
+        val d = dir(); val tablet = store(d, "tablet")
+        repeat(3) { tablet.used("zorblat", "en", false) }
+        val d2 = dir(); val alone = store(d2, "phone")    // the phone, before the tablet's file arrived: types it once, deletes it
+        alone.used("zorblat", "en", false); alone.undone("zorblat", "en")
+        val m = fold("tablet.jsonl" to File(d, "words/tablet.jsonl").readText(), "phone.jsonl" to File(d2, "words/phone.jsonl").readText())
+        assertEquals(How.LEARNED, m["en|zorblat"]!!.how)
+        val phone = store(d, "phone"); phone.undone("zorblat", "en")   // nor does the phone take back what the tablet counted
+        assertEquals(How.LEARNED, phone.find("zorblat", "en")!!.how)
+    }
+
+    @Test fun tooManyOrTooLargeFilesAreNotRead() {
+        val d = dir(); File(d, "words").mkdirs()
+        repeat(WordStore.MAX_FILES + 8) { i -> File(d, "words/dev%03d.jsonl".format(i)).writeText(line("dev%03d".format(i), clock - 100, "word$i".replace(Regex("\\d")) { ('a' + it.value.toInt()).toString() }, "en", How.LEARNED, 3) + "\n") }
+        File(d, "words/zbig.jsonl").writeText("x".repeat((WordStore.MAX_FILE_BYTES + 1).toInt()))
+        assertEquals(WordStore.MAX_FILES, store(d).all().size)
+    }
+
+    @Test fun whatWasOnlySeenLongAgoIsLetGo() {
+        val old = line("phone", clock - 100L * 86_400_000L, "teh", "en", How.CANDIDATE)
+        val recent = line("phone", clock - 5L * 86_400_000L, "zorbla", "en", How.CANDIDATE)
+        val kept = line("phone", clock - 300L * 86_400_000L, "Marloweby", "", How.KEPT)
+        val left = WordStore.prune("$old\n$recent\n$kept\n", clock)
+        assertFalse(left.contains("\"teh\"")); assertTrue(left.contains("zorbla")); assertTrue(left.contains("Marloweby"))
     }
 
     @Test fun learnAfterIsTheSetting() {

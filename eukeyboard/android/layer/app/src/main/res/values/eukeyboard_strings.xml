@@ -24,6 +24,13 @@
     <string name="eu_swipe_state">Swipe typing: %1$s</string>
     <string name="eu_swipe_not_yet">Swipe typing: made at the first swipe</string>
     <string name="eu_swipe_absent">Swipe typing: not in this build</string>
+    <string name="eu_words_undo">Undo: %1$s</string>
+    <string name="eu_words_save">Save a copy</string>
+    <string name="eu_words_bring">Bring in a copy</string>
+    <string name="eu_words_copy_about">A copy is one plain text file of every word here. Save it anywhere you choose; bring one in on another phone, or after a reset. Bringing one in adds to what is here; where both speak of the same word, the newer stands.</string>
+    <string name="eu_words_saved">Saved</string>
+    <string name="eu_words_brought">Brought in</string>
+    <string name="eu_words_not_a_copy">That file is not a copy of words</string>
     <plurals name="eu_words_times">
         <item quantity="one">%d time typed and left standing</item>
         <item quantity="other">%d times typed and left standing</item>

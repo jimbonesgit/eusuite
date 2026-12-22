@@ -23,6 +23,13 @@
     <string name="eu_swipe_state">Saisie par glissement : %1$s</string>
     <string name="eu_swipe_not_yet">Saisie par glissement : préparée au premier glissement</string>
     <string name="eu_swipe_absent">Saisie par glissement : absente de cette version</string>
+    <string name="eu_words_undo">Annuler : %1$s</string>
+    <string name="eu_words_save">Enregistrer une copie</string>
+    <string name="eu_words_bring">Importer une copie</string>
+    <string name="eu_words_copy_about">Une copie est un seul fichier texte de tous les mots présents ici. Enregistrez-la où vous voulez ; importez-en une sur un autre téléphone, ou après une réinitialisation. Importer ajoute à ce qui est ici ; quand les deux parlent du même mot, le plus récent l\'emporte.</string>
+    <string name="eu_words_saved">Enregistré</string>
+    <string name="eu_words_brought">Importé</string>
+    <string name="eu_words_not_a_copy">Ce fichier n\'est pas une copie de mots</string>
     <plurals name="eu_words_times">
         <item quantity="one">%d fois tapé et laissé tel quel</item>
         <item quantity="many">%d fois tapé et laissé tel quel</item>

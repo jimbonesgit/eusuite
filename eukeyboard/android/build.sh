@@ -76,8 +76,12 @@ BUILT="$SRC/app/build/outputs/apk/$KIND/eukeyboard-$KIND.apk"
 BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 mkdir -p "$HERE/out"
 TMP="$HERE/out/.eukeyboard-aligned.apk"; OUT="$HERE/out/eukeyboard.apk"
-trap 'rm -f "$TMP" "$HERE/out"/*.idsig' EXIT
-"$BT/zipalign" -f -p 4 "$BUILT" "$TMP"
+NEUTRAL="$HERE/out/.eukeyboard-neutral.apk"
+trap 'rm -f "$TMP" "$NEUTRAL" "$HERE/out"/*.idsig' EXIT
+# no path of this machine goes out inside the APK (scripts/release/neutral-apk.py; Jim, 2026-12-21), before
+# aligning and signing, as eubrowser's build does
+python3 -I "$REPO/scripts/release/neutral-apk.py" "$BUILT" "$NEUTRAL"
+"$BT/zipalign" -f -p 4 "$NEUTRAL" "$TMP"
 if [ "$RELEASE" = 1 ]; then
   "$REPO/scripts/release/family-sign.sh" "$TMP" "$OUT"
 else

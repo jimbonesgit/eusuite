@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.eumeter.eukeyboard.words
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +67,32 @@ fun WordsScreen(onClickBack: () -> Unit) {
     fun load() { scope.launch { words = withContext(Dispatchers.IO) { runCatching { EuWords.all(context) }.getOrDefault(emptyList()) } } }
     // read again while the page is up: a word typed in the field above, or carried in, shows without leaving the page
     LaunchedEffect(Unit) { while (true) { load(); delay(2000) } }
+
+    // A copy without eusync: one plain file, through the system's own file chooser (no permission: the person
+    // picks the place, Android hands over that one file).
+    var said by remember { mutableStateOf<Int?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(EuWords.copyOut(context).toByteArray()) } }.isSuccess
+            }
+            if (ok) said = R.string.eu_words_saved
+        }
+    }
+    val bring = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val n = withContext(Dispatchers.IO) {
+                runCatching {
+                    // never more than a copy can be: a huge file is not read into memory
+                    val limit = WordStore.MAX_FILES * WordStore.MAX_FILE_BYTES.toInt()
+                    val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(limit + 1) }
+                    if (bytes.size > limit) -1 else EuWords.copyIn(context, String(bytes))
+                }.getOrDefault(-1)
+            }
+            said = if (n >= 0) R.string.eu_words_brought else R.string.eu_words_not_a_copy
+            load()
+        }
+    }
 
     SearchSettingsScreen(onClickBack = onClickBack, title = stringResource(R.string.eu_words_title), settings = emptyList()) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { inner ->
@@ -140,6 +168,15 @@ fun WordsScreen(onClickBack: () -> Unit) {
                             }
                             Switch(checked = carry, onCheckedChange = { carry = it; EuWords.setCarry(context, it) })
                         }
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FilledTonalButton(onClick = { said = null; save.launch("eukeyboard-words.jsonl") }) { Text(stringResource(R.string.eu_words_save)) }
+                                Spacer(Modifier.width(8.dp))
+                                FilledTonalButton(onClick = { said = null; bring.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.eu_words_bring)) }
+                                said?.let { Text(stringResource(it), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall) }
+                            }
+                            Text(stringResource(R.string.eu_words_copy_about), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         SelectionContainer {
                             Text(
                                 stringResource(R.string.eu_words_where, "files/carry/words/" + EuWords.device(context) + ".jsonl") + "\n" +
@@ -161,4 +198,16 @@ private fun said(w: WordStore.Word): String {
         else Locale.forLanguageTag(w.lang).getDisplayLanguage(Locale.getDefault()).ifEmpty { w.lang }
     val times = if (w.uses > 0) pluralStringResource(R.plurals.eu_words_typed, w.uses, w.uses) + ", " else ""
     return times + lang + ", " + w.last
+}
+
+/** InputStream.readNBytes is newer than the oldest Android this runs on. */
+private fun java.io.InputStream.readNBytesCompat(n: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    while (out.size() < n) {
+        val r = read(buf, 0, minOf(buf.size, n - out.size()))
+        if (r < 0) break
+        out.write(buf, 0, r)
+    }
+    return out.toByteArray()
 }
