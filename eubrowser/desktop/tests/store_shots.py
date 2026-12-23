@@ -5,6 +5,7 @@ sites this script serves itself (every address goes to it; nothing reaches the n
     python3 eubrowser/desktop/tests/store_shots.py <folder for the pictures>
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading
+from own_home import own_home, copy_engine
 from urllib.parse import urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer")
 ART = """<p>The last ferry leaves at ten, and after that the harbour belongs to the people who work there at night. There are more of them than you would think.</p>
@@ -31,7 +32,7 @@ def main():
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web); threading.Thread(target=web.serve_forever, daemon=True).start(); port = web.server_address[1]
     work = tempfile.mkdtemp(prefix="eubrowser-shots-")
     try:
-        engine = os.path.join(work, "firefox"); shutil.copytree(os.path.expanduser("~/.local/share/eubrowser/firefox"), engine, symlinks=True)
+        engine = os.path.join(work, "firefox"); copy_engine(os.path.expanduser("~/.local/share/eubrowser/firefox"), engine)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         mod = os.path.join(engine, "eubrowser-newtab"); os.makedirs(mod, exist_ok=True)
         for n in os.listdir(os.path.join(LAYER, "newtab")): shutil.copy(os.path.join(LAYER, "newtab", n), mod)
@@ -45,7 +46,7 @@ def main():
             "network.captive-portal-service.enabled": False, "network.connectivity-service.enabled": False, "services.settings.server": "data:,#remote-settings-dummy/v1", "browser.search.update": False, "extensions.update.enabled": False, "extensions.getAddons.cache.enabled": False, "browser.region.network.url": "", "browser.region.update.enabled": False,
             "browser.safebrowsing.malware.enabled": False, "browser.safebrowsing.phishing.enabled": False, "browser.safebrowsing.downloads.remote.enabled": False, "dom.security.https_first": False, "dom.security.https_first_schemeless": False, "browser.fixup.domainsuffixwhitelist.invalid": True, "layout.css.prefers-color-scheme.content-override": 0, "ui.systemUsesDarkTheme": 1, "toolkit.legacyUserProfileCustomizations.stylesheets": True}
         open(os.path.join(profile, "user.js"), "w").write("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
-        env = dict(os.environ, EUBROWSER_SHOTS=to, MOZ_HEADLESS="1", MOZ_HEADLESS_WIDTH="1680", MOZ_HEADLESS_HEIGHT="1050", EUBROWSER_SITES=json.dumps([[f"http://{n}.invalid/", t] for n, t, _, _ in SITES])); env.pop("EUBROWSER_LAUNCHER", None)
+        env = dict(os.environ, EUBROWSER_SHOTS=to, MOZ_HEADLESS="1", MOZ_HEADLESS_WIDTH="1680", MOZ_HEADLESS_HEIGHT="1050", EUBROWSER_SITES=json.dumps([[f"http://{n}.invalid/", t] for n, t, _, _ in SITES])); env.pop("EUBROWSER_LAUNCHER", None); own_home(env, work)
         p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150)
         done = os.path.join(to, "done.json"); print(open(done).read() if os.path.exists(done) else p.stdout.decode(errors="replace")[-3000:]); os.path.exists(done) and os.remove(done)
     finally: shutil.rmtree(work, ignore_errors=True)

@@ -108,6 +108,47 @@ corner; `./install-desktop.sh eumail`, then close and reopen eumail).
   save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
   saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
 
+## Our tests and your own files, 22 December
+
+One of our tests read your record, and it should never have. Plainly:
+
+- **What it was.** A test of eumeter on the computer (`AudioPlaybackTest`, written 27 August) checked that a
+  recording made on the phone plays on the computer. To have a phone recording to check, it took the real one:
+  the first `.m4a` in `~/eumeter/audio`, and it read `~/eumeter/data.json` to follow up to five recording rows to
+  their files.
+- **Since when.** Every run of eumeter's desktop tests on this computer since 27 August, by me and by helpers.
+- **What it did with them.** It read only. The recording was decoded in memory (up to 100 frames, about two
+  seconds) to see that it was not silence; the record was parsed in memory. Nothing was written, copied, printed,
+  kept or sent, and nothing of yours was changed.
+- **Now.** The test uses two recordings of a made-up tone, written by Android's own encoder on the emulator, and a
+  made-up record in a temp folder. It checks more than before, because it no longer skips when there is nothing.
+- **So that it cannot happen again.** No test can see your home folder any more, whichever test it is: the build
+  gives every test a home, settings, data and socket folder of its own, and no screen, and a check that runs with
+  every module fails if that is ever not so ([the rule](TESTS.md)). All of the family's tests were run again this
+  way, one module at a time.
+
+Looking for more of the same, I found and closed these. None of them wrote to your record, vault or mail:
+
+- Two tests of eumeter on the computer recorded under half a second from the microphone each time the tests ran
+  (into a temp file, deleted at once). They now run only when asked for by name.
+- One test listed the windows open on your screen (program and title) into the test report on this computer.
+  Asked for by name now.
+- Eight of eubrowser's tests started their own copy of the browser with your home folder visible to it. By the
+  code, two of them (translate) would have taken your running eubrowser's place on the family socket while they
+  ran, so another app asking eubrowser for a tab then would have got no answer until eubrowser was restarted; and
+  the copy read your tones setting and your saved PDF signatures. They now have a home of their own.
+- eushell's test ends "euhome" by name and could have ended your running euhome. It has its own programs now.
+  Not run again since: it needs the four packages built.
+- One of eumaps' test runners gave Chrome no profile of its own. It has one now.
+- The tests of eubooks and eureferences on the computer let the PDF library keep its list of fonts in your home
+  folder (`~/.pdfbox.cache`, the file the installed apps keep there too), and every test that draws a screen kept
+  the drawing library's files in `~/.skiko`. Both now land in the tests' own home.
+
+What is not settled: eubrowser's two translate tests run in their own home now, and some of their checks fail
+there (1 of 7, and 9 of 22). I could not tell whether they failed before, because the old form cannot be run
+without your home in view. The other five I ran pass (new tab, filling, sending for eumessages, passkeys, logins);
+the one that takes the store's pictures was not run.
+
 ## eusafe, 21 and 22 December
 
 **You, 22 December: "All recommendations good. Undone stuff should be done."** For eusafe that settled, as

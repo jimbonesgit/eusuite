@@ -11,6 +11,7 @@ translated) and with the layer.
 Nothing is fetched from anywhere.
 """
 import argparse, http.server, json, os, shutil, subprocess, sys, tempfile, threading
+from own_home import own_home, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -62,6 +63,7 @@ def run(engine, work, name, port):
     result = os.path.join(work, "result-%s.json" % name)
     env = dict(os.environ, EUBROWSER_TRANSLATE_SITE_SELFTEST=result, EUBROWSER_TEST_PORT=str(port), MOZ_HEADLESS="1",
                EUBROWSER_LAUNCHER=os.path.abspath(__file__), LANG="en_US.UTF-8", LANGUAGE="en_US")
+    own_home(env, work)
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=400)
     if os.environ.get("EUBROWSER_TEST_LOG"): print(p.stdout.decode(errors="replace")[-9000:])
@@ -114,7 +116,7 @@ def main():
     work = tempfile.mkdtemp(prefix="translate-site-", dir=base); bad = 0
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        engine = os.path.join(work, "firefox"); shutil.copytree(a.engine, engine, symlinks=True)
+        engine = os.path.join(work, "firefox"); copy_engine(a.engine, engine)
         for d in ("updated", "updates"): shutil.rmtree(os.path.join(engine, d), ignore_errors=True)
         for ours in (False, True):
             print("with eubrowser's layer:" if ours else "Firefox by itself (the control):")

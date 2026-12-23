@@ -7,13 +7,20 @@ import org.junit.Test
 
 /**
  * The Xlib mapping, read-only: lists what is open on the X display this
- * test runs under (skipped when there is none). Never activates anything —
- * a test must not pull a window over whoever is working.
+ * test runs under. Never activates anything: a test must not pull a window
+ * over whoever is working.
+ *
+ * A probe run by hand, and only when asked for by name (2026-12-22): what is
+ * open on a person's screen is theirs, so the suite has no display at all
+ * (docs/TESTS.md) and this one needs both EUMETER_X11_PROBE and
+ * -Peu.test.session=1. Until then it listed the windows of whoever ran the
+ * tests, classes and names, into the test report.
  */
 class X11WindowsProbeTest {
 
     @Test
     fun `the client list reads with classes and pids`() {
+        assumeTrue(System.getenv("EUMETER_X11_PROBE") != null)
         assumeTrue(!System.getenv("DISPLAY").isNullOrBlank())
         val windows = X11Windows.openWindows()
         // Something is always open under a running session — at least the

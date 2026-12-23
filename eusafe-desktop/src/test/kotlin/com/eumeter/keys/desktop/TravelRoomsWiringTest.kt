@@ -41,10 +41,10 @@ class TravelRoomsWiringTest : TravelRoomsScenarios() {
     private fun ownHome(): File {
         val home = File(System.getProperty("eu.test.home") ?: error("no home of the test's own: run through Gradle's test task, never on a person's settings"))
         val run = File(System.getProperty("eu.test.run") ?: error("no socket folder of the test's own"))
-        check(home.path.replace('\\', '/').endsWith("/build/test-home")) { "not a build folder: $home" }
+        check(home.path.replace('\\', '/').contains("/build/eu-test/")) { "not a build folder: $home" }
         check(System.getProperty("user.home") == home.path) { "the home folder is not the test's own" }
-        check(XdgPaths.config == File(home, "config") && XdgPaths.data == File(home, "data")) { "settings or data are not the test's own" }
-        check(XdgPaths.runtime == run && run.name == "eusafe-test-run") { "the socket folder is not the test's own" }
+        check(XdgPaths.config == File(home, ".config") && XdgPaths.data == File(home, ".local/share")) { "settings or data are not the test's own" }
+        check(XdgPaths.runtime == run && run.parentFile.name == "eu-test") { "the socket folder is not the test's own" }
         return home
     }
 

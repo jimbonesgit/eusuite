@@ -5,6 +5,8 @@
 #   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py)
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
 # is no network, and it all ends with the command.
+# Its programs are its own too (--unshare-pid, 2026-12-22): tabs.py ends "euhome" by name, and without this the name
+# was looked for among the computer's own programs, where the person's running euhome has the same one.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --heavy --mem 7G --hours 1 eushell-tabs -- "$0" "$@"; fi
@@ -20,7 +22,7 @@ if [ -z "${EUT_IN:-}" ]; then
   # (/var/lib/dpkg is emptied in there: an app's launcher asks dpkg where its Java is, and dpkg knows only what is installed)
   env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
-    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg \
+    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" --ro-bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice \
       --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/run.sh"; exit
 fi

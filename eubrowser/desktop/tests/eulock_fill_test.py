@@ -59,6 +59,7 @@ only the switch-ON pass, and prints the page's URL so the caller can check
 what eusafe now holds.
 """
 import argparse, http.server, json, os, secrets, shutil, socket, string, subprocess, sys, tempfile, threading, time
+from own_home import own_home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -424,6 +425,7 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
                EULOCK_SELFTEST_TRAPS="" if real_runtime else "1",
                EULOCK_SELFTEST_MODE=offer or ("unpaired" if token != "test-token" else ""))
     env.pop("EUBROWSER_LAUNCHER", None)
+    own_home(env, work)
     if offer:
         stub = os.path.join(work, "eusafe-" + offer)            # "eusafe's program": says that it was started, and with what
         with open(stub, "w") as f: f.write("#!/bin/sh\necho \"$@\" > " + stub + ".started\n")

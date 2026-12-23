@@ -127,10 +127,10 @@ class HomePageFlipHarnessTest {
             var last = 0L
             for (t in listOf(0L, 64L, 122L, 216L, 308L, 487L)) {
                 frames(t - last); last = t
-                val press = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now(), 0, 1100, 450, 1, false, 5)
+                val press = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now(), 1100, 450, 5)
                 scene.sendPointerEvent(PointerEventType.Press, pos, timeMillis = now(), nativeEvent = press)
                 frames(16)
-                val release = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now(), 0, 1100, 450, 1, false, 5)
+                val release = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now(), 1100, 450, 5)
                 scene.sendPointerEvent(PointerEventType.Release, pos, timeMillis = now(), nativeEvent = release)
             }
         }
@@ -146,10 +146,10 @@ class HomePageFlipHarnessTest {
             scene.sendPointerEvent(PointerEventType.Move, pos, timeMillis = now())
             frames(100)
             repeat(2) {
-                val press = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now(), 0, 600, 450, 1, false, 5)
+                val press = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now(), 600, 450, 5)
                 scene.sendPointerEvent(PointerEventType.Press, pos, timeMillis = now(), nativeEvent = press)
                 frames(16)
-                val release = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now(), 0, 600, 450, 1, false, 5)
+                val release = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now(), 600, 450, 5)
                 scene.sendPointerEvent(PointerEventType.Release, pos, timeMillis = now(), nativeEvent = release)
                 frames(700) // past the vote, the slide and the burst gap
             }
@@ -165,10 +165,10 @@ class HomePageFlipHarnessTest {
             scene.sendPointerEvent(PointerEventType.Enter, pos, timeMillis = now())
             scene.sendPointerEvent(PointerEventType.Move, pos, timeMillis = now())
             frames(100)
-            val press = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now(), 0, 600, 450, 1, false, 5)
+            val press = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now(), 600, 450, 5)
             scene.sendPointerEvent(PointerEventType.Press, pos, timeMillis = now(), nativeEvent = press)
             frames(16)
-            val release = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now(), 0, 600, 450, 1, false, 5)
+            val release = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now(), 600, 450, 5)
             scene.sendPointerEvent(PointerEventType.Release, pos, timeMillis = now(), nativeEvent = release)
             frames(16)
         }

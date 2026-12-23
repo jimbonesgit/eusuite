@@ -19,6 +19,7 @@ this shape — that can only be seen with a signed-in account.
     python3 eubrowser/desktop/tests/eumessages_send_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading
+from own_home import own_home, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -122,6 +123,8 @@ def run(engine, work, on):
     env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EUMESSAGES_SELFTEST=result, EUMESSAGES_SELFTEST_HOST="127.0.0.1",
                EUMESSAGES_SELFTEST_URL="http://127.0.0.1:%d/" % srv.server_address[1],
                EUMESSAGES_SELFTEST_WAIT="90000" if on else "14000", MOZ_HEADLESS="1")
+    own_home(env, work)
+    env.pop("EUBROWSER_LAUNCHER", None)
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
     agent.close(); srv.shutdown()
@@ -142,7 +145,7 @@ def main():
     work = tempfile.mkdtemp(prefix="eumessages-send-test-")
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         for name in ("eulock", "eumessages"):
             mod = os.path.join(engine, "eubrowser-" + name); os.makedirs(mod, exist_ok=True)

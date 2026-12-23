@@ -28,6 +28,7 @@ The page's own drawing and arranging are tested without a browser of ours by
 newtab_page_test.sh, and the rules by newtab_grid_test.mjs.
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile
+from own_home import own_home, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -61,6 +62,7 @@ def run(engine, work, name, prefs=()):
     result = os.path.join(work, "result-%s.json" % name)
     env = dict(os.environ, EUBROWSER_NEWTAB_SELFTEST=result, MOZ_HEADLESS="1")
     env.pop("EUBROWSER_LAUNCHER", None)
+    own_home(env, work)
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     if os.environ.get("EUBROWSER_TEST_LOG"):
@@ -80,7 +82,7 @@ def main():
     work = tempfile.mkdtemp(prefix="eubrowser-newtab-test-")
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         mod = os.path.join(engine, "eubrowser-newtab"); os.makedirs(mod, exist_ok=True)
         for n in os.listdir(os.path.join(LAYER, "newtab")):

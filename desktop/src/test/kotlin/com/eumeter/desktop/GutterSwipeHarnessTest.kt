@@ -77,10 +77,10 @@ class GutterSwipeHarnessTest {
                     continue
                 }
                 // AWT button 5 = a "scroll right" step on this hardware.
-                val press = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now, 0, x.toInt(), 300, 1, false, 5)
+                val press = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now, x.toInt(), 300, 5)
                 scene.sendPointerEvent(PointerEventType.Press, pos, timeMillis = now, nativeEvent = press)
                 scene.render(now * 1_000_000L).close()
-                val release = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now, 0, x.toInt(), 300, 1, false, 5)
+                val release = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now, x.toInt(), 300, 5)
                 scene.sendPointerEvent(PointerEventType.Release, pos, timeMillis = now, nativeEvent = release)
                 scene.render(now * 1_000_000L).close()
             }

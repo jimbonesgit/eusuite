@@ -141,6 +141,9 @@ object DragOut {
     private fun install() {
         if (installed) return
         installed = true
+        // With no screen there is no system drag to listen to, and asking for one throws (a test's JVM has no display:
+        // docs/TESTS.md). The first drag there used to fail in here and the ones after it went on half set up.
+        if (java.awt.GraphicsEnvironment.isHeadless()) return
         val ds = DragSource.getDefaultDragSource()
         ds.addDragSourceMotionListener(object : DragSourceMotionListener {
             override fun dragMouseMoved(e: DragSourceDragEvent) {

@@ -202,11 +202,18 @@ class WordFileTest {
         try { WordFile.read(zip("word/document.xml" to "<!DOCTYPE x [<!ENTITY a \"b\">]><w:document/>")); fail() } catch (e: WordFile.NotWord) { }
     }
 
-    /** Real files made by Mendeley and EndNote, where they are on this machine (the sources euoffice is built from). */
+    /**
+     * Real files made by Mendeley and EndNote, where they are on this machine: Collabora's own test documents, in the
+     * sources euoffice is built from (beside this repo, `../euoffice-collabora`; elsewhere with
+     * -Peuoffice.collabora=<folder>). The build names the folder (`euoffice.collabora`), because a test's home is
+     * not the person's. Where the sources are not fetched this is skipped, and says so.
+     */
     @Test fun realFilesOfOtherManagersAreRead() {
-        val root = File(System.getProperty("user.home"), "Documents/GitHub/euoffice-collabora/src/engine/sw/qa/extras")
+        val sources = System.getProperty("euoffice.collabora")
+        org.junit.Assume.assumeTrue("the build did not say where Collabora's sources are", sources != null)
+        val root = File(sources, "src/engine/sw/qa/extras")
         for ((path, kind) in listOf("ooxmlimport/data/tdf85523.docx" to LiveField.Kind.MENDELEY, "uiwriter/data/tdf131963.docx" to LiveField.Kind.OTHER)) {
-            val file = File(root, path); org.junit.Assume.assumeTrue(file.exists())
+            val file = File(root, path); org.junit.Assume.assumeTrue("Collabora's sources are not fetched here: $file", file.exists())
             val d = WordFile.read(file.readBytes())
             assertTrue(path, d.citations.any { it.kind == kind })
             Xml.mustPair(d.body.xml)

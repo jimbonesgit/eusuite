@@ -15,3 +15,12 @@ kotlin {
 dependencies {
     testImplementation(libs.junit)
 }
+
+// WordFileTest reads two of Collabora's own test documents where the sources euoffice is built from are fetched:
+// beside this repo by default (euoffice/fetch.sh), or the folder named with -Peuoffice.collabora=<folder>.
+tasks.test {
+    systemProperty(
+        "euoffice.collabora",
+        providers.gradleProperty("euoffice.collabora").orNull ?: rootDir.resolveSibling("euoffice-collabora").path,
+    )
+}

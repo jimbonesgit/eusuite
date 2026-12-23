@@ -33,6 +33,7 @@ machine to a proxy that does not exist.
     python3 eubrowser/desktop/tests/eulock_passkey_test.py [--engine DIR] [--keep] [--runtime DIR]
 """
 import argparse, base64, hashlib, http.server, importlib.util, json, os, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, urllib.parse
+from own_home import own_home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -293,6 +294,8 @@ def main():
         config = {"result": result, "ca": ca, "shop": site.shop, "login": "https://login.shop.localhost:%d" % site.port, "other": "https://other.localhost:%d" % site.port,
                   "mode": "real" if a.runtime else "stand-in"}
         env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EULOCK_PASSKEY_TEST=json.dumps(config), MOZ_HEADLESS="1")
+        own_home(env, work)
+        env.pop("EUBROWSER_LAUNCHER", None)
         p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=420)
         if agent: agent.close()
         site.srv.shutdown()

@@ -13,6 +13,7 @@ Nothing is fetched from anywhere and nothing is translated: the pages are files 
 languages is the one Firefox carries, and the settings server is a stand-in address.
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile
+from own_home import own_home, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -40,6 +41,7 @@ def run(engine, work, name):
     result = os.path.join(work, "result-%s.json" % name)
     # the layer's menu module starts only when eubrowser's launcher started the browser: any file that exists stands in
     env = dict(os.environ, EUBROWSER_TRANSLATE_SELFTEST=result, MOZ_HEADLESS="1", EUBROWSER_LAUNCHER=os.path.abspath(__file__), EUBROWSER_TRANSLATE_PAGES=profile, LANG="en_US.UTF-8", LANGUAGE="en_US")
+    own_home(env, work)
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     if os.environ.get("EUBROWSER_TEST_LOG"):
@@ -81,7 +83,7 @@ def main():
     lang = lambda v: (v or "").split(",")[0]
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
 
         print("Firefox by itself (the control):")
         lay(engine, False)

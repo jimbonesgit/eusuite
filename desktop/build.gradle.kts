@@ -74,8 +74,8 @@ tasks.withType<Test>().configureEach {
     timeout.set(Duration.ofMinutes(60))
     systemProperty("eumeter.prefsDir", layout.buildDirectory.dir("test-prefs").get().asFile.absolutePath)
     // Nor knock on the eusync that is RUNNING on this machine: opening and leaving a note asks eusync for a quick
-    // exchange when its port file (under the config home) answers. A test's config home is its own.
-    environment("XDG_CONFIG_HOME", layout.buildDirectory.dir("test-config").get().asFile.absolutePath)
+    // exchange when its port file (under the config home) answers. A test's config home is its own, with its home and
+    // every other folder a program keeps things in: the root build script, "A test never sees the real home".
 }
 
 // A BUILD STAMP, so what is running can be read off the screen and out of

@@ -7,6 +7,7 @@ shows the overwriting the layer is for). A third run takes one hook away: stock 
     python3 eubrowser/desktop/tests/autofill_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, shutil, subprocess, sys, tempfile, threading
+from own_home import own_home
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer")
 
 def page(mirror):
@@ -44,6 +45,8 @@ def run(engine, work, name, gentle=True, broken=False):
     env = dict(os.environ, HOME=os.path.join(work, "home"), AUTOFILL_SELFTEST=result, MOZ_HEADLESS="1", TMPDIR=work,
                AUTOFILL_SELFTEST_URL="http://127.0.0.1:%d" % srv.server_address[1])
     os.makedirs(env["HOME"], exist_ok=True)
+    own_home(env, work)
+    env.pop("EUBROWSER_LAUNCHER", None)
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", prof], env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
     srv.shutdown()

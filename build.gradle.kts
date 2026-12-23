@@ -45,3 +45,77 @@ extra["euDesktopJvmArgs"] = { maxHeap: String ->
         "-XX:TrimNativeHeapInterval=30000",
     )
 }
+
+// A TEST NEVER SEES THE REAL HOME (docs/TESTS.md).
+// Until 2026-12-22 a test JVM had the home of whoever ran it: one desktop test opened the real record in ~/eumeter on
+// every run since 2026-08-27, and any test that reached a program's settings, data or the family socket by the
+// ordinary paths reached the person's own. Each test remembering was not enough, so it is made impossible here, for
+// every module at once, phone modules' unit tests included:
+//   - user.home and HOME are a folder made new for each run, <module>/build/eu-test/<task>/home;
+//   - XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME are that home's .config, .local/share,
+//     .local/state and .cache;
+//   - XDG_RUNTIME_DIR (where the family socket and the session bus are found) is a folder made new for each run,
+//     short on purpose (a socket's path holds 108 bytes), and removed after;
+//   - no DISPLAY, WAYLAND_DISPLAY or DBUS_SESSION_BUS_ADDRESS: a test cannot list, raise or draw a window on the
+//     person's screen, or reach the notifications of their session. A probe meant to be run by hand on the real
+//     session asks for it by name: -Peu.test.session=1.
+// The folders are told to the tests as eu.test.home and eu.test.run. gradle/test-guard/…/EuTestHomeGuardTest.java is
+// compiled into every module that has tests and fails the run if any of this is the real one.
+// A module's own test settings are added to these (they run after); none may point one of these back.
+subprojects {
+    val guard = rootProject.file("gradle/test-guard")
+    val hasTests = file("src/test").isDirectory
+    val session = providers.gradleProperty("eu.test.session").orNull == "1"
+    val runtimeBase = providers.environmentVariable("XDG_RUNTIME_DIR").orNull?.takeIf { it.isNotBlank() }
+        ?: (System.getProperty("java.io.tmpdir") + "/eu-test-" + System.getProperty("user.name"))
+    val realHome = System.getProperty("user.home")
+    val projectName = name
+
+    tasks.withType<Test>().configureEach {
+        val base = layout.buildDirectory.dir("eu-test/$name").get().asFile
+        val home = File(base, "home")
+        val run = File(File(runtimeBase, "eu-test"), "$projectName-$name")
+        doFirst {
+            check(home.path != realHome && !File(realHome).startsWith(home)) { "the test home is the real home: $home" }
+            base.deleteRecursively(); run.deleteRecursively()
+            listOf(".config", ".local/share", ".local/state", ".cache").forEach { File(home, it).mkdirs() }
+            run.mkdirs()
+            run.setReadable(false, false); run.setWritable(false, false); run.setExecutable(false, false)
+            run.setReadable(true, true); run.setWritable(true, true); run.setExecutable(true, true)
+        }
+        // the socket folder goes when the run ends, passed or failed (doLast alone is not reached after a failure)
+        addTestListener(object : org.gradle.api.tasks.testing.TestListener {
+            override fun beforeSuite(suite: org.gradle.api.tasks.testing.TestDescriptor) {}
+            override fun afterSuite(suite: org.gradle.api.tasks.testing.TestDescriptor, result: org.gradle.api.tasks.testing.TestResult) {
+                if (suite.parent == null) { run.deleteRecursively(); run.parentFile.delete() }   // (the parent only when empty)
+            }
+            override fun beforeTest(testDescriptor: org.gradle.api.tasks.testing.TestDescriptor) {}
+            override fun afterTest(testDescriptor: org.gradle.api.tasks.testing.TestDescriptor, result: org.gradle.api.tasks.testing.TestResult) {}
+        })
+        doLast { run.deleteRecursively(); run.parentFile.delete() }
+        systemProperty("user.home", home.path)
+        systemProperty("eu.test.home", home.path)
+        systemProperty("eu.test.run", run.path)
+        environment("HOME", home.path)
+        environment("XDG_CONFIG_HOME", File(home, ".config").path)
+        environment("XDG_DATA_HOME", File(home, ".local/share").path)
+        environment("XDG_STATE_HOME", File(home, ".local/state").path)
+        environment("XDG_CACHE_HOME", File(home, ".cache").path)
+        environment("XDG_RUNTIME_DIR", run.path)
+        if (session) systemProperty("eu.test.session", "1")
+        else listOf("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS").forEach { environment.remove(it) }
+    }
+
+    // the guard, compiled into the tests of every module that has any
+    if (hasTests) {
+        plugins.withId("org.jetbrains.kotlin.jvm") {
+            the<SourceSetContainer>()["test"].java.srcDir(guard)
+        }
+        listOf("com.android.application", "com.android.library").forEach { id ->
+            plugins.withId(id) {
+                extensions.getByType(com.android.build.api.dsl.CommonExtension::class.java)
+                    .sourceSets.getByName("test").java.srcDir(guard)
+            }
+        }
+    }
+}

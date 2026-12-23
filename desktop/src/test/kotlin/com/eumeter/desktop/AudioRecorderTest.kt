@@ -5,17 +5,28 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
 /**
- * Desktop voice capture. The parts that do NOT need a microphone are
- * asserted unconditionally; the parts that do are skipped when the build
- * machine has no input device, rather than failing a correct implementation
- * because CI has no sound card.
+ * Desktop voice capture. The part that does NOT need a microphone is
+ * asserted unconditionally.
+ *
+ * The parts that do are a probe run by hand, asked for by name:
+ * EUMETER_MIC_PROBE=1 scripts/gb :desktop:test --tests '*AudioRecorderTest'.
+ * Until 2026-12-22 they ran with every suite wherever there was a
+ * microphone, and so recorded a fraction of a second of the room of whoever
+ * ran the tests (into a temp file, deleted at once). The microphone is the
+ * person's (docs/TESTS.md); and asking the machine for its sound devices
+ * from a test's own home can also wait for ever on a sound server that is
+ * not there, which hung the suite.
  */
 class AudioRecorderTest {
+
+    /** The microphone is opened only when this run was asked to. */
+    private fun micAsked() = assumeTrue("a probe: EUMETER_MIC_PROBE", System.getenv("EUMETER_MIC_PROBE") != null)
 
     @Test
     fun `an idle recorder reports nothing`() {
@@ -29,11 +40,13 @@ class AudioRecorderTest {
     fun `support is reported without throwing`() {
         // The UI asks this before offering to record; it must answer on any
         // machine, including one with no sound hardware at all.
+        micAsked()
         AudioRecorder().isSupported()
     }
 
     @Test
     fun `recording writes a real file and reports its duration`() {
+        micAsked()
         val r = AudioRecorder()
         if (!r.isSupported()) return  // no microphone here — nothing to assert
 
@@ -55,6 +68,7 @@ class AudioRecorderTest {
 
     @Test
     fun `starting twice does not clobber the first take`() {
+        micAsked()
         val r = AudioRecorder()
         if (!r.isSupported()) return
 
@@ -73,6 +87,7 @@ class AudioRecorderTest {
 
     @Test
     fun `start creates the audio directory when missing`() {
+        micAsked()
         val r = AudioRecorder()
         if (!r.isSupported()) return
 
