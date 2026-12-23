@@ -229,22 +229,27 @@ that opens the TV interface. The other hardware features the manifest
 names (USB host, Bluetooth, Wi-Fi) come from SmartTube and its libraries
 and are not changed.
 
-## The button that moves the subtitles (2026-12-14)
+## The two subtitle buttons (2026-12-14, put right 2026-12-23)
 
-Two edits of SmartTube's text, each one line (`apply.py`, "subtitles: …"):
-`VideoPlayerGlue.onCreateSecondaryActions` adds our `SubtitlePlaceAction`
-right after the subtitles button, inside the same "button enabled" test; and
-`VideoPlayerGlue.onActionClicked` hands a press to
-`SubtitlePlaceAction.clicked` first. The press calls SmartTube's own
-`PlayerData.setSubtitlePosition` with the next value (80 % for the top, 10 %
-for the bottom, both on its "Subtitle bottom shift" list, or the person's
-own), exactly as that list does: SmartTube saves it, its SubtitleManager
-draws it, its list shows it chosen. `SubtitleManager` is no longer edited
-(later on 2026-12-14, Jim: build on what SmartTube already allows). Ours
-alone: where the person had them before the first press, a float in the
-preference file `eutube_subtitle_place`. The rules, with the phone's use of
-them, are `layer/common/…/subtitles/SubtitlePlace.kt`; what was decided is
-in `docs/EUTUBE.md`, the ninth pass.
+Three edits of SmartTube's text, each one line or two (`apply.py`, "subtitles: …"):
+`VideoPlayerGlue.onCreateSecondaryActions` adds our `SubtitlePlaceAction` and
+`SubtitleMoveAction` right after the subtitles button, inside the same "button
+enabled" test; `VideoPlayerGlue.onActionClicked` hands a press to their
+`clicked` first; and in `SubtitleManager` the cues on their way to
+SmartTube's subtitles view pass `SubtitleSample.or`, which returns them
+untouched except while the subtitles are being moved and none is on screen,
+when it gives one sample line. Both buttons call SmartTube's own
+`PlayerData.setSubtitlePosition` (80 % for the top, 10 % for the bottom, the
+person's place for the third), exactly as its "Subtitle bottom shift" list
+does: SmartTube saves it, its SubtitleManager draws it, its list shows it
+chosen. Moving is a transparent window of ours over the player
+(`SubtitleMove.show`) that sets the view's bottom padding as SmartTube does,
+and on OK sets the setting. Ours alone, in the preference file
+`eutube_subtitle_place`: the person's place ("set") and which of the three
+the TV and the phone are on ("tv", "phone"). The rules are
+`layer/common/…/subtitles/SubtitlePlace.kt`; what was decided, and why the
+first build's round had no bottom, is in `docs/EUTUBE.md`, "Subtitles: three
+places and a way to move the third".
 
 ## Not verified
 

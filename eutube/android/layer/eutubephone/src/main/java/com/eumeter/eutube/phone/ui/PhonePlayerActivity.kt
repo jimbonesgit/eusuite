@@ -297,8 +297,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         stage.addView(skipBack); stage.addView(skipForward)
         // Captions, at the picture's own scale and in the phone's caption style.
         captions = SubtitleView(this)
-        // where the captions were moved to in this run of the app (SubtitlePlace: the sheet's "Captions place")
-        captions.setBottomPaddingFraction(SubtitlePlace.phone.now(SubtitlePlace.PHONE_YOURS))
+        // where the captions stand: the place kept from the sheet's "Captions place" and "Move captions position" (SubtitlePlace)
+        captions.setBottomPaddingFraction(captionsLift())
         stage.addView(captions, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         spinner = ProgressBar(this)
         stage.addView(spinner, FrameLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48), Gravity.CENTER))
@@ -466,7 +466,25 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     }
 
     // ── the choosers: one button, one sheet, each line leading to its own ──
-    private fun captionsPlaceName(stop: SubtitlePlace.Stop) = if (stop == SubtitlePlace.Stop.TOP) R.string.eutubephone_captions_top else R.string.eutubephone_captions_bottom
+    // ── where the captions stand: three places, kept across videos and starts (SubtitlePlace, the TV's rules) ──
+    private val captionsKept by lazy { com.eumeter.eutube.subtitles.SubtitleKept(this) }
+    private fun captionsLift(kept: SubtitlePlace.Kept = captionsKept.read()) = SubtitlePlace.lift(kept.phone, kept.yours, SubtitlePlace.PHONE_BOTTOM)
+    private fun captionsPlaceName(stop: SubtitlePlace.Stop) = when (stop) {
+        SubtitlePlace.Stop.TOP -> R.string.eutubephone_captions_top
+        SubtitlePlace.Stop.BOTTOM -> R.string.eutubephone_captions_bottom
+        SubtitlePlace.Stop.YOURS -> R.string.eutubephone_captions_yours
+    }
+
+    /** The second row: the captions dragged (or moved by the arrows) and seen moving; where they are kept is the third place. */
+    private fun moveCaptions() {
+        com.eumeter.eutube.subtitles.SubtitleMove.show(this, captions, captionsLift(), getString(R.string.eutubephone_captions_move), getString(R.string.eutubephone_captions_sample),
+            { captions.setBottomPaddingFraction(it) }) { place ->
+            val kept = captionsKept.read().moved(place, onPhone = true)
+            captionsKept.write(kept)
+            captions.setBottomPaddingFraction(captionsLift(kept))
+            android.widget.Toast.makeText(this, getString(R.string.eutubephone_captions_moved, getString(R.string.eutubephone_captions_yours)), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun showSettings() {
         model.showControls()
@@ -484,13 +502,18 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
             }
         }
         rows += Sheet.Row(getString(R.string.eutubephone_captions), Choices.chosenLabel(languages)) { choose(R.string.eutubephone_captions, languages) { playback.choose(PhonePlayback.Kind.CAPTIONS, it) } }
-        // Right under it: the captions out of the way of words the video shows itself (Jim, 2026-12-14). One tap, at once;
-        // it lasts until tapped again or the app is started again. The rules are the TV button's (SubtitlePlace).
-        rows += Sheet.Row(getString(R.string.eutubephone_captions_place), getString(captionsPlaceName(SubtitlePlace.phone.stop(SubtitlePlace.PHONE_YOURS)))) {
-            val stop = SubtitlePlace.phone.next(SubtitlePlace.PHONE_YOURS)
-            captions.setBottomPaddingFraction(SubtitlePlace.phone.now(SubtitlePlace.PHONE_YOURS))
-            android.widget.Toast.makeText(this, getString(R.string.eutubephone_captions_moved, getString(captionsPlaceName(stop))), android.widget.Toast.LENGTH_SHORT).show()
+        // Right under it: the captions out of the way of words the video shows itself (Jim, 2026-12-14). Three places, always
+        // (Jim, 2026-12-23): Top, Bottom, Where you set them; one tap goes to the next, at once, and it is kept. The row after
+        // it moves the third. The rules are the TV buttons' (SubtitlePlace).
+        rows += Sheet.Row(getString(R.string.eutubephone_captions_place), getString(captionsPlaceName(captionsKept.read().phone))) {
+            val kept = captionsKept.read().let { it.copy(phone = SubtitlePlace.after(it.phone)) }
+            captionsKept.write(kept)
+            captions.setBottomPaddingFraction(captionsLift(kept))
+            val words = if (kept.phone == SubtitlePlace.Stop.YOURS && !SubtitlePlace.isSet(kept.yours)) getString(R.string.eutubephone_captions_yours_unset)
+                else getString(R.string.eutubephone_captions_moved, getString(captionsPlaceName(kept.phone)))
+            android.widget.Toast.makeText(this, words, android.widget.Toast.LENGTH_SHORT).show()
         }
+        rows += Sheet.Row(getString(R.string.eutubephone_captions_move)) { moveCaptions() }
         if (!card.fromSource) {
             val mode = watched.endMode
             rows += Sheet.Row(getString(R.string.eutubephone_at_end), endName(mode)) {

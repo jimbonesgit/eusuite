@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The family's tones for what eutube draws itself in SmartTube's common module (the card shown while the
+     subtitles are moved). Filled from eu-look's EuPalette by apply.py, so they cannot drift. -->
+<resources>
+    <color name="eutube_tone_surface">{{SurfaceDark}}</color>
+    <color name="eutube_tone_overlay">{{SurfaceOverlay}}</color>
+    <color name="eutube_tone_outline">{{OutlineSubtle}}</color>
+    <color name="eutube_tone_text">{{OnSurfaceWarm}}</color>
+    <color name="eutube_tone_text_muted">{{OnSurfaceMuted}}</color>
+    <color name="eutube_tone_amber_dim">{{AmberGlowDim}}</color>
+</resources>

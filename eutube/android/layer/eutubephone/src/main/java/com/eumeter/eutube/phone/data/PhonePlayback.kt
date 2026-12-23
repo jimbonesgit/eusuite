@@ -167,8 +167,9 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
             view.setCues(emptyList())
             player.textComponent?.addTextOutput(TextOutput { cues ->
                 // A cue that is a picture goes as it came; text goes through their mending of repeated lines (core/CaptionLines).
-                if (cues.any { it.text == null }) view.setCues(cues)
-                else view.setCues(lines.clean(cues.map { it.text.toString() }).filter { it.isNotBlank() }.map { Cue(it) })
+                // Either way past the sample line shown while the captions are moved and none is on screen (SubtitleSample).
+                if (cues.any { it.text == null }) view.setCues(com.eumeter.eutube.subtitles.SubtitleSample.or(view, cues))
+                else view.setCues(com.eumeter.eutube.subtitles.SubtitleSample.or(view, lines.clean(cues.map { it.text.toString() }).filter { it.isNotBlank() }.map { Cue(it) }))
             })
         }
         return controller
@@ -220,7 +221,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         val settings = PlayerData.instance(app)
         if (kind == Kind.VIDEO) ceiling = null      // the person asked for this picture: it is tried as asked
         if (kind == Kind.VIDEO && settings.getFormat(FormatItem.TYPE_VIDEO)?.isPreset == true) settings.tempVideoFormat = format else settings.setFormat(format)
-        if (kind == Kind.CAPTIONS) { lines.reset(); captions?.setCues(emptyList()) }
+        if (kind == Kind.CAPTIONS) { lines.reset(); captions?.let { it.setCues(com.eumeter.eutube.subtitles.SubtitleSample.or(it, emptyList())) } }
     }
 
     /** Their "captions only on channels where I turned them on" (VideoStateController.restoreSubtitleFormat), once the channel is known. */

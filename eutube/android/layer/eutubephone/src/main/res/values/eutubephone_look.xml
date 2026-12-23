@@ -263,6 +263,10 @@
     <string name="eutubephone_captions_place">Captions place</string>
     <string name="eutubephone_captions_bottom">Bottom</string>
     <string name="eutubephone_captions_top">Top</string>
+    <string name="eutubephone_captions_yours">Where you set them</string>
+    <string name="eutubephone_captions_yours_unset">Captions: where you set them. None set yet: Move captions position sets it.</string>
+    <string name="eutubephone_captions_move">Move captions position</string>
+    <string name="eutubephone_captions_sample">Captions will stand here</string>
     <string name="eutubephone_captions_moved">Captions: %1$s</string>
     <string name="eutubephone_off">Off</string>
     <string name="eutubephone_on">On</string>

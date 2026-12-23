@@ -412,6 +412,10 @@ turned on there; that is the one piece of setup left between two eutubes.
 
 ### The ninth pass: a button that moves the subtitles (2026-12-14)
 
+**Put right on 2026-12-23**, see "Subtitles: three places and a way to move the
+third" near the end of this file. What follows is what was built then: its round
+left the bottom out and it had no way to set a place.
+
 Jim: "on eutube tv: sometimes subtitles and in-video captions overlap and
 cant see real captions blocked by subtitles saying foreign language playing,
 should have in quick place, like next to the on/off button, should have a
@@ -763,3 +767,62 @@ Not knowable without the TV: which of these it was, and what YouTube does with a
 compare that with SmartTube's Home. (b) In both apps, Settings, Language and country: choose the same country in each,
 then look at Home again. (c) Settings, About in SmartTube: its version, and whether it is the beta or the stable one.
 What still differs after (a) and (b) is the new identity.
+
+## Subtitles: three places and a way to move the third (2026-12-23)
+
+Jim: "i was extremelyt extremly clear it is 3 options, top bottom and where you set them. now it rotates just
+between top and where you set them. and the where you set them option was supposed to you know allow you to move
+and ses them. a button next to the top bottom custom rotation that is move subtitle position and moves where the
+cusotm part of the rotation goes thru."
+
+**Why the bottom was missing.** The rule of 2026-12-14 left out of the round any place "the person's own setting
+already was at". SmartTube's setting starts at 10 %, which is the bottom, so on a TV nobody had touched the round
+was two stops: "where you set them" (which was the bottom, under another name) and the top. "Bottom" was never
+said. It came from reading "rotates between where you were, and top/bottom if werent there" as "skip the one you
+are at". And the second button, the one that sets the place, was not built at all: the only way to a place of
+one's own was SmartTube's own list under a long press.
+
+**Now.** Two buttons side by side in the TV player's row, right after SmartTube's subtitles button:
+
+1. **Subtitle position: top, bottom, where you set them.** Always three places, always in that order; each press
+   goes to the next and a short message says which ("Subtitles: top", "Subtitles: bottom", "Subtitles: where you
+   set them"). No place is ever left out.
+2. **Move subtitle position.** The row steps aside and the subtitles are moved while they are looked at: Up and
+   Down on the remote move them a step (2.5 % of the picture, SmartTube's own step), OK keeps them there, Back
+   leaves them as they were. With no subtitle on screen at that moment a sample line, "Subtitles will stand
+   here", stands in their place, drawn by SmartTube's own subtitles view in the person's own subtitle style.
+   Where they are kept IS the third place of the round, and the round is put on it.
+
+Top (80 %) and Bottom (10 %) are fixed; moving never alters them. The moved place is kept in the layer's own
+file (`eutube_subtitle_place`: the place, and which of the three the TV and the phone are on), so it is the
+same after another video and after a restart. **Before anything is set** the third place is 30 % from the
+bottom, clear of a video's own captions and neither the top nor the bottom, and its message says so: "None set
+yet: Move subtitle position, the next button, sets it."
+
+Both buttons still set SmartTube's own "Subtitle bottom shift" through its own setter, so SmartTube saves,
+draws and lists the value as before; a value picked in that list which is neither the top nor the bottom is
+taken as the person's place. Nothing else about subtitles is changed: on and off, language, style and that
+list are SmartTube's. Moving is up and down only, since that is what SmartTube's setting holds.
+
+**Phone.** The player's settings sheet has the same two, one under the other: "Captions place" (Top, Bottom,
+Where you set them, one tap each) and "Move captions position", where the captions follow the finger; Keep and
+"Leave as it was" are on a small card that stands under the picture, or in the half the captions are not in.
+
+Files: `android/layer/common/…/subtitles/SubtitlePlace.kt` (the rules, plain Kotlin), `SubtitleMove.kt` (the
+moving, the sample line, what is kept), `android/layer/smarttubetv/…/eutube/tv/SubtitlePlaceAction.java` and
+`SubtitleMoveAction.java`, three lines of SmartTube's through `apply.py` ("subtitles: …"), the phone's rows in
+`PhonePlayerActivity`. Tests: `SubtitlePlaceTest` (12, JVM): the round is three from every setting, the bottom
+included; an unset third place; moving sets the third and never the other two; what is kept survives a round
+trip and a damaged file.
+
+**Seen on an emulator, offline, with a made-up video and a made-up subtitle file from 127.0.0.1.** Phone face:
+the three places one after another with the video's own subtitles, the move by arrow keys and by finger, Keep,
+the round then passing the kept place, "Leave as it was", the sample line with captions off, and the kept place
+still there after the app was stopped and started. TV face (SmartTube's player opened on a video that cannot
+load offline, so with no picture and no real subtitle): the two buttons side by side after the subtitles
+button, reached by the arrow keys; three presses gave "Subtitles: top", "Subtitles: bottom", "Subtitles: where
+you set them"; Move showed the sample line, Up moved it, OK kept it, Back left it.
+The card with Keep and "Leave as it was" stood in the half of the screen the line was not in, and changed halves
+as the line passed the middle.
+**Never seen:** a real TV and a real remote; real subtitles moving in SmartTube's player over a playing
+video (only the sample line was seen there); whether 30 % is the start Jim wants.

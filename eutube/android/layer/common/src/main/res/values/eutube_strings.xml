@@ -11,12 +11,19 @@
     <string name="eutube_credit_licence" translatable="false">SmartTube\'s licence (MIT)</string>
     <string name="eutube_upstream_url" translatable="false">https://github.com/yuliskov/SmartTube</string>
 
-    <!-- THE BUTTON THAT MOVES THE SUBTITLES, in the TV player beside subtitles on/off: its name, and what is said
-         for a moment at each press. -->
-    <string name="eutube_subtitle_place">Move subtitles</string>
-    <string name="eutube_subtitle_place_yours">Subtitles: where you set them</string>
+    <!-- WHERE THE SUBTITLES STAND, in the TV player beside subtitles on/off. The first button goes round three
+         places (top, bottom, where you set them): its name, and what is said for a moment at each press. -->
+    <string name="eutube_subtitle_place">Subtitle position: top, bottom, where you set them</string>
     <string name="eutube_subtitle_place_top">Subtitles: top</string>
     <string name="eutube_subtitle_place_bottom">Subtitles: bottom</string>
+    <string name="eutube_subtitle_place_yours">Subtitles: where you set them</string>
+    <string name="eutube_subtitle_place_yours_unset">Subtitles: where you set them. None set yet: Move subtitle position, the next button, sets it.</string>
+    <!-- The second button, right after it, and the card shown while the subtitles are moved. -->
+    <string name="eutube_subtitle_move">Move subtitle position</string>
+    <string name="eutube_subtitle_move_how">Up and Down move them, or drag them. OK keeps them there. Back leaves them as they were.</string>
+    <string name="eutube_subtitle_move_keep">Keep</string>
+    <string name="eutube_subtitle_move_leave">Leave as it was</string>
+    <string name="eutube_subtitle_move_sample">Subtitles will stand here</string>
 
     <!-- THE TV'S HOME AS ROWS THE PERSON CHOOSES. -->
     <string name="eutube_home_choose">What Home shows</string>

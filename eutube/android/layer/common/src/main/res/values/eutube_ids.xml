@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eutube's own ids (eutube/android/layer in the eu family's repo). Laid over SmartTube by apply.py. -->
 <resources>
-    <!-- The TV player's button that moves the subtitles (com.eumeter.eutube.tv.SubtitlePlaceAction). -->
+    <!-- The TV player's two buttons for where the subtitles stand: the round of three places
+         (com.eumeter.eutube.tv.SubtitlePlaceAction) and Move subtitle position (SubtitleMoveAction). -->
     <item name="action_eutube_subtitle_place" type="id"/>
+    <item name="action_eutube_subtitle_move" type="id"/>
 </resources>

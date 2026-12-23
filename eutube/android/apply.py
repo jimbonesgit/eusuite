@@ -513,27 +513,38 @@ def main(src):
          "        com.eumeter.eutube.tv.TvHome.appendButton(getContext(), settingsPresenter); // eutube\n"
          "        appendTopButtonsCategory(settingsPresenter);\n        appendColorScheme(settingsPresenter);\n")
 
-    # ── THE BUTTON THAT MOVES THE SUBTITLES ───────────────────────────────────────────────────
-    # Jim, 2026-12-14: subtitles standing over a video's own captions. In the TV player's row,
-    # right after SmartTube's subtitles button, one of ours: each press takes the subtitles to
-    # the next place (where the person set them, the top, the bottom). Ours are the rules
-    # (layer/common/…/subtitles/SubtitlePlace.kt) and the button (layer/smarttubetv/…/tv/
-    # SubtitlePlaceAction.java); of SmartTube's, two lines: the button is added to the row, and
-    # its press is heard before SmartTube's own actions. The press sets SmartTube's own
-    # "Subtitle bottom shift" through its own setter, so drawing, saving and its list are its.
+    # ── WHERE THE SUBTITLES STAND: THREE PLACES AND A WAY TO MOVE THE THIRD ───────────────────
+    # Jim, 2026-12-14: subtitles standing over a video's own captions. Jim, 2026-12-23: "it is 3
+    # options, top bottom and where you set them", and "a button next to the top bottom custom
+    # rotation that is move subtitle position". In the TV player's row, right after SmartTube's
+    # subtitles button, two of ours: the first goes round the three places, the second lets the
+    # third be moved and seen moving. Ours are the rules (layer/common/…/subtitles/SubtitlePlace.kt),
+    # the window in which they are moved, the sample line and what is kept (…/subtitles/
+    # SubtitleMove.kt) and the buttons (layer/smarttubetv/…/tv/SubtitlePlaceAction.java,
+    # SubtitleMoveAction.java); of SmartTube's, three lines: the buttons are added to the row,
+    # their press is heard before SmartTube's own actions, and the cues on their way to its
+    # subtitles view pass ours, which shows a sample line in the place of none while they are
+    # moved. Both buttons set SmartTube's own "Subtitle bottom shift" through its own setter, so
+    # drawing, saving and its list are its.
     glue = "smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/other/VideoPlayerGlue.java"
-    edit(glue, "subtitles: the move button beside the subtitles button",
+    edit(glue, "subtitles: the two buttons beside the subtitles button",
          "            adapter.add(mActions.get(R.id.lb_control_closed_captioning));\n",
          "            adapter.add(mActions.get(R.id.lb_control_closed_captioning));\n"
-         "            adapter.add(new com.eumeter.eutube.tv.SubtitlePlaceAction(getContext())); // eutube: move the subtitles\n")
-    edit(glue, "subtitles: the move button's press",
+         "            adapter.add(new com.eumeter.eutube.tv.SubtitlePlaceAction(getContext())); // eutube: top, bottom, where you set them\n"
+         "            adapter.add(new com.eumeter.eutube.tv.SubtitleMoveAction(getContext())); // eutube: move subtitle position\n")
+    edit(glue, "subtitles: the two buttons' press",
          "    public void onActionClicked(Action action) {\n        if (!dispatchAction(action)) {\n",
          "    public void onActionClicked(Action action) {\n"
-         "        if (com.eumeter.eutube.tv.SubtitlePlaceAction.clicked(getContext(), action)) return; // eutube\n"
+         "        if (com.eumeter.eutube.tv.SubtitlePlaceAction.clicked(getContext(), action)\n"
+         "                || com.eumeter.eutube.tv.SubtitleMoveAction.clicked(getContext(), action, getHost())) return; // eutube\n"
          "        if (!dispatchAction(action)) {\n")
-    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the person's place is still getSubtitlePosition", "public float getSubtitlePosition()")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/other/SubtitleManager.java", "subtitles: a sample line while they are moved and none is on screen",
+         "            mSubtitleView.setCues(forceCenterAlignment(cues));\n",
+         "            mSubtitleView.setCues(com.eumeter.eutube.subtitles.SubtitleSample.or(mSubtitleView, forceCenterAlignment(cues))); // eutube\n")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/other/SubtitleManager.java", "subtitles: SmartTube still lays them out by its own setting", "mSubtitleView.setBottomPaddingFraction(mPlayerData.getSubtitlePosition());")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the place is still getSubtitlePosition", "public float getSubtitlePosition()")
     must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the place is still set by setSubtitlePosition", "public void setSubtitlePosition(float position) {")
-    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/AppDialogUtil.java", "subtitles: its list still goes in steps of 2.5 (80 and 10 are on it)", "Helpers.range(0, 100, 2.5f)")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/AppDialogUtil.java", "subtitles: its list still goes in steps of 2.5 (80, 30 and 10 are on it)", "Helpers.range(0, 100, 2.5f)")
 
     # ── FILMS AND SERIES IN THE SEARCH ────────────────────────────────────────────────────────
     # Jim, 2026-12-17: one search over YouTube and the services the person pays for, a title
