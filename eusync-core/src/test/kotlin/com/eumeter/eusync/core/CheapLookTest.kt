@@ -168,7 +168,7 @@ class CheapLookTest {
         private fun shared(l: CheapLook, far: Boolean) {
             if (!sharing) return
             val eusafe = FileTree(safeDir)
-            if (!far && !PeoplePass.waiting(eusafe.statAll(), ROOM, people, read = eusafe::read)) return
+            if (!far && !PeoplePass.waiting(eusafe.statAll(), ROOM, people, md5 = eusafe::md5)) return
             ran += CheapLook.PEOPLE
             leftOut.clear()
             val o = PeoplePass.run(eusafe, ROOM, peopleKept, drive.at(roomFolder!!), people, onRefused = { leftOut += it })
@@ -184,7 +184,7 @@ class CheapLookTest {
         }
         private fun family(l: CheapLook, far: Boolean) {
             val tree = SuiteTree(mapOf("euweather" to FileTree(weatherDir), "eulock" to PeoplePass.own(FileTree(safeDir))), kept)
-            if (!far && !UnderTree(MirrorSync.SUITE_DIR, tree).let { CheapLook.waiting(it.statAll(), suite, read = it::read) }) return
+            if (!far && !UnderTree(MirrorSync.SUITE_DIR, tree).let { CheapLook.waiting(it.statAll(), suite, md5 = it::md5) }) return
             ran += CheapLook.SUITE
             val o = SuitePass(tree, record, leaveOut = BooksPass::leftOutOfSuite).run(suite)
             l.done(REC, CheapLook.SUITE, looked = true, ok = !o.failed, took = CheapLook.refs(suite, o.result?.pulledPaths.orEmpty()),
@@ -316,7 +316,7 @@ class CheapLookTest {
         File(phone.withDir, "room.json").writeText("""{"name":"Flat 3"}""")
         assertEquals(1, phone.timed())
         // a file whose size and time are the agreed ones does not wait; one rewritten does, whatever it holds
-        assertTrue(!FileTree(phone.safeDir).let { PeoplePass.waiting(it.statAll(), "room", phone.people, read = it::read) })
+        assertTrue(!FileTree(phone.safeDir).let { PeoplePass.waiting(it.statAll(), "room", phone.people, md5 = it::md5) })
         File(phone.withDir, "$CID/phone.eushare").writeText("ESK1 mine\nESK1 more\n")
         assertTrue(PeoplePass.waiting(FileTree(phone.safeDir).statAll(), "room", phone.people))
         assertTrue("an eusafe that does not answer counts as waiting", PeoplePass.waiting(null, "room", phone.people))

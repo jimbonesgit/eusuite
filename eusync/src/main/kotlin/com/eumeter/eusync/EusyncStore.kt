@@ -289,8 +289,9 @@ class EusyncStore private constructor(private val context: Context) {
                 // Absent in state written before incremental sync existed:
                 // those files are simply re-read once, then recorded.
                 localStat = e.optString("localStat"),
-                // Absent in state written before StatTrust: 0, "not believed yet", so each file is read once more.
-                statAt = e.optLong("statAt", 0L),
+                // Absent in state written before StatTrust: "from before the rule" (small files that are rewritten in
+                // place are read once more, the rest believed as they were).
+                statAt = e.optLong("statAt", com.eumeter.eusync.core.StatTrust.BEFORE),
             )
         }
         return out

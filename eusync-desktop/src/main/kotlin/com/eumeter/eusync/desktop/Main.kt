@@ -387,7 +387,7 @@ class SyncManager(
                 val rel = "$dir/" + f.name
                 val known = state[rel]
                 // (StatTrust: a size and time that are the agreed ones but cannot be believed yet are read once more)
-                if (!com.eumeter.eusync.core.StatTrust.trusted(known, local.stat(rel), System.currentTimeMillis())) {
+                if (!com.eumeter.eusync.core.StatTrust.trusted(known, local.stat(rel), System.currentTimeMillis(), rel)) {
                     // A journal that MOVED locally and could not be carried
                     // on its own (remote moved too, or the listing failed)
                     // is a decline of the whole quick pass — never a quiet
@@ -426,7 +426,7 @@ class SyncManager(
             .forEach { rel ->
                 val known = state[rel]
                 // (StatTrust: a size and time that are the agreed ones but cannot be believed yet are read once more)
-                if (!com.eumeter.eusync.core.StatTrust.trusted(known, local.stat(rel), System.currentTimeMillis())) {
+                if (!com.eumeter.eusync.core.StatTrust.trusted(known, local.stat(rel), System.currentTimeMillis(), rel)) {
                     mirror.syncOnePath(state, rel)?.let { r ->
                         pushed += r.pushed
                         pulledOwn += r.pulled
@@ -812,7 +812,7 @@ class SyncManager(
                     part.waiting(
                         tree.statAll(),
                         DeskPrefs.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)),
-                        read = tree::read,
+                        md5 = tree::md5,
                     ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) && !com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) }
                 }.getOrDefault(true).also { waits ->
                     if (!waits) { DeskPrefs.setLastSuiteAt(room.key, System.currentTimeMillis()); Forensics.note("run | timed | family apps | " + plan.kind(room.key, part.SUITE) + " | nothing waits here | 0 requests") }
@@ -1070,7 +1070,7 @@ class SyncManager(
         // this room's storage, no belt asks for a full look, and every collection file here is as it was agreed (sizes
         // and times, no file opened, no network): nothing is listed. Anything unclear runs the pass as before.
         if (plan != null && !plan.look(room.key, com.eumeter.eusync.core.CheapLook.PEOPLE) &&
-            !runCatching { com.eumeter.eusync.core.PeoplePass.waiting(eusafe.statAll(), room.key, state, read = eusafe::read) }.getOrDefault(true)) {
+            !runCatching { com.eumeter.eusync.core.PeoplePass.waiting(eusafe.statAll(), room.key, state, md5 = eusafe::md5) }.getOrDefault(true)) {
             Forensics.note("run | timed | eusafe, shared with people in a room | " + plan.kind(room.key, com.eumeter.eusync.core.CheapLook.PEOPLE) + " | nothing waits here | 0 requests")
             return
         }

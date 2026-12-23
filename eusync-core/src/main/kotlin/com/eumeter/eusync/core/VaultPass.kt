@@ -86,7 +86,7 @@ object VaultPass {
         val own = PeoplePass.own(eusafe)
         val mine = own.statAll()?.filterKeys { !leftOut("$DIR/$it") } ?: return null
         if (mine.isEmpty()) return null
-        return mine.any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now) { own.read(p) } }
+        return mine.any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now, p) { own.md5(p) } }
     }
 
     /**

@@ -385,8 +385,9 @@ object DeskPrefs {
                 remoteSig = e.optString("remoteSig"),
                 localMd5 = e.optString("localMd5"),
                 localStat = e.optString("localStat"),
-                // Absent in state written before StatTrust: 0, "not believed yet", so each file is read once more.
-                statAt = e.optLong("statAt", 0L),
+                // Absent in state written before StatTrust: "from before the rule" (small files that are rewritten in
+                // place are read once more, the rest believed as they were).
+                statAt = e.optLong("statAt", com.eumeter.eusync.core.StatTrust.BEFORE),
             )
         }
         return out

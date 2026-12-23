@@ -456,17 +456,17 @@ class CheapLook(
         fun vaultWaiting(eusafe: LocalTree?, state: Map<String, FileState>, now: Long = System.currentTimeMillis()): Boolean {
             if (eusafe == null) return false
             val stats = eusafe.statAll() ?: return true
-            return stats.any { (p, stat) -> VaultPass.isVault("${VaultPass.DIR}/$p") && !StatTrust.unchanged(state["${VaultPass.DIR}/$p"], stat, now) { eusafe.read(p) } }
+            return stats.any { (p, stat) -> VaultPass.isVault("${VaultPass.DIR}/$p") && !StatTrust.unchanged(state["${VaultPass.DIR}/$p"], stat, now, p) { eusafe.md5(p) } }
         }
 
         /**
          * Is something here that has not been sent, by size and time against the agreements? No network.
-         * [read]: a file's bytes by the path [stats] names it by. Asked only for a file whose size and time are the
-         * agreed ones but cannot be believed yet ([StatTrust]); one that cannot be read counts as waiting.
+         * [md5]: a file's hash ([LocalTree.md5], a stream) by the path [stats] names it by. Asked only for a file whose
+         * size and time are the agreed ones but cannot be believed yet ([StatTrust]); one that cannot be read counts as waiting.
          */
         fun waiting(
             stats: Map<String, String>?, state: Map<String, FileState>, now: Long = System.currentTimeMillis(),
-            read: (String) -> ByteArray? = { null }, keep: (String) -> Boolean = { true },
-        ): Boolean = stats == null || stats.any { (p, stat) -> keep(p) && !StatTrust.unchanged(state[p], stat, now) { read(p) } }
+            md5: (String) -> String? = { null }, keep: (String) -> Boolean = { true },
+        ): Boolean = stats == null || stats.any { (p, stat) -> keep(p) && !StatTrust.unchanged(state[p], stat, now, p) { md5(p) } }
     }
 }

@@ -598,9 +598,19 @@ eusync now keeps the moment it looked (`FileState.statAt`, this device's
 clock, taken before the look). A matching size and time is believed only
 when the file's time is older than that moment by more than the clock's
 grain: every write after the look then carries a later time, and shows.
-Otherwise the file is read and compared once more. If it is what was agreed,
-the look is recorded anew, and from then on, the tick having passed, it is
-believed without reading. If it is not, it is a change like any other.
+Otherwise the file is compared once more. If it is what was agreed, the look
+is recorded anew, and from then on, the tick having passed, it is believed
+without reading. If it is not, it is a change like any other.
+
+**Compared means hashed as a stream** against the hash the agreement already
+holds (`FileState.localMd5`; `LocalTree.md5`, 64 KB at a time): never a
+second copy, never the file held whole, one file at a time. The record's
+data.json is 12 MB and a recording far more, and a phone that loads one to
+learn it did not change can run out of memory doing nothing. The computer's
+folders and the phone's record folder stream. Through the phone's carry door
+a file is 512 KB at most and is read as before. A piece of a lent book or
+PDF is never compared at all (it has no time, see below). What is still
+loaded whole is what always was: a file that really changed, to be sent.
 
 - **What eusync wrote itself** (a file it brought, a journal it joined)
   starts unbelieved: another program can write it again between eusync's
@@ -618,12 +628,22 @@ believed without reading. If it is not, it is a change like any other.
 - **A time ahead of the clock** is believed while it stays ahead by more than
   the grain (a write now could not carry it); **a clock set back** behind the
   look is not believed until the file has been read again.
-- **Agreements saved before this** have no moment: every file is read once
-  more by the first look that reaches it (the ordinary run for the record's
-  files, the next walk for the rest), compared, sent only if it differs, and
-  believed from then on. On a large record that first look is a long one,
-  once. It is saved as it goes, so a look cut short does not start over. It
-  also finds any change the old rule had missed.
+- **Agreements saved before this** have no moment (`StatTrust.BEFORE`).
+  Reading a whole library once to make up for that is too much for what it
+  would find, so only the files the found case can be are compared once:
+  **small ones (under 1 MB) that a program rewrites in place** (settings,
+  places, a hand-over's message). Believed as they always were: a file of
+  1 MB or more; a file that by its name only ever grows or is written once
+  (`.jsonl` journals, recordings, pictures, video, PDFs and books); a
+  generated cabinet note, which is never sent anyway. Each of the small ones
+  is hashed by the first look that reaches it, sent only if it differs, and
+  believed from then on; it is saved as it goes (for certain every 200
+  files), so a worker ended in the middle does not start over.
+  **What this leaves:** a change the old rule missed before the update, to a
+  file of 1 MB or more or of one of those kinds, stays unsent until that
+  file changes again (a journal's next line, the record's next save). A
+  recording or a picture replaced by another of exactly the same length in
+  the tick of an old look would be such a file.
 
 **Where it is asked.** Every place that took "same size, same time" for
 "unchanged": the ordinary run (`pushLocalChanges`), the walk, the walk's
@@ -633,18 +653,34 @@ pass, and the questions "does something wait here?" that decide whether a
 family pass runs at all and that eusafe's "everything is sent" and Remove
 this device rest on (`VaultPass.waiting`, `PeoplePass.waiting`,
 `BooksPass.waiting`, `RefsPass.waiting`, `CheapLook.waiting`,
-`vaultWaiting`). Those questions cannot record anything, so they read a file
-they cannot believe each time they are asked; to keep that rare, a family
-pass ends by looking once more at what it moved (`MirrorSync.settle`), where
-the tick has passed or passes within a tenth of a second.
+`vaultWaiting`). Those questions cannot record anything, so they would hash
+a file they cannot believe each time they are asked. So a family pass ends
+by looking once more at every agreement it recorded that cannot be believed
+yet (`MirrorSync.settle`), the tick waited out first: a tenth of a second
+where times have milliseconds, up to three seconds on storage that keeps
+whole seconds. After a pass the questions open nothing. A pass that recorded
+nothing of the kind lists nothing more and waits for nothing.
 
 **What it costs.** Nothing on a quiet look: a file last looked at after its
-tick is judged from the listing as before, and nothing is read. One more
-local read of a file that was brought, or that was sent within its own tick
-(on a computer: within a tenth of a second of being written; on storage that
-keeps whole seconds: within three), at the next look. Never a request: the
-comparison is with the agreed content, on the device. Nothing is sent that
-did not change, so nothing goes round between devices.
+tick is judged from the listing as before, and no byte is read. One more
+streamed hash of a file that was brought, or that was sent within its own
+tick (on a computer: within a tenth of a second of being written; on storage
+that keeps whole seconds: within three): for the record at the next look,
+for a family app's files as their pass ends, which on whole-second storage
+makes that pass up to three seconds longer when it moved something. Never a
+request: the comparison is with the agreed hash, on the device. Nothing is
+sent that did not change, so nothing goes round between devices.
+
+The first look after the update, measured on this computer with a made-up
+record (a 12 MB data.json, 300 journals, 70 recordings and pictures, 300
+cabinet notes, 500 small files): the 500 small files hashed, 985 KB in all,
+nothing loaded, no listing, no upload, 25 ms. Two gigabytes of lent books
+and PDFs beside it (4 196 pieces): none opened. On a phone the same 500
+files are 500 openings through Android's document provider; if an opening
+takes 5 to 20 ms there (my assumption, not a measurement) that is 3 to 10
+seconds, once. Until a family app's first pass after
+the update (at the latest two hours, the cheap look's belt), each question
+about it hashes its small files again.
 
 **What no size-and-time rule sees:** a program that rewrites a file with the
 same length and then sets its time back to the old one by hand, or that
@@ -662,11 +698,19 @@ and after the quick pull; times kept to two seconds; an unchanged file read
 at most once more and then never, and never sent; agreements from before the
 rule; two devices and nothing going round; a time ahead, a clock set back;
 the waiting questions; a family pass and an app that answers in the very
-tick its file lands (eusafe's case, at eusync's level). Thirteen of the
-fifteen fail on the rule of before. `SyncStateFormatTest` (eusync-desktop):
-the moment is saved, and a file of agreements without it still reads.
+tick its file lands (eusafe's case, at eusync's level). Thirteen of those
+fifteen failed on the rule of before. Six more: a 300 MB stream hashed 64 KB
+at a time; a 24 MB file that cannot be believed yet hashed and never loaded
+through the ordinary run, the walk, its skip and the question; the first
+look after the update on the made-up record above; the same look ended in
+the middle and taken up from what was saved; two gigabytes of lent files
+that cost nothing; and storage that keeps pairs of seconds, where the pass
+waits the tick out and the question then opens nothing, three times over.
+`SyncStateFormatTest` (eusync-desktop): the moment is saved, and a file of
+agreements without it still reads, as "from before the rule".
 
 Not tried: a phone or an emulator (which grain its storage hands out, how
-long the first look after the update takes on a large record there); an SD
+long the first look after the update takes there, the phone's streamed hash
+itself, which is compiled and not run); an SD
 card; a real Drive or WebDAV server; eusync and an app running together as
 programs.

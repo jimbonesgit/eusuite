@@ -609,7 +609,7 @@ class EusyncWorker(
                         part.waiting(
                             tree.statAll(),
                             store.loadSyncState(com.eumeter.eusync.core.SuitePass.stateKey(room.key)),
-                            read = tree::read,
+                            md5 = tree::md5,
                         ) { !com.eumeter.eusync.core.BooksPass.leftOutOfSuite(it) && !com.eumeter.eusync.core.RefsPass.leftOutOfSuite(it) }
                     }.getOrDefault(true).also { waits ->
                         if (!waits) { store.setLastSuiteAt(room.key, System.currentTimeMillis()); log("family apps | " + plan.kind(room.key, part.SUITE) + " | nothing waits here | 0 requests") }
@@ -699,7 +699,7 @@ class EusyncWorker(
                     val peopleKey = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
                     // (null: eusafe is not on this phone, or its door is closed: no pass as before, and nothing to say)
                     val waits: Boolean? = if (plan == null || plan.look(room.key, part.PEOPLE)) true else runCatching<Boolean?> {
-                        SeamCarryPort.eusafe(applicationContext)?.let { com.eumeter.eusync.core.PeoplePass.waiting(it.statAll(), room.key, store.loadSyncState(peopleKey), read = it::read) }
+                        SeamCarryPort.eusafe(applicationContext)?.let { com.eumeter.eusync.core.PeoplePass.waiting(it.statAll(), room.key, store.loadSyncState(peopleKey), md5 = it::md5) }
                     }.getOrDefault(true)
                     if (waits == false) log("eusafe, shared with people in a room | " + plan!!.kind(room.key, part.PEOPLE) + " | nothing waits here | 0 requests")
                     if (waits == true) RoomSync(applicationContext, endpoint, store, background = true).syncPeople(room)?.let { (o, leftOut) ->

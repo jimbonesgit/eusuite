@@ -192,7 +192,7 @@
   {
    "date": "2026-12-22",
    "items": [
-    "A file written again with the same length in the very instant eusync looked at it is no longer missed: eusync reads such a file once more before it calls it unchanged. The first sync after this update reads every file once on the device, so it takes longer, once.",
+    "A file written again with the same length in the very instant eusync looked at it is no longer missed: eusync reads such a file once more before it calls it unchanged. It is checked without being loaded into memory, however large it is.",
     "eureferences can fetch one PDF at a time: your computer's PDFs are kept with your record, and a phone gets only the ones you ask for there.",
     "A library of PDFs never holds up your record, and is no longer carried to devices that did not ask for it.",
     "eureferences' library can be kept the same on your devices: eusync carries what each device changed, and its history says it in plain words, such as “3 works changed for eureferences”.",

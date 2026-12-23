@@ -12,6 +12,7 @@ class HidingTree(private val inner: LocalTree, prefix: String) : LocalTree {
     override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::shown)
     override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(HashSet(), ::shown)
     override fun read(relpath: String): ByteArray? = if (shown(relpath)) inner.read(relpath) else null
+    override fun md5(relpath: String): String? = if (shown(relpath)) inner.md5(relpath) else null
     override fun write(relpath: String, bytes: ByteArray) { if (shown(relpath)) inner.write(relpath, bytes) }
     override fun delete(relpath: String) { if (shown(relpath)) inner.delete(relpath) }
     override fun siblingNames(relpath: String): Set<String> = if (shown(relpath)) inner.siblingNames(relpath) else emptySet()
@@ -26,6 +27,7 @@ class InsideTree(private val inner: LocalTree, prefix: String, private val keep:
     override fun files(): Set<String> = inner.files().mapNotNullTo(HashSet(), ::inside)
     override fun listedFiles(): Set<String>? = inner.listedFiles()?.mapNotNullTo(HashSet(), ::inside)
     override fun read(relpath: String): ByteArray? = if (keep(relpath)) inner.read(dir + relpath) else null
+    override fun md5(relpath: String): String? = if (keep(relpath)) inner.md5(dir + relpath) else null
     override fun write(relpath: String, bytes: ByteArray) { if (keep(relpath)) inner.write(dir + relpath, bytes) }
     override fun delete(relpath: String) { if (keep(relpath)) inner.delete(dir + relpath) }
     override fun siblingNames(relpath: String): Set<String> = inner.siblingNames(dir + relpath)
@@ -120,14 +122,14 @@ object PeoplePass {
      */
     fun waiting(
         stats: Map<String, String>?, roomKey: String, state: Map<String, FileState>, now: Long = System.currentTimeMillis(),
-        /** A file of eusafe's carry folder by the path [stats] names it by: asked only where a size and time are the agreed ones but cannot be believed yet ([StatTrust]); null counts as waiting. */
-        read: (String) -> ByteArray? = { null },
+        /** The hash ([LocalTree.md5]) of a file of eusafe's carry folder by the path [stats] names it by: asked only where a size and time are the agreed ones but cannot be believed yet ([StatTrust]); null counts as waiting. */
+        md5: (String) -> String? = { null },
     ): Boolean {
         if (stats == null) return true
         val dir = "$WITH/${tag(roomKey)}/"
         return stats.any { (p, stat) ->
             val inside = p.takeIf { it.startsWith(dir) }?.substring(dir.length) ?: return@any false
-            COLLECTION_FILE.matches(inside) && !StatTrust.unchanged(state["${MirrorSync.SUITE_DIR}/$APP/$inside"], stat, now) { read(p) }
+            COLLECTION_FILE.matches(inside) && !StatTrust.unchanged(state["${MirrorSync.SUITE_DIR}/$APP/$inside"], stat, now, p) { md5(p) }
         }
     }
 

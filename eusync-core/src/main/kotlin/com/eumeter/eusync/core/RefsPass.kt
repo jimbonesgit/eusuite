@@ -62,7 +62,7 @@ object RefsPass {
 
     /** Is something of eureferences' here that has not been sent yet (a computer that lends)? No network. (StatTrust: a size and time that cannot be believed yet is settled by reading the file.) */
     fun waiting(tree: LocalTree, state: Map<String, FileState>, now: Long = System.currentTimeMillis()): Boolean =
-        tree.statAll().orEmpty().any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now) { tree.read(p) } }
+        tree.statAll().orEmpty().any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now, p) { tree.md5(p) } }
 
     /**
      * One pass. [tree]: eureferences' carry folder here, or null where it is not here or not letting eusync carry.

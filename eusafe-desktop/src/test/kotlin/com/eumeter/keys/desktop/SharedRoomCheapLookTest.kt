@@ -84,8 +84,8 @@ class SharedRoomCheapLookTest {
         fun settled() { Thread.sleep(60); waitFor("idle") { !m.busy } }
         fun <T> now(block: (com.eumeter.keys.core.VaultSession) -> T): T = runBlocking { m.changeNow(block) }!!
         /** What eusync asks before a timed look lists anything: does something of eusafe's wait here for this room? */
-        // (read: as eusync's worker asks it, for a file whose size and time it cannot believe yet, eusync-core StatTrust)
-        fun waiting(): Boolean = PeoplePass.waiting(carry.statAll(), roomKey, agreed, read = carry::read)
+        // (md5: as eusync's worker asks it, for a file whose size and time it cannot believe yet, eusync-core StatTrust)
+        fun waiting(): Boolean = PeoplePass.waiting(carry.statAll(), roomKey, agreed, md5 = carry::md5)
         /** The pass as the worker runs it when the look is wanted or something waits. Returns the listings it cost. */
         fun pass(): Int {
             val before = cloud.lists

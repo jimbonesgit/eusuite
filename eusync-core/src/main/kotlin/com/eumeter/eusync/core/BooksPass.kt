@@ -72,7 +72,7 @@ object BooksPass {
 
     /** Is something of eubooks' here that eusync has not sent yet? From this device alone, no network. */
     fun waiting(eubooks: LocalTree, state: Map<String, FileState>, now: Long = System.currentTimeMillis()): Boolean =
-        eubooks.statAll().orEmpty().any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now) { eubooks.read(p) } }
+        eubooks.statAll().orEmpty().any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now, p) { eubooks.md5(p) } }
 
     fun due(asked: Boolean, waiting: Boolean, last: Long, now: Long): Boolean =
         waiting || now - last >= (if (asked) 60_000L else EVERY_MS) || last > now

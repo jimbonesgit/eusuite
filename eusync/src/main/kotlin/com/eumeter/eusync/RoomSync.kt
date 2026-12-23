@@ -1315,6 +1315,13 @@ internal class SafTree(
         }.getOrNull()
     }
 
+    /** As a stream (LocalTree.md5): the record's data.json, a recording, are never loaded to learn they did not change. */
+    override fun md5(relpath: String): String? = fileFor(relpath)?.let { f ->
+        runCatching {
+            context.contentResolver.openInputStream(f.uri)?.use { com.eumeter.eusync.core.Digest.md5(it) }
+        }.getOrNull()
+    }
+
     /**
      * ATOMIC where the provider allows it: the bytes land in `<name>.part`
      * and are renamed into place, so eumeter's ingest — which reads these

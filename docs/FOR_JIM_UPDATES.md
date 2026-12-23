@@ -120,12 +120,18 @@ itself, for every app and for your record.
   that look. If not, the file is read once more and compared; from then on it is believed without reading.
 - What eusync has just brought is read once more at the next look, for the same reason.
 - Nothing is sent that did not change, and a quiet check reads nothing and asks nothing, as before.
-- **The first sync after the next install is a slower one, once**: every file is read once on the device (not sent)
-  so that it can be believed from then on. It also sends any change the old rule had missed.
+- Checked without loading: a file is compared by reading it through in small parts, never held whole in memory,
+  one at a time. Your 12 MB record and a long recording cost no more memory than a note.
+- The first sync after the next install checks only the small files that apps rewrite in place (settings, places),
+  once: on a made-up record of your size that was 500 files and under a megabyte, done in a blink on the computer,
+  and reasoned at a few seconds on a phone. Journals, recordings, pictures, books and PDFs are not read for this.
 - Could you have lost a change before? Only a file whose new content had exactly the old length and was written in
   the same instant eusync looked. eumeter's record grows as it is written, so it was hardly exposed; files of a
   fixed length were (eusafe's hand-over messages, found; a setting saved as a file of the same length). The file
   on the device was never harmed: it only stayed unsent.
+
+What that first check does not look for: a recording, picture or other large file that an old sync missed in this
+way before the update. It would go the next time that file changes.
 
 Tested with made-up files and a stand-in storage (docs/EUSYNC_SPEC.md §14). Not tried on a phone, an SD card or
 your real Drive.

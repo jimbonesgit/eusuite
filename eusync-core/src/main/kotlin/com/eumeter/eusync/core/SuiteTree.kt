@@ -96,6 +96,7 @@ class SuiteTree(
     }
 
     override fun read(relpath: String): ByteArray? = route(relpath)?.let { (t, p) -> t.read(p) }
+    override fun md5(relpath: String): String? = route(relpath)?.let { (t, p) -> t.md5(p) }
 
     override fun write(relpath: String, bytes: ByteArray) {
         val (t, p) = route(relpath) ?: return
@@ -170,6 +171,7 @@ class UnderTree(prefix: String, private val inner: LocalTree) : LocalTree {
     override fun files(): Set<String> = inner.files().mapTo(HashSet()) { "$dir/$it" }
     override fun listedFiles(): Set<String>? = inner.listedFiles()?.mapTo(HashSet()) { "$dir/$it" }
     override fun read(relpath: String): ByteArray? = strip(relpath)?.let { inner.read(it) }
+    override fun md5(relpath: String): String? = strip(relpath)?.let { inner.md5(it) }
     override fun write(relpath: String, bytes: ByteArray) { strip(relpath)?.let { inner.write(it, bytes) } }
     override fun delete(relpath: String) { strip(relpath)?.let { inner.delete(it) } }
     override fun siblingNames(relpath: String): Set<String> = strip(relpath)?.let { inner.siblingNames(it) } ?: emptySet()
@@ -244,12 +246,17 @@ class SuitePass(
 
     fun run(state: MutableMap<String, FileState>): Outcome {
         var adopted = 0
+        var mirror: MirrorSync? = null
+        // What a pass recorded with a size and time that cannot be believed yet is looked at once more, its tick
+        // waited out (StatTrust), so the questions "does something wait here?" need not read it: also for a pass
+        // that ended early (its time was up, a file did not come). Its own trouble is nobody's: the pass has counted.
+        fun settle() { try { mirror?.settle(state) } catch (e: SyncInterruptedException) { throw e } catch (_: Exception) {} }
         return try {
             adopted = suite.adopt()
             // (read once, as the pass starts: eusafe asks twice, around a pass that was already under way)
             val left = suite.vaultLeft
             val leaveOut: (String) -> Boolean = if (left) { p -> this.leaveOut(p) || VaultPass.isVault(p) } else this.leaveOut
-            val mirror = MirrorSync(
+            mirror = MirrorSync(
                 UnderTree(MirrorSync.SUITE_DIR, suite), endpoint,
                 onProgress = onProgress,
                 onCheckpoint = onCheckpoint,
@@ -260,14 +267,13 @@ class SuitePass(
                 now = now,
             )
             val result = mirror.sync(state)
-            // What this pass moved is looked at once more where its tick has passed (StatTrust), so the questions
-            // "does something wait here?" need not read it. Its own trouble is nobody's: the pass has counted.
-            try { mirror.settle(state, result.pulledPaths + result.pushedPaths) } catch (e: SyncInterruptedException) { throw e } catch (_: Exception) {}
+            settle()
             Outcome(result, adopted)
         } catch (e: SyncInterruptedException) {
             onCheckpoint(state)
             throw e
         } catch (e: Exception) {
+            settle()
             onCheckpoint(state)
             Outcome(null, adopted, e)
         }
@@ -308,6 +314,8 @@ class CarryFolderTree(private val root: java.io.File) : LocalTree {
     override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::listed).apply { addAll(lent().keys) }
     override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(HashSet(), ::listed)?.apply { addAll(lent().keys) }
     override fun read(relpath: String): ByteArray? = inner.read(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath)
+    // (a piece of a lent file is 500 KB at most, and is never asked: it has no time, so its size is believed, StatTrust)
+    override fun md5(relpath: String): String? = inner.md5(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath)?.let { Digest.md5(it) }
     override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
     override fun delete(relpath: String) = inner.delete(relpath)
     override fun siblingNames(relpath: String): Set<String> = inner.siblingNames(relpath)
