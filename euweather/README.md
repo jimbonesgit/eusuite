@@ -1095,14 +1095,23 @@ written down); the same broadcast without `--es url` puts the real services back
 
 **Never tried**: the real services (Open-Meteo's archive, forecast `past_days` daily, geocoder: no request was made
 from this machine); a real phone; a real window on the computer (drawn off-screen only); typing with a real
-keyboard and a phone's keyboard. **The emulator was not run either** (2026-12-23): the debug build with the
-stand-in door is built and the stand-in's answers were read here without a network, but the one emulator was in
-use for the keyboard the whole evening, so the visit page, the When row, the search while typing, the offline words,
-the emptying field and the back gesture have NOT been seen on a phone's screen, and the door itself (the broadcast,
-the request reaching 10.0.2.2) has not been exercised. To do it: the emulator, its adb server and
-`tests/standin.py 8791` inside one `bwrap --unshare-net` under `scripts/eu-run` (so nothing but the stand-in can be
-reached), install `euweather-debug.apk`, the broadcast above, then Explore › a place › When; stopping the stand-in
-is "no connection".
+keyboard and a real phone's keyboard.
+
+**Seen on the emulator** (2026-12-23, late: Pixel_8, the debug build, the emulator with its adb server and
+`tests/standin.py 8791` inside one `bwrap --unshare-net` under `scripts/eu-run`, so nothing but the stand-in could
+be reached; `-memory 4096`, for with the AVD's own 2 GB Android's low-memory killer ended euweather at the first
+key). The broadcast was taken ("data=http://10.0.2.2:8791") and every request arrived at the stand-in, written down
+to the letter: they are the addresses listed above. Looked at on the phone's screen: the first page's search
+offering four made-up towns after "Mil" (nothing asked after "M" alone); the place's page; Explore with the When
+row; "Next 2 weeks" as a visit (plain answer, lately, each year, the chance of a dry day, the year's curve, the
+folds), down to the bottom by scrolling; "Rain, closer" and "Rain by the time of day" (the hourly request, then
+the chart); dates typed with the phone's keyboard ("2027/07/12", "07/26") and the line said for a date that does
+not read; with the stand-in stopped, "No connection: a place can't be looked up by name just now…" under the
+field, and another window of the kept place opening from what is kept with nothing asked. The field: it kept
+"Lyon" while the place found was open, and after leaving the place by the BACK GESTURE (a swipe in from the left
+edge; the first swipe closes the keyboard, as Android has it) Find opened with an empty field and the place under
+"Looked at lately". Not looked at there: two places side by side, a season's chip brought into sight, the map's
+finder, larger text.
 
 ## Not built
 

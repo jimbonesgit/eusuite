@@ -150,8 +150,10 @@ drawn page was looked at (the side-by-side table's headings collided on a phone 
 Rain, Dry); if the weather service ever answers without a column that was asked for, the page names it and leaves out
 only what rests on it; the exact addresses a visit asks are listed in euweather/README.md, to compare with your first
 real use (the Source fold of a visit shows them). A debug build can now be pointed at a stand-in for the emulator; a
-release build holds none of that (checked in the built file). **Still not done: seeing it on the emulator**, which
-was in use for the keyboard all evening, and the real service and a real phone as before.
+release build holds none of that (checked in the built file). Late in the evening it was seen on the emulator
+with made-up answers: places offered while typing, the visit page and its When row, typed dates, rain by the time
+of day, the words with no connection, and the field empty again after leaving a found place by the back gesture.
+**Still not tried**: the real weather service and a real phone.
 
 ## eusync: a change it could not see, 23 December
 
