@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A DEBUG BUILD ONLY (never in a release; src/debug is not compiled into one): a stand-in for the weather services
+     on the computer the emulator runs on (10.0.2.2, plain http), so the phone's screens can be seen with made-up
+     answers and nothing is asked of Open-Meteo (euweather/tests/standin.py). TestWeather is set over adb; DUMP keeps
+     every app out. TestWeatherStart puts the choice back when the app starts again. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/test_network">
+        <receiver
+            android:name=".TestWeather"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+        <provider
+            android:name=".TestWeatherStart"
+            android:authorities="com.eumeter.euweather.teststart"
+            android:exported="false" />
+    </application>
+</manifest>

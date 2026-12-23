@@ -113,6 +113,17 @@ class VisitScreensPreview {
         shot("visit-open", 360, 5200, 1.15f, host) { start(listOf(town), open = true) }
         shot("visit-desk", 1000, 1900, 1f, host) { start(listOf(town)) }
         shot("visit-two", 360, 2700, 1.15f, host) { start(listOf(town, hills), compare = true) }
+        // answers that came without a column: no sunshine and no gusts in the extras, no rain in the last days
+        val full = days(4, 0f, 1f)
+        val thin = DayTable(full.dates, linkedMapOf(*listOf(Measure.HIGH, Measure.LOW, Measure.RAIN, Measure.MEAN, Measure.WIND, Measure.SNOW, Measure.WET).map { it to full.col(it) }.toTypedArray()), 50.0, -5.25, 12f)
+        val l = lately()
+        val noRain = DayTable(l.dates, linkedMapOf(Measure.HIGH to l.col(Measure.HIGH), Measure.LOW to l.col(Measure.LOW)))
+        val srcX = src + Triple("1996–2025: mean, snow, wet hours, sunshine, wind, gusts", "https://example.invalid/x", src[0].third)
+        @androidx.compose.runtime.Composable fun lacking(t: DayTable, lately: DayTable) =
+            ExploreStart(store, listOf(town), {}, null, "", {}, {}, {}, {}, {}, today, mapOf(town.key to Loaded(t, srcX, emptyList(), null)), visitPreview = VisitPreview(lately, today.toEpochDay() * 86_400_000L))
+        shot("visit-lacking", 360, 1500, 1.15f, host) { lacking(thin, noRain) }
+        val noLow = DayTable(full.dates, linkedMapOf(Measure.HIGH to full.col(Measure.HIGH), Measure.RAIN to full.col(Measure.RAIN)), 50.0, -5.25, 12f)
+        shot("visit-lacking-base", 360, 700, 1.15f, host) { lacking(noLow, l) }
         store.useVisit(Window(12, 20, 1, 5))
         shot("visit-newyear", 360, 2100, 1.15f, host) { start(listOf(hills)) }
         store.useVisit(Window.season(com.eumeter.euweather.core.Season.SUMMER))

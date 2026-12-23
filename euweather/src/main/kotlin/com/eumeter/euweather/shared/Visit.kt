@@ -2,6 +2,7 @@ package com.eumeter.euweather
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,9 @@ import com.eumeter.euweather.core.TREND_MIN_YEARS
 import com.eumeter.euweather.core.TableCell
 import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.Units
+import com.eumeter.euweather.core.VISIT_BASE
+import com.eumeter.euweather.core.VISIT_EXTRA
+import com.eumeter.euweather.core.VISIT_HOURS
 import com.eumeter.euweather.core.VisitStats
 import com.eumeter.euweather.core.WET_HOUR_MM
 import com.eumeter.euweather.core.Window
@@ -60,6 +64,8 @@ import com.eumeter.euweather.core.YearCurve
 import com.eumeter.euweather.core.byHour
 import com.eumeter.euweather.core.daylightHours
 import com.eumeter.euweather.core.label
+import com.eumeter.euweather.core.lacking
+import com.eumeter.euweather.core.lackingWords
 import com.eumeter.euweather.core.niceTicks
 import com.eumeter.euweather.core.parseDayTable
 import com.eumeter.euweather.core.recent
@@ -130,6 +136,16 @@ internal fun visitDate(text: String, today: LocalDate): LocalDate? {
     }.getOrNull()
 }
 
+
+/** A chosen chip that lies off the side of its row (a season, a late month on a narrow phone) is brought into sight. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.shownWhen(selected: Boolean): Modifier {
+    val r = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(selected) { if (selected) { androidx.compose.runtime.withFrameNanos { }; runCatching { r.bringIntoView() } } }
+    return bringIntoViewRequester(r)
+}
+
 /** WHEN: the whole year, a visit's dates, the next two weeks, a season, a month. One tap each; the dates are typed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,11 +159,11 @@ internal fun WhenChooser(window: Window?, lat: Double, today: LocalDate, onWindo
     ChipRow {
         FilterChip(selected = window == null, onClick = { dates = false; onWindow(null) }, label = { EuLabel("Whole year") })
         FilterChip(selected = own || dates, onClick = { dates = !dates }, label = { EuLabel(if (own && window != null) "A visit: ${windowWords(window, lat, locale)}" else "A visit: dates") })
-        FilterChip(selected = window == soon, onClick = { dates = false; onWindow(soon) }, label = { EuLabel("Next 2 weeks") })
-        for (s in Season.entries) FilterChip(selected = window == Window.season(s), onClick = { dates = false; onWindow(Window.season(s)) }, label = { EuLabel(seasonChip(s, lat, locale)) })
+        FilterChip(selected = window == soon, onClick = { dates = false; onWindow(soon) }, modifier = Modifier.shownWhen(window == soon), label = { EuLabel("Next 2 weeks") })
+        for (s in Season.entries) FilterChip(selected = window == Window.season(s), onClick = { dates = false; onWindow(Window.season(s)) }, modifier = Modifier.shownWhen(window == Window.season(s)), label = { EuLabel(seasonChip(s, lat, locale)) })
     }
     ChipRow {
-        for (m in 1..12) FilterChip(selected = window == Window.month(m), onClick = { dates = false; onWindow(Window.month(m)) }, label = { EuLabel(Month.of(m).getDisplayName(TextStyle.SHORT_STANDALONE, locale)) })
+        for (m in 1..12) FilterChip(selected = window == Window.month(m), onClick = { dates = false; onWindow(Window.month(m)) }, modifier = Modifier.shownWhen(window == Window.month(m)), label = { EuLabel(Month.of(m).getDisplayName(TextStyle.SHORT_STANDALONE, locale)) })
     }
     if (dates) {
         // the dates as typed stay while the chooser is open; a window chosen before is offered as its next coming
@@ -264,11 +280,14 @@ internal fun VisitPanel(
     // the last two weeks, beside the same dates of the thirty years (never of the older ones: one yardstick)
     var latelyAt by remember(p.key) { mutableStateOf(preview?.latelyAt ?: 0L) }
     var latelyWhy by remember(p.key) { mutableStateOf<String?>(null) }
+    var latelyLacks by remember(p.key) { mutableStateOf<String?>(null) }
     val lately by produceState<Recent?>(null, table, p.key) {
         val t = table ?: return@produceState
         val days = preview?.lately ?: if (preloaded != null) null else loadRecent(store, p, fetch = true)?.also { latelyAt = it.second; latelyWhy = it.third }?.first
         value = days?.let { d -> withContext(Dispatchers.Default) { recent(d, t, today, today.year - CLIMATE_YEARS, today.year - 1) } }
         if (days == null && preloaded == null) latelyWhy = "not had"
+        // an answer that came without one of its columns: said, never a crash and never a nought in its place
+        latelyLacks = days?.let { lackingWords("The forecast service's", it.lacking(VISIT_BASE)) }
     }
     val byHours by produceState<ByHour?>(null, got?.hours, window) { value = got?.hours?.let { h -> withContext(Dispatchers.Default) { byHour(h, window) } } }
 
@@ -289,8 +308,17 @@ internal fun VisitPanel(
             val kept = got?.sources?.minOfOrNull { it.third }
             Note("Not everything could be fetched just now (${pr.joinToString("; ")}). What is shown is from what is kept on this ${host.device}" + (kept?.let { ", fetched ${stamp(it)}" } ?: "") + ".")
         }
+        // A column asked for and not in the answer (a name the service changed): what rests on it is left out, and said.
+        val extrasIn = got?.sources?.any { "wet hours" in it.first } == true
+        val baseLacks = table?.lacking(VISIT_BASE).orEmpty()
+        val extraLacks = if (extrasIn) table?.lacking(VISIT_EXTRA).orEmpty() else emptyList()
+        val hourLacks = got?.hours?.lacking(VISIT_HOURS).orEmpty()
+        lackingWords("The archive's", baseLacks)?.let { Note("$it. A visit is read from the day's high, its low and what fell, all three, so it can't be shown for ${p.name} until the answer holds them.") }
+        if (baseLacks.isEmpty()) lackingWords("The archive's", extraLacks)?.let { Note("$it. What rests on ${if (extraLacks.size == 1) "it" else "them"} is left out below; the rest stands.") }
+        lackingWords("The archive's hourly", hourLacks)?.let { Note("$it. What rests on ${if (hourLacks.size == 1) "it" else "them"} is left out of the time of day.") }
         val s = stats
         if (s == null) { if (table != null) Note("Reading the years…"); return@Column }
+        if (baseLacks.isNotEmpty()) return@Column
         if (s.years.isEmpty()) { Note("No past year has these days whole in what is kept for ${p.name}" + (if (s.leftOut > 0) " (${s.leftOut} years have under 90% of them)" else "") + "."); return@Column }
         val n = s.years.size
         val span = "${s.firstYear} to ${s.lastYear}"
@@ -323,12 +351,12 @@ internal fun VisitPanel(
             listOfNotNull(sun?.let { "${hoursText(it.p50)} of sunshine a day" }, wind?.let { "the day's strongest wind ${units.wind(it.p50)}" }).joinToString(", ").replaceFirstChar { it.uppercase() },
             listOfNotNull(
                 "The middle half of $n years:",
-                sun?.let { "${hoursText(it.p25)} to ${hoursText(it.p75)} of sun, of $lightSaid of daylight;" },
+                sun?.let { "${hoursText(it.p25)} to ${hoursText(it.p75)} of sun (daylight: $lightSaid);" },
                 wind?.let { "wind ${units.wind(it.p25)} to ${units.wind(it.p75)}." },
                 s.snowYears?.takeIf { it > 0 }?.let { k -> "Snow fell on these days in $k of the $n years." },
             ).joinToString(" "),
-        ) else Answer("Daylight", lightSaid, "Worked out from the latitude, not fetched. Sunshine, wind and snowfall are one request more; they are shown once it has come.")
-        LatelyAnswer(lately, latelyAt, latelyWhy, units, preloaded != null && preview?.lately == null)
+        ) else Answer("Daylight", lightSaid, "Worked out from the latitude, not fetched. " + if (extrasIn) "Sunshine and wind were not in the archive's answer." else "Sunshine, wind and snowfall are one request more; they are shown once it has come.")
+        LatelyAnswer(lately, latelyAt, latelyWhy, units, preloaded != null && preview?.lately == null, latelyLacks)
 
         // ── EACH YEAR: the spread itself, a bar or a dot a year; a tap reads the year. ──
         var figure by rememberSaveable { mutableStateOf(YearFigure.RAIN) }
@@ -490,8 +518,9 @@ private fun Lines(lines: List<String>) {
 
 /** THE LAST TWO WEEKS as they were, beside the same dates of the past years. */
 @Composable
-private fun LatelyAnswer(r: Recent?, fetchedAt: Long, why: String?, units: Units, silent: Boolean) {
+private fun LatelyAnswer(r: Recent?, fetchedAt: Long, why: String?, units: Units, silent: Boolean, lacks: String? = null) {
     if (r == null) {
+        if (lacks != null) { Answer("Lately", "The last two weeks can't be shown", "$lacks. They are read from the day's high, its low and what fell, all three; the past years above stand without them."); return }
         if (!silent && why != null) Answer("Lately", "The last two weeks couldn't be fetched", "They come from the forecast service (one small request, kept three hours). With no connection and nothing kept, there is nothing to show here; the past years above are from what is kept.")
         return
     }
@@ -589,8 +618,8 @@ private fun Beside(store: Store, where: List<Place>, window: Window, today: Loca
     fun num(kind: Kind, v: Float?) = if (v == null) TableCell("–") else TableCell.num(units.say(kind, v), units.show(kind, v))
     DataTable(
         "visit-beside-${window.code}", "Side by side", listOf(
-            TableCol("place", "Place", numeric = false), TableCol("day", "By day", t), TableCol("night", "By night", t), TableCol("days", "Rain days"), TableCol("rain", "Rain", r),
-            TableCol("dry", "Dry days", "%"), TableCol("years", "Years"),
+            TableCol("place", "Place", numeric = false), TableCol("day", "Day", t), TableCol("night", "Night", t), TableCol("days", "Wet", "days"), TableCol("rain", "Rain", r),
+            TableCol("dry", "Dry", "% of days"), TableCol("years", "Years"),
         ),
         rows.map { (q, s) ->
             listOf(
@@ -600,7 +629,7 @@ private fun Beside(store: Store, where: List<Place>, window: Window, today: Loca
         }, first = 110.dp,
         about = listOf("euweather · side by side · medians over the years · ERA5 reanalysis via the Open-Meteo archive (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)"),
     )
-    Note("Medians: the middle day's high and low, the middle year's rain days and rain. Dry days: the share under ${units.limitText(RAIN_DAY_MM)}. The first place's detail is above; tap another place's chip to read it in full.")
+    Note("Medians: the middle day's high and low; Wet and Rain, the middle year's rain days and what fell in all; Dry, the share of days under ${units.limitText(RAIN_DAY_MM)}, in percent. The first place's detail is above; tap another place's chip to read it in full.")
     for (q in missing) Note("${q.name}: its years couldn't be fetched, and none are kept.")
 }
 

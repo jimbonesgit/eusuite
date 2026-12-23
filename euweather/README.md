@@ -1042,15 +1042,60 @@ field empties at once. Add a place, the radar and Explore's picker empty on a pi
 
 ### Verified, and not
 
-`VisitTest` (16: the window, across the New Year, a leap day, missing years, the southern hemisphere, no rain at
+`VisitTest` (19: the window, across the New Year, a leap day, missing years, the southern hemisphere, no rain at
 all, how the rain comes, sun/wind/snow only where kept, lately, trends, the year by month, by the hour, daylight,
-units, typed dates, the request), `PlaceSearchTest` (9: one letter, the pause, the ask let go, the session's
-answers, no connection, arrow keys, clear, two signs, namesakes), `SearchLeavesTest` (5, the whole app off-screen
-against stand-ins: Back, the bar's arrow, the page keys, a link, a saved place). Drawn and looked at
-(`VisitScreensPreview`: `build/preview/visit-*.png`, `search-*.png`, 360 dp at font 1.15 and 1.3, and 1000 dp).
+units, typed dates, the requests to the letter, a daily and an hourly answer lacking each column in turn),
+`PlaceSearchTest` (9: one letter, the pause, the ask let go, the session's answers, no connection, arrow keys,
+clear, two signs, namesakes), `SearchLeavesTest` (9, the whole app off-screen against stand-ins: Back as the host
+hands it, the Escape key and Alt+Left through the window's key door, the mouse's back button, a phone's Back, the
+bar's arrow, the page keys, a link, a saved place). It bites: with the emptying taken out of `leavePeek` all nine
+failed, each with the name still in the field. Drawn and looked at, every one (`VisitScreensPreview`:
+`build/preview/visit-*.png`, `search-*.png`, 360 dp at font 1.15 and 1.3, and 1000 dp: plain, folds open, the
+dates open, two places, across the New Year, a season, the whole year, answers lacking columns, the search while
+typing, with no connection and in a wide window). What the look changed: the side-by-side table's headings ran into
+each other on a phone (now Day, Night, Wet, Rain, Dry, explained under it); a chosen season or late month lay off
+the side of its row (brought into sight); the sunshine line read badly.
+
+**A column that does not come.** A service that renames a column answers without it and says nothing. Every answer
+a visit reads is checked for the columns it was asked for (`lacking`, `lackingWords` in `core/Visit.kt`): one not
+named, or named with no figure, is said on the page by its name in the request ("The archive's answer held no
+sunshine (sunshine_duration)…"), what rests on it is left out and the rest stands; without the high, the low or
+what fell a visit is not shown at all and the page says which is missing. Never a nought in its place.
+
+**The names asked, against Open-Meteo's documentation as known here (not against the service).** Sure of: the
+archive's and the forecast's daily `temperature_2m_max`, `temperature_2m_min`, `temperature_2m_mean`,
+`precipitation_sum`, `snowfall_sum` (cm), `precipitation_hours`, `wind_speed_10m_max`, `wind_gusts_10m_max`; the
+hourly `temperature_2m`, `relative_humidity_2m`, `dew_point_2m`, `cloud_cover`, `pressure_msl`, `wind_speed_10m`,
+`precipitation`; the parameters `start_date`, `end_date`, `past_days` (up to 92), `forecast_days`, `timezone=auto`;
+the geocoder's `name`, `count`, `language`, `format` and its `results[].name/latitude/longitude/country/admin1/
+admin2/admin3`. Less sure of: `sunshine_duration` in the ARCHIVE for every one of thirty years (documented as a
+daily column in seconds; whether the reanalysis fills it throughout is not known here), and whether one request
+for thirty years (or ten years of seven hourly columns) is within what the free service allows at one go (it
+weighs a request by its days and columns). The requests, for the made-up place at 50.10, -5.20 on 2026/12/23:
+
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2026-01-01&end_date=2026-12-17&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_mean,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto
+    (the same columns for 2026-01-01 to 2026-12-17)
+    https://api.open-meteo.com/v1/forecast?latitude=50.10&longitude=-5.20&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&timezone=auto&past_days=14&forecast_days=1
+    on "Rain by the time of day":
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2016-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,cloud_cover,pressure_msl,wind_speed_10m,precipitation&timezone=auto
+    on "Look back to 1940": the archive from 1940-01-01 to 1995-12-31 with all nine daily columns
+    while typing "Millb": https://geocoding-api.open-meteo.com/v1/search?name=Millb&count=10&format=json&language=en
+
+(`VisitTest.whatAVisitAsks_toTheLetter` holds them.) The Source fold of a visit shows the very addresses
+asked, so the first real use can be compared with these.
+
+**A stand-in for the phone** (debug builds only: `src/debug/` holds `TestWeather`, its manifest and a network
+rule for 10.0.2.2; a release has none of it, checked in the built APKs: the debug one names `TestWeather` in its
+manifest and classes and holds `test_network.xml`, the release one holds no trace of any of them nor the address
+10.0.2.2). `adb shell am broadcast -n com.eumeter.euweather/.TestWeather --es url http://10.0.2.2:8791` sends every
+request to `euweather/tests/standin.py` on the test computer (made-up weather, made-up towns, each address asked
+written down); the same broadcast without `--es url` puts the real services back.
+
 **Never tried**: the real services (Open-Meteo's archive, forecast `past_days` daily, geocoder: no request was made
-from this machine); a phone or an emulator (the phone build has no way to be pointed at a stand-in); a real window
-on the computer (drawn off-screen only); typing with a real keyboard and a phone's keyboard.
+from this machine); a real phone; a real window on the computer (drawn off-screen only); typing with a real
+keyboard and a phone's keyboard.
 
 ## Not built
 

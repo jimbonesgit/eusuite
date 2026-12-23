@@ -10,9 +10,19 @@ import com.eumeter.euweather.core.RainUnit
 import com.eumeter.euweather.core.Season
 import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.Units
+import com.eumeter.euweather.core.VISIT_BASE
+import com.eumeter.euweather.core.VISIT_EXTRA
+import com.eumeter.euweather.core.VISIT_HOURS
 import com.eumeter.euweather.core.Window
 import com.eumeter.euweather.core.byHour
+import com.eumeter.euweather.core.archiveHourlyUrl
+import com.eumeter.euweather.core.archiveUrl
+import com.eumeter.euweather.core.archiveUrlWith
+import com.eumeter.euweather.core.EXTRA_DAILY
 import com.eumeter.euweather.core.daylightHours
+import com.eumeter.euweather.core.lacking
+import com.eumeter.euweather.core.lackingWords
+import com.eumeter.euweather.core.parseHourTable
 import com.eumeter.euweather.core.parseDayTable
 import com.eumeter.euweather.core.rankAbove
 import com.eumeter.euweather.core.recent
@@ -336,5 +346,85 @@ class VisitTest {
         // and its answer reads as days
         val t = parseDayTable("""{"latitude":50.1,"longitude":-5.2,"daily":{"time":["2026-12-21","2026-12-22"],"temperature_2m_max":[9.5,10.1],"temperature_2m_min":[4.0,null],"precipitation_sum":[0.0,6.2],"snowfall_sum":[0,0],"wind_speed_10m_max":[22.0,31.5]}}""")
         assertEquals(2, t.size); assertEquals(6.2f, t.col(Measure.RAIN)[1]); assertTrue(t.col(Measure.LOW)[1].isNaN()); assertNotNull(t.lastDate)
+    }
+
+    // ── An answer that comes without a column it was asked for ──
+
+    /** A made-up daily answer for 2020/07/01 to 2020/07/10 in the service's own shape, holding [cols]; [nulls] are named with no figure. */
+    private fun dailyAnswer(cols: List<String>, nulls: Set<String> = emptySet()): String {
+        val days = (1..10).map { "\"2020-07-%02d\"".format(it) }
+        val body = cols.joinToString(",") { c -> "\"$c\":[" + (1..10).joinToString(",") { i -> if (c in nulls) "null" else if (c == "sunshine_duration") "${3600 * i}" else "${i % 4}.5" } + "]" }
+        return """{"latitude":50.1,"longitude":-5.2,"elevation":12.0,"daily":{"time":[${days.joinToString(",")}],$body}}"""
+    }
+
+    @Test fun aDailyAnswerLackingAnyOneColumn_isReadWithoutIt_andTheColumnIsNamed() {
+        val asked = VISIT_BASE + VISIT_EXTRA
+        val names = asked.map { it.archive!! }
+        assertEquals(listOf("temperature_2m_max", "temperature_2m_min", "precipitation_sum", "sunshine_duration", "wind_speed_10m_max", "wind_gusts_10m_max", "snowfall_sum"), names)
+        val from = LocalDate.of(2020, 7, 1); val to = LocalDate.of(2020, 7, 10)
+        assertTrue("whole, nothing lacks", parseDayTable(dailyAnswer(names)).lacking(asked).isEmpty())
+        assertNull(lackingWords("The archive's", emptyList()))
+        for (gone in asked) for (how in listOf("not named", "named with no figure")) {
+            val json = if (how == "not named") dailyAnswer(names - gone.archive!!) else dailyAnswer(names, setOf(gone.archive!!))
+            val t = parseDayTable(json)
+            assertEquals("${gone.archive} $how", listOf(gone), t.lacking(asked))
+            val said = lackingWords("The archive's", t.lacking(asked))!!
+            assertTrue("the page names the column as the request writes it: $said", gone.archive!! in said && said.startsWith("The archive's answer held no "))
+            // nothing throws; what rests on the column is left out and the rest stands
+            val y = windowYear(t, from, to)
+            val s = visitStats(t, Window(7, 1, 7, 10), 2020, 2020)
+            yearCurve(t, 2020, 2020)
+            if (gone in VISIT_BASE) {
+                assertNull("${gone.archive}: a visit needs the high, the low and what fell, all three", y)
+                assertTrue(s.years.isEmpty())
+                assertNull("and so do the last days", recent(t, t, LocalDate.of(2020, 7, 11), 2019, 2019, span = 10))
+            } else {
+                assertNotNull(y); y!!
+                assertEquals(10, y.known); assertFalse(y.high.isNaN()); assertFalse(y.rain.isNaN())
+                assertEquals("${gone.archive}: its own figure is not a number, never a nought", gone == Measure.SUN, y.sun.isNaN())
+                assertEquals(gone == Measure.WIND, y.wind.isNaN())
+                assertEquals(gone == Measure.SNOW, y.snow.isNaN()); assertEquals(gone == Measure.SNOW, y.snowDays == -1)
+                assertEquals(gone == Measure.GUST, y.gust.isNaN())
+                assertEquals(1, s.years.size)
+            }
+        }
+        assertEquals("two at once, in one sentence", "The archive's answer held no sunshine (sunshine_duration) and no snowfall (snowfall_sum)", lackingWords("The archive's", listOf(Measure.SUN, Measure.SNOW)))
+        assertTrue("an answer with no days lacks nothing (that is another failure)", parseDayTable("""{"daily":{"time":[]}}""").lacking(asked).isEmpty())
+    }
+
+    @Test fun anHourlyAnswerLackingAColumn_isReadWithoutIt() {
+        val asked = VISIT_HOURS
+        val names = asked.map { it.hourly!! }
+        assertEquals(listOf("precipitation", "relative_humidity_2m", "cloud_cover"), names)
+        fun answer(cols: List<String>): String {
+            val stamps = (0..47).map { "\"2020-07-%02dT%02d:00\"".format(1 + it / 24, it % 24) }
+            return """{"hourly":{"time":[${stamps.joinToString(",")}],""" + cols.joinToString(",") { c -> "\"$c\":[" + (0..47).joinToString(",") { if (it % 5 == 0) "1.0" else "0.0" } + "]" } + "}}"
+        }
+        assertTrue(parseHourTable(answer(names)).lacking(asked).isEmpty())
+        assertNotNull(byHour(parseHourTable(answer(names)), Window(7, 1, 7, 2)))
+        for (gone in asked) {
+            val h = parseHourTable(answer(names - gone.hourly!!))
+            assertEquals(listOf(gone), h.lacking(asked))
+            val b = byHour(h, Window(7, 1, 7, 2))
+            if (gone == Measure.RAIN_H) assertNull("no hourly rain: no time of day at all", b)
+            else { assertNotNull(b); assertTrue(b!!.mean(if (gone == Measure.HUMID) b.humidity else b.cloud).isNaN()); assertFalse(b.wetShare[0].isNaN()) }
+        }
+    }
+
+    @Test fun whatAVisitAsks_toTheLetter() {
+        val p = Place("Harbour", "On the coast", 50.1, -5.2)
+        assertEquals(
+            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto",
+            archiveUrl(p, LocalDate.of(1996, 1, 1), LocalDate.of(2025, 12, 31)))
+        assertEquals(
+            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_mean,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto",
+            archiveUrlWith(p, LocalDate.of(1996, 1, 1), LocalDate.of(2025, 12, 31), EXTRA_DAILY))
+        assertEquals(
+            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2016-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,cloud_cover,pressure_msl,wind_speed_10m,precipitation&timezone=auto",
+            archiveHourlyUrl(p, LocalDate.of(2016, 1, 1), LocalDate.of(2025, 12, 31)))
+        assertEquals(
+            "https://api.open-meteo.com/v1/forecast?latitude=50.10&longitude=-5.20&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&timezone=auto&past_days=14&forecast_days=1",
+            OpenMeteo.recentUrl(p))
+        assertEquals("https://geocoding-api.open-meteo.com/v1/search?name=Millb&count=10&format=json&language=en", OpenMeteo.searchUrl("Millb", "en"))
     }
 }

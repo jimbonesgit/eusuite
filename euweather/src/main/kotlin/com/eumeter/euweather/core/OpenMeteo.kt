@@ -83,7 +83,8 @@ object OpenMeteo {
     /**
      * THE WAY OUT, for tests: when set, every request of euweather ([get], [getBytes]) is answered by this instead
      * of the network — a kept answer, or a thrown failure. So a screen can be drawn whole in a test (the radar with
-     * its tiles, a page with its forecast) and nothing asks a public service. Never set by the app itself.
+     * its tiles, a page with its forecast) and nothing asks a public service. Never set by the app itself; a DEBUG
+     * build told to over adb sets it to a stand-in on the test computer (src/debug TestWeather), a release has no such door.
      */
     @Volatile var standIn: ((url: String) -> ByteArray)? = null
 

@@ -177,7 +177,7 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
     var sHi = 0.0; var sLo = 0.0; var hot = Float.NaN; var hotOn: LocalDate? = null; var cold = Float.NaN; var coldOn: LocalDate? = null
     var fell = 0.0; var rainDays = 0; var heavy = 0; var most = Float.NaN; var mostOn: LocalDate? = null
     var dryRun = 0; var wetRun = 0; var runDry = 0; var runWet = 0
-    var sSun = 0.0; var nSun = 0; var sWind = 0.0; var nWind = 0; var topGust = Float.NaN; var sSnow = 0.0; var nSnow = 0; var snowDays = 0
+    var sSun = 0.0; var nSun = 0; var sWind = 0.0; var nWind = 0; var topGust = Float.NaN; var nGust = 0; var sSnow = 0.0; var nSnow = 0; var snowDays = 0
     val amounts = ArrayList<Float>(n)
     var d = start
     while (d <= end) {
@@ -198,7 +198,7 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
         if (i >= 0) {
             sun?.get(i)?.takeIf { !it.isNaN() }?.let { sSun += it; nSun++ }
             wind?.get(i)?.takeIf { !it.isNaN() }?.let { sWind += it; nWind++ }
-            gust?.get(i)?.takeIf { !it.isNaN() }?.let { if (topGust.isNaN() || it > topGust) topGust = it }
+            gust?.get(i)?.takeIf { !it.isNaN() }?.let { nGust++; if (topGust.isNaN() || it > topGust) topGust = it }
             snow?.get(i)?.takeIf { !it.isNaN() }?.let { sSnow += it; nSnow++; if (it > 0f) snowDays++ }
         }
         d = d.plusDays(1)
@@ -212,7 +212,7 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
     return WindowYear(
         year, start, end, n, known, (sHi / known).toFloat(), (sLo / known).toFloat(), hot, hotOn, cold, coldOn,
         fell.toFloat(), rainDays, heavy, most, mostOn?.takeIf { most > 0f }, half, dryRun, wetRun,
-        part(sSun, nSun), part(sWind, nWind), if (nWind >= COVER * n) topGust else Float.NaN,
+        part(sSun, nSun), part(sWind, nWind), if (nGust >= COVER * n) topGust else Float.NaN,
         if (nSnow >= COVER * n) sSnow.toFloat() else Float.NaN, if (nSnow >= COVER * n) snowDays else -1,
     )
 }
@@ -279,6 +279,38 @@ fun visitStats(t: DayTable, w: Window, firstYear: Int, lastYear: Int): VisitStat
 fun rankAbove(value: Float, among: List<Float>): Int {
     val known = among.filter { !it.isNaN() }
     return known.count { it < value } + known.count { it == value } / 2
+}
+
+// ── What an answer was asked for and does not hold ──
+
+/** What a visit reads of the thirty years' daily answer, of the extra one, of the last days', and of the hours'. */
+val VISIT_BASE: List<Measure> = listOf(Measure.HIGH, Measure.LOW, Measure.RAIN)
+val VISIT_EXTRA: List<Measure> = listOf(Measure.SUN, Measure.WIND, Measure.GUST, Measure.SNOW)
+val VISIT_HOURS: List<Measure> = listOf(Measure.RAIN_H, Measure.HUMID, Measure.CLOUD)
+
+/** The service's own name of the column, as the request writes it. */
+val Measure.column: String get() = archive ?: hourly ?: id
+
+/**
+ * Of [asked], the columns this answer does not hold: not named in it at all, or named with no figure in any day
+ * (a service that renames a column answers without it, and says nothing). An answer with no days lacks nothing:
+ * that is another failure, said elsewhere.
+ */
+fun DayTable.lacking(asked: Collection<Measure>): List<Measure> =
+    if (size == 0) emptyList() else asked.filter { m -> (if (m == Measure.MEAN) meanIsMidpoint else !has(m)) || col(m).all { it.isNaN() } }
+
+fun HourTable.lacking(asked: Collection<Measure>): List<Measure> =
+    if (size == 0) emptyList() else asked.filter { m -> !has(m) || col(m).all { it.isNaN() } }
+
+/** "the archive's answer held no sunshine (sunshine_duration) and no snowfall (snowfall_sum)"; null when nothing lacks. */
+fun lackingWords(whose: String, lacking: List<Measure>): String? {
+    if (lacking.isEmpty()) return null
+    fun word(m: Measure) = when (m) {
+        Measure.HIGH -> "daily high"; Measure.LOW -> "daily low"; Measure.RAIN -> "precipitation"; Measure.SUN -> "sunshine"
+        Measure.WIND -> "strongest wind"; Measure.GUST -> "strongest gust"; Measure.SNOW -> "snowfall"; Measure.RAIN_H -> "hourly precipitation"
+        Measure.HUMID -> "humidity"; Measure.CLOUD -> "cloud cover"; else -> m.title.lowercase()
+    }
+    return "$whose answer held no " + lacking.joinToString(" and no ") { "${word(it)} (${it.column})" }
 }
 
 // ── The recent past, beside what is usual for the same dates ──
