@@ -125,22 +125,22 @@ signing in with it worked, on the computer and on the phone. Passkeys have never
 
 1. **Your own books first.** eubooks on the computer › **+**, or drop the folder of your books on its window (a whole
    folder works since today). Locked shop books don't open, and eubooks names each.
-2. **The e-reader's highlights, if you have a Kindle e-reader:** eubooks › **Bring your Kindle** › switch on **A Kindle
-   e-reader** › **Show the steps**, then plug it in by USB with eubooks open. Everything comes at once.
-3. **The Kindle app's highlights, all books at once:**
-   1. eubooks › **Bring your Kindle** › switch on **Kindle in a web browser** › **Show the steps**. In "eubooks is
-      ready", press **More** and switch on **All books at once from Kindle in a browser**.
-   2. **Open the helper page** and drag its link "eubooks: Kindle notes" to the bookmarks bar (Ctrl+Shift+B shows it).
-   3. In that browser, signed in, open `read.amazon.com/notebook` and click the bookmark. Leave it until its box says
-      "saved" (about a second per book).
-   4. Drop the saved `kindle-notebook-<date>.html` on eubooks' window, or leave it in Downloads with "Also look in
-      Downloads" on.
+2. **The Kindle app's highlights, all books at once** (changed 2026-12-23: no switches any more). eubooks › **Bring
+   your Kindle**. The first way, "Everything at once, from the Kindle website", is open on the page:
+   1. **Open the helper page** and drag its button "eubooks: Kindle notes" to the bookmarks bar (Ctrl+Shift+B shows it).
+   2. Choose your Amazon, press **Open Kindle's notebook page**, sign in, and click the bookmark there. Leave the page
+      until its box says "saved" (about a second per book).
+   3. Back in eubooks press **Look in Downloads for it** (or drop the saved file on the window). What came is shown.
+3. **The e-reader's highlights, if you have a Kindle e-reader:** with that page open, plug it in by USB. Everything
+   made on it comes at once.
 4. **On the phone too:** on the shelf, say **Yes** to "Keep your books on all your devices?" on both, then Quick sync on
    both. A big library takes several runs; Settings › **Your devices** shows what is still on its way.
 
-**Check:** pick one book with many highlights. Count them against Kindle's. Open three and see that each sits in the
-text. Tell me the counts, and which books ended up "highlights only" although you own the book (those are the matching
-misses I want to see).
+**Check:** the page "What came from Kindle" gives the figures: hold "books came over" and "Kindle's page listed" against
+the number of books on Kindle's page, and one book's highlights against Kindle's count for it. Open three and see that
+each sits in the text. Tell me the figures, and which books wait for a copy although you own the book (those are the
+matching misses I want to see). The helper has never met the real page: if its box says the page is not what it expects,
+press **Copy what I saw** and paste that to me (it holds no title and no word of a book).
 
 ## 3. eureferences: your Zotero library, and a PDF opened from it
 
@@ -164,17 +164,30 @@ misses I want to see).
 
 ## 4. The Bluetooth link, a first try
 
-1. Pair the phone and the computer once, in each one's own Bluetooth settings.
+(Changed 2026-12-23 after your first try: Settings › Nearby is the page itself now, on both, with no second "Nearby"
+inside it; the six digits show on that page and eusync's window comes forward for them; every switch says under it how
+it is used; and with nothing paired the page has **Open Bluetooth settings**.)
+
+1. Pair the phone and the computer once, in each one's own Bluetooth settings (Nearby's page says so and opens them
+   while its list is empty).
 2. **Computer:** eusync (tray › Show / hide window) › Settings › **Nearby** › turn on **Link with your phone** › click
    your phone's name.
 3. **Phone:** eusync › gear › Open settings › **Nearby** › turn on **Link with your computer** › allow Nearby devices and
    notifications › tap the computer's name.
-4. Both show six digits. If they match: **Same code on the computer** on the phone, **Same code** on the computer.
+4. Both show six digits, at the top of that same Nearby page (the computer's window comes forward; on the phone, if
+   eusync is not in front, a notice comes over what is). If they match: **Same code on the computer** on the phone,
+   **Same code** on the computer. Either order.
 5. Switch on at **both** ends what to try (all start off): Open on the other device, Clipboard, Files, One-time codes.
+   Under each switch is how it is used, both directions.
 6. Try, one by one:
    - phone browser › Share › **Send to computer**: the page opens on the computer;
    - computer: copy text › tray › **Send clipboard to phone**: "Copied from <computer>" on the phone;
-   - phone: a photo › Share › **Send to computer**: it lands in Downloads › From phone;
+   - phone: Gallery › a photo › Share. Two places to look. At the top, among the people and devices Android offers
+     first, **the computer by its name with eusync's icon** (new; it is there only while Nearby is on and the computer
+     chosen; on a Samsung that row can be switched off, Settings › Advanced features › "Show contacts when sharing
+     content", and I have not seen it on a real phone yet). Among the apps below, **Send to computer** with eusync's icon: slide the row of apps along, or press
+     **More** at its end, since Android puts an app never shared to before far along. Either one: the photo lands in
+     Downloads › From phone on the computer;
    - eubrowser on the computer › ≡ › **Open on phone**: a notification on the phone opens it.
 
 **Check:** which worked, which didn't, and how long each took. This is the link's first time on real Bluetooth, so
@@ -212,3 +225,9 @@ Gboard installed: you go back to it with the keyboard switch at any moment, and 
 Japanese, whether each of the two ways typed and converted a sentence, and anything that felt wrong beside Gboard.
 Whether the keyboard ever failed to come up, or closed. If it gets in your way, switch back to Gboard and tell me
 where; that is a result too.
+
+## Much later: clearing out what the family replaced (Jim, 2026-12-23)
+
+Not a step for now. Once these apps have held up through months of real use, go through the software they
+replaced (1Password and the like) and remove what is no longer needed. Until an app has proved itself that way,
+what it replaces stays installed beside it.
