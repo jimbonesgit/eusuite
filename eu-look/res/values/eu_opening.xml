@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- THE OPENING SCREEN IS ALWAYS DARK (docs/FAMILY_UI.md §19; Jim, 2026-12-23).
+
+     What Android shows with an app's mark before the app itself draws is the family's dark ground, whatever the
+     phone's light or dark mode and whatever theme the person chose in the app. Someone who chose Light sees the
+     dark opening for a moment, and then their light app: that cost was accepted.
+
+     Every phone app's theme has this one as its parent and adds only its own mark and line (values-v31) and its
+     bars' colours. There is no values-night copy on purpose: nothing here may follow the phone's mode. The ground
+     is the one the mark is drawn on (the launcher icon's), so the mark stands on the opening as it does on its
+     tile. The mark itself is never touched here.
+
+     Held by scripts/check-family-look.py (kind `opening`). These resources reach every app through eu-seam, the
+     one Android library all of them take (eu-seam/build.gradle.kts names this folder). -->
+<resources>
+    <color name="eu_opening_ground">#0D0A08</color>
+
+    <style name="Theme.Eu.Opening" parent="android:Theme.Material.NoActionBar">
+        <!-- the window's own ground: the opening screen before Android 12, and what stands between the opening
+             screen and the app's first frame on every Android -->
+        <item name="android:windowBackground">@color/eu_opening_ground</item>
+        <!-- the clock and the icons beside it light on that ground; the app sets its own once it draws
+             (eu-look/android EuBars) -->
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -184,6 +184,18 @@ def main(src):
          '    <style name="Theme.Thunderbird.Startup" parent="Theme2.Main.Startup" />\n',
          '    <style name="Theme.Thunderbird.Startup" parent="Theme2.Main.Startup">\n'
          '        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n    </style>\n')
+    # THE OPENING SCREEN IS ALWAYS DARK (Jim, 2026-12-23; docs/FAMILY_UI.md §19). PATCH, the same style. Thunderbird's
+    # opening theme is its dark one only before Android 9; from there on it follows the phone (values-v28 makes
+    # Theme2.Main.Startup the day-and-night theme), so a phone in light mode opened eumail pale. Here it is their dark
+    # theme on every Android, on the family's dark ground, the bars' icons light. Each screen still sets the theme
+    # the person chose as it is made (BaseActivity), so nothing in the app changes: only what shows before it.
+    edit(f"{APP}/src/main/res/values/themes.xml", "the opening screen is always dark",
+         '    <style name="Theme.Thunderbird.Startup" parent="Theme2.Main.Startup">\n',
+         '    <style name="Theme.Thunderbird.Startup" parent="Theme2.Main.Dark">\n'
+         f'        <item name="android:windowBackground">{GROUND}</item>\n'
+         f'        <item name="android:windowSplashScreenBackground">{GROUND}</item>\n'
+         '        <item name="android:windowLightStatusBar">false</item>\n'
+         '        <item name="android:windowLightNavigationBar">false</item>\n')
     # 2 · identity
     edit(gradle, "app id", 'applicationId = "net.thunderbird.android"', f'applicationId = "{APP_ID}"')
     # The family's one version number in place of Thunderbird's own count (34 at 25.0), so every app of the family

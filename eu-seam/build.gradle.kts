@@ -29,6 +29,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    // The family's opening screen (eu-look/res: Theme.Eu.Opening, always dark; docs/FAMILY_UI.md §19). It rides here
+    // because this is the one Android library every phone app takes: one style, not one copy per app.
+    sourceSets["main"].res.srcDir("../eu-look/res")
 }
 
 dependencies {

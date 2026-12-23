@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later draw a start screen of their own: its ground is named here, the same dark ground.
+     The rest is values/eu_opening.xml's, item for item (a style here replaces that one whole). -->
+<resources>
+    <style name="Theme.Eu.Opening" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/eu_opening_ground</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/eu_opening_ground</item>
+    </style>
+</resources>

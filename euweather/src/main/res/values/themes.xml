@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Euweather" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ic_launcher_background</item>
+    <style name="Theme.Euweather" parent="@style/Theme.Eu.Opening">
+        <!-- The ground and the bars' icons are the family's opening screen's, always dark, from the parent
+             (eu-look/res Theme.Eu.Opening; docs/FAMILY_UI.md §19). Never name a ground of this app's own here. -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

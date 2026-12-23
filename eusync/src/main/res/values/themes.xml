@@ -3,7 +3,8 @@
     <!-- The app's own name for the theme it always had (Material, no action bar), so Android 12+ can be
          told which picture its start screen shows: values-v31/themes.xml. The window's ground before the
          first frame is the family's dark (the family's other apps; it was Material's grey). -->
-    <style name="Theme.Eusync" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ic_launcher_background</item>
+    <style name="Theme.Eusync" parent="@style/Theme.Eu.Opening">
+        <!-- The ground and the bars' icons are the family's opening screen's, always dark, from the parent
+             (eu-look/res Theme.Eu.Opening; docs/FAMILY_UI.md §19). Never name a ground of this app's own here. -->
     </style>
 </resources>

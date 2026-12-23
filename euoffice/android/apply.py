@@ -197,7 +197,15 @@ def main(src):
     t.patch(THEMES, [
         ("the line under the mark as it opens",
          '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base"/>\n',
-         '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base">\n        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n    </style> <!-- euoffice -->\n'),
+         '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base">\n        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n'
+         # THE OPENING SCREEN IS ALWAYS DARK (Jim, 2026-12-23; docs/FAMILY_UI.md §19): the start screen Android 12
+         # and later draw takes its ground from the window's, and that one follows the PHONE's mode until the app
+         # has started and told Android its own theme (EuofficeTheme). Named, it is the family's dark ground whatever
+         # the phone's mode; Android then draws the bars' icons light on it by itself. Only that ground: the window's
+         # own ground stays the chosen theme's, so nothing in the app changes. (Android 8 to 11 have no such start
+         # screen and show the window's ground, which still follows the phone there: docs/EUOFFICE.md §24.)
+         '        <item name="android:windowSplashScreenBackground">#0D0A08</item>\n'
+         '    </style> <!-- euoffice -->\n'),
         ("the family colours on the native screens",
          '    <style name="LibreOfficeTheme.Base" parent="Theme.AppCompat.DayNight.NoActionBar"/>\n',
          '    <!-- euoffice: the family colours (euoffice/branding/android/values*/eu_family.xml) -->\n'

@@ -1101,9 +1101,45 @@ always is in the dark mode style."
   design, not ours.)
 - **Native chrome stays native**: tray menus, the system's file and print
   dialogs follow the system's theme, never ours.
-- Before the first frame: Android windows name the family's dark ground
-  (`android:windowBackground`); desktop windows get it from eu-desk
-  `WindowGround`, laid by `WindowMemory.follow`.
+- Before the first frame: desktop windows get the family's dark ground from
+  eu-desk `WindowGround`, laid by `WindowMemory.follow`. On the phone, the
+  opening screen below.
+
+### The opening screen is always dark (phone and TV)
+
+Jim, 2026-12-23. The opening screen is what Android shows with an app's mark
+before the app itself draws. In every family app it is **dark, whatever the
+phone's light or dark mode and whatever theme the person chose in the app**.
+Someone who chose Light sees the dark opening for a moment and then their
+light app; that cost was accepted. It is the one place where the person's
+theme does not decide.
+
+- **The ground is `#0D0A08`**, the one the mark is drawn on (the launcher
+  tile's), so the mark stands on the opening as it does on its tile. The
+  clock and the navigation icons are light on it. The mark and the line
+  under it are never touched by this rule.
+- **One place.** `eu-look/res/values*/eu_opening.xml` holds the ground
+  (`@color/eu_opening_ground`) and the style `Theme.Eu.Opening`: the window's
+  ground (the opening before Android 12, and what stands between the opening
+  and the app's first frame on every Android), the start screen's ground from
+  Android 12 on, the bars' icons light. It reaches every Gradle phone app
+  through eu-seam, the one Android library all of them take. An app's theme
+  has `parent="@style/Theme.Eu.Opening"` and adds only its own mark and line
+  (`values-v31`) and its bars' colours; it names no ground of its own.
+- **No night copy.** Nothing the opening reads may sit in a `values-night`
+  folder: that is how an opening comes to follow the phone.
+- **The layers**, each in its own `android/apply.py`, name the same ground in
+  their upstream's opening theme: eubrowser (Firefox's followed the phone),
+  eumail (Thunderbird's did from Android 9), eukeyboard (HeliBoard's settings
+  window did), euoffice (the start screen of Android 12 on; before that its
+  window's ground still follows the phone, see docs/EUOFFICE.md §24). eutube's
+  phone theme names it in its own file; on a TV its opening is SmartTube's
+  leanback theme, which is dark by itself, and euinstaller's is the shared
+  style like any phone app's.
+- **After the opening**, the app sets its own bars as its first frame is
+  composed (eu-look `EuBars`, docs/FIRST_FRAME_2026-12.md), so a person on
+  Dark sees dark from the tap to the app, in both phone modes.
+- Held by `scripts/check-family-look.py`, kind `opening` (§21).
 
 ## 20. A window's corners (computer)
 
@@ -1209,6 +1245,7 @@ when nothing is left. `--list` names each place as `app  file:line  kind  what i
 | `filled` | a filled `Button` (§10: tonal by default) or an `ElevatedButton` |
 | `emdash` | an em dash in words a person reads, written as itself or as `\u2014` (in XML also `&#8212;`). Passed over: a line that only writes to a log, and a string that is nothing but the dash (an empty cell's mark, which is not a sentence) |
 | `font` | a `fontSize` that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp) |
+| `opening` | a phone app whose opening screen is not the family's dark ground whatever the phone's mode (§19): the theme of a screen a launcher can start (a phone's or a TV's) that is not a child of `Theme.Eu.Opening`, names a ground or bar icons of its own, or has a `values-night` copy; the shared style itself changed; a layer whose `apply.py` no longer names the ground in its upstream's opening theme |
 
 **An excuse** is one line of `scripts/family-look-allow.txt`: `kind | path | text on the line, or * | the reason`.
 It is for a thing MEANT to differ (a mark, a dial's numerals, a graph's own colours, a message bubble, a widget's

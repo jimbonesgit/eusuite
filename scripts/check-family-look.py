@@ -27,6 +27,10 @@ WHAT IS A FINDING
            nothing but the dash is passed over: it is the mark of an empty cell (no value, no answer), not a
            sentence's dash
   font     a font size that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp)
+  opening  a phone app whose opening screen (what Android shows with the mark before the app draws) is not the
+           family's dark ground whatever the phone's mode (§19): a theme of a launcher screen that is not a child of
+           eu-look's Theme.Eu.Opening, that names a ground of its own, or that has a night copy; a layer whose
+           apply.py no longer names that ground in its upstream's opening theme
 
 AN EXCUSE is a line of scripts/family-look-allow.txt:   kind | path (glob) | text on the line, or * | the reason
 A reason is required. An excuse with no reason, or a kind that does not exist, stops the check.
@@ -39,7 +43,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "scripts", "family-look-allow.txt")
-KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font"]
+KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "opening"]
 
 # app -> the folders that are its own. The longest matching folder decides, so ui-core's file manager is eufiles'.
 APPS = [
@@ -343,6 +347,137 @@ def load_allow():
     return out, bad
 
 
+# ── the opening screen: always dark, from one place (docs/FAMILY_UI.md §19; Jim, 2026-12-23) ──
+OPENING_GROUND = "#0D0A08"
+OPENING_PARENT = "@style/Theme.Eu.Opening"
+OPENING_OWN = ("android:windowBackground", "android:windowSplashScreenBackground", "android:windowLightStatusBar",
+               "android:windowLightNavigationBar")
+# the layers: where each names the ground in its upstream's opening theme (apply.py's text; eutube's own XML)
+OPENING_LAYERS = [
+    ("eubrowser", "eubrowser/android/apply.py", r'windowSplashScreenBackground">\{GROUND\}<', r'^GROUND = "#0D0A08"'),
+    ("eumail", "eumail/android/apply.py", r'android:windowSplashScreenBackground">\{GROUND\}<', r'^GROUND = "#0D0A08"'),
+    ("eukeyboard", "eukeyboard/android/apply.py", r'android:windowSplashScreenBackground">\{OPENING\}<', r'^\s*OPENING = "#0D0A08"'),
+    ("euoffice", "euoffice/android/apply.py", r'android:windowSplashScreenBackground">#0D0A08<', None),
+    ("eutube", "eutube/android/layer/eutubephone/src/main/res/values/eutubephone_look.xml",
+     r'android:windowSplashScreenBackground">#0D0A08<', None),
+]
+RE_STYLE = re.compile(r'<style\s+name="([^"]+)"(?:\s+parent="([^"]*)")?\s*(?:/>|>(.*?)</style>)', re.S)
+RE_ANDROID = "{http://schemas.android.com/apk/res/android}"
+
+
+def _read(rel):
+    try:
+        with open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _styles(res_rel):
+    """Every <style> under a res folder's values* folders: (file, line, folder, name, parent, body, the line's text)."""
+    out = []
+    top = os.path.join(ROOT, res_rel)
+    if not os.path.isdir(top):
+        return out
+    for folder in sorted(os.listdir(top)):
+        if not folder.startswith("values"):
+            continue
+        for name in sorted(os.listdir(os.path.join(top, folder))):
+            if not name.endswith(".xml"):
+                continue
+            rel = "%s/%s/%s" % (res_rel, folder, name)
+            text = _read(rel) or ""
+            bare = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+            for m in RE_STYLE.finditer(bare):
+                no = bare.count("\n", 0, m.start()) + 1
+                out.append((rel, no, folder, m.group(1), m.group(2), m.group(3) or "", text.split("\n")[no - 1]))
+    return out
+
+
+def scan_opening(app_of):
+    """Yields (app, file, line, what is there, what the family has, the line's text)."""
+    import xml.etree.ElementTree as ET
+    # 1 · the one shared style
+    shared = _styles("eu-look/res")
+    look = "eu-look/res/values/eu_opening.xml"
+    text = _read(look)
+    if text is None or '<color name="eu_opening_ground">%s</color>' % OPENING_GROUND not in text:
+        yield "eu-look", look, 1, "no eu_opening_ground %s" % OPENING_GROUND, "the family's opening ground, defined once here", ""
+    seam = _read("eu-seam/build.gradle.kts") or ""
+    if 'res.srcDir("../eu-look/res")' not in seam:
+        yield "eu-look", "eu-seam/build.gradle.kts", 1, "eu-look/res is not carried", 'sourceSets["main"].res.srcDir("../eu-look/res")', ""
+    mine = [s for s in shared if s[3] == "Theme.Eu.Opening"]
+    if not any(s[2] == "values" for s in mine) or not any(s[2] == "values-v31" for s in mine):
+        yield "eu-look", look, 1, "Theme.Eu.Opening is not in values and values-v31", "both (Android 12 draws its own start screen)", ""
+    for rel, no, folder, name, parent, body, line in shared:
+        if "night" in folder:
+            yield "eu-look", rel, no, "a night copy of %s" % name, "none: the opening never follows the phone's mode", line
+    for rel, no, folder, name, parent, body, line in mine:
+        need = ['"android:windowBackground">@color/eu_opening_ground<', '"android:windowLightStatusBar">false<']
+        if folder == "values-v31":
+            need.append('"android:windowSplashScreenBackground">@color/eu_opening_ground<')
+        for n in need:
+            if n not in body:
+                yield "eu-look", rel, no, "Theme.Eu.Opening lacks %s" % n.strip('"<'), "the dark ground and light bar icons", line
+    # 2 · every Gradle phone app: the theme of each screen a launcher (a phone's or a TV's) can start
+    for r in sorted({r for _, rs in APPS for r in rs}):
+        man = "%s/src/main/AndroidManifest.xml" % r
+        text = _read(man)
+        if text is None or "android.intent.category.LAUNCHER" not in text and "android.intent.category.LEANBACK_LAUNCHER" not in text:
+            continue
+        app = app_of(man)
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            yield app, man, 1, "the manifest does not parse", "a manifest the check can read", ""
+            continue
+        application = root.find("application")
+        if application is None:
+            continue
+        themes = {}
+        for act in list(application.findall("activity")) + list(application.findall("activity-alias")):
+            cats = {c.get(RE_ANDROID + "name") for f in act.findall("intent-filter") for c in f.findall("category")}
+            if not cats & {"android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER"}:
+                continue
+            target = act
+            if act.tag == "activity-alias":
+                want = act.get(RE_ANDROID + "targetActivity")
+                target = next((a for a in application.findall("activity") if a.get(RE_ANDROID + "name") == want), act)
+            theme = target.get(RE_ANDROID + "theme") or application.get(RE_ANDROID + "theme") or ""
+            themes.setdefault(theme, act.get(RE_ANDROID + "name") or "?")
+        styles = _styles("%s/src/main/res" % r)
+        for theme, screen in sorted(themes.items()):
+            if not theme.startswith("@style/"):
+                yield app, man, 1, "%s opens with %s" % (screen, theme or "no theme"), "a theme whose parent is " + OPENING_PARENT, ""
+                continue
+            name = theme[len("@style/"):]
+            defs = [s for s in styles if s[3] == name]
+            if not defs:
+                yield app, man, 1, "%s is not defined in this app's res" % theme, "a style whose parent is " + OPENING_PARENT, ""
+            for rel, no, folder, _, parent, body, line in defs:
+                if "night" in folder:
+                    yield app, rel, no, "a night copy of %s" % name, "none: the opening never follows the phone's mode", line
+                if parent != OPENING_PARENT:
+                    yield app, rel, no, "%s parent=%s" % (name, parent or "none"), 'parent="%s"' % OPENING_PARENT, line
+                for own in OPENING_OWN:
+                    if '"%s"' % own in body:
+                        yield app, rel, no, "%s names its own %s" % (name, own), "left to the parent (the one dark ground)", line
+    # 3 · the layers
+    for app, rel, needle, const in OPENING_LAYERS:
+        text = _read(rel)
+        if text is None:
+            yield app, rel, 1, "not found", "the place that makes this app's opening dark", ""
+            continue
+        if not re.search(needle, text) or (const and not re.search(const, text, re.M)):
+            yield app, rel, 1, "the opening screen's ground is not named %s here" % OPENING_GROUND, \
+                "android:windowSplashScreenBackground %s in the opening theme" % OPENING_GROUND, ""
+        if rel.endswith(".xml"):
+            res = rel[:rel.index("/values")]
+            for srel, no, folder, name, parent, body, line in _styles(res):
+                if "night" in folder:
+                    yield app, srel, no, "a night copy of %s" % name, "none: the opening never follows the phone's mode", line
+
+
 def main(argv):
     want_apps, want_kinds = set(), set()
     listing = release = unused = naming = False
@@ -421,6 +556,16 @@ def main(argv):
                 else:
                     scan_xml(rel, text, add)
 
+    if not naming and (not want_kinds or "opening" in want_kinds):
+        for app, rel, no, was, should, line in scan_opening(app_of):
+            if want_apps and app not in want_apps:
+                continue
+            for e in allow:
+                if e["kind"] == "opening" and fnmatch.fnmatch(rel, e["path"]) and (e["needle"] == "*" or e["needle"] in line):
+                    e["used"] += 1; excused += 1
+                    break
+            else:
+                findings.append((app, rel, no, "opening", was, should))
     if not naming and files < (1 if want_apps else 500):
         print("family look NOT CHECKED: only %d source files were found under %s (the family has well over a thousand)" % (files, ROOT))
         return 2

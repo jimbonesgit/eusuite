@@ -2,16 +2,14 @@
 <resources>
     <!-- Android 12+ system splash: the motto rides ON the existing loading
          screen via the platform's branding-image slot — never a second
-         screen. Background stays the same black as the base theme so the
-         handoff into Compose is seamless. -->
+         screen. Its ground is the family's opening ground, the parent's. -->
     <!-- The dark platform theme (was Light): the system's own pieces in eumeter — the text
          selection menu, autofill — are dark like the app by default (docs/FAMILY_UI.md §19). -->
-    <style name="Theme.Eumeter" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+    <style name="Theme.Eumeter" parent="@style/Theme.Eu.Opening">
+        <!-- The ground and the bars' icons are the family's opening screen's, always dark, from the parent
+             (eu-look/res Theme.Eu.Opening; docs/FAMILY_UI.md §19). Never name a ground of this app's own here. -->
         <item name="android:statusBarColor">#0D0A08</item>
         <item name="android:navigationBarColor">#0D0A08</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowSplashScreenBackground">@android:color/black</item>
         <!-- The mark from its vector, at the size the start screen shows it: left alone, Android
              enlarges the launcher icon's bitmap and its edges go soft (Jim, 2026-11-23). -->
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>

@@ -2,6 +2,4 @@
 <resources>
     <!-- The family's mark ground (every family app's launcher background). -->
     <color name="ic_launcher_background">#0D0A08</color>
-    <!-- eumeter's BackgroundDeep (EuPalette): the window before Compose draws. -->
-    <color name="window_background">#14110E</color>
 </resources>

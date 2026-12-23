@@ -18,6 +18,10 @@
     <style name="Eutube.Phone" parent="android:Theme.Material.NoActionBar">
         <!-- the app's line under the mark as it opens (scripts/family_splash.py) -->
         <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
+        <!-- The opening screen is always dark, on the ground the mark is drawn on, as every family app's
+             (docs/FAMILY_UI.md §19; Jim, 2026-12-23). This file has no night copy on purpose: nothing here may
+             follow the phone's mode. On a TV the opening is SmartTube's own leanback theme, dark by itself. -->
+        <item name="android:windowSplashScreenBackground">#0D0A08</item>
         <item name="android:windowBackground">@color/eutubephone_ground</item>
         <item name="android:colorBackground">@color/eutubephone_ground</item>
         <item name="android:colorPrimary">@color/eutubephone_surface</item>

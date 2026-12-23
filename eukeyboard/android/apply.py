@@ -463,6 +463,31 @@ def main(src, swipe, model_dir, mozc_out, release):
          "fun Theme(dark: Boolean = true, content: @Composable () -> Unit) { // eukeyboard: dark by default, always")
     for rel in (R + "values/platform-theme.xml", R + "values-v31/platform-theme.xml"):
         must(rel, "the settings window's theme", '<style name="platformActivityTheme"')
+    # THE OPENING SCREEN IS ALWAYS DARK (Jim, 2026-12-23; docs/FAMILY_UI.md §19). HeliBoard's settings window names a
+    # ground that follows the phone (Android's own pale neutral by day from Android 12, and the bar above it pale
+    # before that), so on a phone in light mode eukeyboard opened pale and then turned dark. The window's ground,
+    # and the opening screen Android 12 draws from it, are the family's dark ground whatever the phone's mode, the
+    # bars' icons light on it. The settings pages draw their own ground over it (Theme.kt above), so nothing in
+    # the app changes. The mark is not touched.
+    OPENING = "#0D0A08"   # the ground the mark is drawn on, as every family app's opening (eu-look/res eu_opening.xml)
+    head = '    <style name="platformActivityTheme" parent="@android:style/Theme.Material.NoActionBar">\n'
+    edit(R + "values/platform-theme.xml", "the opening screen is always dark (before Android 12)", head,
+         head + f'        <item name="android:windowBackground">{OPENING}</item> <!-- eukeyboard -->\n')
+    edit(R + "values/platform-theme.xml", "and the bar above it",
+         '    <style name="platformActivityTheme" parent="@android:style/Theme.Material.NoActionBar">\n'
+         f'        <item name="android:windowBackground">{OPENING}</item> <!-- eukeyboard -->\n'
+         '        <item name="android:colorAccent">@color/accent</item>\n\n'
+         '        <item name="android:statusBarColor">@color/action_bar_color</item>\n',
+         '    <style name="platformActivityTheme" parent="@android:style/Theme.Material.NoActionBar">\n'
+         f'        <item name="android:windowBackground">{OPENING}</item> <!-- eukeyboard -->\n'
+         '        <item name="android:colorAccent">@color/accent</item>\n\n'
+         f'        <item name="android:statusBarColor">{OPENING}</item> <!-- eukeyboard -->\n')
+    edit(R + "values-v31/platform-theme.xml", "the opening screen is always dark (Android 12 on)",
+         '        <item name="android:windowBackground">@color/setup_background</item>\n',
+         f'        <item name="android:windowBackground">{OPENING}</item> <!-- eukeyboard -->\n'
+         f'        <item name="android:windowSplashScreenBackground">{OPENING}</item>\n'
+         '        <item name="android:windowLightStatusBar">false</item>\n'
+         '        <item name="android:windowLightNavigationBar">false</item>\n')
 
     # ── Japanese, composed by Mozc (layer/.../japanese; docs/EUKEYBOARD.md §10) ──
     # Every hook is one line into our own code; where there is no Japanese keyboard on the screen, or no Mozc in the

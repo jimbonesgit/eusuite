@@ -142,6 +142,16 @@ def main(src):
     edit("src/main/res/values/styles.xml", "the line under the mark as it opens",
          '        <item name="postSplashScreenTheme">@style/NormalTheme</item>\n',
          '        <item name="postSplashScreenTheme">@style/NormalTheme</item>\n        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n')
+    # THE OPENING SCREEN IS ALWAYS DARK (Jim, 2026-12-23; docs/FAMILY_UI.md §19). Firefox's follows the phone: a pale
+    # ground (#FCF3EE) on a phone in light mode, purple in the dark. The family's is its dark ground whatever the
+    # phone's mode and whatever theme is chosen in the app, with the clock and the navigation icons light on it
+    # (the splash library's theme takes those from the phone's mode too, so they are named). Only the ground and
+    # the bars: the mark is not touched.
+    edit("src/main/res/values/styles.xml", "the opening screen is always dark",
+         '        <item name="windowSplashScreenBackground">@color/fx_mobile_splashscreen_background</item>\n',
+         f'        <item name="windowSplashScreenBackground">{GROUND}</item>\n'
+         '        <item name="android:windowLightStatusBar">false</item>\n'
+         '        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>\n')
 
     # THE HOME PAGE'S GROUND IN THE DARK (first run on a phone, 2026-11-16: "the
     # home page's blue ground" still looked like Firefox). Firefox's home with

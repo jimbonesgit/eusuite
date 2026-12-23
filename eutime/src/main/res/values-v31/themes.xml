@@ -5,11 +5,11 @@
          Jim, 2026-11-22). Named here, the mark is drawn from its vector at the size it is shown.
          The mark (C2, drawable/ic_launcher_foreground.xml) sits inside the centre two thirds of its
          108 dp box, which is what the start screen shows of an icon with no background of its own. -->
-    <style name="Theme.Euclock" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/window_background</item>
+    <style name="Theme.Euclock" parent="@style/Theme.Eu.Opening">
+        <!-- The ground and the bars' icons are the family's opening screen's, always dark, from the parent
+             (eu-look/res Theme.Eu.Opening; docs/FAMILY_UI.md §19). Never name a ground of this app's own here. -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowSplashScreenBackground">@color/window_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <!-- the app's line under the mark (scripts/family_splash.py; the words: EuApps motto) -->
         <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
