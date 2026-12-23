@@ -2,23 +2,27 @@
 <!-- eukeyboard : les fautes que la personne corrige souvent (words/MistakesSection.kt). Pas de tiret cadratin. -->
 <resources>
     <string name="eu_mistakes_title">Fautes que vous corrigez souvent</string>
-    <string name="eu_mistakes_about">Quand vous corrigez vous-même une faute de frappe, en effaçant puis en retapant ou en choisissant le mot dans la barre, le clavier note ce que vous avez tapé et ce que vous vouliez dire. Une paire corrigée assez souvent est apprise. Rien n\'est noté dans un champ de mot de passe, un champ privé, ou si les suggestions personnalisées sont désactivées. Pour l\'instant le clavier tient seulement cette liste : il ne corrige pas encore ces fautes à votre place.</string>
+    <string name="eu_mistakes_about">Quand vous corrigez vous-même une faute de frappe, en effaçant puis en retapant ou en choisissant le mot dans la barre, le clavier note ce que vous avez tapé et ce que vous vouliez dire. La prochaine fois que vous tapez la même faute, ce que vous vouliez dire est en premier dans la barre. Quand vous l\'avez corrigée assez souvent, le clavier la corrige pour vous ; un retour arrière juste après remet ce que vous aviez tapé, et compte contre la correction. Un vrai mot d\'une de vos langues n\'est jamais changé à votre place. Rien n\'est noté, proposé ni corrigé dans un champ de mot de passe ou un champ sans suggestions ; rien n\'est noté dans un champ privé ou si les suggestions personnalisées sont désactivées.</string>
     <string name="eu_mistakes_none">Aucune faute notée pour l\'instant.</string>
     <string name="eu_mistakes_pair">%1$s → %2$s</string>
     <plurals name="eu_mistakes_times">
-        <item quantity="one">corrigé %d fois</item>
-        <item quantity="many">corrigé %d fois</item>
-        <item quantity="other">corrigé %d fois</item>
+        <item quantity="one">corrigé par vous %d fois</item>
+        <item quantity="many">corrigé par vous %d fois</item>
+        <item quantity="other">corrigé par vous %d fois</item>
     </plurals>
-    <string name="eu_mistakes_learnt">appris</string>
-    <string name="eu_mistakes_learnt_at">appris à %d</string>
-    <string name="eu_mistakes_real_word">ce que vous avez tapé est aussi un mot</string>
+    <string name="eu_mistakes_learnt">désormais corrigé pour vous</string>
+    <string name="eu_mistakes_offered">proposé dans la barre</string>
+    <string name="eu_mistakes_learnt_at">proposé dans la barre, corrigé pour vous à %d</string>
+    <string name="eu_mistakes_real_word">proposé dans la barre seulement : ce que vous avez tapé est aussi un mot</string>
+    <string name="eu_mistakes_stopped">proposé dans la barre seulement : vous avez annulé la correction trois fois</string>
+    <string name="eu_mistakes_off">désactivé</string>
+    <string name="eu_mistakes_use">Utiliser %1$s → %2$s</string>
     <string name="eu_mistakes_more">Afficher plus</string>
-    <string name="eu_mistakes_learn_after">Apprendre une faute après</string>
+    <string name="eu_mistakes_learn_after">Corriger pour moi après</string>
     <plurals name="eu_mistakes_after">
-        <item quantity="one">%1$d correction, %2$d quand ce que vous avez tapé est aussi un mot</item>
-        <item quantity="many">%1$d corrections, %2$d quand ce que vous avez tapé est aussi un mot</item>
-        <item quantity="other">%1$d corrections, %2$d quand ce que vous avez tapé est aussi un mot</item>
+        <item quantity="one">%d correction de votre main. Avant cela, le mot est seulement proposé.</item>
+        <item quantity="many">%d corrections de votre main. Avant cela, le mot est seulement proposé.</item>
+        <item quantity="other">%d corrections de votre main. Avant cela, le mot est seulement proposé.</item>
     </plurals>
-    <string name="eu_mistakes_where">Ce téléphone écrit %1$s. Elles restent sur ce téléphone : eusync ne les transporte pas encore.</string>
+    <string name="eu_mistakes_where">Ce téléphone écrit %1$s, à côté de vos mots. Si « Transporter avec eusync » est activé, eusync le transporte vers vos autres appareils ; sinon, il reste sur ce téléphone.</string>
 </resources>

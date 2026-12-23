@@ -17,7 +17,7 @@
     <string name="eu_words_every_language">every language</string>
     <string name="eu_words_learn_after">Learn a word after</string>
     <string name="eu_words_carry">Carry with eusync</string>
-    <string name="eu_words_carry_about">Lets eusync, and only eusync, take these files to your other devices and bring theirs here: your words, and what Japanese learns from your choices. Off: they never leave this phone.</string>
+    <string name="eu_words_carry_about">Lets eusync, and only eusync, take these files to your other devices and bring theirs here: your words, the mistakes you often correct, and what Japanese learns from your choices. Off: they never leave this phone.</string>
     <string name="eu_words_where">This phone writes %1$s</string>
     <string name="eu_words_kept_toast">Kept: %1$s</string>
     <string name="eu_words_keep_spoken">Keep this word for good</string>

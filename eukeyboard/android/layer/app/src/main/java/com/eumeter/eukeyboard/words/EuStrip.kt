@@ -40,6 +40,54 @@ import helium314.keyboard.latin.suggestions.SuggestionStripView
  * swiping. Whatever goes wrong here, the strip is left as HeliBoard laid it: typing never depends on this.
  */
 object EuStrip {
+    // ── a held word dragged onto its bin (Jim, 2026-12-23: "dragging the suggestion to trash or hold it and deleting") ──
+    // HeliBoard puts a bin at the left of a word that is held, and opens the further suggestions above it; from
+    // there any slide of the finger, sideways along the strip too, chose whichever of those further words was
+    // nearest (seen on the emulator: sliding toward the bin put "zone" into the text). Here, for the one gesture
+    // that began with the hold and while the finger has not gone up out of the strip: nothing is chosen by sliding
+    // along the strip; letting go on the bin, having come to it from elsewhere, forgets the word (the strip then
+    // says so, with Undo); letting go anywhere else in the strip closes the further suggestions and changes
+    // nothing. A finger that goes up into the further suggestions chooses there as it always did.
+    private var heldWord: TextView? = null
+    private var binWidth = 0
+    private var cameFromOutside = false
+    private var wentUp = false
+
+    /** A word is being held and shows its bin ([bin] px wide); null: the held thing has no bin. */
+    @JvmStatic fun held(word: TextView?, bin: Int) { heldWord = word; binWidth = bin; cameFromOutside = false; wentUp = false }
+
+    /**
+     * A touch during the hold, seen by the word ([fromWord]) or, once HeliBoard has taken the gesture for its
+     * sliding, by the strip. True: it is dealt with here and goes no further. [remove] forgets the word; [close]
+     * closes the further suggestions.
+     */
+    @JvmStatic fun drag(e: MotionEvent, strip: android.view.View, fromWord: Boolean, remove: (TextView) -> Unit, close: () -> Unit): Boolean {
+        try {
+            val word = heldWord ?: return false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { heldWord = null; return false }          // a new touch: the hold is over
+                MotionEvent.ACTION_CANCEL -> { if (!fromWord) heldWord = null; return false }   // to the word, a cancel only says the strip took the gesture
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> Unit
+                else -> return false
+            }
+            if (wentUp || !word.isAttachedToWindow) { if (e.actionMasked == MotionEvent.ACTION_UP) heldWord = null; return false }
+            val at = IntArray(2)
+            strip.getLocationOnScreen(at)
+            if (e.rawY < at[1]) { wentUp = true; return false }                      // up into the further suggestions: theirs from here on
+            word.getLocationOnScreen(at)
+            val slop = 8 * word.resources.displayMetrics.density
+            val onBin = e.rawX >= at[0] - slop && e.rawX <= at[0] + word.paddingLeft + binWidth + word.compoundDrawablePadding + slop
+            if (e.actionMasked == MotionEvent.ACTION_MOVE) { if (!onBin) cameFromOutside = true; return true }
+            heldWord = null
+            if (onBin && cameFromOutside) { word.isPressed = false; remove(word) } else if (!fromWord) close()
+            // let go on the word without having moved off it: HeliBoard's own way (the bin stays, to be pressed)
+            return !fromWord || (onBin && cameFromOutside)
+        } catch (e: Throwable) {
+            heldWord = null
+            return false
+        }
+    }
+
     @JvmStatic
     fun mark(strip: SuggestionStripView, row: ViewGroup, wordViews: List<TextView>, words: SuggestedWords, listener: SuggestionStripView.Listener?) {
         try {

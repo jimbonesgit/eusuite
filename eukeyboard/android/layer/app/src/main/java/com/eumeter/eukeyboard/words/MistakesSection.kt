@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import kotlinx.coroutines.Dispatchers
@@ -32,8 +35,9 @@ import java.util.Locale
 
 /**
  * "Mistakes you often correct", on the page Your words: a view of the plain files ([MistakeStore]); it holds nothing
- * of its own. What was typed → what was meant, how often, the language and the last day, with Forget; the most
- * corrected first (never by the alphabet). Under the list, how soon a pair is learnt, and where the file is.
+ * of its own. What was typed → what was meant, how often, what the keyboard does with it, the language and the last
+ * day, with a switch (off: neither offered nor corrected, still listed) and Forget; the most corrected first (never
+ * by the alphabet). Under the list, how soon the keyboard corrects by itself, and where the file is.
  *
  * It sits inside the page's one scrolling list, so it scrolls with it; every text can be selected. The first
  * [SHOWN] pairs are drawn, and "Show more" draws as many again.
@@ -65,6 +69,9 @@ fun MistakesSection() {
                     SelectionContainer { Text(stringResource(R.string.eu_mistakes_pair, m.typed, m.meant), style = MaterialTheme.typography.bodyLarge) }
                     Text(said(m, learnAfter), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                val use = stringResource(R.string.eu_mistakes_use, m.typed, m.meant)
+                Switch(checked = !m.off, onCheckedChange = { on -> EuMistakes.switch(context, m, !on) { load() } },
+                    modifier = Modifier.semantics { contentDescription = use })
                 TextButton(onClick = { EuMistakes.forget(context, m) { load() } }) { Text(stringResource(R.string.eu_words_forget)) }
             }
         }
@@ -74,7 +81,7 @@ fun MistakesSection() {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.eu_mistakes_learn_after), style = MaterialTheme.typography.bodyLarge)
-                Text(pluralStringResource(R.plurals.eu_mistakes_after, learnAfter, learnAfter, learnAfter * MistakeStore.REAL_WORD_FACTOR),
+                Text(pluralStringResource(R.plurals.eu_mistakes_after, learnAfter, learnAfter),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(enabled = learnAfter > 1, onClick = { learnAfter--; EuMistakes.setLearnAfter(context, learnAfter) }) { Text("-") }
@@ -93,11 +100,18 @@ private const val SHOWN = 30
 
 @Composable
 private fun said(m: MistakeStore.Mistake, learnAfter: Int): String {
-    val need = if (m.real) learnAfter * MistakeStore.REAL_WORD_FACTOR else learnAfter
-    val state = if (m.times >= need) stringResource(R.string.eu_mistakes_learnt) else stringResource(R.string.eu_mistakes_learnt_at, need)
+    val context = LocalContext.current
+    val need = learnAfter + MistakeStore.UNDONE_STEP * m.undone
+    val state = when {
+        m.off -> stringResource(R.string.eu_mistakes_off)
+        m.real -> stringResource(R.string.eu_mistakes_real_word)
+        m.undone >= MistakeStore.UNDONE_STOP -> stringResource(R.string.eu_mistakes_stopped)
+        EuMistakes.makes(context, m) -> stringResource(R.string.eu_mistakes_learnt)
+        m.times >= need -> stringResource(R.string.eu_mistakes_offered)
+        else -> stringResource(R.string.eu_mistakes_learnt_at, need)
+    }
     val lang = Locale.forLanguageTag(m.lang).getDisplayLanguage(Locale.getDefault()).ifEmpty { m.lang }
     return listOfNotNull(
-        pluralStringResource(R.plurals.eu_mistakes_times, m.times, m.times), state,
-        if (m.real) stringResource(R.string.eu_mistakes_real_word) else null, lang, m.last.ifEmpty { null },
+        pluralStringResource(R.plurals.eu_mistakes_times, m.times, m.times), state, lang, m.last.ifEmpty { null },
     ).joinToString(", ")
 }

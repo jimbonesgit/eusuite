@@ -179,6 +179,32 @@ object EuSwipe {
         }
     }
 
+    /**
+     * Which of [forms] (in small letters) are words of the main dictionaries of one of [locales], told to [then] on
+     * the maker's thread: the one thread that reads those lists, so nothing is read twice at once. For whoever must
+     * know that a form is a real word in a language the keyboard is not showing (the mistakes, before the keyboard
+     * corrects one by itself). Null to [then] when it could not be found out.
+     */
+    @JvmStatic fun wordsAmong(context: Context, locales: List<Locale>, forms: Set<String>, then: (Set<String>?) -> Unit) {
+        maker.execute {
+            val found = try {
+                val out = HashSet<String>()
+                if (forms.isNotEmpty()) for (locale in locales.distinct()) {
+                    for (line in String(mainWords(context, locale)).lineSequence()) {
+                        val w = line.substringBefore('\t')
+                        if (w.isEmpty()) continue
+                        if (w in forms) out += w else w.lowercase(locale).let { if (it in forms) out += it }
+                    }
+                }
+                out
+            } catch (e: Throwable) {
+                Log.e(TAG, "the words could not be looked through: ${e.javaClass.simpleName}")
+                null
+            }
+            then(found)
+        }
+    }
+
     /** "word<TAB>frequency" lines of the main dictionaries of [locale], from the kept list when it is still true. */
     private fun mainWords(context: Context, locale: Locale): ByteArray {
         val cache = File(context.noBackupFilesDir, "euswipe-words-${locale.toLanguageTag()}.tsv")

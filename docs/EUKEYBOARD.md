@@ -1775,7 +1775,8 @@ files; nothing draws differently.
 - **The second symbols page** is Gboard's (`layouts/more_symbols/eu_symbols_shifted.txt`), with the money signs
   of the person's own place where Gboard has £ ¢ € ¥. The first page already was the same.
 - **Japanese, 12 keys**: ◀, emoji and あa1 are where Gboard has them in the left column. The top left key is the
-  language key here, where Gboard has undo.
+  language key here, where Gboard has undo. Measured against Gboard's own pad since: §20.
+- **The strip above the keys** is as high as Gboard's on an upright phone (47 dp, where HeliBoard has 40): §20.3.
 - A named edit dodges a fault of the Kotlin compiler that these edits brought out (HeliBoard's five size arrays
   are written out instead of looped; the dexer refused the class otherwise).
 
@@ -1884,12 +1885,12 @@ On the emulator (Android 17, 1080 x 2340, no network, made-up words), with the r
 - `build.sh --release`: the layer's JVM tests, `apk_test.py` ("apk good: no network permission …"),
   `scripts/release/check-artifacts.py eukeyboard/android/out` (exit 0).
 
-**Not tried:** a real phone, the Galaxy A54, One UI (its navigation bar, its screen zoom, its own Gboard); the
-keyboard lying down or in split screen after the change; a tablet; swiping sentences after the change (the engine
-reads the keys' places from the keyboard itself, and its desk test does not depend on them); dragging a word to
-a bin; a bias toward the space bar when a press lands between two keys (HeliBoard takes the nearer key; with no
+**Not tried:** a real phone, the Galaxy A54, One UI (its navigation bar, its screen zoom, its own Gboard); a
+tablet; a bias toward the space bar when a press lands between two keys (HeliBoard takes the nearer key; with no
 key beside the space bar the case Jim met is gone). On the emulator the first Japanese letters typed while Mozc
-was still loading went in as Latin letters, once, on a debug build under memory pressure: not chased.
+was still loading went in as Latin letters, once, on a debug build under memory pressure: found and mended
+since (§21). Lying down, split screen, light mode, swiped French sentences and dragging a word to the bin were
+walked in the next round: §21.
 
 
 ## 16. The emoji page as one list (2026-12-23)
@@ -1914,9 +1915,8 @@ language is in the app. None is: HeliBoard's emoji dictionaries (names in Englis
 of its dictionaries repository, they are not in the APK, and fetching them is Jim's to say (§12 style: one fetch
 on the computer, checked, then inside the app; the keyboard itself never fetches). Until then there is no
 search. *A back arrow at the top, the bottom row hiding while the list moves, a skin tone remembered per emoji*:
-not built. The text emoticons (the last category) stand very close together eight across; HeliBoard's
-own page does the same (seen with the one list switched off, which also showed that the switch gives the pages
-back).
+not built. The text emoticons (the last category) stood on top of one another eight across, in HeliBoard's
+own page as in ours: mended in §21.4.
 
 ## 17. Words from Gboard, and the mistakes a person often corrects (2026-12-23)
 
@@ -1942,7 +1942,7 @@ Seen on the emulator: a made-up export of two words and one shortcut chosen thro
 "2 words to keep: Quimbasse, Zorbleth. 1 shortcut stays behind"; Bring them in; both listed under "Kept by you".
 **Not tried:** Jim's own export; a large real one; an export from another version of Gboard.
 
-### 17.2 Mistakes you often correct: noted and listed, not yet corrected
+### 17.2 Mistakes you often correct: noted and listed (offering and correcting: §19)
 
 Jim: "might be cool for eukeyboard to learn common typos that I correct, certain mistakes are more common than
 others certainly". Built this round, by the rule "do not ship a half that corrects wrongly": **the noting and
@@ -1962,16 +1962,16 @@ the list. The keyboard does not yet offer or correct from it**, and the page say
   just before (a word chosen on the strip over what was typed; backspace in a word) is held in memory for a
   minute at most.
 - Your words › "Mistakes you often correct": typed → meant, how often, the language, Forget; most corrected first.
-- **The file stays on the phone for now** (`files/here/mistakes/<device>.jsonl`): carrying it needs one more kind
-  let through the family door, which is a loosened check and wants its own test and Jim's word. So eusync does
-  not carry mistakes yet, and the page says so.
+- **The file stayed on the phone in that build** (`files/here/mistakes/<device>.jsonl`). It is carried since:
+  §19.4.
 
 Seen on the emulator: `zorblteh`, three backspaces, `eth`, space → the journal holds `zorblteh → zorbleth`,
 counted 1, and the page lists it ("corrected 1 time, learnt at 3, English"); the same keys in a password field
 added nothing.
 
-**Left:** offering the meant word first and correcting to it (it touches HeliBoard's `Suggest.kt`, where the
-two-language edit already is); carrying through eusync; Undo after Forget on the page.
+**Left then, built since (§19):** offering the meant word first and correcting to it; carrying through eusync.
+Still left: Undo after Forget on the page. The rule "three times N when what was typed is a real word" is gone:
+such a pair is offered and never made (§19.1).
 
 ## 18. Rough spots: found, mended, left (2026-12-23)
 
@@ -1987,7 +1987,7 @@ Left, most felt first:
 1. *The first show after the keyboard's process starts takes a second or more* (on the emulator, two and over).
    HeliBoard's start plus our word lists; not measured on a phone.
 2. *Japanese: letters typed before Mozc has loaded go in as Latin letters* (seen once, debug build, emulator
-   short of memory). Ours to mend: hold the keys until Mozc answers.
+   short of memory). Mended: §21.3.
 3. *Languages & Layouts is one list of every language by name*, the ones switched on first only after the page
    is opened again; the search is the quick way and needs Back twice to leave. HeliBoard's page.
 4. *The toolbar's microphone key* goes to another app's voice typing; with none installed it does nothing.
@@ -1995,5 +1995,221 @@ Left, most felt first:
    100% until the phone has been turned once (it is right once it is).
 6. *The list of languages* is Android's slate dialog, not the family's tones.
 7. *The text emoticons* stand too close together on the emoji page, in HeliBoard's own page as in ours.
+   Mended: §21.4.
 8. *The keyboard's settings do not open if started the moment after it was force-stopped* (HeliBoard ends its
    own process then); only a tester meets it.
+
+## 19. Mistakes you often correct: offered, corrected, taken back, carried (2026-12-23)
+
+Asked for as its own round: "Offer the correction in the strip from the first repeat; autocorrect only after it
+has been corrected the same way three times; every autocorrection undoable at once (backspace puts back what was
+typed) and an undone autocorrection counts against the rule so it stops; nothing learnt or applied in password
+or no-suggestions fields; each entry on the page can be forgotten or switched off; a real word in any enabled
+language is never autocorrected away."
+
+### 19.1 The rule
+
+All of it is in `words/MistakeStore.kt` (pure Kotlin, its class comment is the rule) and `words/EuMistakes.kt`
+(the keyboard's side); the page is `words/MistakesSection.kt`.
+
+- **Offered from the first correction.** The next time the same form is typed in the same language, what was
+  meant is first on the strip, to press. Pressing it counts as one more correction by hand.
+- **Corrected by the keyboard** only when all of these hold: the pair was corrected by hand N times (N is
+  "Correct for me after" on the page, 1 to 10, 3 to start); it is not switched off; what was typed was never
+  seen to be a real word; one form was not corrected to two words unless the first is at least twice as often
+  the one meant; HeliBoard would let a correction happen in this field at all; what was typed is not a word
+  HeliBoard's dictionaries, the person's words or their history know; what was typed was **looked up in every
+  language switched on** (each one's word list, second languages of a layout too, and the person's kept words)
+  and is in none; and what is meant is a word here. Until the lookup has answered, or when it cannot be made,
+  nothing is corrected.
+- **A real word is never changed for the person.** "form" → "from" is offered and never made, whatever its
+  count. The earlier rule "three times N" is gone.
+- **Taken back at once.** The correction is HeliBoard's own kind, so backspace straight after puts back what was
+  typed. That is counted against the pair: one off its count, and two more corrections by hand needed for each
+  time it was taken back (3, then 5, then 7). Taken back three times, the keyboard never makes it again; it
+  stays offered. Pressing the typed word on the strip where the keyboard was about to correct counts the same.
+- **Held against HeliBoard too.** Found on the emulator: after the correction was taken back, the keyboard made
+  it again at once, because by then the word meant was in the person's history and HeliBoard corrects to such a
+  word on its own account. To the person that is the same correction coming back. So while a listed pair is
+  switched off, or was taken back and is not learnt again, the keyboard does not make that correction on
+  HeliBoard's account either (`MistakeStore.refusedNow`). A pair the page does not list holds nothing back.
+- **Switched off, or forgotten.** Each pair on the page has a switch and Forget. Off: listed, still counted,
+  neither offered by this rule nor made. HeliBoard's ordinary suggestions are not touched: the word may still be
+  among them. The newest switch any device wrote stands over counts made by a device that had not read it; so
+  does the most a correction was taken back.
+- **Where nothing is offered or noted.** A password field: nothing offered, nothing corrected, nothing noted. A
+  field without suggestions: the strip is not asked at all. A private field (incognito, a field that asks not
+  to be learnt from) or personalised suggestions off: nothing is noted.
+
+Tests: `MistakeStoreTest` (the count, offered at one and made at three, taken back, taken back three times,
+switched off and on, a switch and a taking-back standing over another device's count, a switch from before a
+forget, a real word offered and never made, where the word goes on the strip and when the keyboard corrects).
+
+### 19.2 Where HeliBoard is told (`android/edits_mistakes.py`)
+
+Three more named edits. `Suggest.kt` asks `EuMistakes.place` once for the word being typed, after HeliBoard has
+decided about its own correction, and is told whether HeliBoard would allow a correction here; `place` never
+widens that. `InputLogic.commitCurrentAutoCorrection` tells `EuMistakes.corrected`, so that a correction the
+keyboard made is not counted as one the person made. `KeyboardSwitcher` reads the files each time the keyboard
+shows (cheap: only when a file changed).
+
+### 19.3 Seen on the emulator (debug build, made-up words)
+
+`zorbleth` typed three times, then `zorblteh` put right by hand: the journal holds the pair, counted 1.
+`zorblteh` again: `zorbleth` stands first on the strip; pressed, counted 2; again, counted 3. `zorblteh` and a
+space: `zorbleth` is written. Backspace: `zorblteh` is back, the journal says times 2, undone 1, and the page
+"corrected by you 2 times, offered on the strip, corrected for you at 5". In a password field the same letters
+bring the toolbar and no word. The switch on the page: "switched off". It was here that HeliBoard was seen to
+make the correction on its own account (§19.1, held since); the holding itself was seen on the build after:
+§21.6.
+
+### 19.4 Carried with eusync
+
+The mistakes are one more kind through the family door, **off until the person switches on "Carry with
+eusync"**, the same switch as the words (its text now names them). The file is
+`files/carry/mistakes/<device>.jsonl`, beside the words; what an earlier build wrote under `files/here/` is
+folded over at the first start. `EuKeyboardFamilyProvider.ours()` lets through `mistakes/<name>.jsonl` and
+nothing else new (`FamilyDoorTest`: `mistakes/a.txt`, a folder below, `Mistakes/`, a dot file, `mistake/`,
+`here/mistakes/` are all refused). What arrives is read by the same rules as what the phone writes: a line whose
+pair the keyboard would not have counted itself is skipped, a file speaks only for the device it is named for,
+and a pair from another device is never corrected to on its word alone (what is meant must be a word here, and
+what was typed a word of no language switched on here).
+
+**For Jim to know:** a person who already had "Carry with eusync" on now also carries the mistakes, with no new
+question asked.
+
+**Not tried:** two real devices carrying the file through eusync (the door's test and the store's fold test
+stand for it).
+
+## 20. Japanese as Gboard has it, measured (2026-12-23)
+
+### 20.1 What Gboard has (emulator, 1080 x 2340, 420 dpi; both keyboards could be added in Gboard with no network)
+
+**12 keys.** Five equal columns, keys 202 wide at a pitch of 214, centres x 112, 326, 540, 754, 968. Four rows
+140 high at a pitch of 155: 1594–1734, 1749–1889, 1904–2044, 2059–2199 (centres 1664, 1819, 1974, 2129). Left
+column from the top: undo (↶), ◀, emoji and symbols (☺記), あa1. Right column: backspace, ▶, space, enter.
+Bottom middle: ゛゜大小, わ, 、。?!. The language globe is not on the pad: it is in the navigation area below.
+
+**QWERTY (rōmaji).** Row 1 q–p as in English (centres from 58, pitch 107). Row 2 has **ten** keys, a s d f g h
+j k l ー, from 58 at a pitch of 107: flush with the edge, not half a key in. Row 3: shift 12–158, z–m centres
+218 to 860, backspace 921–1068. Bottom row: あa1 14–156, 、 172–265, ? 279–372, space 386–586, 。 600–693,
+◀ 707–800, ▶ 814–907, enter 923–1066. Row centres 1656, 1810, 1965, 2120, as in English.
+
+### 20.2 How ours is matched
+
+**Rōmaji**: a layout of ours when the starting places are Gboard's (`layouts/main/eu_japanese_romaji.txt`:
+qwertyuiop / asdfghjklー / zxcvbnm; `layouts/functional/functional_keys_japanese_romaji.json`: ?123, 、, ?,
+space, 。, ◀, ▶, enter, with the language and emoji keys between when they are switched on;
+`EuStart.layoutFor`). Row 2 runs from the edge with ー; the space bar measures 388–586. ー 、 。 ？ ！ on a
+letters layout are sent to Mozc as - , . ? ! (`JapaneseKeys.kt`, tested). With "As in HeliBoard", or a layout
+the person chose, HeliBoard's stands.
+
+| | Gboard | eukeyboard |
+|---|---|---|
+| Row 2 | 10 keys from x 58, with ー | the same |
+| Bottom row | あa1, 、, ?, space 386–586, 。, ◀, ▶, enter | ?123, 、, ?, space 388–586, 。, ◀, ▶, enter |
+
+**12 keys**: the five columns were already Gboard's (centres 112, 328, 540, 756, 968 against 112, 326, 540,
+754, 968), and so are the keys, but for two.
+
+**Not matched, and why.** (1) Gboard's pad stands 8 px (2 dp) lower than its letter rows; ours uses the letter
+rows (centres 1656, 1810, 1966, 2120 against 1664, 1819, 1974, 2129). Following it would mean a keyboard of
+another height for this one layout. (2) The bottom-left key is ?123 on ours and あa1 on Gboard's, on both
+Japanese keyboards: ours opens the symbols, Gboard's turns through kana, letters and digits. (3) **The pad's
+top-left key**, which is Jim's to decide and was not changed:
+
+- Gboard has **undo** there (and, while a kana is being chosen by repeated presses, the way back through them).
+- Ours has the **language key**. With several languages on, the pad's space key is in the right column and a
+  hold of it opens the list, as on the letters; the language key is the only way to change language that is
+  *shown* on the pad.
+- Putting undo there, ours would lose that shown key (the hold of space stays), and gain nothing HeliBoard does
+  not already have in the toolbar (undo and redo stand there). Stepping back through a key's kana would be new
+  work in the layer.
+
+### 20.3 The strip above the keys
+
+Gboard's keys begin 137 px under the keyboard's top (1457 to 1594 at 420 dpi; 1488 to 1635 at 450). To put our
+top at the same height the strip is **47 dp** (`EuFit.STRIP_DP`; the brief said 46: 46 leaves us 3 px short at
+420, 47 gives 1457 exactly, and 1489 against 1488 at 450). It is part of the same starting state: with "As in
+HeliBoard", lying down, or on anything but an upright phone it is HeliBoard's 40 dp, and a keyboard height the
+person set is theirs as before. Seven named edits read the height from `EuStart.strip` (the strip itself, its
+words, the floating keyboard, inline autofill).
+
+## 21. The next walk: what was tried, found and mended (2026-12-23)
+
+### 21.1 Tried on the emulator (1080 x 2340, no network, made-up words)
+
+- **Dragging a word to the bin.** On the build before this round: a hold shows the bin and opens the further
+  suggestions; sliding the finger sideways, even toward the bin, **chose a word from that panel and wrote it**
+  ("zone", "born"). Mended (`words/EuStrip.kt` `drag`, three named edits): a slide along the strip no longer
+  chooses from the further suggestions; letting go on the bin forgets the word; letting go elsewhere on the
+  strip closes the panel; going up into the panel chooses there, as in HeliBoard. Seen after: hold `zorbleth`,
+  slide past the bin and back onto it, let go: "Forgotten: zorbleth" and Undo, nothing written, `forgotten` in
+  the journal.
+- **French, swiped** on AZERTY with straight strokes made by a script: "Bonjour je sous content de vous voir
+  merci pour votre l'été" (9 of 11: suis → sous, lettre → l'été) and "Nous avons mange une bonne soupe ce sœur
+  avec plaisir" (9 of 10: soir → sœur): 18 of 21. A finger does not draw straight strokes; this says the engine
+  and the French list work together, not how good it feels.
+- **Lying down**: the keyboard is right, taps and a swipe work (Android shows its own full-screen field).
+- **Split screen**: the keyboard comes on the second tap in the half, same place and size; typed and swiped.
+- **The phone in light mode and in dark**: the keyboard and its settings are dark in both. In light mode the
+  status bar's clock and icons were dark on the dark settings pages: mended (the settings ask for pale ones).
+- **Japanese both ways**, on a debug build: §21.5.
+
+### 21.2 The strip, and an update
+
+§20.3. After the change our top is at 1457 (Gboard 1457) at 420 dpi and 1489 (1488) at 450.
+
+### 21.3 Japanese: the first word in Latin letters
+
+Found: when the keyboard came up with a capital to start a sentence while Mozc was still loading, the whole
+first word went in as Latin letters ("Kyouhaiitenkidesune"): a capital tells Mozc the word is not Japanese.
+Mended: on a Japanese keyboard whose Mozc is ready, loading or about to load, there are no automatic capitals
+(`EuJapanese.noCapitals`). A rōmaji sentence never starts with a capital by itself now; shift still gives one.
+
+### 21.4 The text emoticons
+
+They stood on top of one another: eight across, each drawn at the size of an emoji. HeliBoard lays every emoji
+page from one template and gives each key one cell whatever its width. Small enough for named edits
+(`edits_emoji.py`): a key two cells wide takes two cells (so emoticons stand four across; the grid is the one HeliBoard's
+own pages are made of too); a label still too wide is drawn smaller (HeliBoard's own flag); and HeliBoard's file
+of them, which had three emoticons cut into nine pieces and two written with the escapes of an older format
+(shown as typed, backslashes and all), holds whole ones.
+
+Seen on the release build: four across in the one list, none touching; `¯\_(ツ)_/¯`, `O:-)` and the table
+thrown over pressed and written whole; all three stand under Recents, two cells wide each. The two long ones are
+drawn small to fit. **Not looked at:** HeliBoard's own pages with the one list switched off; the recent ones
+after the keyboard's process has started again (HeliBoard then makes a recent key from its template before the
+emoticons are read, one cell wide).
+
+### 21.5 Japanese both ways
+
+On a debug build of this round's source (before the two last mendings), since **the release has Mozc for arm
+phones only and the emulator is x86_64: Japanese cannot be typed on a release build here at all.** Rōmaji:
+`kyouhaiitenkidesune` → きょうはいいてんきですね → space → 今日はいい天気ですね, enter commits;
+`ra-men,oisii.sou?` → らーめん、おいしい。そう？ with ラーメン、美味しい。そう？ among the candidates (the new
+ー 、 。 ? keys). 12 keys: か, な, あ flicked left → かない → the convert key → 家内, enter commits. The mending of
+§21.3 was written after that build.
+
+### 21.6 The release build of this round, seen
+
+`build.sh --release`: every named edit found its place, the layer's JVM tests passed, `apk_test.py` "apk good:
+no network permission …", `scripts/release/check-artifacts.py eukeyboard/android/out` exit 0. On the emulator:
+
+- **An update with nothing touched**: the committed build of the morning, then this one over it: the keyboard's
+  top goes from 1475 to 1457 (Gboard's), the keys stay where they were (first row from 1580).
+- **Mistakes, from a clean start**: `zorbleth` three times, `zorblteh` put right by hand; typed again,
+  `zorbleth` stands in the strip's first place (HeliBoard's first place is the middle) and bold; pressed twice
+  more; `zorblteh` and a space writes `zorbleth`; backspace puts `zorblteh` back; `zorblteh` and a space again
+  **stays `zorblteh`**, with `zorbleth` still in the first place to press. The page: "corrected by you 2 times,
+  offered on the strip, corrected for you at 5"; the switch says "switched off" and comes back.
+- The settings in the phone's light mode: the clock and icons above are pale.
+- Swiped, with a script's straight strokes: "Hello world this is good morning", six of six.
+
+A lesson of the walk, for whoever tests next: with other builds running on the machine the emulator drops
+scripted taps and strokes. One run typed `zorblte` for `zorblteh` and another swiped "Turk" for "world"; both
+were right when repeated with slower taps. Check the field's text after each step.
+
+**Not tried, still:** a real phone, the Galaxy A54, One UI; a tablet; two real devices carrying the mistakes;
+the switch seen to stop a correction the keyboard was making by its own rule (the store's test stands for it;
+on the emulator the pair was already held by the taking back).

@@ -71,6 +71,10 @@
    "text": "After one to ten uses; three to start."
   },
   {
+   "title": "Mistakes you often correct",
+   "text": "Corrected for you after one to ten corrections of your own; three to start. Each one has a switch and Forget."
+  },
+  {
    "title": "Colours",
    "text": "The family's dark tones to start. Every colour scheme the keyboard is built on is still there, and you can make your own."
   },
@@ -92,7 +96,7 @@
   },
   {
    "title": "Carry with eusync",
-   "text": "A switch, off to start. On, your words travel to your other devices, and so does what Japanese learns from the words you choose; off, they never leave the phone."
+   "text": "A switch, off to start. On, your words travel to your other devices, and so do the mistakes you often correct and what Japanese learns from the words you choose; off, they never leave the phone."
   }
  ],
  "together": [
@@ -126,13 +130,13 @@
  },
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
-  "The keys were matched to Gboard on an emulator at a Pixel's sizes, not on a Samsung phone. The strip above the keys is a little lower than Gboard's, and Japanese on QWERTY keeps its own second and bottom rows.",
+  "The keys were matched to Gboard on an emulator at a Pixel's sizes, not on a Samsung phone. On the Japanese 12 keys the top left key changes language, where Gboard has undo, and the bottom left key opens symbols on both Japanese keyboards.",
   "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
   "Japanese is new and has only been typed on an emulator, never on a real phone.",
   "What Japanese learns is not in Save a copy. With Carry with eusync on, the words you chose travel (a reading and its word), not the phrases it suggests; a word the other device's dictionary does not have is left out. Forgetting it on one device forgets it on all that carry. eusync carrying it between two real devices has not been tried yet.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "From Gboard it brings the words you added by hand, not their shortcuts, and nothing Gboard learnt from your typing.",
-  "Emoji cannot be searched by name yet, and the list of mistakes you correct is only kept: nothing is corrected from it, and eusync does not carry it.",
+  "Emoji cannot be searched by name yet. Correcting your own repeated slips for you is new, and eusync carrying that list between two real devices has not been tried.",
   "eusafe's sealed backups do not include the words yet: use Save a copy.",
   "No voice typing of its own. There is no computer version."
  ],
@@ -170,7 +174,13 @@
     "A new install could stop working at its first start and stay so. Fixed.",
     "The emoji page is one list now, your recent ones first, a heading for each kind, and the row of icons at the top follows as you move. Preferences can give the pages back. Searching emoji by name is not there yet.",
     "Bring in the words you added to Gboard: Your words, Bring in your words from Gboard, and the file Gboard's Export makes. It shows what would come before it writes, and Undo takes it back. What Gboard learnt from your typing stays in Gboard: no app can read it.",
-    "The keyboard notes the slips you keep putting right yourself and lists them on Your words. It does not correct them for you yet.",
+    "The slips you keep putting right yourself: the next time you type one, what you meant is first on the strip. After three corrections of your own the keyboard corrects it for you; backspace puts back what you typed and counts against it. Your words lists each, with a switch and Forget.",
+    "A real word in any of your languages is never changed for you by that list, and nothing from it is offered or noted in a password field. With Carry with eusync on, the list travels to your other devices with your words.",
+    "The strip above the keys is as high as Gboard's, so the keyboard's top is where it was too.",
+    "Japanese on QWERTY has Gboard's rows: ー at the end of the second row, and 、 ? 。 ◀ ▶ beside the space bar.",
+    "Sliding along the strip while holding a word no longer writes a word from the list above it. Let go on the bin to forget the word.",
+    "The text emoticons stand four across and whole. They used to lie over one another, some of them in pieces.",
+    "A Japanese sentence in rōmaji no longer starts as Latin letters when the keyboard had put a capital first.",
     "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
    ]
   },

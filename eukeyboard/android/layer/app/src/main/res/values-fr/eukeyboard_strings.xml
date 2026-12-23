@@ -16,7 +16,7 @@
     <string name="eu_words_every_language">toutes les langues</string>
     <string name="eu_words_learn_after">Apprendre un mot après</string>
     <string name="eu_words_carry">Transporter avec eusync</string>
-    <string name="eu_words_carry_about">Permet à eusync, et à lui seul, de porter ces fichiers vers vos autres appareils et d\'apporter les leurs ici : vos mots, et ce que le japonais apprend de vos choix. Désactivé : ils ne quittent jamais ce téléphone.</string>
+    <string name="eu_words_carry_about">Permet à eusync, et à lui seul, de porter ces fichiers vers vos autres appareils et d\'apporter les leurs ici : vos mots, les fautes que vous corrigez souvent, et ce que le japonais apprend de vos choix. Désactivé : ils ne quittent jamais ce téléphone.</string>
     <string name="eu_words_where">Ce téléphone écrit %1$s</string>
     <string name="eu_words_kept_toast">Gardé : %1$s</string>
     <string name="eu_words_keep_spoken">Garder ce mot pour de bon</string>

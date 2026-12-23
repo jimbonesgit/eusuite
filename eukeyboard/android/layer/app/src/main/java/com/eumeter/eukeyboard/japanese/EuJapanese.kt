@@ -65,6 +65,16 @@ object EuJapanese {
     @JvmStatic
     fun typing(): Boolean = japanese && !plain && MozcEngine.state == MozcEngine.State.READY
 
+    /**
+     * True while a Japanese keyboard is shown and Mozc composes or is about to (still being read in): the keyboard
+     * does not put a capital on by itself. A capital reaches Mozc as "this word is Latin", so a keyboard shown
+     * shifted while Mozc was loading turned the whole first word into Latin letters (seen on the emulator twice).
+     */
+    @JvmStatic
+    fun noCapitals(): Boolean = japanese && !plain && MozcEngine.state.let {
+        it == MozcEngine.State.READY || it == MozcEngine.State.LOADING || it == MozcEngine.State.IDLE
+    }
+
     /** True while a Japanese keyboard is shown, with or without Mozc: nothing is swiped on it. */
     @JvmStatic
     fun shown(): Boolean = japanese

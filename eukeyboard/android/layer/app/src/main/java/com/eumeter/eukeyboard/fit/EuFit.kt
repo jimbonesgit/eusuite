@@ -34,6 +34,9 @@ object EuFit {
     const val BOTTOM = 0.04669f; const val BOTTOM_LAND = 0.025f
     const val GAP = 0.03527f; const val GAP_LAND = 0.0485f
     const val SIDE = 0.08f
+    /** The strip above the keys: HeliBoard's on a phone held upright, and Gboard's (measured: see docs/EUKEYBOARD.md §15). */
+    const val STRIP_OWN_DP = 40f
+    const val STRIP_DP = 47f
 
     // the ranges of HeliBoard's sliders (AppearanceScreen): a default outside one could not be set back by hand
     private val HEIGHT = 0.3f..1.5f

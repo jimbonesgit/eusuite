@@ -5,8 +5,13 @@ import android.content.Context
 import android.os.SystemClock
 import com.eumeter.common.CarryJournal
 import com.eumeter.common.SafeFile
+import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
+import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.utils.getSecondaryLocales
+import helium314.keyboard.latin.utils.locale
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -33,25 +38,44 @@ import java.util.concurrent.Executors
  * [reverted]: the keyboard corrected a word and the person took the correction back with backspace. One against the
  * pair, if there is such a pair.
  *
- * OFFERING what was meant, and correcting to it, is NOT wired yet: [meant] answers at once from memory and nothing
- * in HeliBoard asks it. See docs/EUKEYBOARD.md.
+ * OFFERING AND CORRECTING ([place], asked by HeliBoard's Suggest for every word being typed; it answers from memory
+ * and never waits). A pair corrected once puts what was meant on the strip the next time the form is typed. The
+ * keyboard puts it in by itself only when [MistakeStore.learnt] says so AND:
+ *  - HeliBoard would let a correction happen at all here (auto-correction on, a word being typed and not one gone
+ *    back into, no digit in it, not mostly capitals): [place] is told, it does not decide;
+ *  - what was typed is not a word the dictionaries in use, the person's words or their typing history know;
+ *  - what was typed is not a word of ANY language switched on for this keyboard ([cleared]): looked up in the
+ *    background in each language's own list, and until that has answered for a form, the form is only offered.
+ * A correction made here is taken back with backspace as any of HeliBoard's is, and that ([reverted]), or pressing
+ * what was typed on the strip instead ([picked]), counts against the pair. The keyboard's own correction is never
+ * counted as one of the person's ([corrected]).
  *
- * The files: `files/here/mistakes/<device>.jsonl`, on this phone only for now ([CARRIED]). The family door lets
- * eusync write `words/` and `japanese/` and nothing else, and it is not loosened without a test; when it is, set
- * [CARRIED] and the folder moves under `files/carry/` by itself.
+ * Suggestions are not asked for at all in a password field or a field without suggestions, so nothing is offered or
+ * made there; [place] looks at the password flag itself as well.
+ *
+ * The files: `mistakes/<device>.jsonl` beside the words, under `files/carry/`, where eusync may carry them through
+ * the family door while "Carry with eusync" is on ([CARRIED]). What was written under `files/here/` before that
+ * moves over by itself.
  */
 object EuMistakes {
     private const val TAG = "EuMistakes"
     private const val PREFS = "eu-mistakes"
-    /** False: the pairs stay on this phone. True (with `mistakes/` let through the family door): beside the words, carried. */
-    const val CARRIED = false
+    /** True: the pairs sit beside the words under `files/carry/`, and `mistakes/` is let through the family door. */
+    const val CARRIED = true
     /** How long a word taken back waits for the word that replaces it. */
     const val WINDOW_MS = 60_000L
 
     private val io by lazy { Executors.newSingleThreadExecutor { Thread(it, "eumistakes").apply { priority = Thread.NORM_PRIORITY - 1 } } }
     @Volatile private var store: MistakeStore? = null
-    /** "lang|typed" → meant, for every learnt pair: read while typing, made again off the main thread. */
-    @Volatile private var learntNow: Map<String, String> = emptyMap()
+    /** "lang|typed" → what the strip is given: read while typing, made again off the main thread. */
+    @Volatile private var offers: Map<String, MistakeStore.Offer> = emptyMap()
+    /** The typed forms ("lang|typed") found to be a word of no language switched on: only these are ever corrected. */
+    @Volatile private var cleared: Set<String> = emptySet()
+    /** "lang|typed" → the words the keyboard is not to make of it, HeliBoard's own correction included (MistakeStore.refusedNow). */
+    @Volatile private var refused: Map<String, Set<String>> = emptyMap()
+    /** What [cleared] was asked for: the forms and the languages. Asked again only when either changes. */
+    private var asked: Pair<Set<String>, List<Locale>>? = null    // only on the io thread
+    @Volatile private var app: Context? = null
 
     private class Held(val typed: String, val expect: String?, val at: Long)
     @Volatile private var held: Held? = null
@@ -74,7 +98,7 @@ object EuMistakes {
         store ?: run {
             val c = context.applicationContext
             if (CARRIED) guarded("move") { fold(File(here(c), MistakeStore.KIND), File(root(c), MistakeStore.KIND)); File(here(c), MistakeStore.KIND).deleteRecursively() }
-            MistakeStore(root(c), EuWords.device(c)).also { it.learnAfter = learnAfter(c); store = it }
+            MistakeStore(root(c), EuWords.device(c)).also { it.learnAfter = learnAfter(c); store = it; if (app == null) app = c }
         }
     }
 
@@ -82,25 +106,119 @@ object EuMistakes {
         try { block() } catch (e: Throwable) { Log.e(TAG, "$what failed: ${e.javaClass.simpleName}") }
     }
 
-    private fun look() { learntNow = store?.learntNow().orEmpty() }
+    /**
+     * What stands is read into memory, and the forms the keyboard might correct are looked up in every language
+     * switched on: in each one's dictionary, and among the person's own words. Until that has answered, and whenever
+     * it could not be found out (the languages not known, a list not readable), nothing is cleared.
+     */
+    private fun look() {
+        val c = app
+        // a word the person has since forgotten is not offered back to them by this road
+        val words = c?.let { runCatching { EuWords.store(it) }.getOrNull() }
+        val now = store?.offersNow().orEmpty().filterValues { o -> words == null || !(words.forgotten(o.meant) || words.forgotten(o.meant.lowercase(Locale.ROOT))) }
+        offers = now
+        refused = store?.refusedNow().orEmpty()
+        if (c == null) return
+        val forms = now.filterValues { it.correct }.keys
+        val locales = languages()
+        if (locales == null) { cleared = emptySet(); asked = null; return }
+        val ask = forms to locales
+        if (asked == ask) return
+        asked = ask
+        cleared = cleared intersect forms
+        if (forms.isEmpty()) return
+        val typed = forms.mapTo(HashSet()) { it.substringAfter('|') }
+        com.eumeter.eukeyboard.swipe.EuSwipe.wordsAmong(c, locales, typed) { real ->
+            io.execute {
+                guarded("cleared") {
+                    if (asked != ask) return@guarded                       // asked again meanwhile: that answer will come
+                    if (real == null) { cleared = emptySet(); asked = null; return@guarded }
+                    val words = EuWords.store(c)
+                    val langs = locales.map(::lang).distinct()
+                    cleared = forms.filterTo(HashSet()) { f ->
+                        val t = f.substringAfter('|')
+                        t !in real && langs.none { words.find(t, it)?.known == true }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Every language switched on for this keyboard, the second languages of a layout too. Null when it cannot be known. */
+    private fun languages(): List<Locale>? = runCatching {
+        SubtypeSettings.getEnabledSubtypes(true).flatMap { listOf(it.locale()) + getSecondaryLocales(it.extraValue) }.distinct()
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** The languages changed (one switched on or off): what was cleared is asked again. */
+    @JvmStatic fun languagesChanged() { io.execute { guarded("languages") { look() } } }
 
     /** A password field, an incognito field, a field that asks not to be learnt from. Not knowing counts as yes. */
     private fun secret(): Boolean = runCatching { Settings.getValues().mIncognitoModeEnabled }.getOrDefault(true)
 
-    /** Reads the files in the background, so [meant] can answer. Not called by anything yet. */
+    /** Reads the files in the background, so [place] can answer. Cheap to call often: the files are read again only when one changed. */
     @JvmStatic fun start(context: Context?) {
         val c = context?.applicationContext ?: return
-        io.execute { guarded("start") { store(c); look() } }
+        app = c
+        io.execute { guarded("start") { store(c).refresh(); look() } }
     }
+
+    /** A field where nothing is to be shown of what was learnt: a password. Not knowing counts as yes. */
+    private fun password(): Boolean = runCatching { Settings.getValues().mInputAttributes.mIsPasswordField }.getOrDefault(true)
+
+    /**
+     * Asked by Suggest for the word being typed, with the suggestions as they stand ([list], without the typed
+     * word; its first is what HeliBoard would correct to when [ownAuto]). Puts what the person means by [typed]
+     * into [list] and says whether the keyboard is to correct: see the class comment. [shape] is the typed word
+     * with the capital the keyboard would give it. [mayCorrect]: HeliBoard would let a correction happen here.
+     * [typedKnown]: a dictionary in use, the person's words or their history know what was typed. [meantKnown]:
+     * whether they know a word (asked only before correcting: a pair that came from another device is not taken on
+     * its word alone).
+     */
+    @JvmStatic fun place(list: ArrayList<SuggestedWordInfo>, typed: String?, shape: String?, locale: Locale?,
+                         ownAuto: Boolean, mayCorrect: Boolean, typedKnown: Boolean, meantKnown: (String) -> Boolean): Boolean {
+        try {
+            if (typed.isNullOrEmpty() || locale == null || password()) return ownAuto
+            val key = lang(locale) + "|" + typed.lowercase(Locale.ROOT)
+            // a correction the person took back, or switched off on the page, is not made again by HeliBoard's own hand
+            val no = refused[key]
+            val ownAuto = ownAuto && !(no != null && list.firstOrNull()?.mWord?.lowercase(Locale.ROOT)?.let { it in no } == true)
+            val offer = offers[key] ?: return ownAuto
+            val word = MistakeStore.shaped(offer.meant, shape?.takeIf { it.isNotEmpty() } ?: typed)
+            val at = list.indexOfFirst { it.mWord == word }
+            val p = MistakeStore.placing(offer, at, list.size, ownAuto, mayCorrect, typedKnown, key in cleared) { meantKnown(word) }
+            if (p.at < 0) return p.correct
+            val info = if (at >= 0) list.removeAt(at) else SuggestedWordInfo(word, "", SuggestedWordInfo.MAX_SCORE - 1,
+                SuggestedWordInfo.KIND_CORRECTION, Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE)
+            list.add(p.at, info)
+            return p.correct
+        } catch (e: Throwable) {
+            Log.e(TAG, "place failed: ${e.javaClass.simpleName}")
+            return ownAuto
+        }
+    }
+
+    /** The keyboard itself made a word into another (an auto-correction): not a correction of the person's, so nothing is held. */
+    @JvmStatic fun corrected() { held = null }
 
     /** A word on the strip was chosen while [typed] was being typed. */
     @JvmStatic fun picked(typed: String?, chosen: String?) {
         guarded("picked") {
             held = null
             if (typed.isNullOrEmpty() || chosen.isNullOrEmpty() || secret()) return
+            // what was typed was pressed on the strip where the keyboard was about to correct it: one against that pair
+            if (typed == chosen) { against(typed); return }
             if (MistakeStore.pair(typed, chosen) == null) return
             held = Held(typed, chosen, SystemClock.elapsedRealtime())
         }
+    }
+
+    /** [typed] was kept as it is where a pair of ours would have corrected it: counted against the pair, in the language being typed. */
+    private fun against(typed: String) {
+        val c = app ?: return
+        val l = runCatching { lang(helium314.keyboard.latin.RichInputMethodManager.getInstance().currentSubtypeLocale) }.getOrNull() ?: return
+        val key = l + "|" + typed.lowercase(Locale.ROOT)
+        val o = offers[key]?.takeIf { it.correct && key in cleared } ?: return
+        io.execute { guarded("against") { if (store(c).reverted(typed, o.meant, l)) look() } }
     }
 
     /** Backspace went into [word] (as it stood before this press). */
@@ -137,7 +255,7 @@ object EuMistakes {
                     val words = EuWords.store(c)
                     fun own(w: String) = words.find(w, l)?.known == true || words.find(w.lowercase(locale), l)?.known == true
                     val r = store(c).count(h.typed, word, l, typedIsWord = typedInMain || own(h.typed), meantIsWord = meantInMain || own(word), autoCapitalized = autoCapitalized)
-                    if (r == MistakeStore.Counted.NOW_LEARNT) look()
+                    if (r != MistakeStore.Counted.NOT_A_PAIR && r != MistakeStore.Counted.FULL) look()
                 }
             }
         }
@@ -154,15 +272,18 @@ object EuMistakes {
         }
     }
 
-    /**
-     * What the person means by [typed] in [locale], if a learnt pair says so; else null. Answers from memory, at
-     * once (empty until [start] or the first count has read the files). NOT asked by HeliBoard yet.
-     */
-    @JvmStatic fun meant(typed: String?, locale: Locale?): String? {
-        val t = typed?.takeIf { it.isNotEmpty() } ?: return null
-        val m = learntNow[lang(locale ?: return null) + "|" + t.lowercase(Locale.ROOT)] ?: return null
-        return runCatching { MistakeStore.shaped(m, t) }.getOrNull()
+    /** Switched off or on again, from the page. [then] is told once it is written. */
+    fun switch(context: Context, m: MistakeStore.Mistake, off: Boolean, then: (() -> Unit)? = null) {
+        val c = context.applicationContext
+        io.execute {
+            guarded("switch") { store(c).switch(m, off); look() }
+            then?.invoke()
+        }
     }
+
+    /** What the page says of a pair: whether the keyboard makes the correction by itself as things stand. */
+    fun makes(context: Context, m: MistakeStore.Mistake): Boolean =
+        store(context).learnt(m) && offers[m.lang + "|" + m.typed]?.let { it.correct && it.meant == m.meant } == true && (m.lang + "|" + m.typed) in cleared
 
     /** Every pair, for the page (off the main thread). */
     fun all(context: Context): List<MistakeStore.Mistake> = store(context).all()

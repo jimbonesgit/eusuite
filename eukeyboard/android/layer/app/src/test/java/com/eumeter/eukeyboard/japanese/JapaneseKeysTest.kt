@@ -14,7 +14,15 @@ class JapaneseKeysTest {
         for (c in "abcxyzABCXYZ") assertEquals(c, letters(c))
         for (c in "-,.!?") assertEquals(c, letters(c))
         for (c in " \n@/:;()\"'#%&*+=<>[]{}~^_|\\`$") assertNull("$c", letters(c))
-        for (c in "éàçあ日ー、") assertNull("$c", letters(c))
+        for (c in "éàçあ日・「") assertNull("$c", letters(c))
+    }
+
+    @Test fun `the signs the romaji keyboard shows are sent as the marks Mozc expects`() {
+        assertEquals('-', letters('ー')); assertEquals(',', letters('、')); assertEquals('.', letters('。'))
+        assertEquals('?', letters('？')); assertEquals('!', letters('！'))
+        assertEquals('-', letters('ー', composing = true))
+        // any other sign is not Mozc's
+        assertNull(letters('・')); assertNull(letters('「'))
     }
 
     @Test fun `a digit joins what is being composed and is plain by itself`() {

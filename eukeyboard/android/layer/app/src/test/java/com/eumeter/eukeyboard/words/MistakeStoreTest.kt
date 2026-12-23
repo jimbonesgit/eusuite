@@ -18,11 +18,13 @@ import java.nio.file.Files
 class MistakeStoreTest {
     private var clock = 1_800_000_000_000L
     private fun dir(): File = Files.createTempDirectory("eumistakes").toFile().also { it.deleteOnExit() }
-    private fun store(d: File, device: String = "phone") = MistakeStore(d, device) { clock++ }
+    private fun store(d: File, device: String = "phone") = MistakeStore(d, device) { clock++ }.also { dirs[it] = d }
     private fun MistakeStore.fix(typed: String, meant: String, lang: String = "en", typedIsWord: Boolean = false, meantIsWord: Boolean = true) =
         count(typed, meant, lang, typedIsWord, meantIsWord)
     private fun line(by: String, at: Long, typed: String, meant: String, lang: String, how: How, times: Int = 1, after: Long = 0, real: Boolean = false) =
         CarryJournal.line(MistakeStore.uid(lang, typed, meant), at, by, MistakeStore.data(Mistake(typed, meant, lang, how, times, real, after, "2026/12/01", "2026/12/21", at, by)))
+    private val dirs = HashMap<MistakeStore, File>()
+    private fun dirOf(s: MistakeStore) = dirs.getValue(s).path
     private fun fold(vararg files: Pair<String, String>) = MistakeStore.fold(files.asSequence(), clock)
 
     @Test fun belowTheThresholdNothingIsOffered() {
@@ -59,20 +61,163 @@ class MistakeStoreTest {
     @Test fun aCorrectionTakenBackCountsAgainst() {
         val s = store(dir())
         repeat(3) { s.fix("zorbelth", "zorbleth") }
-        assertTrue(s.reverted("zorbelth", "zorbleth"))            // no longer learnt
+        assertTrue(s.refusedNow().isEmpty())
+        assertTrue(s.reverted("zorbelth", "zorbleth"))
+        // and HeliBoard is not to make it on its own account either, until it is learnt again
+        assertEquals(mapOf("en|zorbelth" to setOf("zorbleth")), s.refusedNow())
+        // no longer made by the keyboard, still offered; one off the count and two more needed than before
         assertNull(s.meant("zorbelth", "en"))
+        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
         assertEquals(2, s.all().single().times)
+        assertEquals(1, s.all().single().undone)
+        repeat(2) { assertEquals(Counted.COUNTED, s.fix("zorbelth", "zorbleth")) }      // 4 of the 5 now needed
+        assertNull(s.meant("zorbelth", "en"))
         assertEquals(Counted.NOW_LEARNT, s.fix("zorbelth", "zorbleth"))
+        assertEquals("zorbleth", s.meant("zorbelth", "en"))
+        assertTrue(s.refusedNow().isEmpty())
         // taken back as the keyboard wrote it at the start of a sentence: the same pair
         assertTrue(s.reverted("Zorbelth", "Zorbleth", "en"))
+        assertEquals(2, s.all().single().undone)
         // a pair that is not there is not made by taking something back
         assertFalse(s.reverted("quimbel", "quimble"))
         assertEquals(1, s.all().size)
-        // down to nothing: not listed, and never below nothing
+    }
+
+    @Test fun takenBackThreeTimesItIsNeverMadeAgain() {
+        val s = store(dir())
+        repeat(3) { s.fix("zorbelth", "zorbleth") }
+        repeat(3) { s.reverted("zorbelth", "zorbleth") }
+        repeat(40) { s.fix("zorbelth", "zorbleth") }
+        assertNull(s.meant("zorbelth", "en"))
+        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
+        // and the same when the files are read again
+        assertNull(store(File(dirOf(s))).meant("zorbelth", "en"))
+        // forgotten and corrected again: a new start
+        s.forget(s.all().single())
+        repeat(3) { s.fix("zorbelth", "zorbleth") }
+        assertEquals("zorbleth", s.meant("zorbelth", "en"))
+    }
+
+    @Test fun takenBackToNothing() {
+        val s = store(dir())
+        s.fix("zorbelth", "zorbleth")
         repeat(5) { s.reverted("zorbelth", "zorbleth") }
+        // down to nothing: not listed, not offered, and never below nothing
         assertTrue(s.all().isEmpty())
+        assertNull(s.offer("zorbelth", "en"))
+        // what the page does not list holds nothing back
+        assertTrue(s.refusedNow().isEmpty())
         assertEquals(Counted.COUNTED, s.fix("zorbelth", "zorbleth"))
         assertEquals(1, s.all().single().times)
+    }
+
+    @Test fun offeredFromTheFirstCorrectionAndMadeAtTheThird() {
+        val s = store(dir())
+        assertNull(s.offer("zorbelth", "en"))
+        s.fix("zorbelth", "zorbleth")
+        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
+        assertEquals(MistakeStore.Offer("Zorbleth", false), s.offer("Zorbelth", "en"))
+        assertEquals(mapOf("en|zorbelth" to MistakeStore.Offer("zorbleth", false)), s.offersNow())
+        s.fix("zorbelth", "zorbleth")
+        assertFalse(s.offer("zorbelth", "en")!!.correct)
+        s.fix("zorbelth", "zorbleth")
+        assertEquals(MistakeStore.Offer("zorbleth", true), s.offer("zorbelth", "en"))
+        // never in another language, never for another form
+        assertNull(s.offer("zorbelth", "fr"))
+        assertNull(s.offer("zorbelht", "en"))
+    }
+
+    @Test fun whereItGoesOnTheStripAndWhenTheKeyboardCorrects() {
+        val learnt = MistakeStore.Offer("zorbleth", true)
+        val once = MistakeStore.Offer("zorbleth", false)
+        fun p(o: MistakeStore.Offer, already: Int = -1, size: Int = 3, ownAuto: Boolean = false, may: Boolean = true, typedKnown: Boolean = false, cleared: Boolean = true, meantKnown: Boolean = true) =
+            MistakeStore.placing(o, already, size, ownAuto, may, typedKnown, cleared) { meantKnown }
+        // learnt, and nothing in the way: first, and corrected to
+        assertEquals(MistakeStore.Placing(0, true), p(learnt))
+        assertEquals(MistakeStore.Placing(0, true), p(learnt, already = 2, ownAuto = true))
+        // corrected once or twice: first on the strip, never corrected to
+        assertEquals(MistakeStore.Placing(0, false), p(once))
+        // each of these alone keeps the keyboard from correcting; the word is still offered first
+        assertEquals(MistakeStore.Placing(0, false), p(learnt, may = false))           // auto-correction off, digits, capitals, a word gone back into
+        assertEquals(MistakeStore.Placing(0, false), p(learnt, typedKnown = true))     // what was typed is a word here
+        assertEquals(MistakeStore.Placing(0, false), p(learnt, cleared = false))       // or may be one in another language switched on
+        assertEquals(MistakeStore.Placing(0, false), p(learnt, meantKnown = false))    // what is meant is no word here (it came from elsewhere)
+        // HeliBoard is about to correct to another word: ours goes beside it, and HeliBoard's correction stands
+        assertEquals(MistakeStore.Placing(1, true), p(once, ownAuto = true))
+        assertEquals(MistakeStore.Placing(1, true), p(learnt, ownAuto = true, typedKnown = true))
+        assertEquals(MistakeStore.Placing(1, true), p(once, already = 2, ownAuto = true))
+        assertEquals(MistakeStore.Placing(0, true), p(once, already = -1, size = 0, ownAuto = true))
+        // HeliBoard corrects to the very word: nothing moves
+        assertEquals(MistakeStore.Placing(-1, true), p(once, already = 0, ownAuto = true))
+    }
+
+    @Test fun aPairSwitchedOffIsNeitherOfferedNorMadeAndStaysListed() {
+        val d = dir()
+        val s = store(d)
+        repeat(3) { s.fix("zorbelth", "zorbleth") }
+        assertTrue(s.switch(s.all().single(), true))
+        assertNull(s.offer("zorbelth", "en"))
+        assertTrue(s.offersNow().isEmpty())
+        assertTrue(s.all().single().off)
+        // and held against HeliBoard's own hand while it is off
+        assertEquals(mapOf("en|zorbelth" to setOf("zorbleth")), s.refusedNow())
+        // still counted while off, and still off
+        s.fix("zorbelth", "zorbleth")
+        assertEquals(4, s.all().single().times)
+        assertNull(s.offer("zorbelth", "en"))
+        // read again from the files: off
+        assertNull(store(d).offer("zorbelth", "en"))
+        // on again: made at once, it had its count
+        assertTrue(s.switch(s.all().single(), false))
+        assertEquals(MistakeStore.Offer("zorbleth", true), s.offer("zorbelth", "en"))
+        assertTrue(s.refusedNow().isEmpty())
+        // a pair that is not there cannot be switched
+        assertFalse(s.switch(Mistake("quimbel", "quimble", "en", How.COUNTED, 1, false, 0, "", "", 1, "phone"), true))
+    }
+
+    @Test fun theSwitchStandsOverACountByADeviceThatHadNotReadIt() {
+        // the phone switched the pair off at 2000; the tablet, which had not read that, counted on at 3000
+        val phone = line("phone", 1000, "zorbelth", "zorbleth", "en", How.COUNTED, 3) + "\n" +
+            CarryJournal.line(MistakeStore.uid("en", "zorbelth", "zorbleth"), 2000, "phone",
+                MistakeStore.data(Mistake("zorbelth", "zorbleth", "en", How.COUNTED, 3, false, 0, "2026/12/01", "2026/12/21", 2000, "phone", off = true, sw = 2000))) + "\n"
+        val tablet = line("tablet", 3000, "zorbelth", "zorbleth", "en", How.COUNTED, 7) + "\n"
+        val m = fold("phone.jsonl" to phone, "tablet.jsonl" to tablet).stands.values.single()
+        assertEquals(7, m.times)
+        assertTrue(m.off)
+        // switched on again later by the tablet: on
+        val on = CarryJournal.line(MistakeStore.uid("en", "zorbelth", "zorbleth"), 4000, "tablet",
+            MistakeStore.data(Mistake("zorbelth", "zorbleth", "en", How.COUNTED, 7, false, 0, "2026/12/01", "2026/12/21", 4000, "tablet", off = false, sw = 4000))) + "\n"
+        assertFalse(fold("phone.jsonl" to phone, "tablet.jsonl" to tablet + on).stands.values.single().off)
+        // a switch dated after its own line is not believed past the line's time; one without a time is no switch
+        val odd = CarryJournal.line(MistakeStore.uid("en", "quimbel", "quimble"), 500, "tablet",
+            org.json.JSONObject().put("typed", "quimbel").put("meant", "quimble").put("lang", "en").put("how", "counted").put("times", 3).put("off", true)) + "\n"
+        assertFalse(fold("tablet.jsonl" to odd).stands.values.single().off)
+    }
+
+    @Test fun aTakingBackStandsOverACountByADeviceThatHadNotReadIt() {
+        // the phone's correction was taken back at 2000; the tablet, which had not read that, counted on at 3000
+        val uid = MistakeStore.uid("en", "zorbelth", "zorbleth")
+        val phone = CarryJournal.line(uid, 2000, "phone",
+            MistakeStore.data(Mistake("zorbelth", "zorbleth", "en", How.COUNTED, 2, false, 0, "2026/12/01", "2026/12/21", 2000, "phone", undone = 1))) + "\n"
+        val tablet = line("tablet", 3000, "zorbelth", "zorbleth", "en", How.COUNTED, 4) + "\n"
+        val m = fold("phone.jsonl" to phone, "tablet.jsonl" to tablet).stands.values.single()
+        assertEquals(4, m.times)
+        assertEquals(1, m.undone)
+        // a figure past the stop is read as the stop, never more
+        val wild = CarryJournal.line(uid, 2000, "phone", MistakeStore.data(Mistake("zorbelth", "zorbleth", "en", How.COUNTED, 2, false, 0, "", "", 2000, "phone", undone = 99))) + "\n"
+        assertEquals(MistakeStore.UNDONE_STOP, fold("phone.jsonl" to wild).stands.values.single().undone)
+    }
+
+    @Test fun aSwitchFromBeforeAForgetDoesNotComeBack() {
+        val d = dir()
+        val s = store(d)
+        repeat(3) { s.fix("zorbelth", "zorbleth") }
+        s.switch(s.all().single(), true)
+        s.forget(s.all().single())
+        s.fix("zorbelth", "zorbleth")
+        assertFalse(s.all().single().off)
+        assertFalse(store(d).all().single().off)
+        assertEquals(MistakeStore.Offer("zorbleth", false), store(d).offer("zorbelth", "en"))
     }
 
     @Test fun forgetAndStartAgain() {
@@ -190,25 +335,24 @@ class MistakeStoreTest {
         assertEquals(2, s.all().size)
     }
 
-    @Test fun aRealWordNeedsThreeTimesAsMany() {
+    @Test fun aRealWordIsOfferedAndNeverMade() {
         val s = store(dir())
-        repeat(8) { assertEquals(Counted.COUNTED, s.fix("brolm", "broml", typedIsWord = true)) }
+        repeat(40) { s.fix("brolm", "broml", typedIsWord = true) }
         assertNull(s.meant("brolm", "en"))
-        assertEquals(Counted.NOW_LEARNT, s.fix("brolm", "brolm".replace("lm", "ml"), typedIsWord = true))
-        assertEquals("brolm".replace("lm", "ml"), s.meant("brolm", "en"))
+        assertEquals(MistakeStore.Offer("broml", false), s.offer("brolm", "en"))
         // once said to be a real word it stays one, whoever counts next
+        s.fix("brolm", "broml", typedIsWord = false)
         assertTrue(s.all().single().real)
-        s.reverted("brolm", "brolm".replace("lm", "ml"))
-        assertEquals(Counted.NOW_LEARNT, s.fix("brolm", "brolm".replace("lm", "ml"), typedIsWord = false))
-        assertEquals(9, s.all().single().times)
+        assertNull(s.meant("brolm", "en"))
     }
 
     @Test fun twoMeaningsForOneSlip() {
         val s = store(dir())
         repeat(3) { s.fix("zorbelth", "zorbleth") }
         repeat(2) { s.fix("zorbelth", "zorbelta") }
-        // not clearly ahead: neither is offered
+        // not clearly ahead: the first is offered, and the keyboard makes neither
         assertNull(s.meant("zorbelth", "en"))
+        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
         repeat(1) { s.fix("zorbelth", "zorbleth") }
         assertEquals("zorbleth", s.meant("zorbelth", "en"))
         // the list has both, the most corrected first

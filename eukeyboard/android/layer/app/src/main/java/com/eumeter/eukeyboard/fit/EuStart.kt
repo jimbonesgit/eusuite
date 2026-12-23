@@ -4,6 +4,9 @@ package com.eumeter.eukeyboard.fit
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.content.res.Resources
+import android.view.View
+import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
@@ -58,6 +61,20 @@ object EuStart {
         else -> own
     }
 
+    /**
+     * The file a keyboard's keys are read from (LayoutParser), given the one HeliBoard would read ([own]). Japanese
+     * on QWERTY, with the starting state "as in Gboard", is read from Gboard's romaji keyboard as measured: the
+     * second row begins at the edge and ends in ー, and the bottom row is 、 ? space 。 ◀ ▶. The subtype itself
+     * stays "Japanese on QWERTY", so nobody's switched-on keyboard changes its name; someone who chose other
+     * letters for Japanese, or a bottom row of their own, keeps them.
+     */
+    @JvmStatic fun layoutFor(type: String, language: String?, main: String?, own: String): String = when {
+        !gboard || language != "ja" || main != "qwerty" -> own
+        type == "MAIN" -> "eu_japanese_romaji"
+        type == "FUNCTIONAL" && (own == "eu_functional_keys" || own == "functional_keys") -> "functional_keys_japanese_romaji"
+        else -> own
+    }
+
     /** Whether the language key goes back to the first language (EuFit.next). */
     @JvmField @Volatile var base = true
 
@@ -92,6 +109,29 @@ object EuStart {
         Defaults.PREF_BOTTOM_PADDING_SCALE[at] = s?.bottom ?: if (landscape) 0f else 1f
         Defaults.PREF_KEY_GAP_SCALE[at] = s?.gap ?: 1f
         if (!landscape) Defaults.PREF_SIDE_PADDING_SCALE[0] = s?.side ?: 0f
+    }
+
+    /**
+     * The height of the strip above the keys, in px. HeliBoard's own everywhere but on a phone held upright with
+     * the starting state "as in Gboard": there it is Gboard's ([EuFit.STRIP_DP]), so the keyboard's top edge is
+     * where Gboard's is. It is not a setting of HeliBoard's, so there is no value of the person's to keep; with
+     * "as in HeliBoard" it is HeliBoard's 40 dp again.
+     */
+    @JvmStatic fun strip(res: Resources): Float {
+        val own = res.getDimension(R.dimen.config_suggestions_strip_height)
+        val d = res.displayMetrics.density
+        return if (gboard && kotlin.math.abs(own - EuFit.STRIP_OWN_DP * d) < 1f) EuFit.STRIP_DP * d else own
+    }
+
+    /** The strip's box ([container], strip_container.xml) is made as high as [strip] says. Never throws. */
+    @JvmStatic fun fitStrip(container: View?) {
+        try {
+            val lp = container?.layoutParams ?: return
+            val h = strip(container.resources).toInt()
+            if (lp.height != h) { lp.height = h; container.layoutParams = lp }
+        } catch (e: Throwable) {
+            Log.w(TAG, "the strip is left as high as it was: ${e.javaClass.simpleName}")
+        }
     }
 
     /** How many languages are switched on. Nothing switched on by hand means the phone's own languages are used. */

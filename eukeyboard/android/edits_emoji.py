@@ -88,3 +88,60 @@ def edits(edit, must, read, J, R):
          f"    Setting(context, {E}.PREF_ONE_LIST, R.string.eu_emoji_one_list, R.string.eu_emoji_one_list_summary) {{ // eukeyboard\n"
          f"        SwitchPreference(it, {E}.DEFAULT_ONE_LIST) {{ KeyboardSwitcher.getInstance().setThemeNeedsReload() }}\n"
          "    },\n")
+
+    # ── the text emoticons (":-)", the last category) stood on top of one another: eight across, each drawn at the
+    # size of an emoji, in a grid that gives every key one cell whatever its width (the grid is laid from the
+    # recents template, so a wider key in the parser changed nothing). A key two cells wide now takes two cells,
+    # in the list, on HeliBoard's page and among the recent ones alike: emoticons stand four across, and a label
+    # still too wide for its key is drawn smaller (HeliBoard's own flag). The file itself had three emoticons cut
+    # into nine pieces and two written with the escapes of an older format, shown as typed: put right.
+    P = J + "keyboard/internal/keyboard_parser/EmojiParser.kt"
+    edit(P, "a text emoticon's key is two emoji wide",
+         "            keyParams.mAbsoluteWidth = keyWidth\n",
+         "            keyParams.mAbsoluteWidth = if (params.mId.element == KeyboardElement.EMOJI_EMOTICONS) keyWidth * 2 else keyWidth // eukeyboard\n")
+    edit(P, "a text emoticon's label is made smaller to fit its key",
+         "            Key.LABEL_FLAGS_FONT_NORMAL,\n            params\n",
+         "            if (params.mId.element == KeyboardElement.EMOJI_EMOTICONS) Key.LABEL_FLAGS_FONT_NORMAL or Key.LABEL_FLAGS_AUTO_SCALE // eukeyboard\n"
+         "            else Key.LABEL_FLAGS_FONT_NORMAL,\n            params\n")
+    G = J + "keyboard/emoji/DynamicGridKeyboard.java"
+    edit(G, "a key wider than a cell takes the cells it covers",
+         "            int keyX0 = getKeyX0(index);\n"
+         "            int keyY0 = getKeyY0(index);\n"
+         "            int keyX1 = getKeyX1(index);\n"
+         "            int keyY1 = getKeyY1(index);\n"
+         "            gridKey.updateCoordinates(keyX0, keyY0, keyX1, keyY1);\n"
+         "            index++;\n"
+         "        }\n",
+         "            // eukeyboard: a key wider than a cell (a text emoticon) takes the cells it covers, all in one row\n"
+         "            int span = Math.min(Math.max(1, Math.round(gridKey.getWidth() / (float) mHorizontalStep)), Math.max(1, mColumnsNum));\n"
+         "            if (span > 1) {\n"
+         "                int tried = 0;\n"
+         "                while (!euFits(index, span) && tried++ < 2 * mColumnsNum) index++;\n"
+         "                if (!euFits(index, span)) span = 1;\n"
+         "                else wide = true;\n"
+         "            }\n"
+         "            int keyX0 = getKeyX0(index);\n"
+         "            int keyY0 = getKeyY0(index);\n"
+         "            int keyX1 = getKeyX1(index + span - 1);\n"
+         "            int keyY1 = getKeyY1(index);\n"
+         "            gridKey.updateCoordinates(keyX0, keyY0, keyX1, keyY1);\n"
+         "            index += span;\n"
+         "        }\n"
+         "        mEuRows = wide ? (index - 1) / mColumnsNum + 1 : 0;\n")
+    edit(G, "the grid notes whether a wide key was placed",
+         "    private void updateCoordinates() {\n        int index = 0;\n",
+         "    private int mEuRows = 0; // eukeyboard: the rows in use when a wide key is among them, else 0\n\n"
+         "    private boolean euFits(final int index, final int span) { // eukeyboard\n"
+         "        final int column = index % mColumnsNum;\n"
+         "        if (column + span > mColumnsNum) return false;\n"
+         "        for (int i = 0; i < span; i++) if (mEmptyColumnIndices.contains(column + i)) return false;\n"
+         "        return true;\n"
+         "    }\n\n"
+         "    private void updateCoordinates() {\n        int index = 0;\n        boolean wide = false; // eukeyboard\n")
+    edit(G, "a grid with wide keys is as high as the rows they need",
+         "        final int count = mFixedRowCount ? mMaxKeyCount : mGridKeys.size();\n",
+         "        if (!mFixedRowCount && mEuRows > 0 && !mGridKeys.isEmpty()) return mEuRows * mVerticalStep; // eukeyboard\n"
+         "        final int count = mFixedRowCount ? mMaxKeyCount : mGridKeys.size();\n")
+    edit("app/src/main/assets/emoji/EMOTICONS.txt", "the text emoticons are whole, and written as they are typed",
+         ":\\'(\n:-\\\\\nO:-)\n:-[\n(╯°\n□°）\n╯︵\n┻━┻\n¯\\\\_\n(ツ)\n_/¯\n┬─┬\n︵ /(\n.□.\\\\",
+         ":'(\n:-\\\nO:-)\n:-[\n(╯°□°）╯︵ ┻━┻\n¯\\_(ツ)_/¯\n┬─┬ ︵ /(.□.\\)")

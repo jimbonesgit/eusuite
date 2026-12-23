@@ -16,7 +16,10 @@ password field, an incognito field, a field without suggestions, or over a slow 
 say what was taken back just before, and EuMistakes holds that in memory for a minute at most (and not at all
 while the incognito flag is up). Keep it so.
 
-Offering what was meant, and correcting to it, is not wired: nothing here touches Suggest.kt.
+Offering what was meant, and correcting to it (edits 6 and 7): Suggest asks EuMistakes.place for the word being
+typed, once, after HeliBoard has decided about its own correction. place is told whether HeliBoard would let a
+correction happen at all here; it never widens that. Suggestions are not asked for in a password field or a field
+without suggestions (InputLogic.performUpdateSuggestionStripSync), which the first must below stands on.
 """
 
 
@@ -84,3 +87,47 @@ def edits(edit, must, read, J, R):
          "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n",
          f"        if (event == DictionaryFacilitator.UnlearnEvent.BACKSPACE) {M}.takenBack(word) // eukeyboard\n"
          "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n")
+
+    # 6 ── what the person means by the word being typed: offered on the strip, and corrected to when the pair is learnt
+    S = J + "latin/Suggest.kt"
+    must(IL, "no suggestions are asked for where they are off (a password field among them)",
+         "        if (!settingsValues.needsToLookupSuggestions()) {\n")
+    must(S, "HeliBoard still refuses a correction for these words",
+         "            || wordComposer.hasDigits() // If the word has digits, we never auto-correct because it's likely the word was type with a lot of care")
+    edit(S, "HeliBoard's own decision about a correction is kept under another name",
+         "        val (allowsToBeAutoCorrected, hasAutoCorrection) = shouldBeAutoCorrected(\n",
+         "        val (allowsToBeAutoCorrected, euOwnAutoCorrection) = shouldBeAutoCorrected(\n")
+    edit(S, "the mistakes are asked what the person means by the word being typed",
+         "            typedWordFirstOccurrenceWordInfo\n"
+         "        )\n"
+         "        val typedWordInfo = SuggestedWordInfo(typedWordString, \"\", SuggestedWordInfo.MAX_SCORE,\n",
+         "            typedWordFirstOccurrenceWordInfo\n"
+         "        )\n"
+         "        // eukeyboard: a mistake the person often corrects. Offered first on the strip; corrected to only where\n"
+         "        // HeliBoard would let a correction happen (the same refusals as in shouldBeAutoCorrected), where what was\n"
+         "        // typed is no word any dictionary here knows, and where what is meant is one.\n"
+         f"        val hasAutoCorrection = {M}.place(suggestionsContainer, typedWordString, capitalizedTypedWord,\n"
+         "            mDictionaryFacilitator.currentLocale, euOwnAutoCorrection,\n"
+         "            isCorrectionEnabled && wordComposer.isComposingWord && !wordComposer.isResumed && !wordComposer.hasDigits()\n"
+         "                && !(wordComposer.isMostlyCaps && !wordComposer.isAllUpperCase) && trailingSingleQuotesCount == 0\n"
+         "                && mDictionaryFacilitator.hasAtLeastOneInitializedMainDictionary(),\n"
+         "            typedWordFirstOccurrenceWordInfo != null || mDictionaryFacilitator.isValidSpellingWord(typedWordString)\n"
+         "                || mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase(mDictionaryFacilitator.currentLocale))\n"
+         "        ) { mDictionaryFacilitator.isValidSpellingWord(it) || mDictionaryFacilitator.isValidSpellingWord(it.lowercase(mDictionaryFacilitator.currentLocale)) }\n"
+         "        val typedWordInfo = SuggestedWordInfo(typedWordString, \"\", SuggestedWordInfo.MAX_SCORE,\n")
+
+    # 7 ── the keyboard's own correction is not one of the person's: whatever was taken back before it is let go
+    edit(IL, "an auto-correction is not counted as a correction by hand",
+         "        if (stringToCommit != null) {\n"
+         "            final boolean isBatchMode = mWordComposer.isBatchMode();\n"
+         "            commitChosenWord(settingsValues, stringToCommit, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);\n",
+         "        if (stringToCommit != null) {\n"
+         "            final boolean isBatchMode = mWordComposer.isBatchMode();\n"
+         f"            if (!typedWord.equals(stringToCommit)) {M}.corrected(); // eukeyboard\n"
+         "            commitChosenWord(settingsValues, stringToCommit, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);\n")
+
+    # 8 ── read when the keyboard is shown (beside the words): the files, and the languages switched on
+    edit(J + "keyboard/KeyboardSwitcher.java", "the mistakes are read when the keyboard is shown",
+         "            com.eumeter.eukeyboard.words.EuWords.start(mLatinIME); // eukeyboard\n",
+         "            com.eumeter.eukeyboard.words.EuWords.start(mLatinIME); // eukeyboard\n"
+         f"            {M}.start(mLatinIME); // eukeyboard\n")

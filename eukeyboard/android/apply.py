@@ -461,6 +461,12 @@ def main(src, swipe, model_dir, mozc_out, release):
          "    val colorScheme = if (com.eumeter.eukeyboard.look.EuScheme.OURS) com.eumeter.eukeyboard.look.EuScheme.of(dark)\n    else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {")
     edit(T, "settings dark by default", "fun Theme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {",
          "fun Theme(dark: Boolean = true, content: @Composable () -> Unit) { // eukeyboard: dark by default, always")
+    # the settings are dark whatever the phone's mode, so the clock and the icons above them are always the pale
+    # ones: on a phone in light mode they were dark on dark, all but unreadable (seen on the emulator, 2026-12-23)
+    edit(J + "settings/SettingsActivity.kt", "the clock and icons above the settings are pale, as the pages are dark",
+         "        enableEdgeToEdge()\n",
+         "        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), // eukeyboard\n"
+         "            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))\n")
     for rel in (R + "values/platform-theme.xml", R + "values-v31/platform-theme.xml"):
         must(rel, "the settings window's theme", '<style name="platformActivityTheme"')
     # THE OPENING SCREEN IS ALWAYS DARK (Jim, 2026-12-23; docs/FAMILY_UI.md §19). HeliBoard's settings window names a
@@ -526,7 +532,7 @@ def main(src, swipe, model_dir, mozc_out, release):
     edit(IL, "no capitals by themselves while Mozc composes",
          "        if (!settingsValues.mAutoCap) return Constants.TextUtils.CAP_MODE_OFF;\n\n        final EditorInfo ei = getCurrentInputEditorInfo();\n",
          "        if (!settingsValues.mAutoCap) return Constants.TextUtils.CAP_MODE_OFF;\n"
-         f"        if ({JA}.typing()) return Constants.TextUtils.CAP_MODE_OFF; // eukeyboard\n\n"
+         f"        if ({JA}.noCapitals()) return Constants.TextUtils.CAP_MODE_OFF; // eukeyboard\n\n"
          "        final EditorInfo ei = getCurrentInputEditorInfo();\n")
     edit(IL, "HeliBoard does not take up a word under the caret while Mozc composes",
          "            final String currentKeyboardScript) {\n        // HACK: We may want to special-case some apps that exhibit bad behavior in case of\n",
@@ -665,6 +671,48 @@ def main(src, swipe, model_dir, mozc_out, release):
          "            final SharedPreferences prefs = mPrefs;\n            Log.i(TAG, \"loadSettings\");\n",
          "            final SharedPreferences prefs = mPrefs;\n            Log.i(TAG, \"loadSettings\");\n"
          f"            {FIT}.EuStart.refresh(context, prefs); // eukeyboard\n")
+    # the strip above the keys is not one of HeliBoard's settings but a fixed 40 dp: with the starting state "as in
+    # Gboard" it is as high as Gboard's on a phone held upright (EuStart.strip; measured, docs/EUKEYBOARD.md §15),
+    # so the top of the keyboard is where Gboard's is. Every place that read the height reads it there.
+    must(R + "values/config.xml", "the strip's own height is HeliBoard's 40 dp", '<dimen name="config_suggestions_strip_height">40dp</dimen>')
+    must(R + "layout/strip_container.xml", "the strip's box takes its height from that", 'android:layout_height="@dimen/config_suggestions_strip_height">')
+    STRIP = f"{FIT}.EuStart.strip"
+    edit(J + "latin/utils/FloatingKeyboardUtils.kt", "the strip's height is asked of the starting state (floating)",
+         "        else resources.getDimension(R.dimen.config_suggestions_strip_height).toInt()\n",
+         f"        else {STRIP}(resources).toInt() // eukeyboard\n")
+    edit(J + "latin/utils/ResourceUtils.java", "the strip's height is asked of the starting state (the other keyboards' height)",
+         "            return keyboardHeight - (int) res.getDimension(R.dimen.config_suggestions_strip_height);\n",
+         f"            return keyboardHeight - (int) {STRIP}(res); // eukeyboard\n")
+    edit(J + "latin/utils/InlineAutofillUtils.java", "the strip's height is asked of the starting state (what a password app fills in)",
+         "        final int height = context.getResources().getDimensionPixelSize(R.dimen.config_suggestions_strip_height);\n",
+         f"        final int height = (int) {STRIP}(context.getResources()); // eukeyboard\n")
+    edit(J + "latin/suggestions/SuggestionStripLayoutHelper.java", "the strip's height is asked of the starting state (the words)",
+         "        mSuggestionsStripHeight = res.getDimensionPixelSize(\n                R.dimen.config_suggestions_strip_height);\n",
+         f"        mSuggestionsStripHeight = (int) {STRIP}(res); // eukeyboard\n")
+    edit(J + "latin/suggestions/SuggestionStripView.kt", "the strip's height is asked of the starting state (the toolbar's keys)",
+         "resources.getDimension(R.dimen.config_suggestions_strip_height).toInt())\n",
+         f"{STRIP}(resources).toInt()) // eukeyboard\n")
+    edit(J + "latin/suggestions/SuggestionStripView.kt", "the strip's height is asked of the starting state (a pressed toolbar key)",
+         "resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f\n",
+         f"{STRIP}(resources) / 2.1f // eukeyboard\n")
+    edit(J + "keyboard/KeyboardSwitcher.java", "the strip's box is made that high",
+         "        mStripContainer = mCurrentInputView.findViewById(R.id.strip_container);\n",
+         "        mStripContainer = mCurrentInputView.findViewById(R.id.strip_container);\n"
+         f"        {FIT}.EuStart.fitStrip(mStripContainer); // eukeyboard\n")
+    edit(J + "keyboard/KeyboardSwitcher.java", "and again whenever a keyboard is shown (the choice may have changed)",
+         "            mCurrentInputView.setKeyboardTopPadding(newKeyboard.mTopPadding);\n",
+         f"            {FIT}.EuStart.fitStrip(mStripContainer); // eukeyboard\n"
+         "            mCurrentInputView.setKeyboardTopPadding(newKeyboard.mTopPadding);\n")
+
+    # Japanese on QWERTY is read from Gboard's romaji keyboard as measured (EuStart.layoutFor; docs/EUKEYBOARD.md §20)
+    LP = J + "keyboard/internal/keyboard_parser/LayoutParser.kt"
+    edit(LP, "the file a keyboard is read from is asked of the starting state",
+         "        val layoutName = if (layoutType == LayoutType.MAIN) params.mId.subtype.mainLayoutName\n"
+         "            else params.mId.subtype.layouts[layoutType] ?: Settings.readDefaultLayoutName(layoutType, context.prefs())\n",
+         "        val euOwnLayoutName = if (layoutType == LayoutType.MAIN) params.mId.subtype.mainLayoutName\n"
+         "            else params.mId.subtype.layouts[layoutType] ?: Settings.readDefaultLayoutName(layoutType, context.prefs())\n"
+         f"        val layoutName = {FIT}.EuStart.layoutFor(layoutType.name, params.mId.locale.language, params.mId.subtype.mainLayoutName, euOwnLayoutName) // eukeyboard\n")
+
     # the two defaults are read from EuStart where HeliBoard reads them (a var in Defaults itself made a class the
     # dexer refused)
     SV = J + "latin/settings/SettingsValues.java"
@@ -836,6 +884,23 @@ def main(src, swipe, model_dir, mozc_out, release):
     # ── forgetting a wrong word from the strip: a hold, then one press anywhere on that word ──
     # HeliBoard shows a bin on the held word and takes a press on the bin's own 24 dp only; a thumb misses it
     # (Jim, 2026-12-23: "just as important as adding words ... is removing a past typo").
+    # a held word can be dragged onto its bin, and a slide along the strip no longer picks a word from the further
+    # suggestions (EuStrip.drag)
+    edit(S, "a held word says it is held",
+         "            wordView.ellipsize = TextUtils.TruncateAt.END\n            val downOk = AtomicBoolean(false)\n            wordView.setOnTouchListener { _, motionEvent ->\n",
+         "            wordView.ellipsize = TextUtils.TruncateAt.END\n            val downOk = AtomicBoolean(false)\n"
+         f"            {W}.EuStrip.held(wordView, w) // eukeyboard\n"
+         "            wordView.setOnTouchListener { _, motionEvent ->\n"
+         f"                if ({W}.EuStrip.drag(motionEvent, this, true, {{ removeSuggestion(it) }}, {{}})) return@setOnTouchListener true // eukeyboard\n")
+    edit(S, "a held thing without a bin is not dragged",
+         "        if (showIcon) {\n            val icon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_BIN, context)!!\n",
+         f"        {W}.EuStrip.held(null, 0) // eukeyboard\n"
+         "        if (showIcon) {\n            val icon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_BIN, context)!!\n")
+    edit(S, "a slide along the strip with a word held goes to the bin, not into the further suggestions",
+         "    override fun onTouchEvent(motionEvent: MotionEvent): Boolean {\n        moreSuggestionsView.touchEvent(motionEvent)\n",
+         "    override fun onTouchEvent(motionEvent: MotionEvent): Boolean {\n"
+         f"        if ({W}.EuStrip.drag(motionEvent, this, false, {{ removeSuggestion(it) }}, {{ dismissMoreSuggestionsPanel() }})) return true // eukeyboard\n"
+         "        moreSuggestionsView.touchEvent(motionEvent)\n")
     edit(S, "the held word is the bin: a press anywhere on it forgets it",
          "                    if (0 < x && x < w && 0 < y && y < h) {\n", 
          "                    if (0 < x && x < wordView.width && 0 < y && y < wordView.height) { // eukeyboard (was the bin's own w and h)\n", count=2)
@@ -874,7 +939,7 @@ def main(src, swipe, model_dir, mozc_out, release):
     emoji = importlib.util.module_from_spec(spec); spec.loader.exec_module(emoji)
     emoji.edits(edit, must, read, J, R)
 
-    # ── the mistakes a person often corrects: recorded and listed, not yet corrected (edits_mistakes.py; §17) ──
+    # ── the mistakes a person often corrects: noted, listed, offered and corrected (edits_mistakes.py; §17, §19) ──
     spec = importlib.util.spec_from_file_location("edits_mistakes", os.path.join(here, "edits_mistakes.py"))
     mistakes = importlib.util.module_from_spec(spec); spec.loader.exec_module(mistakes)
     mistakes.edits(edit, must, read, J, R)
