@@ -185,6 +185,11 @@ pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
    Release builds would not hold it. I recommend yes: it is the one test that would have caught 23 December, and
    every other phone-and-computer path of eusync has the same gap.
 
+   **Answered 23 Dec ("all recs ok"):** 1 yes, built: every save asks eusync by itself, and eusafe asks once at
+   each unlock so the other device's change is fetched when you open it; quiet where eusync is absent or carries
+   no record (docs/EUSAFE.md §14.38). 2 stays as it is. 3 yes, built, in debug builds only
+   (docs/EUSYNC_SPEC.md §16).
+
 **B21. Filling on the phone** (23 December, rebuilt after it failed on your phone; docs/EUSAFE.md §14.39; say
 "fine" or name the number):
 1. eubrowser's own passwords (Firefox's) are off on the phone only while eusafe is the phone's autofill service,

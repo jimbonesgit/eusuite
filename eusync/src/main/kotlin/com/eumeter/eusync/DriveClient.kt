@@ -30,18 +30,19 @@ class DriveClient(
 
     val rest = DriveRest(
         tokenProvider = { token() },
-        invalidateToken = { GoogleAuthUtil.clearToken(context, it) },
+        invalidateToken = { if (!GoogleStandIn.on) GoogleAuthUtil.clearToken(context, it) },
         // Bind onto a network validated to reach the internet — the default
         // network can be a dead Wi-Fi while mobile data is fine.
+        // (a debug build told to: the same request at a stand-in on the test computer, [GoogleStandIn])
         openConnection = { url ->
-            (Net.viableNetwork(context)?.openConnection(url) ?: url.openConnection())
+            GoogleStandIn.open(url) ?: (Net.viableNetwork(context)?.openConnection(url) ?: url.openConnection())
                 as java.net.HttpURLConnection
         },
-        networkProblem = { Net.problem(context, background) },
+        networkProblem = { if (GoogleStandIn.on) null else Net.problem(context, background) },
     )
 
     private fun token(): String = try {
-        GoogleAuthUtil.getToken(context, account, "oauth2:$DRIVE_SCOPE")
+        if (GoogleStandIn.on) GoogleStandIn.TOKEN else GoogleAuthUtil.getToken(context, account, "oauth2:$DRIVE_SCOPE")
     } catch (e: UserRecoverableAuthException) {
         throw NeedsConsent(e.intent!!)
     }

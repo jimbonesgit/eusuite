@@ -4743,7 +4743,30 @@ most two asks and the lines are in the cloud with nothing else pressed; with eus
 eusync carrying no record, a save asks nothing and says nothing; a save followed by a lock within the settle time
 asks nothing.
 
-**Never tried.** Jim's phone and computer.
+**A phone and a computer, the whole real way** (2026-12-23, `eusync/tests/phone_computer.sh`,
+docs/EUSYNC_SPEC.md §16): the emulator (Android 17) with the debug eusync and eusafe, eusync carrying to a
+stand-in for Drive on this computer, and a computer's eusafe model over eusync-core's vault ask and pass, in a
+network with no way out. Nothing was pressed in eusync on either side at any point:
+
+| Step | What was seen |
+|---|---|
+| The computer makes a vault, Keep it with eusync | in the stand-in |
+| The phone's first page | "Open your vault on this phone": found through eusync by eusafe's own asks |
+| Bring page, a PIN, Get in from your other device | six figures on the phone 12 seconds after the press (§14.36) |
+| The figures typed at the computer | handed over; eusafe open on the phone 10 seconds later, the login in it |
+| A password changed on the computer, nothing else | in the stand-in by eusafe's own ask after the save |
+| eusafe closed and opened on the phone, the PIN | the new password shown; the entry had its second version within 7 seconds of the unlock |
+| A login added on the phone, nothing else | the phone's run log: "eusafe's ask, a run for its vault queued", then "sent"; at the computer once it looked |
+| Then nothing changed | no further ask in the phone's run log in the minute after |
+
+Those steps were first walked by hand through the script's helpers (the times above), then the script ran
+them alone: 13 of 13, the new password on the phone 9 seconds after the unlock, nine asks of the phone's eusync
+in the whole run and none in the 20 seconds watched at its end, 139 requests at the stand-in.
+
+**Never tried.** Jim's phone and computer. A phone that holds eusync's work back (the emulator ran every asked
+run within a second or two; a real phone in battery saving may not, and then the change leaves with eusync's
+next run as before). The computer's side with eusync's own window and socket: the run used eusync-core's ask
+and pass directly, as `HandoverFlowTest` does.
 
 ### 14.39 Filling on the phone: what Jim found, why, and what it is now, 2026-12-23
 

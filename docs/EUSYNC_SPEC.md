@@ -735,3 +735,60 @@ each asked run did.
 Not tried: the phone's half of this on a phone or an emulator. No test here runs the door's call or the work
 queue; `HandoverFlowTest` (eusafe-desktop) runs `VaultAsk` itself over a host that queues and says "running" as
 the real ones do.
+
+## 16. A stand-in for Google on the phone, in debug builds only (2026-12-23)
+
+Decisions B19.3 (Jim: "all recs ok"). The phone's eusync had never been run against anything: carrying needs a
+Google sign-in and Google's address, and nothing here may use either. So every path between a phone and a
+computer was tested as two computers. This is the missing piece, and nothing more than it.
+
+**In every build** (`eusync/src/main/…/GoogleStandIn.kt`): one nullable address, `GoogleStandIn.base`. Nothing
+in `src/main` sets it. While it is null, which is always in a release, the four places that read it do what they
+did: the worker's account is the signed-in one (`EusyncWorker`, `Looks`), `DriveClient` opens Google's address
+over the network it judged usable, with Google's token. While it is set, the worker's runs take a made-up
+account (never asked of Google's sign-in library), every Drive request goes to the same path at the stand-in,
+the token is a made-up word, a token is never invalidated at Google, and the "no usable network" judgment is
+skipped (the emulator's network is not the question).
+
+**In a debug build only** (`eusync/src/debug/`, not compiled into a release; publish-release.sh builds
+`assembleRelease`):
+
+- `TestDrive`, a receiver that only the shell may call (`android:permission="android.permission.DUMP"`):
+  `adb shell am broadcast -n com.eumeter.eusync/.TestDrive --es url http://10.0.2.2:<port> --es folder <id>`.
+  It takes only the emulator's name for its own computer (`http://10.0.2.2:`); with `folder` it puts a made-up
+  main record in eusync's list, carried in that folder; with no `url` it takes both away again.
+- It refuses, and says why, unless the device is an emulator (`Build.HARDWARE` ranchu or goldfish), no Google
+  account is signed in and eusync has no record but the made-up one. install-phone.sh puts debug builds on a
+  person's own phone: there a record pointed at an empty stand-in would be compared with nothing. `TestDriveStart`
+  (a provider, so that it runs before anything else of the process) puts the choice back at each start, on an
+  emulator only.
+- `res/xml/test_network.xml`: plain http to 10.0.2.2 and nowhere else.
+
+The made-up record has no folder of eumeter's behind it, so a run of the record itself fails and says so. What
+the stand-in is for needs none: an app's ask through the family door (eusafe's vault, §15) leaves the record
+alone and carries the app's folder, the whole real way: the seam's call, `VaultDoor`, the expedited work,
+`RoomSync.syncVault`, `SeamCarry`, `DriveRest`.
+
+**The stand-in** (`eusync/tests/standin_drive.py <port> [log]`): Drive v3 as eusync uses it, in memory, on
+127.0.0.1: list by parent, make a folder, multipart upload, media update, metadata, `alt=media`, trash, move,
+delete, the changes feed, and `/standin/tree` for a test to read. One folder to start with, id `made-up-record`.
+
+**The run** (`eusync/tests/phone_computer.sh`, through `scripts/eu-run --heavy`): the emulator with the debug
+eusync and eusafe, and a computer's eusafe (the real model, `PhoneAndComputerRun` in eusafe-desktop's tests)
+over eusync-core's real vault ask and vault pass, both carrying to the stand-in. All of it runs in a network of
+its own with no way out (`bwrap --unshare-net`), so the emulator's Android reaches nothing of Google's either.
+Android holds work that needs a network until it has checked the network against Google, so the script tells
+the emulator not to check (`captive_portal_mode 0`); and it takes the family apps the emulator's picture already
+holds off for the session, since one signed with another key owns the family's permissions.
+
+**Tested** (2026-12-23, Android 17 emulator): the script, 13 of 13, with nothing pressed in eusync: the phone's
+eusafe finds the computer's vault through eusync, gets in without the 24 words, shows a password changed on the
+computer after an unlock, and a login added on the phone reaches the computer (docs/EUSAFE.md §14.38 has the
+steps and times). The phone's run log names each of eusafe's asks and what its run did. A release compile
+(`:eusync:compileReleaseKotlin`, `processReleaseMainManifest`) holds `GoogleStandIn` and no `TestDrive`, in
+classes and manifest; the debug ones hold both. On the emulator, `TestDrive` given another address
+(`http://192.168.1.5:80`) answered "Google" and kept nothing.
+
+**Not tried.** The refusal on a real phone (it is three plain checks; no real phone was touched). A record's own
+run against the stand-in: the made-up record has no folder behind it, on purpose. eusync's screens, which still
+show Google's sign-in. A phone that holds expedited work back.

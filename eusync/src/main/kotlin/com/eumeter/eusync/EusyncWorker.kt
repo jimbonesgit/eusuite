@@ -22,7 +22,6 @@ import com.eumeter.eusync.core.DriveEndpoint
 import com.eumeter.eusync.core.Endpoint
 import com.eumeter.eusync.core.WalkSchedule
 import com.eumeter.eusync.core.WebDavClient
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -294,7 +293,7 @@ class EusyncWorker(
             // run proceeds regardless — nothing here depends on it.
             kotlinx.coroutines.delay(3_000)
         }
-        val account = GoogleSignIn.getLastSignedInAccount(applicationContext)?.account
+        val account = GoogleStandIn.account(applicationContext)
         var networkFailed = false
         // Did anything actually break? A run that ends in failure must not
         // report success: WorkManager's backoff is the only thing that

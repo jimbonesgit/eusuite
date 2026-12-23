@@ -3,7 +3,6 @@ package com.eumeter.eusync
 import android.content.Context
 import com.eumeter.eusync.core.CheapLook
 import com.eumeter.eusync.core.DriveFeed
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import java.io.File
 
 /**
@@ -19,7 +18,7 @@ object Looks {
     @Synchronized
     fun of(context: Context): CheapLook? = runCatching {
         val app = context.applicationContext
-        val account = GoogleSignIn.getLastSignedInAccount(app)?.account ?: return null
+        val account = GoogleStandIn.account(app) ?: return null
         // not the address itself: a short fingerprint is enough to tell one account's token from another's
         val id = java.security.MessageDigest.getInstance("SHA-256").digest(account.name.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
         cheap?.takeIf { who == id }?.let { return it }
