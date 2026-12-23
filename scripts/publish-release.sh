@@ -122,9 +122,13 @@ for m in "${DESK[@]}"; do
   elif stale "$d" "$m"; then LEFT+=("$(name_of "$m") computer: built $(date -r "$d" +%F), before its last change (build again)")
   else take "$d" "$(basename "$d")"; fi
 done
+# What the computer's build never reads does not make its package old: the phone's side, the notes, the tests, and
+# layer_comments.py (only euoffice/android/apply.py takes it; euoffice/desktop/apply.py names what it takes).
+EUOFFICE_PHONE_ONLY=(':(exclude)euoffice/android' ':(exclude)euoffice/branding/android' ':(exclude)euoffice/docs'
+                     ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*')
 d=$(ls -t euoffice/desktop/out/*.deb 2>/dev/null | head -1)
 if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
-elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice)" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
+elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice "${EUOFFICE_PHONE_ONLY[@]}")" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
 else take "$d" "$(basename "$d")"; fi
 
 # eubrowser, eumail, eutube and eushell for the computer: our layer and its installer, made from main as it stands

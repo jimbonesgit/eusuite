@@ -8,18 +8,34 @@ What is **not ready to test yet**: opening the computer's eusafe with the phone'
 answering of both ends is built and tested (docs/DEVICE_LINK.md §9), but none of it is wired into the apps yet. We test
 it after the link in step 5 works.
 
-## 0. Today's builds on both devices
+## 0. The release on both devices, through euinstaller
 
-Everything below needs today's eusafe and eusync. The release with them is not published yet (I ask at the end).
+Everything below needs release 2026-12-23.3 or later. From now on installing is euinstaller's job, not the
+scripts' (Jim, 2026-12-23).
 
-- **Computer, from the repo now:** `./install-desktop.sh eusafe eusync eubrowser eubooks eureferences`
-- **Phone, from the repo now, with the phone on USB:** `./install-phone.sh eusafe eusync eubooks eureferences eubrowser`
-- **Or, once the release is out:** euinstaller › **Updates** › **Check for updates**, on both.
+**If euinstaller is not on a device yet**, that one time only:
+- **Phone:** in the phone's browser open `https://github.com/jimbonesgit/eusuite/releases/latest/download/euinstaller.apk`
+  and install the file. Android asks once to let the browser install apps.
+- **Computer:** download `https://github.com/jimbonesgit/eusuite/releases/latest/download/euinstaller.deb`
+  and open it, or `sudo apt install ./euinstaller.deb` in the folder it came to.
 
-Then close and open eusafe and eusync on both, so the new versions run. (A running app keeps its old version.)
+**Then, on each device:**
+1. Open euinstaller › **Updates** › **Check for updates**.
+2. Press **Update all**. An app not on the device yet is under **Apps**: press **Get** on its page. For the steps
+   below the phone and the computer each need eusafe, eusync, eubrowser, eubooks and eureferences. eusafe and
+   eusync go on together: one without the other cannot sync passwords.
+3. **Phone:** Android asks once per app to confirm. Say yes to each.
+4. **Computer:** an app that is open is listed under "Ready, waiting for the app to be closed". Close it (eusync
+   and eumeter from their tray icon, Quit) and it goes on; then start it again from the menu.
+5. On the phone too, close and open eusafe and eusync, so the new versions run.
 
-**Check:** each script ends with one line per app saying "installed and checked". Any "NOT INSTALLED" or "NOT YET":
-send me that line.
+**Check:** on both devices, Updates shows nothing left to update and each of the five apps reads "Up to date".
+Anything that stays under Updates, says it could not be installed, or keeps waiting after the app is closed:
+send me the app's name and the words euinstaller shows.
+
+**If euinstaller itself cannot do it** (it does not open, or an app will not go on twice running), tell me before
+reaching for the scripts: that is a fault in euinstaller to put right, and the scripts stay only as the fallback
+(`./install-desktop.sh <apps>`, `./install-phone.sh <apps>` with the phone on USB).
 
 ## 1. Passwords on the computer and the phone
 
