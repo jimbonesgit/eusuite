@@ -69,13 +69,46 @@ object LinkFrames {
         else -> ch
     }
 
-    /** One line saying what a channel does, for its switch. */
+    /**
+     * How a channel is USED, said at its switch (Jim, 2026-12-23: "explain to users at the switches how one
+     * would use them not just these vague descriptions"): where to press on which device, and what then
+     * happens on the other. Only ways in that exist (docs/DEVICE_LINK.md §6); one line per direction.
+     */
     fun about(ch: String, phone: Boolean): String = when (ch) {
-        MSG -> "eumessages on both: messages show on the computer, replies typed there are sent from the phone."
-        OPEN -> if (phone) "A link or a page you send opens on the computer, and the computer's open here." else "A link or a page you send opens on the phone, and the phone's open here."
-        CLIP -> "Only text you choose to send: a tray item, a quick-settings tile, the share sheet. Never read on its own."
-        FILE -> "One file at a time, up to 50 MB, into a plain folder (Downloads › From phone, Download › From computer)."
-        CODE -> if (phone) "Codes eumessages sees arriving are offered to eubrowser's login fill on the computer." else "Codes arriving on the phone are offered to eubrowser's login fill here."
+        MSG ->
+            if (phone) "Needs eumessages on both. Messages arriving on this phone show in eumessages on the computer, and a reply typed there is sent from this phone."
+            else "Needs eumessages on both. Messages arriving on the phone show in eumessages here, and a reply typed here is sent from the phone."
+        OPEN ->
+            if (phone) "To the computer: on a page in any browser or app, Share › Send to computer. It opens in the computer's browser at once " +
+                "(with Clipboard on too, it asks first: open it there or copy it there). euweather (a place's menu) and eumaps (a place's card) have Open on computer too.\n" +
+                "From the computer: in eubrowser, the ≡ menu › Open on phone. A notification arrives here, and a tap on it opens the page."
+            else "To the phone: in eubrowser, the ≡ menu › Open on phone. A notification arrives on the phone, and a tap on it opens the page.\n" +
+                "From the phone: on a page in any browser or app, Share › Send to computer. It opens here in your browser at once."
+        CLIP ->
+            if (phone) "To the computer: select text in any app, Share › Send to computer. Or copy it and tap the quick-settings tile " +
+                "Send clipboard to computer (add it once: pull the quick settings down, Edit, drag the tile in). Then paste on the computer.\n" +
+                "From the computer: eusync's tray icon › Send clipboard to phone. Then paste here.\n" +
+                "Only text you send. The clipboard is never read on its own."
+            else "To the phone: copy text, then eusync's tray icon › Send clipboard to phone, or Send clipboard below once linked. Then paste on the phone.\n" +
+                "From the phone: select text, Share › Send to computer, or the quick-settings tile Send clipboard to computer. Then paste here.\n" +
+                "Only text you send. The clipboard is never read on its own."
+        FILE ->
+            if (phone) "To the computer: on a photo or file in Gallery or any app, Share › Send to computer (eusync's icon among the apps: " +
+                "slide the row along or press More when it is not among the first. Android may also offer the computer by its name at the top). Or eufiles › a file's menu › Send to computer. " +
+                "It lands in the computer's Downloads › From phone.\n" +
+                "From the computer: eusync's tray icon › Send a file to phone…, or eufiles › a file's menu › Send to phone. " +
+                "It lands here in Download › From computer.\n" +
+                "Up to 50 MB each."
+            else "To the phone: eusync's tray icon › Send a file to phone…, Send a file… below once linked, or eufiles › a file's menu › Send to phone. " +
+                "It lands in the phone's Download › From computer.\n" +
+                "From the phone: on a photo or file in Gallery or any app, Share › Send to computer, or eufiles › a file's menu › Send to computer. " +
+                "It lands here in Downloads › From phone.\n" +
+                "Up to 50 MB each."
+        CODE ->
+            if (phone) "Needs eumessages here and eubrowser on the computer. When a sign-in code arrives in a message on this phone, " +
+                "click the site's code box in eubrowser on the computer: Code from your phone is offered under it, for 5 minutes."
+            else "Needs eumessages on the phone and eubrowser here. When a sign-in code arrives in a message on the phone, " +
+                "click the site's code box in eubrowser: Code from your phone is offered under it, for 5 minutes."
         else -> ""
     }
 

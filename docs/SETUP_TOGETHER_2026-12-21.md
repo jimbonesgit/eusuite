@@ -177,9 +177,18 @@ it is used; and with nothing paired the page has **Open Bluetooth settings**.)
 4. Both show six digits, at the top of that same Nearby page (the computer's window comes forward; on the phone, if
    eusync is not in front, a notice comes over what is). If they match: **Same code on the computer** on the phone,
    **Same code** on the computer. Either order.
-5. Switch on at **both** ends what to try (all start off): Open on the other device, Clipboard, Files, One-time codes.
+5. **Sound first** (new, after "audio went from phone to comp, even for like a phone call"): pairing in Bluetooth
+   settings is what let the phone use the computer as a speaker and for calls; the link never needed it.
+   - Computer, the Nearby page: **Play the phone's sound and calls through this computer** is off. Leave it off: while
+     eusync runs, the computer closes the phone's music and call connections whenever the phone opens them.
+   - Phone, for good (also when eusync is closed): Settings › Connections › Bluetooth › the gear beside the computer's
+     name › **Calls** off and **Audio** off. The phone's Nearby page has a button to those settings.
+   - Then play something on the phone and, if you can, take a call: the sound must stay on the phone (or your
+     headphones). Tell me if any reaches the computer, and for how long. With your two-device headphones on: music on
+     the computer, then a call on the phone; tell me what the headphones did. Our link must change nothing there.
+6. Switch on at **both** ends what to try (all start off): Open on the other device, Clipboard, Files, One-time codes.
    Under each switch is how it is used, both directions.
-6. Try, one by one:
+7. Try, one by one:
    - phone browser › Share › **Send to computer**: the page opens on the computer;
    - computer: copy text › tray › **Send clipboard to phone**: "Copied from <computer>" on the phone;
    - phone: Gallery › a photo › Share. Two places to look. At the top, among the people and devices Android offers

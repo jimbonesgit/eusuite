@@ -69,8 +69,13 @@ object NearbyActions {
  * Needs no account.
  */
 @Composable
-fun NearbySection() {
-    val desk = Nearby.desk
+fun NearbySection(
+    desk: NearbyDesk = Nearby.desk,
+    /** The devices this computer is paired with; null = the helper could not be run. */
+    paired: () -> List<Pair<String, String>>? = { HelperWire.paired(Nearby.dataDir()) },
+    /** Opens the desktop's own Bluetooth settings; null where this computer has none we know how to open. */
+    bluetoothSettings: (() -> Unit)? = remember { if (com.eumeter.desk.BluetoothSettings.command() != null) ({ com.eumeter.desk.BluetoothSettings.open(); Unit }) else null },
+) {
     val state by desk.state.collectAsState()
     val note by desk.helperNote.collectAsState()
     val v by desk.version.collectAsState()
@@ -79,20 +84,21 @@ fun NearbySection() {
     val scope = rememberCoroutineScope()
     Surface(shape = EuShapes.Card, color = Surface1, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Nearby", style = MaterialTheme.typography.titleMedium)
+            // no heading of its own: the page's bar (Settings) or the fold's label (the welcome page) already says Nearby
             Text(
                 "This computer and your phone, joined over Bluetooth: no account and no network. " +
                     "eusync on the phone is the other end.",
                 style = MaterialTheme.typography.labelSmall, color = Muted,
             )
-            EuSwitchRow("Link with your phone", on, { desk.setOn(it) })
+            com.eumeter.look.EuSettingAnchor("Link with your phone") { EuSwitchRow("Link with your phone", on, { desk.setOn(it) }) }
             if (!on) return@Column
 
             // the phones this computer is paired with
             var phones by remember { mutableStateOf<List<Pair<String, String>>?>(emptyList()) }
             var looked by remember { mutableStateOf(false) }
-            LaunchedEffect(on) {
-                phones = withContext(Dispatchers.IO) { HelperWire.paired(Nearby.dataDir()) }
+            var look by remember { mutableStateOf(0) }
+            LaunchedEffect(on, look) {
+                phones = withContext(Dispatchers.IO) { paired() }
                 looked = true
             }
             val chosen = remember(v) { home.deviceAddr }
@@ -102,15 +108,36 @@ fun NearbySection() {
                     "This computer can't run the Bluetooth helper (it needs python3 with its dbus and gi modules, and BlueZ).",
                     style = MaterialTheme.typography.labelSmall, color = Muted,
                 )
-                phones!!.isEmpty() -> Text(
-                    "Pair the phone in this computer's Bluetooth settings first, then come back here.",
-                    style = MaterialTheme.typography.labelSmall, color = Muted,
-                )
+                phones!!.isEmpty() -> {
+                    // nothing to choose from yet: say what comes first, and lead there
+                    Text(
+                        "No device is paired with this computer yet. Pair your phone in this computer's Bluetooth settings first " +
+                            "(the phone's Bluetooth settings open, so it can be found), then press Look again.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (bluetoothSettings != null) FilledTonalButton(onClick = bluetoothSettings) { EuLabel("Open Bluetooth settings") }
+                        TextButton(onClick = { looked = false; look++ }) { EuLabel("Look again") }
+                    }
+                }
                 else -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((addr, name) in phones!!) FilterChip(
                         selected = addr == chosen,
                         onClick = { scope.launch(Dispatchers.IO) { if (addr == chosen) desk.choose("", "") else desk.choose(addr, name) } },
                         label = { EuLabel(name) },
+                    )
+                }
+            }
+
+            // THE PHONE'S SOUND: pairing in the system's Bluetooth settings also made this computer the phone's speaker
+            // and hands-free set (Jim, 2026-12-23: "audio went from phone to comp, even for like a phone call")
+            if (chosen.isNotBlank()) {
+                val audio = remember(v) { home.phoneAudio }
+                val phone = home.deviceName.ifBlank { "the phone" }
+                com.eumeter.look.EuSettingAnchor(PHONE_AUDIO_LABEL) {
+                    EuSwitchRow(
+                        PHONE_AUDIO_LABEL, audio, { desk.setPhoneAudio(it) },
+                        about = phoneAudioAbout(audio, phone),
                     )
                 }
             }
@@ -132,8 +159,8 @@ fun NearbySection() {
                 val there = state?.theirChs?.contains(ch) == true
                 val linked = state?.phase == com.eumeter.common.LinkSession.Phase.LINKED
                 val about = LinkFrames.about(ch, phone = false) +
-                    if (chOn && linked && !there) " On here; the phone has it off." else ""
-                EuSwitchRow(LinkFrames.label(ch), chOn, { desk.setChannel(ch, it) }, about = about)
+                    if (chOn && linked && !there) "\nOn here, off on the phone: it carries once it is on there too." else ""
+                com.eumeter.look.EuSettingAnchor(LinkFrames.label(ch)) { EuSwitchRow(LinkFrames.label(ch), chOn, { desk.setChannel(ch, it) }, about = about) }
             }
 
             if (state?.linked == true) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,22 +181,55 @@ fun NearbySection() {
     }
 }
 
-/** The six digits to compare, while a first link waits for the person: shown wherever eusync opens. */
+const val PHONE_AUDIO_LABEL = "Play the phone's sound and calls through this computer"
+
+/** What the sound switch does, said at it: what happens in each state, to which device only, and where it is switched off for good. */
+fun phoneAudioAbout(on: Boolean, phone: String): String =
+    (if (on) "On: eusync leaves it to $phone. Paired with this computer, a phone may send its music and its calls here, and this computer plays them."
+    else "Off: a phone paired with a computer may send its music and its calls to it. While eusync runs with Nearby on, " +
+        "this computer closes those two connections of $phone whenever they open, so its sound stays on the phone. " +
+        "A moment of sound may reach this computer first.") +
+        "\nOnly $phone, never headphones or speakers, and nothing in this computer's sound settings is changed." +
+        "\nFor good, also while eusync is closed: on the phone, Settings › Connections › Bluetooth › the gear beside this computer's name › Calls and Audio off."
+
+/** Settings › Nearby, whole: the codes of a first link first (this is the page the person chose the phone on), then the link. */
 @Composable
-fun NearbyPairingCard() {
-    val state by Nearby.desk.state.collectAsState()
+fun NearbySettingsPage(
+    desk: NearbyDesk = Nearby.desk,
+    paired: () -> List<Pair<String, String>>? = { HelperWire.paired(Nearby.dataDir()) },
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NearbyPairingCard(desk)
+        NearbySection(desk, paired)
+    }
+}
+
+/** The cards on screen now, in the order they came: only the first draws, so a page can never show the codes twice. */
+private val pairingCards = androidx.compose.runtime.mutableStateListOf<Any>()
+
+/**
+ * The six digits to compare, while a first link waits for the person: on eusync's first page, the welcome page and
+ * Settings › Nearby (Jim, 2026-12-23: he sat in Settings › Nearby, the codes were only on the first page, and he never
+ * saw them). Nothing when no code waits; never twice at once.
+ */
+@Composable
+fun NearbyPairingCard(desk: NearbyDesk = Nearby.desk) {
+    val me = remember { Any() }
+    androidx.compose.runtime.DisposableEffect(me) { pairingCards += me; onDispose { pairingCards -= me } }
+    if (pairingCards.firstOrNull() !== me) return
+    val state by desk.state.collectAsState()
     val s = state ?: return
     val code = s.code ?: return
     Surface(shape = EuShapes.Card, color = com.eumeter.look.EuPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Pair with ${s.peer}", style = MaterialTheme.typography.titleMedium)
-            Text(code, style = MaterialTheme.typography.headlineMedium)
+            SelectionContainer { Text(code, style = MaterialTheme.typography.headlineMedium) }
             if (s.confirmedHere) Text("Confirmed here. Confirm the same code on the phone.", style = MaterialTheme.typography.bodySmall, color = Muted)
             else {
                 Text("Does the phone show the same code?", style = MaterialTheme.typography.bodySmall, color = Muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { Nearby.desk.confirm(true) }) { EuLabel("Same code") }
-                    TextButton(onClick = { Nearby.desk.confirm(false) }) { EuLabel("Not the same") }
+                    FilledTonalButton(onClick = { desk.confirm(true) }) { EuLabel("Same code") }
+                    TextButton(onClick = { desk.confirm(false) }) { EuLabel("Not the same") }
                 }
             }
         }

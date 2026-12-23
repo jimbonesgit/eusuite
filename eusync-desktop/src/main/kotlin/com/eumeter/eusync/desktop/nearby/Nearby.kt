@@ -25,14 +25,15 @@ object Nearby {
 
     val desk: NearbyDesk by lazy {
         val dir = dataDir()
+        val home = LinkHome(dir)
         NearbyDesk(
-            LinkHome(dir),
+            home,
             myName = {
                 com.eumeter.eusync.desktop.DeskPrefs.userDeviceName?.takeIf { it.isNotBlank() }
                     ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull() ?: "Computer"
             },
             ports = RealPorts,
-            wireFor = { addr -> HelperWire(dir, addr) },
+            wireFor = { addr -> HelperWire(dir, addr) { home.phoneAudio } },
         )
     }
 

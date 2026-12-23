@@ -6,6 +6,7 @@ import com.eumeter.common.LinkHome
 import com.eumeter.common.LinkHost
 import com.eumeter.common.LinkSession
 import com.eumeter.common.LinkState
+import androidx.compose.ui.graphics.asComposeCanvas
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -43,7 +44,8 @@ class NearbyDeskTest {
         override fun notify(title: String, body: String, click: (() -> Unit)?) { notes.add(title to body) }
         override fun landing(): File = landing
         override fun toEumessages(req: JSONObject): JSONObject? { toEumessages.add(req); return JSONObject().put("ok", true) }
-        override fun showWindow() {}
+        val shown = java.util.concurrent.atomic.AtomicInteger()
+        override fun showWindow() { shown.incrementAndGet() }
         override fun openFolder(dir: File) {}
     }
 
@@ -51,6 +53,8 @@ class NearbyDeskTest {
     class TestWire : NearbyWire {
         @Volatile var onLine: ((String) -> Unit)? = null
         @Volatile var toPhone = LinkedBlockingQueue<String>()
+        /** What eusync told the helper itself ('#audio …'). */
+        val words = LinkedBlockingQueue<String>()
         override fun start(onLine: (String) -> Unit) { this.onLine = onLine; onLine("#ready") }
         override fun write(line: String) { toPhone.add(line) }
         override fun stop() { onLine = null }
@@ -95,7 +99,11 @@ class NearbyDeskTest {
         Thread {
             while (true) {
                 val l = toPhone.take()
-                if (l == "#drop") { r.phone.detached(conn); r.wire.onLine?.invoke("#down") } else r.phone.heard(l, conn)
+                when {
+                    l == "#drop" -> { r.phone.detached(conn); r.wire.onLine?.invoke("#down") }
+                    l.startsWith("#") -> r.wire.words.add(l)      // said to the helper itself, never to the phone
+                    else -> r.phone.heard(l, conn)
+                }
             }
         }.apply { isDaemon = true }.start()
     }
@@ -106,6 +114,7 @@ class NearbyDeskTest {
         assertNotNull(code)
         waitFor("desk shows the code") { r.desk.state.value?.code == code }
         assertTrue("the computer says so in a notification", r.ports.notes.any { it.second.contains(code!!) })
+        assertEquals("and eusync's window comes to the front, once: the codes wait on the person", 1, r.ports.shown.get())
         r.desk.confirm(true); r.phone.confirmPairing(true)
         waitFor("linked") { r.desk.state.value?.phase == LinkSession.Phase.LINKED && r.phone.state.phase == LinkSession.Phase.LINKED }
     }
@@ -219,5 +228,188 @@ class NearbyDeskTest {
         waitFor("phone dropped") { r.phone.state.phase == LinkSession.Phase.IDLE }
         connect(r)
         assertNotNull("a new code is asked for", r.phoneRec.codes.poll(5, TimeUnit.SECONDS))
+    }
+
+    // ── the phone's sound stays on the phone ─────────────────────────────
+
+    @Test fun thePhonesSoundIsNotWantedUntilThePersonSaysSo() {
+        val r = rig()
+        assertFalse("off from the start", r.desk.home.phoneAudio)
+        r.desk.setOn(true); r.desk.choose("AA:BB:CC:DD:EE:FF", "Test phone")
+        pair(r)
+        r.desk.setPhoneAudio(true)
+        assertEquals("#audio keep", r.wire.words.poll(5, TimeUnit.SECONDS))
+        assertTrue("kept for the next start of the helper", r.desk.home.phoneAudio)
+        r.desk.setPhoneAudio(false)
+        assertEquals("#audio quiet", r.wire.words.poll(5, TimeUnit.SECONDS))
+        assertFalse(r.desk.home.phoneAudio)
+        assertEquals("the link itself heard none of it", LinkSession.Phase.LINKED, r.phone.state.phase)
+        // the switch says what it does in each state, names the one phone, and where it is off for good
+        for (on in listOf(true, false)) {
+            val a = phoneAudioAbout(on, "Test phone")
+            assertTrue(a, a.startsWith(if (on) "On: " else "Off: ") && a.contains("Only Test phone, never headphones or speakers") && a.contains("Calls and Audio off"))
+            assertFalse(a.contains('\u2014'))
+        }
+    }
+
+    /** The helper's own part (nearby-link.py AudioGuard), run by python3 against a stand-in for BlueZ: no bus, no adapter. */
+    @Test fun theHelperClosesOnlyTheChosenPhonesSoundAndOnlyWhileNotWanted() {
+        org.junit.Assume.assumeTrue("python3 is on this machine", runCatching { ProcessBuilder("python3", "--version").start().waitFor() == 0 }.getOrDefault(false))
+        val d = dir()
+        val helper = HelperWire.script(d)
+        val driver = File(d, "drive.py").apply { writeText("""
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("nearby_link", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+PHONE = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"; EARS = "/org/bluez/hci0/dev_11_22_33_44_55_66"
+closed = []; out = {}
+g = m.AudioGuard(PHONE, closed.append)
+out["away"] = g.sweep()                                   # the phone is not connected: nothing is asked
+g.device_changed(EARS, {"Connected": True}); g.added(EARS + "/fd0", {"org.bluez.MediaTransport1": {}})
+out["headphones"] = list(closed)                          # another device connecting or playing: never anything
+g.device_changed(PHONE, {"Connected": True})
+out["connected"] = list(closed); del closed[:]
+g.added(PHONE + "/fd3", {"org.bluez.MediaTransport1": {}})
+out["stream"] = len(closed); del closed[:]
+g.added(PHONE + "/sep1", {"org.bluez.MediaEndpoint1": {}}); out["notAStream"] = len(closed)
+g.set_keep(True); g.sweep(); g.added(PHONE + "/fd4", {"org.bluez.MediaTransport1": {}}); out["kept"] = len(closed)
+g.set_keep(False); out["quietAgain"] = len(closed); del closed[:]
+g.device_changed(PHONE, {"Connected": False}); g.sweep(); out["gone"] = len(closed)
+def refuses(uuid): raise RuntimeError("org.bluez.Error.NotConnected")
+h = m.AudioGuard(PHONE, refuses); h.device_changed(PHONE, {"Connected": True}); out["refusedIsQuiet"] = h.sweep()
+k = m.AudioGuard(PHONE, closed.append, keep=True); k.device_changed(PHONE, {"Connected": True}); out["startedKept"] = len(closed)
+print(json.dumps(out))
+""".trimIndent()) }
+        val p = ProcessBuilder("python3", "-I", driver.path, helper.path).redirectErrorStream(true).start()
+        val said = p.inputStream.bufferedReader().readText()
+        assertTrue(said, p.waitFor(20, TimeUnit.SECONDS) && p.exitValue() == 0)
+        val o = JSONObject(said.trim().lines().last())
+        assertEquals(0, o.getInt("away"))
+        assertEquals("headphones are never named", 0, o.getJSONArray("headphones").length())
+        val sound = setOf("0000110a-0000-1000-8000-00805f9b34fb", "0000111f-0000-1000-8000-00805f9b34fb", "00001112-0000-1000-8000-00805f9b34fb")
+        assertEquals("the phone's music and its calls, nothing else", sound, (0 until o.getJSONArray("connected").length()).map { o.getJSONArray("connected").getString(it) }.toSet())
+        assertEquals("a stream that starts is closed at once", 3, o.getInt("stream"))
+        assertEquals(0, o.getInt("notAStream"))
+        assertEquals("switched on: nothing is closed", 0, o.getInt("kept"))
+        assertEquals("switched off again: closed at once", 3, o.getInt("quietAgain"))
+        assertEquals(0, o.getInt("gone"))
+        assertEquals("a connection that was not open is no trouble", 3, o.getInt("refusedIsQuiet"))
+        assertEquals(0, o.getInt("startedKept"))
+    }
+
+    // ── the page (Settings › Nearby), drawn with no window under it ──────
+
+    /** What is written on [page] after it settled, with where each word stands; [then] may press and read again. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private class Page(page: @androidx.compose.runtime.Composable () -> Unit) {
+        private val owners = LinkedHashSet<androidx.compose.ui.semantics.SemanticsOwner>()
+        private val size = androidx.compose.ui.unit.IntSize(720, 1600)
+        private val ctx = object : androidx.compose.ui.platform.PlatformContext by androidx.compose.ui.platform.PlatformContext.Empty {
+            override val windowInfo = object : androidx.compose.ui.platform.WindowInfo { override val isWindowFocused = true; override val containerSize = size }
+            override val semanticsOwnerListener = object : androidx.compose.ui.platform.PlatformContext.SemanticsOwnerListener {
+                override fun onSemanticsOwnerAppended(semanticsOwner: androidx.compose.ui.semantics.SemanticsOwner) { owners += semanticsOwner }
+                override fun onSemanticsOwnerRemoved(semanticsOwner: androidx.compose.ui.semantics.SemanticsOwner) { owners -= semanticsOwner }
+                override fun onSemanticsChange(semanticsOwner: androidx.compose.ui.semantics.SemanticsOwner) {}
+                override fun onLayoutChange(semanticsOwner: androidx.compose.ui.semantics.SemanticsOwner, semanticsNodeId: Int) {}
+            }
+        }
+        private val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(size.width, size.height)
+        private var t = 0L
+        private val scene = androidx.compose.ui.scene.CanvasLayersComposeScene(
+            androidx.compose.ui.unit.Density(1f), size = size, coroutineContext = kotlinx.coroutines.Dispatchers.Unconfined,
+            composeSceneContext = object : androidx.compose.ui.scene.ComposeSceneContext { override val platformContext get() = ctx },
+        ).apply { setContent { com.eumeter.look.EuFamily(true) { androidx.compose.foundation.layout.Column { page() } } } }
+
+        fun pump(n: Int = 40) = repeat(n) { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000); Thread.sleep(5); t += 16 }
+        fun words(): List<Pair<String, androidx.compose.ui.geometry.Rect>> {
+            val out = ArrayList<Pair<String, androidx.compose.ui.geometry.Rect>>()
+            fun go(n: androidx.compose.ui.semantics.SemanticsNode) {
+                for (x in n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }) out += x.text to n.boundsInRoot
+                n.children.forEach(::go)
+            }
+            for (o in owners.toList()) go(o.unmergedRootSemanticsNode)
+            return out
+        }
+        fun count(word: String) = words().count { it.first == word }
+        fun press(word: String) {
+            val at = words().firstOrNull { it.first == word }?.second?.center ?: throw AssertionError("“$word” is not there: ${words().map { it.first }}")
+            for (e in listOf(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.input.pointer.PointerEventType.Press, androidx.compose.ui.input.pointer.PointerEventType.Release))
+                scene.sendPointerEvent(e, at, type = androidx.compose.ui.input.pointer.PointerType.Mouse)
+            pump()
+        }
+        fun close() = scene.close()
+    }
+
+    private val phones = { listOf("AA:BB:CC:DD:EE:FF" to "Test phone") }
+
+    @Test fun theCodesAreShownOnTheSettingsNearbyPageOnceAndConfirmedThere() {
+        val r = rig()
+        r.desk.setOn(true); r.desk.choose("AA:BB:CC:DD:EE:FF", "Test phone")
+        connect(r)
+        val code = r.phoneRec.codes.poll(5, TimeUnit.SECONDS)!!
+        waitFor("desk has the code") { r.desk.state.value?.code == code }
+        // the settings page, and a second card beside it as a careless page might draw
+        val p = Page { NearbySettingsPage(r.desk, phones); NearbyPairingCard(r.desk) }
+        try {
+            p.pump()
+            assertEquals("the six digits, once: ${p.words().map { it.first }}", 1, p.count(code))
+            assertEquals(1, p.count("Same code"))
+            assertEquals("the page says Nearby in its bar, never again as a heading of its own", 0, p.count("Nearby"))
+            assertEquals("the phone to choose stands under the codes", 1, p.count("Test phone"))
+            assertEquals("the sound switch is on the page, off", 1, p.count(PHONE_AUDIO_LABEL))
+            assertEquals(1, p.count(phoneAudioAbout(false, "Test phone")))
+            p.press("Same code")
+            waitFor("confirmed here") { r.desk.state.value?.confirmedHere == true }
+            p.pump()
+            assertEquals(1, p.count("Confirmed here. Confirm the same code on the phone."))
+            r.phone.confirmPairing(true)
+            waitFor("linked") { r.desk.state.value?.phase == LinkSession.Phase.LINKED }
+            p.pump()
+            assertEquals("the codes leave once both confirmed", 0, p.count(code))
+        } finally { p.close() }
+    }
+
+    @Test fun everySwitchSaysHowItIsUsedInBothDirections() {
+        val r = rig()
+        r.desk.setOn(true)
+        val p = Page { NearbySection(r.desk, phones, bluetoothSettings = null) }
+        try {
+            p.pump()
+            val words = p.words().map { it.first }
+            for (ch in LinkFrames.CHANNELS) {
+                assertEquals(1, p.count(LinkFrames.label(ch)))
+                assertTrue("the switch's own words are on the page", LinkFrames.about(ch, phone = false) in words)
+            }
+        } finally { p.close() }
+        for (phone in listOf(true, false)) {
+            for (ch in listOf(LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.FILE)) {
+                val a = LinkFrames.about(ch, phone)
+                assertTrue(a, a.contains(if (phone) "To the computer: " else "To the phone: ") && a.contains(if (phone) "From the computer: " else "From the phone: "))
+                assertTrue("where to press on the phone", a.contains("Share › Send to computer"))
+            }
+            assertTrue(LinkFrames.about(LinkFrames.FILE, phone).contains("Downloads › From phone") && LinkFrames.about(LinkFrames.FILE, phone).contains("Download › From computer"))
+            for (ch in LinkFrames.CHANNELS) assertFalse("no long dash in a switch's words", LinkFrames.about(ch, phone).contains('\u2014'))
+        }
+    }
+
+    @Test fun withNothingPairedThePageLeadsToTheBluetoothSettings() {
+        val r = rig()
+        r.desk.setOn(true)
+        var opened = 0; var asked = 0
+        val p = Page { NearbySection(r.desk, { asked++; emptyList() }, bluetoothSettings = { opened++ }) }
+        try {
+            p.pump()
+            assertTrue(p.words().any { it.first.startsWith("No device is paired with this computer yet. Pair your phone in this computer's Bluetooth settings first") })
+            p.press("Open Bluetooth settings")
+            assertEquals(1, opened)
+            val before = asked
+            p.press("Look again"); p.pump()
+            assertTrue("the list is read again", asked > before)
+        } finally { p.close() }
+        // a desktop whose Bluetooth settings we cannot open: the words stay, the button is not offered
+        val q = Page { NearbySection(r.desk, { emptyList() }, bluetoothSettings = null) }
+        try {
+            q.pump()
+            assertEquals(0, q.count("Open Bluetooth settings")); assertEquals(1, q.count("Look again"))
+        } finally { q.close() }
     }
 }

@@ -25,9 +25,15 @@ interface NearbyWire {
  * The real line: the Bluetooth helper (resources/nearby-link.py, BlueZ's
  * ProfileManager1), one process, lines through its pipes. Its own words begin
  * with '#': #ready, #up, #down, #err …; `#drop` written to it closes the
- * phone's connection.
+ * phone's connection, `#audio keep` / `#audio quiet` is the person's switch
+ * for the phone's sound ([NearbyDesk.setPhoneAudio]).
  */
-class HelperWire(private val dir: File, private val address: String) : NearbyWire {
+class HelperWire(
+    private val dir: File,
+    private val address: String,
+    /** The person's switch "Play the phone's sound and calls through this computer", read each time the helper starts. */
+    private val phoneAudio: () -> Boolean = { false },
+) : NearbyWire {
     @Volatile private var proc: Process? = null
     @Volatile private var out: Writer? = null
     @Volatile private var stopped = false
@@ -36,7 +42,7 @@ class HelperWire(private val dir: File, private val address: String) : NearbyWir
         Thread({
             while (!stopped) {
                 try {
-                    val p = ProcessBuilder("python3", script(dir).path, address).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    val p = ProcessBuilder(listOf("python3", script(dir).path, address) + if (phoneAudio()) listOf("--phone-audio") else emptyList()).redirectError(ProcessBuilder.Redirect.DISCARD).start()
                     proc = p; out = p.outputStream.bufferedWriter()
                     p.inputStream.bufferedReader().forEachLine(onLine)
                 } catch (t: Throwable) { onLine("#err This computer cannot run the Bluetooth helper (python3 with dbus and gi).") }
@@ -107,6 +113,7 @@ class NearbyDesk(
     @Volatile private var wire: NearbyWire? = null
     @Volatile private var conn = -1
     @Volatile private var code: Triple<String, String, Long>? = null
+    @Volatile private var raisedAt = 0L
 
     private val host = object : LinkHost {
         override fun deliver(ch: String, frame: JSONObject) {
@@ -144,6 +151,10 @@ class NearbyDesk(
 
         override fun pairing(code: String) {
             ports.notify("Pair with ${peerName()}?", "Check that the phone shows $code, then confirm in eusync on both.") { ports.showWindow() }
+            // it waits on the person, so eusync's window comes forward: a notice alone was missed (Jim, 2026-12-23).
+            // At most once a minute: a phone that keeps asking must not keep taking the screen.
+            val now = System.currentTimeMillis()
+            if (now - raisedAt >= 60_000) { raisedAt = now; ports.showWindow() }
         }
 
         override fun changed(state: LinkState) { _state.value = state }
@@ -180,6 +191,16 @@ class NearbyDesk(
     }
 
     fun setChannel(ch: String, on: Boolean) { home.setChannel(ch, on); session.switchesChanged(); bump() }
+
+    /**
+     * "Play the phone's sound and calls through this computer". Off (as it starts): the helper closes the chosen
+     * phone's music and call connections to this computer for as long as it runs. On: it leaves them alone.
+     */
+    fun setPhoneAudio(on: Boolean) {
+        home.phoneAudio = on
+        wire?.write(if (on) "#audio keep" else "#audio quiet")
+        bump()
+    }
 
     fun confirm(same: Boolean) = session.confirmPairing(same)
 

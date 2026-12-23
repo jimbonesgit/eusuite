@@ -3,8 +3,9 @@
 INTEGRATION.md §5.5, which Jim marked "very good idea, worth doing".
 Jim, 2026-12-02: "build out this bluetooth stuff sounds very potentially
 useful. clipboard do what makes sense to you to start and ill evaluate."
-L0–L3 are built and tested off the device (§7); nothing has run over real
-Bluetooth yet. Points that need Jim's decision are marked **(sign-off)**.
+L0–L3 are built and tested off the device (§7). Jim linked his own phone and
+computer over real Bluetooth on 2026-12-23 ("mostly works"); what that first
+try showed, and what was changed for it, is §6 "After the first real try". Points that need Jim's decision are marked **(sign-off)**.
 
 ## 1. What exists
 
@@ -119,6 +120,126 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
 | L3 `code` | **Built.** eumessages finds a one-time code in a fresh incoming message (`eu-common` `OneTimeCode`: the message must say it is a code) and sends it, only when the channel is on at both ends. On the computer eusync keeps it 5 minutes, in memory only; eubrowser offers "Code from your phone: …" under a code box (with or without eusafe's filling on). | |
 | L4 `unlock`, L5 `sync` | **Not built**, as decided: they wait for eusafe's identity proof. The channel names are reserved (`LinkFrames.LATER`), refused on the wire, and the place to add them is `LinkSession.sealedLocked` (a channel is one `when` branch) plus a switch in each Nearby page. | |
 
+### After the first real try (Jim, 2026-12-23)
+
+- **"'nearby' is the one and only option nested in 'nearby'".** On the
+  computer, Settings › Nearby opened a page whose one card was headed Nearby
+  again; on the phone the group held a heading Nearby over one row Nearby
+  that led to the page. Both are the page itself now: `NearbySettingsPage`
+  (computer; `NearbySection` has no heading of its own, under the welcome
+  page's fold either) and `NearbyBody` (phone; `NearbyScreen` is the same
+  cards under a bar, for the welcome page's line and a notification).
+  Search finds the page by its switches, not by its own name twice.
+- **"explain to users at the switches how one would use them".** Each
+  switch's words are `LinkFrames.about(ch, phone)`: where to press on which
+  device and what then happens on the other, one line per direction, only
+  ways in that exist. What exists, per channel:
+
+  | Channel | Phone → computer | Computer → phone |
+  |---|---|---|
+  | Open | Share › Send to computer on a page (it opens at once; with Clipboard on too, a choice: open or copy); Open on computer in euweather and eumaps; "On your computer" in a note's Add a window (eumeter) | eubrowser ≡ › Open on phone (a notification, opened by a tap). No other app on the computer has a way in yet |
+  | Clipboard | Share › Send to computer on selected text; the quick-settings tile | eusync's tray › Send clipboard to phone; the button on the Nearby page; the launcher's right-click; `eusync --send-clipboard` |
+  | Files | Share › Send to computer; eufiles › a file's menu › Send to computer | tray › Send a file to phone…; the button on the Nearby page; eufiles › Send to phone; `eusync --send-file` |
+  | Messages | eumessages on both, nothing to press | the same |
+  | One-time codes | eumessages sees the code arrive | no direction back: the computer only receives (eubrowser's code box) |
+
+- **"share photo on mobile i dont see send to computer".** Read, not
+  reproduced: the entry was declared rightly (`SendActivity`, exported, SEND
+  and SEND_MULTIPLE of any type, label "Send to computer", never disabled),
+  so it was in the sheet, among every app that takes a share and where
+  Android ranks an app never shared to: far along the row, or under More.
+  Nothing said where to look. Now: (1) while Nearby is on and a computer is
+  chosen, eusync publishes a sharing shortcut (`NearbyLink.shareTarget`,
+  `res/xml/shortcuts.xml`), so the computer stands by its name, with
+  eusync's icon, among the direct targets at the top of the sheet; (2) the
+  Files switch and the guide say both places. Never seen on a real phone or
+  an emulator: Samsung's sheet shows direct targets only with its "Show
+  contacts when sharing content" on.
+- **Nothing paired.** The page says to pair the two in the system's
+  Bluetooth settings first, with **Open Bluetooth settings**: the phone's
+  own settings (`Settings.ACTION_BLUETOOTH_SETTINGS`, no permission); on the
+  computer the session's own desktop's page (`eu-desk` `BluetoothSettings`:
+  GNOME, KDE, Budgie, COSMIC by XDG_CURRENT_DESKTOP, else blueman or
+  blueberry when installed; none found: the words without the button), and
+  **Look again**. The phone reads its list again when the person comes back.
+- **The codes were only on eusync's first page** (the computer), so Jim,
+  sitting in Settings › Nearby, confirmed on the phone and never saw them on
+  the computer. They are on the settings page too, eusync's window comes
+  forward when they arrive (`NearbyDesk.pairing` → `showWindow`), and only
+  one card can draw at a time. On the phone the codes are the first card of
+  the page; with eusync in front on another page the Nearby page takes its
+  place; with eusync not in front the notice is on a channel of its own that
+  may come over what is in front ("Pairing code to confirm").
+
+### The phone's sound and calls stay on the phone (Jim, 2026-12-23)
+
+"with phone computer bluetooth connected following prompts, audio went from
+phone to comp, even for like a phone call. unexpected behaviour like that is
+bad ofc."
+
+**What happened** (from how the parts work; not measured on his devices). Our
+link is one serial service and never carries sound. But step 1 is a pairing
+in the system's Bluetooth settings, and a Linux desktop's sound service
+(PipeWire with WirePlumber, on BlueZ) by default offers a paired phone two
+more things: to be its speaker (A2DP sink) and its hands-free set (HFP/HSP).
+Android connects every profile a newly paired device offers, each time the
+two meet, and then sends media and call sound there. Our helper's knock
+(which brings the two together every 25 seconds while unlinked) made that
+meeting happen often.
+
+**Sure of:** an Android app holding only BLUETOOTH_CONNECT cannot change a
+paired device's "Calls" and "Audio" switches (that takes a privileged
+permission), so the phone's side can only be said to the person, not done.
+BlueZ lets the session's user close one profile of one device
+(`org.bluez.Device1.DisconnectProfile(uuid)`), with no system configuration.
+**Not sure of, never run against a real adapter:** that BlueZ files the
+hands-free connection PipeWire holds under the phone's audio-gateway UUID as
+it does the music one; how quickly a given phone reconnects after being
+closed; LE Audio, which this does not name.
+
+**What eusync does.** A switch on the computer's Nearby page, **Play the
+phone's sound and calls through this computer**, off as it starts
+(`LinkHome.phoneAudio`). While it is off, and for as long as the helper runs
+(Nearby on, that phone chosen), `nearby-link.py` `AudioGuard` asks BlueZ to
+close three connections **of the chosen phone's own object only**: A2DP
+source (its music), hands-free and headset audio gateway (its calls). It
+does so when the phone connects, when a sound stream of that phone appears,
+and every four seconds while the phone is connected (calls leave no object
+to hear of). A moment of sound may reach the computer first. Switched on,
+it closes nothing more; the phone connects again by itself or from its
+Bluetooth settings. Nothing is written: no BlueZ setting, no PipeWire or
+WirePlumber configuration, no trust or block flag. Nearby switched off,
+another phone chosen, or eusync closed: the helper is gone and with it
+everything it did, which is also the limit, said at the switch: **with
+eusync closed the phone's sound goes to the computer again**. For good it is
+switched off on the phone (Samsung: Settings › Connections › Bluetooth › the
+gear beside the computer › Calls and Audio off); the phone's Nearby page
+says so with a button to those settings, and the guide makes it a step.
+
+**Headphones that know both devices (multipoint), both with Bluetooth on.**
+Our link is a connection between phone and computer; the headphones hold
+their own two, one to each. The guard names the phone's object on the
+computer and nothing else, so no state of the switch changes a connection of
+the headphones, on either device (tested: a second device connecting and
+playing is never named).
+- Switch **off** (the default): the phone's sound never leaves the phone by
+  way of the computer. A call on the phone goes phone → headphones; music on
+  the computer goes computer → headphones; which of the two the headphones
+  play when both sound is the headphones' own rule (most let a call take
+  over and give the music back after), as it was before our link existed.
+- Switch **on**: the phone now has two places to send sound, the headphones
+  and the computer, and picks one itself (often the one connected last). If
+  it picks the computer, a call or the phone's music goes phone → computer,
+  and the computer plays it wherever its own sound goes, which may be the
+  same headphones: two hops, and for a call the computer's microphone. That
+  is what the switch says it does; it is for a person with no headphones on
+  the phone.
+- **Cannot be known without his headset:** which device it prefers when both
+  play, whether it hands a call over cleanly, and whether his phone, with
+  the computer closed by the guard every few seconds, ever shows it as the
+  active sound device for a moment (the guard closes it, the phone then
+  falls back to the headphones; a short gap in the sound would be the sign).
+
 ### The clipboard (Jim: "do what makes sense to you to start")
 
 - **Only what the person sends.** Nothing reads the clipboard in the
@@ -189,12 +310,22 @@ way round): the newer end notices the older one and speaks messages only.
   messages only (and not at all with Messages off); a phone facing a v1
   computer speaks plain messages after its silence. `OneTimeCodeTest`.
 - `eusync-desktop` `NearbyDeskTest`: the computer end (helper stand-in)
-  against the phone's engine: off by default, pairing, every channel lands
-  (clipboard, opener, downloads folder, eumessages stand-in), the socket ops.
+  against the phone's engine: off by default, pairing (the window is asked
+  forward once), every channel lands (clipboard, opener, downloads folder,
+  eumessages stand-in), the socket ops; and the settings page drawn with no
+  window: the codes on it once (with a second card beside it), confirmed by
+  a press there, gone when linked; no heading Nearby; each switch's words;
+  with nothing paired, the button and Look again; the sound switch (off
+  from the start, told to the helper, kept); and the helper's `AudioGuard`
+  run by python3 against a stand-in for BlueZ: only the chosen phone, only
+  its three sound connections, nothing while switched on or away. `eu-desk`
+  `BluetoothSettingsTest`: each desktop's own page, never another's.
 - `eumessages-desktop` `LinkThroughEusyncTest`: riding eusync, swapping
   live, lines both ways, up/down.
 - `eusync` `NearbyShareTest`: what shared text becomes.
-- **Only real hardware proves:** BlueZ registering the service and the
+- **Only real hardware proves:** that the guard really keeps the phone's
+  sound and calls on the phone (BlueZ closing what PipeWire holds, the
+  phone's reconnecting); BlueZ registering the service and the
   RFCOMM connection; the computer's knock waking the phone; Android's
   foreground service and its start from a knock; the clipboard tile on
   Android 14+; the AWT clipboard under Wayland; MediaStore's Download
@@ -223,7 +354,8 @@ Phone: `./install-phone.sh eusync eumessages eufiles euweather eumaps eumeter`
    - phone, copy text › quick settings (edit tiles once, add **Send clipboard to
      computer**) › tap it: "Copied from <phone>" on the computer;
    - computer, copy text › tray › **Send clipboard to phone**: "Copied from <computer>" on the phone;
-   - phone, Photos › Share › **Send to computer**: Downloads › From phone, with a notification;
+   - phone, Gallery or Photos › Share › the computer's name at the top, or **Send to computer** among the apps
+     (slide the row along or press More): Downloads › From phone, with a notification;
    - computer, tray › **Send a file to phone…** (or eufiles › a file's menu › Send to phone):
      Download › From computer, with a notification;
    - eubrowser › ≡ › **Open on phone**: a notification on the phone opens the page;

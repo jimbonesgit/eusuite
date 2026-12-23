@@ -3647,8 +3647,11 @@ private fun settingsGroups(manager: SyncManager, job: (String, suspend () -> Uni
         ) { HowItRuns() },
         com.eumeter.look.EuSettingsGroup(
             "nearby", "Nearby", "This computer and your phone, over Bluetooth: links, clipboard, files.", EuIcons.Share,
-            listOf(s("Nearby", "bluetooth phone link clipboard files open codes pair")),
-        ) { com.eumeter.eusync.desktop.nearby.NearbySection() },
+            // found by what is on the page, never by the page's own name again
+            listOf(s("Link with your phone", "bluetooth pair code"), s(com.eumeter.eusync.desktop.nearby.PHONE_AUDIO_LABEL, "audio music speaker headphones bluetooth")) +
+                com.eumeter.common.LinkFrames.CHANNELS.map { s(com.eumeter.common.LinkFrames.label(it), "nearby bluetooth phone") },
+            // one page, said once: the codes of a first link, then the link itself (no heading under the bar's "Nearby")
+        ) { com.eumeter.eusync.desktop.nearby.NearbySettingsPage() },
         com.eumeter.look.EuSettingsGroup(
             "names", "Names and places", "Your name and this computer's, the Google account.", Icons.Outlined.Person,
             listOf(s("Names & identity", "your name rooms device name"), s("Google Drive", "account sign in disconnect diagnostics")),
