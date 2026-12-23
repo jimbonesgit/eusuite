@@ -2222,7 +2222,7 @@ Mail, Important, Starred). An inbox never is, whatever it is named. Every place 
 |---|---|---|
 | A folder's own row | That folder's unread mail (Thunderbird). Spam, bin, drafts, sent, templates, archives: plain muted figures, never the pill | A folder that is spam by name now takes Thunderbird's junk dress too |
 | A FOLDED row (an account, or a folder with folders under it) | Its own unread plus that of every folder under it that is not put aside, nor under one that is (`news`) | Was Thunderbird's sum of everything. This is the 475 |
-| The one Inbox | Thunderbird's saved search over every folder flagged Inbox | No |
+| The one Inbox | Every folder flagged Inbox, summed by eumail for the row at the head of the list (Thunderbird's own figure for its saved search can stay behind, §24.7) | Counted here |
 | The Unread tile (§10.4) | Inboxes, then other folders, never one put aside or under one | By-name spam and Gmail's copies now left out |
 | The family door's `inbox` → `unread` (eumessages, eumeter) | Unread mail in inboxes only | Was every new mail the door had seen, in any folder (door extension 1.3) |
 | The new-mail alert, and with it the orb on eumail's tab while lent | Thunderbird skips flagged folders | A folder that is spam by name is skipped too (`quietAlerts`) |
@@ -2323,9 +2323,9 @@ Drafts 1, and Receipts 2 beside the Inbox). Checked, and each picture looked at:
   folder as plain figures; [Gmail] folded says nothing; only inboxes and folded accounts wear the amber figure.
 - The Unread tile lists inboxes and the person's own folders (Choir, Projects, Receipts), nothing put aside.
 - The ⋯ menu's item brings Drafts, Templates, Sent, Archives, Spam and Trash of every account under the Inbox; each
-  opens. The unified Spam holds 66 (Harbour 6, Quay 40, Gull 20).
+  opens. The unified Spam holds Harbour's 6, Quay's 40 and Gull's 20, and the one that came late.
 - "Each inbox once" off: Thunderbird's two sections with their names, every account in both; on again, one list.
-- Orchard taken away: the other four keep their colours, the Inbox says 8.
+- Orchard taken away: the other four keep their colours, and the Inbox says one fewer.
 
 **Found on the walk and mended:** Thunderbird writes the name of a folder that just took new mail in the news
 colour, bold, with a spark. After the servers' folders were first read, "Spam", "Trash", "Drafts", "Archives" and
@@ -2333,12 +2333,27 @@ Gmail's "Important" stood in amber. A folder put aside now never does (`data-eum
 Gmail rule goes by the folder tree (right under "[Gmail]" or "[Google Mail]"), no longer by a property of the
 server that could not be checked.
 
-**Found and left, said plainly:**
-- The unified Spam is Thunderbird's and goes by its flag: a folder that is spam only by NAME (Orchard's 475,
-  Lantern's 9) is not in it. It is under its account, quiet. (Decisions, M9.)
-- The unified Trash held 4, not 6: without a real Gmail server Thunderbird does not take "[Gmail]/Trash" as the
-  account's bin (it goes by the name in the account's settings). Its row is still plain figures.
-- Mails just fetched into Spam carry Thunderbird's "new" spark in the mail list.
-- A folded account's NAME turns amber when new mail came to any of its folders but spam, a bin included.
-- The fifth picture's lower half is empty: the headless drawing, not the window (the tab measures full height, and
-  the test checks it).
+**Mended after the lead's reading of that walk** (the same class Jim named: amber where there is no news):
+- **New mail in a folder put aside is not news.** A folder put aside is never marked as having new mail, and a
+  FOLDED account's name turns to the news colour only for new mail in its inbox or the person's own folders, by
+  the rule of its figure (`fresh`; Thunderbird's `updateNewMessages` and the list's `changeNewMessages` wrapped).
+  The walk puts one late mail into Quay's bin and Quarantine, Gmail's Important and Gull's inbox: Quay's name
+  stays plain with 3, Gull's turns with 4. With the wrap taken out, three checks fail.
+- **No spark in the mail list of a folder put aside.** While such a folder is shown (an account's, or every
+  account's together), a mail just fetched is the plain unread dot (`eumail-shown-aside`); in an inbox it keeps
+  Thunderbird's spark.
+- **The one Inbox's figure is counted from the inboxes.** Thunderbird keeps a figure of its own for that saved
+  search, and it stayed behind once (10 shown with 9 unread, after an account was taken away). The row at the head
+  now sums every inbox's unread mail itself and says it again whenever an inbox changes.
+- **The unified Spam says what is not in it.** It is Thunderbird's and goes by its flag, so a folder that is spam
+  only by NAME is not in it (decisions, M9: left so). Pointed at, the row now says: "Not in here: Spam of Orchard,
+  Bulk Mail of Lantern workshop. The mail service does not mark them as spam, so they stay under their account."
+- **The fifth picture's empty lower half was the test's own doing**, not the window and not the drawing: to read
+  each account's colour the test hung a probe `<span>` on the 3-pane's `<body>`, which is the grid of the three
+  panes, and one more child there is one more row (the panes measured 441 of 881 px). The probe now hangs, hidden,
+  inside the folder pane and is taken away; the test checks the folder pane fills the tab. Nothing a person does
+  adds a child there, and eumail's own layer adds none.
+
+**Still as Thunderbird has it, said plainly:** the unified Trash held Quay's and Harbour's but not "[Gmail]/Trash":
+without a real Gmail server Thunderbird does not take that folder as the account's bin (it goes by the name in
+the account's settings). Its row is still plain figures and it is never news.

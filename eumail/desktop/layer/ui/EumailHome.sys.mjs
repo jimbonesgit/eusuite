@@ -74,6 +74,38 @@ function node(folder) {
 /** What a FOLDED row of [folder] says: its own unread mail and that of the folders under it that are not put aside. */
 export function figure(folder) { return news(node(folder)); }
 
+const underAside = f => { try { for (let p = f.parent; p && !p.isServer; p = p.parent) if (aside(p)) return true; } catch (e) {} return false; };
+
+/** Does the row of [folder] say "new mail"? As its figure: a folder put aside never does, and a FOLDED row does for
+ *  its own new mail and that of the folders under it that are not put aside, never for a bin's or the spam's. */
+export function fresh(folder, folded) {
+  const own = f => { try { return !f.isServer && f.hasNewMessages; } catch (e) { return false; } };
+  if (!folder.isServer && (aside(folder) || underAside(folder))) return false;
+  if (own(folder)) return true;
+  if (!folded) return false;
+  const under = f => { let subs = []; try { subs = f.subFolders; } catch (e) {} return subs.some(c => !aside(c) && (own(c) || under(c))); };
+  return under(folder);
+}
+
+/** The unread mail of every inbox there is. */
+function inboxes() {
+  let n = 0;
+  for (const s of lazy.MailServices.accounts.allServers) {
+    try { for (const f of s.rootFolder.getFoldersWithFlags(F.Inbox)) n += Math.max(0, f.getNumUnread(false)); } catch (e) {}
+  }
+  return n;
+}
+/** The rows at the head of the list say their figures again. */
+function heads2(about) {
+  for (const r of about.document.querySelectorAll("#folderTree li.eumail-head")) {
+    try {
+      const f = lazy.MailServices.folderLookup.getFolderForURL(r.uri);
+      // only when it would change: the list is watched for changes, and saying the same again would never end
+      if (f && (f.flags & F.Virtual) && (f.flags & F.Inbox) && r.unreadCount != inboxes()) r.updateUnreadMessageCount();
+    } catch (e) { H.report("home", e); }
+  }
+}
+
 // ── 1 · the rows' figures ─────────────────────────────────────────────────────────────────────────────────────────
 function wrapRows(about) {
   const proto = about.customElements.get("folder-tree-row")?.prototype;
@@ -86,6 +118,13 @@ function wrapRows(about) {
     set(value) {
       let n = value;
       try {
+        // the one Inbox at the head of the list: every inbox's unread mail, counted here. Thunderbird keeps a figure
+        // of its own for that saved search and it can stay behind (seen 2026-12-23: 10 with 9 unread, after an
+        // account was taken away)
+        if (this.eumailHead && this.uri) {
+          const f = lazy.MailServices.folderLookup.getFolderForURL(this.uri);
+          if (f && (f.flags & F.Virtual) && (f.flags & F.Inbox)) n = inboxes();
+        } else
         if (pref(P.news) && this.uri && this.classList.contains("collapsed")) {
           const f = lazy.MailServices.folderLookup.getFolderForURL(this.uri);
           if (f && !(f.flags & F.Virtual)) n = figure(f);
@@ -94,6 +133,27 @@ function wrapRows(about) {
       count.set.call(this, n);
     },
   });
+  // new mail: Thunderbird writes a row's name in the news colour when new mail came to the folder, or, folded, to
+  // any folder under it. The same rule as the figure: not for what is put aside (seen 2026-12-23: an account's name
+  // in amber for mail that had gone to its bin).
+  const news = proto.updateNewMessages, set = proto.setFolder;
+  if (typeof news == "function" && typeof set == "function") {
+    proto.updateNewMessages = function (notified = false) {
+      news.call(this, notified);
+      try {
+        if (!pref(P.news) || !this.uri) return;
+        const f = lazy.MailServices.folderLookup.getFolderForURL(this.uri);
+        if (!f || (f.flags & F.Virtual)) return;
+        // [notified]: new mail is on the server and not here yet; changeNewMessages (below) says it only for news
+        this.classList.toggle("new-messages", (!!notified && !(!f.isServer && aside(f))) || fresh(f, this.classList.contains("collapsed")));
+      } catch (e) { H.report("home", e); }
+    };
+    proto.setFolder = function (...args) {
+      const r = set.apply(this, args);
+      try { this.updateNewMessages(); } catch (e) { H.report("home", e); }
+      return r;
+    };
+  } else H.report("home", new Error("Thunderbird's folder rows have changed: the new-mail colour is its own"));
   const type = proto.setFolderTypeFromFolder;
   proto.setFolderTypeFromFolder = function (folder) {
     type.call(this, folder);
@@ -117,8 +177,36 @@ function refresh(about) {
       if (!f) continue;
       if (!f.isServer) row.setFolderTypeFromFolder(f);
       row.unreadCount = f.getNumUnread(row.classList.contains("collapsed"));
+      row.updateNewMessages();
     } catch (e) { H.report("home", e); }
   }
+}
+
+/** The folder list is told of new mail folder by folder, and passes it to the folded row above: not for what is put
+ *  aside. Wrapped once per about:3pane. */
+function wrapNews(about) {
+  const fp = about.folderPane, theirs = fp?.changeNewMessages;
+  if (typeof theirs != "function" || theirs.eumailHome) return;
+  fp.changeNewMessages = function (folder, has) {
+    let say = has;
+    try { if (has && pref(P.news) && folder && !folder.isServer && (aside(folder) || underAside(folder))) say = false; } catch (e) { H.report("home", e); }
+    return theirs.call(this, folder, say);
+  };
+  fp.changeNewMessages.eumailHome = true;
+  const count = fp.changeUnreadCount;
+  if (typeof count == "function") fp.changeUnreadCount = function (folder, ...rest) {
+    const r = count.call(this, folder, ...rest);
+    try { if (folder && (folder.flags & F.Inbox) && !(folder.flags & F.Virtual)) heads2(about); } catch (e) { H.report("home", e); }
+    return r;
+  };
+}
+
+/** The folder shown is one put aside (spam, a bin, drafts, sent, an archive, a Gmail copy; each account's or every
+ *  account's together): its mails do not wear the spark of new mail in the mail list (eumail-chrome.css). */
+function shown(about) {
+  let on = false;
+  try { const k = pref(P.news) && about.gFolder ? aside(about.gFolder) || (underAside(about.gFolder) ? "under" : "") : ""; on = !!k && k != "search"; } catch (e) { H.report("home", e); }
+  about.document.documentElement.classList.toggle("eumail-shown-aside", on);
 }
 
 // ── 2 · each inbox once ───────────────────────────────────────────────────────────────────────────────────────────
@@ -137,6 +225,27 @@ function heads() {
     }
   } catch (e) { H.report("home", e); }
   return out;
+}
+
+/** "Spam of every account together" is Thunderbird's and holds the folders a mail service or Thunderbird MARKS as
+ *  spam. A folder that is spam only by its name is not in it: the row says so when pointed at, naming each one. */
+export function leftOut() {
+  const out = [];
+  for (const s of servers()) {
+    try { for (const f of s.rootFolder.descendants) if (!(f.flags & F.Junk) && aside(f) == "junk") out.push(`${f.name} of ${s.prettyName}`); } catch (e) {}
+  }
+  return out;
+}
+function honest(about) {
+  for (const r of about.document.querySelectorAll("#folderTree li.eumail-head")) {
+    try {
+      const f = lazy.MailServices.folderLookup.getFolderForURL(r.uri), c = r.querySelector(":scope > .container");
+      if (!f || !c || !(f.flags & F.Junk)) continue;
+      const out = leftOut();
+      const say = out.length ? `Not in here: ${out.join(", ")}. The mail service does not mark ${out.length == 1 ? "it" : "them"} as spam, so ${out.length == 1 ? "it stays" : "they stay"} under ${out.length == 1 ? "its" : "their"} account.` : "";
+      if ((c.getAttribute("title") || "") != say) { if (say) c.setAttribute("title", say); else c.removeAttribute("title"); }
+    } catch (e) { H.report("home", e); }
+  }
 }
 
 /** [row] chosen as a click would choose it (the tree's `selectedRow` alone only notes it). */
@@ -180,6 +289,8 @@ export function arrange(about) {
     // the row that was chosen went (More switched off while Sent of every account was shown): the one Inbox
     if (chosen?.eumailHead && !chosen.isConnected) { const first = list.querySelector("li.eumail-head"); if (first) choose(about, first); }
   }
+  heads2(about);
+  honest(about);
   // what is shown is one of the rows now out of sight (the one Inbox of the section underneath): its row in the list
   const sel = about.folderTree.selectedRow;
   if (on && sel && smart?.contains(sel)) { const row = fp.getRowForFolder(sel.uri); if (row && row != sel) choose(about, row); }
@@ -264,7 +375,7 @@ export function setup(helpers) {
   for (const [k, v] of Object.entries(DEFAULTS)) d.setBoolPref(k, v);
   quietAlerts();
   const each = fn => { for (const a of about3Panes()) try { fn(a); } catch (e) { H.report("home", e); } };
-  Services.prefs.addObserver(P.news, () => each(refresh));
+  Services.prefs.addObserver(P.news, () => { each(refresh); each(shown); });
   Services.prefs.addObserver(P.once, () => each(arrange));
   Services.prefs.addObserver(P.more, () => each(arrange));
   Services.prefs.addObserver(P.colours, () => each(colours));
@@ -284,7 +395,8 @@ export function attach(about) {
   const go = () => {
     const fp = about.folderPane;
     if (!fp || !fp._initialized) { if (++tries < 80) about.setTimeout(go, 100); return; }
-    try { if (wrapRows(about)) refresh(about); } catch (e) { H.report("home", e); }
+    try { wrapNews(about); if (wrapRows(about)) refresh(about); } catch (e) { H.report("home", e); }
+    try { shown(about); about.addEventListener("folderURIChanged", () => { try { shown(about); } catch (e) { H.report("home", e); } }); } catch (e) { H.report("home", e); }
     try { colours(about); } catch (e) { H.report("home", e); }
     try { menu(about); } catch (e) { H.report("home", e); }
     try { arrange(about); } catch (e) { H.report("home", e); }

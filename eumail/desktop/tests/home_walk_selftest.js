@@ -119,6 +119,44 @@
         save();
         await until(win, function () { return go.exists(); }, 360);
       });
+      await part("fresh", async function () {
+        // nothing is "new" any more (as after the person looked); then home_walk_test.py puts one mail into Quay's bin,
+        // one into its Quarantine, one into Gmail's Important, and one into Gull's INBOX, and says go
+        for (var acct of MailServices.accounts.accounts) for (var f of [acct.incomingServer.rootFolder].concat(acct.incomingServer.rootFolder.descendants)) {
+          try { f.clearNewMessages(); } catch (e) {} try { f.hasNewMessages = false; } catch (e) {} try { f.biffState = Ci.nsIMsgFolder.nsMsgBiffState_NoMail; } catch (e) {}
+        }
+        await foldAll(); await wait(win, 800);
+        out.fresh = { before: seen().filter(function (r) { return r.fresh; }).map(function (r) { return r.name; }) };
+        var go = Services.dirsvc.get("ProfD", Ci.nsIFile); go.append("eumail-test-walk.go2");
+        save();
+        await until(win, function () { return go.exists(); }, 360);
+        var quay = server("quay"), gull = server("gull");
+        var took = function () { return child(quay, "Trash").getNumUnread(false) == 4 && child(quay, "Quarantine").getNumUnread(false) == 41 && child(gull, "[Gmail]/Important").getNumUnread(false) == 2 && child(gull, "INBOX").getNumUnread(false) == 2; };
+        for (var round = 0; round < 6 && !took(); round++) {
+          for (var ff of [child(quay, "Trash"), child(quay, "Quarantine"), child(gull, "[Gmail]/Important"), child(gull, "INBOX")]) { try { ff.updateFolder(win.msgWindow); } catch (e) {} await wait(win, 700); }
+          await until(win, took, 16);
+        }
+        await wait(win, 1500);
+        var rr = seen();
+        out.fresh.took = took();
+        out.fresh.theirs = { quay: quay.rootFolder.hasFolderOrSubfolderNewMessages, gull: gull.rootFolder.hasFolderOrSubfolderNewMessages, trash: child(quay, "Trash").hasNewMessages, quarantine: child(quay, "Quarantine").hasNewMessages, important: child(gull, "[Gmail]/Important").hasNewMessages };
+        out.fresh.folded = { quay: row(rr, "Quay office"), gull: row(rr, "Gull") };
+        await expandAll();
+        out.fresh.opened = seen().filter(function (r) { return r.under == "Quay office" || r.under == "Gull"; }).map(function (r) { return [r.name, r.fresh, r.ink]; });
+        // the mail list: a mail just fetched into a folder put aside wears no spark; one in an inbox does
+        var marks = async function (f) {
+          about.displayFolder(f.URI); await wait(win, 2500);
+          var cs = about.getComputedStyle(about.document.documentElement), list = Array.from(about.threadTree.querySelectorAll('[data-properties~="new"]')).filter(function (e) { return e.getClientRects().length; });
+          var icons = list.map(function (e) { var s = about.getComputedStyle(e); return s.getPropertyValue("--read-status-icon").trim(); });
+          var st = list[0] && list[0].querySelector(".read-status");
+          return { aside: about.document.documentElement.classList.contains("eumail-shown-aside"), fresh: list.length, spark: icons.filter(function (v) { return /sparkle/.test(v); }).length, drawn: st ? about.getComputedStyle(st).content : "" };
+        };
+        out.fresh.quarantine = await marks(child(quay, "Quarantine"));
+        out.fresh.bin = await marks(child(quay, "Trash"));
+        out.fresh.inbox = await marks(child(gull, "INBOX"));
+        await shot(win, "eumail-walk-6-new-mail.png");
+        await foldAll();
+      });
       await part("more", async function () {
         var pop = about.document.getElementById("folderPaneMoreContext"), item = about.document.getElementById("eumailHomeMore");
         out.more = { viaMenu: false };
@@ -132,6 +170,8 @@
           var i = about.folderTree.rows.indexOf(li); about.folderTree.selectedIndex = i; await wait(win, 3000);
           return { shown: !!(about.gFolder && about.gFolder.URI == li.uri), mails: about.gDBView ? about.gDBView.rowCount : -1 };
         };
+        var spamRow = Array.from(about.document.querySelectorAll("#folderTree li.eumail-head")).find(function (x) { return x.querySelector(":scope > .container > .name").textContent == "Spam"; });
+        out.more.says = spamRow ? spamRow.querySelector(":scope > .container").getAttribute("title") : null;
         out.more.sent = await open("Sent");
         out.more.trash = await open("Trash");
         out.more.spam = await open("Spam");
@@ -147,7 +187,9 @@
         out.off.on = seen().map(function (r) { return r.name; });
       });
       await part("colours", async function () {
-        var probe = about.document.createElementNS("http://www.w3.org/1999/xhtml", "span"); about.document.body.appendChild(probe);
+        // a probe to read each account's colour with. NOT a child of the body: the body is the grid of the three panes,
+        // and one more child there is one more row (it halved the window in this test's first pictures)
+        var probe = about.document.createElementNS("http://www.w3.org/1999/xhtml", "span"); probe.hidden = true; about.document.getElementById("folderPane").appendChild(probe);
         var colourOf = function (s) { probe.style.color = "var(--server-" + about.CSS.escape(s.key) + "-color, rgb(1, 2, 3))"; return about.getComputedStyle(probe).color; };
         var all = ["harbour", "orchard", "lantern", "quay", "gull"].map(server);
         out.colours = { before: all.map(colourOf), kept: prefs.getStringPref("eumail.home.colourOf", "") };
@@ -160,7 +202,10 @@
         await wait(win, 6000);
         var hh = function (e) { return e ? Math.round(e.getBoundingClientRect().height) : null; };
         out.colours.sizes = { win: win.innerHeight, outer: win.outerHeight, root: hh(doc.documentElement), tabbox: hh(doc.getElementById("tabmail-tabbox")), panels: hh(doc.getElementById("tabpanelcontainer")),
-          browser: hh(about.browsingContext.embedderElement), body: hh(about.document.body), notif: Array.from(doc.querySelectorAll("notification-message, dialog, .dialogBox, window-modal-dialog")).filter(function (e) { return e.getClientRects().length; }).map(function (e) { return e.localName + "#" + e.id; }),
+          browser: hh(about.browsingContext.embedderElement), body: hh(about.document.body), inner: about.innerHeight,
+          parts: Array.from(about.document.body.children).filter(function (e) { return e.getClientRects().length; }).map(function (e) { return e.localName + "#" + e.id + " " + hh(e); }),
+          panes: ["paneLayout", "folderPane", "threadPane", "messagePane", "folderTree", "accountCentralBrowser"].map(function (id) { var e = about.document.getElementById(id); return id + " " + (e ? hh(e) + (e.hidden ? " hidden" : "") : "none"); }),
+          dpr: win.devicePixelRatio, scroll: [win.scrollY, about.scrollY, about.document.documentElement.scrollTop], notif: Array.from(doc.querySelectorAll("notification-message, dialog, .dialogBox, window-modal-dialog")).filter(function (e) { return e.getClientRects().length; }).map(function (e) { return e.localName + "#" + e.id; }),
           wins: Array.from(Services.wm.getEnumerator(null)).map(function (w) { return w.location.href; }) };
         out.colours.after = [all[0], all[2], all[3], all[4]].map(colourOf);
         out.colours.keptAfter = prefs.getStringPref("eumail.home.colourOf", "");
@@ -169,6 +214,7 @@
         var un = 0; for (var j = 0; j < about.gDBView.rowCount; j++) { if (!about.gDBView.getMsgHdrAt(j).isRead) un++; }
         out.colours.inboxAfter = fig("Inbox"); out.colours.inboxAfterMails = un;
         await shot(win, "eumail-walk-5-one-gone.png");
+        probe.remove();
       });
       out.stage = "done"; save();
     })().catch(function (e) { out.errors.push("" + e + " @ " + (e && e.stack)); out.stage = "done"; save(); });

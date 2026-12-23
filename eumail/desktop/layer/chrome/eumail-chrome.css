@@ -161,6 +161,11 @@
   #folderTree li[data-eumail-aside]:not([data-folder-type="junk"]).new-messages:not(.selected) > .container > .name { color: inherit !important; }
   #folderTree li[data-eumail-aside] > .container > .name { font-weight: normal !important; }
   #folderTree li[data-eumail-aside]:not([data-folder-type="inbox"]) > .container .new-icon { visibility: hidden !important; }
+  /* …and in the mail list of such a folder (`eumail-shown-aside`, EumailHome `shown`) a mail just fetched wears no
+     spark of new mail: unread there is the plain dot, as any unread mail. */
+  :root.eumail-shown-aside #threadTree [data-properties~="new"] { --read-status-icon: var(--icon-dot) !important; }
+  :root.eumail-shown-aside #threadTree tr[data-properties~="new"] .subject-line img { visibility: hidden !important; }
+  :root.eumail-shown-aside #threadTree [data-properties~="hasNew"] button.twisty::before { content: none !important; }
   /* spam's name is muted too: it is not the person's own */
   #folderTree li[data-folder-type="junk"]:not(.selected) > .container .name { color: light-dark(#5E544A, #A89B8C) !important; }
   /* the main button: tonal (docs/FAMILY_UI.md §10), the one amber thing in the pane */
