@@ -4537,6 +4537,8 @@ go, each later than the last; and a replaced file dated an hour ahead); both fai
 NOT changed: eusync's own rule. Any app's file rewritten to the same size within the millisecond of eusync's
 last look is missed in the same way until it changes again; the vault's lines only ever grow, so they are not at
 risk, but the rule is eusync's to tighten (for Jim: see the report).
+(Tightened the same day, in eusync: docs/EUSYNC_SPEC.md §14. What the hand-over writes keeps its later date all
+the same.)
 
 **Run on the code as committed:** `:eusafe-desktop:test` eight whole runs in a row, 181 tests each, none failed;
 `:eusafe-core:test` 427, none failed; `:eusafe:testDebugUnitTest` 37, none failed. The filling and the passkey

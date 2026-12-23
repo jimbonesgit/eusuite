@@ -155,6 +155,8 @@ class MirrorSync(
     private val leaveOut: (String) -> Boolean = { false },
     /** What goes first: files of a lower number are carried before those of a higher one, so what matters most is across if the run is cut short. */
     private val turn: (String) -> Int = { 0 },
+    /** This device's clock: the moment of each look at the local files ([StatTrust]). */
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val scopeDir: String? = scope?.trim('/')?.takeIf { it.isNotBlank() }
 
@@ -391,19 +393,73 @@ class MirrorSync(
      * skip rather than guessing.
      *
      * Weaker than a content hash: a file rewritten with identical size and
-     * mtime would look unchanged. That is the same trade the whole-record
-     * fast path already makes, and the daily thorough pass is what bounds
-     * it — a missed change costs hours of staleness, never permanent drift.
+     * mtime looks unchanged. [settled] closes that for every file with an
+     * agreement: the skip is taken only when each such file's size and time
+     * can be believed ([StatTrust]) or the file, read, is the agreed one.
      */
-    private fun localSignature(): String? {
+    private fun localSignature(metas: Map<String, String>): String {
         // ONE pass over the tree — see [LocalTree.statAll]. Asking per file
         // made this cost more than the sync it was meant to skip.
-        val metas = local.statAll() ?: return null
         val sb = StringBuilder()
         metas.keys.sorted().forEach { path ->
             sb.append(path).append(':').append(metas[path]).append('\n')
         }
         return Digest.md5(sb.toString().toByteArray())
+    }
+
+    /**
+     * BEFORE THE WHOLE-RUN SKIP: every file whose size and time are the agreed ones but cannot be believed yet
+     * ([StatTrust]) is read, once. The agreed one: its look is recorded, and it is not read again. Changed: false,
+     * and the run walks. One that cannot be read just now is passed over and asked again next time: a walk could do
+     * nothing with it either, and it must not turn every run into a walk for as long as it stays unreadable.
+     * Local reads only, and only of such files.
+     */
+    private fun settled(state: MutableMap<String, FileState>, metas: Map<String, String>?, at: Long): Boolean {
+        if (metas == null) return false
+        for ((path, stat) in metas) {
+            val known = state[path] ?: continue
+            if (!inScope(path) || known.localStat != stat || StatTrust.trusted(known, stat, at)) continue
+            SyncInterrupt.check()
+            val bytes = local.read(path) ?: continue
+            if (Digest.md5(bytes) != known.localMd5) return false
+            state[path] = known.copy(statAt = at)
+            checkpoint(state)
+        }
+        return true
+    }
+
+    /**
+     * AFTER A PASS, FOR WHAT IT MOVED ([paths]): a file this pass wrote, or sent within the same tick as its own
+     * time, is not believed by size and time yet ([StatTrust]), and every question "is something waiting here?"
+     * would have to read it. Those whose tick has passed are read here, once, and their look recorded; a tick that
+     * ends within a tenth of a second is waited for. What is left (storage that keeps whole seconds) is read by
+     * the next look instead. Never changes what was agreed: a file that is no longer the agreed one is left as it is
+     * recorded, for the next pass to find.
+     */
+    fun settle(state: MutableMap<String, FileState>, paths: Collection<String>) {
+        val mine = paths.filter { inScope(it) && state[it] != null }.distinct()
+        if (mine.isEmpty()) return
+        var at = now()
+        var stats = local.statAll() ?: return
+        fun open() = mine.filter { p -> stats[p]?.let { !StatTrust.trusted(state[p], it, at) } == true }
+        val pending = open().ifEmpty { return }
+        val wait = pending.map { StatTrust.waitFor(stats.getValue(it), at) }.filter { it in 1..StatTrust.FINE_MS + 1 }.maxOrNull()
+        if (wait != null) {
+            try { Thread.sleep(wait) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); return }
+            at = now()
+            stats = local.statAll() ?: return
+        }
+        var any = false
+        for (path in open()) {
+            val stat = stats.getValue(path)
+            if (StatTrust.waitFor(stat, at) != 0L) continue
+            val known = state[path] ?: continue
+            val bytes = local.read(path) ?: continue
+            if (Digest.md5(bytes) != known.localMd5) continue
+            state[path] = known.copy(localStat = stat, statAt = at)
+            any = true
+        }
+        if (any) checkpoint(state, force = true)
     }
 
     /** Stops the run, before anything is read or written, when the record folder vanished under a mirror that
@@ -451,12 +507,16 @@ class MirrorSync(
         // and the desktop's quick pass (which trusts the stat) never
         // re-hashed it either. A stat from before the read can only err
         // towards one extra read.
+        // THE MOMENT OF THE LOOK, before the stat (StatTrust): the size and time recorded below are believed
+        // later only if the file's time is safely older than this.
+        val lookAt = now()
         val statBefore = local.stat(path) ?: ""
         val localBytes = local.read(path) ?: return null
         val localMd5 = Digest.md5(localBytes)
         val known = state[path]
         if (known != null && known.localMd5 == localMd5) {
-            // Already agreed — nothing to send.
+            // Already agreed — nothing to send. The look itself is kept: read and found the same, at this moment.
+            if (statBefore.isNotEmpty() && !StatTrust.trusted(known, statBefore, lookAt)) state[path] = known.copy(localStat = statBefore, statAt = lookAt)
             return Result(0, 0, 0, 0, skipped = true)
         }
 
@@ -497,7 +557,7 @@ class MirrorSync(
             // exchange quickly" on EVERY press until a full walk happened
             // to run. Same bytes is agreement, not conflict: record it.
             if (existing.sig != null && existing.sig == localMd5) {
-                state[path] = FileState(existing.ref, existing.sig, localMd5, localStat = statBefore)
+                state[path] = FileState(existing.ref, existing.sig, localMd5, localStat = statBefore, statAt = lookAt)
                 checkpoint(state)
                 return Result(
                     0, 0, 0, 0, skipped = true,
@@ -525,9 +585,11 @@ class MirrorSync(
                 val fusedMd5 = Digest.md5(fused)
                 val fusedSig = runCatching { endpoint.uploadUpdate(existing.ref, fused) }
                     .getOrElse { return null }
+                // (grew: this run wrote the file, and what eusync wrote is read once more before it is believed)
                 state[path] = FileState(
                     existing.ref, fusedSig ?: "", fusedMd5,
                     localStat = if (grew) local.stat(path) ?: statBefore else statBefore,
+                    statAt = if (grew) 0L else lookAt,
                 )
                 checkpoint(state)
                 return Result(
@@ -544,7 +606,7 @@ class MirrorSync(
         }
         state[path] = FileState(
             ref, sig ?: "", localMd5,
-            localStat = statBefore,
+            localStat = statBefore, statAt = lookAt,
         )
         checkpoint(state)
         return Result(
@@ -596,14 +658,16 @@ class MirrorSync(
         state: MutableMap<String, FileState>,
     ): Result? {
         requireRecordFolder(state)
+        val lookAt = now()
         val stats = local.statAll() ?: return null
-        // A stat that still matches its agreement is settled. Anything
-        // else — no agreement, no stat recorded (a file some run wrote),
-        // a stat that moved — is read and hashed, exactly as the walk
-        // would.
+        // A stat that still matches its agreement AND CAN BE BELIEVED
+        // (StatTrust: the file's time is safely older than the look that
+        // recorded it) is settled. Anything else — no agreement, no stat
+        // recorded, a stat that moved, a stat recorded inside the same
+        // tick as the file's own time, a file some run wrote — is read
+        // and hashed, exactly as the walk would.
         val candidates = stats.keys.filter { path ->
-            val k = state[path]
-            k == null || k.localStat.isEmpty() || k.localStat != stats[path]
+            !StatTrust.trusted(state[path], stats[path], lookAt)
         }.filter { inScope(it) }
             .filterNot { ConflictSet.isCabinetNote(it) }
             // Conflict copies are this device's question, never cargo (see
@@ -662,7 +726,12 @@ class MirrorSync(
                 // Same bytes, stale stat: fill the stat in so the file is
                 // never opened again — the blank a pull leaves behind
                 // otherwise costs a read on every run, forever.
-                state[path] = known.copy(localStat = statBefore)
+                // The look goes in with it (StatTrust): read at this
+                // moment and found the same, so from the next run on
+                // its size and time are believed without reading.
+                state[path] = known.copy(localStat = statBefore, statAt = lookAt)
+                // (coalesced: a first run after the rule arrived reads every file once, and must not start over if it is cut short)
+                checkpoint(state)
                 continue
             }
             val dirRef = dirRefFor(path) ?: run { declined++; null } ?: continue
@@ -689,7 +758,7 @@ class MirrorSync(
                 siblings += Endpoint.Entry(ref, name, false, sig)
             } else if (existing.sig != null && existing.sig == md5) {
                 // Already there with these bytes — agreement, not a push.
-                state[path] = FileState(existing.ref, existing.sig, md5, localStat = statBefore)
+                state[path] = FileState(existing.ref, existing.sig, md5, localStat = statBefore, statAt = lookAt)
                 continue
             } else if (known == null || existing.sig != known.remoteSig) {
                 // Moved on the far side too (or never agreed and already
@@ -704,7 +773,7 @@ class MirrorSync(
                 sig = updated.getOrNull()
             }
             transferMs += System.currentTimeMillis() - a
-            state[path] = FileState(ref, sig ?: "", md5, localStat = statBefore)
+            state[path] = FileState(ref, sig ?: "", md5, localStat = statBefore, statAt = lookAt)
             pushed++
             pushedPaths += path
             checkpoint(state)
@@ -941,8 +1010,11 @@ class MirrorSync(
     ): Result {
         requireRecordFolder(state)
         // Cheap local check first: no network, no listing.
-        val localSig = if (scopeDir == null) localSignature() else null
-        if (priorSignature != null && localSig != null && localSig == priorSignature) {
+        val skipAt = now()
+        val metas = if (scopeDir == null && priorSignature != null) local.statAll() else null
+        val localSig = metas?.let { localSignature(it) }
+        // (settled: no file whose size and time are the agreed ones but cannot be believed yet turns out changed, StatTrust)
+        if (priorSignature != null && localSig != null && localSig == priorSignature && settled(state, metas, skipAt)) {
             // The local side is untouched, so only the remote can have
             // anything to say.
             //
@@ -994,6 +1066,7 @@ class MirrorSync(
         // Every local file's size+mtime in ONE listing pass (see
         // LocalTree.statAll). This is what lets the loop below decide
         // "unchanged" without opening anything.
+        val lookAt = now()
         val localStats = local.statAll()
 
         var pulled = 0
@@ -1074,9 +1147,10 @@ class MirrorSync(
             // falls back to reading and hashing, exactly as before. A missed
             // read would risk data; a redundant one only costs time.
             val nowStat = if (hasLocal) localStats?.get(path) else null
-            val statSaysUnchanged = hasLocal && known != null &&
-                nowStat != null && known.localStat.isNotEmpty() &&
-                known.localStat == nowStat
+            // AND ONLY A STAT THAT CAN BE BELIEVED (StatTrust): one recorded
+            // inside the same tick as the file's own time, or for a file
+            // eusync wrote itself, is read once more.
+            val statSaysUnchanged = hasLocal && StatTrust.trusted(known, nowStat, lookAt)
 
             val localBytes: ByteArray?
             val localMd5: String?
@@ -1135,7 +1209,11 @@ class MirrorSync(
                 val settledStat =
                     if (path in writtenThisRun) local.stat(path).orEmpty()
                     else localStats?.get(path) ?: ""
-                state[path] = FileState(ref, remoteSig, md5, localStat = settledStat)
+                // The look's moment goes with the listing's stat. What this
+                // run wrote has none: another program may have written the
+                // file again between our write and that stat, so it is read
+                // once more before its size and time are believed.
+                state[path] = FileState(ref, remoteSig, md5, localStat = settledStat, statAt = if (path in writtenThisRun) 0L else lookAt)
             }
             /**
              * EUSAFE'S VAULT HEADER IS THE RECORD'S (2026-12-21, third hostile pass): two devices that each heard a fresh
@@ -1392,11 +1470,14 @@ class MirrorSync(
                         continue
                     }
                     when {
-                        !remoteChanged && !localChanged ->
+                        !remoteChanged && !localChanged -> {
                             agree(
                                 remote.ref, known?.remoteSig ?: remote.sig ?: "",
                                 known?.localMd5 ?: localMd5!!,
                             )
+                            // (read and found the same: its look is kept, coalesced, so a walk cut short does not read it again)
+                            if (!statSaysUnchanged) checkpoint(state)
+                        }
                         remoteChanged && !localChanged && movedSinceListed() -> leftForNextRun()
                         remoteChanged && !localChanged -> {
                             onProgress("pulling $path")
@@ -1495,7 +1576,7 @@ class MirrorSync(
             pushedPaths = pushedPaths.toList(),
             deletedPaths = deletedPaths.toList(),
             skipped = false,
-            signature = if (skippedUnreadable == 0) localSignature() else null,
+            signature = if (skippedUnreadable == 0) local.statAll()?.let { localSignature(it) } else null,
             listMs = listMs,
             listRequests = listRequests,
             transferMs = transferMs,

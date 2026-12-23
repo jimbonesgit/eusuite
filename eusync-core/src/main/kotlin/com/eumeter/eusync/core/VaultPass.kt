@@ -78,11 +78,15 @@ object VaultPass {
      * Is something of the vault here that eusync has not sent yet? From this device alone, no network: a file with no
      * agreement, or whose size or time is not the agreed one. Null: eusafe did not answer, or has no vault in its
      * carry folder. What eusync just brought is agreed as it is written, so it does not count.
+     * A size and time that are the agreed ones but cannot be believed yet ([StatTrust]: the file was written within
+     * the same tick as eusync's look at it) are settled by reading the file: eusafe's "everything is sent", and its
+     * Remove this device, rest on this answer.
      */
-    fun waiting(eusafe: LocalTree, state: Map<String, FileState>): Boolean? {
-        val mine = PeoplePass.own(eusafe).statAll()?.filterKeys { !leftOut("$DIR/$it") } ?: return null
+    fun waiting(eusafe: LocalTree, state: Map<String, FileState>, now: Long = System.currentTimeMillis()): Boolean? {
+        val own = PeoplePass.own(eusafe)
+        val mine = own.statAll()?.filterKeys { !leftOut("$DIR/$it") } ?: return null
         if (mine.isEmpty()) return null
-        return mine.any { (p, stat) -> state["$DIR/$p"]?.localStat != stat }
+        return mine.any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now) { own.read(p) } }
     }
 
     /**

@@ -385,6 +385,8 @@ object DeskPrefs {
                 remoteSig = e.optString("remoteSig"),
                 localMd5 = e.optString("localMd5"),
                 localStat = e.optString("localStat"),
+                // Absent in state written before StatTrust: 0, "not believed yet", so each file is read once more.
+                statAt = e.optLong("statAt", 0L),
             )
         }
         return out
@@ -613,7 +615,8 @@ object DeskPrefs {
                 path,
                 JSONObject().put("ref", v.ref).put("remoteSig", v.remoteSig)
                     .put("localMd5", v.localMd5)
-                    .put("localStat", v.localStat),
+                    .put("localStat", v.localStat)
+                    .put("statAt", v.statAt),
             )
         }
         atomicWrite(stateFile(key)) { it.write(o.toString().toByteArray()) }

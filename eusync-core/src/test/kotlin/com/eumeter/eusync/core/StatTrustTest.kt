@@ -1,0 +1,334 @@
+package com.eumeter.eusync.core
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * SAME SIZE, SAME TIME IS NOT ALWAYS "UNCHANGED" ([StatTrust], 2026-12-23).
+ *
+ * Found by a run of eusafe's tests: eusync brought a file, eusafe wrote another of the same length over it in the
+ * same millisecond, and eusync, comparing size and time, never sent it. The rule under test: a recorded size and
+ * time is believed only when the file's time is safely older than the moment eusync looked; otherwise the file is
+ * read once more, and believed from then on.
+ *
+ * Made-up files in temp folders; the "storage" is a map in memory. The clock is the test's, so that "the same
+ * millisecond" and "a minute later" are exact.
+ */
+class StatTrustTest {
+
+    private lateinit var top: File
+    private lateinit var dir: File
+    private val mem = PersistedFastPathTest.MemEndpointForPersist()
+    private var uploads = 0
+    private var downloads = 0
+    private val remote = object : Endpoint by mem {
+        override fun download(ref: String) = mem.download(ref).also { downloads++ }
+        override fun uploadNew(dirRef: String, name: String, bytes: ByteArray) = mem.uploadNew(dirRef, name, bytes).also { uploads++ }
+        override fun uploadUpdate(ref: String, bytes: ByteArray) = mem.uploadUpdate(ref, bytes).also { uploads++ }
+    }
+    private var state = mutableMapOf<String, FileState>()
+    private var clock = 0L
+    private val reads = mutableListOf<String>()
+
+    @Before fun setUp() { top = Files.createTempDirectory("eusync-stat-trust").toFile(); dir = File(top, "record").apply { mkdirs() } }
+    @After fun tearDown() { top.deleteRecursively() }
+
+    /** A time with milliseconds in it: a clock that keeps them. */
+    private val t = 1_780_000_000_123L
+    /** A time on a whole pair of seconds: what FAT keeps, and what a phone's storage may hand out. */
+    private val coarse = 1_780_000_000_000L
+
+    private fun tree(d: File = dir): LocalTree {
+        val inner = FileTree(d)
+        return object : LocalTree by inner {
+            override fun read(relpath: String): ByteArray? { reads += relpath; return inner.read(relpath) }
+            // (by-delegation would take the interface's own statAll, which is the same thing: one stat per file)
+            override fun statAll(): Map<String, String>? = inner.statAll()
+        }
+    }
+    private fun mirror(d: File = dir) = MirrorSync(tree(d), remote, now = { clock })
+    private fun put(name: String, text: String, time: Long, d: File = dir) {
+        val f = File(d, name); f.parentFile.mkdirs(); f.writeText(text)
+        assertTrue(f.setLastModified(time))
+        assumeTrue("this folder's storage does not keep a file's time as it is set", f.lastModified() == time)
+    }
+    private fun far(name: String) = mem.files[name]?.let { String(it) }
+
+    // ── A rewrite of the same length, in the same tick as the look ────────────────────────────────────────────
+
+    @Test fun `the same length in the same millisecond after a look is still sent - the ordinary run`() {
+        put("note.txt", "first", t)
+        clock = t + 5
+        assertEquals(1, mirror().pushLocalChanges(state)!!.pushed)
+        put("note.txt", "SECND", t)
+        clock = t + 60_000
+        val r = mirror().pushLocalChanges(state)!!
+        assertEquals("the second text is sent", "SECND", far("note.txt"))
+        assertEquals(listOf("note.txt"), r.pushedPaths)
+    }
+
+    @Test fun `the same length in the same millisecond after a look is still sent - the walk`() {
+        put("note.txt", "first", t)
+        clock = t + 5
+        mirror().sync(state)
+        put("note.txt", "SECND", t)
+        clock = t + 60_000
+        val r = mirror().sync(state)
+        assertEquals("SECND", far("note.txt"))
+        assertEquals(0, r.conflicts)
+    }
+
+    @Test fun `the same length in the same millisecond is not skipped by the whole-run signature`() {
+        put("note.txt", "first", t)
+        clock = t + 5
+        val sig = mirror().sync(state).signature
+        put("note.txt", "SECND", t)
+        clock = t + 60_000
+        val r = mirror().sync(state, priorSignature = sig)
+        assertFalse("size and time are as they were, and still the run is not skipped", r.skipped)
+        assertEquals("SECND", far("note.txt"))
+    }
+
+    @Test fun `the same length in the same millisecond is still sent - one named file, and the desktop's question`() {
+        put("background.jpg", "first", t)
+        clock = t + 5
+        assertEquals(1, mirror().syncOnePath(state, "background.jpg")!!.pushed)
+        put("background.jpg", "SECND", t)
+        clock = t + 60_000
+        // what eusync-desktop's quick pass asks before it calls syncOnePath at all
+        assertFalse(StatTrust.trusted(state["background.jpg"], tree().stat("background.jpg"), clock))
+        assertEquals(1, mirror().syncOnePath(state, "background.jpg")!!.pushed)
+        assertEquals("SECND", far("background.jpg"))
+    }
+
+    // ── What eusync wrote itself ──────────────────────────────────────────────────────────────────────────────
+
+    @Test fun `a file rewritten in the tick eusync brought it is sent - the ordinary run, the walk and the quick pull`() {
+        for (how in listOf("ordinary", "walk", "signature")) {
+            state = mutableMapOf(); mem.files.clear(); dir.deleteRecursively(); dir.mkdirs()
+            mem.files["hand-over.txt"] = "theirs".toByteArray()
+            clock = System.currentTimeMillis()
+            val first = mirror().sync(state)
+            assertEquals(how, 1, first.pulled)
+            val brought = File(dir, "hand-over.txt").lastModified()
+            put("hand-over.txt", "MINE!!", brought)
+            clock = brought + 60_000
+            when (how) {
+                "ordinary" -> mirror().pushLocalChanges(state)
+                "walk" -> mirror().sync(state)
+                else -> mirror().sync(state, priorSignature = first.signature)
+            }
+            assertEquals("$how: what the app wrote over what eusync brought is sent", "MINE!!", far("hand-over.txt"))
+        }
+        // the quick pull (another device's journal), then the same answer written over it
+        state = mutableMapOf(); mem.files.clear(); dir.deleteRecursively(); dir.mkdirs()
+        mem.files["journal/other.jsonl"] = "{\"a\":1}\n".toByteArray()
+        clock = System.currentTimeMillis()
+        assertEquals(1, mirror().pullRecentChanges(state, "me")!!.pulled)
+        val brought = File(dir, "journal/other.jsonl").lastModified()
+        put("journal/other.jsonl", "{\"a\":2}\n", brought)
+        clock = brought + 60_000
+        mirror().pushLocalChanges(state)
+        assertEquals("{\"a\":2}\n", far("journal/other.jsonl"))
+    }
+
+    // ── Storage that keeps whole seconds, or pairs of them ────────────────────────────────────────────────────
+
+    @Test fun `with times kept to two seconds a rewrite a second and a half after the look is still sent`() {
+        put("note.txt", "first", coarse)
+        clock = coarse + 400
+        assertEquals(1, mirror().pushLocalChanges(state)!!.pushed)
+        // written again at coarse + 1900: on such storage its time is still `coarse`
+        put("note.txt", "SECND", coarse)
+        clock = coarse + 60_000
+        mirror().pushLocalChanges(state)
+        assertEquals("SECND", far("note.txt"))
+    }
+
+    @Test fun `with times kept to two seconds a look made within the same pair of seconds is not believed, a later one is`() {
+        put("note.txt", "first", coarse)
+        clock = coarse + 1_500
+        mirror().pushLocalChanges(state)
+        assertFalse("1.5 s after a time on a whole second: not believed", StatTrust.trusted(state["note.txt"], tree().stat("note.txt"), coarse + 60_000))
+        clock = coarse + 60_000
+        reads.clear()
+        mirror().pushLocalChanges(state)
+        assertEquals("read once more", listOf("note.txt"), reads)
+        assertTrue("and believed after it", StatTrust.trusted(state["note.txt"], tree().stat("note.txt"), coarse + 120_000))
+        // the same 1.5 s after a time that has milliseconds in it is enough
+        put("fine.txt", "first", t)
+        clock = t + 1_500
+        mirror().pushLocalChanges(state)
+        assertTrue(StatTrust.trusted(state["fine.txt"], tree().stat("fine.txt"), t + 60_000))
+    }
+
+    // ── The cost: read once, then never; nothing sent that did not change ─────────────────────────────────────
+
+    @Test fun `an unchanged file is read at most once more, then believed, and never sent again`() {
+        put("a.txt", "one", t); put("notes/b.txt", "two", t)
+        clock = t + 5
+        mirror().pushLocalChanges(state)
+        assertEquals(2, uploads)
+        // looked at within the files' own tick: the next look reads them, once
+        clock = t + 60_000; reads.clear()
+        val second = mirror().pushLocalChanges(state)!!
+        assertEquals(setOf("a.txt", "notes/b.txt"), reads.toSet()); assertEquals(2, reads.size)
+        assertEquals(0, second.pushed); assertEquals(2, uploads)
+        // and from then on no look opens them: the ordinary run, the walk, the walk's skip
+        clock = t + 120_000; reads.clear()
+        mirror().pushLocalChanges(state)
+        val walk = mirror().sync(state)
+        val skip = mirror().sync(state, priorSignature = walk.signature)
+        assertTrue(skip.skipped)
+        assertEquals(emptyList<String>(), reads)
+        assertEquals("nothing was sent again", 2, uploads); assertEquals(0, downloads)
+        assertEquals(0, walk.pushed + walk.pulled + walk.conflicts + walk.deleted)
+    }
+
+    @Test fun `a file older than the look by more than a tick is believed at once`() {
+        put("a.txt", "one", t)
+        clock = t + 60_000
+        mirror().pushLocalChanges(state)
+        clock = t + 120_000; reads.clear()
+        mirror().pushLocalChanges(state); mirror().sync(state)
+        assertEquals(emptyList<String>(), reads)
+        assertEquals(1, uploads)
+    }
+
+    @Test fun `agreements from before the rule are read once, sent never, then believed`() {
+        put("a.txt", "one", t); put("b.txt", "two", t)
+        clock = t + 60_000
+        mirror().pushLocalChanges(state)
+        // as an older eusync saved them: no moment of the look
+        state = state.mapValuesTo(mutableMapOf()) { (_, v) -> FileState(v.ref, v.remoteSig, v.localMd5, v.localStat) }
+        clock = t + 120_000; reads.clear()
+        val r = mirror().pushLocalChanges(state)!!
+        assertEquals(2, reads.size); assertEquals(0, r.pushed); assertEquals(2, uploads)
+        clock = t + 180_000; reads.clear()
+        mirror().pushLocalChanges(state); mirror().sync(state)
+        assertEquals(emptyList<String>(), reads); assertEquals(2, uploads); assertEquals(0, downloads)
+        // the same through the walk alone
+        state = state.mapValuesTo(mutableMapOf()) { (_, v) -> FileState(v.ref, v.remoteSig, v.localMd5, v.localStat) }
+        clock = t + 240_000; reads.clear()
+        mirror().sync(state)
+        assertEquals(2, reads.size)
+        clock = t + 300_000; reads.clear()
+        mirror().sync(state)
+        assertEquals(emptyList<String>(), reads); assertEquals(2, uploads); assertEquals(0, downloads)
+    }
+
+    @Test fun `what eusync brought is read once more and never sent back - two devices, nothing goes round`() {
+        val other = File(top, "other").apply { mkdirs() }
+        val otherState = mutableMapOf<String, FileState>()
+        put("a.txt", "one", t)
+        clock = t + 5
+        mirror().sync(state)
+        clock = System.currentTimeMillis()
+        assertEquals(1, MirrorSync(tree(other), remote, now = { clock }).sync(otherState).pulled)
+        assertEquals(1, uploads); assertEquals(1, downloads)
+        val readsPerRound = mutableListOf<Int>()
+        repeat(4) {
+            clock += 60_000; reads.clear()
+            for ((d, s) in listOf(dir to state, other to otherState)) {
+                val m = MirrorSync(tree(d), remote, now = { clock })
+                val p = m.pushLocalChanges(s)!!
+                val w = m.sync(s)
+                assertEquals(0, p.pushed + w.pushed + w.pulled + w.conflicts + w.deleted)
+            }
+            readsPerRound += reads.size
+        }
+        assertEquals("one upload and one download, ever", 1 to 1, uploads to downloads)
+        assertEquals("each side reads its copy once, in the first round only", listOf(2, 0, 0, 0), readsPerRound)
+        assertEquals("one", File(other, "a.txt").readText())
+    }
+
+    // ── A time that is no time, a time ahead, a clock set back ────────────────────────────────────────────────
+
+    @Test fun `a time ahead of the clock is believed while it stays ahead, and a clock set back is not believed`() {
+        val known = FileState("r", "s", "m", "5:${t + 3_600_000}", statAt = t)
+        assertTrue("an hour ahead: a write now could not carry it", StatTrust.trusted(known, known.localStat, t + 10))
+        assertFalse("the clock has reached it", StatTrust.trusted(known, known.localStat, t + 3_600_000))
+        assertFalse("and passed it: read once more", StatTrust.trusted(known, known.localStat, t + 7_200_000))
+        assertTrue(StatTrust.trusted(known.copy(statAt = t + 7_200_000), known.localStat, t + 7_200_001))
+        val old = FileState("r", "s", "m", "5:$t", statAt = t + 60_000)
+        assertTrue(StatTrust.trusted(old, old.localStat, t + 60_000))
+        assertFalse("the clock went back behind the look", StatTrust.trusted(old, old.localStat, t + 50_000))
+        assertTrue("a piece of a lent file has no time: as before", StatTrust.trusted(FileState("r", "s", "m", "5:0"), "5:0", t))
+        assertFalse("another size", StatTrust.trusted(old, "6:$t", t + 60_000))
+        assertFalse("no agreement", StatTrust.trusted(null, "5:$t", t + 60_000))
+    }
+
+    // ── "Does something wait here?" (the cheap look, and what eusafe is told) ─────────────────────────────────
+
+    @Test fun `the question whether something waits reads a file it cannot believe, and says yes when it was rewritten`() {
+        put("eusuite/euweather/places.json", "first", t)
+        clock = t + 5
+        val carried = MirrorSync(tree(), remote, scope = MirrorSync.SUITE_DIR, carry = true, now = { clock })
+        carried.sync(state)
+        val look = tree()
+        fun waits(at: Long, read: Boolean = true) =
+            if (read) CheapLook.waiting(look.statAll(), state, now = at, read = look::read) else CheapLook.waiting(look.statAll(), state, now = at)
+        reads.clear()
+        assertFalse("sent: nothing waits", waits(t + 60_000))
+        assertEquals("known by reading it, the look having been inside the file's own tick", 1, reads.size)
+        assertTrue("asked without a way to read: counts as waiting, and its pass runs", waits(t + 60_000, read = false))
+        // rewritten, same length, same millisecond: it waits
+        put("eusuite/euweather/places.json", "SECND", t)
+        assertTrue(waits(t + 60_000))
+        clock = t + 60_000
+        carried.sync(state)
+        assertEquals("SECND", far("eusuite/euweather/places.json"))
+        // looked at a minute after its time: believed, and the question opens nothing
+        reads.clear()
+        assertFalse(waits(t + 120_000))
+        assertEquals(emptyList<String>(), reads)
+    }
+
+    @Test fun `after a family pass what it brought is believed where its tick has passed`() {
+        val app = File(top, "euweather").apply { mkdirs() }
+        val kept = FileTree(File(top, "kept").apply { mkdirs() })
+        mem.files["eusuite/euweather/places.json"] = "theirs".toByteArray()
+        // (the family pass's clock runs ten seconds ahead of the files it writes: their tick has passed when it ends)
+        val pass = { SuitePass(SuiteTree(mapOf("euweather" to FileTree(app)), kept), remote, now = { System.currentTimeMillis() + 10_000 }).run(state) }
+        assertEquals(1, pass().result!!.pulled)
+        val suite = UnderTree(MirrorSync.SUITE_DIR, SuiteTree(mapOf("euweather" to tree(app)), kept))
+        reads.clear()
+        assertFalse(CheapLook.waiting(suite.statAll(), state, now = System.currentTimeMillis() + 20_000, read = suite::read))
+        assertEquals("the pass looked once more itself: the question opens nothing", emptyList<String>(), reads)
+        // and another pass moves nothing
+        val again = pass()
+        assertEquals(0, again.result!!.pulled + again.result!!.pushed); assertEquals(0, uploads); assertEquals(1, downloads)
+    }
+
+    /** What eusafe's hand-over did, at eusync's level: the app writes its answer over the file the moment it lands. */
+    @Test fun `an app that answers in the very tick a family pass brought its file is heard`() {
+        val app = File(top, "euweather").apply { mkdirs() }
+        val kept = FileTree(File(top, "kept").apply { mkdirs() })
+        mem.files["eusuite/euweather/places.json"] = "theirs".toByteArray()
+        val inner = FileTree(app)
+        val answering = object : LocalTree by inner {
+            override fun statAll(): Map<String, String>? = inner.statAll()
+            override fun write(relpath: String, bytes: ByteArray) {
+                inner.write(relpath, bytes)
+                val f = File(app, relpath); val time = f.lastModified()
+                f.writeText("MINE!!"); f.setLastModified(time)
+            }
+        }
+        val pass = { SuitePass(SuiteTree(mapOf("euweather" to answering as LocalTree), kept), remote).run(state) }
+        assertEquals(1, pass().result!!.pulled)
+        assertEquals("theirs", far("eusuite/euweather/places.json"))
+        val suite = UnderTree(MirrorSync.SUITE_DIR, SuiteTree(mapOf("euweather" to tree(app)), kept))
+        assertTrue("same size, same time, and it waits", CheapLook.waiting(suite.statAll(), state, read = suite::read))
+        val next = pass()
+        assertEquals(listOf("eusuite/euweather/places.json"), next.result!!.pushedPaths)
+        assertEquals("MINE!!", far("eusuite/euweather/places.json"))
+        assertEquals(0, next.result!!.conflicts)
+    }
+}

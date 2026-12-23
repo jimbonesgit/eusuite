@@ -57,7 +57,7 @@ class VaultAsk(private val host: Host) {
         if (host.eusafeSilent()) return true
         val eusafe = host.eusafe() ?: return false
         val stats = eusafe.statAll()
-        peopleRooms().any { PeoplePass.waiting(stats, it.key, host.agreed(PeoplePass.stateKey(it.key))) }
+        peopleRooms().any { PeoplePass.waiting(stats, it.key, host.agreed(PeoplePass.stateKey(it.key)), read = eusafe::read) }
     }.getOrDefault(true)
 
     /**

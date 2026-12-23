@@ -217,7 +217,15 @@ class MirrorSyncTest {
             override fun siblingNames(relpath: String) = inner.siblingNames(relpath)
             override fun stat(relpath: String) = inner.stat(relpath)
         }
-        val r = MirrorSync(counting, remote).sync(state, priorSignature = sig)
+        // What the first run brought is read once more by the first check after it (StatTrust: what eusync wrote
+        // itself is not believed by size and time until it has been looked at again, its tick having passed)...
+        val later = { System.currentTimeMillis() + 10_000 }
+        val first = MirrorSync(counting, remote, now = later).sync(state, priorSignature = sig)
+        assertTrue("nothing changed, so it should skip", first.skipped)
+        assertEquals("each file brought is read once", 2, reads)
+        // ...and never after.
+        reads = 0
+        val r = MirrorSync(counting, remote, now = later).sync(state, priorSignature = sig)
         assertTrue("nothing changed, so it should skip", r.skipped)
         assertEquals("an idle check must not read file contents", 0, reads)
     }

@@ -108,6 +108,28 @@ corner; `./install-desktop.sh eumail`, then close and reopen eumail).
   save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
   saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
 
+## eusync: a change it could not see, 23 December
+
+eusync knows a file is unchanged by its size and its time, without opening it. A file written again with the same
+length in the same instant as eusync's look at it (the same thousandth of a second on the computer; the same second
+or two on storage that keeps times that coarsely) looked untouched afterwards, and was never sent, not that night
+either. It was found by eusafe's tests, in a hand-over; eusafe was mended where it writes, and this is the rule
+itself, for every app and for your record.
+
+- eusync now remembers when it looked. A size and time is believed only if the file's time is safely older than
+  that look. If not, the file is read once more and compared; from then on it is believed without reading.
+- What eusync has just brought is read once more at the next look, for the same reason.
+- Nothing is sent that did not change, and a quiet check reads nothing and asks nothing, as before.
+- **The first sync after the next install is a slower one, once**: every file is read once on the device (not sent)
+  so that it can be believed from then on. It also sends any change the old rule had missed.
+- Could you have lost a change before? Only a file whose new content had exactly the old length and was written in
+  the same instant eusync looked. eumeter's record grows as it is written, so it was hardly exposed; files of a
+  fixed length were (eusafe's hand-over messages, found; a setting saved as a file of the same length). The file
+  on the device was never harmed: it only stayed unsent.
+
+Tested with made-up files and a stand-in storage (docs/EUSYNC_SPEC.md §14). Not tried on a phone, an SD card or
+your real Drive.
+
 ## The opening screen is always dark, 23 December
 
 Your word: the screen Android shows with an app's mark before the app draws is dark, always, in every phone app,

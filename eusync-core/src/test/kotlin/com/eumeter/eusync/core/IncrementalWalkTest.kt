@@ -60,7 +60,7 @@ class IncrementalWalkTest {
             o.put(
                 p,
                 JSONObject().put("ref", v.ref).put("remoteSig", v.remoteSig)
-                    .put("localMd5", v.localMd5).put("localStat", v.localStat),
+                    .put("localMd5", v.localMd5).put("localStat", v.localStat).put("statAt", v.statAt),
             )
         }
         val back = JSONObject(o.toString())
@@ -69,7 +69,7 @@ class IncrementalWalkTest {
             val e = back.optJSONObject(k) ?: return@forEach
             out[k] = FileState(
                 e.optString("ref"), e.optString("remoteSig"),
-                e.optString("localMd5"), e.optString("localStat"),
+                e.optString("localMd5"), e.optString("localStat"), e.optLong("statAt", 0L),
             )
         }
         return out
@@ -137,16 +137,19 @@ class IncrementalWalkTest {
     }
 
     @Test
-    fun `a file written by the sync settles immediately`() {
+    fun `a file written by the sync is read once more, then never`() {
         // Pulling writes the file, so its stat moves and the agreement
         // cannot claim the PRE-write value — it re-stats after writing and
-        // records that, so the very next walk already knows the file is
-        // unchanged and never opens it.
+        // records that.
         //
-        // This used to record no stat at all and take one further run to
-        // settle. For one file that is nothing; for a whole imported cabinet
-        // pulled in one go it meant every later full walk re-read and
-        // re-hashed all of it, because nothing ever filled the blank in.
+        // It used to record no stat at all, and nothing ever filled the
+        // blank in: a whole imported cabinet pulled in one go was re-read
+        // and re-hashed by every later full walk. Then it recorded the stat
+        // and believed it at once, which is not safe either (StatTrust):
+        // another program may write the file again between our write and
+        // our stat, or within the same tick, and that change was never
+        // seen. So: the next walk reads it ONCE, finds it the agreed one,
+        // and from then on its size and time are believed.
         val tree = CountingTree(mutableMapOf())
         val remote = endpoint()
         remote.files["pulled.md"] = "from the server".toByteArray()
@@ -156,9 +159,15 @@ class IncrementalWalkTest {
         state = roundTrip(state)
 
         tree.reads.clear()
+        val second = MirrorSync(tree, remote).sync(state)
+        assertEquals("read once more: ${tree.reads}", listOf("pulled.md"), tree.reads)
+        assertEquals("and nothing moves for it", 0, second.pushed + second.pulled + second.conflicts)
+        state = roundTrip(state)
+
+        tree.reads.clear()
         MirrorSync(tree, remote).sync(state)
         assertEquals(
-            "a pulled file must not be re-read at all: ${tree.reads}",
+            "then a pulled file is not re-read at all: ${tree.reads}",
             emptyList<String>(), tree.reads,
         )
     }

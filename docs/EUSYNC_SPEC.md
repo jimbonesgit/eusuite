@@ -576,3 +576,97 @@ both and settled, nothing waiting at the end.
 Not tried: a phone or the emulator (hello's `carryLibrary`, the door, the
 poke); a real Drive; eusync and eureferences running together as programs;
 how long a change takes from one device to the other at eusync's real rhythm.
+
+## 14. When a file's size and time may be believed (2026-12-23)
+
+eusync does not open a file to know it is unchanged: it compares the file's
+size and time with the ones it recorded when it last agreed the file
+(`FileState.localStat`). That is what makes a look cost what changed and not
+what exists (§9, §11). It had a hole, the one git's index has and closes: a
+file rewritten **with the same length inside the same tick of its clock as
+eusync's look** has the same size and the same time afterwards, and looked
+untouched for ever. Not for a day: the nightly walk used the same comparison.
+
+Found 2026-12-23 by a run of eusafe's tests (docs/EUSAFE.md §14.33): eusync
+brought a hand-over message, eusafe wrote its own of the same length over it
+in the same millisecond, and it was never sent. eusafe was mended that day
+where it writes; this is the rule itself, for every app's files and the
+record.
+
+**The rule** (`eusync-core` `StatTrust`). With each recorded size and time
+eusync now keeps the moment it looked (`FileState.statAt`, this device's
+clock, taken before the look). A matching size and time is believed only
+when the file's time is older than that moment by more than the clock's
+grain: every write after the look then carries a later time, and shows.
+Otherwise the file is read and compared once more. If it is what was agreed,
+the look is recorded anew, and from then on, the tick having passed, it is
+believed without reading. If it is not, it is a change like any other.
+
+- **What eusync wrote itself** (a file it brought, a journal it joined)
+  starts unbelieved: another program can write it again between eusync's
+  write and eusync's look at what it wrote. Read once more, then believed.
+- **The grain is read from the time itself.** A time with milliseconds in it
+  comes from a clock that keeps them: 100 ms, which also covers the kernel's
+  clock running a tick behind the program's. A time on a whole second may
+  come from storage that keeps seconds, or pairs of seconds (FAT on an SD
+  card): 3 s. On the computer the times have milliseconds (seen in the
+  tests). What a phone's storage hands out through Android was not measured:
+  either way is covered, because the rule asks the time, not the device.
+- **A time of 0 is no time** (a piece of a lent file is named by its length
+  only, eu-common `CarryLent`): as before. So is storage that reports no time
+  at all: size alone, as before, no worse.
+- **A time ahead of the clock** is believed while it stays ahead by more than
+  the grain (a write now could not carry it); **a clock set back** behind the
+  look is not believed until the file has been read again.
+- **Agreements saved before this** have no moment: every file is read once
+  more by the first look that reaches it (the ordinary run for the record's
+  files, the next walk for the rest), compared, sent only if it differs, and
+  believed from then on. On a large record that first look is a long one,
+  once. It is saved as it goes, so a look cut short does not start over. It
+  also finds any change the old rule had missed.
+
+**Where it is asked.** Every place that took "same size, same time" for
+"unchanged": the ordinary run (`pushLocalChanges`), the walk, the walk's
+whole-run skip (`settled`: the skip is taken only when every such file, read,
+is the agreed one), one named file (`syncOnePath`), the computer's quick
+pass, and the questions "does something wait here?" that decide whether a
+family pass runs at all and that eusafe's "everything is sent" and Remove
+this device rest on (`VaultPass.waiting`, `PeoplePass.waiting`,
+`BooksPass.waiting`, `RefsPass.waiting`, `CheapLook.waiting`,
+`vaultWaiting`). Those questions cannot record anything, so they read a file
+they cannot believe each time they are asked; to keep that rare, a family
+pass ends by looking once more at what it moved (`MirrorSync.settle`), where
+the tick has passed or passes within a tenth of a second.
+
+**What it costs.** Nothing on a quiet look: a file last looked at after its
+tick is judged from the listing as before, and nothing is read. One more
+local read of a file that was brought, or that was sent within its own tick
+(on a computer: within a tenth of a second of being written; on storage that
+keeps whole seconds: within three), at the next look. Never a request: the
+comparison is with the agreed content, on the device. Nothing is sent that
+did not change, so nothing goes round between devices.
+
+**What no size-and-time rule sees:** a program that rewrites a file with the
+same length and then sets its time back to the old one by hand, or that
+prepares a file and moves it into place long after writing it, the old one
+having been written in the same tick. A clock stepped back by more than the
+grain between eusync's look and the write. And a file on a folder that
+another computer serves is judged by that computer's clock against this
+one's.
+
+Tested (`StatTrustTest`, made-up files in temp folders, the storage a map in
+memory, the clock the test's): the same length in the same millisecond after
+a look, through the ordinary run, the walk, the walk's skip and one named
+file; a file rewritten in the tick eusync brought it, through each of those
+and after the quick pull; times kept to two seconds; an unchanged file read
+at most once more and then never, and never sent; agreements from before the
+rule; two devices and nothing going round; a time ahead, a clock set back;
+the waiting questions; a family pass and an app that answers in the very
+tick its file lands (eusafe's case, at eusync's level). Thirteen of the
+fifteen fail on the rule of before. `SyncStateFormatTest` (eusync-desktop):
+the moment is saved, and a file of agreements without it still reads.
+
+Not tried: a phone or an emulator (which grain its storage hands out, how
+long the first look after the update takes on a large record there); an SD
+card; a real Drive or WebDAV server; eusync and an app running together as
+programs.

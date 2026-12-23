@@ -206,6 +206,8 @@ class SuitePass(
     private val scope: String = MirrorSync.SUITE_DIR,
     private val leaveOut: (String) -> Boolean = { false },
     private val turn: (String) -> Int = { 0 },
+    /** This device's clock ([MirrorSync]'s, [StatTrust]). */
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     data class Outcome(
         /** Null when the pass failed before or during the mirror. */
@@ -247,7 +249,7 @@ class SuitePass(
             // (read once, as the pass starts: eusafe asks twice, around a pass that was already under way)
             val left = suite.vaultLeft
             val leaveOut: (String) -> Boolean = if (left) { p -> this.leaveOut(p) || VaultPass.isVault(p) } else this.leaveOut
-            val result = MirrorSync(
+            val mirror = MirrorSync(
                 UnderTree(MirrorSync.SUITE_DIR, suite), endpoint,
                 onProgress = onProgress,
                 onCheckpoint = onCheckpoint,
@@ -255,7 +257,12 @@ class SuitePass(
                 carry = true,
                 leaveOut = leaveOut,
                 turn = turn,
-            ).sync(state)
+                now = now,
+            )
+            val result = mirror.sync(state)
+            // What this pass moved is looked at once more where its tick has passed (StatTrust), so the questions
+            // "does something wait here?" need not read it. Its own trouble is nobody's: the pass has counted.
+            try { mirror.settle(state, result.pulledPaths + result.pushedPaths) } catch (e: SyncInterruptedException) { throw e } catch (_: Exception) {}
             Outcome(result, adopted)
         } catch (e: SyncInterruptedException) {
             onCheckpoint(state)

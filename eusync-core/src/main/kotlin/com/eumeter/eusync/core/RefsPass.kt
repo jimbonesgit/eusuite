@@ -60,9 +60,9 @@ object RefsPass {
     fun lacking(here: Set<String>, want: Map<String, Long>): Boolean =
         want.any { (path, size) -> (0 until CarryLent.pieces(size)).any { CarryLent.name(path, it) !in here } }
 
-    /** Is something of eureferences' here that has not been sent yet (a computer that lends)? No network. */
-    fun waiting(tree: LocalTree, state: Map<String, FileState>): Boolean =
-        tree.statAll().orEmpty().any { (p, stat) -> state["$DIR/$p"]?.localStat != stat }
+    /** Is something of eureferences' here that has not been sent yet (a computer that lends)? No network. (StatTrust: a size and time that cannot be believed yet is settled by reading the file.) */
+    fun waiting(tree: LocalTree, state: Map<String, FileState>, now: Long = System.currentTimeMillis()): Boolean =
+        tree.statAll().orEmpty().any { (p, stat) -> !StatTrust.unchanged(state["$DIR/$p"], stat, now) { tree.read(p) } }
 
     /**
      * One pass. [tree]: eureferences' carry folder here, or null where it is not here or not letting eusync carry.

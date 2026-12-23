@@ -118,12 +118,16 @@ object PeoplePass {
      * that did not answer counts as waiting: the pass then runs and says so itself. What the pass brought is agreed
      * as it is written, so it does not count.
      */
-    fun waiting(stats: Map<String, String>?, roomKey: String, state: Map<String, FileState>): Boolean {
+    fun waiting(
+        stats: Map<String, String>?, roomKey: String, state: Map<String, FileState>, now: Long = System.currentTimeMillis(),
+        /** A file of eusafe's carry folder by the path [stats] names it by: asked only where a size and time are the agreed ones but cannot be believed yet ([StatTrust]); null counts as waiting. */
+        read: (String) -> ByteArray? = { null },
+    ): Boolean {
         if (stats == null) return true
         val dir = "$WITH/${tag(roomKey)}/"
         return stats.any { (p, stat) ->
             val inside = p.takeIf { it.startsWith(dir) }?.substring(dir.length) ?: return@any false
-            COLLECTION_FILE.matches(inside) && state["${MirrorSync.SUITE_DIR}/$APP/$inside"]?.localStat != stat
+            COLLECTION_FILE.matches(inside) && !StatTrust.unchanged(state["${MirrorSync.SUITE_DIR}/$APP/$inside"], stat, now) { read(p) }
         }
     }
 

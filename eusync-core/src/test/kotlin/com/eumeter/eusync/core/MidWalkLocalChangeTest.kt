@@ -51,21 +51,25 @@ class MidWalkLocalChangeTest {
     /** A walk during which [edit] happens right after the local side was listed. */
     private fun walkWith(edit: () -> Unit): MirrorSync.Result {
         val tree = FileTree(dir)
-        // The walk asks for the stats twice: once for its "did anything move"
-        // signature, then for the listing it works from. The edit lands
-        // after the second: listed as it was, changed before it is reached.
+        // The walk asks for the stats for the listing it works from (its
+        // "did anything move" signature is only taken when it was handed one
+        // to compare). The edit lands right after: listed as it was, changed
+        // before it is reached.
         var asked = 0
         val editing = object : LocalTree by tree {
             override fun statAll(): Map<String, String>? = tree.statAll().also {
-                if (++asked == 2) edit()
+                if (++asked == 1) edit()
             }
         }
-        return MirrorSync(editing, remote).sync(state).also { check(asked >= 2) { "the walk listed $asked times" } }
+        return MirrorSync(editing, remote).sync(state).also { check(asked >= 1) { "the walk listed $asked times" } }
     }
     private fun walk() = MirrorSync(FileTree(dir), remote).sync(state)
+    /** A file as it stood well before the walk: its size and time are believed (StatTrust), which is the case these
+     *  tests are about. One written in the very tick of the walk's look is read instead, and its edit is seen there. */
+    private fun old(name: String, text: String) = File(dir, name).apply { writeText(text); setLastModified(System.currentTimeMillis() - 10_000) }
 
     @Test fun `a file edited here during the walk is not replaced by the pull`() {
-        File(dir, "plan.txt").writeText("v1")
+        old("plan.txt", "v1")
         walk()
         remote.files["plan.txt"] = "written on the other device".toByteArray()
 
@@ -79,7 +83,7 @@ class MidWalkLocalChangeTest {
     }
 
     @Test fun `a file edited here during the walk is not deleted because the folder's copy went`() {
-        File(dir, "plan.txt").writeText("v1")
+        old("plan.txt", "v1")
         walk()
         remote.files.remove("plan.txt")
 
@@ -104,7 +108,7 @@ class MidWalkLocalChangeTest {
     }
 
     @Test fun `nothing written during the walk - pulls and deletes go through as before`() {
-        File(dir, "plan.txt").writeText("v1")
+        old("plan.txt", "v1")
         File(dir, "old.txt").writeText("old")
         walk()
         remote.files["plan.txt"] = "v2".toByteArray()
@@ -119,7 +123,7 @@ class MidWalkLocalChangeTest {
     }
 
     @Test fun `what a killed write left behind is never sent as a file`() {
-        File(dir, "plan.txt").writeText("v1")
+        old("plan.txt", "v1")
         File(dir, "plan.txt.part").writeText("v")          // a write cut short
         File(dir, ".notes.json.part").writeText("{")       // SafeFile's
         walk()

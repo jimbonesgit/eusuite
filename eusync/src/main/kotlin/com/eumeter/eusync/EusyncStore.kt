@@ -289,6 +289,8 @@ class EusyncStore private constructor(private val context: Context) {
                 // Absent in state written before incremental sync existed:
                 // those files are simply re-read once, then recorded.
                 localStat = e.optString("localStat"),
+                // Absent in state written before StatTrust: 0, "not believed yet", so each file is read once more.
+                statAt = e.optLong("statAt", 0L),
             )
         }
         return out
@@ -711,7 +713,8 @@ class EusyncStore private constructor(private val context: Context) {
                     .put("ref", v.ref)
                     .put("remoteSig", v.remoteSig)
                     .put("localMd5", v.localMd5)
-                    .put("localStat", v.localStat),
+                    .put("localStat", v.localStat)
+                    .put("statAt", v.statAt),
             )
         }
         writeAtomic(syncStateFile(key), o.toString())
