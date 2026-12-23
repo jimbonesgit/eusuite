@@ -83,6 +83,14 @@ how eusync keeps it.
 
 ### 1c. Filling, on both
 
+**1Password beside eusafe.** Keep 1Password installed and signed in; nothing here needs it gone. So that you can
+tell which of the two filled:
+- **Phone:** Android fills from the one service chosen in its autofill list. Choosing eusafe there (1b, point 4) takes
+  1Password out of that place; it is neither removed nor changed. If a suggestion from 1Password still shows, the
+  list still has it chosen or ticked as an extra one: untick it for the test.
+- **Computer:** if 1Password's extension is in eubrowser, switch it off for the test (eubrowser › Add-ons), or both
+  offer under the same box and 1Password may ask to save what eusafe filled.
+
 1. **Computer:** in eubrowser, open a site whose login you keep in eusafe, and click into its login box. The first time
    it asks **Fill your logins from eusafe?**: **Connect eusafe**, then **Allow** in eusafe's window. Your login shows
    under the box; a click fills it.
@@ -93,6 +101,25 @@ how eusync keeps it.
    Then change it on the phone and do it the other way.
 
 **Check:** which of the three worked, and for the one that didn't, what you saw instead.
+
+### 1d. Passkeys: 1Password's do not come over
+
+1Password leaves passkeys out of its export, and no program can read them out of it. A passkey you made in
+1Password stays only in 1Password. Nothing is lost while you keep 1Password, and each is lost the day 1Password is
+closed unless a new one was made first.
+
+1. In 1Password's search type `=passkey`, then plain `passkey` to catch any the first missed. That is the list.
+2. For each site: sign in (with 1Password's passkey, or the password), open the site's own security or sign-in
+   settings, and **add a passkey**. On the computer do it in eubrowser: eusafe offers to keep it. On the phone,
+   Android offers eusafe once eusafe is chosen in **Passwords, passkeys and autofill** (passkeys there need
+   Android 14).
+3. Sign out of the site and in again with eusafe's passkey, before trusting it.
+4. Leave 1Password's passkey on the site until the new one has worked on both devices. Make sure each of these
+   sites also has another way in (a password, recovery codes).
+5. Only when every site on the list is done is it safe to close 1Password.
+
+**Check:** how many passkeys the list has; for the first one you move, whether eusafe offered to keep it and whether
+signing in with it worked, on the computer and on the phone. Passkeys have never been tried on a real phone.
 
 ## 2. Kindle into eubooks, highlights placed
 
@@ -126,7 +153,7 @@ misses I want to see).
 4. On a work that has a PDF in Zotero, click the file under **Files**. It opens in the program your computer opens PDFs
    with (eubrowser's reader, or another you chose), straight from Zotero's own storage. Nothing is copied or changed.
 
-**Phone** (no Zotero there, so the library comes as a file)
+**Phone** (eureferences cannot read the Zotero app's own storage on a phone, and has no internet, so the library comes as a file)
 1. Computer: eureferences › **Export the library…**, saved somewhere the phone can reach (or sent to the phone).
 2. Phone: open that file with eureferences, or eureferences › **Bring in your library** › **From a file**.
 3. A PDF on the phone: a work's page › **Files** › **Link a file** › pick the PDF on the phone. Tapping it then opens it

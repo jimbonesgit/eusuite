@@ -40,7 +40,7 @@ which work is meant and puts it right, in the text and in the bibliography.
 
 `eureferences/` is the desktop window's own library, documents and bring-in screens on a phone: `shared/Store.kt` and
 `shared/Screens.kt` are compiled by both, and what differs (picking and saving files, Zotero) is handed in. No internet
-and no permission. A phone has no Zotero beside it, so the library comes in as a file (Zotero's export, or
+and no permission. Zotero has an Android app (Jim has it, 2026-12-23), but Android keeps each app's storage to itself and eureferences has no internet, so on a phone it reads nothing of Zotero's: the library comes in as a file (Zotero's export, or
 eureferences' own from the computer), shared to it or opened from it.
 
 ## Beside Zotero's library, row by row (2026-12-21)
