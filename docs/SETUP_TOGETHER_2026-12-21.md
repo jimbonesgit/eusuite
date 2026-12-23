@@ -19,6 +19,18 @@ scripts' (Jim, 2026-12-23).
 - **Computer:** download `https://github.com/jimbonesgit/eusuite/releases/latest/download/euinstaller.deb`
   and open it, or `sudo apt install ./euinstaller.deb` in the folder it came to.
 
+**On the phone, before the first install** (your phone is the first anywhere to take each new build, so Google has
+never seen these files):
+- **Samsung's Auto Blocker** must be off, or every install from outside Play and the Galaxy Store is refused:
+  Settings › Security and privacy › Auto Blocker.
+- **Play Protect** asks to scan each app it has not seen. Either answer it each time (**More details** › **Install
+  anyway**, or **Install without scanning**), or switch its scanning off for the session and on again after: Play
+  Store › your picture › **Play Protect** › the gear › **Scan apps with Play Protect**. That is yours to choose;
+  euinstaller never switches it off itself.
+- Android asks once to let euinstaller install apps (**Install unknown apps**): allow it.
+- An app that came from the install script before asks once at its first update through euinstaller; later updates
+  of it go on unasked (but euhome, which Android asks about every time).
+
 **Then, on each device:**
 1. Open euinstaller › **Updates** › **Check for updates**.
 2. Press **Update all**. An app not on the device yet is under **Apps**: press **Get** on its page. For the steps
