@@ -67,6 +67,18 @@ fun main(args: Array<String>) {
     check("nothing to move, nothing moves; no accounts, no fault", c.moved(listOf(teal, blue)) == listOf(teal, blue) && c.moved(emptyList()).isEmpty())
     check("moved twice is moved once", c.moved(c.moved(listOf(0xFFFFB300.toInt(), own, 0xFFFB8C00.toInt()))) == c.moved(listOf(0xFFFFB300.toInt(), own, 0xFFFB8C00.toInt())))
 
+    // a chosen colour is drawn where it can be seen; the figures are the computer's own (home_rules_test.mjs)
+    fun hex(v: Int) = "#%06X".format(v and 0xFFFFFF)
+    val gd = c.GROUND_DARK; val gl = c.GROUND_LIGHT
+    check("a colour that stands out is drawn exactly as chosen", c.drawn(teal, gd) == teal && c.drawn(own, gl) == own && c.drawn(0x00123456, gl) == own)
+    val onDark = listOf(0x123456 to "#46617B", 0x000000 to "#616161", 0x0D0A08 to "#5F5D5C", 0x200000 to "#705C5C", 0x001A00 to "#526352")
+    check("too dark on the dark ground: drawn lighter, as the computer draws it", onDark.all { (v, want) -> hex(c.drawn(v, gd)) == want }, onDark.map { hex(c.drawn(it.first, gd)) })
+    val onLight = listOf(0xFFF7C0 to "#858064", 0xFFFFFF to "#7F7F7F", 0xEDE5D8 to "#858079", 0xC8F0E0 to "#70867D")
+    check("too light on the light ground: drawn darker, as the computer draws it", onLight.all { (v, want) -> hex(c.drawn(v, gl)) == want }, onLight.map { hex(c.drawn(it.first, gl)) })
+    check("what is drawn can be seen (3 : 1 or more) and is no further off than it takes (under 3.6)",
+        (onDark.map { c.contrast(c.drawn(it.first, gd), gd) } + onLight.map { c.contrast(c.drawn(it.first, gl), gl) }).all { it >= 3.0 && it < 3.6 })
+    check("it stays the colour it was around the colour wheel", apart(c.drawn(own, gd), own) < 12, apart(c.drawn(own, gd), own))
+
     println(if (failed == 0) "PASSED $passed" else "FAILED $failed of ${passed + failed}")
     exitProcess(if (failed == 0) 0 else 1)
 }

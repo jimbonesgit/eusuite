@@ -826,6 +826,30 @@ def main(src):
     overlay("legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt", source=os.path.join(layer, "kotlin", "EumailAsideCounts.kt"))
     overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
             source=os.path.join(layer, "kotlin", "EumailAccountColoursMove.kt"))
+    #      A chosen colour too dark (or too light) to see is DRAWN nearer the light (or the dark), the choice kept
+    #      (§24.8). PATCH, two one-line edits: the drawer's account colour and the mail list's account chip.
+    overlay(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/EumailDrawnColour.kt",
+            source=os.path.join(layer, "kotlin", "EumailDrawnColour.kt"))
+    edit(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/DisplayAccountUtils.kt", "a chosen colour is drawn where it can be seen",
+         "        is MailDisplayAccount -> {\n"
+         "            Color(account.color)\n",
+         "        is MailDisplayAccount -> {\n"
+         "            eumailDrawnAccountColour(account.color) // eumail (layer file)\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/item/MessageViewHolder.kt", "the mail list's chip is drawn where it can be seen",
+         "                DrawableCompat.setTint(accountIndicatorDrawable, account.profile.color)\n",
+         "                DrawableCompat.setTint(\n"
+         "                    accountIndicatorDrawable,\n"
+         "                    com.fsck.k9.mail.EumailAccountColours.drawn( // eumail (layer): seen on the ground, the choice kept\n"
+         "                        account.profile.color,\n"
+         "                        if ((res.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==\n"
+         "                            android.content.res.Configuration.UI_MODE_NIGHT_YES\n"
+         "                        ) {\n"
+         "                            com.fsck.k9.mail.EumailAccountColours.GROUND_DARK\n"
+         "                        } else {\n"
+         "                            com.fsck.k9.mail.EumailAccountColours.GROUND_LIGHT\n"
+         "                        },\n"
+         "                    ),\n"
+         "                )\n")
     edit("legacy/core/src/main/java/com/fsck/k9/controller/DefaultMessageCountsProvider.kt", "spam by its name is not unread mail",
          "            excludeSpecialFolders(account, outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(account.id))\n"
          "            limitToDisplayableFolders()\n",
@@ -910,6 +934,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     QUOTES_CORE,
     "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailQuoteFold.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
+    "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/EumailDrawnColour.kt",
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt",
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt",

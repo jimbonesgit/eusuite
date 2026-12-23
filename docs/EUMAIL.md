@@ -2364,3 +2364,23 @@ server that could not be checked.
 **Still as Thunderbird has it, said plainly:** the unified Trash held Quay's and Harbour's but not "[Gmail]/Trash":
 without a real Gmail server Thunderbird does not take that folder as the account's bin (it goes by the name in
 the account's settings). Its row is still plain figures and it is never news.
+
+### 24.8 A chosen colour is drawn where it can be seen (decision M10, answered by default 2026/12/23)
+
+Seen on the emulator: Lantern workshop's own #123456 was all but invisible on the dark drawer. A colour the person
+chose is now DRAWN to stand out 3 : 1 or better against the ground: itself where it already does, otherwise brought
+towards white on a dark ground or black on a light one, in steps of a fiftieth, only as far as it takes (#123456 is
+drawn #46617B on the dark ground). What was chosen is never rewritten: the account keeps it and its settings show it.
+
+- **Computer:** `readable` in `EumailHomeRules.sys.mjs`; `colours` in `EumailHome.sys.mjs` reads the chosen colour
+  from Thunderbird (`FolderTreeProperties.getColor`), writes `--server-<key>-color` for both grounds over
+  Thunderbird's own value, and does so again when a colour is chosen or reset (`server-color-changed`). The icon in
+  the folder list and the bar on each mail in the one Inbox both draw it.
+- **Phone:** `EumailAccountColours.drawn`, the same steps and the same figures; the drawer (`EumailDrawnColour.kt`,
+  against the drawer's own surface) and the mail list's account chip (against the family's ground of the theme in
+  use). Two one-line edits laid by apply.py.
+- **Tested:** `home_rules_test.mjs` (92 checks) and `aside_test.sh` (28) hold the same nine colours to the same drawn
+  values; `home_test.py` chooses #123456 on a copy of the engine: the icon and the bar are the lighter colour,
+  Thunderbird still holds #123456, a colour that can be seen (#4A90D9) is drawn untouched, reset gives the given one.
+- **Not done:** upstream's newer mail list (Compose, behind its own switch) and the colour Android itself puts on a
+  notification still take the colour as chosen.
