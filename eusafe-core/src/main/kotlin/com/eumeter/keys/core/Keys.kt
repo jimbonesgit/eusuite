@@ -64,9 +64,13 @@ class VaultKeys private constructor(
      * once wiped: sealing with the zeroed bytes would seal under a key anyone
      * knows.
      */
-    internal fun secretKey(): SecretKeySpec { check(!wiped) { "the vault is locked" }; return SecretKeySpec(key, "AES") }
+    // ONE AT A TIME WITH THE WIPE (2026-12-23). The check and the copy were two steps with nothing between them and
+    // the wipe: a seal on one thread that had passed the check could copy the key while a lock on another thread was
+    // zeroing it, whole zeros or half of them, and seal under that: an unsaved editor's draft that nothing opens
+    // again, or a line under a key anyone knows. The copy is now whole and the real key, or it is refused.
+    internal fun secretKey(): SecretKeySpec = synchronized(key) { check(!wiped) { "the vault is locked" }; SecretKeySpec(key, "AES") }
 
-    fun wipe() { wiped = true; key.fill(0); share.wipe() }
+    fun wipe() { synchronized(key) { wiped = true; key.fill(0) }; share.wipe() }
 
     override fun toString(): String = "VaultKeys($keyId)"
 

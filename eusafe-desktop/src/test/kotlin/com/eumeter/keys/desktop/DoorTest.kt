@@ -53,12 +53,12 @@ class DoorTest {
     private fun home(name: String) = Home(tmp.newFolder("$name-config"), tmp.newFolder("$name-data"), tmp.newFolder("$name-sync"))
 
     /** A vault set up on [h], open, with [pass] as this computer's passphrase and one entry in it. */
-    private fun opened(h: Home, clock: () -> Long = System::currentTimeMillis, pass: String = PASS, scope: CoroutineScope = scope(), grace: Long = LockModel.HIDDEN_GRACE_MS): LockModel {
+    private fun opened(h: Home, clock: () -> Long = System::currentTimeMillis, pass: String = PASS, scope: CoroutineScope = scope(), grace: Long = LockModel.HIDDEN_GRACE_MS, keptIn: String = h.sync.path): LockModel {
         val m = LockModel(h.platform(), scope, clock, grace).also { it.start() }
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
         m.begin(null)
         val p = (m.screen as LockModel.Screen.Start).phrase
-        m.establish(p, h.sync.path, "Sync")
+        m.establish(p, keptIn, if (keptIn.isEmpty()) "" else "Sync")
         waitFor("quick") { m.screen is LockModel.Screen.Quick }
         m.enrolQuick(p, pass.toCharArray())
         waitFor("open") { m.screen == LockModel.Screen.Open }
@@ -252,6 +252,116 @@ class DoorTest {
             assertTrue("and it opens as ever afterwards", tryPass(m, PASS)); assertEquals("with nothing written while it was locked", 4, m.openState()?.live?.size)
         } finally { pool.shutdownNow() }
     }
+
+    /**
+     * NO LOCK IS EVER LOST (2026-12-23), whatever order the turns come in and whichever threads ask. The number a lock
+     * takes and the mark it leaves were two steps: a lock on one thread could set its lower number over a later
+     * lock's, an unlock between the two cleared the mark and opened, and the later lock was gone: open, key in
+     * memory, after a lock. First the orders that can be given on purpose (the held-back turns), then many rounds
+     * of locks asked from two threads at once around an unlock: each must end locked, the key's bytes zero.
+     */
+    @Test fun aLockIsNeverLostWhateverTheOrderOfTheTurns() {
+        val pool = Executors.newScheduledThreadPool(4)
+        // how many of the next turns are held back (1.5 s)
+        val heldBack = java.util.concurrent.atomic.AtomicInteger(0)
+        val turns = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (heldBack.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) pool.schedule(block, 1_500, java.util.concurrent.TimeUnit.MILLISECONDS) else pool.execute(block)
+            }
+        }
+        fun keyOf(m: LockModel) = field(field(field(m, "session")!!, "keys")!!, "key") as ByteArray
+        fun endsLocked(m: LockModel, key: ByteArray, what: String) {
+            waitFor("$what: idle") { !m.busy }; Thread.sleep(2_200)   // every held-back turn has come and gone
+            assertEquals("$what: the page", LockModel.Screen.Locked, m.screen)
+            assertNull("$what: the session is let go", field(m, "session"))
+            assertArrayEquals("$what: the key's bytes are zero", ByteArray(32), key)
+            assertNull("$what: Protect's keys are let go", field(m.protect!!, "openKeys"))
+        }
+        try {
+            val m = opened(home("never-lost"), scope = scope(turns))
+            waitFor("idle") { !m.busy }; Thread.sleep(200)
+
+            // lock, unlock, lock: both locks' own turns held back, the unlock's first
+            var key = keyOf(m)
+            heldBack.set(1); m.lock(); m.unlockTyped(PASS.toCharArray())
+            waitFor("open between the two") { m.screen == LockModel.Screen.Open && !m.busy }
+            val second = keyOf(m)
+            heldBack.set(1); m.lock()
+            endsLocked(m, second, "lock, unlock, lock"); assertArrayEquals(ByteArray(32), key)
+
+            // an unlock asked BEFORE a lock, its turn held back until after the lock's own: the lock still holds
+            heldBack.set(1); m.unlockTyped(PASS.toCharArray()); m.lock()
+            waitFor("the unlock's late turn has come and gone") { !m.busy }; Thread.sleep(300)
+            assertEquals("an unlock asked before a lock does not outlast it", LockModel.Screen.Locked, m.screen)
+            assertNull(field(m, "session")); assertNull(m.openState())
+
+            // a lock WHILE an unlock is deriving the key: the unlock ends, hands Protect its keys, and all of it goes
+            assertTrue(tryPass(m, PASS)); locked(m)
+            m.unlockTyped(PASS.toCharArray()); m.lock()
+            waitFor("idle") { !m.busy }; Thread.sleep(500)
+            assertEquals(LockModel.Screen.Locked, m.screen); assertNull(field(m, "session")); assertNull("Protect's keys behind a locked page", field(m.protect!!, "openKeys"))
+
+            // a lock on another thread, an unlock in the middle of it, and a lock after: over and over, it ends locked
+            repeat(12) { round ->
+                assertTrue("round $round opens", tryPass(m, PASS)); key = keyOf(m)
+                val a = Thread { m.lock() }.apply { start() }
+                while (m.screen != LockModel.Screen.Locked) Thread.onSpinWait()   // (the first lock has begun; it may not have taken its number yet)
+                m.unlockTyped(PASS.toCharArray()); repeat(round * 20) { Thread.onSpinWait() }; m.lock(); a.join()
+                waitFor("round $round: idle") { !m.busy }
+                waitFor("round $round: locked, the last thing asked") { m.screen == LockModel.Screen.Locked && field(m, "session") == null }
+                Thread.sleep(150)
+                assertEquals("round $round", LockModel.Screen.Locked, m.screen); assertNull("round $round", field(m, "session")); assertArrayEquals("round $round", ByteArray(32), key)
+            }
+        } finally { pool.shutdownNow() }
+    }
+
+    /**
+     * REMOVE THIS DEVICE, AND A LOCK FIRST: NOTHING IS REMOVED (2026-12-23). Its refusals read what the pages show,
+     * which a lock empties at once: locked while it waited (for eusync, or behind other work), a full vault looked
+     * empty with nothing waiting, every refusal passed, and the record and the vault on this computer were deleted.
+     * Here the vault is kept on this computer only, so Remove is refused while open; locked first, it used to go.
+     */
+    @Test fun removeThisDeviceAfterALockRemovesNothing() {
+        val pool = Executors.newScheduledThreadPool(4)
+        val heldBack = java.util.concurrent.atomic.AtomicBoolean(false)
+        val turns = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (heldBack.getAndSet(false)) pool.schedule(block, 1_500, java.util.concurrent.TimeUnit.MILLISECONDS) else pool.execute(block)
+            }
+        }
+        try {
+            val h = home("remove"); val m = opened(h, scope = scope(turns), keptIn = "")
+            waitFor("idle") { !m.busy }; Thread.sleep(200)
+            val before = tree(h.data)
+            // open: refused for what is only here, in its own words
+            m.notice = null; m.forget(); waitFor("refused") { m.notice != null && !m.busy }
+            assertTrue(m.notice, m.notice!!.contains("aren't in a backup folder")); assertNotNull(m.record)
+
+            // asked, its turn held back, and locked meanwhile (as while eusync is waited for)
+            m.notice = null; heldBack.set(true); m.forget(); m.lock()
+            waitFor("said") { m.notice != null && !m.busy }; Thread.sleep(1_800)
+            assertEquals("eusafe locked first; nothing was removed.", m.notice); assertTrue("and it stays said", m.noticeStays)
+            assertNotNull("this computer's record is there", m.record); assertNotNull(h.platform().loadDevice())
+            assertEquals("and everything kept on it", before.keys, tree(h.data).keys)
+            assertEquals(LockModel.Screen.Locked, m.screen)
+
+            // locked, then asked (a work queued after the lock)
+            m.notice = null; m.forget(); waitFor("said again") { m.notice != null && !m.busy }
+            assertEquals("eusafe locked first; nothing was removed.", m.notice); assertNotNull(h.platform().loadDevice())
+            assertEquals(before.keys, tree(h.data).keys)
+
+            // and it all opens as ever
+            assertTrue(tryPass(m, PASS)); assertEquals(1, m.openState()?.live?.size)
+
+            // a save the person pressed, and the lock first: said, not silent
+            m.lock(); m.notice = null; m.save(null, EntryDraft(title = "Late", password = "x")) {}
+            waitFor("said") { m.notice != null && !m.busy }
+            assertEquals(LockModel.LOCKED_FIRST, m.notice)
+            assertTrue(tryPass(m, PASS)); assertEquals("and nothing was written", 1, m.openState()?.live?.size)
+        } finally { pool.shutdownNow() }
+    }
+
+    private fun tree(d: File) = d.walkTopDown().filter { it.isFile }.associate { it.relativeTo(d).path to it.length() }.toSortedMap()
 
     @Test fun aTouchInTheLastHalfMinuteKeepsItOpen() {
         val now = AtomicLong(50_000_000); val m = opened(home("soon"), now::get)

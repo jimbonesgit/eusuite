@@ -36,6 +36,7 @@ class EubrowserPasskeyEndToEndTest {
         assumeTrue(System.getenv("EULOCK_E2E") == "1")
         val harness = File("../eubrowser/desktop/tests/eulock_passkey_test.py").absoluteFile
         assumeTrue(harness.isFile)
+        val engine = engineArgs()
 
         val model = LockModel(DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data")), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
         waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
@@ -70,7 +71,7 @@ class EubrowserPasskeyEndToEndTest {
             }
         }.apply { isDaemon = true }.start()
 
-        val proc = ProcessBuilder("python3", harness.path, "--runtime", runtime.path).redirectErrorStream(true).start()
+        val proc = ProcessBuilder(listOf("python3", "-E", "-s", harness.path, "--runtime", runtime.path) + engine).redirectErrorStream(true).start()
         val out = proc.inputStream.bufferedReader().readText()
         val code = proc.waitFor()
         println(out)

@@ -506,7 +506,8 @@ class VaultSession(
         state = readLocal()
     }
 
-    var state: VaultState = VaultState.EMPTY; private set
+    // (read whole by other threads than the one that works on the vault: an export, a page; 2026-12-23)
+    @Volatile var state: VaultState = VaultState.EMPTY; private set
     var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
     /** Device files in the folder that hold another vault's lines only: left where they are, never copied here or on. */
     var otherVaultFiles: List<String> = emptyList(); private set

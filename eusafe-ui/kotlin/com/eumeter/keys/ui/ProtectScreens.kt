@@ -51,9 +51,10 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
     var offers by mutableStateOf<Map<String, Set<String>?>>(emptyMap()); private set
     var running by mutableStateOf<String?>(null); private set
 
-    private var openKeys: ProtectKeys? = null
+    // (held and let go on different threads: an unlock's work hands them over, a lock takes them; one at a time)
+    @Volatile private var openKeys: ProtectKeys? = null
 
-    internal fun opened(k: ProtectKeys) {
+    @Synchronized internal fun opened(k: ProtectKeys) {
         openKeys?.wipe(); openKeys = k
         // a different vault (recovered with other words): the device's kept keys follow it
         val kept = runner.keys()
@@ -62,7 +63,7 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
         handCarryKeys()
     }
 
-    internal fun locked() { openKeys?.wipe(); openKeys = null }
+    @Synchronized internal fun locked() { openKeys?.wipe(); openKeys = null }
 
     /**
      * SEALED CARRY (P4): the apps that asked for their carry key are handed it, each its own, while the vault is
@@ -71,7 +72,8 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
      */
     fun handCarryKeys(): Boolean {
         val k = openKeys ?: return false
-        val keys = com.eumeter.common.SealedCarry.KEYED_APPS.mapNotNull { app -> k.carryKey(app)?.let { app to it } }.toMap()
+        // (wiped by a lock at this very moment: the keys refuse, and that is "not open")
+        val keys = try { com.eumeter.common.SealedCarry.KEYED_APPS.mapNotNull { app -> k.carryKey(app)?.let { app to it } }.toMap() } catch (e: IllegalStateException) { return false }
         if (keys.isEmpty()) return false
         scope.launch(Dispatchers.IO) {
             try { runCatching { runner.platform.handCarryKeys(keys) } } finally { keys.values.forEach { it.fill(0) } }
@@ -157,8 +159,9 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
 
     fun setOn(app: EuApps.App, on: Boolean) = scope.launch(Dispatchers.IO) {
         if (on && runner.keys() == null) {
-            val k = openKeys ?: run { lock.fail("Unlock eusafe to start protecting. Nothing was switched on."); return@launch }
-            runner.platform.saveKeys(k.export())
+            val k = try { openKeys?.export() } catch (e: IllegalStateException) { null }   // (wiped by a lock at this very moment)
+                ?: run { lock.fail("Unlock eusafe to start protecting. Nothing was switched on."); return@launch }
+            runner.platform.saveKeys(k)
         }
         runner.update { it.with(app.name) { a -> a.copy(on = on) }.copy(seen = it.seen + app.name) }
         state = runner.state

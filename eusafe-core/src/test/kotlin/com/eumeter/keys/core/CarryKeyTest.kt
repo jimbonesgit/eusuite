@@ -30,7 +30,8 @@ class CarryKeyTest {
         // Protect's backup keys kept on a device (export/import) carry no root: a stolen copy of them yields no carry key
         val kept = ProtectKeys.import(ProtectKeys.of(words).export())!!
         assertNull(kept.carryKey("eumessages"))
-        val k = ProtectKeys.of(words); k.wipe(); assertFalse(k.carryKey("eumessages")!!.contentEquals(ProtectKeys.of(words).carryKey("eumessages")!!))
+        // (wiped keys refuse, 2026-12-23; until then they handed out a key made from zeros, which this line only checked was not the real one)
+        val k = ProtectKeys.of(words); k.wipe(); org.junit.Assert.assertTrue(runCatching { k.carryKey("eumessages") }.exceptionOrNull() is IllegalStateException)
     }
 
     @Test fun opensItsCarryAndNotTheVault() {

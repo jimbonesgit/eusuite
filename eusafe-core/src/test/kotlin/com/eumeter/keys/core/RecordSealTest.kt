@@ -76,7 +76,9 @@ class RecordSealTest {
         val file = File(f.root, "journal/w1.jsonl")
         val lines = file.readLines()
         assertTrue("header plain and marked", lines[0].contains("\"seal\":\"ER1\""))
-        assertTrue("no row in the clear", lines.drop(1).none { it.contains("uid") })
+        // (the field's name WITH its quotes: a sealed line is base64, where the three letters "uid" alone turn up by chance
+        // about once in a thousand runs, and did on 2026-12-23; a quote never does)
+        assertTrue("no row in the clear", lines.drop(1).none { it.contains("\"uid\"") })
         // stamps readable without a key: eusync's gaps and watermarks still work
         assertEquals(listOf(1L, 2L, 3L), lines.drop(1).map { SealedJournal.stampOf(it) })
         // a damaged line fails alone and is counted; its neighbours read

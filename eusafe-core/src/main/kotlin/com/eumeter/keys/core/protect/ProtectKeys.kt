@@ -46,26 +46,36 @@ class ProtectKeys private constructor(
      * The key [app] seals its carry with (eu-common SealedCarry.KEYED_APPS only), the same on every device of the
      * same words; null when these keys were read back from the device ([import]: the root is never kept).
      */
-    fun carryKey(app: String): ByteArray? {
+    fun carryKey(app: String): ByteArray? = synchronized(seal) {
+        whole()
         val root = carryRoot ?: return null
         if (app !in com.eumeter.common.SealedCarry.KEYED_APPS) return null
-        return Hkdf.derive(root, SALT, "carry-key/$app".toByteArray(Charsets.UTF_8), 32)
+        Hkdf.derive(root, SALT, "carry-key/$app".toByteArray(Charsets.UTF_8), 32)
     }
+
+    /**
+     * WIPED IS REFUSED, AND EVERY USE IS ONE STEP WITH THE WIPE (2026-12-23). These keys had no mark of being wiped:
+     * used after a lock on another thread had zeroed them (or while it did), a backup was sealed, a piece named or
+     * the keys written to the device's keeping with zeros, a key anyone knows. As the vault's own key refuses
+     * ([com.eumeter.keys.core.VaultKeys.secretKey]).
+     */
+    private var wiped = false
+    private fun whole() = check(!wiped) { "the vault is locked" }
 
     /** keyed name of a piece: 32 hex characters */
     fun chunkId(plain: ByteArray, off: Int = 0, len: Int = plain.size): String = mac(plain, off, len).copyOf(16).toHex()
 
     /** A running keyed check over a whole stream. */
-    fun streamMac(): Mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(ids, "HmacSHA256")) }
+    fun streamMac(): Mac = Mac.getInstance("HmacSHA256").apply { init(synchronized(seal) { whole(); SecretKeySpec(ids, "HmacSHA256") }) }
 
     private fun mac(b: ByteArray, off: Int, len: Int): ByteArray = streamMac().run { update(b, off, len); doFinal() }
 
-    internal fun sealKey() = SecretKeySpec(seal, "AES")
+    internal fun sealKey() = synchronized(seal) { whole(); SecretKeySpec(seal, "AES") }
 
     /** For the device's private keeping (backups run while the vault is locked): see [ProtectKeyStore]. */
-    fun export(): ByteArray = keyId.toByteArray(Charsets.US_ASCII) + seal + ids + java.nio.ByteBuffer.allocate(8).putLong(chunkerSeed).array()
+    fun export(): ByteArray = synchronized(seal) { whole(); keyId.toByteArray(Charsets.US_ASCII) + seal + ids + java.nio.ByteBuffer.allocate(8).putLong(chunkerSeed).array() }
 
-    fun wipe() { seal.fill(0); ids.fill(0); carryRoot?.fill(0) }
+    fun wipe() = synchronized(seal) { wiped = true; seal.fill(0); ids.fill(0); carryRoot?.fill(0); Unit }
 
     override fun toString() = "ProtectKeys($keyId)"
 

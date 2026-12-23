@@ -34,6 +34,9 @@ What follows from it when writing a test:
 - Need something outside the repo that is not anybody's data (upstream source beside the repo, a tool)? The build
   names it with a property, as `eureferences-core/build.gradle.kts` does for Collabora's test documents
   (`euoffice.collabora`); the test skips with a sentence where it is not there. Never through the home folder.
+  eusafe-desktop's three end-to-end tests with eubrowser (`EULOCK_E2E=1`) are given the installed engine the same
+  way, `-Peubrowser.engine=<folder>` (2026-12-23: they had looked for it under the home folder, and could not run
+  at all once a test's home was its own).
 - A test that must swap `user.home` itself (eufiles-desktop does, to lay out a made-up home) may: it starts from the
   test home and goes back to it.
 - A module's own `tasks.test { … }` is added to the shared settings. It may add; it may not point one of the folders

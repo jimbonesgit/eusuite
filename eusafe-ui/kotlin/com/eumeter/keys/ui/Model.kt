@@ -1134,6 +1134,10 @@ class LockModel(
         if (folder == null && r.folderRef.isNotEmpty()) {
             fail("Your backup folder can't be reached right now; changes wait on this ${platform.deviceWord}.")
         }
+        // (a vault still open here, with a key of its own, is wiped before the new one takes its place: an unlock asked
+        // in the middle of a lock on another thread found the old one still there, and its key then stayed in memory
+        // with nothing left that would ever wipe it; 2026-12-23)
+        session?.lock()
         adopt(s)
         confirmedAt = clock(); freshAt = clock()
         // NO EASIER WAY IN HERE AT ALL (no PIN, no fingerprint, no passphrase): the 24 words were the only way, so
@@ -1170,7 +1174,8 @@ class LockModel(
         val waiting = whenOpened.toList(); whenOpened.clear()
         // Off the main thread: a waiting save takes the vault's lock, which the
         // unlock that called this still holds until the main thread is free.
-        scope.launch(Dispatchers.IO) { waiting.forEach { runCatching(it) } }
+        // (what waited says for itself how it went, [onNextOpen]; one that throws is said here, never swallowed)
+        scope.launch(Dispatchers.IO) { waiting.forEach { w -> runCatching(w).onFailure { fail("Something that waited for eusafe to be unlocked was not done: ${it.message ?: it.javaClass.simpleName}.") } } }
     }
 
     // ---- the open vault -----------------------------------------------------
@@ -1178,7 +1183,7 @@ class LockModel(
     fun refresh() = work { session?.let { it.refresh(); adopt(it) } }
 
     fun save(uid: String?, draft: EntryDraft, then: (String) -> Unit = {}) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val id = s.save(uid, draft)
         adopt(s)
         withContext(Dispatchers.Main) { then(id) }
@@ -1272,7 +1277,10 @@ class LockModel(
      * within [FRESH_MS] of a fresh unlock; null (and why) otherwise.
      */
     fun exportCsv(): ByteArray? {
-        if (!isFresh()) { fail("Unlock again to export."); return null }
+        // (from the open vault itself, taken BEFORE the look at the lock: what the pages show is emptied by a lock at
+        // once, and an export made at that moment was an empty file, said to be saved; 2026-12-23)
+        val vault = session?.state
+        if (vault == null || !isFresh()) { fail("Unlock again to export."); return null }
         // a site's password settings hold nothing to export as a row; a made password does (a site may have it).
         // Every kind is a row, archived ones too (marked so in eusafe's own column).
         return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE && it.current.kind != com.eumeter.keys.core.Breach.KIND && !com.eumeter.keys.core.Sharing.inner(it.current.kind) }.map { it.current }).toByteArray(Charsets.UTF_8)
@@ -1280,7 +1288,8 @@ class LockModel(
 
     /** Everything, sealed with [passphrase] (wiped here). The same rule as [exportCsv]. */
     fun exportSealed(passphrase: CharArray): ByteArray? = try {
-        if (!isFresh()) { fail("Unlock again to export."); null }
+        val vault = session?.state
+        if (vault == null || !isFresh()) { fail("Unlock again to export."); null }
         else com.eumeter.keys.core.Export.sealed(vault.entries, passphrase, System.currentTimeMillis()).toByteArray(Charsets.UTF_8)
     } finally { passphrase.fill(' ') }
 
@@ -1295,7 +1304,8 @@ class LockModel(
      */
     fun exportWithFiles(passphrase: CharArray, out: java.io.OutputStream) {
         try {
-            if (!isFresh()) { fail("Unlock again to export."); throw IllegalStateException("unlock again to export") }
+            val vault = session?.state
+            if (vault == null || !isFresh()) { fail("Unlock again to export."); throw IllegalStateException("unlock again to export") }
             val local = platform.localFolder()
             val missing = com.eumeter.keys.core.Export.withFiles(vault.entries, passphrase, System.currentTimeMillis(), out, open = { ref -> runCatching { local.openBlob(ref.blobName) }.getOrNull() })
             if (missing.isNotEmpty()) fail("The copy is saved, but WITHOUT ${counted(missing.size, "file", "files")} whose contents are not on this ${platform.deviceWord}: " +
@@ -1310,7 +1320,7 @@ class LockModel(
 
     /** Add the chosen file to an entry: sealed as it is read, never held whole. */
     fun addFile(uid: String, name: String, open: () -> java.io.InputStream, replacing: String? = null) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         try {
             val ref = open().use { s.addFile(uid, name, java.io.BufferedInputStream(it, 64 * 1024), replacing = replacing) }
             notice = if (replacing == null) "\"${ref.name}\" is kept with this entry." else "Replaced by \"${ref.name}\". The earlier file is among the removed files below."
@@ -1324,7 +1334,7 @@ class LockModel(
     fun eraseFile(uid: String, fileId: String) = fileChange("Not erased") { it.eraseFile(uid, fileId) }
 
     private fun fileChange(notDone: String, block: (VaultSession) -> Unit) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         try { block(s) } catch (e: Exception) { fail("$notDone: ${e.message ?: e.javaClass.simpleName}.") } finally { adopt(s) }
     }
 
@@ -1377,7 +1387,7 @@ class LockModel(
 
     /** The yes after the look: one write ([VaultSession.importItems]), exactly what [importPlan] said. */
     fun runImport() = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val b = importPreview ?: return@work
         val codes = importCodes
         var placed = 0
@@ -1400,7 +1410,7 @@ class LockModel(
 
     /** Take an import back as a whole ([VaultSession.undoImport]): what it added goes to Deleted, what it changed says again what it said before. */
     fun undoImport(id: String) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val r = try { s.undoImport(id) } catch (e: Exception) { fail("Couldn't undo that import: ${e.message ?: e.javaClass.simpleName}."); return@work }
         adopt(s)
         lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r, it.codesPlaced, it.codesHere) } ?: lastImport
@@ -1467,9 +1477,9 @@ class LockModel(
     /** A Wi-Fi network read from a QR code, waiting to be opened in a new entry's editor; memory only. */
     var scannedWifi by mutableStateOf<com.eumeter.keys.core.WifiQr.Network?>(null)
 
-    fun delete(uid: String) = work { session?.let { it.delete(uid); adopt(it) } }
-    fun undelete(uid: String) = work { session?.let { it.undelete(uid); adopt(it) } }
-    fun restore(v: EntryVersion) = work { session?.let { it.restore(v); adopt(it) } }
+    fun delete(uid: String) = work { session?.let { it.delete(uid); adopt(it) } ?: fail(LOCKED_FIRST) }
+    fun undelete(uid: String) = work { session?.let { it.undelete(uid); adopt(it) } ?: fail(LOCKED_FIRST) }
+    fun restore(v: EntryVersion) = work { session?.let { it.restore(v); adopt(it) } ?: fail(LOCKED_FIRST) }
 
     /** eusafe is asking eusync whether the record already holds a vault (shown where Keep it with eusync was pressed). */
     var eusyncChecking by mutableStateOf(false); private set
@@ -1524,7 +1534,7 @@ class LockModel(
 
     private suspend fun changeFolderNow(ref: String, label: String) {
         val r = record ?: return
-        val old = session ?: return   // locked meanwhile: nothing is written
+        val old = session ?: run { fail("eusafe locked first; nothing was changed."); return }   // locked meanwhile: nothing is written, and it is said
         val folder = platform.openFolder(ref)
         if (folder == null) { fail("That folder can't be reached. Nothing was changed."); return }
         // looked at again under the lock: what eusync's place holds may have changed during the question
@@ -1619,7 +1629,8 @@ class LockModel(
         val f = java.io.File(dir, name)
         if (!f.isFile || f.length() > com.eumeter.keys.core.Handover.MAX_FILE) null else com.eumeter.keys.core.Handover.parse(f.readText())
     }.getOrNull()
-    private fun handWrite(dir: java.io.File, name: String, text: String) { dir.mkdirs(); com.eumeter.common.SafeFile.writeText(java.io.File(dir, name), text) }
+    /** Always later, by the file's own time, than what it replaces: eusync tells a changed file by its size and time ([com.eumeter.keys.core.CarriedFile]). */
+    private fun handWrite(dir: java.io.File, name: String, text: String) { com.eumeter.keys.core.CarriedFile.write(java.io.File(dir, name), text) }
     /** eusync is asked to carry now, unless it is already at it. Its answer is shown by the pages that follow it. */
     private suspend fun handCarry() { if (!eusyncAsking && eusync?.running != true) askEusync(carry = true) }
 
@@ -1874,7 +1885,7 @@ class LockModel(
      * FIRST; if the vault then refuses (nothing was removed), the record is put back as it was.
      */
     fun travel(keep: Set<String>, leaveWaiting: Boolean = false, then: () -> Unit) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val r = record ?: return@work
         travelWaits = null
         (travelEusync() ?: travelVault())?.let { fail(it); return@work }
@@ -1997,7 +2008,7 @@ class LockModel(
 
     /** Take a hand-over file in. [then] gets the collection's id. */
     fun importShare(open: () -> java.io.InputStream, then: (String) -> Unit = {}) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val text = open().use { it.readNBytes(64 * 1024 * 1024 + 1) }.toString(Charsets.UTF_8)
         val (cid, n) = try { s.importShare(text) } catch (e: IllegalArgumentException) { fail(e.message ?: "That is not a shared collection's file."); return@work } finally { adopt(s) }
         val v = s.shares.views[cid]
@@ -2148,7 +2159,7 @@ class LockModel(
 
     /** Each new key of the scanned export becomes a login of its own (name and account from the code), in one write. */
     fun addScannedBatch() = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val b = scannedBatch ?: return@work
         val fresh = newInBatch(b)
         val items = fresh.map { k ->
@@ -2179,7 +2190,7 @@ class LockModel(
     // eusync is asked first, OUTSIDE the vault's lock (starting it can take 20 s on a computer; third pass)
     fun forget() {
         if (busy || eusyncChecking) return
-        if (record?.folderRef != EUSYNC_REF || vault.versionCount == 0 || !platform.eusyncHere) { work { forgetNow(null) }; return }
+        if (record?.folderRef != EUSYNC_REF || (session?.state ?: vault).versionCount == 0 || !platform.eusyncHere) { work { forgetNow(null) }; return }
         eusyncChecking = true
         scope.launch {
             val st = try {
@@ -2192,7 +2203,17 @@ class LockModel(
         }
     }
 
+    /**
+     * LOCKED FIRST: NOTHING IS REMOVED, and what is here is judged from the open vault itself (2026-12-23). The three
+     * refusals below used to read what the pages show ([vault], [pending]), which a lock empties at once. A lock
+     * asked while eusync was being waited for (up to 30 s), or while this waited behind other work, made a full
+     * vault look empty with nothing waiting: every refusal passed, and this device's record and its vault were
+     * deleted, changes eusync had not taken and a vault whose words were never written down among them.
+     */
     private suspend fun forgetNow(asked: com.eumeter.common.VaultCarry.State?) {
+        val open = session
+        if (open == null || !isOpen) { fail("eusafe locked first; nothing was removed."); return }
+        val vault = open.state; val pending = open.pending
         if (record?.folderRef == EUSYNC_REF && vault.versionCount > 0) {
             val st = asked
             if (st == null || !st.sent) {
@@ -2223,7 +2244,7 @@ class LockModel(
         protect?.forget()
         editor = null; parked = null
         platform.forgetDevice()
-        record = null; vault = VaultState.EMPTY
+        record = null; this.vault = VaultState.EMPTY
         screen = Screen.Welcome
     }
 
@@ -2282,7 +2303,7 @@ class LockModel(
         protect?.locked()
         breach.locked()
         clearOpened()
-        lockDue.set(asks.incrementAndGet())
+        lockAsked()
         scope.launch { mutex.withLock { wipeIfLocked() } }
     }
 
@@ -2292,28 +2313,56 @@ class LockModel(
      * it came later, the unlock opened the vault and the lock's wipe then closed it again: the right passphrase, a
      * locked page, and not a word. (The windows give the model one thread, on which turns keep the order they were
      * asked in; the tests give it several and met it. It is no longer left to the thread.) Every lock and every work
-     * takes a number as it is asked ([asks]); [lockDue] is the number of a lock whose wipe has not been done. Whoever
-     * holds the vault's turn next and was asked after that lock does the wipe first: a later work ([work]), and a
-     * later save that answers its caller ([saveNow], [changeNow]), so nothing is written with a key the person has
-     * already locked away. What was asked BEFORE the lock still ends first, as it always did: no save is dropped.
-     * The whole wipe is done inside the vault's turn; its last part (what is shown emptied, the page locked) used
-     * to come after the turn was given up, where it could land on a vault opened in between.
+     * takes a number as it is asked; [lockDueAt] is the number of the latest lock whose wipe has not been done. A
+     * work asked after that lock does the wipe first, in the model's own turn ([work]). A save that answers its
+     * caller ([saveNow], [changeNow]) and was asked after that lock writes nothing and answers "locked" (null): it
+     * runs on its caller's thread (the browser's bridge, a sheet), and the wipe is NOT done there but left to the
+     * model's own turns, where everything else that touches the key and the pages runs. What was asked BEFORE the
+     * lock still ends first, as it always did: no save is dropped. The whole wipe is done inside the vault's turn;
+     * its last part (what is shown emptied, the page locked) used to come after the turn was given up, where it
+     * could land on a vault opened in between.
+     *
+     * THE NUMBER AND THE MARK ARE ONE STEP ([order]). Taken in two, a lock on one thread could take its number, a
+     * later lock on another thread take and set a higher one, and the first then set its lower number over it: an
+     * unlock asked between the two did the wipe, cleared the mark and opened, and the later lock was lost, the
+     * vault open and its key in memory after a lock. The mark only ever goes up, and is cleared only by the wipe
+     * that saw it.
      */
-    private val asks = java.util.concurrent.atomic.AtomicLong()
-    private val lockDue = java.util.concurrent.atomic.AtomicLong()
+    private val order = Any()
+    private var askCount = 0L      // (only inside [order])
+    private var lockDueAt = 0L     // (only inside [order]) 0: no wipe is due
+    private var lastLockAt = 0L    // (only inside [order]) the latest lock ever asked
+    private fun askNumber(): Long = synchronized(order) { ++askCount }
+    private fun lockAsked() { synchronized(order) { lockDueAt = ++askCount; lastLockAt = lockDueAt } }
+    /**
+     * AN UNLOCK ASKED BEFORE A LOCK DOES NOT OUTLAST IT. Where the lock's own turn came first (several threads), it
+     * wiped, and the unlock asked before it then opened the vault with nothing left to lock it: open, after a lock.
+     * A work that put a vault in place though a lock was asked after it marks that lock's wipe as due again; the
+     * work does it as it ends ([work]).
+     */
+    private fun lockedSince(asked: Long): Boolean = synchronized(order) { if (lastLockAt > asked) { if (lockDueAt == 0L) lockDueAt = lastLockAt; true } else false }
+    /** The number of a lock asked before [asked] whose wipe is not done; 0: none. */
+    private fun lockDueBefore(asked: Long): Long = synchronized(order) { if (lockDueAt != 0L && lockDueAt <= asked) lockDueAt else 0L }
 
-    /** The wipe a lock asked for, if one is due and was asked before [asked]. Only ever with the vault's turn ([mutex]) held. */
+    /**
+     * The wipe a lock asked for, if one is due and was asked before [asked]. Only ever with the vault's turn ([mutex])
+     * held, and only in the model's own turns (never on a caller's thread: [saveNow]).
+     */
     private suspend fun wipeIfLocked(asked: Long = Long.MAX_VALUE) {
-        val due = lockDue.get()
-        if (due == 0L || due > asked) return
+        val due = lockDueBefore(asked)
+        if (due == 0L) return
         // (the words too: a set-up that was still running when the lock was asked for hands them over as it ends)
         session?.lock(); session = null; dropFirstWords(); dropShown()
+        // (again: an unlock that was still running when the lock was asked for handed Protect its keys, and the
+        // breach check its run, AFTER the lock had taken them; they stayed in memory behind the locked page)
+        protect?.locked(); breach.locked()
+        confirmedAt = null; freshAt = null
         // (again, after running work let go: a file that was being opened as the vault locked)
         if (openedAny) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() }; openedAny = false }
         vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null
         if (record != null) screen = Screen.Locked
         // (a lock asked while this ran keeps its own number, and its own wipe)
-        lockDue.compareAndSet(due, 0L)
+        synchronized(order) { if (lockDueAt == due) lockDueAt = 0L }
     }
 
     // ---- other apps asking (the desktop's eubrowser bridge) -------------------
@@ -2404,7 +2453,12 @@ class LockModel(
 
     private val whenOpened = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
-    /** Run [f] the next time the vault is unlocked (a save that waited for it). */
+    /**
+     * Run [f] the next time the vault is unlocked (a save that waited for it). [f] itself sees to how it went: locked
+     * again before its turn, it asks to be run at the next opening; refused, it says so ([fail]). Memory only: what
+     * waits holds a password, and nothing of it is written to this device while there is no key to seal it with, so
+     * it does not outlive eusafe being quit (the locked page says what waits, [attention]).
+     */
     fun onNextOpen(f: () -> Unit) { whenOpened += f }
 
     /** The open vault, or null while locked. */
@@ -2412,9 +2466,9 @@ class LockModel(
 
     /** Save now and return the uid (null while locked) — for callers that need the answer. */
     suspend fun saveNow(uid: String?, draft: EntryDraft): String? {
-        val asked = asks.incrementAndGet()
+        val asked = askNumber()
         return mutex.withLock {
-            wipeIfLocked(asked)
+            if (lockDueBefore(asked) != 0L) return null   // locked before this was asked: nothing is written ([lockDueAt])
             withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s) } } }
         }
     }
@@ -2424,16 +2478,16 @@ class LockModel(
      * shared rules in eusafe-core do to it (holding a made password, a site's settings, a sign-in; [com.eumeter.keys.core.Made]).
      */
     suspend fun <T> changeNow(block: (VaultSession) -> T): T? {
-        val asked = asks.incrementAndGet()
+        val asked = askNumber()
         return mutex.withLock {
-            wipeIfLocked(asked)
+            if (lockDueBefore(asked) != 0L) return null   // locked before this was asked: nothing is written ([lockDueAt])
             withContext(Dispatchers.IO) { session?.let { s -> try { block(s) } finally { adopt(s) } } }
         }
     }
 
     /** [changeNow] from a screen: failures are said as every save's are; [then] runs once it is written. */
     fun change(then: () -> Unit = {}, block: (VaultSession) -> Unit) = work {
-        val s = session ?: return@work
+        val s = session ?: run { fail(LOCKED_FIRST); return@work }
         try { block(s) } finally { adopt(s) }
         withContext(Dispatchers.Main) { then() }
     }
@@ -2637,14 +2691,17 @@ class LockModel(
     /** Works asked for and not finished: [busy] is true from the tap itself, so a second tap queues nothing unseen. */
     private val queued = java.util.concurrent.atomic.AtomicInteger()
     private fun work(block: suspend () -> Unit) {
-        val asked = asks.incrementAndGet()
+        val asked = askNumber()
         // (counted and said as one step: a work ending on another thread at this moment said "not busy" over the new one)
         synchronized(queued) { queued.incrementAndGet(); busy = true }
         scope.launch {
             mutex.withLock {
                 try {
-                    wipeIfLocked(asked)   // a lock asked before this work: its wipe first ([lockDue])
+                    wipeIfLocked(asked)   // a lock asked before this work: its wipe first ([lockDueAt])
+                    val before = session
                     withContext(Dispatchers.IO) { block() }
+                    // this work opened a vault, and a lock was asked after it was: that lock holds ([lockedSince])
+                    if (session != null && session !== before && lockedSince(asked)) wipeIfLocked()
                 } catch (e: Exception) {
                     // Said plainly: a failed save means the change was NOT saved
                     // (the editor stays open with it); stored entries are untouched.
@@ -2674,6 +2731,8 @@ class LockModel(
         /** How long before locking by itself it says so. */
         const val SOON_MS = 30_000L
         private const val AWAY = "Locked: eusafe was left for a while."
+        /** Something the person pressed (a save, a delete, an import), and the lock came first: it used to end without a word, the page simply locked. */
+        const val LOCKED_FIRST = "eusafe locked before that was done; nothing was changed. Unlock it and do it again."
 
         /** "40 s", "5 min": a wait as it is said. */
         fun waitWords(ms: Long): String = if (ms >= 120_000) "${(ms + 59_999) / 60_000} min" else "${(ms + 999) / 1000} s"

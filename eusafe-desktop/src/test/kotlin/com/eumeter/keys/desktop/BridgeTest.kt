@@ -29,6 +29,8 @@ class BridgeTest {
     }
 
     private lateinit var model: LockModel
+    /** The entries' own names, for the looks through an answer for a secret ([withoutIds]). */
+    private val ids = SeenIds { model.vault.entries.map { it.uid } }
     private lateinit var bridge: Bridge
     private var raised = 0
 
@@ -117,6 +119,78 @@ class BridgeTest {
         model.unlockQuick("computer pass".toCharArray())
         waitFor("saved after unlock") { model.vault.live.any { it.current.title == "later.example.com" } }
         assertEquals(null, model.attention)
+        waitFor("and it says so") { model.notice?.contains("later.example.com") == true && model.notice!!.contains("is saved") }
+    }
+
+    /**
+     * A LOGIN THAT WAITS IS NEVER DROPPED WITHOUT A WORD (2026-12-23). The browser was answered "queued"; what the
+     * save answered when its turn came was thrown away. A lock asked while the unlock was still working left it
+     * "locked" again, and the login was gone, nobody told. It waits for the next opening now; refused, it says so.
+     */
+    @Test fun aLoginThatWaitedAndMetALockWaitsForTheNextOpening() {
+        val token = setUp()
+        fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)
+        model.lock(); waitFor("locked") { model.screen == LockModel.Screen.Locked }
+        assertTrue(ask(req("save", "https://later.example.com").put("user", "x").put("password", "y")).getBoolean("queued"))
+        // unlocked, and locked again before the unlock has done: the save's turn comes after that lock
+        model.unlockQuick("computer pass".toCharArray()); model.lock()
+        waitFor("locked again, all turns done") { model.screen == LockModel.Screen.Locked && !model.busy }; Thread.sleep(1_500)
+        assertEquals(LockModel.Screen.Locked, model.screen)
+        model.unlockQuick("computer pass".toCharArray())
+        waitFor("saved at the next opening") { model.vault.live.any { it.current.title == "later.example.com" } }
+        assertEquals("y", model.vault.live.single { it.current.title == "later.example.com" }.current.password)
+        assertEquals("once", 1, model.vault.live.count { it.current.title == "later.example.com" })
+
+        // one that is refused when its turn comes says so, and stays said
+        model.lock(); waitFor("locked") { model.screen == LockModel.Screen.Locked }
+        assertTrue(ask(req("save", "https://refused.example.com").put("user", "x").put("password", "y")).getBoolean("queued"))
+        com.eumeter.common.SafeFile.faults = object : com.eumeter.common.SafeFile.Faults { override fun before(step: String, file: File) { if (file.name.endsWith(".eul") || "vault" in file.path) throw java.io.IOException("made-up: the disk is full") } }
+        try {
+            model.notice = null
+            model.unlockQuick("computer pass".toCharArray())
+            waitFor("said") { model.noticeStays && model.notice?.contains("refused.example.com") == true }
+            assertTrue(model.notice, model.notice!!.contains("was not saved") && model.notice!!.contains("made-up"))
+        } finally { com.eumeter.common.SafeFile.faults = null }
+    }
+
+    /**
+     * A LOCK THAT LANDS BETWEEN "SAVE" IN THE BROWSER AND THE WRITE is the locked path, in the words of the locked
+     * path (2026-12-23): the login waits and eusafe comes forward; a card or address, a made password to keep or to
+     * hold answer "locked". They used to answer saved: "locked" (the bar: "eusafe did not take it"), and
+     * "no-such-password" or "not-held", the wrong words. The tick "offer it there from now on" not kept is said.
+     */
+    @Test fun aLockBetweenTheLookAndTheWriteIsTheLockedPath() {
+        val token = setUp()
+        fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)
+        fun unlock() { bridge.betweenLookAndWrite = null; model.unlockQuick("computer pass".toCharArray()); waitFor("open") { model.screen == LockModel.Screen.Open && !model.busy } }
+        fun lockThere() { bridge.betweenLookAndWrite = { bridge.betweenLookAndWrite = null; model.lock() } }
+
+        // a login: it waits, eusafe comes forward, and it is saved at the unlock
+        lockThere(); val before = raised
+        val a = ask(req("save", "https://between.example.com").put("user", "x").put("password", "y"))
+        assertTrue(a.toString(), a.optBoolean("queued")); assertFalse(a.has("saved")); assertTrue(raised > before)
+        assertTrue(model.attention!!.contains("between.example.com"))
+        unlock(); waitFor("saved at the unlock") { model.vault.live.any { it.current.title == "between.example.com" } }
+
+        // a made password, held and then kept as a login
+        val made = ask(req("suggest", shop).put("make", true)).getJSONObject("candidate")
+        lockThere()
+        ask(req("hold", shop).put("id", made.getString("id"))).let { assertTrue(it.toString(), it.optBoolean("locked")); assertFalse(it.has("error")) }
+        unlock()
+        val held = ask(req("hold", shop).put("id", made.getString("id"))).getJSONObject("held").getString("id")
+        lockThere()
+        ask(req("keep", shop).put("id", held).put("user", "me")).let { assertTrue(it.toString(), it.optBoolean("locked")); assertFalse(it.has("error")) }
+        unlock()
+        assertEquals("added", ask(req("keep", shop).put("id", held).put("user", "me")).getString("saved"))
+
+        // the tick on eusafe's own question, not kept: said
+        val id = ask(req("logins", "https://bank.example.com")).getJSONArray("items").getJSONObject(0).getString("id")
+        model.notice = null
+        Thread { waitFor("eusafe's own question") { model.fillAsk != null }; bridge.betweenLookAndWrite = { bridge.betweenLookAndWrite = null; model.lock() }; model.fillAsk!!.let { it.remember = true; it.answer.complete(true) } }.start()
+        assertEquals("bank-pw", ask(req("secret", "https://new-bank.example.net").put("id", id).put("elsewhere", true)).getString("password"))
+        waitFor("said") { model.noticeStays && model.notice?.contains("was not kept") == true }
+        assertTrue(model.notice, model.notice!!.contains("Offer it on https://new-bank.example.net from now on") && model.notice!!.contains("eusafe locked first"))
+        unlock(); assertFalse(model.vault.entry(id)!!.current.urls.contains("https://new-bank.example.net"))
     }
 
     // ---- suggested passwords (2026-12-14) ----------------------------------------
@@ -331,7 +405,7 @@ class BridgeTest {
         val anna = (0 until items.length()).map { items.getJSONObject(it) }.first { it.getString("kind") == "identity" }
         assertEquals("Visa ·· 1111", card.getString("line")); assertEquals("Exampleton", anna.getString("line"))
         assertEquals(setOf("id", "kind", "title", "line"), card.keySet())
-        for (secret in listOf("4111111111111111", "4111 1111", "737", "anna@example.org", "+353")) assertFalse("the list carries \"$secret\"", list.toString().withoutIds().contains(secret))
+        for (secret in listOf("4111111111111111", "4111 1111", "737", "anna@example.org", "+353")) assertFalse("the list carries \"$secret\"", list.toString().withoutIds(ids.all()).contains(secret))
         // logins are no part of it, and only the kinds asked for are listed
         assertEquals(listOf("Everyday card"), names(ask(req("forms", shop).put("kinds", org.json.JSONArray().put("card"))).getJSONArray("items")))
 
@@ -360,7 +434,7 @@ class BridgeTest {
         for ((url, top) in listOf("http://shop.example.com/checkout" to "http://shop.example.com/checkout", "https://pay.example.net/frame" to "http://shop.example.com/",
             "http://pay.example.net/frame" to shop)) {
             val a = ask(req("form", url, top).put("id", card.getString("id")).put("fields", all))
-            assertEquals("$url in $top", "not-https", a.getString("error")); assertFalse(a.toString().withoutIds().contains("4111"))
+            assertEquals("$url in $top", "not-https", a.getString("error")); assertFalse(a.toString().withoutIds(ids.all()).contains("4111"))
             val l = ask(req("forms", url, top))
             assertEquals("not-https", l.getString("cards")); assertEquals("no card is even listed there, identities are", listOf("Anna at home"), names(l.getJSONArray("items")))
         }
@@ -455,7 +529,7 @@ class BridgeTest {
         val (a, b) = listOf("Everyday", "Work").map { t -> model.vault.kept.first { it.current.title == t }.uid }
         // nobody answers: no code, and nothing else of the card either
         val no = form(a, listOf("cc-number", "cc-csc"))
-        assertEquals("declined", no.getString("error")); assertFalse(no.toString().withoutIds().contains("4111") || no.toString().withoutIds().contains("737"))
+        assertEquals("declined", no.getString("error")); assertFalse(no.toString().withoutIds(ids.all()).contains("4111") || no.toString().withoutIds(ids.all()).contains("737"))
         // the first card without its code: the pick in the browser's list is enough
         assertEquals("4111111111111111", form(a, listOf("cc-number", "cc-exp")).getJSONObject("values").getJSONObject("cc-number").getString("v"))
         // its code: asked once, naming the card, the page and where the boxes really come from
@@ -503,7 +577,7 @@ class BridgeTest {
         // a card's number and code are in no answer, whatever changed
         assertEquals("added", ask(req("formSave", "card", mapOf("cc-number" to "4111111111111111", "cc-exp" to "04/31", "cc-csc" to "737")).put("code", true)).getString("saved"))
         val k = ask(req("formCheck", "card", mapOf("cc-number" to "4111111111111111", "cc-exp" to "05/34", "cc-csc" to "999")))
-        assertEquals("04/31", k.getJSONObject("was").getString("Expires")); for (s in listOf("737", "4111111111111111")) assertFalse(k.toString().withoutIds().contains(s))
+        assertEquals("04/31", k.getJSONObject("was").getString("Expires")); for (s in listOf("737", "4111111111111111")) assertFalse(k.toString().withoutIds(ids.all()).contains(s))
 
         // shared: said so in the list and at the check, and written to only when it is named as that
         val own = model.vault.kept.first { it.current.kind == "identity" }.uid

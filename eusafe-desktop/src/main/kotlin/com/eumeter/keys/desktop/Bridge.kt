@@ -421,8 +421,13 @@ class Bridge(
             // (the vault may have locked, and the entry gone, while the window asked)
             e = model.openState()?.entry(e.uid)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN }?.current ?: return err("declined")
             val a = asked
-            if (a != null && a.mayRemember && a.remember && !Matching.matches(e, url, null))
-                runCatching { runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + site)) } }
+            // (the tick is a save the person asked for: not kept, it is said; it used to be lost without a word)
+            if (a != null && a.mayRemember && a.remember && !Matching.matches(e, url, null)) {
+                betweenLookAndWrite?.invoke()
+                val kept = runCatching { runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + site)) } }
+                if (kept.getOrNull() == null) model.fail("The login was filled, but \"Offer it on $site from now on\" was not kept: " +
+                    (kept.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "eusafe locked first") + ".")
+            }
         }
         released.note(e.uid); model.filled()
         val code = Totp.parse(e.totp)?.let { Totp.code(it, System.currentTimeMillis() / 1000) }.orEmpty()
@@ -469,6 +474,9 @@ class Bridge(
     }
     private val released = Released()
 
+    /** For the tests: run between a save's look at the lock and its write, the moment a lock can land in (nothing sets it in the program). */
+    @Volatile internal var betweenLookAndWrite: (() -> Unit)? = null
+
     private fun save(req: JSONObject, url: String, host: String?): JSONObject {
         if (host == null) return err("no-site")
         val user = req.optString("user"); val password = req.optString("password")
@@ -483,12 +491,27 @@ class Bridge(
             Made.Saved.UPDATED -> "updated"
             Made.Saved.ADDED -> "added"
         }
-        if (model.openState() == null) {
-            model.onNextOpen { doSave() }
+        // WHAT WAITS SEES TO ITSELF (2026-12-23). Its answer used to be thrown away: locked again before its turn
+        // (a lock asked while the unlock was still working), or refused, the login was dropped and nobody was told,
+        // after the browser had been answered "queued". Locked again, it waits for the next opening; refused, it says so.
+        val waited = object : () -> Unit {
+            override fun invoke() {
+                val r = try { doSave() } catch (e: Exception) {
+                    model.fail("Your login for $host, which waited for eusafe to be unlocked, was not saved: ${e.message ?: e.javaClass.simpleName}. Save it again from the page."); return
+                }
+                if (r == "locked") model.onNextOpen(this) else model.notice = "Your login for $host, which waited for eusafe to be unlocked, is saved."
+            }
+        }
+        fun queue(): JSONObject {
+            model.onNextOpen(waited)
             locked("Unlock eusafe to save your login for $host.")
             return ok().put("queued", true)
         }
-        return ok().put("saved", doSave())
+        if (model.openState() == null) return queue()
+        betweenLookAndWrite?.invoke()
+        val saved = try { doSave() } catch (e: IllegalStateException) { return err("read-only") }
+        // (locked between the look above and the write: the same as locked before it, never "eusafe did not take it")
+        return if (saved == "locked") queue() else ok().put("saved", saved)
     }
 
     // ---- suggested passwords (docs/EUSAFE.md, "Suggested passwords") -------------
@@ -556,13 +579,15 @@ class Bridge(
         val c = synchronized(candidates) { candidates[req.optString("id")] } ?: return err("no-such-suggestion")
         if (c.site != host) return err("not-for-this-site")
         if (model.openState() == null) return locked("eubrowser asks to keep the password made for $host. Unlock to continue.")
-        val uid = try {
+        betweenLookAndWrite?.invoke()
+        // (a list of one, so that "locked before the write" (null) is told from "not held" (a null inside it))
+        val uid = (try {
             runBlocking { model.changeNow { s ->
                 val uid = Made.hold(s, url, null, c.password)
                 if (uid != null && c.adjusted) SiteMemory.remember(s, url, null, c.choice)
-                uid
+                listOf(uid)
             } }
-        } catch (e: IllegalStateException) { return err("read-only") } ?: return err("not-held")
+        } catch (e: IllegalStateException) { return err("read-only") } ?: return locked("eubrowser asks to keep the password made for $host. Unlock to continue."))[0] ?: return err("not-held")
         val state = model.openState() ?: return err("not-held")
         val h = state.entry(uid) ?: return err("not-held")
         return ok().put("held", JSONObject().put("id", uid).put("at", h.current.at).put("length", c.password.length))
@@ -581,9 +606,12 @@ class Bridge(
     private fun keep(req: JSONObject, url: String): JSONObject {
         if (model.openState() == null) return locked("eubrowser asks to save the password made for this site as a login. Unlock to continue.")
         val into = req.optString("into").takeIf { it.isNotEmpty() }
-        val r = try {
-            runBlocking { model.changeNow { s -> Made.keep(s, req.optString("id"), url, null, req.optString("user"), into) } }
-        } catch (e: IllegalStateException) { return err("read-only") } ?: return err("no-such-password")
+        betweenLookAndWrite?.invoke()
+        // (locked between the look above and the write is "locked", as before it; it used to answer "no-such-password")
+        val r = (try {
+            runBlocking { model.changeNow { s -> listOf(Made.keep(s, req.optString("id"), url, null, req.optString("user"), into)) } }
+        } catch (e: IllegalStateException) { return err("read-only") }
+            ?: return locked("eubrowser asks to save the password made for this site as a login. Unlock to continue."))[0] ?: return err("no-such-password")
         return ok().put("saved", if (r == Made.Saved.UPDATED) "updated" else "added")
     }
 
@@ -758,7 +786,10 @@ class Bridge(
             Forms.Saved.ADDED -> "added"
         }
         if (model.openState() == null) return locked(if (kind == Forms.CARD) "Unlock eusafe to save the card." else "Unlock eusafe to save the address.")
-        return try { ok().put("saved", doSave()) } catch (e: IllegalStateException) { err("read-only") }
+        betweenLookAndWrite?.invoke()
+        val saved = try { doSave() } catch (e: IllegalStateException) { return err("read-only") }
+        // (locked between the look above and the write: the same as locked before it, never "eusafe did not take it")
+        return if (saved == "locked") locked(if (kind == Forms.CARD) "Unlock eusafe to save the card." else "Unlock eusafe to save the address.") else ok().put("saved", saved)
     }
 
     // ---- the known-breach check (docs/EUSAFE.md §14.9; the rules are eusafe-core's Breach) ----------

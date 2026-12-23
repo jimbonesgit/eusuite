@@ -424,6 +424,7 @@ class BreachFlowTest {
         org.junit.Assume.assumeTrue(System.getenv("EULOCK_E2E") == "1")
         val harness = File("../eubrowser/desktop/tests/eulock_breach_test.py").absoluteFile
         org.junit.Assume.assumeTrue(harness.isFile)
+        val engine = engineArgs()
         setUp()
         model.breach.wall = System::currentTimeMillis
         // as if the person had allowed eubrowser once (the harness's profile holds this token), on a socket of the harness's runtime folder
@@ -434,7 +435,8 @@ class BreachFlowTest {
         bridge.update { it.copy(enabled = true, clients = listOf(BridgeSettings.Client("eubrowser", hash, 0))) }
         bridge.start()
         val log = File(runtime, "harness.log")
-        val proc = ProcessBuilder("python3", "-I", harness.path, "--runtime", runtime.path).redirectErrorStream(true).redirectOutput(log).start()
+        // (not -I: the harness takes own_home.py from its own folder, which -I leaves out)
+        val proc = ProcessBuilder(listOf("python3", "-E", "-s", harness.path, "--runtime", runtime.path) + engine).redirectErrorStream(true).redirectOutput(log).start()
         try {
             waitFor("the browser to name the stand-in", 180_000) { File(runtime, "breach.ready").exists() || !proc.isAlive }
             assertTrue(log.takeIf { it.exists() }?.readText().orEmpty(), File(runtime, "breach.ready").exists())

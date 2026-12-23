@@ -38,6 +38,8 @@ class BridgeHostileTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var model: LockModel
+    /** The entries' own names, for the looks through an answer for a secret ([withoutIds]). */
+    private val ids = SeenIds { model.vault.entries.map { it.uid } }
     private lateinit var bridge: Bridge
     private lateinit var sync: File
     private lateinit var data: File
@@ -308,13 +310,13 @@ class BridgeHostileTest {
             if (t == null) r.remove("token") else r.put("token", t)
             val a = raw((r.toString() + "\n").toByteArray())!!
             assertEquals("not-allowed", JSONObject(a.trim()).optString("error"))
-            for (s in cardSecrets + personal + secrets) assertFalse("unallowed \"$op\": \"$s\"", a.withoutIds().contains(s))
+            for (s in cardSecrets + personal + secrets) assertFalse("unallowed \"$op\": \"$s\"", a.withoutIds(ids.all()).contains(s))
         }
 
         // a list never carries a value, whatever it is asked with
         for (kinds in listOf<Any?>(null, JSONArray(), JSONArray().put("card").put("identity"), "card", 7, JSONArray().put(JSONObject()), JSONArray(List(5000) { "card" }))) {
             val a = raw((req("forms").put("kinds", kinds).put("fields", allNames).put("id", card).toString() + "\n").toByteArray())!!
-            for (s in cardSecrets + personal + secrets) assertFalse("a list with kinds $kinds carries \"$s\": ${a.take(300)}", a.withoutIds().contains(s))
+            for (s in cardSecrets + personal + secrets) assertFalse("a list with kinds $kinds carries \"$s\": ${a.take(300)}", a.withoutIds(ids.all()).contains(s))
             assertTrue(JSONObject(a.trim()).getBoolean("ok"))
         }
 
@@ -326,9 +328,9 @@ class BridgeHostileTest {
         for (u in notHttps) for ((url, top) in listOf(u to u, u to shop, shop to u)) {
             val a = raw((req("form", url, top).put("id", card).put("fields", allNames).toString() + "\n").toByteArray())!!
             assertEquals("frame $url in page $top", "not-https", JSONObject(a.trim()).optString("error"))
-            for (s in cardSecrets) assertFalse("frame $url in page $top: \"$s\"", a.withoutIds().contains(s))
+            for (s in cardSecrets) assertFalse("frame $url in page $top: \"$s\"", a.withoutIds(ids.all()).contains(s))
             val l = raw((req("forms", url, top).toString() + "\n").toByteArray())!!
-            assertFalse("frame $url in page $top lists no card", l.contains("\"card\"") || l.withoutIds().contains("1111"))
+            assertFalse("frame $url in page $top lists no card", l.contains("\"card\"") || l.withoutIds(ids.all()).contains("1111"))
         }
         Thread { waitFor("eusafe's own question") { model.fillAsk != null }; model.fillAsk!!.answer.complete(true) }.start()
         assertEquals("…and for https in https it does", "4111111111111111", ask(req("form").put("id", card).put("fields", allNames)).getJSONObject("values").getJSONObject("cc-number").getString("v"))
@@ -337,11 +339,11 @@ class BridgeHostileTest {
             val a = raw((req("form").put("id", id).put("fields", JSONArray(listOf("PIN", "pin", "Security code", "password", "notes", "cc-pin") + List(3000) { "x$it" })).toString() + "\n").toByteArray())!!
             assertEquals(0, JSONObject(a.trim()).getJSONObject("values").length())
         }
-        assertFalse(ask(req("form").put("id", card).put("fields", allNames)).toString().withoutIds().contains("9731"))
+        assertFalse(ask(req("form").put("id", card).put("fields", allNames)).toString().withoutIds(ids.all()).contains("9731"))
         for (id in listOf<Any?>(bank, "", "nope", 7, JSONObject.NULL, JSONArray().put(card), "$card ", card.uppercase() + "x")) {
             val a = raw((req("form").put("id", id).put("fields", allNames).toString() + "\n").toByteArray())!!
             assertEquals("id $id", "no-such-entry", JSONObject(a.trim()).optString("error"))
-            for (s in cardSecrets + personal + secrets) assertFalse(a.withoutIds().contains(s))
+            for (s in cardSecrets + personal + secrets) assertFalse(a.withoutIds(ids.all()).contains(s))
         }
         // fields that are no list of names
         for (fields in listOf<Any?>(null, "cc-number", 7, JSONObject().put("cc-number", true), JSONArray().put(JSONArray().put("cc-number")), JSONArray().put(7).put(JSONObject.NULL))) {
@@ -353,7 +355,7 @@ class BridgeHostileTest {
         // a check answers with a title, field names and (§14.13) what the entry holds in those that differ, never a hidden one; what is no form is nothing
         val check = raw((req("formCheck").put("kind", "card").put("values", JSONObject().put("cc-number", "4111111111111111").put("cc-exp", "05/33")).toString() + "\n").toByteArray())!!
         assertEquals("Card", JSONObject(check.trim()).getString("update"))
-        for (s in cardSecrets) assertFalse(check.withoutIds().contains(s))
+        for (s in cardSecrets) assertFalse(check.withoutIds(ids.all()).contains(s))
         assertEquals(setOf("Expires"), JSONObject(check.trim()).getJSONObject("was").keySet())
         val r = Random(20261215)
         val odd = listOf<Any?>(null, "", "x", 7, true, JSONObject.NULL, JSONArray(), JSONArray().put("4111111111111111"), JSONObject(), JSONObject().put("cc-number", 4111111111111111L),
@@ -364,7 +366,7 @@ class BridgeHostileTest {
         for (kind in listOf<Any?>("card", "identity", "login", "note", "", null, 7, "CARD", "card ", JSONArray().put("card"))) for (values in odd) for (op in listOf("formCheck", "formSave")) {
             val a = raw((req(op).put("kind", kind).put("values", values).put("into", if (r.nextBoolean()) bank else "").put("fresh", r.nextBoolean()).put("code", r.nextBoolean()).toString() + "\n").toByteArray())
             assertTrue("$op $kind $values was answered", a != null && JSONObject(a.trim()).has("ok"))
-            for (s in cardSecrets + personal + secrets) assertFalse("$op $kind: \"$s\"", a!!.withoutIds().contains(s))
+            for (s in cardSecrets + personal + secrets) assertFalse("$op $kind: \"$s\"", a!!.withoutIds(ids.all()).contains(s))
         }
         assertEquals("none of that wrote anything either", before, tree(sync) to tree(data))
 
@@ -385,7 +387,7 @@ class BridgeHostileTest {
         for (op in listOf("forms", "form", "formCheck")) {
             val a = raw((req(op).put("id", card).put("fields", allNames).put("kind", "card").put("values", real).toString() + "\n").toByteArray())!!
             assertTrue(JSONObject(a.trim()).optBoolean("locked"))
-            for (s in cardSecrets + personal + secrets + listOf("Card", "Anna")) assertFalse("locked \"$op\": \"$s\"", a.withoutIds().contains(s))
+            for (s in cardSecrets + personal + secrets + listOf("Card", "Anna")) assertFalse("locked \"$op\": \"$s\"", a.withoutIds(ids.all()).contains(s))
         }
     }
 

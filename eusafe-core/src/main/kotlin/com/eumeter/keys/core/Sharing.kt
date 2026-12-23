@@ -191,20 +191,22 @@ class ShareIdentity internal constructor(private val xPriv: ByteArray, private v
     fun person(name: String = ""): Person = Person(xPub, ePub, name)
     val eKey: String get() = Sharing.b64u(ePub)
 
-    fun sign(message: ByteArray): ByteArray {
+    // Each use of the private halves is one step with the wipe ([VaultKeys.secretKey], 2026-12-23): an agreement made
+    // with a key half zeroed by a lock on another thread would seal a collection's key under a secret that can be guessed.
+    fun sign(message: ByteArray): ByteArray = synchronized(xPriv) {
         check(!wiped) { "the vault is locked" }
-        return ByteArray(64).also { Ed25519.sign(eSeed, 0, message, 0, message.size, it, 0) }
+        ByteArray(64).also { Ed25519.sign(eSeed, 0, message, 0, message.size, it, 0) }
     }
 
     /** X25519 with [theirPub]; null when the answer is all zeros (a key made to give that), which is never used. */
-    fun agree(theirPub: ByteArray): ByteArray? {
+    fun agree(theirPub: ByteArray): ByteArray? = synchronized(xPriv) {
         check(!wiped) { "the vault is locked" }
         if (theirPub.size != 32) return null
         val out = ByteArray(32)
-        return if (X25519.calculateAgreement(xPriv, 0, theirPub, 0, out, 0)) out else null
+        if (X25519.calculateAgreement(xPriv, 0, theirPub, 0, out, 0)) out else null
     }
 
-    fun wipe() { wiped = true; xPriv.fill(0); eSeed.fill(0) }
+    fun wipe() = synchronized(xPriv) { wiped = true; xPriv.fill(0); eSeed.fill(0) }
 
     /**
      * The signing key of ONE collection this person owns (EUSAFE_FORMAT §19.2): from their own signing key and
@@ -212,9 +214,9 @@ class ShareIdentity internal constructor(private val xPriv: ByteArray, private v
      * signs each key line on the outside: a member can then tell a key line the owner made and did not hand
      * them from a line someone merely put there, and whoever carries the files can tell nothing.
      */
-    internal fun collectionSeed(salt: ByteArray): ByteArray {
+    internal fun collectionSeed(salt: ByteArray): ByteArray = synchronized(xPriv) {
         check(!wiped) { "the vault is locked" }
-        return Hkdf.derive(eSeed, Sharing.SALT, "collection-sign".toByteArray(Charsets.US_ASCII) + salt, 32)
+        Hkdf.derive(eSeed, Sharing.SALT, "collection-sign".toByteArray(Charsets.US_ASCII) + salt, 32)
     }
 
     companion object {

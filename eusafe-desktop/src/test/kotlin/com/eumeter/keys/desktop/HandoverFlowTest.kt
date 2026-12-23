@@ -167,7 +167,10 @@ class HandoverFlowTest {
         p4.m.bringFromOtherDevice({ emptySet() }) { }
         until("gave up") { p4.m.handNew is LockModel.HandNew.Failed }
         // (it says so first and takes the ask back as it ends, a moment later and on a thread of its own: waited for, not read at once)
+        val saidAt = System.currentTimeMillis()
         until("its ask taken back") { p4.file(Handover.NEW)?.contains("\"end\"") == true }
+        // (and promptly: it is the next thing the same turn does, one small file; five seconds is a machine at its worst, not a wait)
+        (System.currentTimeMillis() - saidAt).let { assertTrue("the ask was taken back only after $it ms", it < 5_000) }
         assertNull(got()); assertNull(got2()); assertNull(got3()); assertNull(got4())
     }
 

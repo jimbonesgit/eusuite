@@ -262,6 +262,9 @@
   {
    "date": "2026-12-22",
    "items": [
+    "Remove this device: if eusafe locks before the removal is done, nothing is removed and eusafe says so. Before, a lock at that moment could let it go ahead although changes were only on this device.",
+    "A login you saved in eubrowser while eusafe was locked is kept waiting until eusafe really is open, and eusafe tells you when it is saved, or that it was not and why. If eusafe locks just as you press Save in eubrowser, the login waits for the unlock too.",
+    "If eusafe locks just before something you pressed Save on is written, it says so on the locked page.",
     "Entries, codes and boxes of words have the family's corner, a little rounder than before. In Travel, \"Take the rest off this phone\" is a quiet button until its confirm.",
     "Trusted people: where their pieces are typed back, eusafe says how many people are needed, how many are still to come, and on whose phone or computer to do it.",
     "What you share with someone through a room of eusync's is checked for nearly nothing while nothing changes. A change still goes with the next sync.",

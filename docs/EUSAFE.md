@@ -4439,3 +4439,106 @@ all. Before all three were fixed (the model's fix in every one): 19 runs, 17 cle
 the second and third causes above, once each, neither at a lock. With all three: 9 runs in a row, none failed. `:eusafe:testDebugUnitTest`
 37, none failed (the model is compiled into the phone app too). **Never tried:** a phone, or the installed eusafe
 in a window; nothing a person does there was changed.
+
+### 14.33 A fresh reader's pass over §14.32, and what it found older, 2026-12-23
+
+A reader who had not seen the work went through §14.32's change read-only. Each finding was checked by reading
+and, where a test could be made to show it, by a test that failed on the code of before. All seven stood.
+
+**New with §14.32, put right.**
+1. *The key could be wiped on a caller's thread.* A save that answers its caller (`saveNow`, `changeNow`: the
+   browser's bridge, a sheet) and was asked after a lock did that lock's wipe itself, on the caller's thread,
+   while the model's own thread might be sealing an unsaved editor's text. The vault's key was checked ("not
+   wiped") and then copied, two steps: the seal could copy zeros or half the key, and the draft opened with
+   nothing afterwards. Two changes, for two reasons. (a) Such a save now writes nothing and answers "locked"
+   WITHOUT wiping: the wipe touches the key and every page's state, and belongs in the model's own turns, where
+   everything else that does so runs; the lock's own turn does it. (b) In eusafe-core every use of a key's bytes
+   is one step with its wipe, whoever calls: `VaultKeys.secretKey`/`wipe`, the owner's sharing keys
+   (`ShareIdentity.sign`, `agree`, `collectionSeed`: an agreement made with a half-wiped key would seal a
+   collection's key under a secret that can be guessed), and the backup keys (`ProtectKeys`, which had no mark
+   of being wiped at all: used after a wipe they sealed, named pieces and were written to the device's keeping as
+   zeros; they refuse now). `KeysWipeTest` (eusafe-core): sealers on three threads while the key is wiped under
+   them, 1500 rounds; everything that came out opens with the same words' key made again, the rest was refused.
+   It is a search, not a proof by order; on the code of before it found a line nothing opens (run once to see).
+2. *A lock could be lost.* The number a lock takes and the mark it leaves were two steps; a lock on one thread
+   could set its lower number over a later lock's, an unlock between them cleared the mark and opened, and the
+   later lock was gone: open, key in memory, after a lock. Number and mark are one step now (`order`), the mark
+   only goes up. Found while pinning it, the same family: an unlock asked BEFORE a lock whose turn came after
+   the lock's own opened the vault with nothing left to lock it (a work that puts a vault in place though a
+   lock was asked after it now does that lock's wipe as it ends); and an unlock that found a vault still open (in
+   the middle of a lock on another thread) put its new one over it, the old key left in memory for good (the
+   old one is wiped first). `DoorTest.aLockIsNeverLostWhateverTheOrderOfTheTurns`: the orders that can be given
+   on purpose with held-back turns, then twelve rounds of a lock on another thread, an unlock in the middle of
+   it and a lock after: locked each time, the session let go, the key's bytes zero.
+
+**Older, put right.**
+3. *Remove this device could delete a vault that was only here.* Its three refusals (eusync has not taken
+   everything; changes that are in no backup folder; the words never written down) read what the pages show,
+   which a lock empties at once. Locked while it waited for eusync (up to 30 s) or behind other work, a full
+   vault looked empty with nothing waiting, every refusal passed, and the record and the vault on the device
+   were deleted (the phone and the computer delete alike; the refusals are the model's, for both). It now refuses
+   when locked, "eusafe locked first; nothing was removed.", and judges from the open vault itself.
+   `DoorTest.removeThisDeviceAfterALockRemovesNothing`; with the new refusal taken out the test ends with the
+   device removed. The same shape elsewhere: the three exports looked at the lock and then read what the pages
+   show (a lock between the two gave an empty file, said to be saved); they read the open vault itself now.
+   Travel, the folder change, the removal of a PIN or fingerprint already judged from the session or the record.
+4. *Protect's keys behind a locked page.* A lock asked while an unlock was still deriving the key took Protect's
+   keys and the breach check's run at once; the unlock, ending, handed them over again, and the wipe did not
+   take them a second time. The wipe does (pinned in the same DoorTest).
+5. *A login that waited was dropped without a word.* Saved in eubrowser while eusafe was locked, it is answered
+   "queued" and written at the next unlock; what that write answered was thrown away. Locked again before its
+   turn (a lock asked while the unlock was working), or refused (a disk that cannot be written), it was gone and
+   nobody was told. It now waits for the next opening, says "is saved" when it is, and says why when it is not.
+   `BridgeTest.aLoginThatWaitedAndMetALockWaitsForTheNextOpening`. **It does not outlive eusafe being quit**, by
+   decision: what waits is a password, and locked there is no key on the device to seal it with; writing it
+   down unsealed is never done. The locked page says what waits ("Unlock eusafe to save your login for …").
+6. *What the person is told when a lock lands between Save in the browser and the write.* The bridge looked at
+   the lock, then wrote. A lock in between: a login answered saved: "locked" (the bar: "eusafe did not take
+   it"), a made password "no-such-password" or "not-held". All four saves now take the locked path: the login
+   waits and eusafe comes forward; a card, an address, a made password answer "locked", which eubrowser already
+   says as "eusafe is locked. Unlock it and try again." (no change in eubrowser's layer). The tick "Offer it on
+   … from now on" that could not be kept is said. `BridgeTest.aLockBetweenTheLookAndTheWriteIsTheLockedPath`
+   (the bridge has one line for tests to lock at that very moment, `betweenLookAndWrite`; nothing sets it in the
+   program). On the phone and in the window: a save, a delete, a file, an import, a share, Travel that the person
+   pressed and a lock overtook ended without a word behind the locked page; each now says "eusafe locked before
+   that was done; nothing was changed. Unlock it and do it again." (an editor's text is kept through the lock as
+   before). **Left:** the marks eusafe sets by itself (last used) and opening a file say nothing when a lock
+   overtakes them (nothing of the person's is lost, and a line would be noise); the phone's sheets were read, not
+   run: they show the locked page of their own model, and after the unlock the form is asked again.
+7. *The tests.* `withoutIds` took out any run of 32 or more such letters, which could have hidden a card number
+   glued to other digits; it takes out exactly the names the vault gave (`SeenIds`). `HandoverFlowTest` waits
+   for the ask to be taken back and checks that it took under five seconds.
+
+**The end-to-end tests with eubrowser run again.** The three that are run only when asked (`EULOCK_E2E=1`: the
+filling, passkeys, the breach check's carrying) had stopped working on 2026-12-22 without anyone seeing, being
+skipped by default: two started their harness with `python3 -I`, which leaves out the folder the harness now
+takes `own_home.py` from, and all three looked for the engine under the home folder, which for a test is now a
+folder of its own. They start with `-E -s`, and the engine is named by the build: `-Peubrowser.engine=<folder>`
+(`Engine.kt`, docs/TESTS.md); not named, they are skipped with a sentence.
+
+**One more test that failed by chance, found by these runs** (eusafe-core, `RecordSealTest`): it looked for the
+three letters "uid" in sealed lines, which are base64 and hold them by chance about once in a thousand runs. It
+looks for the field's name with its quotes, which base64 never holds.
+
+**A hand-over's message that eusync never sent** (found by this round's runs of the whole
+suite: the third stopped in `HandoverFlowTest` at "never: figures again", which the eight runs of §14.32 never
+met; this one is in the app, not in the test). eusync knows a file it has
+agreed on by its size and its time in milliseconds, and does not open one whose size and time are the agreed
+ones. The hand-over's messages of one kind are all one length. A new device whose eusync had just brought
+another device's ask, and which wrote its own ask in the same millisecond, had written a file eusync took for
+the one it brought: the ask never left, and both devices waited until they gave up ("did not answer in time";
+nothing handed, nothing lost). A person meets it only with two new devices asking at once and a millisecond's
+chance; the test has exactly that set-up (a third phone asking into a folder that holds the second's ask).
+Shown by making it happen: with the hand-over's write made to keep the time of an equal-sized file it replaced,
+the same test stops at the same line every time. Fixed where the hand-over writes (`CarriedFile.write` in
+eusafe-core, used by every hand-over message): what is written is always later, by the file's own time, than the
+file it replaces, whatever the clock said. `CarriedFileTest` pins it (3 000 equal-sized writes as fast as they
+go, each later than the last; and a replaced file dated an hour ahead); both fail on the write as it was.
+NOT changed: eusync's own rule. Any app's file rewritten to the same size within the millisecond of eusync's
+last look is missed in the same way until it changes again; the vault's lines only ever grow, so they are not at
+risk, but the rule is eusync's to tighten (for Jim: see the report).
+
+**Run on the code as committed:** `:eusafe-desktop:test` eight whole runs in a row, 181 tests each, none failed;
+`:eusafe-core:test` 427, none failed; `:eusafe:testDebugUnitTest` 37, none failed. The filling and the passkey
+end-to-end tests with a real eubrowser, closed, passed once before the hand-over's write changed (they do not
+reach it); the breach check's end-to-end test was not run. Nothing here was tried on a phone or in a real window.

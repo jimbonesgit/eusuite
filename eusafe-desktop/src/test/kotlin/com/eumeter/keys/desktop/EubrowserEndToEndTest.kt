@@ -35,6 +35,7 @@ class EubrowserEndToEndTest {
         assumeTrue(System.getenv("EULOCK_E2E") == "1")
         val harness = File("../eubrowser/desktop/tests/eulock_fill_test.py").absoluteFile
         assumeTrue(harness.isFile)
+        val engine = engineArgs()
 
         val model = LockModel(DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data")),
             CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
@@ -69,7 +70,8 @@ class EubrowserEndToEndTest {
             try { while (true) { model.fillAsk?.let { asked += it.what; it.answer.complete(true) }; Thread.sleep(50) } } catch (_: InterruptedException) {}
         }
         val port = ServerSocket(0).use { it.localPort }
-        val proc = ProcessBuilder("python3", "-I", harness.path, "--runtime", runtime.path, "--port", port.toString())
+        // (not -I: the harness takes own_home.py from its own folder, which -I leaves out; -E -s still shuts out PYTHON* and the user's own packages)
+        val proc = ProcessBuilder(listOf("python3", "-E", "-s", harness.path, "--runtime", runtime.path, "--port", port.toString()) + engine)
             .redirectErrorStream(true).start()
         val out = proc.inputStream.bufferedReader().readText()
         val code = proc.waitFor()

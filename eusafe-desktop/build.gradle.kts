@@ -106,6 +106,9 @@ compose.desktop {
 // ModelFlowTest renders the main screens to PNGs when -Peusafe.shots=<dir> is given.
 tasks.test {
     (project.findProperty("eusafe.shots") as String?)?.let { systemProperty("eusafe.shots", it) }
+    // The end-to-end tests with eubrowser (EULOCK_E2E=1) work on a copy of the installed engine, which is not under a
+    // test's own home: named here, -Peubrowser.engine=<folder> (Engine.kt; docs/TESTS.md).
+    (project.findProperty("eubrowser.engine") as String?)?.let { systemProperty("eubrowser.engine", it) }
     // The home, settings, data and socket folder of these tests are their own, as every module's are (the root build
     // script, "A test never sees the real home"): TravelRoomsWiringTest runs the family's real desktop programs
     // together in them and refuses to start anywhere else.
