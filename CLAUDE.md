@@ -61,6 +61,16 @@ frequently". Using memory while working is fine. Leaving it used is not.
    work here is told these five points in its brief, and its lead runs `eu-left`
    again after it reports.
 
+**A test never sees the real home** (docs/TESTS.md): every Gradle test runs
+with a home, XDG folders and socket folder of its own and no display or session
+bus (root `build.gradle.kts`; `EuTestHomeGuardTest` fails a module otherwise); a
+real-world file a test needs is made up and committed as a test resource; a
+script test points HOME and the XDG folders at a `mktemp` folder before it starts
+anything; a test that starts eubrowser's engine starts it through
+`own_home.start_engine`, so nothing leaves the machine
+(`eubrowser/desktop/tests/check_closed.py`); a probe on the real session, screen
+or microphone runs only when asked for by name.
+
 Installing: `install-phone.sh` and `install-desktop.sh` at the repo root
 install the whole family, or only the apps named (`./install-phone.sh
 euweather`, `./install-desktop.sh eufiles eusafe`). Neither relaunches

@@ -38,8 +38,15 @@ for g in "${SECRET_GLOBS[@]}"; do
 done
 # key shapes in tracked files. The eusafe import fixtures carry made-up keys on purpose (they say so): allowed.
 FAKE='^(eusafe-core/src/test/|eusafe-desktop/src/test/|scripts/publish-source\.sh$)'   # (and this script's own patterns)
-hits=$(git grep -l -E 'AIza[0-9A-Za-z_-]{30}|sk-ant-[A-Za-z0-9_-]{20}|ghp_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|xox[baprs]-[0-9A-Za-z-]{10}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|"private_key_id"' | grep -v -E "$FAKE" || true)
+hits=$(git grep -l -E 'AIza[0-9A-Za-z_-]{30}|sk-ant-[A-Za-z0-9_-]{20}|ghp_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|xox[baprs]-[0-9A-Za-z-]{10}|"private_key_id"' | grep -v -E "$FAKE" || true)
 [ -z "$hits" ] || stop "something shaped like a key in: $hits"
+# a private key file's first line counts only with key material after it (on the next line, or after a written
+# "\n"): code that reads or writes such files names the line itself (eusafe's SshKeys.kt) and holds no key
+PEM='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
+hits=$(git grep -l -E -e "$PEM" | grep -v -E "$FAKE" | while IFS= read -r f; do
+  perl -0777 -ne 'exit(m{-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\s*\n\s*|(?:\\r)?\\n)[A-Za-z0-9+/=]{40}} ? 0 : 1)' -- "$f" && printf '%s\n' "$f"
+done || true)
+[ -z "$hits" ] || stop "a private key in: $hits"
 # filled-in sign-in files: client ids of installed apps are public by nature, a client SECRET is not
 sec=$(git grep -n -i -E '^\s*[a-z_.]*client_secret\s*=\s*\S' || true)
 [ -z "$sec" ] || stop "a client secret is filled in: $sec"
