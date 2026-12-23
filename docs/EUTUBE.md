@@ -714,3 +714,52 @@ emulator on all three pages, with what airplane mode leaves on them (settings ro
 up, the search's message and Try again); **not with cards or suggestions on the page**, which need the network, and
 never with a real remote. These pages are not shown on a TV: there the launcher hands over to SmartTube's interface.
 
+
+## The TV home: where we differ from SmartTube and why (2026-12-23)
+
+Jim, 2026-12-23: eutube's front page on the TV looked "very music focused and not as good recommendations" beside
+SmartTube's, neither signed in; and the rule: "home screen stuff any differences from smarttubes default should be
+justified." Read from the layer (`eutube/android/apply.py`, `android/layer/`) and SmartTube's source at the pin (32.87),
+with nothing asked of YouTube and nothing run. The layer changes 40 of SmartTube's files and one of its service's
+(`git diff --stat` in the laid tree); every one that touches what Home shows or asks for is in this table.
+
+| What | SmartTube at the pin | eutube | Why | Can it change what Home recommends? |
+|---|---|---|---|---|
+| Home's rows, signed out | YouTube's home as it comes (`getHomeObserve()`) | The same call, untouched (`TvHome.observe`: "if not signed, SmartTube's") | Nothing to justify: no difference | No |
+| Home's rows, signed in (`apply.py` "TV home: its rows are the person's"; `layer/common/…/tv/TvHome.kt`, `HomeRows.kt`) | YouTube's home shelves in YouTube's order | YouTube's first shelf, then New from people you follow, People you follow, History, then the rest of YouTube's home; each can be moved or taken off ("What Home shows"), Playlists added | Jim, 2026-12-04: "a customizable home grid for like recommended, followed creators, so on" | Not what YouTube sends, only where its shelves stand: three rows of the person's own come between the first shelf and the rest. Signed out: nothing |
+| Names over Home's rows (`apply.py` "TV home: the names over its rows") | YouTube's titles; "Suggestions" where there is none | The same, but our three rows are named | They are rows of ours and need a name | No |
+| "What Home shows" (held on Home, and in Settings, User interface) | Not there | One entry in each | The way to the choice above | No |
+| The country sent with every request, `gl` (`apply.py` "the country is where the device is"; `LocaleManager.java` in MediaServiceCore) | The country of the device's language (English (United States) sends US wherever the TV stands), or the one chosen in Settings, Language and country | Where the device is: the mobile network's country, the SIM's, else the country of the clock's time zone (a TV has only the last); the language's country only when none of these is known. A country chosen in Settings wins, as in SmartTube | Jim, 2026-12-20: "nothing should ever default to united states" | **Yes.** Signed out, YouTube's home is made for the country sent. A TV that speaks American English outside the United States gets another country's home in eutube than in SmartTube |
+| The language sent, `hl` | The device's language, or the one chosen | The same, untouched | | No |
+| The identity YouTube knows a signed-out viewer by (visitor cookie and id; `AppServiceCore.getAppInfo`, `RetrofitOkHttpHelper` "improve Recommendations for everyone") | Asked for once, kept in the app's own data, sent with every browse, next and watch-statistics request | The same code, untouched; but eutube is another app (`com.eumeter.eutube`) with its own data, so it has its own, new one | The app id is ours so eutube installs beside SmartTube and never over it (`eutube/CLAUDE.md`) | **Yes, and by itself.** What a signed-out viewer watched is learnt under this identity. SmartTube's has everything watched in it since it was installed; eutube's begins with nothing |
+| Which section opens first (`BrowsePresenter.refreshSections`, theirs) | Home; but signed out with nothing ever played in this install it opens on **Music** ("Empty Home on first run fix") | The same code, untouched; a new eutube is exactly that case until one video has been played in it | SmartTube's own rule, kept | It is not Home that is music then: the app stands on the Music section |
+| Shelves taken off Home (`filterHomeIfNeeded`, theirs: news, some sports and advertising rows) | Removed | The same, untouched | | No |
+| Sections in the side list and their order | SmartTube's defaults | The same, untouched; nothing preset | | No |
+| Client name and version, key, user agent, device model sent | SmartTube's | The same, untouched (`AppClient`, `AppConstants` are not edited) | | No |
+| Sign-in, accounts, history sent or paused, content filters, SponsorBlock | SmartTube's defaults | The same, untouched | | No |
+| The check for a newer SmartTube at start (`apply.py` "updater") | Asks SmartTube's release list | Never asks | eutube never offers SmartTube's APK (`eutube/CLAUDE.md`) | No |
+| Name, mark, colours on the home screen (`apply.py` "name", pictures, "colour scheme: eumeter by default") | SmartTube's name and logo, its "Dark" scheme | eutube, the mark T7, the family's scheme (theirs all still there) | Jim, 2026-12-04: "stylized to eumeter tones and visuals" | No |
+| Found by phones from the first start (`apply.py` "a TV is in the cast list from the first start") | Its switch starts off | Turned on once on a TV | Jim, 2026-12-08: "detect one another no set up needed" | No |
+| Films and series, the person's own sources, our carrier, the remote of the whole TV | Not there | In the search, the phone's screens and the settings; none of them puts anything on the TV's Home or changes a request for it | docs/films.md, sources.md, remote.md | No |
+
+**Nothing was put back**: every difference above has Jim's word or is no difference. One is his to look at again: the
+order of the signed-in rows is a suggestion of ours, built to his 2026-12-04 words but never shown to him.
+
+**What explains what he saw, both apps signed out**, most likely first:
+
+1. **A new eutube opens on Music, not on Home.** SmartTube does this itself for an install that is signed out and has
+   never played anything; SmartTube on that TV has played things and opens on Home. After one video played in eutube
+   it opens on Home like SmartTube.
+2. **eutube is a new viewer to YouTube.** Signed out, YouTube still learns from what is watched, under an identity
+   each app keeps for itself. SmartTube's has its whole past; eutube's has none, so its Home is YouTube's general one
+   (and that one is heavy with music). This alone would explain "not as good", and only use mends it.
+3. **The country may differ.** If the TV's language is English (United States) and it stands elsewhere, SmartTube asks
+   for the United States' home and eutube for the home of the country the TV's clock is in.
+4. **The version.** eutube is SmartTube 32.87 (the beta line). Which SmartTube is on the TV is not known here.
+
+Not knowable without the TV: which of these it was, and what YouTube does with a signed-out identity on its side.
+
+**To tell in a minute, on the TV:** (a) when eutube opens, is Music or Home lit in the side list? Go up to Home and
+compare that with SmartTube's Home. (b) In both apps, Settings, Language and country: choose the same country in each,
+then look at Home again. (c) Settings, About in SmartTube: its version, and whether it is the beta or the stable one.
+What still differs after (a) and (b) is the new identity.
