@@ -186,3 +186,29 @@ Once step 4 holds, I wire the unlock in (the link's unlock channel, eusync carry
 ends, the phone's keystore key), have it reviewed again, and we test it together: on the locked computer you click
 **Use my phone**, the phone shows three numbers, you tap the one the computer shows, then the finger. Nothing of your
 vault ever travels; only a key that opens it on that computer, for that one unlock.
+
+## 6. eukeyboard beside Gboard (added 2026-12-23)
+
+Nobody has typed on eukeyboard on a real phone yet, and Japanese has only ever been typed on an emulator. Keep
+Gboard installed: you go back to it with the keyboard switch at any moment, and nothing of Gboard's is changed.
+
+1. euinstaller › **Apps** › eukeyboard › **Get** (phone only; there is no computer version).
+2. Open eukeyboard. It leads to Android's keyboard list: switch **eukeyboard** on. Android warns, as for any
+   keyboard, that it can see what you type; it has no internet permission, so nothing typed can leave the phone.
+   Then choose it as the keyboard in use (the keyboard switch at the bottom corner while typing, or the same page).
+3. **Languages:** eukeyboard's settings › **Languages & Layouts**: English, French and Japanese. Switching a second
+   language on switches the first off unless you switch that on too. Japanese has two ways, both yours: rōmaji on
+   QWERTY, and 12 keys with flicks.
+4. **Swipe**, in a note to yourself, a few sentences in English and a few in French. That is the comparison with
+   Gboard that has never been made.
+5. **Japanese:** type a sentence each way. While converting, ‹ and › change the length of the part being converted.
+6. **Your words:** type a name it does not know and press the **+** to keep it. eukeyboard does not read your
+   contacts' names and cannot bring your words over from Gboard yet, so names are kept one by one as they come up.
+   The page **Your words** lists them, with Forget.
+7. **Later, not today:** Your words › **Carry with eusync** takes your words to your other devices. It has never
+   been tried between two real devices; leave it off until the passwords step holds.
+
+**Check:** for swipe, three or four words it got wrong and what it wrote instead, English and French apart. For
+Japanese, whether each of the two ways typed and converted a sentence, and anything that felt wrong beside Gboard.
+Whether the keyboard ever failed to come up, or closed. If it gets in your way, switch back to Gboard and tell me
+where; that is a result too.
