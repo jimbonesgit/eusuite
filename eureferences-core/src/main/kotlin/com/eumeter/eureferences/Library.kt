@@ -17,10 +17,27 @@ interface ReferenceLibrary {
      * library was not CSL.
      */
     fun source(work: Work): Map<String, Any?>? = null
+    /**
+     * The published version of [work], when [work] is a preprint and the library knows what it became: a document that
+     * cites the preprint is told of it (Preprints.kt). Null for every other work, and where the person cites the
+     * preprint on purpose.
+     */
+    fun published(work: Work): Published? = null
 }
 
 /** A library held as a list: the "homebrew" library, and what every importer gives back. */
-class ListLibrary(works: List<Work>, private val sources: Map<Work, Map<String, Any?>> = emptyMap()) : ReferenceLibrary {
+class ListLibrary(
+    works: List<Work>, private val sources: Map<Work, Map<String, Any?>> = emptyMap(),
+    /** Preprints with their published versions, as the person has them ([Shelf.versions]). */
+    published: Map<Work, Published> = emptyMap(),
+    /** [published] is all there is to know (a library of our own). Otherwise, a plain file: what its works themselves state is found by rule, once. */
+    private val known: Boolean = false,
+) : ReferenceLibrary {
+    private val given = published
+    private val stated: Map<Work, Published> by lazy(LazyThreadSafetyMode.NONE) {
+        if (known) emptyMap() else Preprints.pairsOf(all) { sources[it] }.associate { (pre, pub) -> pre to Published(pub, Preprints.reason(pre, pub, sources[pre])) }
+    }
+    override fun published(work: Work): Published? = given[work] ?: stated[work]
     private val all = works.toList()
     private val keys = all.filter { it.key.isNotEmpty() }.associateBy { it.key.lowercase() }
     private val dois = all.filter { it.doi.isNotEmpty() }.associateBy { normalDoi(it.doi) }
@@ -48,7 +65,13 @@ class ListLibrary(works: List<Work>, private val sources: Map<Work, Map<String, 
         /** A library of CSL items, each kept whole beside the work read from it. */
         fun ofCsl(items: List<*>, keep: (Work) -> Boolean = { true }): ListLibrary {
             val pairs = CslJson.sourced(items).filter { keep(it.first) }
-            return ListLibrary(pairs.map { it.first }, pairs.toMap())
+            // a file of ours says which preprints are one work with their article, and which the person cites on purpose
+            val byId = pairs.associate { Json.text(it.second["id"]) to it.first }
+            val a = Carried.arrangement(items.mapNotNull { Json.obj(it) }.map { LiveField.strings(it) })
+            val linked = a.versions.mapNotNull { (k, v) -> val pre = byId[k] ?: return@mapNotNull null; val pub = byId[v.of] ?: return@mapNotNull null; Triple(pre, pub, v) }
+            val published = linked.filter { !it.third.citePreprint }.associate { (pre, pub, _) -> pre to Published(pub, Preprints.reason(pre, pub, pairs.firstOrNull { it.first === pre }?.second)) }
+            // what the file settled is not guessed at again: a pair it keeps as two, or cites as the preprint, stays so
+            return ListLibrary(pairs.map { it.first }, pairs.toMap(), published, known = a.versions.isNotEmpty() || a.apart.isNotEmpty())
         }
 
         /** The text of a library file named [name]: BibTeX for .bib and .bibtex, CSL-JSON for everything else. */
@@ -86,6 +109,8 @@ object BibTex {
             if (type == "misc" && f.containsKey("eprint") && o["type"] == "document") o["type"] = "article"
             for ((ours, theirs) in BibFields.PLAIN) if (ours !in o) v(theirs).let { if (it.isNotEmpty()) o[ours] = it }
             for ((ours, theirs) in BibFields.PEOPLE) if (ours !in o) f[theirs]?.let { names(it).first }?.takeIf { it.isNotEmpty() }?.let { l -> o[ours] = l.map { p -> if (p.literal) mapOf("literal" to p.family) else if (p.given.isBlank()) mapOf("family" to p.family) else mapOf("family" to p.family, "given" to p.given) } }
+            // arXiv's own BibTeX says where a preprint was published in a field of its own: kept as a line of the note, where pairing reads it
+            v(listOf("journal-ref", "journalref", "journal_ref")).let { j -> if (j.isNotEmpty()) o["note"] = listOf(Json.text(o["note"]), "Journal reference: $j").filter { it.isNotEmpty() }.joinToString("\n") }
             CslDate.of(v(listOf("date")))?.takeIf { "date-parts" in it }?.let { o["issued"] = it }
             for ((ours, theirs) in BibFields.DATES) CslDate.of(v(listOf(theirs)))?.let { o[ours] = it }
             // an article's number is its issue; a report's, a patent's its own; a book's is its place in the series

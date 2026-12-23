@@ -21,6 +21,8 @@ enum class IssueKind {
     DUPLICATE_ENTRY,
     /** Citations, but no heading that opens a reference list. */
     NO_REFERENCE_LIST,
+    /** A preprint and its published version are both in the list: one work, listed twice. */
+    PREPRINT_AND_PUBLISHED,
 }
 
 data class Issue(val kind: IssueKind, val message: String, val ref: CiteRef? = null, val entries: List<RefEntry> = emptyList())
@@ -61,6 +63,7 @@ class DocumentReport(
             IssueKind.SUFFIX_UNCLEAR to "Year letter (a, b) on one side only",
             IssueKind.CITED_INCONSISTENTLY to "Possibly one work cited two ways",
             IssueKind.DUPLICATE_ENTRY to "Duplicate entries",
+            IssueKind.PREPRINT_AND_PUBLISHED to "A preprint and its published version, both in the list",
         )
         for ((kind, title) in titles) {
             val of = issues(kind)
@@ -292,6 +295,15 @@ object Matcher {
                 issues += Issue(IssueKind.DUPLICATE_ENTRY, "${name(entries[i])} is listed twice (entries ${i + 1} and ${j + 1})" + if (sameDoi) ": same DOI" else "", entries = listOf(entries[i], entries[j]))
             }
         }
+        // a preprint beside the article it became: by what the entries themselves say, or by what the library knows of them
+        val twice = LinkedHashMap<Pair<Int, Int>, String>()
+        for (p in Preprints.pairs(entries.map { e -> Placed(Preprints.csl(e.work) + ("id" to e.index.toString()), e.work, About()) })) twice[p.preprint.id.toInt() to p.published.id.toInt()] = if (p.sure) p.words() else "it looks so: " + p.words()
+        if (library != null) {
+            fun known(e: RefEntry): Work? = (if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi) else null) ?: library.works().filter { Works.same(e.work, it) }.singleOrNull()
+            val at = entries.map { known(it) }
+            for ((i, w) in at.withIndex()) { val p = w?.let { library.published(it) } ?: continue; val j = at.indexOfFirst { it == p.work }; if (j >= 0 && j != i) twice[i to j] = "they are one work in your library" }
+        }
+        for ((ij, why) in twice) issues += Issue(IssueKind.PREPRINT_AND_PUBLISHED, "${name(entries[ij.first])} is the preprint of ${name(entries[ij.second])}, and both are listed ($why): the same work twice", entries = listOf(entries[ij.first], entries[ij.second]))
         return DocumentReport(text, section, citations, entries, links, issues)
     }
 }

@@ -25,6 +25,7 @@ class EditorRules(
             "check" -> check(req)
             "cite" -> cite(req)
             "restyle" -> restyle(req)
+            "publish" -> publish(req)
             "styles" -> styles(req)
             else -> mapOf("ok" to false, "error" to "unknown")
         }
@@ -136,10 +137,17 @@ class EditorRules(
             out
         }
         val edits = (proposals[style] ?: emptyList()).mapNotNull { e -> edit(text, walls, e) }
+        // live citations of a preprint whose published version the library knows: said here, changed only by "publish"
+        val index = PublishedCites(lib)
+        val live2 = if (!index.any) emptyList() else codes(req).mapNotNull { it.second }.flatMap { c -> index.cited(c).map { c to it } }
+        val preprints = live2.distinctBy { it.second.from }.map { (c, s) ->
+            linkedMapOf<String, Any?>("kind" to "PREPRINT_CITED_LIVE", "message" to words("${s.from.label()}: ${s.why}. ${live2.count { it.second.from == s.from }.let { n -> if (n == 1) "1 live citation cites" else "$n live citations cite" }} the preprint" + if (s.inZotero) "" else "; the published version is not in Zotero, so the field would carry the work itself")).also { o -> c.plain.takeIf { it.isNotBlank() }?.let { t -> text.indexOf(t).takeIf { it >= 0 }?.let { at -> anchor(text, doc.phantom, at, at + t.length)?.let { a -> o["at"] = a.map() } } } }
+        }
         return ok(
+            "preprints" to preprints.size, "preprintCitations" to live2.size,
             "style" to named(style, req), "styleLabel" to style.label, "guessed" to (asked == null && proposals.isNotEmpty()),
             "citations" to report.citations.size, "entries" to report.entries.size, "listFound" to (report.section != null),
-            "findings" to findings, "corrections" to edits, "works" to lib.works().size, "notes" to notes,
+            "findings" to (findings + preprints), "corrections" to edits, "works" to lib.works().size, "notes" to notes,
         )
     }
 
@@ -217,6 +225,27 @@ class EditorRules(
         val out = plan.out.last(); val shown = out.text ?: (style as? Style)?.let { s -> Formatter.bracket(works.map { Formatter.inText(it, s, 1) }, s) } ?: return mapOf("ok" to false, "error" to "In ${style.label} this citation has nothing to show: give it a page, or leave its names in.")
         val c = LiveCitation.of(items, out.rich?.styled() ?: Styled(shown), note)
         return ok("code" to asKept(c, Json.text(req["form"]), null), "shown" to (out.rich?.let { CslHand.plain(it) } ?: shown), "html" to (out.rich?.html() ?: esc(shown)), "runs" to runs(out.rich, shown), "note" to style.note, "notes" to notes)
+    }
+
+    /**
+     * Live citations of preprints pointed at their published versions ([PublishedCites]) and every live citation written
+     * anew, answered as [restyle] answers so a host carries it out the same way. Asked for by the person, never by itself.
+     */
+    private fun publish(req: Map<String, Any?>): Map<String, Any?> {
+        val (lib, _) = library(req); val index = PublishedCites(lib)
+        val swaps = ArrayList<PublishedCites.Swap>(); val touched = HashSet<Int>()
+        val codes = Json.list(req["codes"]).map { Json.text(it) }.mapIndexed { k, code ->
+            val c = LiveField.citation(if (code.trimStart().startsWith("ZOTERO_")) "ADDIN " + code.trim() else code) ?: return@mapIndexed code
+            if (c.keep || !index.any) return@mapIndexed code
+            val (now, s) = index.of(c) ?: return@mapIndexed code
+            swaps += s; touched += k; LiveField.recode(code, now)
+        }
+        if (swaps.isEmpty()) return mapOf("ok" to false, "error" to "No live citation here is of a preprint whose published version is in your library.")
+        val out = restyle(req + ("codes" to codes)); if (out["ok"] != true) return out
+        val fields = Json.list(out["fields"]).mapIndexed { k, f -> if (k in touched) LiveField.strings(f as Map<*, *>) + ("same" to false) else f }
+        val works = swaps.distinctBy { it.from }
+        return out + mapOf("fields" to fields, "changed" to fields.count { (it as? Map<*, *>)?.get("same") == false }, "published" to works.map { mapOf("from" to it.from.label(), "to" to it.to.label(), "why" to it.why, "inZotero" to it.inZotero) },
+            "said" to words("${touched.size} citation${if (touched.size == 1) "" else "s"} of ${works.size} preprint${if (works.size == 1) "" else "s"} now cite${if (touched.size == 1) "s" else ""} the published version." + (works.filter { !it.inZotero }.takeIf { it.isNotEmpty() }?.let { l -> " Not in Zotero: " + l.joinToString("; ") { it.to.label() } + ". The document carries the work itself; add it in Zotero to have it linked there." } ?: "")))
     }
 
     private fun restyle(req: Map<String, Any?>): Map<String, Any?> {

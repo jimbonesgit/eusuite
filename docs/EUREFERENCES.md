@@ -69,6 +69,8 @@ changes only when the code and its test are in.
 | Quick search: titles-creators-year / all fields and tags / everything | yes | Every field, tags, notes and file names; with "Also inside the PDFs" (2026-12-21) the words of the linked PDFs that are on this device too ("Search inside the PDFs" below). No narrower mode than every field. |
 | My Publications | no | |
 | Duplicates, and merging them | yes | By DOI, ISBN, or title + first name + year; keep one, it takes what only the others knew; "Merge all". No field-by-field choice of which version wins. |
+| A preprint and its published version as one work | yes (Zotero: no) | "Preprints and their published versions" below (2026-12-23). Zotero keeps two items, and its duplicate merge refuses two of different types. Here: made one when the works say so, proposed with reasons when title, authors and dates fit, by hand otherwise; the published one is cited, the preprint kept inside; split exactly. A changed title is not found by rule. |
+| Noticing online that a preprint was published | partly (computer) | "Look online…": Crossref, per preprint, on a press. Not arXiv's papers yet, nothing unattended. Tried only against a stand-in. |
 | Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
 | Notes standing alone | yes | A place of their own at the side, "Notes on their own" (2026-12-22): add, change, find by a word, copy, put with a work, and a work's note let stand on its own. Zotero's come over with their folders and tags, shown as words under the note. A note is not listed inside a folder's works and its folders and tags cannot be changed here yet; plain text only. |
 | Attachments: linked files | yes | By path; opened in the person's own program. On the phone a linked PDF is fetched one at a time when asked for ("A PDF on the phone, when asked for" below; eusync's half is not built yet). |
@@ -819,6 +821,146 @@ article not asked about; two editions each put right from its own record; the co
 a wait, and that it stays out until let in.
 **Not checked:** the real Crossref, PubMed or Open Library, ever (rule; Open Library's answer is known from its documentation only, and it is community-kept: its editions are sometimes mixed or thin); so its real answers' oddities (several dates, titles in markup,
 books in many editions) are known only from its documentation and the fixtures. Not tried in the installed program.
+
+### Preprints and their published versions (2026-12-23)
+
+Jim, 2026-12-23: Zotero "either treats [them] separate or says cant merge because not same [type], is very ignorant to
+publishing system of preprints and publications being linked", and he would "prefer to cite publication once one
+exists over the preprint". Here a preprint and the article it became are **one work in two versions**. All of it is
+by rule, in `eureferences-core/Preprints.kt` (compiled to JavaScript too, so the add-ons have it), `Shelf`,
+`Corrections`, `Matcher`, `WordFile`, `EditorRules`; the screens are `shared/Versions.kt`.
+
+**Knowing a preprint** (`Preprints.sign`, which also says why): a DOI of a preprint server; a journal, publisher or
+archive field that names one; an arXiv number in the DOI, number, address or Extra of a work with no journal of its
+own; CSL's `article` (Zotero's "Preprint"); a `genre` that says preprint, working paper or e-print; BibTeX `@misc`,
+`@unpublished` or `@article` with `eprint`/`archivePrefix` or `journal = {bioRxiv}`; RIS `UNPB` and `PREPRINT`. A work
+with a journal of its own is the article, whatever number it carries in Extra. A version suffix (`v2`, `/v1`) is read
+off and kept. The servers are data (`PreprintServers.ALL`):
+
+- *Sure of the DOI pattern:* arXiv `10.48550/arxiv.`, bioRxiv and medRxiv `10.1101/` (only in their two shapes,
+  `2023.04.01.535000` and the older six digits, because Cold Spring Harbor's journals share the prefix; which of the
+  two is told by the work's other fields), PsyArXiv `10.31234/`, SocArXiv `10.31235/`, OSF Preprints `10.31219/`,
+  SSRN `10.2139/ssrn.`, ChemRxiv `10.26434/chemrxiv`, Research Square `10.21203/rs.`, Preprints.org
+  `10.20944/preprints`, TechRxiv `10.36227/techrxiv`, PeerJ Preprints `10.7287/peerj.preprints`, ESSOAr
+  `10.1002/essoar.`, JMIR Preprints `10.2196/preprints.`, SciELO Preprints `10.1590/scielopreprints.`, Advance
+  `10.31124/advance.`.
+- *From memory, not looked up* (marked `sure = false`; a wrong one would only make a preprint go unrecognised by its
+  DOI, or a rare work be taken for one and then need its type to agree): Cambridge Open Engage `10.33774/`,
+  EarthArXiv `10.31223/`, EdArXiv `10.35542/`, MetaArXiv `10.31222/`, engrXiv `10.31224/`, SportRxiv `10.31236/`,
+  AfricArXiv `10.31730/`, LawArXiv `10.31228/`, MindRxiv `10.31231/`, EcoEvoRxiv `10.32942/`, Authorea `10.22541/au.`,
+  ESSOAr's second prefix `10.22541/essoar.`, Qeios `10.32388/`, ChinaXiv `10.12074/`.
+- *Only with a type that says preprint* (they hold everything): Zenodo, HAL.
+
+**Pairing, when both are in the library.**
+
+1. *Stated by the works themselves* (sure): the preprint's CSL/Crossref `relation."is-preprint-of"` or a line
+   "Published as:" / "Published in:" / "Journal reference:" with the article's DOI; the article's
+   `relation."has-preprint"` or a line "Preprint:" with the preprint's DOI or arXiv number; the article carrying the
+   preprint's arXiv number; both carrying the same journal DOI (an arXiv record does once its authors add it). These are made one **without asking**, said in
+   a chip ("1 preprint is now kept inside its published version: the works themselves say so") whose Undo splits them
+   and remembers not to do it again.
+2. *By rule* (a guess, **only ever proposed**): the published work is an article, conference paper, chapter or book;
+   same first author; title the same after folding (50), the same with a subtitle on one side (42), or at least 85%
+   alike (35); both dated, the published one not earlier and at most 4 years later; at least half of the shorter
+   author list shared (two thirds when the title is not exactly the same). Zotero's "Related" between the two adds
+   weight and is still asked about. The reasons are shown as they are: "same title, 5 of 6 authors, 14 months apart".
+   When two articles fit one preprint equally, neither is proposed.
+3. *By hand*: a work's menu has "This is the preprint of…" and "Its preprint is…".
+
+**What the rule does not pair, on purpose** (each in `PreprintsTest`): a reply, comment, erratum, correction or
+retraction of a paper; part 1 and part 2; a conference abstract or poster; two papers of one group with nearly the
+same title and different numbers in it; anything whose title differs in a word such as "revisited" or "protocol".
+**What it misses, honestly:** a paper whose title was changed for the journal (very common), a preprint with a
+different first author, a work without a date, a publication more than 4 years later. Those are found by a stated
+link, by "Look for published versions" below, or by hand. "Not the same" and "Split them again" are remembered
+(`not-versions`), so the same two are not proposed again.
+
+**One work, nothing lost.** Both stay ordinary CSL items in `library.json`, untouched: any program that reads CSL JSON
+reads two works, and an older eureferences reads the file as before. The link is in `arrangement.json`:
+
+    "versions": {"<preprint id>": {"of": "<published id>", "how": "data|rule|hand|record", "at": "2026-12-23T10:00:00Z",
+                                   "cite": "preprint", "gave-folders": [...], "gave-tags": [...]}},
+    "not-versions": [["<id>", "<id>"]]
+
+Lists, counts and search show the work once, as its published version; the preprint keeps its own DOI or arXiv
+number, date, notes and files and is reached from the work's page ("Its preprint is kept inside it"). The published
+work takes the preprint's folders and tags it did not have; which ones is recorded (`gave-…`), so **"Split them
+again" takes exactly those back** and leaves everything as it was (`PreprintsTest`: the two files compared byte for
+byte). The link travels in "eureferences, everything" exports (`custom.eureferences.library` of the first work) and
+between devices (`LibrarySync` rows `v/<preprint>` and `x/<pair>`). Deleting or merging either work keeps the link
+right. Per work: "Cite the preprint for this work" (`"cite": "preprint"`); for everything: Settings, Writing, "When a
+preprint has been published" (on by default).
+
+**Citing.** Nothing in a document is changed silently, and the other way round is never proposed (an article is not
+turned back into its preprint).
+
+- *Typed citations and the reference list* (`Corrections.propose`, so the window, the command line, euoffice and both
+  add-ons): a citation of the preprint is proposed as the published version's, one edit per citation with the reason
+  "cited as a bioRxiv preprint (2023); published in Journal of … (2024)"; pages and words around stay. The preprint's
+  entry in the list is proposed as the published entry. When **both** are in the list, the report says so
+  ("A preprint and its published version, both in the list"; from the list alone, by rule, with "it looks so: …") and
+  the preprint's entry is proposed for removal. In a numbered list both entries are left, because their numbers are
+  cited.
+- *Live citations in Word* (`WordFile.published`, the document page's "Cite the published versions"; in the Word
+  add-on the same button under the check, rules op `publish`): each Zotero field that cites such a preprint is
+  rewritten to cite the published work, keeping locator, label, prefix, suffix and "suppress author"; when one
+  bracket cites both, the preprint goes unless it carries a page or words of its own. Citations changed by hand are
+  left and named. As always the result is a new file.
+- **What Zotero then sees.** A field carries the item's Zotero address (`uris`) and its whole data (`itemData`). If
+  the published work came from Zotero, the field gets that item's address and Zotero in Word treats it as its own.
+  If it is **not in Zotero**, the field carries the whole work and a made-up address: Word shows it rightly, and
+  Zotero's plugin, on its next refresh, will say the item is not in the library and offer to keep it as it is. The
+  page says this before the button is pressed, and names each such work afterwards. eureferences never writes to
+  Zotero, so the way to settle it is to add the article in Zotero.
+- Google Docs keeps no fields: there the typed-citation path above is the whole of it.
+
+**Styles.** A preprint is written in its own form. CSL styles get it from the item (`type: article`, `publisher` or
+`archive`, `genre`): APA 7 gives "Okafor, A., … (2023). Title [Preprint]. bioRxiv. https://doi.org/…" where the
+genre is there. The six hand-written styles put the repository where the journal would stand. One defect found and
+mended: a style's `capitalize-first` turned "bioRxiv" into "BioRxiv" (Chicago); a first word with a capital inside
+is now left as its owner writes it (bioRxiv, medRxiv, arXiv, eLife). Nature's style names no server, by its own file
+("Preprint at https://doi.org/…"), as in Zotero. Not done: a version number ("Version 2") is not written by the
+hand-written styles.
+
+#### Look for published versions (the computer only, by the person's press)
+
+What the computer app may fetch was already settled by "Check online": on a press, after a page that says to whom
+and exactly what. This stands on the same door (`PublishedSource`, `PublishedAsk`, `PublishedAsked` in
+`eureferences-core/PublishedAsk.kt`; the page is `PublishedScreen`). The phone has no internet and no such entry
+(`Side.published` is empty there).
+
+- Reached from "Preprints and their published versions": "Look online…". The page lists each preprint that is still
+  on its own with the one address that would be asked, and sends nothing until "Ask about N preprints".
+- **To whom, and what:** Crossref (`api.crossref.org`, the host "Check online" asks already), one request per
+  preprint, `GET /works/<the preprint's DOI>`, with `User-Agent: eureferences`. Nothing else: no title, no name, no
+  account, no cookie, no other work. Crossref sees the computer's internet address, as with any request.
+- **What is read:** `message.relation."is-preprint-of"[].id` where `id-type` is `doi` (this shape is sure: it is
+  Crossref's documented relation, and bioRxiv, medRxiv, Research Square and the OSF servers fill it in). An answer
+  without `message` is "could not be read", never a guess. No relation means "names no published version", which the
+  page explains can also mean that the server has not said so.
+- One request a second, Stop, and resumable: answers are kept in `published-asked.json` beside the library (the
+  preprint's id, the address sent, the DOI found, when). A preprint whose published version is known is never asked
+  about again; "none yet" is asked again after 30 days; a failure is not kept and is asked again next time. Deleting
+  the file forgets it.
+- **Nothing is changed by an answer.** A found article that is in the library is listed under "Found online" with
+  "Yes, one work" / "Not the same". One that is not in the library has "Add it and keep the preprint inside", which
+  first shows the one further address (Crossref, the article's DOI) and asks it only on that press. A newly found
+  publication is shown in the accent on the page where it was found; the standing list is not.
+- **Not asked:** arXiv's DOIs (`10.48550/…`) and Zenodo's are DataCite's, not Crossref's, so arXiv preprints are not
+  looked up yet. `ArxivPublished` is built and tested against a stand-in (arXiv's API, `export.arxiv.org/api/query?
+  id_list=<number>`, read for `<arxiv:doi>` and `<arxiv:journal_ref>`; **shape from memory**) and is **not switched
+  on**: it would be one more host, which is Jim's word to give. bioRxiv's own API, Europe PMC and OpenAlex are not
+  built. Nothing is asked at an interval or unattended; that would be the program's first request without a press
+  and is asked of Jim, not built.
+
+Checked: `PreprintsTest` (17: every server's pattern, the forms a file gives, pairs stated and by rule, the near
+misses, one work and the exact undo, travel in files and between devices, each document path, the styles),
+`PublishedAskTest` (4), `VersionsTest` on the screens at a computer's and a phone's width with a stand-in on 127.0.0.1
+(4), and the add-ons' own checks (the rules compiled to JavaScript answer as the JVM's do, the new `publish` among
+them). The add-ons' build had not compiled since 2026-12-21, when the rules began to name the PDF marks, which are
+the JVM's; `addins/kotlin/Marks.kt` now stands in for what they name, as `Platform.kt` does. The pane's "Cite the
+published versions" button was not pressed in a test. **Never tried:** a real library, a real Zotero, a real Word
+document with Zotero's plugin looking at the changed fields, the real Crossref or arXiv.
 
 ### Saved from a page in eubrowser (the computer only, 2026-12-21)
 

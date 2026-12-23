@@ -135,7 +135,9 @@ internal object CslText {
         when (case) {
             "lowercase" -> for (k in c.indices) if (!fixed[k]) c[k] = low1(c[k])
             "uppercase" -> for (k in c.indices) if (!fixed[k]) c[k] = up1(c[k])
-            "capitalize-first" -> { var k = 0; while (k < c.size && c[k].isWhitespace()) k++; if (k < c.size && !fixed[k]) c[k] = up1(c[k]) }
+            // a name written with its capital inside (bioRxiv, medRxiv, arXiv, eLife) is left as its owner writes it
+            "capitalize-first" -> { var k = 0; while (k < c.size && c[k].isWhitespace()) k++; var e = k; while (e < c.size && !c[e].isWhitespace()) e++
+                if (k < c.size && !fixed[k] && (k + 1 until e).none { c[it].isUpperCase() }) c[k] = up1(c[k]) }
             "capitalize-all" -> words(all) { f, t -> if (low(all, f, t)) firstUp(f, t) }
             "sentence" -> {
                 val shout = all.any { it.isLetter() } && all.none { it.isLetter() && it.isLowerCase() }

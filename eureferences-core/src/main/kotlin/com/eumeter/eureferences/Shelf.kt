@@ -100,7 +100,15 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     fun bin(): List<Binned> = bin.values.reversed()
 
     /** The whole of it as a library to match against, made once and held until something changes. A live citation of a work that was merged into another finds that other. */
-    fun library(): ListLibrary = held ?: ListLibrary(items.values.map { it.work }, items.values.associate { it.work to it.csl }).also { held = it }
+    fun library(): ListLibrary = held ?: ListLibrary(items.values.map { it.work }, items.values.associate { it.work to it.csl },
+        published = if (!preferPublished) emptyMap() else versions().filter { !it.version.citePreprint }.associate { it.preprint.work to Published(it.published.work, Preprints.reason(it.preprint.work, it.published.work, it.preprint.csl)) }, known = true).also { held = it }
+
+    /**
+     * Whether a document that cites a preprint is told of its published version (the general choice; a work's own is
+     * [Version.citePreprint]). A host sets it from the person's settings.
+     */
+    var preferPublished: Boolean = true
+        set(v) { if (field != v) { field = v; held = null } }
 
     // ── changing it ──────────────────────────────────────────────────────
 
@@ -111,6 +119,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val oh = heard !== this.heard; this.heard = heard
         if (!oi && !oa && !ob && !or) { if (oh) writeHeard(); return Change(before, before) }
         val grows = bin.size > this.bin.size
+        // what a document is told to cite follows the preprints that are one work with their article
+        if (arranged.versions != this.arranged.versions) held = null
         this.items = items; this.arranged = arranged; this.bin = bin; this.removed = removed
         if (oi) held = null
         if (quiet) return Change(before, state())
@@ -144,7 +154,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val about = back(ba.about, aa.about, now.about).let { m -> if (m.values.none { x -> x.folders.any { it !in there } }) m else m.mapValues { (_, x) -> x.copy(folders = x.folders.filter { it in there }) } }
         val loose = (if (ba.loose == aa.loose) now.loose else if (now.loose == aa.loose) ba.loose
             else back(ba.loose.associateBy { it.note.id }, aa.loose.associateBy { it.note.id }, now.loose.associateBy { it.note.id }).values.toList()).map { l -> if (l.folders.all { it in there }) l else l.copy(folders = l.folders.filter { it in there }) }
-        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose, back(ba.names, aa.names, now.names)),
+        return change(back(b.items, a.items, items), Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, about, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose, back(ba.names, aa.names, now.names),
+                back(ba.versions, aa.versions, now.versions), now.apart - (aa.apart - ba.apart) + (ba.apart - aa.apart)),
             back(b.bin, a.bin, bin), removed - (a.removed - b.removed) + (b.removed - a.removed),
             // what was brought in and taken back was never heard
             if (a.heard !== b.heard && heard === a.heard) b.heard as AllHeard else heard)
@@ -309,6 +320,15 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         }
         if (from.looseWhole) { val there = from.loose.map { it.note.from }.toSet(); loose.removeAll { val k = it.note.from; k in hl && k !in there && mark(it.note.text) == hl[k] }; hl.keys.retainAll { it in there } }
         if (loose != a.loose) a = a.copy(loose = loose)
+        // preprints that are one work with their article there are one here too, unless the person said here that they are two
+        if (from.versions.isNotEmpty() || from.apart.isNotEmpty()) {
+            val v = LinkedHashMap(a.versions); var apart = a.apart
+            for (p in from.apart) p.split('\t').mapNotNull { ours[it] }.takeIf { it.size == 2 }?.let { (x, y) -> if (v[x]?.of != y && v[y]?.of != x) apart = apart + Version.apart(x, y) }
+            for ((k, x) in from.versions) { val pre = ours[k] ?: continue; val pub = ours[x.of] ?: continue
+                if (pre == pub || pre in v || Version.apart(pre, pub) in apart) continue
+                v[pre] = x.copy(of = pub, gaveFolders = x.gaveFolders.mapNotNull { own[it]?.ifEmpty { null } }) }
+            if (v != a.versions || apart != a.apart) a = a.copy(versions = v, apart = apart)
+        }
         for ((k, g) in goneThere) { hf.remove(k); if (a.folder(g.id) != null && a.inside(g.id).isEmpty() && about.values.none { g.id in it.folders } && a.loose.none { g.id in it.folders }) a = a.copy(folders = a.folders.filter { it.id != g.id }) }
         return Placing(a.copy(about = if (about == a.about) a.about else about, colours = if (from.colours.keys.all { it in a.colours }) a.colours else a.colours + from.colours.filterKeys { it !in a.colours }), made, moved,
             if (hw == heard.works && hf == heard.folders && hl == heard.loose) heard else AllHeard(hw, hf, hl), notes)
@@ -366,7 +386,76 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val set = gone.toSet(); val bin = LinkedHashMap(bin); for (i in gone) { bin.remove(i); bin[i] = Binned(items.getValue(i), now, arranged.of(i)) }
         val item = Item(csl + ("custom" to custom(csl, gone.map { items.getValue(it).added }.plus(keep.added).filter { it.isNotEmpty() }.minOrNull() ?: "", true)))
         val related = arranged.about.mapValues { (k, a) -> if (a.related.none { it in set }) a else a.copy(related = a.related.map { if (it in set) into else it }.distinct().filter { it != k }) }
-        return change(LinkedHashMap(items).also { m -> m[into] = item; set.forEach { m.remove(it) } }, arranged.copy(about = related - set, same = arranged.same.mapValues { if (it.value in set) into else it.value } + gone.associateWith { into }).with(into, about), bin, removed)
+        return change(LinkedHashMap(items).also { m -> m[into] = item; set.forEach { m.remove(it) } }, arranged.copy(about = related - set, same = arranged.same.mapValues { if (it.value in set) into else it.value } + gone.associateWith { into },
+            // a preprint or an article that was one of the doubles is the work that stays
+            versions = if (arranged.versions.none { it.key in set || it.value.of in set }) arranged.versions else LinkedHashMap<String, Version>().also { m -> for ((k, v) in arranged.versions) { val pre = if (k in set) into else k; val pub = if (v.of in set) into else v.of; if (pre != pub && pre !in m) m[pre] = v.copy(of = pub) } }).with(into, about), bin, removed)
+    }
+
+    // ── a preprint and its published version, as one work ────────────────
+
+    /** A preprint kept inside its published version: both are works of the library still. */
+    class Versions(val preprint: Item, val published: Item, val version: Version)
+
+    /** Every preprint that is one work with its published version, where both are in the library now. */
+    fun versions(): List<Versions> = arranged.versions.mapNotNull { (k, v) -> val pre = items[k] ?: return@mapNotNull null; val pub = items[v.of] ?: return@mapNotNull null; if (pre === pub) null else Versions(pre, pub, v) }
+    /** The published version [preprint] is kept inside, when it is. */
+    fun publishedOf(preprint: String): Versions? = arranged.versions[preprint]?.let { v -> val pre = items[preprint]; val pub = items[v.of]; if (pre == null || pub == null) null else Versions(pre, pub, v) }
+    fun preprintsOf(published: String): List<Versions> = versions().filter { it.published.id == published }
+
+    /** As search and a list read the works: each with what is arranged about it. */
+    fun placed(): List<Placed> = items.values.map { Placed(it.csl, it.work, arranged.of(it.id)) }
+
+    /**
+     * Preprints with what looks like, or is, their published version, among works that are not one yet and were not said
+     * to be two. [VersionPair.sure] ones are stated by the works themselves; the rest are guesses by rule, to be asked.
+     */
+    fun versionPairs(): List<VersionPair> = Preprints.pairs(placed()) { pre, pub -> pre in arranged.versions || pub in arranged.versions || Version.apart(pre, pub) in arranged.apart }
+
+    /**
+     * [preprint] and [published] become one work: the published one is what a list shows and a document is told to cite,
+     * the preprint is kept whole inside it with its own numbers, date, notes and files. The published work takes the
+     * folders and tags only the preprint had. Nothing is deleted and nothing is changed in either item; [undo] with what
+     * this returns, or [split], makes them two again. [how]: [Version.how].
+     */
+    fun linkVersions(preprint: String, published: String, how: String, now: String = ""): Change {
+        if (preprint == published || preprint !in items || published !in items || arranged.versions[preprint]?.of == published) return change()
+        // an article is never kept inside its own preprint, and a preprint inside one work only
+        if (arranged.versions[published]?.of == preprint) return change()
+        val a = arranged.of(preprint); val b = arranged.of(published)
+        val folders = a.folders.filter { it !in b.folders }; val tags = a.tags.filter { !b.tagged(it.name) }
+        val v = Version(published, how, now, gaveFolders = folders, gaveTags = tags.map { it.name })
+        return change(arranged = arranged.copy(versions = arranged.versions - preprint + (preprint to v), apart = arranged.apart - Version.apart(preprint, published)).with(published, b.copy(folders = b.folders + folders, tags = b.tags + tags)))
+    }
+
+    /** Every pair the works themselves state, made one at once: shown and undoable like any change, never a guess. */
+    fun linkStated(now: String = ""): Pair<List<VersionPair>, Change> {
+        val sure = versionPairs().filter { it.sure }; if (sure.isEmpty()) return sure to change()
+        val before = state(); held = null; quiet = true
+        try { for (p in sure) linkVersions(p.preprint.id, p.published.id, "data", now) } finally { quiet = false }
+        val after = state(); items = before.items; arranged = before.arrangement; bin = before.bin; removed = before.removed
+        return sure to change(after.items, after.arrangement, after.bin, after.removed)
+    }
+
+    /**
+     * Two works again, exactly: the folders and tags the published work got from the preprint are taken off it (where
+     * the preprint still has them and the person did not put them there too), and the pair is not made one again by
+     * itself nor proposed ([Arrangement.apart]); linking them by hand still works.
+     */
+    fun split(preprint: String): Change {
+        val v = arranged.versions[preprint] ?: return change()
+        val b = arranged.of(v.of)
+        val back = b.copy(folders = b.folders.filter { it !in v.gaveFolders }, tags = b.tags.filter { it.name !in v.gaveTags })
+        return change(arranged = arranged.copy(versions = arranged.versions - preprint, apart = arranged.apart + Version.apart(preprint, v.of)).with(v.of, back))
+    }
+
+    /** The person said [a] and [b] are two works: the pair is never proposed again. */
+    fun notVersions(a: String, b: String): Change = if (arranged.versions[a]?.of == b) split(a) else if (arranged.versions[b]?.of == a) split(b) else change(arranged = arranged.copy(apart = arranged.apart + Version.apart(a, b)))
+
+    /** For this one work: cite the preprint on purpose ([preprint] true), or the published version again. */
+    fun citePreprint(preprint: String, cite: Boolean): Change {
+        val v = arranged.versions[preprint] ?: return change(); if (v.citePreprint == cite) return change()
+        held = null
+        return change(arranged = arranged.copy(versions = arranged.versions + (preprint to v.copy(citePreprint = cite))))
     }
 
     /** Several groups merged as one change: each pair is the work that stays and those that go into it. */

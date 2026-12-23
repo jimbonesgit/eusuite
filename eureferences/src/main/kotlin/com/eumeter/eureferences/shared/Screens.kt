@@ -104,6 +104,8 @@ sealed interface Page {
     data class Read(val id: String, val path: String) : Page
     /** Works held against a public record (a computer only). */
     data class Online(val ids: List<String>) : Page
+    /** Each preprint asked about at the record that keeps its DOI (a computer only). */
+    data object Published : Page
 }
 
 /** EUREFERENCES, every screen, on a computer and a phone alike. Back is the device's (Escape, Android's Back), handed in as [backs]. */
@@ -121,7 +123,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
     fun back() {
         val top = stack.lastOrNull() ?: return
         if (top == Page.Settings && settings.back()) return
-        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
+        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.Published) store.stopLook(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
         if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
@@ -159,6 +161,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
             is Page.Cite -> CiteScreen(store, p.ids, back = ::back)
             is Page.Read -> ReaderScreen(store, p, back = ::back)
             is Page.Online -> OnlineScreen(store, p.ids, back = ::back)
+            Page.Published -> PublishedScreen(store, open = { stack.add(it) }, back = ::back)
         }
         EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
     } }
@@ -305,6 +308,7 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
             }
             if (d.broken > 0) Quiet("This document was saved by a program that damaged ${if (d.broken == 1) "one live citation" else "${d.broken} live citations"}: Zotero in Word would not find them. Mending puts that right.")
             if (d.typed > 0) Quiet("Only a citation that comes to exactly one work of your library is made live. The rest stay as they are and are named.")
+            if (d.preprints.isNotEmpty()) { HorizontalDivider(); DocPreprints(store, d.preprints) }
             HorizontalDivider()
             EuSection("What the citations and the list say about each other")
             if (d.report.issues.isEmpty()) Quiet(if (d.report.citations.isEmpty()) "No citations were found in the text." else "Every citation has its entry, and every entry is cited.")
@@ -322,10 +326,11 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             EuSettingAnchor("Theme") { EuThemeRow(device = if (store.side.phone) "phone" else "computer") }
             EuSettingAnchor("Tones") { EuTonesRow() }
         },
-        EuSettingsGroup("writing", "Writing", "The style and the language citations and lists are written in.", Icons.Outlined.FormatQuote, listOf(EuSetting("Style", "apa harvard chicago vancouver ieee mla citation csl journal own"), EuSetting("Language", "english french german japanese locale"))) {
+        EuSettingsGroup("writing", "Writing", "The style and the language citations and lists are written in.", Icons.Outlined.FormatQuote, listOf(EuSetting("Style", "apa harvard chicago vancouver ieee mla citation csl journal own"), EuSetting("Language", "english french german japanese locale"), EuSetting("When a preprint has been published", "preprint published version arxiv biorxiv cite journal"))) {
             EuSettingAnchor("Style") { StylePick(store) }
             Quiet("The same choice as in the gear, on a work's page and on a document's. Press it to search the styles, add some from a file, or make one of your own.")
             EuSettingAnchor("Language") { Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) } }
+            EuSettingAnchor("When a preprint has been published") { com.eumeter.look.EuSwitchRow("When a preprint has been published", store.preferPublished, { store.preferPublished(it) }, about = "A document that cites a preprint is told of its published version, citation by citation, and nothing is changed until you say so. Off: a preprint is cited as the preprint. One work can be set the other way under “Preprints and their published versions”.") }
         },
         EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), EuSetting("The same library on your devices", "sync eusync phone computer carry devices same conflict"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
             EuSettingAnchor("Where it is kept") {

@@ -289,6 +289,33 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
     }
 
     /**
+     * Every live citation of a preprint whose published version [library] knows, pointed at that version and written
+     * anew in [style] with the rest; the live list follows. Its page and the words around it stay. A citation changed by
+     * hand is left. The fields stay Zotero's own ([PublishedCites]); where the published work is not in Zotero, [left]
+     * says so. Like every change, this gives a new document and never writes over the file.
+     */
+    fun published(library: ReferenceLibrary, style: Hand, numbers: NumberForm? = null): WordChange {
+        if (preferences?.bookmarks == true) return WordChange(this, emptyList(), listOf("This document keeps its citations as bookmarks. In Zotero's Document Preferences choose Fields first; nothing was changed."))
+        val index = PublishedCites(library); val left = ArrayList<String>(); val swaps = ArrayList<PublishedCites.Swap>()
+        val cuts = LinkedHashMap<Part, ArrayList<Xml.Cut>>(); var count = 0
+        if (index.any) for (c in citations) {
+            val live = c.live ?: continue; val (now, s) = index.of(live) ?: continue
+            if (c.changedByHand || live.keep) { left += "\"${c.shown}\": cites a preprint that has been published, but was changed by hand: left as written"; continue }
+            if (c.field.codePieces.isEmpty()) { left += "\"${c.shown}\": its field is built in a way not rewritten here"; continue }
+            val code = LiveField.recode(c.field.code.toString(), now)
+            c.field.codePieces.forEachIndexed { k, r -> cuts.getOrPut(c.part) { ArrayList() } += Xml.Cut(r.first, r.last + 1, if (k == 0) Xml.escaped(code) else "") }
+            swaps += s; count++
+        }
+        if (count == 0) return WordChange(this, emptyList(), left.ifEmpty { listOf("No live citation here is of a preprint whose published version is in your library.") })
+        var out = this; for ((p, l) in cuts) out = out.with(p.name, Xml.cut(p.xml, l))
+        val written = out.restyled(style, numbers)
+        val works = swaps.distinctBy { it.from }
+        val done = arrayListOf("$count citation${if (count == 1) "" else "s"} of ${works.size} preprint${if (works.size == 1) "" else "s"} now cite${if (count == 1) "s" else ""} the published version: " + works.joinToString("; ") { "${it.to.label()} (${it.why})" })
+        works.filter { !it.inZotero }.takeIf { it.isNotEmpty() }?.let { l -> left += "Not in Zotero: " + l.joinToString("; ") { it.to.label() } + ". The document carries ${if (l.size == 1) "this work" else "these works"} itself, so Zotero and Word still write the citation; to have Zotero link it to its library, add ${if (l.size == 1) "it" else "them"} in Zotero." }
+        return WordChange(written.file, done + written.done, left + written.left)
+    }
+
+    /**
      * The same document with its fields' codes as Word's Zotero looks for them, a space at each end. LibreOffice, and
      * what is built on it, drops those spaces when it saves a .docx (seen 2026-12-15), and Zotero's Word plugins search
      * for " ADDIN ZOTERO_" with the space in front. The number is how many fields needed it. Notes are mended too.

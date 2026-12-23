@@ -8,6 +8,9 @@ import com.eumeter.eureferences.About
 import com.eumeter.eureferences.Compare
 import com.eumeter.eureferences.FieldCorrection
 import com.eumeter.eureferences.OnlineCheck
+import com.eumeter.eureferences.normalDoi
+import com.eumeter.eureferences.PublishedAsk
+import com.eumeter.eureferences.PublishedAsked
 import com.eumeter.eureferences.RecordSource
 import com.eumeter.eureferences.Arrangement
 import com.eumeter.eureferences.DocumentReport
@@ -25,6 +28,10 @@ import com.eumeter.eureferences.PdfKeep
 import com.eumeter.eureferences.PdfLend
 import com.eumeter.eureferences.PdfWords
 import com.eumeter.eureferences.Placed
+import com.eumeter.eureferences.Preprints
+import com.eumeter.eureferences.PublishedCites
+import com.eumeter.eureferences.Version
+import com.eumeter.eureferences.VersionPair
 import com.eumeter.eureferences.Tag
 import com.eumeter.eureferences.Json
 import com.eumeter.eureferences.LiveField
@@ -83,6 +90,8 @@ interface Side {
     val pdfs: PdfDoor? get() = null
     /** The public records that can be asked from here when the person asks (a computer only): none on a phone, which has no internet. */
     val records: List<com.eumeter.eureferences.RecordSource> get() = emptyList()
+    /** The public records that know what a preprint became, asked only on the person's press (a computer only): none on a phone. */
+    val published: List<com.eumeter.eureferences.PublishedSource> get() = emptyList()
     /** Between one request and the next; tests do not wait. */
     fun pause() = Thread.sleep(1000)
     /** One thread for one open file; tests run it where they stand. */
@@ -142,6 +151,8 @@ sealed interface Place {
     /** Notes that stand alone, of no work. */
     data object Notes : Place { override val slot = "notes" }
     data object Doubles : Place { override val slot = "doubles" }
+    /** Preprints and their published versions: what looks like a pair, and the pairs that are one work. */
+    data object Versions : Place { override val slot = "versions" }
     data object Bin : Place { override val slot = "bin" }
     data class In(val folder: String) : Place { override val slot = "in.$folder" }
 }
@@ -157,7 +168,7 @@ class DocResult(val done: List<String>, val left: List<String>, val file: File?,
 }
 
 /** A Word document as it stands open on the document page. */
-class Doc(val file: File, val word: WordFile, val report: DocumentReport, val broken: Int) {
+class Doc(val file: File, val word: WordFile, val report: DocumentReport, val broken: Int, /** Live citations of preprints whose published version the library knows. */ val preprints: List<PublishedCites.Swap> = emptyList()) {
     val live = word.citations.count { it.live != null }
     val foreign = word.citations.count { it.kind == LiveField.Kind.OTHER }
     val byHand = word.citations.filter { it.changedByHand }.map { it.shown }
@@ -180,6 +191,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var bin by mutableStateOf<List<Shelf.Binned>>(emptyList()); private set
     /** Works that look like one work twice, worked out after every change. */
     var doubles by mutableStateOf<List<List<Row>>>(emptyList()); private set
+    /** Preprints kept inside their published version: the preprint's id, and the published work's. A list shows the published one. */
+    var folded by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    /** What looks like a preprint and its published version, to be asked about; worked out after every change. */
+    var versionPairs by mutableStateOf<List<VersionPair>>(emptyList()); private set
     /** How many works each folder shows, and how many have each tag. */
     var counts by mutableStateOf<Map<String, Int>>(emptyMap()); private set
     var uses by mutableStateOf<Map<String, Int>>(emptyMap()); private set
@@ -316,19 +331,21 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         show { carryDevices = l; if (done) chips.say("${d.name} is off the list of devices.") }
     }
 
-    private var last: Map<String, Row> = emptyMap()
+    private var last: Map<String, Row> = emptyMap(); private var lastVersions: Map<String, Version> = emptyMap(); private var lastApart: Set<String> = emptySet()
     private fun show(then: () -> Unit = {}) {
         val s = shelf ?: return
         // what was just changed is written for the other devices at once, with the time it was changed
         if (carrying) runCatching { val y = syncOf(s); if (y.note() > 0 && pokeAt == 0L) pokeAt = System.currentTimeMillis() + 8000 }
         val a = s.arrangement
         val now = s.all().map { i -> last[i.id]?.takeIf { it.item === i && it.about == a.of(i.id) } ?: Row(i, a.of(i.id)) }
-        val fresh = now.size != last.size || now.any { last[it.id] !== it }; last = now.associateBy { it.id }
+        // a link made or split changes no row, and what is asked about changes with it
+        val fresh = now.size != last.size || now.any { last[it.id] !== it } || a.versions != lastVersions || a.apart != lastApart; last = now.associateBy { it.id }; lastVersions = a.versions; lastApart = a.apart
         val b = s.bin(); val by = HashMap<String, Int>(); val used = HashMap<String, Int>()
+        val inside = s.versions().associate { it.preprint.id to it.published.id }
         for (r in now) { for (t in r.about.tags) used[t.name] = (used[t.name] ?: 0) + 1; for (f in r.about.folders) by[f] = (by[f] ?: 0) + 1 }
         for (f in a.folders) if (f.find != null) { val t = Placed.test(f, a, false); by[f.id] = now.count { t(it.placed) } }
         ui.execute {
-            rows = now; arrangement = a; bin = b; counts = by; uses = used; ready = true
+            rows = now; arrangement = a; bin = b; counts = by; uses = used; if (folded != inside) folded = inside; ready = true
             (place as? Place.In)?.let { p -> if (a.folder(p.folder) == null) place = Place.All }
             if (tags.any { it !in used }) tags = tags.filter { it in used }.toSet()
             then()
@@ -340,6 +357,14 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 now.forEach { it.placed.words }
                 val row = now.associateBy { it.placed }; val d = Doubles.of(now.map { it.placed }).map { g -> g.map { row.getValue(it) }.sortedByDescending { it.item.csl.size } }
                 ui.execute { if (rows === now) doubles = d }
+                // a preprint and the article it became: what the works themselves state is made one at once, said, and taken back by the chip;
+                // what only looks so is listed to be asked about, and nothing is done with it
+                val (made, c) = s.linkStated(now())
+                if (made.isNotEmpty()) { show { chips.offer(if (made.size == 1) "1 preprint is now kept inside its published version: the works themselves say so" else "${made.size} preprints are now kept inside their published versions: the works themselves say so") {
+                    run("Putting back…") { x -> x.undo(c); for (m in made) x.notVersions(m.preprint.id, m.published.id); show() } } }; return@execute }
+                // not "rows === now": a link made or split changes no row, and a list equal to the one shown is not taken as a new one
+                val seen = last; val pairs = s.versionPairs()
+                ui.execute { if (last === seen) versionPairs = pairs }
             }
         }
     }
@@ -697,6 +722,82 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun emptyBin(ids: Set<String>? = null) = act("Emptying…", if (ids == null) "The bin is empty" else "${n(ids)} deleted for good") { it.empty(ids) }
     fun merge(into: String, others: Set<String>, then: () -> Unit = {}) = act("Merging…", "${others.size + 1} merged into one", then) { it.merge(into, others, now()) }
 
+    // ── a preprint and its published version ─────────────────────────────
+
+    /** Whether a document that cites a preprint is told of its published version (Settings). */
+    var preferPublished by mutableStateOf(Json.text(kept["prefer-published"]) != "false"); private set
+    fun preferPublished(on: Boolean) { preferPublished = on; keepPref("prefer-published", on.toString()); work.execute { shelf?.preferPublished = on } }
+    /** [preprint] is kept inside [published] from now on. [how]: "rule" (a proposal the person said yes to), "hand", "record". */
+    fun linkVersions(preprint: String, published: String, how: String, then: () -> Unit = {}) = act("Keeping it…", "Now one work: the published version, with its preprint inside", then) { it.linkVersions(preprint, published, how, now()) }
+    fun splitVersions(preprint: String) = act("Keeping it…", "Two works again. They are not made one again unless you say so") { it.split(preprint) }
+    fun notVersions(a: String, b: String) = act("Keeping it…", "Kept as two works, and not asked again") { it.notVersions(a, b) }
+    fun citePreprint(preprint: String, cite: Boolean) = act("Keeping it…", if (cite) "Documents are no longer told to cite the published version of this work" else "Documents are told of the published version again") { it.citePreprint(preprint, cite) }
+    /** The preprints kept inside [id], and the published work [id] is kept inside. */
+    fun preprintsOf(id: String): List<Row> = folded.filterValues { it == id }.keys.mapNotNull { row(it) }
+    fun publishedOf(id: String): Row? = folded[id]?.let { row(it) }
+    /** Each preprint as its published version, once: what a list shows. */
+    private fun asOne(l: List<Row>): List<Row> { if (folded.isEmpty() || l.none { it.id in folded }) return l; val by = rows.associateBy { it.id }; val seen = HashSet<String>(); return l.mapNotNull { r -> (folded[r.id]?.let { by[it] } ?: r).takeIf { seen.add(it.id) } } }
+
+    // ── looking for published versions (a computer only; nothing leaves before the person presses Ask) ──
+
+    /** One preprint of the library that a record can be asked about: the record, the one address, and what it answered last. */
+    class Look(val row: Row, val source: com.eumeter.eureferences.PublishedSource, val address: String, val answer: PublishedAsk.Answer?, val due: Boolean)
+    private val asked = PublishedAsked(dir) { f, t -> SafeFile.writeText(f, t) }
+    /** What the records answered, by preprint: kept in a file beside the library, so a look that was stopped goes on where it stopped. */
+    var looked by mutableStateOf(asked.all()); private set
+    /** Said while it asks: "2 of 5". */
+    var looking by mutableStateOf<String?>(null); private set
+    /** The preprints whose published version this look found: news, until the page is left. */
+    var lookNew by mutableStateOf<Set<String>>(emptySet()); private set
+    /** What could not be asked in this look, by preprint; asked again next time. */
+    var lookFailed by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    private var lookGo: java.util.concurrent.atomic.AtomicBoolean? = null
+    /** The preprints that are not yet inside a published version, each with the one address that would be asked. Opens nothing. */
+    fun planPublished(): List<Look> {
+        val at = now()
+        return rows.filter { it.id !in folded }.mapNotNull { r -> PublishedAsk.plan(r.item.csl, side.published)?.let { (s, a) -> Look(r, s, a, looked[r.id], asked.due(r.id, at)) } }
+    }
+    /** Asks about each preprint that is due, one after another, no faster than one a second. Nothing in the library is changed by it. */
+    fun lookPublished() {
+        stopLook(); val mine = planPublished().filter { it.due }; lookFailed = emptyMap(); lookNew = emptySet(); if (mine.isEmpty()) return
+        val go = java.util.concurrent.atomic.AtomicBoolean(true); lookGo = go; looking = "1 of ${mine.size}"
+        side.worker("published").let { aside -> aside.execute {
+            for ((n, l) in mine.withIndex()) {
+                if (!go.get()) break
+                if (n > 0) side.pause()
+                val a = PublishedAsk.one(l.row.item.csl, listOf(l.source), now()) ?: continue
+                runCatching { asked.keep(l.row.id, a) }
+                ui.execute { if (go.get()) { if (a.failed != null) lookFailed = lookFailed + (l.row.id to a.failed!!) else { looked = looked + (l.row.id to a); if (a.doi.isNotEmpty()) lookNew = lookNew + l.row.id }; looking = if (n + 1 < mine.size) "${n + 2} of ${mine.size}" else null } }
+            }
+            ui.execute { if (lookGo === go) { lookGo = null; looking = null } }
+            (aside as? java.util.concurrent.ExecutorService)?.shutdown()
+        } }
+    }
+    fun stopLook() { lookGo?.set(false); lookGo = null; looking = null }
+    /** The work of the library that has [doi], other than [not]. */
+    fun byDoi(doi: String, not: String): Row? = normalDoi(doi).let { d -> if (d.isEmpty()) null else rows.firstOrNull { it.id != not && normalDoi(it.work.doi) == d } }
+    /** What a record found for preprints that are still on their own: the preprint, where it was published, and that work when the library has it. */
+    fun foundPublished(): List<Triple<Row, PublishedAsk.Answer, Row?>> {
+        if (side.published.isEmpty()) return emptyList()
+        return looked.entries.filter { it.value.doi.isNotEmpty() && it.key !in folded }.mapNotNull { (id, a) -> row(id)?.let { r -> Triple(r, a, byDoi(a.doi, id)) } }.filter { (r, _, p) -> p == null || Version.apart(r.id, p.id) !in arrangement.apart }
+    }
+    /** The record that would be asked for the published work itself, and the one address; null where there is none. Opens nothing. */
+    fun fetchPlan(doi: String): Pair<RecordSource, String>? = side.records.firstNotNullOfOrNull { s -> s.idAddress(doi)?.let { s to it } }
+    /** The published work is asked for by its DOI (one request, on the person's press), added, and the preprint kept inside it. */
+    fun addPublished(preprint: String, doi: String) {
+        val (source, _) = fetchPlan(doi) ?: return
+        busy = "Asking ${source.name}…"; problem = null
+        side.worker("online").let { aside -> aside.execute {
+            val res = OnlineCheck.byId(doi, source)
+            ui.execute {
+                busy = null; val w = res.record
+                if (w == null) problem = res.failed ?: "${source.name} has no record of $doi. Nothing was changed."
+                else keepCsl(null, (com.eumeter.eureferences.CslJson.item(w) - "citation-key") + res.more) { id -> linkVersions(preprint, id, "record") }
+            }
+            (aside as? java.util.concurrent.ExecutorService)?.shutdown()
+        } }
+    }
+
     /** Every group of doubles at once, each into the one with the most in it: one change, taken back whole. */
     fun mergeAll() { val groups = doubles; act("Merging…", "${groups.size} groups merged") { s -> s.mergeAll(groups.map { g -> val best = g.maxBy { it.item.csl.size }; best.id to g.map { it.id }.filter { it != best.id } }, now()) } }
     fun row(id: String): Row? = rows.firstOrNull { it.id == id }
@@ -756,7 +857,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun unrelate(id: String, other: String) = arrange("No longer related") { a -> a.each(listOf(other)) { it.copy(related = it.related - id) }.let { b -> b.with(id, b.of(id).let { it.copy(related = it.related - other) }) } }
 
     /** The works [p] holds, newest first, before any search. */
-    fun held(p: Place): List<Row> = when (p) {
+    fun held(p: Place): List<Row> = asOne(heldAll(p))
+    /** The same with a preprint that is kept inside its published version standing for itself: what a search reads. */
+    private fun heldAll(p: Place): List<Row> = when (p) {
+        Place.Versions -> emptyList()
         Place.All -> rows
         Place.Recent -> rows.take(RECENT)
         Place.Loose -> rows.filter { it.about.folders.isEmpty() }
@@ -768,7 +872,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** A folder also shows the works of the folders inside it. */
     var below by mutableStateOf(Json.text(kept["below"]) == "true"); private set
     fun showBelow(on: Boolean) { below = on; keepPref("below", on.toString()) }
-    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Notes -> "Notes on their own"; Place.Doubles -> "Duplicates"; Place.Bin -> "Bin"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
+    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Notes -> "Notes on their own"; Place.Doubles -> "Duplicates"; Place.Versions -> "Preprints and their published versions"; Place.Bin -> "Bin"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
 
     // ── what is remembered of the screens ────────────────────────────────
 
@@ -798,8 +902,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
 
     fun shown(query: String, sort: SortBy, ascending: Boolean, from: Place = Place.All): List<Row> {
-        val words = Placed.split(query); val held = held(from)
-        val some = if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) }
+        val words = Placed.split(query); val held = heldAll(from)
+        // a preprint kept inside its published version is found by its own words too (its DOI, its server), and shown as that version
+        val some = asOne(if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) })
         val up = when (sort) {
             // [rows] are newest first, and works that came together keep the order they had
             SortBy.ADDED -> return if (ascending) some.reversed() else some
@@ -833,7 +938,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         docAsked++; docResult = null
         run("Reading ${f.name}…") {
             val word = WordFile.read(f.readBytes())
-            val d = Doc(f, word, Matcher.check(word.text, null), word.mended().second)
+            val index = PublishedCites(it.library())
+            val d = Doc(f, word, Matcher.check(word.text, null), word.mended().second, if (!index.any) emptyList() else word.citations.mapNotNull { c -> c.live?.takeIf { l -> !c.changedByHand && !l.keep } }.flatMap(index::cited))
             ui.execute { doc = d }
         }
     }
@@ -863,6 +969,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
     fun makeLive() = writeDoc("live", "Finding each citation's work…") { s, w -> w.linked(if (s.size == 0) w.library() else s.library(), style) }
     fun restyle(to: CslHand) = writeDoc(to.label.filter { it !in "/\\:()" }.take(40).trim(), "Writing it in ${to.label}…") { _, w -> w.restyled(to) }
+    /** Live citations of preprints whose published version the library knows, pointed at it; a new file, like every change. */
+    fun citePublished() = writeDoc("published", "Finding the published versions…") { s, w -> w.published(s.library(), style) }
     fun mend() = writeDoc("mended", "Mending…") { _, w -> w.mended().let { (f, n) -> WordChange(f, if (n == 0) emptyList() else listOf("$n citation${if (n == 1) "" else "s"} mended"), emptyList()) } }
 
     /** Files dropped on the window, or named when it was started: a Word document to its page, a citation style to the styles, anything else into the library. */
@@ -877,7 +985,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     // last: everything above has its first value by then
     init {
         work.execute {
-            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }; show(); first }
+            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show(); first }
             catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
         }
     }

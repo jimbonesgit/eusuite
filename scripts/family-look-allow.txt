@@ -105,6 +105,7 @@ filled | eusafe-ui/kotlin/com/eumeter/keys/ui/HandoverScreens.kt | Let it in | "
 filled | eusafe-ui/kotlin/com/eumeter/keys/ui/VaultScreens.kt | model.addScannedBatch() | "Add 3 codes": a batch chosen in one go, as "Bring in 12" (§10 table)
 filled | eusafe-ui/kotlin/com/eumeter/keys/ui/Setup.kt | Button(onClick = { submit() } | "Open my vault here": the same commit as Recover, a whole vault onto this device
 filled | eureferences/src/main/kotlin/com/eumeter/eureferences/shared/Online.kt | store.checkOnline(ids, source) | "Ask Crossref": the confirm of the notice just shown of what leaves this computer, for a batch of works chosen in one go
+filled | eureferences/src/main/kotlin/com/eumeter/eureferences/shared/Versions.kt | store.lookPublished() | "Ask about N preprints": the confirm of the notice just shown of what leaves this computer, a request for every preprint listed
 corner | euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared/StoreApp.kt | side * 0.22f | an app's icon stand-in: the family's icon tile, corner 22 % of its side (FAMILY_UI §18)
 colour | euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared/StoreApp.kt | 0xFF0D0A08 | an app's icon stand-in: the ground every family mark stands on, in any theme
 corner | eubrowser/android/layer/home/EubrowserHomeGrid.kt | RoundedCornerShape(12.dp) | a site's face, the family's Card: this layer is laid into Fenix's source and does not compile eu-look, so the number is written

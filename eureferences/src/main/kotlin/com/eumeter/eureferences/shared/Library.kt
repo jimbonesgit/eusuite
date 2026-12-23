@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.FilterNone
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Schedule
@@ -256,6 +257,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
             item("loose") { View(store, Place.Loose, Icons.Outlined.FolderOff, remember(store.rows) { store.rows.count { it.about.folders.isEmpty() } }, current, go) }
             item("notes") { View(store, Place.Notes, Icons.Outlined.StickyNote2, a.loose.size, current, go) }
             item("doubles") { View(store, Place.Doubles, Icons.Outlined.FilterNone, store.doubles.size, current, go) }
+            item("versions") { View(store, Place.Versions, Icons.Outlined.Layers, store.versionPairs.size, current, go) }
             item("bin") { View(store, Place.Bin, EuIcons.Delete, store.bin.size, current, go) }
             item("folders") { Head("Folders") {
                 EuIconAction(Icons.Outlined.ManageSearch, "New saved search", { ask(Ask.Search(null, Find())) }, Modifier.size(32.dp), tooltip = tip(store))
@@ -395,6 +397,7 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             if (place == Place.Notes) { NotesList(store, query, onQuery); return@Column }
             if (store.ready && store.rows.isEmpty() && store.damaged == null) { Empty(store, open); return@Column }
             if (store.rows.isEmpty()) return@Column
+            if (place == Place.Versions) { VersionsList(store, open); return@Column }
             if (place != Place.Doubles) {
                 SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
                 if (store.tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in store.tags) TagChip(store, t, true, onRemove = { store.tags = store.tags - t }) }

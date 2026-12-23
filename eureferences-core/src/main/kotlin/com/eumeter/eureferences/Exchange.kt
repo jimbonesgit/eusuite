@@ -76,7 +76,7 @@ object BibLatex {
 
 object RisFull {
     private val TYPES = linkedMapOf("JOUR" to "article-journal", "EJOUR" to "article-journal", "MGZN" to "article-magazine", "NEWS" to "article-newspaper", "BOOK" to "book", "EBOOK" to "book", "EDBOOK" to "book", "CHAP" to "chapter", "ECHAP" to "chapter", "CPAPER" to "paper-conference", "CONF" to "paper-conference", "THES" to "thesis", "RPRT" to "report", "ELEC" to "webpage", "WEB" to "webpage",
-        "BLOG" to "post-weblog", "DATA" to "dataset", "COMP" to "software", "ENCYC" to "entry-encyclopedia", "DICT" to "entry-dictionary", "MANSCPT" to "manuscript", "UNPB" to "manuscript", "MPCT" to "motion_picture", "VIDEO" to "motion_picture", "SOUND" to "song", "MUSIC" to "musical_score", "MAP" to "map", "ART" to "graphic", "FIGURE" to "figure", "CASE" to "legal_case", "STAT" to "legislation", "BILL" to "bill", "HEAR" to "hearing",
+        "BLOG" to "post-weblog", "DATA" to "dataset", "COMP" to "software", "ENCYC" to "entry-encyclopedia", "DICT" to "entry-dictionary", "MANSCPT" to "manuscript", "UNPB" to "manuscript", "PREPRINT" to "article", "MPCT" to "motion_picture", "VIDEO" to "motion_picture", "SOUND" to "song", "MUSIC" to "musical_score", "MAP" to "map", "ART" to "graphic", "FIGURE" to "figure", "CASE" to "legal_case", "STAT" to "legislation", "BILL" to "bill", "HEAR" to "hearing",
         "PAT" to "patent", "STAND" to "standard", "PCOMM" to "personal_communication", "SLIDE" to "speech", "PAMP" to "pamphlet", "CLSWK" to "classic", "JFULL" to "periodical", "SER" to "book", "GOVDOC" to "report", "ADVS" to "broadcast", "GEN" to "document")
     private val line = Regex("""^([A-Z][A-Z0-9])\s\s?-(?:\s(.*))?$""")
 

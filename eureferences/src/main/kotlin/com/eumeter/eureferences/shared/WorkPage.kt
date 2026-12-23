@@ -68,6 +68,8 @@ private fun Part(words: String, more: @Composable RowScope.() -> Unit = {}) = La
 internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Unit)?, open: (Page) -> Unit, close: () -> Unit, ask: (Ask) -> Unit) {
     val w = r.work; val a = store.arrangement; val one = setOf(r.id); val c = MaterialTheme.colorScheme
     var note by remember(r.id) { mutableStateOf<Note?>(null) }; var relating by remember(r.id) { mutableStateOf(false) }
+    // 1: this work is the preprint and its published version is picked; 2: the other way round
+    var versioning by remember(r.id) { mutableStateOf(0) }
     Column(modifier) {
         EuTopBar(Formatter.authorsInText(w, Style.APA7, narrative = true) + (w.year?.let { " $it" } ?: ""), onBack) {
             EuIconAction(EuIcons.Edit, "Edit", { open(Page.Edit(r.id)) }, tooltip = tip(store))
@@ -77,6 +79,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 DropdownMenu(more, { more = false }) {
                     if (store.side.records.isNotEmpty()) EuMenuItem(text = { EuLabel("Check online…") }, onClick = { more = false; open(Page.Online(listOf(r.id))) })
                     EuMenuItem(text = { EuLabel("Export…") }, onClick = { more = false; ask(Ask.Export(one, null)) })
+                    if (store.publishedOf(r.id) == null && store.preprintsOf(r.id).isEmpty()) EuMenuItem(text = { EuLabel("This is the preprint of…") }, onClick = { more = false; versioning = 1 })
+                    if (store.publishedOf(r.id) == null) EuMenuItem(text = { EuLabel("Its preprint is…") }, onClick = { more = false; versioning = 2 })
                     EuMenuItem(text = { EuLabel("Folders…") }, onClick = { more = false; ask(Ask.Folders(one)) })
                     EuMenuItem(text = { EuLabel("Tags…") }, onClick = { more = false; ask(Ask.Tags(one)) })
                 } }
@@ -87,6 +91,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
                 Cited(store, r)
+                VersionsPart(store, r, open)
                 val address = if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url
                 if (address.startsWith("http://") || address.startsWith("https://")) FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") }
                 HorizontalDivider()
@@ -164,6 +169,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
         }
     }
     note?.let { n -> NoteAsk(n, close = { note = null }) { store.note(r.id, n.id.ifEmpty { null }, it); note = null } }
+    if (versioning != 0) WorkPick(store, if (versioning == 1) "Its published version" else "Its preprint", setOf(r.id) + store.folded.keys, { versioning = 0 }) { o -> if (versioning == 1) store.linkVersions(r.id, o, "hand") else store.linkVersions(o, r.id, "hand"); versioning = 0 }
     if (relating) WorkPick(store, "Related to", setOf(r.id) + r.about.related, { relating = false }) { store.relate(r.id, setOf(it)); relating = false }
 }
 

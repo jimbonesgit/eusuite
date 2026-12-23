@@ -209,6 +209,9 @@ class LibrarySync(
         for ((id, m) in g) out["g/$id"] = m
         for (l in a.loose) out["l/${l.note.id}"] = SyncShape.loose(l, base["l/${l.note.id}"], tags)
         for ((id, into) in a.same) out["s/$id"] = mapOf("into" to into)
+        // a preprint that is one work with its published version, and pairs said to be two works
+        for ((id, v) in a.versions) out["v/$id"] = SyncJson.norm(v.json()) as Map<String, Any?>
+        for (p in a.apart) out["x/$p"] = mapOf("apart" to true)
         // marks that cannot be read here are not "no marks": nothing is said of them, and the other devices keep theirs
         if (shelf.marks.damaged != null) { for ((r, b) in base) if (r.startsWith("m/")) out[r] = b }
         else for (w in shelf.marks.works) for ((file, l) in shelf.marks.of(w)) SyncShape.marks(l).takeIf { it.isNotEmpty() }?.let { out[SyncShape.markRow(w, file)] = it }
@@ -314,6 +317,8 @@ class LibrarySync(
         val tags = TagNames(if (names == a.names) a.names else names)
         val colours = LinkedHashMap<String, String>(); for ((_, id, c) in coloured.sortedWith(compareBy({ it.first }, { it.second }))) colours.putIfAbsent(tags.name(id), c)
         val same = target.filter { it.key.startsWith("s/") }.mapNotNull { (k, r) -> (r["into"] as? String)?.let { k.substring(2) to it } }.toMap()
+        val versions = target.filter { it.key.startsWith("v/") }.mapNotNull { (k, r) -> Version.of(r)?.let { k.substring(2) to it } }.toMap().let { if (it == a.versions) a.versions else it }
+        val apart = target.filter { it.key.startsWith("x/") && it.value["apart"] == true }.map { it.key.substring(2) }.toSet()
         val every = all || names != a.names || alive != a.folders.map { it.id }.toSet()
 
         val items = LinkedHashMap(v.items); val bin = LinkedHashMap(v.bin); var removed = v.removed; val about = LinkedHashMap(a.about); val fresh = ArrayList<Shelf.Item>()
@@ -338,7 +343,7 @@ class LibrarySync(
         }
         for (d in differ) if (d.startsWith("l/")) seen.add(who(d), NOTE)
         for (d in differ) if (d.startsWith("m/")) { val (w, f) = d.substring(2).split('\t', limit = 2).let { it[0] to it.getOrElse(1) { "" } }; shelf.marks.put(w, f, SyncShape.marks(target[d].orEmpty())); seen.add(who(d), MARKS) }
-        shelf.synced(if (items == v.items && items.keys.toList() == v.items.keys.toList()) v.items else items, Arrangement(folders, about, colours, same, loose, tags.names), if (bin == v.bin) v.bin else bin, removed)
+        shelf.synced(if (items == v.items && items.keys.toList() == v.items.keys.toList()) v.items else items, Arrangement(folders, about, colours, same, loose, tags.names, versions, apart), if (bin == v.bin) v.bin else bin, removed)
         return seen
     }
 

@@ -115,6 +115,7 @@ try {
   }
   for (const s of csl) await same(`check in ${s.id}`, { op: 'check', csl: true, text: texts[0], style: s.id });
   await same('restyle raised numbers', { op: 'restyle', codes, style: 'IEEE', numbers: 'superscript' });
+  await same('publish: no preprint cited', { op: 'publish', codes, style: 'APA7' });
   await same('check with live citations', { op: 'check', text: 'As found ' + works.map(w => w.cite).join(' and ') + '.', codes });
 
   // the library: a broken file is said and the one in use kept

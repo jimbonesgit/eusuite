@@ -76,7 +76,17 @@ data class Arrangement(
      * still adds the old name to a work, means this tag ([LibrarySync]); a tag never renamed is not in it.
      */
     val names: Map<String, String> = emptyMap(),
+    /**
+     * A preprint that is one work with its published version: the preprint's id, and where it belongs ([Version]). Both
+     * stay whole in `library.json`, each an ordinary item any program reads; only this says they are one. A library from
+     * before has none.
+     */
+    val versions: Map<String, Version> = emptyMap(),
+    /** Pairs the person said are two works, not a preprint and its article ([Version.apart]): never proposed again. */
+    val apart: Set<String> = emptySet(),
 ) {
+    /** The preprints kept inside [published], in the order they were made one with it. */
+    fun preprintsOf(published: String): List<String> = versions.filter { it.value.of == published }.keys.toList()
     fun looseNote(id: String): Loose? = loose.firstOrNull { it.note.id == id }
     /** The note [id] as [l]; null takes it away; one that is not there yet is added. */
     fun withLoose(id: String, l: Loose?): Arrangement = copy(loose = if (l == null) loose.filter { it.note.id != id } else if (looseNote(id) != null) loose.map { if (it.note.id == id) l else it } else loose + l)
@@ -157,6 +167,8 @@ data class Arrangement(
         if (colours.isNotEmpty()) out["tag-colours"] = colours
         if (same.isNotEmpty()) out["merged"] = same
         if (names.isNotEmpty()) out["tag-names"] = names
+        if (versions.isNotEmpty()) out["versions"] = versions.mapValues { it.value.json() }
+        if (apart.isNotEmpty()) out["not-versions"] = apart.map { it.split('\t') }
         if (loose.isNotEmpty()) out["notes"] = loose.map { l -> note(l.note).also { if (l.folders.isNotEmpty()) it["folders"] = l.folders; if (l.tags.isNotEmpty()) it["tags"] = l.tags } }
         out["works"] = about.mapValues { about(it.value) }
         return out
@@ -201,7 +213,9 @@ data class Arrangement(
             // a folder whose parent is not there stands at the top rather than nowhere
             return Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in ids) it else it.copy(parent = "") },
                 Json.obj(o["works"])?.entries?.associateTo(LinkedHashMap()) { it.key.toString() to about(it.value) } ?: emptyMap(), map(o["tag-colours"]), map(o["merged"]),
-                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Loose(note(it), texts(it["folders"]).filter { f -> f in ids }, texts(it["tags"])) }.filter { it.note.id.isNotEmpty() && it.note.text.isNotEmpty() }.distinctBy { it.note.id }, map(o["tag-names"]))
+                Json.list(o["notes"]).mapNotNull { Json.obj(it) }.map { Loose(note(it), texts(it["folders"]).filter { f -> f in ids }, texts(it["tags"])) }.filter { it.note.id.isNotEmpty() && it.note.text.isNotEmpty() }.distinctBy { it.note.id }, map(o["tag-names"]),
+                Json.obj(o["versions"])?.entries?.mapNotNull { (k, v) -> Version.of(v)?.let { k.toString() to it } }?.toMap() ?: emptyMap(),
+                Json.list(o["not-versions"]).map { texts(it) }.filter { it.size == 2 }.map { Version.apart(it[0], it[1]) }.toSet())
         }
     }
 }
@@ -267,6 +281,8 @@ object Doubles {
                 if (o.year != null && w.year != null && kotlin.math.abs(o.year - w.year) > 1) continue
                 val a = o.authors.firstOrNull()?.family; val b = w.authors.firstOrNull()?.family
                 if (a != null && b != null && !Names.sameFamily(a, b)) continue
+                // a preprint and an article of one title are two versions of a work ([Preprints]), not the same work twice
+                if ((Preprints.sign(works[j].csl) == null) != (Preprints.sign(p.csl) == null)) continue
                 join(j, i); break }
             seen += i
         }

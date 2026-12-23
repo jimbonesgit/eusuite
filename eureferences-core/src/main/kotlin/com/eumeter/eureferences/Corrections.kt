@@ -30,7 +30,8 @@ object Corrections {
     fun propose(text: String, library: ReferenceLibrary, style: Hand, numberForm: NumberForm? = null): List<Edit> {
         val form = numberForm ?: NumberForm.SQUARE
         val edits = ArrayList<Edit>()
-        val meant = Meant(text, library)
+        // a preprint whose published version the library knows is written as that version, and the reason says so
+        val meant = Meant(text, library, published = true)
         val report = meant.report
         val found = meant.found
         fun libraryWork(e: RefEntry): Work? = meant.libraryWork(e)
@@ -179,14 +180,24 @@ object Corrections {
         }
 
         // Same kind of style as the document: each entry in its place.
+        // A preprint listed beside its own published version is the same work twice: its entry goes (a numbered list keeps it, its numbers are cited).
+        val own = entries.filter { meant.became(it) == null }.mapNotNull { libraryWork(it) }.toSet()
         for (e in entries) {
             val w = libraryWork(e) ?: continue
+            val became = meant.became(e)
+            if (became != null && w in own) {
+                if (style.numeric) continue
+                val next = entries.getOrNull(e.index + 1)?.takeIf { it.start >= e.end }; val before = entries.getOrNull(e.index - 1)
+                val (from, to) = if (next != null) e.start to next.start else if (before != null) before.end to e.end else e.start to e.end
+                edits += Edit(from, to, text.substring(from, to), "", "the same work twice in the list: $became, which is listed too. This entry can go")
+                continue
+            }
             val number = if (style.numeric) (e.label ?: (e.index + 1)) else null
             val new = if (six != null) Formatter.entryStyled(w, six, number, letter(w)) else write(w)
             val old = text.substring(e.start, e.end)
             if (flat(new.text) == flat(old)) continue
             val diffs = Compare.differences(e.work.copy(doi = e.work.doi), w).filter { it.field in setOf("year", "authors", "doi") || (it.field == "title" && Names.titleSimilarity(it.old, it.new) < 0.8) }
-            val why = if (diffs.isEmpty()) "entry written in ${style.label} style" else diffs.joinToString("; ") { d -> if (d.old.isEmpty() || d.field == "authors") d.reason else "${d.reason}: ${d.old} → ${d.new}" }
+            val why = became ?: if (diffs.isEmpty()) "entry written in ${style.label} style" else diffs.joinToString("; ") { d -> if (d.old.isEmpty() || d.field == "authors") d.reason else "${d.reason}: ${d.old} → ${d.new}" }
             edits += edit(e.start, e.end, old, new, why)
         }
         for (w in absent) {
@@ -228,16 +239,19 @@ object Corrections {
 }
 
 /** What the citations and the entries of [text] mean in [library]: the half of [Corrections.propose] that only looks. */
-internal class Meant(text: String, private val library: ReferenceLibrary) {
+internal class Meant(text: String, private val library: ReferenceLibrary, /** A preprint is read as its published version where the library knows one ([ReferenceLibrary.published]). */ private val published: Boolean = false) {
     val report: DocumentReport = Matcher.check(text, library)
     private val resolver = Resolver(library)
 
     // each entry of the list as a work of the library, when exactly one is the same work
     private val entryWork = HashMap<Int, Work?>()
-    fun libraryWork(e: RefEntry): Work? = entryWork.getOrPut(e.index) {
-        if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi)?.let { return@getOrPut it }
-        library.works().filter { Works.same(e.work, it) }.singleOrNull()
+    private fun entryItself(e: RefEntry): Work? = entryWork.getOrPut(e.index) {
+        (if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi) else null) ?: library.works().filter { Works.same(e.work, it) }.singleOrNull()
     }
+    private fun becomes(w: Work?): Published? = if (published && w != null) library.published(w) else null
+    fun libraryWork(e: RefEntry): Work? = entryItself(e).let { becomes(it)?.work ?: it }
+    /** Why [e], a preprint's entry, is read as its published version; null for every other entry. */
+    fun became(e: RefEntry): String? = becomes(entryItself(e))?.why
 
     // what the citation had wrong against the work it means: said in the reason, so that a changed year is never a surprise
     private fun slip(ref: CiteRef, w: Work): String {
@@ -254,10 +268,11 @@ internal class Meant(text: String, private val library: ReferenceLibrary) {
     // each reference in the text as a work of the library, with what had to be put right to get there
     class Found(val work: Work, val note: String)
     private val troubled = report.issues.mapNotNull { it.ref }.toSet()
-    private fun find(ref: CiteRef): Found? {
+    private fun find(ref: CiteRef): Found? = found(ref)?.let { f -> becomes(f.work)?.let { p -> Found(p.work, listOf(f.note, p.why).filter { it.isNotEmpty() }.joinToString("; ")) } ?: f }
+    private fun found(ref: CiteRef): Found? {
         val direct = if (ref.kind == CiteKind.NUMBERED) Resolution.None else resolver.resolve(ref)
         val entry = report.entryOf(ref)
-        val viaEntry = entry?.let(::libraryWork)
+        val viaEntry = entry?.let(::entryItself)
         // The document's own list says what was meant, unless the citation only fitted its entry loosely and
         // fits another work of the library exactly ("Smith 2018" beside a listed Smith 2019, with both in the library).
         if (viaEntry != null && !(ref in troubled && direct is Resolution.One && direct.exact && direct.work != viaEntry)) return Found(viaEntry, slip(ref, viaEntry))

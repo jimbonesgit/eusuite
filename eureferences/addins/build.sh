@@ -31,12 +31,13 @@ fi
 
 # The rules, by name: eureferences-core's files that run anywhere. Left out, being the JVM's: Platform.kt (ours is
 # kotlin/Platform.kt), LibraryFiles.kt, Crossref.kt, Zotero.kt, Shelf.kt, WordFile.kt, Check.kt, Editor.kt,
-# EditorHelper.kt, StyleFolder.kt. A new core file the rules need goes here.
+# EditorHelper.kt, StyleFolder.kt, and Marks.kt and PdfCarry.kt (what the rules name of them is kotlin/Marks.kt). A new
+# core file the rules need goes here.
 CORE="$REPO/eureferences-core/src/main/kotlin/com/eumeter/eureferences"
-RULES=(Arrangement Capitals Corrections CslDate CslEngine CslItem CslLocale CslStyle CslText EditorRules Exchange Fields Format Gathered Hand InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names RefList Resolver StyleEdit Styles XmlTree ZoteroRdf)
+RULES=(Arrangement Capitals Corrections CslDate CslEngine CslItem CslLocale CslStyle CslText EditorRules Exchange Fields Format Gathered Hand InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names Preprints RefList Resolver StyleEdit Styles XmlTree ZoteroRdf)
 SRC=()
 for f in "${RULES[@]}"; do SRC+=("$CORE/$f.kt"); done
-SRC+=("$HERE/kotlin/Platform.kt" "$HERE/kotlin/Api.kt")
+SRC+=("$HERE/kotlin/Platform.kt" "$HERE/kotlin/Marks.kt" "$HERE/kotlin/Api.kt")
 
 stamp() { cat "${SRC[@]}" | sha256sum | cut -c1-16; }
 RULESJS="$OUT/rules/eureferences.js"

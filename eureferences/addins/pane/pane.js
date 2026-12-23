@@ -54,10 +54,12 @@
 			docsText: 'Put in as text: Google Docs keeps no fields, so the citation is not live. Check again to number it and add it to the list.',
 			summary: '{c} citations, {e} entries in the list', styleSeen: 'Written in {s}', styleGuess: 'Looks like {s}', noList: 'No reference list found.',
 			failed: 'The document could not be read or changed: {m}',
+			publish: 'Cite the published versions', publishNote: 'Each live citation of such a preprint is pointed at the published version, with its pages and words kept. An article is never turned back into its preprint.',
 			kinds: {
 				CITED_NOT_LISTED: 'Cited, not in the list', LISTED_NOT_CITED: 'In the list, never cited', AMBIGUOUS: 'Could be more than one entry',
 				YEAR_MISMATCH: 'Year differs', AUTHOR_SPELLING: 'Name spelled differently', AUTHORS_DIFFER: 'Authors differ', SUFFIX_UNCLEAR: 'Year letter on one side only',
-				CITED_INCONSISTENTLY: 'Possibly one work cited two ways', DUPLICATE_ENTRY: 'In the list twice', NO_REFERENCE_LIST: 'No reference list'
+				CITED_INCONSISTENTLY: 'Possibly one work cited two ways', DUPLICATE_ENTRY: 'In the list twice', NO_REFERENCE_LIST: 'No reference list',
+				PREPRINT_AND_PUBLISHED: 'A preprint and its published version, both in the list', PREPRINT_CITED_LIVE: 'A preprint that has been published'
 			}
 		},
 		fr: {
@@ -84,7 +86,8 @@
 			notLive: 'Inséré comme texte, pas comme citation Zotero active : Word n’a pas permis au complément de créer un champ ici.',
 			docsText: 'Inséré comme texte : Google Docs ne garde pas de champs, la citation n’est donc pas active. Vérifiez de nouveau pour la numéroter et l’ajouter à la liste.',
 			summary: '{c} citations, {e} entrées dans la liste', styleSeen: 'Écrit en {s}', styleGuess: 'Semble être {s}', noList: 'Aucune liste de références trouvée.',
-			failed: 'Le document n’a pas pu être lu ou modifié : {m}'
+			failed: 'Le document n’a pas pu être lu ou modifié : {m}',
+			publish: 'Citer les versions publiées', publishNote: 'Chaque citation active d’une telle prépublication pointe alors vers la version publiée ; ses pages et ses mots sont gardés. Un article n’est jamais ramené à sa prépublication.'
 		},
 		ja: {
 			searchStyles: 'スタイルを検索: 雑誌、分野、名前', lately: '最近使ったもの', added: '追加したもの', addStyle: '.csl ファイルからスタイルを追加', noStyle: 'この言葉を含むスタイルはありません。.csl ファイルから追加してください。', language: '言語', ownLanguage: 'スタイルの言語', back: '戻る',
@@ -110,7 +113,8 @@
 			notLive: 'テキストとして入れました。ライブの Zotero 引用ではありません。Word がここでのフィールド作成を許しませんでした。',
 			docsText: 'テキストとして入れました。Google ドキュメントにはフィールドがないため、ライブ引用ではありません。番号付けとリストへの追加はもう一度確認してください。',
 			summary: '引用 {c} 件、リスト {e} 件', styleSeen: '{s} で書かれています', styleGuess: '{s} のようです', noList: '参考文献リストが見つかりません。',
-			failed: '文書を読み書きできませんでした: {m}'
+			failed: '文書を読み書きできませんでした: {m}',
+			publish: '出版された版を引用する', publishNote: 'そのプレプリントのライブ引用を、ページや前後の語句はそのままに、出版された版へ向けます。論文をプレプリントに戻すことはありません。'
 		},
 		de: {
 			searchStyles: 'Stile durchsuchen: Zeitschrift, Fach, Name', lately: 'Zuletzt benutzt', added: 'Von Ihnen hinzugefügt', addStyle: 'Stil aus einer .csl-Datei hinzufügen', noStyle: 'Kein Stil hier enthält diese Wörter. Fügen Sie ihn aus seiner .csl-Datei hinzu.', language: 'Sprache', ownLanguage: 'die des Stils', back: 'Zurück',
@@ -136,7 +140,8 @@
 			notLive: 'Als Text eingefügt, nicht als aktives Zotero-Zitat: Word hat dem Add-in hier kein Feld erlaubt.',
 			docsText: 'Als Text eingefügt: Google Docs kennt keine Felder, das Zitat ist also nicht aktiv. Erneut prüfen, um es zu nummerieren und ins Verzeichnis aufzunehmen.',
 			summary: '{c} Zitate, {e} Einträge im Verzeichnis', styleSeen: 'Geschrieben in {s}', styleGuess: 'Sieht aus wie {s}', noList: 'Kein Literaturverzeichnis gefunden.',
-			failed: 'Das Dokument konnte nicht gelesen oder geändert werden: {m}'
+			failed: 'Das Dokument konnte nicht gelesen oder geändert werden: {m}',
+			publish: 'Die veröffentlichten Fassungen zitieren', publishNote: 'Jedes aktive Zitat eines solchen Preprints zeigt dann auf die veröffentlichte Fassung; Seiten und Worte bleiben. Ein Artikel wird nie zu seinem Preprint zurückgeführt.'
 		}
 	};
 	var LANG = String((H.lang && H.lang()) || navigator.language || 'en').slice(0, 2).toLowerCase();
@@ -344,6 +349,19 @@
 			it.appendChild(r);
 			body.appendChild(it);
 		});
+		// live citations of preprints the library knows the published version of: changed only when this is pressed
+		if (H.live && a.preprintCitations > 0) {
+			var pr = el('div', 'eu-row'), pout = el('div');
+			pr.appendChild(button(T.publish, function (e) {
+				var b = e.target; b.disabled = true; pout.innerHTML = '';
+				Promise.resolve().then(function () { return H.read(); }).then(function (d) {
+					var x = ask({ op: 'publish', codes: d.codes || [], at: d.at || [], style: chosenStyle(), form: 'field' });
+					if (!x.ok) throw new Error(x.error);
+					return Promise.resolve(H.restyle(x, {})).then(function () { say(pout, x.said); state.results = null; });
+				}).catch(function (err) { b.disabled = false; say(pout, failed(err), 'bad'); });
+			}));
+			body.appendChild(pr); say(body, T.publishNote, 'quiet'); body.appendChild(pout);
+		}
 		body.appendChild(el('h3', '', T.fixes));
 		if (!a.corrections.length) say(body, T.noFixes);
 		a.corrections.forEach(function (c) {
