@@ -1633,8 +1633,47 @@ class LockModel(
     }.getOrNull()
     /** Always later, by the file's own time, than what it replaces: eusync tells a changed file by its size and time ([com.eumeter.keys.core.CarriedFile]). */
     private fun handWrite(dir: java.io.File, name: String, text: String) { com.eumeter.keys.core.CarriedFile.write(java.io.File(dir, name), text) }
-    /** eusync is asked to carry now, unless it is already at it. Its answer is shown by the pages that follow it. */
-    private suspend fun handCarry() { if (!eusyncAsking && eusync?.running != true) askEusync(carry = true) }
+    /**
+     * eusync has had one run going, or one waiting to start, for longer than a run takes ([handSlowMs]) while a
+     * hand-over waits on it: the page says so and what to do, never "waiting" alone (docs/EUSAFE.md §14.36).
+     */
+    var handSlow by mutableStateOf(false); private set
+    private var handBusySince = 0L
+    private var handLookedAt = 0L
+    internal var handSlowMs = 45_000L
+    /** How long after the last message a hand-over asks eusync every [handCarryMs]; after that, half as often. */
+    internal var handKeenMs = 3 * 60_000L
+    private fun handEvery(news: Long) = if (clock() - news > handKeenMs) handCarryMs * 2 else handCarryMs
+
+    /**
+     * eusync is asked to carry now, unless it is at a run this moment. True: it was asked. False: it is busy, and is
+     * looked at again at the next turn.
+     *
+     * WHAT IT SAID LAST IS NOT WHAT IT IS DOING NOW. Every answer to "carry" says "running" (the run was just queued),
+     * and that answer stayed in [eusync] until some page asked again. The page that brings a vault to a new device
+     * stops asking once the vault is there, so on it the first ask of a hand-over was also the last: each later step
+     * waited for a sync nobody had asked for (Jim, 2026-12-23, on his phone: every step needed a Quick sync pressed
+     * in eusync). So a "running" is asked about again before it is believed.
+     */
+    private suspend fun handCarry(): Boolean {
+        if (eusyncAsking) return false
+        if (eusync?.running == true) {
+            // (a run in flight is looked at once a turn at most, also while the figures are typed and the turns are short)
+            if (clock() - handLookedAt < handPollMs) return false
+            handLookedAt = clock()
+            askEusync(carry = false)
+        }
+        if (eusyncAsking) return false
+        if (eusync?.running == true) {
+            if (handBusySince == 0L) handBusySince = clock()
+            handSlow = clock() - handBusySince > handSlowMs
+            return false
+        }
+        handBusySince = 0L; handSlow = false
+        askEusync(carry = true)
+        return true
+    }
+    private fun handQuiet() { handBusySince = 0L; handLookedAt = 0L; handSlow = false }
 
     /**
      * THE NEW DEVICE asks the one that has the vault for its way in. [keyIds]: the vault eusync brought here; what
@@ -1652,8 +1691,8 @@ class LockModel(
             var leftWhy: String? = "left"
             try {
                 withContext(Dispatchers.IO) { handWrite(dir, h.NEW, mine.ask) }
-                handCarry()
-                val start = clock(); var carried = clock(); var revealed = false
+                handQuiet()
+                val start = clock(); var carried = if (handCarry()) clock() else 0L; var revealed = false; var news = clock()
                 while (true) {
                     if (clock() - start > handSessionMs) { leftWhy = "late"; handNew = HandNew.Failed("Your other device did not answer in time. Nothing was handed over. Check that eusync runs on both, then try again."); return@launch }
                     val m = withContext(Dispatchers.IO) { handRead(dir, h.HAVE) }
@@ -1669,7 +1708,7 @@ class LockModel(
                     val figures = mine.keyArrived(m)
                     if (figures != null && !revealed) {
                         withContext(Dispatchers.IO) { handWrite(dir, h.NEW, mine.reveal) }
-                        revealed = true; handNew = HandNew.Figures(figures); carried = 0
+                        revealed = true; handNew = HandNew.Figures(figures); carried = 0; news = clock()
                     }
                     val e = if (revealed) mine.sealedArrived(m) else null
                     if (e != null) {
@@ -1683,10 +1722,11 @@ class LockModel(
                         then(p)
                         return@launch
                     }
-                    if (clock() - carried >= handCarryMs) { carried = clock(); handCarry() }
+                    if (clock() - carried >= handEvery(news) && handCarry()) carried = clock()
                     kotlinx.coroutines.delay(handPollMs)
                 }
             } finally {
+                handQuiet()
                 mine.wipe()
                 // what was asked is taken back, so nothing answers it later (the keys are gone with this in any case)
                 leftWhy?.let { why -> runCatching { handWrite(dir, com.eumeter.keys.core.Handover.NEW, com.eumeter.keys.core.Handover.end(mine.id, why)) }; if (handNew !is HandNew.Failed) handNew = HandNew.Off }
@@ -1721,8 +1761,8 @@ class LockModel(
             // an ask or an ending already lying there was not made for this: only one that comes, or one fresh enough
             val before = withContext(Dispatchers.IO) { handRead(dir, h.NEW) }?.takeIf { it.optString("t") != "ask" }?.optString("id")
             try {
-                handCarry()
-                val start = clock(); var carried = clock(); var figuresAt = 0L
+                handQuiet()
+                val start = clock(); var carried = if (handCarry()) clock() else 0L; var figuresAt = 0L; var news = clock()
                 while (true) {
                     if (!isOpen) { handHave = HandHave.Off; return@launch }
                     if (clock() - start > handSessionMs) { leftWhy = "late"; handHave = HandHave.Failed("No device asked in time. Nothing was handed over."); return@launch }
@@ -1732,7 +1772,7 @@ class LockModel(
                         if (m != null && m.optString("id") != before) h.answer(m, System.currentTimeMillis())?.let { a ->
                             mine = a
                             withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, a.key) }
-                            carried = 0
+                            carried = 0; news = clock()
                         }
                     } else {
                         // Before any figures are on a screen, a newer ask simply takes the place of the one answered (the
@@ -1741,7 +1781,7 @@ class LockModel(
                             h.answer(m, System.currentTimeMillis())?.let { a ->
                                 cur.wipe(); mine = a
                                 withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, a.key) }
-                                carried = 0
+                                carried = 0; news = clock()
                             }
                         } else if (m != null && m.optString("id") != cur.id && m.optString("t") == "ask") {
                             leftWhy = "other"; handHave = HandHave.Failed("Another device asked at the same time. Nothing was handed over. Start again, with only the one device asking."); return@launch
@@ -1752,7 +1792,7 @@ class LockModel(
                         if (cur.revealIsFalse(m)) {
                             leftWhy = "other"; handHave = HandHave.Failed("What arrived from the other device had been changed on the way. Nothing was handed over. Start again on both devices."); return@launch
                         }
-                        if (figuresAt == 0L && cur.revealArrived(m)) { figuresAt = clock(); handHave = HandHave.Typing }
+                        if (figuresAt == 0L && cur.revealArrived(m)) { figuresAt = clock(); news = clock(); handHave = HandHave.Typing }
                         if (figuresAt != 0L) {
                             if (clock() - figuresAt > handFiguresMs) { leftWhy = "late"; handHave = HandHave.Failed("The figures were not typed in time. Nothing was handed over. Start again on both devices."); return@launch }
                             val typed = handTyped
@@ -1768,10 +1808,11 @@ class LockModel(
                             }
                         }
                     }
-                    if (clock() - carried >= handCarryMs) { carried = clock(); handCarry() }
+                    if (clock() - carried >= handEvery(news) && handCarry()) carried = clock()
                     kotlinx.coroutines.delay(if (figuresAt != 0L) 200 else handPollMs)
                 }
             } finally {
+                handQuiet()
                 entropy.fill(0); handTyped = null
                 val a = mine
                 a?.wipe()

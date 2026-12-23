@@ -564,6 +564,7 @@ class EusyncWorker(
                 try {
                     val v = RoomSync(applicationContext, endpoint, store, background = true).syncVault(room)
                     vaultDone(v)
+                    if (vaultOnly) log(if (v == null) "its vault was not carried by this run: another run was in flight" else com.eumeter.eusync.core.VaultPass.note(v) ?: "its vault looked at, both ways: nothing to carry")
                     val why = v?.let { com.eumeter.eusync.core.VaultPass.problem(it) }
                     if (why != null) {
                         store.rooms().firstOrNull { it.key == room.key }?.let {
@@ -1078,7 +1079,10 @@ class EusyncWorker(
          * and is waiting on that page. The record is left alone; one waiting at most.
          */
         fun vaultNow(context: Context, recordKey: String) {
-            if (hasWaiting(context, VAULT_WORK)) return
+            // SAID IN THE RUN LOG, both ways (2026-12-23): whether eusafe's asks reached eusync at all could not be
+            // told from this phone when a hand-over waited on every step (docs/EUSAFE.md §14.36).
+            if (hasWaiting(context, VAULT_WORK)) { RunLog.note(context, "eusafe's ask | not queued: one is already waiting to start"); return }
+            RunLog.note(context, "eusafe's ask | a run for its vault queued")
             WorkManager.getInstance(context).enqueueUniqueWork(
                 VAULT_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()

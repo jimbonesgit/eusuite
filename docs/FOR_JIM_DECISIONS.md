@@ -166,6 +166,25 @@ vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mo
 9. Health extras: cards and passports about to expire.
 10. Not for us unless you say: masked email, virtual cards, business single sign-on.
 
+**B19. eusafe and eusync between your phone and computer** (23 December, after the hand-over that needed three
+pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
+1. A password you change is not sent at once: eusafe has never asked eusync on a save. It leaves with eusync's
+   next run on that device (15 minutes on the phone, later when Android holds it back) and arrives with the other
+   device's next run, so up to about half an hour without pressing Quick sync on each. Should every save ask
+   eusync to carry the vault now, as "Keep it with eusync" does? It costs one short run a save (several saves
+   close together make one), no permission, nothing standing. I recommend yes: a changed password that is on one
+   device only is the thing the vault's copy elsewhere is for.
+2. While a hand-over waits, each device asks eusync every 10 seconds (every 20 after three quiet minutes), and
+   each ask looks into about six folders on Drive. It could be one small request by asking Drive's changes feed
+   first, as the timed look does. That needs a new word between eusafe and eusync, and an older eusync would
+   answer it by doing nothing, so both must be updated first. I recommend leaving it: a hand-over is a few
+   minutes, a few times in a phone's life.
+3. To try a hand-over between a phone and a computer here before you do (the emulator's eusafe and eusync
+   against a stand-in for Drive, a computer's two programs in a throwaway home), the phone's eusync needs a way,
+   in debug builds only, to use a made-up sign-in and a stand-in address on the computer in place of Google's.
+   Release builds would not hold it. I recommend yes: it is the one test that would have caught 23 December, and
+   every other phone-and-computer path of eusync has the same gap.
+
 B15 (sharing) and B17 (the fresh reader's attack) asked nothing more: they are in [the updates](FOR_JIM_UPDATES.md).
 
 ## 1. Decisions

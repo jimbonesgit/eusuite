@@ -44,12 +44,14 @@ fun HandoverBring(model: LockModel, ready: Boolean, notReady: String, keyIds: ()
                 Text("On your other device, now", style = MaterialTheme.typography.titleSmall)
                 Hint("1. Open eusafe there and unlock it.\n2. Home › Your other devices › Let another device in.\n3. Come back to this page: six figures appear here.")
                 Hint("Waiting for it… eusync carries each step between the two, so this can take a minute or two. Keep both open.")
+                HandoverCarrier(model)
                 TextButton(onClick = { model.stopBringing() }) { Label("Stop") }
             }
             is LockModel.HandNew.Figures -> {
                 Text("Type these six figures into your other device", style = MaterialTheme.typography.titleSmall)
                 SelectionContainer { Text(Handover.shown(s.figures), style = MaterialTheme.typography.displayMedium) }
                 Hint("It asks for them now. Once they are typed there, eusafe opens here by itself (a minute or two). Type them only into a device that is in your hands: never read them to anybody.")
+                HandoverCarrier(model)
                 TextButton(onClick = { model.stopBringing() }) { Label("Stop") }
             }
             is LockModel.HandNew.Failed -> {
@@ -58,6 +60,31 @@ fun HandoverBring(model: LockModel, ready: Boolean, notReady: String, keyIds: ()
             }
         }
     }
+}
+
+/** What a hand-over's waiting page says when eusync on this device is not carrying its steps; null: it is. */
+internal fun handoverTrouble(s: com.eumeter.common.VaultCarry.State?, asked: Boolean, slow: Boolean, d: String): String? {
+    val go = "Open eusync and press Quick sync, then come back here: this goes on from where it is."
+    return when {
+        !asked -> null
+        s == null -> "eusync on this $d does not answer, so nothing is carried between your devices. $go"
+        !s.carrying -> "eusync on this $d carries no record yet, so it cannot carry this. Open it and join the folder your eumeter record is in."
+        s.why != null -> "eusync on this $d could not carry this step: ${s.why}. $go"
+        slow -> "eusync on this $d was asked and has not finished. " + (if (d == "phone") "Android may be holding it back to save battery, or it is in the middle of a long sync. " else "It may be in the middle of a long sync. ") + go
+        else -> null
+    }
+}
+
+/**
+ * THE TRUTH WHILE A HAND-OVER WAITS (2026-12-23, docs/EUSAFE.md §14.36): eusafe can only ask eusync to carry a step.
+ * When eusync on this device does not answer, cannot carry, or was asked and has not finished, the page says that
+ * and the one press that helps, in place of "waiting" for as long as the hand-over lasts.
+ */
+@Composable
+private fun HandoverCarrier(model: LockModel) {
+    val why = handoverTrouble(model.eusync, model.eusyncAsked, model.handSlow, model.platform.deviceWord) ?: return
+    Warning(why)
+    FilledTonalButton(onClick = { openEusync(model) }, modifier = Modifier.fillMaxWidth()) { Label("Open eusync") }
 }
 
 /**
@@ -84,6 +111,7 @@ fun HandoverGive(model: LockModel) {
         }
         LockModel.HandHave.Waiting -> {
             Hint("Waiting for your other device to ask… eusync carries each step between the two, so this can take a minute or two. Keep both open. It ends by itself after ten minutes.")
+            HandoverCarrier(model)
             TextButton(onClick = { model.stopGiving(); started = false }) { Label("Stop") }
         }
         LockModel.HandHave.Typing -> {
@@ -96,6 +124,7 @@ fun HandoverGive(model: LockModel) {
             )
             Button(onClick = go, enabled = Handover.typed(figures) != null, modifier = Modifier.fillMaxWidth()) { Label("Let it in") }
             Hint("One try, within two minutes: wrong figures end it, and nothing is handed over. Only a device in your hands.")
+            HandoverCarrier(model)
             TextButton(onClick = { model.stopGiving(); started = false }) { Label("Stop") }
         }
         LockModel.HandHave.Done -> {

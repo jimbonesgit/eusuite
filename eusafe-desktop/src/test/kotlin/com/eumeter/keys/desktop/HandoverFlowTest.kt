@@ -59,15 +59,49 @@ class HandoverFlowTest {
             val o = VaultPass.run(File(data, "carry").takeIf { it.isDirectory }?.let(::CarryFolderTree), kept, cloud, agreed)
             why = VaultPass.problem(o); if (why == null) at = System.currentTimeMillis()
         }
-        private fun said() = VaultCarry.State(true, false, File(data, "carry").takeIf { it.isDirectory }?.let { VaultPass.waiting(CarryFolderTree(it), agreed) }, at, why, stored = VaultPass.stored(agreed, at))
+        /**
+         * EUSYNC AS IT REALLY ANSWERS (2026-12-23): eusync's own [VaultAsk], the rules the phone's door and the
+         * computer's socket both answer by, over a host that does what both real ones do: an ask QUEUES a run and
+         * returns at once, saying "running" until that run has ended. The run itself is a moment later, on a thread
+         * of its own (the phone's work queue, the computer's collector). This test used to run the pass inside the
+         * ask and answer "not running" every time, which no eusync ever does, and so it passed while a real phone,
+         * whose page stops asking once the vault is there, never asked a second time (docs/EUSAFE.md §14.36).
+         */
+        private val runs = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "$name-eusync").apply { isDaemon = true } }
+        private val queued = java.util.concurrent.atomic.AtomicInteger()
+        /** How many runs eusafe's asks have started here. */
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        /** How long a queued run waits before it starts: Android's part on a phone. */
+        @Volatile var startsAfterMs = 20L
+        private val eusync = com.eumeter.eusync.core.VaultAsk(object : com.eumeter.eusync.core.VaultAsk.Host {
+            override fun rooms() = listOf(com.eumeter.eusync.core.VaultAsk.Room("a made-up record", main = true, carried = true))
+            override fun eusafe(): com.eumeter.eusync.core.LocalTree? = null
+            override fun vault(): com.eumeter.eusync.core.LocalTree? = File(data, "carry").takeIf { it.isDirectory }?.let(::CarryFolderTree)
+            override fun elsewhere(): com.eumeter.eusync.core.LocalTree = kept
+            override fun agreed(stateKey: String): Map<String, FileState> = synchronized(this@Device) { HashMap(agreed) }
+            override fun forget(stateKey: String) {}
+            override fun askRooms(keys: List<String>) {}
+            override fun roomsRunning() = false
+            override fun askVault(recordKey: String) {
+                // one waiting at most, as the phone's queue and the computer's conflated collector have it
+                if (queued.get() >= 2) return
+                queued.incrementAndGet(); asks.incrementAndGet()
+                runs.execute { try { Thread.sleep(startsAfterMs); quick() } finally { queued.decrementAndGet() } }
+            }
+            override fun vaultRunning() = queued.get() > 0
+            override fun vaultAt(recordKey: String) = at
+            override fun vaultWhy(recordKey: String) = why
+        })
         private val base: LockPlatform = if (phone) PhoneFlowTest.FakePhone(config, data).also { it.hasFinger = false; it.eusync = true } else DesktopPlatform(config, data)
         val platform = object : LockPlatform by base {
             override val eusyncHere get() = true
             override fun handoverDir(): File = File(data, "carry/" + Handover.DIR)
-            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? { if (carry) quick(); return VaultCarry.parse(said().toJson()) }
+            // (through the words on the wire, as the door and the socket carry them)
+            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? = VaultCarry.parse(eusync.answer(if (carry) VaultCarry.CARRY else VaultCarry.STATE).toJson())
         }
         val m = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start(); it.handPollMs = 30; it.handCarryMs = 60 }
         fun file(n: String) = File(data, "carry/${Handover.DIR}/$n").takeIf { it.isFile }?.readText()
+        fun headerHere() = File(data, "carry/" + com.eumeter.keys.core.Layout.HEADER).let { it.isFile && it.length() > 0 }
     }
 
     private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(15) } }
@@ -81,7 +115,8 @@ class HandoverFlowTest {
         c.m.startVault(ph, pass.toCharArray(), false); until("open") { c.m.screen == LockModel.Screen.Open && !c.m.busy }
         c.m.wordsWritten(c.m.takeFirstWords()!!); until("words") { c.m.record!!.wordsKept }
         runBlocking { c.m.saveNow(null, EntryDraft(title = "Mail", user = "ada", password = "one")) }; settled(c.m)
-        c.m.keepWithEusync(); until("sent") { c.m.eusync?.sent == true }
+        // (the page that shows this asks again and again, EusyncStanding; here the test does)
+        c.m.keepWithEusync(); until("sent") { runBlocking { c.m.askEusync(carry = false) }?.sent == true }
         return c
     }
 
@@ -89,7 +124,10 @@ class HandoverFlowTest {
     private fun phone(cloud: Cloud, name: String = "phone"): Triple<Device, Set<String>, () -> Phrase?> {
         val p = Device(name, cloud, phone = true); until("welcome") { p.m.screen == LockModel.Screen.Welcome }
         p.m.beginRecover()
+        // AS THE PAGE DOES (RecoverScreen): asked to fetch once, then how it stands until the vault is here, and not
+        // again after that. What eusync said last is then whatever that last answer was, often "running".
         runBlocking { p.m.keyIdsIn(LockModel.EUSYNC_REF); p.m.askEusync(carry = true) }
+        until("the vault brought to $name") { runBlocking { p.m.askEusync(carry = false); !p.m.keyIdsIn(LockModel.EUSYNC_REF).isNullOrEmpty() } && p.headerHere() }
         val ids = runBlocking { p.m.keyIdsIn(LockModel.EUSYNC_REF) }!!
         var got: Phrase? = null
         p.m.bringFromOtherDevice({ ids }) { got = it }
@@ -125,6 +163,48 @@ class HandoverFlowTest {
         assertTrue(travelled.keys.toString(), travelled.keys.all { it.endsWith("/new.json") || it.endsWith("/have.json") })
         assertTrue(travelled.values.none { figures in String(it) })
     }
+
+    /**
+     * THE FAULT OF 2026-12-23, by itself: the last thing eusync said before the hand-over began was "running" (the
+     * answer to the ask that fetched the vault), and nothing on the new device's page asks again. Every step must
+     * still be carried, by asks of the hand-over's own, without anyone pressing a sync.
+     */
+    @Test fun everyStepIsAskedForAlsoWhenEusyncLastSaidRunning() {
+        val cloud = Cloud(); val c = computer(cloud)
+        val p = Device("phone", cloud, phone = true); until("welcome") { p.m.screen == LockModel.Screen.Welcome }
+        p.m.beginRecover()
+        runBlocking { p.m.keyIdsIn(LockModel.EUSYNC_REF) }
+        // the vault comes with runs of the test's own, so that the one answer the model holds is a "running"
+        until("the vault brought") { p.quick(); !runBlocking { p.m.keyIdsIn(LockModel.EUSYNC_REF) }.isNullOrEmpty() && p.headerHere() }
+        p.startsAfterMs = 400
+        assertTrue("the answer to a carry says running", runBlocking { p.m.askEusync(carry = true) }!!.running)
+        p.startsAfterMs = 20
+        val ids = runBlocking { p.m.keyIdsIn(LockModel.EUSYNC_REF) }!!
+        val before = p.asks.get()
+        var got: Phrase? = null
+        p.m.bringFromOtherDevice({ ids }) { got = it }
+        give(c)
+        until("figures on the phone") { p.m.handNew is LockModel.HandNew.Figures }
+        until("asked for on the computer") { c.m.handHave == LockModel.HandHave.Typing }
+        assertTrue(c.m.handFigures((p.m.handNew as LockModel.HandNew.Figures).figures))
+        until("handed over") { got != null }
+        assertTrue("the phone's hand-over asked eusync for a run at each of its steps: ${p.asks.get() - before}", p.asks.get() - before >= 3)
+    }
+
+    /** eusync was asked and its run does not start (Android holds it back): the page is told, and told again when it has. */
+    @Test fun aRunThatDoesNotStartIsSaid() {
+        val cloud = Cloud(); computer(cloud); val (p, _, _) = phone(cloud)
+        p.m.clearBringing()
+        p.m.handSlowMs = 150; p.startsAfterMs = 1_500
+        p.m.bringFromOtherDevice({ emptySet() }) { }
+        until("said to be slow") { p.m.handSlow }
+        assertTrue(handoverTroubleOf(p.m)!!.contains("has not finished"))
+        p.startsAfterMs = 20
+        until("no longer slow") { !p.m.handSlow }
+        assertNull(handoverTroubleOf(p.m))
+        p.m.clearBringing()
+    }
+    private fun handoverTroubleOf(m: LockModel) = com.eumeter.keys.ui.handoverTrouble(m.eusync, m.eusyncAsked, m.handSlow, m.platform.deviceWord)
 
     @Test fun wrongFiguresEndItOnBothAndNothingCrosses() {
         val cloud = Cloud(); val c = computer(cloud); val (p, _, got) = phone(cloud)

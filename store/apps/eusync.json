@@ -192,6 +192,7 @@
   {
    "date": "2026-12-23",
    "items": [
+    "On the phone, the run log now says each time eusafe asks for its vault to be carried, and what that run did.",
     "On a computer whose desktop can show no tray icon at all, eusync's window says so, and closing it stops eusync. Before, it was minimised and went on. With a tray, nothing changes: its icon says it is running, and Quit is in its menu."
    ]
   },

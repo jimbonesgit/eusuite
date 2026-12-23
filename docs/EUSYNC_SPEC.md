@@ -714,3 +714,24 @@ long the first look after the update takes there, the phone's streamed hash
 itself, which is compiled and not run); an SD
 card; a real Drive or WebDAV server; eusync and an app running together as
 programs.
+
+## 15. An app's ask is answered "running"; the one who asks must ask again (2026-12-23)
+
+eusafe's `vault` op (eu-common `VaultCarry`, answered by `VaultAsk` on both devices) with `carry` queues a run
+and returns at once: the phone's door queues expedited work (`EusyncWorker.vaultNow`, one waiting at most), the
+computer's socket bumps `DeskVault.vaultRequests` for the window's collector. The answer therefore says
+`running: true`, every time. It is a statement about that moment. A caller that keeps it and reads it later
+("unless it is already at it") never asks again: that was eusafe's hand-over on a phone, 2026-12-23
+(docs/EUSAFE.md §14.36). The rule for any caller: `running` is believed only from an answer to `state` taken
+just now.
+
+What an asked vault run is: the vault pass and nothing else (`VaultPass.run`), both ways, the folders listed
+every time (the record's root, `eusuite/`, `eusuite/eulock/`, the vault's folders; about six requests, no
+transfer when nothing moved). It asks no changes feed and takes no skip. On the phone it is not held by the open
+screen or the pause, waits out a run in flight, and never retries on its own lane. Since 2026-12-23 the phone's
+run log says each ask ("a run for its vault queued", or "not queued: one is already waiting to start") and what
+each asked run did.
+
+Not tried: the phone's half of this on a phone or an emulator. No test here runs the door's call or the work
+queue; `HandoverFlowTest` (eusafe-desktop) runs `VaultAsk` itself over a host that queues and says "running" as
+the real ones do.

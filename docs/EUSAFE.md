@@ -4588,3 +4588,112 @@ left; with eubrowser's filling on, the icon is in the bar, closing puts the wind
 and Quit eusafe, Open brings the window back, the tray switched off brings the window back by itself, and Quit
 ends it. **Not tried**: Jim's own desktop, a login start, a vault that is open, the unlock for eubrowser going to
 the tray, the SSH agent's start.
+
+### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
+
+**What happened.** Jim, on his phone (the new device) and his computer (the one with the vault), release
+2026-12-23, both apps open: "6 figures initially never appeared, just says waiting for it ... manual quick sync
+and 6 figures appear ... computer still never shown a box to type into. manual quick syncs again on phone and it
+arrives. entered, desktop says sent. manual quick sync on phone again and im in. so seems clear that phone just
+wasnt doing its syncs as it claimed to be." The computer's side worked by itself each time. Every step on the
+phone's side, in both directions, needed Quick sync pressed in eusync.
+
+**The cause** (one line of eusafe; eusync on the phone did what it was asked, once). A hand-over asks eusync to
+carry through `handCarry()`, which read: ask "unless it is already at it", `eusync?.running != true`. `eusync`
+is the last answer eusync gave to anybody in eusafe. Every answer to "carry" says running: the run was queued a
+moment before (the phone: `VaultDoor.vaultRunning` = a job of `eusync-vault` not finished; the computer:
+`DeskVault.asked > 0`). So after the first ask the model held "running" until something asked again how it
+stands. On the computer's page something does: `EusyncStanding` follows eusync every 8 seconds or less
+(`followEusync`), which is why its asks went on, every 10 seconds, and it worked. On the phone's page (Bring
+eusafe here, `RecoverScreen`) the only loop that asks stops once the vault is there, and there is no
+`EusyncStanding`. So on the new device **the first ask of a hand-over was also the last**:
+
+| Trip | Who writes, where | What carried it on 23 December |
+|---|---|---|
+| 1. the phone's ask | eusafe, `files/carry/handover/new.json` | the hand-over's first (and only) ask: left by itself |
+| 2. the computer's key | eusafe, `~/.local/share/eusafe/carry/handover/have.json` | sent by itself; fetched on the phone only by a pressed Quick sync (or the 15-minute timed pass) |
+| 3. the phone's reveal | eusafe, `new.json` again | only a pressed Quick sync |
+| 4. the computer's sealed answer | eusafe, `have.json` again | sent by itself; fetched on the phone only by a pressed Quick sync |
+
+Left alone, trips 2 to 4 each waited for the phone's timed pass (asked for every 15 minutes, later when Android
+holds it): three of them do not fit in the hand-over's ten minutes (`Handover.SESSION_MS`), nor the reveal and
+the answer in the two minutes the figures have (`FIGURES_MS`). As built it could not complete between a phone
+and a computer without pressing.
+
+**Why no test saw it.** `HandoverFlowTest` gave each device an eusync that ran the pass inside the ask and
+answered "not running" every time. No eusync does that: both real ones queue a run and answer "running". And the
+test's phone never had the page's own asking pattern.
+
+**What was looked at and is not the cause** (read 2026-12-23, so the next reader need not): the phone's door lets
+`handover/` through (it is not `with/`, the one part ever kept out; `handoverDir()` sets the vault's wish, which
+opens the door whole); both files are far under the door's 512 KB; the ask is a real call to eusync's family
+door, which queues expedited work (`EusyncWorker.vaultNow`) that runs the same vault pass Quick sync runs
+(`RoomSync.syncVault` → `VaultPass.run`), both ways, listing the folders on Drive each time (no cheap look, no
+"nothing changed" shortcut: the pass is scoped and never skips); that work is not held by the eusync screen
+being up, nor by the pause; it never goes on WorkManager's retry ladder. The files travel in the record's own
+folder on Drive, `eusuite/eulock/handover/`, with the vault. Each file has one writer, so no both-changed copy
+is made of it in the ordinary case. `CarriedFile` and the size-and-time rule (§14.33, eusync's spec §14) are
+sound here: a file written "now" is read and compared, never skipped.
+
+**Built.**
+1. `LockModel.handCarry()`: a "running" is asked about again (how it stands, no run) before it is believed,
+   once a turn at most; then eusync is asked to carry. A run in flight when a step was written is looked at again
+   two seconds later, not ten, so the step leaves with the next run and not the one after. The answer says
+   whether it asked, and only then does the ten-second clock start again.
+2. Lighter while nothing happens: every 10 seconds for three minutes after the last message, then every 20.
+3. `handSlow`: eusync has had a run going, or waiting to start, for more than 45 seconds on end while a hand-over
+   waits. The waiting pages (both sides, all steps) then say, with an Open eusync button, one of:
+   - "eusync on this phone does not answer, so nothing is carried between your devices. Open eusync and press
+     Quick sync, then come back here: this goes on from where it is."
+   - "eusync on this phone carries no record yet, so it cannot carry this. Open it and join the folder your
+     eumeter record is in."
+   - "eusync on this phone could not carry this step: (its reason). Open eusync and press Quick sync, …"
+   - "eusync on this phone was asked and has not finished. Android may be holding it back to save battery, or it
+     is in the middle of a long sync. Open eusync and press Quick sync, …"
+   Nothing is shown while eusync is carrying as asked.
+4. eusync on the phone writes eusafe's asks into its run log (queued, or "one is already waiting to start") and
+   what each asked run did, so the next time the question is "did the ask arrive", the log answers it.
+
+**What it costs.** Each ask is one vault pass: a listing of the record's root, `eusuite/`, `eusuite/eulock/` and
+each folder of the vault (about six requests to Drive, no transfer when nothing moved). A hand-over that waits
+its whole ten minutes makes about forty such passes on each device, some 250 small requests; one that goes
+through makes about ten. Google's limit is in the thousands a minute; this is nowhere near it. On the phone each
+ask is a short piece of expedited work; Android gives an app a daily allowance of those and runs the rest as
+ordinary work, which it may delay: that is the fourth line above. Only while a hand-over is under way; nothing
+is added to any schedule.
+
+**Not built, and why.** One request in place of six, by asking Drive's changes feed first (eusync's cheap look):
+the feed is only believed under its four belts, a person's own "Look again" must always look in the folders, and
+an eusync older than the eusafe asking would answer a new word by doing nothing. It needs a word of its own in
+`VaultCarry` and both eusyncs updated first. Question for Jim: docs/FOR_JIM_DECISIONS.md.
+
+**Everything else eusafe asks of eusync, read for the same fault.** None has it: each either asks once and shows
+a page that follows eusync, or waits in a loop that asks how it stands.
+- *Keep it with eusync / Sent*: asked at once; the page follows. Sent within the run (seconds), no press needed.
+- *A changed or new password*: eusafe does not ask eusync at all on a save, and never did. It leaves with
+  eusync's next run on that device (the timed pass: 15 minutes asked for, later when Android holds it; or a
+  press) and arrives with the other device's next run. Honest wait without pressing: up to about half an hour,
+  usually less; with Quick sync on each, seconds. Whether a save should ask: a question for Jim.
+- *Shared through a room*: the same, and never with a pressed Quick sync (the people pass rides the timed and the
+  full runs only).
+- *Travel, Remove this device*: each asks, then waits on eusync's answer in a loop of its own. No press needed.
+
+**Tested.** `HandoverFlowTest` now gives each device eusync's own `VaultAsk` over a host that queues a run on a
+thread of its own and says "running" until it ended, as both real ones do, and its phone asks as the page does.
+New: `everyStepIsAskedForAlsoWhenEusyncLastSaidRunning` (eusync's last answer before the hand-over is "running",
+as on the phone; under the old rule no run is asked for after that, so the ask never leaves and the figures never
+come: by reading, the test was not run against the old rule) and `aRunThatDoesNotStartIsSaid`. Six tests, passed.
+
+**Never tried.** A phone or an emulator: the door's call, WorkManager and Android's own delays are not in any
+test here. The modules have no Robolectric; a JVM test cannot run the provider or the work queue. What would: the
+emulator's eusafe and eusync (debug builds) against a stand-in Drive on 10.0.2.2 and a computer's two programs
+in a throwaway home. That needs a debug-only stand-in for Google's sign-in and address in the phone's eusync,
+which is proposed in the decisions and not built.
+
+**A fresh hostile read of this change.** *Can another app make eusync run?* No more than before: the door
+answers `vault` to eusafe's package alone, as Android names the caller; nothing here adds a caller or a method.
+*Can eusafe be made to ask without end?* The asks stop with the hand-over (ten minutes, or the page left); while
+eusync says "running" only its standing is asked, once every two seconds, which reads eusafe's own folder and no
+network. *Anything running with the vault locked that did not before?* The new device has no vault open by
+design; the device that has it still stops at the first turn after a lock. *Does the page say more than it
+should?* eusync's own reason is shown as eusync gave it, as `EusyncStanding` already does.
