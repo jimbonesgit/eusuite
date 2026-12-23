@@ -146,6 +146,9 @@ fun main(args: Array<String>) {
     run(args)
 }
 
+/** How long an eufiles with no window and nothing lent may go on: a moment after its last lent folder came home, a minute after a start that led to nothing. */
+internal fun windowlessWait(everLent: Boolean): Long = if (everLent) 1_500L else 60_000L
+
 private fun run(args: Array<String>) = application {
     // X11 WM_CLASS pinned to "eufiles" so the dock matches the desktop entry —
     // the family's reflection fix, and like theirs it MUST run inside
@@ -178,10 +181,15 @@ private fun run(args: Array<String>) = application {
     }
     // started only to lend (windowWanted): done once nothing is lent any more and no window was asked for
     val everLent = remember { androidx.compose.runtime.mutableStateOf(false) }
+    // NEVER LEFT RUNNING OUT OF SIGHT (docs/FAMILY_UI.md §22): one started without a window (to lend a folder, or by the
+    // bus in GNOME Files' place) that a minute later has lent nothing and been asked for no window ends, as eumeter's
+    // does. Until 2026-12-23 only one that had lent something ever ended: the other stayed for good, with nothing on screen.
     androidx.compose.runtime.LaunchedEffect(ownerTabs.lent.size, windowWanted.value) {
         if (ownerTabs.lent.isNotEmpty()) everLent.value = true
-        else if (everLent.value && !windowWanted.value) { kotlinx.coroutines.delay(1500); if (ownerTabs.lent.isEmpty() && !windowWanted.value) close() }
+        else if (!windowWanted.value) { kotlinx.coroutines.delay(windowlessWait(everLent.value)); if (ownerTabs.lent.isEmpty() && !windowWanted.value) close() }
     }
+    // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+    com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { close() } }
     androidx.compose.runtime.key(oneBar.value) {
     Window(
         onCloseRequest = close,

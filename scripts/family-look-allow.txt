@@ -119,3 +119,10 @@ emdash | eureferences/src/main/kotlin/com/eumeter/eureferences/shared/StylePages
 
 # ── a bar that is not a title bar (Jim, 2026-12-22: "as recommended") ──────────────────────────────────────────────
 topbar | app/src/main/kotlin/com/eumeter/app/ui/screens/note/NoteEditorScreen.kt | * | the note editor's tool row: a strip of tools with the note's name in it, not a page's title bar; left as it is by Jim's answer
+
+# ── a window not wanted, where nobody is left hunting (§22; Jim, 2026-12-23) ───────────────────────────────────────
+unseen | desktop/src/main/kotlin/com/eumeter/desktop/Main.kt | windowWanted.value = false | eumeter with no window only while a tab of its own stands in another family app's window (seen and closed there), or for a minute after a start made to lend one; then it ends (Main.kt, the LaunchedEffect under it)
+unseen | desktop/src/main/kotlin/com/eumeter/desktop/ui/App.kt | windowWanted.value = false | the same: the window's last tab went to another app's window, where it is seen; eumeter ends once it comes home or is closed there
+unseen | desktop/src/main/kotlin/com/eumeter/desktop/store/EusyncCall.kt | "--hidden" | starts eusync, not eumeter: eusync is in the tray from then on, with Quit in its menu, and where there is no tray its window opens
+unseen | desktop/src/main/kotlin/com/eumeter/desktop/store/DesktopBell.kt | "--hidden" | starts eumessages, not eumeter: eumessages is without a window only into its tray icon (eumessages-desktop Stay.kt); otherwise its window opens
+unseen | eufiles-desktop/src/main/kotlin/com/eumeter/eufiles/desktop/Main.kt | windowWanted.value = false | eufiles started to lend a folder, or by the bus in GNOME Files' place: a minute later with nothing lent and no window asked for it ends (windowlessWait); a lent folder is seen in the other app's window

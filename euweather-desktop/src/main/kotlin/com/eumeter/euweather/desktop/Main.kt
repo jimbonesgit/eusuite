@@ -121,6 +121,7 @@ fun main(args: Array<String>) {
     // `--hidden` (the login autostart, Settings › Tray icon): straight into the tray, no window — when there is a tray to go to
     val hidden = "--hidden" in args && TrayRun.on
     windowOpen.value = !hidden
+    com.eumeter.desk.ScreenLock.note = DeskTray::note
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euweather") { com.eumeter.look.EuTide.enabled = it }
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
@@ -152,6 +153,8 @@ private fun run(startedHidden: Boolean) = application {
     // ── THE TRAY (TrayRun, DeskTray): while its switch is on, an icon with the weather at home and a menu ──
     val trayHost = remember { DeskHost(DeskBack(), deskStore) }
     val quit = { javax.swing.SwingUtilities.invokeLater { pageTabs.quit { exitApplication() } } }
+    // asked on the family socket (euinstaller, for an update that waits): what shows of it, and its own Quit (eu-desk FamilyQuit)
+    remember { com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = windowOpen.value || pageTabs.away, tray = TrayRun.up) }; com.eumeter.desk.FamilyQuit.way = { quit() }; 0 }
     val panel = remember {
         TrayPanel(deskStore, trayHost, onOpen = ::showWindow, onSettings = { wantedPage.value = SETTINGS_PAGE; showWindow() }, onQuit = { quit() }, memory = PanelMemory.InPrefs(deskEnv.prefs))
             .also { trayPanel = it }
@@ -180,7 +183,7 @@ private fun run(startedHidden: Boolean) = application {
         var unlockedFor = 0L
         while (unlockedFor < TRAY_GONE_MS) {
             delay(TRAY_LOOK_MS)
-            unlockedFor = if (withContext(Dispatchers.IO) { ScreenLock.locked() }) 0L else unlockedFor + TRAY_LOOK_MS
+            unlockedFor = if (withContext(Dispatchers.IO) { com.eumeter.desk.ScreenLock.locked() }) 0L else unlockedFor + TRAY_LOOK_MS
         }
         if (!windowOpen.value) { DeskTray.note("tray: gone ${TRAY_GONE_MS / 1000} s with the screen unlocked, the window comes back"); showWindow() }
     }

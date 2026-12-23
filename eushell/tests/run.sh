@@ -2,7 +2,8 @@
 # Family apps as built, with eushell, on an invisible desktop of their own: do tabs really go from one program's window
 # into another's? (docs/SHARED_TABS.md)
 #   scripts/gb :desktop:packageDeb :euhome-desktop:packageDeb :eustudio-desktop:packageDeb :eusync-desktop:packageDeb
-#   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py)
+#   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py;
+#   EUT_PLAY=closes: closing a window closes the app, closes.py, after scripts/gb :eumessages-desktop:packageDeb and :eusafe-desktop:packageDeb)
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
 # is no network, and it all ends with the command.
 # Its programs are its own too (--unshare-pid, 2026-12-22): tabs.py ends "euhome" by name, and without this the name
@@ -14,7 +15,10 @@ if [ -z "${EUT_IN:-}" ]; then
   OUT="$(realpath -m "${1:-$(mktemp -d)}")"; mkdir -p "$OUT"
   # (the packages themselves, unpacked: what is installed is what is tested)
   IN="$(mktemp -d)"; trap 'rm -rf "$IN"' EXIT
-  apps=(); for a in eumeter:desktop euhome:euhome-desktop eustudio:eustudio-desktop eusync:eusync-desktop; do
+  # (EUT_PLAY=closes, closes.py: closing a window closes the app, docs/FAMILY_UI.md §22; its own two programs)
+  which="eumeter:desktop euhome:euhome-desktop eustudio:eustudio-desktop eusync:eusync-desktop"
+  [ "${EUT_PLAY:-}" = closes ] && which="eumessages:eumessages-desktop eusafe:eusafe-desktop"
+  apps=(); for a in $which; do
     n="${a%%:*}"; deb="$(ls -t "$REPO/${a#*:}/build/compose/binaries/main/deb/${n}"_*.deb 2>/dev/null | head -1)"
     [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
     dpkg-deb -x "$deb" "$IN"

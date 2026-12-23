@@ -274,8 +274,8 @@ class SshAgent(
 /**
  * EUSAFE STARTED WITH THE COMPUTER, for the SSH agent (docs/EUSAFE.md §14.26): an entry in `~/.config/autostart`
  * (eu-desk [com.eumeter.desk.Autostart], as eusync's own) that runs the installed program with [ARG]. Written when
- * the agent is switched on, taken away when it is switched off or the person says so. Started so, eusafe makes no
- * window and stays locked; the agent brings the window up for the unlock when a key is first asked for.
+ * the agent is switched on, taken away when it is switched off or the person says so. Started so, eusafe is in the
+ * tray with no window (never out of sight: with no tray its window comes up, SafeStay) and stays locked; the agent brings the window up for the unlock when a key is first asked for.
  */
 internal object AtLogin {
     const val ARG = "--hidden"
@@ -344,7 +344,7 @@ fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
     if (!bridge.settings.sshAgent) return
     val installed = remember { AtLogin.launcher()?.let(AtLogin::exec) != null }
     SwitchRow("Start eusafe when you log in", atLogin, enabled = installed || atLogin,
-        detail = if (installed) "Out of sight and locked, so that ssh and git find it without you opening it first. Its window comes up to be unlocked when a key is first asked for."
+        detail = if (installed) "In the tray and locked, so that ssh and git find it without you opening it first. Its window comes up to be unlocked when a key is first asked for. On a desktop with no tray its window opens instead."
             else "Only an eusafe installed on this computer can be started at login; this one was started another way.") { on ->
         AtLogin.set(on); atLogin = AtLogin.isOn()
     }

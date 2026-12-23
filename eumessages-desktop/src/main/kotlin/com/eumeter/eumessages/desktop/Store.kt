@@ -378,7 +378,7 @@ class Store(val home: File) {
     fun arrivals(from: Long, to: Long): List<Pair<Long, String>> = arrivalRows(from).filter { it.time < to }.map { it.time to it.pkg }
 
     /** Closing the window leaves eumessages listening. */
-    var stayListening: Boolean get() = pref("stay", "1") == "1"; set(v) = setPref("stay", if (v) "1" else "0")
+    // ("stay", until 2026-12-23 "keep listening when the window is closed", is read once more by StayChoice and no longer written)
 
     /** The program a source's messages last came from (its executable), for bringing its window forward. */
     fun exeOf(pkg: String): String = pref("exe.$pkg")

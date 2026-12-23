@@ -107,6 +107,9 @@ class DesktopPlatform(
     override var lockOnClose: Boolean
         get() = bridge?.settings?.lockOnClose == true
         set(on) { bridge?.update { it.copy(lockOnClose = on) } }
+    /** Where eusafe's tray icon is (null: none wanted); set by the running program (SafeStay), null in the tests. */
+    var tray: (() -> com.eumeter.desk.FamilyTray.State?)? = null
+    override val closeWords: String? get() = SafeStay.words(bridge?.settings?.staysOn == true, tray?.invoke())
 
     override val fillName = "Filling in eubrowser"
     override val fillAbout = "eubrowser fills your usernames and passwords from eusafe, and offers to save new ones."
@@ -618,11 +621,36 @@ fun main(args: Array<String>) {
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
             }
         }
+        // WITH ITS WINDOW CLOSED EUSAFE IS IN THE TRAY, OR IT IS NOT RUNNING (SafeStay; docs/FAMILY_UI.md §22). Wanted
+        // exactly while something the person switched on needs eusafe to stay (eubrowser's filling, the SSH agent, the
+        // terminal command). A window that would be out of sight without the icon comes back; the short stay after a
+        // quick find started by the key alone (below: until the copy is cleared, then it ends) is not that.
+        var trayState by remember { mutableStateOf<com.eumeter.desk.FamilyTray.State?>(null) }
+        val staysNow = SafeStay.closeHides(bridge.settings.staysOn, trayState)
+        val staysRef = androidx.compose.runtime.rememberUpdatedState(staysNow)
+        val stay = remember {
+            com.eumeter.desk.StayTray("eusafe", mark = { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) },
+                onOpen = { javax.swing.SwingUtilities.invokeLater { awayAfter = false; visible = true; raised++ } },
+                onQuit = { javax.swing.SwingUtilities.invokeLater { platform.quit() } },
+                hidden = { !visible && !finding && !findWanted && !(forFind && !staysRef.value) },
+                note = { System.err.println("eusafe $it") },
+                onState = { s -> javax.swing.SwingUtilities.invokeLater { trayState = s } },
+                // at login the desktop's tray may come after eusafe
+                firstMs = if (hidden) 60_000 else 5_000)
+        }
+        platform.tray = { trayState }
+        LaunchedEffect(bridge.settings.staysOn) { val on = bridge.settings.staysOn; withContext(Dispatchers.IO) { stay.set(on) } }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            // what shows of it, and its own Quit, for whoever asks on the family socket (euinstaller, for an update that waits)
+            com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = visible || finding, tray = stay.up) }
+            com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { platform.quit() } }
+            onDispose { stay.close() }
+        }
         // Unlocked for eubrowser, and for nothing else: the window goes, eubrowser is in front again with its list, as a
         // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
         LaunchedEffect(model.screen) {
             if (awayAfter && model.screen !is LockModel.Screen.Loading) {
-                if (model.screen is LockModel.Screen.Open && (bridge.settings.staysOn) && model.wanted == null && model.pairAsk == null && model.sshAsk == null && model.secretAsk == null) visible = false
+                if (model.screen is LockModel.Screen.Open && staysNow && model.wanted == null && model.pairAsk == null && model.sshAsk == null && model.secretAsk == null) visible = false
                 if (model.screen !is LockModel.Screen.Locked) awayAfter = false
             }
         }
@@ -632,14 +660,15 @@ fun main(args: Array<String>) {
             if (findWanted && model.screen !is LockModel.Screen.Loading) {
                 if (model.screen is LockModel.Screen.Open) {
                     findWanted = false; finding = true; findShown++
-                    if (hideAfterFind) { hideAfterFind = false; visible = false }
+                    // (back out of sight only into the tray, or for the key's own short run; else the window stays)
+                    if (hideAfterFind) { hideAfterFind = false; if (staysNow || forFind) visible = false }
                 } else { if (!visible) hideAfterFind = true; visible = true; raised++ }
             }
             if (finding && model.screen !is LockModel.Screen.Open) finding = false
         }
         // Started by the key alone, with nothing else keeping eusafe going: it ends once the copy has been cleared.
-        LaunchedEffect(finding, visible, findWanted) {
-            if (!finding && !visible && !findWanted && !bridge.settings.staysOn) {
+        LaunchedEffect(finding, visible, findWanted, staysNow) {
+            if (!finding && !visible && !findWanted && !staysNow && forFind) {
                 kotlinx.coroutines.delay(((model.record?.clipSeconds ?: 45) + 3) * 1000L)
                 platform.quit()
             }
@@ -669,11 +698,13 @@ fun main(args: Array<String>) {
         // the idle lock counts with no window to count in, too
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); model.tick() } }
         Window(
-            // While eubrowser may fill from eusafe, closing the window puts it away and eusafe goes on in the
-            // background, locking by its own rules (or at once, where the person set that); otherwise it quits.
+            // CLOSING THE WINDOW QUITS. Only while eubrowser may fill from eusafe (or the SSH agent or the terminal
+            // command is on) AND eusafe's icon is in the tray does closing put the window away and eusafe go on, there,
+            // locking by its own rules (or at once, where the person set that). Until 2026-12-23 it went on with
+            // nothing on screen at all (SafeStay).
             onCloseRequest = {
                 awayAfter = false   // (closed instead of unlocked: opened again later, it is the person's window and stays)
-                if (bridge.settings.staysOn) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
+                if (staysNow) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
                 else platform.quit()
             },
             visible = visible,
@@ -708,7 +739,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     if (s.enabled) {
         if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")
         else Hint("Click a login box in eubrowser and pick the login. Signing in somewhere new offers to save it here. Logins come only while " +
-            "eusafe is unlocked; closing this window keeps it ready in the background, and it locks by itself as set under This computer.")
+            "eusafe is unlocked; with its window closed it stays ready in the tray, where its icon has Open and Quit, and it locks by itself as set under This computer.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
         SwitchRow("Suggest a password in new-password boxes", s.suggest,

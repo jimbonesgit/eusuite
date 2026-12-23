@@ -129,6 +129,9 @@ fun main(args: Array<String>) {
             exitApplication()
         }
         val owner = FamilyDoor.owner
+        // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit):
+        // every open editor saved first, as closing the window does; a tab standing in another app comes home with it
+        com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { if (owner.lent.isNotEmpty()) runCatching { owner.quitting(false) }; end() } }
         // A TAB OF EUMETER'S STANDS IN ANOTHER APP: closing this window closes what is in this window (docs/SHARED_TABS.md
         // §25), and that tab is not. The window goes; eumeter goes on until that tab is closed or comes home.
         val closeWindow: () -> Unit = {

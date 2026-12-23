@@ -245,13 +245,38 @@ Permissions: INTERNET, REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_AC
 check waits for an unmetered network; Android requires it for that), RECEIVE_BOOT_COMPLETED (the daily check kept
 across restarts), POST_NOTIFICATIONS (asked only when switched on).
 
+## An update that waits for its app (computer, 2026-12-23)
+
+An app that is running is never updated under itself: its new build is staged and goes on once the app is closed
+(docs/DESKTOP_UPDATES.md). Jim, 2026-12-23: eumessages had gone on for three days with no window and no icon, and
+"Ready, waiting for the app to be closed" left him with nothing on screen to close. Two things follow.
+
+- **The row says what is still running.** euinstaller asks the app on its family socket (eu-desk `FamilyQuit`:
+  `hello` says whether it has a window and whether its tray icon shows): "eumessages is still running, with no
+  window", "eusync is still running, in the tray", "euview is open". An app from before that day says nothing of
+  itself: "… is still running. Open it, then quit it from its own menu". Nothing answering for this person: the
+  plain "Goes on when you close …" (the helper counts every account's programs; the socket is this person's).
+- **Quit and update.** The button asks the app to quit, by its own Quit on its socket: it saves what it holds
+  (eumeter its open editors, eusafe locks and clears what it copied), its tabs go home, and it ends itself. Never
+  a kill, never as root; the socket is the person's own, so whoever can ask could already close it. The helper,
+  which looks every two seconds, then puts the update on, and the row follows for twenty seconds. What is said
+  after: it has quit and its update goes on (and, for one that was in the tray, that it is started again from the
+  menu: nothing is ever relaunched); it cannot be asked (a version from before: open it and use its own Quit, or
+  log out); it said yes and is still there (it may be asking something in its window).
+
+Since the same day no family program stays running where it cannot be seen (docs/FAMILY_UI.md §22), so the
+first case should not come up again; the row and the button stay for the tray apps and for a window left open
+on another workspace.
+
 ## Tests
 
 - `scripts/gb :euinstaller:testDebugUnitTest`: the list's signature (made with openssl, as a release's), a changed
   list, another key, an older list, other packages, plain http; what is offered; the signer rule; what Android will
   ask (`AskingTest`: the floors, another installer, itself, euhome's level 32, the quiet line, new permissions).
 - `scripts/gb :euinstaller-desktop:test`: the window's side on a throwaway folder: what this computer has, a list not signed,
-  opening on what was known, the helper's words. `StoreShotsTest` draws the store for its own page.
+  opening on what was known, the helper's words; an update that waits: a made-up app on a socket of the test's own
+  is named as running with no window, asked to quit and gone, one from before is named and cannot be asked, and
+  with nothing answering the plain words stay. `StoreShotsTest` draws the store for its own page.
 - `scripts/desktop-updates/test_fetch.sh`: the computer's fetch on a throwaway tree with a key of its own and file://
   addresses: staged when newer, not when not installed, not over a newer local build, not over the same source; a bad
   signature, a wrong file and an older list refused; off and on; get, remove, and what `do` lets through (29). `scripts/desktop-updates/test.sh` still passes (48).

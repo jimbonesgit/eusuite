@@ -2169,6 +2169,8 @@ private fun runApp(args: Array<String>) = application {
     // tray at all gets Java's plain icon, and where even that cannot stand, the window:
     // at login only after a good while, because the desktop's tray may come after eusync.
     var plainTray by remember { mutableStateOf(false) }
+    // the family's icon is in the tray right now (DeskTray says so each time it changes)
+    var trayUp by remember { mutableStateOf(false) }
     val nearbyOn = com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState().value.let { com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on }
     val toggleWindow = { if (pageTabs.away) { windowVisible = true; pageTabs.needed() } else windowVisible = !windowVisible }
     val sendClipboard = { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard(); Unit }
@@ -2185,8 +2187,13 @@ private fun runApp(args: Array<String>) = application {
         onQuit = { pageTabs.quit { exitApplication() } },
         onSendClipboard = sendClipboard,
         onSendFile = sendFiles,
-        onNoTray = { none -> plainTray = none; if (!none) noTrayAtAll = false },
+        onNoTray = { none -> plainTray = none; trayUp = !none; if (!none) noTrayAtAll = false },
     )
+    // asked on the family socket (euinstaller, for an update that waits): what shows of it, and its own Quit (eu-desk FamilyQuit)
+    remember {
+        com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = windowVisible && !pageTabs.aside || pageTabs.away, tray = trayUp || (plainTray && !noTrayAtAll)) }
+        com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { pageTabs.quit { exitApplication() } } }; 0
+    }
     if (plainTray) {
         // Guarded end to end (PlainTray.kt): an icon that cannot be drawn never ends eusync.
         PlainTray(

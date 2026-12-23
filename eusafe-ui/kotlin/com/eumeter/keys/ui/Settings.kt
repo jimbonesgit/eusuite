@@ -350,6 +350,7 @@ fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = 
         var onClose by remember { mutableStateOf(p.lockOnClose) }
         SwitchRow("Closing the window locks it", onClose) { p.lockOnClose = it; onClose = it }
     }
+    p.closeWords?.let { Hint(it) }
 
     }
     Landing("Clear copies after") {

@@ -253,7 +253,8 @@ fun main(args: Array<String>) {
     val mail = DeskEumail(store)
     // a Mark all read whose Undo time passed while eumessages was closed goes now; the rest when theirs comes
     DeskHeldRead.resume(store, bus, link, mail)
-    val shown = mutableStateOf("--hidden" !in args)
+    // `--hidden` (the login autostart) is without a window only into the tray (Stay.kt): never a start nobody can see
+    val shown = mutableStateOf("--hidden" !in args || !StayChoice.wanted(store, Hand.startsAtLogin))
     val raise = mutableStateOf(0)
     val wanted = mutableStateOf<Long?>(null)
     /** A family link to a conversation (eu://eumessages/thread/<pkg>|<key>), by that app's own key. */
@@ -300,6 +301,13 @@ fun main(args: Array<String>) {
     linkArg?.let { openLink(it) }
     bus.onOpen = { wanted.value = it; shown.value = true; raise.value++ }
     val keys = WindowKeys()
+    // LISTENING WITH THE WINDOW CLOSED IS IN THE TRAY OR NOT AT ALL (Stay.kt; docs/FAMILY_UI.md §22)
+    var quitNow: () -> Unit = {}
+    val stay = Stay(store, startedHidden = !shown.value, startsAtLogin = { Hand.startsAtLogin },
+        hidden = { !shown.value && !pageTabs.away },
+        open = { shown.value = true; raise.value++ }, quit = { quitNow() })
+    // what shows of it, and its own Quit, for whoever asks on the family socket (euinstaller, for an update that waits)
+    com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = shown.value || pageTabs.away, tray = stay.up) }
     application {
         // WM_CLASS "eumessages" before the first window maps, so the dock shows the app's own entry from the start
         // (the desktop entry's StartupWMClass) rather than a stranger named after the main class (the family's fix)
@@ -309,23 +317,21 @@ fun main(args: Array<String>) {
                 tk.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(tk, "eumessages")
             }
         }
-        // what is in the window closes with it, listening on or not (docs/SHARED_TABS.md §25)
+        val quit: () -> Unit = { pageTabs.quit { exitApplication() } }
+        quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+        // (the icon is made in here, never before: a picture read back in main() would wake AWT before Compose has set the display's scale)
+        androidx.compose.runtime.remember { stay.start(); 0 }
+        com.eumeter.desk.FamilyQuit.way = quitNow
+        // CLOSING THE WINDOW QUITS. Only with the person's tray switch on AND the icon in the tray at this moment does
+        // eumessages go on, there (Stay.kt). What is in the window closes with it either way (docs/SHARED_TABS.md §25).
         val closeWindow: () -> Unit = {
-            if (store.stayListening) pageTabs.windowClosing {
-                shown.value = false
-                // THE WINDOW IS GONE BUT eumessages IS NOT (there is no tray icon): said once, the first time, by the
-                // only thing still on screen — a notification of its own. Off the window's thread (it runs gdbus).
-                if (store.pref("told.stays") != "1") {
-                    store.setPref("told.stays", "1")
-                    Thread({ bus.tell("eumessages is still listening", "Its window is closed; messages keep arriving. Open it again from the apps menu. To stop it: the gear, then Quit eumessages.") }, "eumessages-told").apply { isDaemon = true }.start()
-                }
-            } else pageTabs.quit { exitApplication() }
+            if (stay.closeHides) pageTabs.windowClosing { shown.value = false } else quit()
         }
         closedThere = { javax.swing.SwingUtilities.invokeLater { closeWindow() } }
         // its page lent to another family app: drawn there, in a window of its own (eu-look/desktop OnePageTabs)
         val lentKeys = remember { WindowKeys() }
         com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eumessages-icon.png")) {
-            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = lentKeys, later = later)
+            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = quit, mail = mail, keys = lentKeys, later = later, stay = stay)
         }
         Window(
             onCloseRequest = { closeWindow() },
@@ -339,11 +345,14 @@ fun main(args: Array<String>) {
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eumessages"); onDispose { m.close() } }
             LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
             androidx.compose.runtime.CompositionLocalProvider(LocalFrame provides window) {
-                com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = { pageTabs.quit { exitApplication() } }, mail = mail, keys = keys, later = later) }
+                com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = quit, mail = mail, keys = keys, later = later, stay = stay, inSight = shown.value) }
             }
         }
     }
 }
+
+/** Settings › Where messages come from: the tray switch (Stay.kt). */
+internal const val STAY_TITLE = "Keep listening in the tray when the window is closed"
 
 /** Asked to open a conversation that is not here: no row has this id, so the window says "no longer here". */
 private const val GONE = -1L
@@ -395,6 +404,8 @@ fun App(
     later: DeskLater? = null,
     /** eushell answers on this session (it can hold a program's window here). Asked off the window's thread; a stand-in in tests. */
     eushell: () -> Boolean = { com.eumeter.desk.EuShell.here() },
+    /** The tray switch and its icon (Stay.kt); null = none (tests of other things). [inSight]: this window is on screen. */
+    stay: Stay? = null, inSight: Boolean = true,
 ) {
     val look by Look.state.collectAsState()
     var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else if (startNew) Pane.New else startOpen?.let { Pane.Thread(it, startFind) } ?: Pane.None) }
@@ -412,6 +423,13 @@ fun App(
             val there = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.conv(wanted) != null }
             if (there) pane = Pane.Thread(wanted) else chips.say("That conversation is no longer here.")
             taken()
+        }
+    }
+    // someone who had "keep listening" the old way is told once, in the window and only when it is on screen, what changed
+    LaunchedEffect(inSight) {
+        if (inSight && stay != null && StayChoice.changeDue(store)) {
+            kotlinx.coroutines.delay(1_500)   // (the icon has said by now whether it is in the tray)
+            chips.say(StayChoice.changedWords(stay.up)); StayChoice.changeSaid(store)
         }
     }
     // a held Mark all read that eumail did not take when its time came: said here (DeskHeldRead has no screen)
@@ -501,7 +519,7 @@ fun App(
                                 // fresh at each opening: the groups, no search
                                 val pages = com.eumeter.look.rememberEuSettingsState(open = settingsAt?.let { "linked" }, focus = settingsAt)
                                 androidx.compose.runtime.DisposableEffect(pages) { settingsPages = pages; onDispose { if (settingsPages === pages) settingsPages = null } }
-                                SettingsPane(store, bus, link, mail, quit, pages, openMirror = { pane = Pane.Mirror }, openImport = { pane = Pane.Import(it) }, close = { pane = Pane.None })
+                                SettingsPane(store, bus, link, mail, quit, stay, pages, openMirror = { pane = Pane.Mirror }, openImport = { pane = Pane.Import(it) }, close = { pane = Pane.None })
                             }
                             Pane.Mirror -> DeskMirror(store, open = { pane = Pane.Thread(it) }, step = { mirrorStep[0] = it }, back = { settingsAt = null; pane = Pane.Settings })
                             is Pane.Program -> ProgramPane(store, p.pkg, back = if (p.back != null) "Back to the conversation (Esc)" else "Back to eumessages (Esc)",
@@ -1741,7 +1759,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) 
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, pages: com.eumeter.look.EuSettingsState, openMirror: () -> Unit = {}, openImport: (DeskImport.Read) -> Unit = {}, close: () -> Unit) {
+private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, stay: Stay?, pages: com.eumeter.look.EuSettingsState, openMirror: () -> Unit = {}, openImport: (DeskImport.Read) -> Unit = {}, close: () -> Unit) {
     val v by store.version.collectAsState()
     val look by Look.state.collectAsState()
     val c = MaterialTheme.colorScheme
@@ -1766,14 +1784,14 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
         com.eumeter.look.EuSettingsGroup(
             "sources", "Where messages come from", "Listening, each program, browsers, other programs that notify.", Icons.Outlined.MoveToInbox,
             listOfNotNull(
-                S("Listening", "notifications desktop bus"), S(Places.CAN_AND_CANNOT_TITLE, "sent reactions read receipts communities pictures groups faces"), S("Keep listening when the window is closed", "background tray"),
+                S("Listening", "notifications desktop bus"), S(Places.CAN_AND_CANNOT_TITLE, "sent reactions read receipts communities pictures groups faces"), S(STAY_TITLE, "background tray icon close closing quit window"),
                 S("Start with the computer", "autostart login"),
                 if (sources.isNotEmpty()) S("Messages come from", "programs apps switch off WhatsApp Signal Telegram") else null,
                 if (browsers.isNotEmpty()) S("Browsers", "web messenger site Firefox") else null,
                 if (others.isNotEmpty()) S("Other programs that notify", "gather") else null,
             ),
         ) {
-            com.eumeter.look.EuSettingAnchor("Listening", Places.CAN_AND_CANNOT_TITLE, com.eumeter.eumessages.KindSwitch.PASSED_TITLE, "Keep listening when the window is closed", "Start with the computer") {
+            com.eumeter.look.EuSettingAnchor("Listening", Places.CAN_AND_CANNOT_TITLE, com.eumeter.eumessages.KindSwitch.PASSED_TITLE, STAY_TITLE, "Start with the computer") {
                 Head("Listening")
                 val listening = remember(v) { bus?.listening ?: false }
                 SelectionContainer {
@@ -1787,8 +1805,9 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 com.eumeter.look.EuNavRow(Places.CAN_AND_CANNOT_TITLE, { seeing = true }, about = Places.CAN_AND_CANNOT_ABOUT)
                 // ones from a program that carries messages which were not taken as one (the phone's page)
                 PassedOverRow(store)
-                Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
-                Toggle("Start with the computer", if (Hand.canAutostart) "Starts without a window." else "For the installed eumessages only.", atLogin, enabled = Hand.canAutostart) { on ->
+                // closing the window quits; going on is a choice, and in the tray where it can be seen and quit (Stay.kt)
+                if (stay != null) Toggle(STAY_TITLE, StayChoice.words(stay.wanted, stay.state), stay.wanted) { stay.use(it) }
+                Toggle("Start with the computer", StayChoice.loginWords(Hand.canAutostart, stay?.wanted == true), atLogin, enabled = Hand.canAutostart) { on ->
                     runCatching { Hand.startsAtLogin = on }
                     atLogin = Hand.startsAtLogin
                     // the switch fell back: say why (it was a switch that would not stay, and nothing else)

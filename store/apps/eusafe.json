@@ -260,6 +260,15 @@
  ],
  "new": [
   {
+   "date": "2026-12-23",
+   "items": [
+    "On the computer, eusafe never runs out of sight any more. While it stays for eubrowser, the SSH agent or the terminal command, its icon is in the tray, with Open and Quit in its menu. Before, closing the window left it running with nothing on screen.",
+    "With none of those switched on, or on a desktop that shows no tray icons, closing the window quits eusafe. eubrowser starts it again when a login box needs it.",
+    "Started with the computer for the SSH agent, it is in the tray and locked. Without a tray its window opens instead of nothing.",
+    "Settings, Lock by itself after, says what closing the window does on this computer."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "Remove this device: if eusafe locks before the removal is done, nothing is removed and eusafe says so. Before, a lock at that moment could let it go ahead although changes were only on this device.",

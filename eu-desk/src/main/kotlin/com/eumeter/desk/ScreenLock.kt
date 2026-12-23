@@ -1,4 +1,4 @@
-package com.eumeter.euweather.desktop
+package com.eumeter.desk
 
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnection
@@ -8,9 +8,10 @@ import org.freedesktop.dbus.interfaces.DBusInterface
 
 /**
  * IS THE SCREEN LOCKED? (Jim, 2026-12-03: "euweather on unlock is always
- * reopened".) GNOME turns its AppIndicator extension off while the screen is
+ * reopened". euweather's until 2026-12-23; here since every program that
+ * stays in the tray needs it: [StayTray].) GNOME turns its AppIndicator extension off while the screen is
  * locked and on again at the unlock, so the tray's watcher leaves the bus at
- * every lock: the tray "goes". Main.kt brings the window back when the tray is
+ * every lock: the tray "goes". The program brings the window back when the tray is
  * gone and the window is closed (never a program running where nobody can see
  * it) — and did so behind the lock screen, to be found open after unlocking.
  * It now waits while this says the screen is locked.
@@ -24,6 +25,8 @@ import org.freedesktop.dbus.interfaces.DBusInterface
  * as before). Called off the window's thread; one connection, kept.
  */
 object ScreenLock {
+    /** Where a failed ask is said (the program's own log line); nothing by default. */
+    @Volatile var note: (String) -> Unit = {}
     @Volatile private var conn: DBusConnection? = null
 
     fun locked(): Boolean = runCatching {
@@ -35,7 +38,7 @@ object ScreenLock {
             else -> false
         }
     }.getOrElse { e ->
-        DeskTray.note("screen lock: no answer (${e.javaClass.simpleName}: ${e.message}), taken as unlocked")
+        note("screen lock: no answer (${e.javaClass.simpleName}: ${e.message}), taken as unlocked")
         runCatching { conn?.close() }; conn = null; false
     }
 

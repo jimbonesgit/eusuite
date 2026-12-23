@@ -103,7 +103,7 @@ object Hand {
     // ── running quietly ─────────────────────────────────────────────────────
 
     private val installed = File("/opt/eumessages/bin/eumessages")
-    /** Starting with the computer is only possible for the installed program. */
+    /** Starting with the computer is only possible for the installed program. `--hidden` is without a window only into the tray (Stay.kt). */
     val canAutostart get() = installed.canExecute()
     var startsAtLogin: Boolean
         get() = com.eumeter.desk.Autostart.isOn("eumessages")

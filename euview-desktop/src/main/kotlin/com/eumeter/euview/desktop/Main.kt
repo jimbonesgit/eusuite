@@ -104,6 +104,9 @@ private fun run(ask: OpenAsk, waits: Boolean) = application {
     }
     // the last tab closed is the program closed (nothing of euview lingers in a tray)
     LaunchedEffect(Session.windows.size) { if (Session.windows.isEmpty()) { if (waits && !asked[0]) kotlinx.coroutines.delay(20_000); exitApplication() } else asked[0] = true }
+    // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit);
+    // a window with unsaved changes asks first, and euview stays until that is answered
+    androidx.compose.runtime.remember { com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { Session.quit() } }; 0 }
     val win = Session.front()
     if (win != null) EuviewWindow(win)
     // a tab lent to another family app: its page in a window of its own, laid over that app's

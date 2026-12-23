@@ -61,6 +61,8 @@ fun main(args: Array<String>) {
         }
         val quit = { pageTabs.quit { studio.audio.stop(); studio.midi.close(); exitApplication() } }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+        // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+        com.eumeter.desk.FamilyQuit.way = quitNow
         val page: @androidx.compose.runtime.Composable () -> Unit = {
             EuFamily(euDark()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(studio) }

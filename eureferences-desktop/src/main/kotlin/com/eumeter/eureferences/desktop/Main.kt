@@ -156,6 +156,8 @@ fun main(args: Array<String>) {
         }
         val quit = { pageTabs.quit { work.shutdown(); exitApplication() } }
         quitNow = { onWindow.execute { quit() } }
+        // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+        com.eumeter.desk.FamilyQuit.way = quitNow
         val page: @Composable () -> Unit = {
             EuFamily(euDark()) {
                 Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {

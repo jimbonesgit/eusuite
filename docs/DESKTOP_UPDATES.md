@@ -36,7 +36,8 @@ start of `install-desktop.sh`, and a small root service does the rest later.
 **The loop.** Every 2 s, for each pending app: does any process run from
 `/opt/<app>/` (its program file, or a command line naming a file there,
 e.g. euoffice's `python3 -I /opt/euoffice/lib/…`)? If yes it waits (status
-`waiting`). If no, `dpkg -i`. Closing a window, Quit in the tray, logging
+`waiting`; euinstaller's row then says what is still running and can ask it to quit, docs/EUINSTALLER.md "An
+update that waits for its app"). If no, `dpkg -i`. Closing a window, Quit in the tray, logging
 out, a crash: whichever way the process ends, the update follows within
 seconds. eusync, which normally lives in the tray all session, therefore
 updates at logout or the next boot.

@@ -31,6 +31,10 @@ WHAT IS A FINDING
            family's dark ground whatever the phone's mode (§19): a theme of a launcher screen that is not a child of
            eu-look's Theme.Eu.Opening, that names a ground of its own, or that has a night copy; a layer whose
            apply.py no longer names that ground in its upstream's opening theme
+  unseen   a program on the computer that can go on with no window (it starts with --hidden, it puts its window away
+           when closed, it marks its window not wanted) in a module that has no tray icon to be seen and quit from
+           (§22: closing the window closes the app; it goes on only in the tray, by the person's choice). Each such
+           line where there is no tray is either a fault or excused with the reason nobody is left hunting
 
 AN EXCUSE is a line of scripts/family-look-allow.txt:   kind | path (glob) | text on the line, or * | the reason
 A reason is required. An excuse with no reason, or a kind that does not exist, stops the check.
@@ -43,7 +47,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "scripts", "family-look-allow.txt")
-KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "opening"]
+KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "opening", "unseen"]
 
 # app -> the folders that are its own. The longest matching folder decides, so ui-core's file manager is eufiles'.
 APPS = [
@@ -394,6 +398,40 @@ def _styles(res_rel):
     return out
 
 
+# ── never running out of sight (docs/FAMILY_UI.md §22; Jim, 2026-12-23) ──
+# What puts a desktop program's window away, or starts it without one, as source can show it.
+RE_UNSEEN = re.compile(r'"--hidden"|\.windowClosing\s*\{|\b(?:visible|[wW]indowVisible|shown\.value|[wW]indowWanted\.value|windowOpen\.value)\s*=\s*false\b')
+# What shows a tray icon: the family's own (eu-desk), or Java's plain one where eusync falls back to it.
+RE_TRAY = re.compile(r"\b(?:StayTray|FamilyTray)\s*\(")
+
+
+def scan_unseen(app_of):
+    """Yields (app, file, line, what is there, what the family has, the line's text)."""
+    for mod in sorted(os.listdir(ROOT)):
+        if mod != "desktop" and not mod.endswith("-desktop"):
+            continue
+        top = os.path.join(ROOT, mod, "src", "main")
+        texts = {}
+        for dirpath, dirs, names in os.walk(top):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for n in names:
+                if n.endswith(".kt"):
+                    full = os.path.join(dirpath, n)
+                    with open(full, encoding="utf-8", errors="replace") as f:
+                        texts[os.path.relpath(full, ROOT)] = f.read()
+        if any(RE_TRAY.search(t) for t in texts.values()):
+            continue
+        for rel, text in sorted(texts.items()):
+            for no, line in enumerate(text.split("\n"), 1):
+                code = line.strip()
+                if code.startswith("//") or code.startswith("*") or code.startswith("/*"):
+                    continue
+                m = RE_UNSEEN.search(line)
+                if m:
+                    yield (app_of(rel) or mod, rel, no, m.group(0).strip(),
+                           "a tray icon while it runs with no window (eu-desk StayTray), or closing quits (§22)", line)
+
+
 def scan_opening(app_of):
     """Yields (app, file, line, what is there, what the family has, the line's text)."""
     import xml.etree.ElementTree as ET
@@ -566,6 +604,16 @@ def main(argv):
                     break
             else:
                 findings.append((app, rel, no, "opening", was, should))
+    if not naming and (not want_kinds or "unseen" in want_kinds):
+        for app, rel, no, was, should, line in scan_unseen(app_of):
+            if want_apps and app not in want_apps:
+                continue
+            for e in allow:
+                if e["kind"] == "unseen" and fnmatch.fnmatch(rel, e["path"]) and (e["needle"] == "*" or e["needle"] in line):
+                    e["used"] += 1; excused += 1
+                    break
+            else:
+                findings.append((app, rel, no, "unseen", was, should))
     if not naming and files < (1 if want_apps else 500):
         print("family look NOT CHECKED: only %d source files were found under %s (the family has well over a thousand)" % (files, ROOT))
         return 2

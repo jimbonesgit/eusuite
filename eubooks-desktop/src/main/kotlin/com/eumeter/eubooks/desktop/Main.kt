@@ -183,6 +183,8 @@ fun main(args: Array<String>) {
         }
         val quit = { runCatching { store.settle() }; pageTabs.quit { exitApplication() } }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+        // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+        com.eumeter.desk.FamilyQuit.way = quitNow
         val page: @Composable () -> Unit = {
             CompositionLocalProvider(LocalHost provides host) {
                 EuFamily(euDark()) {

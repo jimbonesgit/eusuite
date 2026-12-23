@@ -219,6 +219,8 @@ private fun run() = application {
     val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
     val quit = { pageTabs.quit { exitApplication() } }
     quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+    // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+    com.eumeter.desk.FamilyQuit.way = quitNow
     val page: @Composable () -> Unit = {
         com.eumeter.look.EuFamily(dark) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

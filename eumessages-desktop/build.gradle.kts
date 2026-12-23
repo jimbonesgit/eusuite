@@ -52,6 +52,9 @@ dependencies {
     implementation(libs.jna)
     // the family's desktop plumbing: socket, windows, paths (eu-desk)
     implementation(project(":eu-desk"))
+    // the tray icon while it listens with its window closed (eu-desk StayTray speaks D-Bus through dbus-java)
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.unixsocket)
     implementation(libs.coroutines.swing)
     testImplementation(libs.junit)
 }
@@ -117,7 +120,7 @@ compose.desktop {
             packageName = "eumessages"
             packageVersion = "0.1.0"
             description = "eumessages — messages from every program in one inbox"
-            modules("java.sql", "jdk.unsupported")
+            modules("java.sql", "jdk.unsupported", "jdk.security.auth")
             linux { iconFile.set(project.file("src/main/resources/eumessages-icon.png")) }
         }
     }

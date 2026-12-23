@@ -86,6 +86,8 @@ interface LockPlatform {
     var lockOnClose: Boolean
         get() = false
         set(_) {}
+    /** A computer: what closing the window does there now (quits, or stays in the tray), in plain words; null where there is nothing to say. */
+    val closeWords: String? get() = null
 
     fun loadDevice(): DeviceRecord?
     /**

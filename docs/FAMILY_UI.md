@@ -1246,6 +1246,7 @@ when nothing is left. `--list` names each place as `app  file:line  kind  what i
 | `emdash` | an em dash in words a person reads, written as itself or as `\u2014` (in XML also `&#8212;`). Passed over: a line that only writes to a log, and a string that is nothing but the dash (an empty cell's mark, which is not a sentence) |
 | `font` | a `fontSize` that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp) |
 | `opening` | a phone app whose opening screen is not the family's dark ground whatever the phone's mode (§19): the theme of a screen a launcher can start (a phone's or a TV's) that is not a child of `Theme.Eu.Opening`, names a ground or bar icons of its own, or has a `values-night` copy; the shared style itself changed; a layer whose `apply.py` no longer names the ground in its upstream's opening theme |
+| `unseen` | a program on the computer that can go on with no window (it starts with `--hidden`, puts its window away when closed, or marks its window not wanted) in a module with no tray icon (§22). Each such line is a fault, or excused with the reason nobody is left hunting |
 
 **An excuse** is one line of `scripts/family-look-allow.txt`: `kind | path | text on the line, or * | the reason`.
 It is for a thing MEANT to differ (a mark, a dial's numerals, a graph's own colours, a message bubble, a widget's
@@ -1263,3 +1264,94 @@ readable files eumeter writes into the record folder were excused that morning a
 What a machine cannot see, and a person still has to look at in pictures: a card inside a card, a sheet's top
 against what is under it, amber used for what is not news, a bar drawn by hand in a file that also has an
 `EuTopBar`, and anything the layers' upstream code draws by itself.
+
+## 22. Closing an app closes it (computer)
+
+Jim, 2026-12-23. He had closed eumessages three days before. It had gone on with no window and no icon (so
+built: "keep listening when the window is closed", on by default, said once by a notification), and he found
+out when euinstaller said an update was "waiting for the app to be closed" with nothing on screen to close:
+"never have any apps silently stay open when users try to close. i abhor apps that do that. let users close apps
+they know what they want. absolutely."
+
+**The rule.**
+
+1. **Closing an app's window closes the app.** Its last window closed, the program ends. (A window with unsaved
+   work may ask first; a tab of the app's standing in another family app's window, §16, is seen and closed there,
+   and the app ends once it is.)
+2. **An app goes on without a window only in the tray**: its own mark as an icon the person can see, with
+   **Open** and **Quit** in the icon's menu (the desktop's own menu, never themed), **and only because the person
+   chose that**: a switch they turned on, or a thing they switched on that cannot work otherwise and says so
+   (eusafe: filling in eubrowser, the SSH agent, the terminal command).
+3. **No tray, no staying.** Where the desktop shows no tray icon (GNOME without the AppIndicator extension),
+   closing quits whatever the switch says, and the setting says why in plain words. One state for the icon and
+   the words about it, read live, never two.
+4. **Never out of sight.** A program with no window whose icon is not in the tray (the tray went away, there
+   never was one, the switch was turned off) gets its window back within seconds. Not while the screen is locked:
+   GNOME takes its tray away at every lock, and that is not the tray going (eu-desk `ScreenLock`).
+5. **A start without a window** (`--hidden`: the login autostart, one app starting another) is a start into the
+   tray. With the switch off, or no tray, the window opens. A start at login waits a minute for the desktop's tray
+   before deciding, since the tray may come after the app.
+6. **No notification stands in for an icon.** "It is still running" said once and then nothing is what this rule
+   ends.
+7. **A helper a program starts for its own work** (eumessages' windowless browser page and Signal program for the
+   services it is linked to) is that program's part: named in its settings, started and ended with it, never left
+   behind.
+
+**The one component.** eu-desk `StayTray` (`StayTray.kt`): the icon from the app's own mark (bitone, `TrayMark`),
+the menu ending with "Open <app>" and "Quit <app>", `closeHides` (true only while the icon is in the tray), and
+the watcher that brings the window back (`TrayGone`). eumessages (`Stay.kt`) and eusafe (`SafeStay.kt`) use it.
+euweather and eusync were built before it and keep their own code for the same rule (euweather-desktop `Main.kt`,
+eusync-desktop `DeskTray.kt`); a new app that stays uses `StayTray`.
+
+**Asked to quit.** Every desktop program answers `quit` on its family socket by its own Quit (it saves what it
+holds; eusafe locks and clears what it copied; never a kill), and its `hello` says whether it has a window and a
+tray icon (eu-desk `FamilyQuit`). euinstaller uses both: a row whose update waits for the app says what is still
+running ("eumessages is still running, with no window") and offers **Quit and update**; nothing is started
+again, that is the person's, from the menu (docs/EUINSTALLER.md).
+
+**Every program, as of 2026-12-23** (read from the code; "ends" means the process is gone):
+
+| App | Closing the last window | What can stay with no window | What is seen while it does | How it is ended |
+|---|---|---|---|---|
+| eumeter | ends (every open editor saved first) | nothing. While a tab of its own stands in another family app's window, eumeter goes on to draw it; started to lend a tab and lending none, it ends after a minute. It has no tray icon: its alarms and reminders ring on the computer while it is open | the tab, in that app's window | close that tab or that window |
+| eusync | goes to the tray (as it always did: it is the carrier) | eusync, carrying | its tray icon; where the desktop has no tray, Java's plain icon; where even that cannot stand, the window stays and closing minimises it | the icon's menu › Quit eusync |
+| euhome | ends | nothing | | |
+| eumessages | **ends** (was: stayed, unseen). With Settings › Where messages come from › "Keep listening in the tray when the window is closed" on and the icon in the tray: goes to the tray | eumessages listening, and with it the windowless helpers of the services it is linked to | its tray icon | the icon's menu › Quit eumessages; the gear › Quit eumessages |
+| euweather | ends; with Settings › Tray icon on (it is, until switched off) and the icon in the tray: goes to the tray | euweather, renewing home's forecast about hourly | its tray icon with the temperature | the icon's menu › Quit euweather |
+| eusafe | **ends** (was: stayed, unseen, whenever eubrowser's filling, the SSH agent or the terminal command was on). With one of those on and the icon in the tray: goes to the tray, locking by its own rules | eusafe, for eubrowser, ssh and the terminal command. Started by the quick-find key alone: under a minute more, until what was copied is cleared, then it ends | its tray icon (new) | the icon's menu › Quit eusafe; Settings › Quit |
+| eutime | ends | nothing: a timer or alarm of eutime's own rings on the computer only while eutime is open | | |
+| eucalendar, eubooks, eureferences, eustudio, euinstaller | ends | nothing (their one page lent to another family app's window is drawn there) | | close it there |
+| eufiles | ends | nothing. Started to lend a folder, or by the bus in GNOME Files' place, with no window: it ends once nothing is lent, and after a minute if nothing ever was (**was: stayed for good**) | the folder, in that app's window | close that tab |
+| euview | ends (a document with unsaved changes asks first) | nothing; started to lend a tab and lending none, it ends after 20 s | | |
+| eubrowser | Firefox's own: the last window closed ends it | nothing of ours. `--for-eumessages … --headless` is eumessages' helper (rule 7) and ends with eumessages | | |
+| eumail | Thunderbird's own: closing the main window ends it (its questions first) | nothing of ours | | |
+| eutube | ends (a window on YouTube's page in eubrowser's engine; `--tv` is a window too) | nothing of ours | | |
+| euoffice | Collabora's own: the last document closed ends it | nothing of ours | | |
+
+Not apps, and they show nothing: `eu-updates-fetch.timer` (once a day, and a quarter of an hour after the
+computer starts: `eu-apply-updates fetch` downloads newer builds, then exits) and `eu-updates.path` →
+`eu-updates.service` (only while an update is staged: a small root script that looks every two seconds whether
+the app has been closed, puts the update on, and exits when nothing waits). "sudo eu-apply-updates fetch off"
+switches the daily look off; euinstaller › Settings › Update by itself is the same switch.
+
+**One app starting another without a window.** eumeter starts eusync (`EusyncCall`, Settings › "Launch eusync
+with eumeter") and eusafe starts eusync when the vault is to be carried: eusync is in the tray from then on.
+eumeter's bell starts eumessages ("Start eumessages", `DesktopBell`): eumessages opens its window unless its
+tray switch is on and the icon shows. Nothing starts eusafe, euweather or eumessages unseen.
+
+**The check** (`scripts/check-family-look.py`, kind `unseen`, §21): a desktop module with no tray icon in which a
+line starts it with `--hidden`, puts its window away, or marks its window not wanted. What is left is excused
+line by line in `scripts/family-look-allow.txt` with the reason nobody is left hunting (a tab standing in
+another app's window; a line that starts another program, which has a tray).
+
+**Seen running** (2026-12-23): `EUT_PLAY=closes eushell/tests/run.sh` starts the packaged eumessages and eusafe
+on an invisible GNOME desktop of their own (Ubuntu's tray extension, an empty home, no network) and closes their
+windows as the ✕ does: 28 of 28. Closing quits and the process list is empty; with the tray chosen the icon is in
+the bar, closing goes there, the menu's Open and Quit do what they say; the tray switched off brings the window
+back; `--hidden` with the switch off opens the window; the old "keep listening" becomes the tray switch and is
+said once in the window; `quit` on the socket ends it. Not tried: Jim's own session, a real login, KDE or any
+desktop but GNOME, euinstaller's button against the real helper (its test uses a made-up app).
+
+**What a machine cannot see**: whether the desktop really drew the icon. The state comes from the tray's own
+watcher on the session bus (a watcher holds the item: "in the tray"); a watcher that takes the item and draws
+nothing would be believed.

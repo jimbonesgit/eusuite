@@ -1,5 +1,7 @@
 package com.eumeter.euinstaller.desktop
 
+import com.eumeter.desk.FamilyQuit
+import com.eumeter.desk.FamilySocket
 import com.eumeter.euinstaller.core.Family
 import com.eumeter.euinstaller.core.Kind
 import org.junit.After
@@ -18,7 +20,7 @@ import java.util.Base64
 /** The computer's side on a throwaway folder: a list signed with the test's own key, a stand-in for the helper, no internet, no password. */
 class ComputerTest {
     private val t = Files.createTempDirectory("euinstaller").toFile()
-    @After fun clear() { t.deleteRecursively() }
+    @After fun clear() { FamilyQuit.way = null; FamilyQuit.seen = null; t.deleteRecursively() }
     private val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     private val pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(pair.public.encoded) + "\n-----END PUBLIC KEY-----"
     private val deb = "the list's eufiles".toByteArray()
@@ -29,11 +31,14 @@ class ComputerTest {
     private val built = 1_797_681_600_000   // 2026-12-19 12:00 UTC
     private var packages = "eufiles installed 1\neuview installed 0.9\neusafe installed 1\n"
 
-    private fun computer(helper: String = "exit 0") = run {
+    private fun computer(helper: String = "exit 0", sock: File? = null) = run {
         val f = File(t, "helper").apply { writeText("#!/bin/sh\necho \"\$@\" >> '$t/asked'\n$helper\n"); setExecutable(true) }
         Computer(Places(state = File(t, "state"), config = File(t, "config"), cache = File(t, "cache"), key = pem, asRoot = listOf(f.path), home = File(t, "home"),
             packages = { packages }, since = { if (it == "eusafe") built + 1000 else built - 1000 }, arch = "amd64",
-            get = { url, _ -> if (url.endsWith(".sig")) Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(list); sign() } else list }))
+            get = { url, _ -> if (url.endsWith(".sig")) Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(list); sign() } else list },
+            // a made-up app on a socket of the test's own; with none, nothing is running
+            running = { if (sock == null) null else FamilyQuit.running(it, sock) }, quit = { if (sock == null) FamilyQuit.Asked.NOT_RUNNING else FamilyQuit.ask(it, sock, 5_000) },
+            followMs = 50))
     }
     private fun put(path: String, b: ByteArray) = File(t, "state/$path").apply { parentFile.mkdirs(); writeBytes(b) }
 
@@ -91,5 +96,62 @@ class ComputerTest {
     @Test fun onlyAnInstalledPackageIsTakenOff() {
         val c = computer(); c.check(); c.remove("eustudio"); c.remove("eubrowser"); assertFalse(File(t, "asked").exists())
         c.remove("euview"); assertEquals("remove euview", File(t, "asked").readText().trim())
+    }
+
+    // ---- an update that waits for its app to be closed (Jim, 2026-12-23: nothing on screen to close) ----
+
+    @Test fun anUpdateThatWaitsNamesWhatIsStillRunningAndAsksItToQuit() {
+        put("pending/euview.deb", deb)
+        val sock = File(t, "euview.sock")
+        val app = FamilySocket("euview", file = sock) { _, _ -> null }
+        assertTrue(app.start())
+        // the made-up app runs with no window and no tray icon, as eumessages did
+        FamilyQuit.seen = { FamilyQuit.Seen(window = false, tray = false) }
+        var quits = 0
+        // its own Quit: it leaves, and (as the helper does two seconds later) its update is on
+        FamilyQuit.way = { quits++; app.stop(); File(t, "state/pending/euview.deb").delete() }
+        val c = computer(sock = sock); c.check()
+        val row = c.ui.value.item("euview")!!
+        assertTrue(row.whenClosed); assertTrue(row.canClose)
+        assertEquals("euview is still running, with no window", row.running)
+        assertEquals("the row says it", row.running, com.eumeter.euinstaller.shared.state(row))
+        c.close("euview")
+        assertEquals("asked once, by its own Quit", 1, quits)
+        assertTrue(c.ui.value.said!!.startsWith("euview has quit, and its update goes on now by itself."))
+        assertTrue("nothing is started again: said", "Start it again from the apps menu" in c.ui.value.said!!)
+        assertNull(c.ui.value.asking); assertFalse(c.ui.value.item("euview")!!.whenClosed)
+        assertFalse("the helper is not asked, and nothing is killed", File(t, "asked").exists())
+    }
+
+    @Test fun anAppFromBeforeIsNamedAndThePersonIsToldHowToEndIt() {
+        put("pending/euview.deb", deb)
+        val sock = File(t, "euview.sock")
+        val app = FamilySocket("euview", file = sock) { _, _ -> null }   // knows neither the word nor what shows of it
+        assertTrue(app.start())
+        try {
+            val c = computer(sock = sock); c.check()
+            val row = c.ui.value.item("euview")!!
+            assertFalse(row.canClose)
+            assertEquals("euview is still running. Open it, then quit it from its own menu", row.running)
+            c.close("euview")
+            assertTrue(c.ui.value.said!!.startsWith("This version of euview cannot be asked to quit from here"))
+            assertTrue(c.ui.value.item("euview")!!.whenClosed)
+        } finally { app.stop() }
+    }
+
+    @Test fun nothingAnsweringKeepsThePlainWords() {
+        put("pending/euview.deb", deb)
+        val c = computer(); c.check()
+        val row = c.ui.value.item("euview")!!
+        assertEquals("", row.running); assertFalse(row.canClose)
+        assertEquals("Goes on when you close euview", com.eumeter.euinstaller.shared.state(row))
+    }
+
+    @Test fun theWordsForEachCase() {
+        assertEquals("eumessages is still running, in the tray", Computer.runningWords("eumessages", FamilyQuit.Running(window = false, tray = true, canQuit = true)))
+        assertEquals("eumessages is open", Computer.runningWords("eumessages", FamilyQuit.Running(window = true, tray = false, canQuit = true)))
+        assertTrue("to have it back there" in Computer.closedWords("eumessages", FamilyQuit.Asked.ENDED, wasInTray = true))
+        assertTrue("may be asking you something" in Computer.closedWords("euview", FamilyQuit.Asked.STILL_THERE, wasInTray = false))
+        for (a in FamilyQuit.Asked.entries) assertFalse('—' in Computer.closedWords("euview", a, false))
     }
 }

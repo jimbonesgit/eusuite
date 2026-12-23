@@ -1108,7 +1108,8 @@ as each tab's ✕ would; the same for quitting the host (Ctrl+Q, a menu's or the
   (TabWire, eubrowser's eumail line likewise). The owner then does what its last tab's ✕ always did (§16): eumail quits
   (another eumail window open: only the lent window closes); euview closes the file, asking about unsaved work in its own
   window, and quits after its last; eutime and eubooks quit; euweather and eumessages do what their own window's close does
-  (the tray, or still listening); eufiles ends once nothing of it is lent and no window was asked for.
+  (they quit, or go to the tray where the person chose that and the icon shows: docs/FAMILY_UI.md §22); eufiles ends
+  once nothing of it is lent and no window was asked for.
 - **Another program's window** (§21, §22): asked to close as its own ✕ asks, one at a time, its tab chosen and the host in
   front. **The host waits** with its window open while one closes:
   - gone: the next; all gone: the host's window closes (or the host quits);

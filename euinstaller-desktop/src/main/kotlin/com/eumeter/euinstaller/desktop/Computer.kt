@@ -2,6 +2,7 @@ package com.eumeter.euinstaller.desktop
 
 import com.eumeter.common.SafeFile
 import com.eumeter.desk.FamilyOpen
+import com.eumeter.desk.FamilyQuit
 import com.eumeter.desk.XdgPaths
 import com.eumeter.euinstaller.core.DeskBuild
 import com.eumeter.euinstaller.core.Family
@@ -37,6 +38,12 @@ class Places(
     val since: (String) -> Long = { File("/var/lib/dpkg/info/$it.list").lastModified() },
     val arch: String = run("dpkg", "--print-architecture").trim().ifEmpty { "amd64" },
     val get: (url: String, most: Long) -> ByteArray = ::fetch,
+    /** A family program running for this person, as it says of itself on its socket (eu-desk FamilyQuit); null: none answers. */
+    val running: (pkg: String) -> FamilyQuit.Running? = { FamilyQuit.running(it) },
+    /** Asks it to quit by its own Quit and waits for it to be gone. Never a kill. */
+    val quit: (pkg: String) -> FamilyQuit.Asked = { FamilyQuit.ask(it) },
+    /** How long [Computer.close] follows the helper putting the update on once the app has gone. */
+    val followMs: Long = 20_000,
 )
 
 private fun run(vararg cmd: String): String = runCatching {
@@ -130,11 +137,14 @@ class Computer(private val at: Places = Places()) {
         val own = version == null && ownCopy(b.pkg)
         val i = if (version == null) null else installed(b, at.since(b.pkg))
         val pending = File(at.state, "pending/${b.pkg}.deb").exists()
+        // an update that waits for the app to be closed: what is still running of it, as the app itself says
+        val still = if (pending && version != null) runCatching { at.running(b.pkg) }.getOrNull() else null
         val kind = if (own) Kind.NEWER_HERE else decide(b.sha256, b.built, i, ix.commit)
         return Item(app = b.app, pkg = b.pkg, name = b.app, line = line ?: if (b.pkg == "eushell") EUSHELL_LINE else "", kind = kind,
             built = b.built, size = b.size, version = b.version, installed = version != null || own, installedVersion = version, installedAt = i?.lastUpdate ?: 0,
             canOpen = (version != null || own) && b.pkg != "eushell" && b.pkg != "euinstaller",
             whenClosed = pending && version != null,
+            running = if (pending && version != null) runningWords(b.app, still) else "", canClose = pending && version != null && still?.canQuit == true,
             note = if (own) "This copy was put on from the source, in your own folder. The public releases renew it once you take the public build; your profile stays." else "",
             canExchange = kind == Kind.NEWER_HERE && !pending, canRemove = version != null && b.pkg !in LAYERS && b.pkg != "euinstaller")
     }
@@ -166,7 +176,7 @@ class Computer(private val at: Places = Places()) {
         val items = apps.mapNotNull { ui.value.item(it) }.filter { it.pkg != null }.sortedBy { it.pkg == "euinstaller" }
         if (items.isEmpty() || ui.value.now != null) return
         val own = items.filter { it.pkg in LAYERS && it.canExchange && it.installedVersion == null }.map { it.pkg!! }
-        ui.update { it.copy(now = items.first().app, queued = items.drop(1).map { i -> i.app }, doing = "Waiting for your password", progress = null, trouble = null, quiet = false) }
+        ui.update { it.copy(now = items.first().app, queued = items.drop(1).map { i -> i.app }, doing = "Waiting for your password", progress = null, trouble = null, quiet = false, said = null) }
         val done = ask(listOf("get") + items.map { it.pkg!! }) { line ->
             DOWNLOADING.find(line)?.let { m ->
                 val i = items.firstOrNull { it.pkg == m.groupValues[1] }
@@ -184,6 +194,27 @@ class Computer(private val at: Places = Places()) {
         if (ui.value.now != null) return
         ui.update { it.copy(now = app, doing = "Waiting for your password", progress = null, trouble = null, quiet = false) }
         ask(listOf("remove", i.pkg!!)) { ui.update { it.copy(doing = "Taking it off") } }
+    }
+
+    /**
+     * AN UPDATE WAITS FOR [app] TO BE CLOSED: the app is asked to quit, by its own Quit on its family socket (it saves
+     * what it holds and ends itself; never a kill), and the helper, which looks every two seconds, then puts the update
+     * on. Nothing is started again: that is the person's, from the menu. Jim, 2026-12-23: eumessages had been running
+     * with no window and no icon, and "waiting for the app to be closed" left him with nothing to close. Blocking.
+     */
+    fun close(app: String) {
+        val i = ui.value.item(app)?.takeIf { it.whenClosed && it.pkg != null } ?: return
+        if (ui.value.asking != null) return
+        ui.update { it.copy(asking = app, said = null, trouble = null) }
+        val words = try {
+            val before = runCatching { at.running(i.pkg!!) }.getOrNull()
+            closedWords(i.name, runCatching { at.quit(i.pkg!!) }.getOrDefault(FamilyQuit.Asked.CANNOT), wasInTray = before?.tray == true)
+        } finally { ui.update { it.copy(asking = null) } }
+        ui.update { it.copy(said = words) }
+        look()
+        // the helper puts it on by itself now: the row follows, for a little while
+        val until = System.currentTimeMillis() + at.followMs
+        while (ui.value.item(app)?.whenClosed == true && System.currentTimeMillis() < until) { Thread.sleep(minOf(1_000, at.followMs)); look() }
     }
 
     /** Newer builds once a day by themselves: on unless switched off (the helper's own switch). */
@@ -238,8 +269,27 @@ class Computer(private val at: Places = Places()) {
         else -> e.message ?: e.javaClass.simpleName
     }
 
-    private companion object {
-        val DOWNLOADING = Regex("(eu[a-z0-9]+): downloading")
-        val TOLD = listOf("NOT ", "could not", "not the file", "not finished", "close it", "not in the list", "refus")
+    companion object {
+        /** The row of an update that waits: what is still running, with or without a window. Empty: not known (nothing answers for this person). */
+        fun runningWords(name: String, r: FamilyQuit.Running?): String = when {
+            r == null -> ""
+            r.unseen -> "$name is still running, with no window"
+            r.window == false -> "$name is still running, in the tray"
+            r.window == true -> "$name is open"
+            // one from before 2026-12-23: it says nothing of what shows, and cannot be asked to quit
+            else -> "$name is still running. Open it, then quit it from its own menu"
+        }
+
+        /** What is said once the app was asked to quit. */
+        fun closedWords(name: String, a: FamilyQuit.Asked, wasInTray: Boolean): String = when (a) {
+            FamilyQuit.Asked.ENDED -> "$name has quit, and its update goes on now by itself. " +
+                (if (wasInTray) "It was in the tray: start it again from the apps menu to have it back there." else "Start it again from the apps menu when you want it.")
+            FamilyQuit.Asked.NOT_RUNNING -> "$name is not running for you. If its update still waits, a part of it is still ending, or another account on this computer has it open: it goes on when that is closed."
+            FamilyQuit.Asked.CANNOT -> "This version of $name cannot be asked to quit from here (the next one can). Open it and quit it from its own menu. Logging out of the computer ends it too."
+            FamilyQuit.Asked.STILL_THERE -> "$name was asked to quit and is still running: it may be asking you something in its window. Open it and answer, or quit it from its own menu."
+        }
+
+        private val DOWNLOADING = Regex("(eu[a-z0-9]+): downloading")
+        private val TOLD = listOf("NOT ", "could not", "not the file", "not finished", "close it", "not in the list", "refus")
     }
 }

@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
  *  - `show`   → the app's window comes forward (the handler is asked);
  *  - `status` → whatever the app adds, at least `{ok, app}`;
  *  - `tones`  → `{on}` sets this app's tones switch ([TonesPref]).
+ *  - `quit`   → the app ends itself by its own Quit ([FamilyQuit]; `hello`
+ *    then also says whether it has a window and a tray icon).
  * Anything else goes to the app's handler; an op it doesn't know answers
  * `{ok:false, error:"unknown"}`, which a caller reads as "absent".
  *
@@ -107,7 +109,10 @@ class FamilySocket(
     fun answer(req: JSONObject): JSONObject {
         val op = req.optString("op")
         return when (op) {
-            "hello" -> ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + runCatching(liveOffers).getOrDefault(emptyList()) + com.eumeter.common.TonesFamily.OP))
+            // (also: has it a window, is its tray icon showing, can it be asked to quit: FamilyQuit)
+            "hello" -> FamilyQuit.hello(ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + runCatching(liveOffers).getOrDefault(emptyList()) + com.eumeter.common.TonesFamily.OP + FamilyQuit.offers)))
+            // asked to quit (euinstaller, for an update that waits): the program's own Quit, once it has said how
+            FamilyQuit.OP -> FamilyQuit.answer() ?: err("unknown")
             // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
             com.eumeter.common.TonesFamily.OP -> TonesPref.answer(app, req)
             "status" -> runCatching { handler(op, req) }.getOrNull()?.also { if (!it.has("app")) it.put("app", app) } ?: ok(app)

@@ -21,6 +21,9 @@ val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguage
 dependencies {
     // the family's desktop plumbing: socket, windows, paths (eu-desk)
     implementation(project(":eu-desk"))
+    // the tray icon while eusafe stays with its window closed (eu-desk StayTray speaks D-Bus through dbus-java)
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.unixsocket)
     implementation(project(":eusafe-core"))
     implementation(libs.org.json)
     implementation(compose.desktop.currentOs)
@@ -98,6 +101,8 @@ compose.desktop {
             packageName = "eusafe"
             packageVersion = "0.1.0"
             description = "eusafe — passwords, one-time codes and keys, locked with 24 words"
+            // dbus-java (the tray icon) signs in to the session bus with the person's uid
+            modules("jdk.security.auth")
             linux { iconFile.set(project.file("src/main/resources/eusafe-icon.png")) }
         }
     }

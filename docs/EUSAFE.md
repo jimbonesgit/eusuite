@@ -4544,3 +4544,47 @@ the same.)
 `:eusafe-core:test` 427, none failed; `:eusafe:testDebugUnitTest` 37, none failed. The filling and the passkey
 end-to-end tests with a real eubrowser, closed, passed once before the hand-over's write changed (they do not
 reach it); the breach check's end-to-end test was not run. Nothing here was tried on a phone or in a real window.
+
+### 14.34 Never running out of sight on the computer, 2026-12-23
+
+Found by the family-wide pass after Jim's words about eumessages (docs/FAMILY_UI.md §22: "never have any apps
+silently stay open when users try to close"). eusafe did the same, and for a password manager it is worse: with
+eubrowser's filling, the SSH agent or the terminal command switched on (`BridgeSettings.staysOn`), closing the
+window put it away and the program went on with nothing on screen; a start at login for the SSH agent (§14.26)
+never showed anything at all; and a window brought up only to be unlocked for eubrowser went away again the same
+way. Nothing but the process list said a vault was running, perhaps open, and the only Quit was in a window that
+was not there.
+
+**Now** (`SafeStay.kt`, eu-desk `StayTray`):
+
+- Those three switches are also what puts **eusafe's icon in the tray** (its own mark, bitone like every family
+  tray icon), with **Open eusafe** and **Quit eusafe** in the desktop's own menu. No fourth switch: what the
+  person switched on needs eusafe to stay and says so, and the icon is how that is seen.
+- **Closing the window quits** unless one of them is on AND the icon is in the tray at that moment. Then the window
+  goes to the tray, locking by its own rules or at once ("Closing the window locks it", as before).
+- **No tray on the desktop**: closing quits, whatever is switched on. eubrowser starts eusafe again when a login
+  box needs it (`--fill`); ssh finds no agent until eusafe is opened, and Settings says why closing quits here.
+- **Never out of sight**: a start at login, or a window sent away after an unlock or a quick find, with no icon in
+  the tray brings the window (locked) back within seconds; at login it waits a minute for the desktop's tray
+  first. Not while the screen is locked. The window sent away after an unlock stays where it is when there is no
+  icon to go to.
+- **The quick-find key alone** (no eusafe running, none of the three on) is as before: the small window, then
+  under a minute more with nothing on screen until what was copied is cleared, then eusafe ends. It is the one
+  time eusafe runs unseen, it is bounded, and it is what clears the clipboard.
+- **Quit asked on the family socket** (eu-desk `FamilyQuit`; euinstaller's "Quit and update") runs eusafe's own
+  Quit: what was copied is cleared, the vault closed, the bridge, the agent and the terminal door stopped. The
+  socket is the person's own (0600); nothing of the vault is asked or answered on it.
+
+**What it costs**: eusafe on the computer now carries dbus-java (as eusync, euweather and eumeter do) and makes
+one connection to the session bus while one of the three switches is on, on which it offers the icon and its
+two-line menu and nothing else. With all three off it makes none.
+
+**Tests**: `SafeStayTest` (what closing does in each state, the words, what counts as staying), eu-desk
+`StayTrayTest` (against a private bus with a stand-in tray: closing hides only while the icon is up, Open and
+Quit are in the menu and run, with no tray the window comes back, once) and `FamilyQuitTest`; the module's 184
+tests pass (4 skipped as before). **Seen running** (`EUT_PLAY=closes eushell/tests/run.sh`: the packaged eusafe on
+an invisible GNOME desktop with Ubuntu's tray extension, an empty home, no vault): closing quits and no process is
+left; with eubrowser's filling on, the icon is in the bar, closing puts the window away, the menu says Open eusafe
+and Quit eusafe, Open brings the window back, the tray switched off brings the window back by itself, and Quit
+ends it. **Not tried**: Jim's own desktop, a login start, a vault that is open, the unlock for eubrowser going to
+the tray, the SSH agent's start.

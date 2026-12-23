@@ -322,7 +322,8 @@ internal fun AppRow(i: Item, ui: StoreUi, host: StoreHost, modifier: Modifier = 
 
 /** What a row says of the app's state; nothing for one that is not here or cannot be. */
 internal fun state(i: Item): String? = when {
-    i.whenClosed -> "Goes on when you close ${i.name}"
+    // (never left hunting: what is still running is named, with or without a window, where the app says so)
+    i.whenClosed -> i.running.ifEmpty { "Goes on when you close ${i.name}" }
     i.waiting -> "Waits for you to allow it"
     i.kind == Kind.UPDATE -> "Update of ${day(i.built)}"
     i.kind == Kind.UP_TO_DATE || i.kind == Kind.NEWER_HERE -> "Up to date"
@@ -340,6 +341,8 @@ internal fun Act(i: Item, ui: StoreUi, host: StoreHost, big: Boolean = false, fo
         i.waiting -> FilledTonalButton({ host.allow(i.app) }, m) { EuLabel("Allow") }
         i.kind == Kind.UPDATE && !i.whenClosed -> FilledTonalButton({ host.install(listOf(i.app)) }, m, enabled = ui.mayInstall) { EuLabel("Update") }
         i.kind == Kind.GET -> FilledTonalButton({ host.install(listOf(i.app)) }, m, enabled = ui.mayInstall) { EuLabel("Get") }
+        // an update that waits for the app to be closed: the app is asked to quit (its own Quit), and the update goes on
+        i.whenClosed && i.canClose && host.close != null -> FilledTonalButton({ host.close?.invoke(i.app) }, m, enabled = ui.asking == null) { EuLabel(if (ui.asking == i.app) "Asking" else "Quit and update") }
         i.canOpen && big -> FilledTonalButton({ host.open(i.app) }, m) { EuLabel("Open") }
         i.canOpen -> TextButton({ host.open(i.app) }, m) { EuLabel("Open") }
     }

@@ -121,6 +121,8 @@ fun main(args: Array<String>) {
         )
         // closing the window closes what is in it, other programs' windows first, their questions waited for (docs/SHARED_TABS.md §25)
         val close: () -> Unit = { val h = host; val end = { h?.closing(); exitApplication() }; if (h != null) h.closeThen(end) else end() }
+        // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+        com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { close() } }
         Window(onCloseRequest = close, title = "euhome", icon = painterResource("euhome-icon.png"), undecorated = oneBar, state = state, onPreviewKeyEvent = { backs.key(it) }) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "euhome"); onDispose { m.close() } }
             val extras = remember { StripExtras() }
