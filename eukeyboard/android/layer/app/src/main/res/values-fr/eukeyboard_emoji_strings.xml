@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eu_emoji_search">Chercher</string>
+    <string name="eu_emoji_one_list">Les émojis en une seule liste</string>
+    <string name="eu_emoji_one_list_summary">Toutes les catégories dans une seule liste à faire défiler, chacune sous son titre, les récents en premier. Désactivé : une page par catégorie, à faire glisser de côté.</string>
+</resources>

@@ -177,6 +177,10 @@ fun WordsScreen(onClickBack: () -> Unit) {
                             }
                             Text(stringResource(R.string.eu_words_copy_about), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        // the words a person added to Gboard by hand, from the file Gboard's own Export makes
+                        GboardSection(onChanged = { load() })
+                        // what was typed and what was meant, for the slips the person keeps putting right
+                        MistakesSection()
                         SelectionContainer {
                             Text(
                                 stringResource(R.string.eu_words_where, "files/carry/words/" + EuWords.device(context) + ".jsonl") + "\n" +

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eu_emoji_search">Search</string>
+    <string name="eu_emoji_one_list">Emoji as one list</string>
+    <string name="eu_emoji_one_list_summary">Every category in one list to scroll, each under its heading, the recent ones first. Off: one page per category, swiped sideways.</string>
+</resources>

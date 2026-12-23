@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard: the mistakes a person often corrects (words/MistakesSection.kt). No em dashes; app names lowercase. -->
+<resources>
+    <string name="eu_mistakes_title">Mistakes you often correct</string>
+    <string name="eu_mistakes_about">When you put a slip right yourself, by deleting and typing again or by choosing the word on the strip, the keyboard notes what you typed and what you meant. A pair you correct often enough is learnt. Nothing is noted in a password field, a private field, or with personalised suggestions off. For now the keyboard only keeps this list: it does not yet correct these for you.</string>
+    <string name="eu_mistakes_none">No mistake noted yet.</string>
+    <string name="eu_mistakes_pair">%1$s → %2$s</string>
+    <plurals name="eu_mistakes_times">
+        <item quantity="one">corrected %d time</item>
+        <item quantity="other">corrected %d times</item>
+    </plurals>
+    <string name="eu_mistakes_learnt">learnt</string>
+    <string name="eu_mistakes_learnt_at">learnt at %d</string>
+    <string name="eu_mistakes_real_word">what you typed is a word itself</string>
+    <string name="eu_mistakes_more">Show more</string>
+    <string name="eu_mistakes_learn_after">Learn a mistake after</string>
+    <plurals name="eu_mistakes_after">
+        <item quantity="one">%1$d correction, %2$d when what you typed is a word itself</item>
+        <item quantity="other">%1$d corrections, %2$d when what you typed is a word itself</item>
+    </plurals>
+    <string name="eu_mistakes_where">This phone writes %1$s. These stay on this phone: eusync does not carry them yet.</string>
+</resources>

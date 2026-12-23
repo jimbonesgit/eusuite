@@ -279,6 +279,7 @@ object EuWords {
                 com.eumeter.common.SafeFile.writeText(to, com.eumeter.common.CarryJournal.compact(both))
             }
         }
+        EuMistakes.afterRestore(c, oldFiles)   // the pairs are not in HeliBoard's backup at all: what stood here is put back
         reconcile(c)
     }
 

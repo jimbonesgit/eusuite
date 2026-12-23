@@ -1891,5 +1891,109 @@ a bin; a bias toward the space bar when a press lands between two keys (HeliBoar
 key beside the space bar the case Jim met is gone). On the emulator the first Japanese letters typed while Mozc
 was still loading went in as Latin letters, once, on a debug build under memory pressure: not chased.
 
-Set aside for the next commit, built but not yet seen on a screen: the emoji page as one list with search, bringing
-words in from Gboard's export, and keeping a list of the mistakes a person often corrects.
+
+## 16. The emoji page as one list (2026-12-23)
+
+Jim: "The emoji layout and navigation and search and all also needs improvement, more like gboard would be
+better." What Gboard's page is like is in §15.1. HeliBoard's own page already had eight across, ABC at the bottom
+left and backspace at the bottom right; it showed one category at a time, in pages.
+
+Built (`layer/…/helium314/keyboard/keyboard/emoji/EuEmojiPage.kt`, the arithmetic in
+`com/eumeter/eukeyboard/emoji/EmojiSections.kt` with its JVM test, the named edits in `android/edits_emoji.py`):
+every category in **one list** with a heading each, the recent ones first; the row of category icons stays at the
+top, jumps to a category when pressed, and its marker follows the list as it moves. HeliBoard's own drawing of
+each category is used as it is (its pictures, its hold for skin tones where an emoji has them). Preferences ›
+"Emoji as one list" switches it off, and HeliBoard's pages are back; they are also what shows if ours fails.
+
+Seen on the emulator (debug build): the list with "Smiley" at its head; two emoji pressed and typed; opened
+again, "Recents" stands first with those two; the list moves through the categories; a press on a category icon
+goes there and the marker turns amber on it; ABC goes back to the letters.
+
+**Not done, said plainly.** *Search*: the field is built and shows only when a dictionary of emoji names for the
+language is in the app. None is: HeliBoard's emoji dictionaries (names in English, French and others) are files
+of its dictionaries repository, they are not in the APK, and fetching them is Jim's to say (§12 style: one fetch
+on the computer, checked, then inside the app; the keyboard itself never fetches). Until then there is no
+search. *A back arrow at the top, the bottom row hiding while the list moves, a skin tone remembered per emoji*:
+not built. The text emoticons (the last category) stand very close together eight across; HeliBoard's
+own page does the same (seen with the one list switched off, which also showed that the switch gives the pages
+back).
+
+## 17. Words from Gboard, and the mistakes a person often corrects (2026-12-23)
+
+### 17.1 Bring in your words from Gboard
+
+Jim: "if theres any way to import stuff from gboard we should know that, but i think gboard too closed we cant
+really actually import much ourselves and need to be honest to users tehre." He is right. What can come: the
+words a person **added by hand** to Gboard's personal dictionary, through Gboard's own Export (§15.1 has the
+file's form, read from a real export of two made-up words). What cannot: everything Gboard **learnt from
+typing**, which is in no file any app can read. The page says both.
+
+Your words › "Bring in your words from Gboard" (`words/GboardImport.kt`, pure Kotlin with 25 JVM tests on
+made-up files, among them damaged ones and thousands of lines; `words/GboardSection.kt`): choose the zip (or its
+`dictionary.txt`); the page shows what would come **before anything is written** (how many, the first of them,
+what is left out and why: no word, not one word, repeated, too long, already here, forgotten here and staying
+forgotten); "Bring them in" keeps them as kept words; Undo puts back exactly what stood. Bringing the same file
+in twice adds nothing. **Shortcuts stay behind**, and the page counts them: a kept word here has no shortcut
+(HeliBoard only knows shortcuts through Android's shared dictionary, which we do not write, §13); the word
+itself comes. A Japanese reading stays behind too. One file brings at most about 1,000 words (the words file's
+512 KB rule).
+
+Seen on the emulator: a made-up export of two words and one shortcut chosen through Android's file chooser;
+"2 words to keep: Quimbasse, Zorbleth. 1 shortcut stays behind"; Bring them in; both listed under "Kept by you".
+**Not tried:** Jim's own export; a large real one; an export from another version of Gboard.
+
+### 17.2 Mistakes you often correct: noted and listed, not yet corrected
+
+Jim: "might be cool for eukeyboard to learn common typos that I correct, certain mistakes are more common than
+others certainly". Built this round, by the rule "do not ship a half that corrects wrongly": **the noting and
+the list. The keyboard does not yet offer or correct from it**, and the page says so.
+
+- `words/MistakeStore.kt` (pure Kotlin, 18 JVM tests with made-up pairs): a pair is what was typed and what was
+  meant, in the language it was typed in. Both must be words (letters, 2 to 32, never a digit); a difference of
+  capitals only is not a mistake, a difference of an accent is; they must be near (one slip apart up to four
+  letters, two beyond; a slip is a wrong, missing or added letter, or two neighbours swapped); a word that was
+  only unfinished is not a mistake; what was meant must be a word the dictionary or the person's own words know.
+  Learnt after N corrections (1 to 10, 3 to start, on the page); **when what was typed is itself a real word it
+  takes three times N**; a correction of the keyboard's taken back counts one against the pair; Forget writes
+  `forgotten`, which wins over counts from a device that had not read it. 1,500 pairs at most.
+- Where it is noted (`android/edits_mistakes.py`, five named edits): a pair is only ever made where HeliBoard
+  itself learns a word (`DictionaryFacilitatorImpl.addToUserHistory`), which is not reached in a password field,
+  an incognito field, a field without suggestions, or with personalised suggestions off. What was taken back
+  just before (a word chosen on the strip over what was typed; backspace in a word) is held in memory for a
+  minute at most.
+- Your words › "Mistakes you often correct": typed → meant, how often, the language, Forget; most corrected first.
+- **The file stays on the phone for now** (`files/here/mistakes/<device>.jsonl`): carrying it needs one more kind
+  let through the family door, which is a loosened check and wants its own test and Jim's word. So eusync does
+  not carry mistakes yet, and the page says so.
+
+Seen on the emulator: `zorblteh`, three backspaces, `eth`, space → the journal holds `zorblteh → zorbleth`,
+counted 1, and the page lists it ("corrected 1 time, learnt at 3, English"); the same keys in a password field
+added nothing.
+
+**Left:** offering the meant word first and correcting to it (it touches HeliBoard's `Suggest.kt`, where the
+two-language edit already is); carrying through eusync; Undo after Forget on the page.
+
+## 18. Rough spots: found, mended, left (2026-12-23)
+
+Looked for on the emulator while doing the above (not the full walk the task listed: lying down, split screen,
+light mode and a tablet were not looked at this round). Frame times could not be judged: the emulator draws in
+software, and `dumpsys gfxinfo` called 96% of frames slow whatever was on screen.
+
+Mended: the notice over the text; the dead strip; the pale list of languages in a dark keyboard, other keyboards
+first; the bin that only took a press on its small picture; a second language switching the first off;
+one-handed and floating one slip of the thumb away; the first-start crash (§15.4).
+
+Left, most felt first:
+1. *The first show after the keyboard's process starts takes a second or more* (on the emulator, two and over).
+   HeliBoard's start plus our word lists; not measured on a phone.
+2. *Japanese: letters typed before Mozc has loaded go in as Latin letters* (seen once, debug build, emulator
+   short of memory). Ours to mend: hold the keys until Mozc answers.
+3. *Languages & Layouts is one list of every language by name*, the ones switched on first only after the page
+   is opened again; the search is the quick way and needs Back twice to leave. HeliBoard's page.
+4. *The toolbar's microphone key* goes to another app's voice typing; with none installed it does nothing.
+5. *Appearance*: "Key gap scale" stands above the starting choice it follows; the height for lying down reads
+   100% until the phone has been turned once (it is right once it is).
+6. *The list of languages* is Android's slate dialog, not the family's tones.
+7. *The text emoticons* stand too close together on the emoji page, in HeliBoard's own page as in ours.
+8. *The keyboard's settings do not open if started the moment after it was force-stopped* (HeliBoard ends its
+   own process then); only a tester meets it.

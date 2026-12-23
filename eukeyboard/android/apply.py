@@ -867,6 +867,18 @@ def main(src, swipe, model_dir, mozc_out, release):
          f"                    || (neutralSuggestions.isEmpty() && !{W}.EuStrip.noting() && !{JA}.keepsStrip())) {{ // eukeyboard\n"
          "                mSuggestionStripView.setToolbarVisibility(true);\n")
 
+    # ── the emoji page as one list (edits_emoji.py; docs/EUKEYBOARD.md §16) ──
+    # loaded by its path: build.sh runs this script with python3 -I, which does not look beside the script
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("edits_emoji", os.path.join(here, "edits_emoji.py"))
+    emoji = importlib.util.module_from_spec(spec); spec.loader.exec_module(emoji)
+    emoji.edits(edit, must, read, J, R)
+
+    # ── the mistakes a person often corrects: recorded and listed, not yet corrected (edits_mistakes.py; §17) ──
+    spec = importlib.util.spec_from_file_location("edits_mistakes", os.path.join(here, "edits_mistakes.py"))
+    mistakes = importlib.util.module_from_spec(spec); spec.loader.exec_module(mistakes)
+    mistakes.edits(edit, must, read, J, R)
+
     # ── the layer's own files, at the path they take in HeliBoard's tree; {{Tone}} is filled in .xml and .kt ──
     laid = 0
     for root, dirs, fs in os.walk(layer):

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard : les fautes que la personne corrige souvent (words/MistakesSection.kt). Pas de tiret cadratin. -->
+<resources>
+    <string name="eu_mistakes_title">Fautes que vous corrigez souvent</string>
+    <string name="eu_mistakes_about">Quand vous corrigez vous-même une faute de frappe, en effaçant puis en retapant ou en choisissant le mot dans la barre, le clavier note ce que vous avez tapé et ce que vous vouliez dire. Une paire corrigée assez souvent est apprise. Rien n\'est noté dans un champ de mot de passe, un champ privé, ou si les suggestions personnalisées sont désactivées. Pour l\'instant le clavier tient seulement cette liste : il ne corrige pas encore ces fautes à votre place.</string>
+    <string name="eu_mistakes_none">Aucune faute notée pour l\'instant.</string>
+    <string name="eu_mistakes_pair">%1$s → %2$s</string>
+    <plurals name="eu_mistakes_times">
+        <item quantity="one">corrigé %d fois</item>
+        <item quantity="many">corrigé %d fois</item>
+        <item quantity="other">corrigé %d fois</item>
+    </plurals>
+    <string name="eu_mistakes_learnt">appris</string>
+    <string name="eu_mistakes_learnt_at">appris à %d</string>
+    <string name="eu_mistakes_real_word">ce que vous avez tapé est aussi un mot</string>
+    <string name="eu_mistakes_more">Afficher plus</string>
+    <string name="eu_mistakes_learn_after">Apprendre une faute après</string>
+    <plurals name="eu_mistakes_after">
+        <item quantity="one">%1$d correction, %2$d quand ce que vous avez tapé est aussi un mot</item>
+        <item quantity="many">%1$d corrections, %2$d quand ce que vous avez tapé est aussi un mot</item>
+        <item quantity="other">%1$d corrections, %2$d quand ce que vous avez tapé est aussi un mot</item>
+    </plurals>
+    <string name="eu_mistakes_where">Ce téléphone écrit %1$s. Elles restent sur ce téléphone : eusync ne les transporte pas encore.</string>
+</resources>

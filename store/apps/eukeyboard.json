@@ -131,7 +131,8 @@
   "Japanese is new and has only been typed on an emulator, never on a real phone.",
   "What Japanese learns is not in Save a copy. With Carry with eusync on, the words you chose travel (a reading and its word), not the phrases it suggests; a word the other device's dictionary does not have is left out. Forgetting it on one device forgets it on all that carry. eusync carrying it between two real devices has not been tried yet.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
-  "It cannot bring in your words from Gboard yet.",
+  "From Gboard it brings the words you added by hand, not their shortcuts, and nothing Gboard learnt from your typing.",
+  "Emoji cannot be searched by name yet, and the list of mistakes you correct is only kept: nothing is corrected from it, and eusync does not carry it.",
   "eusafe's sealed backups do not include the words yet: use Save a copy.",
   "No voice typing of its own. There is no computer version."
  ],
@@ -167,6 +168,9 @@
     "Switching on a second language no longer switches the first off.",
     "One-handed and floating are no longer under a hold of the comma, where people fell into them; Preferences has the switch.",
     "A new install could stop working at its first start and stay so. Fixed.",
+    "The emoji page is one list now, your recent ones first, a heading for each kind, and the row of icons at the top follows as you move. Preferences can give the pages back. Searching emoji by name is not there yet.",
+    "Bring in the words you added to Gboard: Your words, Bring in your words from Gboard, and the file Gboard's Export makes. It shows what would come before it writes, and Undo takes it back. What Gboard learnt from your typing stays in Gboard: no app can read it.",
+    "The keyboard notes the slips you keep putting right yourself and lists them on Your words. It does not correct them for you yet.",
     "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
    ]
   },

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard : importer les mots qu'une personne a ajoutés à Gboard (words/GboardSection.kt). -->
+<resources>
+    <string name="eu_gboard_bring">Importer vos mots de Gboard</string>
+    <string name="eu_gboard_about">Gboard peut enregistrer les mots que vous avez ajoutés à son dictionnaire personnel : dans Gboard, Paramètres, Dictionnaire, Dictionnaire personnel, une langue, les trois points, Exporter. Choisissez ce fichier ici. Ce que Gboard a appris de votre frappe reste dans Gboard : aucune application ne peut le lire.</string>
+    <string name="eu_gboard_reading">Lecture du fichier</string>
+    <string name="eu_gboard_working">Importation en cours</string>
+    <string name="eu_gboard_undoing">Remise en place</string>
+    <plurals name="eu_gboard_to_keep">
+        <item quantity="one">%d mot à garder</item>
+        <item quantity="many">%d mots à garder</item>
+        <item quantity="other">%d mots à garder</item>
+    </plurals>
+    <plurals name="eu_gboard_more">
+        <item quantity="one">et %d autre</item>
+        <item quantity="many">et %d autres</item>
+        <item quantity="other">et %d autres</item>
+    </plurals>
+    <plurals name="eu_gboard_known">
+        <item quantity="one">%d d\'entre eux était déjà appris ou vu par le clavier : il sera gardé pour de bon</item>
+        <item quantity="many">%d d\'entre eux étaient déjà appris ou vus par le clavier : ils seront gardés pour de bon</item>
+        <item quantity="other">%d d\'entre eux étaient déjà appris ou vus par le clavier : ils seront gardés pour de bon</item>
+    </plurals>
+    <plurals name="eu_gboard_already">
+        <item quantity="one">%d déjà ici</item>
+        <item quantity="many">%d déjà ici</item>
+        <item quantity="other">%d déjà ici</item>
+    </plurals>
+    <plurals name="eu_gboard_forgotten">
+        <item quantity="one">%1$d que vous avez dit au clavier d\'oublier reste oublié : %2$s</item>
+        <item quantity="many">%1$d que vous avez dit au clavier d\'oublier restent oubliés : %2$s</item>
+        <item quantity="other">%1$d que vous avez dit au clavier d\'oublier restent oubliés : %2$s</item>
+    </plurals>
+    <plurals name="eu_gboard_left_out">
+        <item quantity="one">%d laissé de côté</item>
+        <item quantity="many">%d laissés de côté</item>
+        <item quantity="other">%d laissés de côté</item>
+    </plurals>
+    <plurals name="eu_gboard_why_empty">
+        <item quantity="one">%d ligne sans mot</item>
+        <item quantity="many">%d lignes sans mot</item>
+        <item quantity="other">%d lignes sans mot</item>
+    </plurals>
+    <plurals name="eu_gboard_why_not_word">
+        <item quantity="one">%d qui n\'est pas un seul mot : une espace ou un signe à l\'intérieur</item>
+        <item quantity="many">%d qui ne sont pas un seul mot : une espace ou un signe à l\'intérieur</item>
+        <item quantity="other">%d qui ne sont pas un seul mot : une espace ou un signe à l\'intérieur</item>
+    </plurals>
+    <plurals name="eu_gboard_why_duplicate">
+        <item quantity="one">%d ligne qui répète un mot</item>
+        <item quantity="many">%d lignes qui répètent un mot</item>
+        <item quantity="other">%d lignes qui répètent un mot</item>
+    </plurals>
+    <plurals name="eu_gboard_why_long">
+        <item quantity="one">%1$d de plus de %2$d caractères</item>
+        <item quantity="many">%1$d de plus de %2$d caractères</item>
+        <item quantity="other">%1$d de plus de %2$d caractères</item>
+    </plurals>
+    <plurals name="eu_gboard_why_unreadable">
+        <item quantity="one">%d ligne qui n\'est pas dans la forme de Gboard</item>
+        <item quantity="many">%d lignes qui ne sont pas dans la forme de Gboard</item>
+        <item quantity="other">%d lignes qui ne sont pas dans la forme de Gboard</item>
+    </plurals>
+    <plurals name="eu_gboard_why_cap">
+        <item quantity="one">%1$d au-delà des %2$d mots qu\'un fichier peut apporter</item>
+        <item quantity="many">%1$d au-delà des %2$d mots qu\'un fichier peut apporter</item>
+        <item quantity="other">%1$d au-delà des %2$d mots qu\'un fichier peut apporter</item>
+    </plurals>
+    <plurals name="eu_gboard_why_room">
+        <item quantity="one">%d de plus que ce que le fichier de mots de ce téléphone peut contenir</item>
+        <item quantity="many">%d de plus que ce que le fichier de mots de ce téléphone peut contenir</item>
+        <item quantity="other">%d de plus que ce que le fichier de mots de ce téléphone peut contenir</item>
+    </plurals>
+    <plurals name="eu_gboard_shortcuts">
+        <item quantity="one">%d raccourci reste dans Gboard : un mot gardé ici n\'a pas de raccourci. Son mot est importé.</item>
+        <item quantity="many">%d raccourcis restent dans Gboard : un mot gardé ici n\'a pas de raccourci. Leurs mots sont importés.</item>
+        <item quantity="other">%d raccourcis restent dans Gboard : un mot gardé ici n\'a pas de raccourci. Leurs mots sont importés.</item>
+    </plurals>
+    <plurals name="eu_gboard_readings">
+        <item quantity="one">%d lecture japonaise reste dans Gboard : le mot est gardé, mais il n\'est pas donné au convertisseur japonais.</item>
+        <item quantity="many">%d lectures japonaises restent dans Gboard : les mots sont gardés, mais ils ne sont pas donnés au convertisseur japonais.</item>
+        <item quantity="other">%d lectures japonaises restent dans Gboard : les mots sont gardés, mais ils ne sont pas donnés au convertisseur japonais.</item>
+    </plurals>
+    <string name="eu_gboard_nothing_new">Rien à importer : aucun mot de ce fichier n\'est nouveau ici.</string>
+    <string name="eu_gboard_do">Les importer</string>
+    <string name="eu_gboard_not_now">Pas maintenant</string>
+    <string name="eu_gboard_close">Fermer</string>
+    <plurals name="eu_gboard_done">
+        <item quantity="one">%d mot importé</item>
+        <item quantity="many">%d mots importés</item>
+        <item quantity="other">%d mots importés</item>
+    </plurals>
+    <string name="eu_gboard_undo">Annuler</string>
+    <plurals name="eu_gboard_undone">
+        <item quantity="one">%d mot est comme avant</item>
+        <item quantity="many">%d mots sont comme avant</item>
+        <item quantity="other">%d mots sont comme avant</item>
+    </plurals>
+    <plurals name="eu_gboard_undo_left">
+        <item quantity="one">%d a changé depuis et a été laissé tel quel</item>
+        <item quantity="many">%d ont changé depuis et ont été laissés tels quels</item>
+        <item quantity="other">%d ont changé depuis et ont été laissés tels quels</item>
+    </plurals>
+    <string name="eu_gboard_fail_not">Ce fichier n\'est pas un dictionnaire de Gboard. Choisissez le fichier créé par Exporter dans Gboard : son nom commence par PersonalDictionary et finit par .zip.</string>
+    <string name="eu_gboard_fail_no_entry">Ce fichier zip ne contient pas de dictionary.txt : ce n\'est donc pas l\'export de Gboard.</string>
+    <string name="eu_gboard_fail_big">Ce fichier est trop gros pour être un dictionnaire personnel. Il n\'a pas été lu.</string>
+    <string name="eu_gboard_fail_zip">Ce fichier zip est abîmé et n\'a pas pu être lu.</string>
+    <string name="eu_gboard_fail_read">Ce fichier n\'a pas pu être ouvert.</string>
+    <string name="eu_gboard_fail_empty">Ce dictionnaire de Gboard ne contient aucun mot.</string>
+    <string name="eu_gboard_fail_write">Tous les mots n\'ont pas pu être écrits.</string>
+</resources>

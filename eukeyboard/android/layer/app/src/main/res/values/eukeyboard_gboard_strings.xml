@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard: bringing in the words a person added to Gboard (words/GboardSection.kt). No em dashes; app names lowercase ("Gboard" is Google's own spelling). -->
+<resources>
+    <string name="eu_gboard_bring">Bring in your words from Gboard</string>
+    <string name="eu_gboard_about">Gboard can save the words you added to its personal dictionary: in Gboard, Settings, Dictionary, Personal dictionary, a language, the three dots, Export. Choose that file here. What Gboard learnt from your typing stays in Gboard: no app can read it.</string>
+    <string name="eu_gboard_reading">Reading the file</string>
+    <string name="eu_gboard_working">Bringing them in</string>
+    <string name="eu_gboard_undoing">Putting them back</string>
+    <plurals name="eu_gboard_to_keep">
+        <item quantity="one">%d word to keep</item>
+        <item quantity="other">%d words to keep</item>
+    </plurals>
+    <plurals name="eu_gboard_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <plurals name="eu_gboard_known">
+        <item quantity="one">%d of them the keyboard had learnt or seen: it will be kept for good</item>
+        <item quantity="other">%d of them the keyboard had learnt or seen: they will be kept for good</item>
+    </plurals>
+    <plurals name="eu_gboard_already">
+        <item quantity="one">%d already here</item>
+        <item quantity="other">%d already here</item>
+    </plurals>
+    <plurals name="eu_gboard_forgotten">
+        <item quantity="one">%1$d you told the keyboard to forget stays forgotten: %2$s</item>
+        <item quantity="other">%1$d you told the keyboard to forget stay forgotten: %2$s</item>
+    </plurals>
+    <plurals name="eu_gboard_left_out">
+        <item quantity="one">%d left out</item>
+        <item quantity="other">%d left out</item>
+    </plurals>
+    <plurals name="eu_gboard_why_empty">
+        <item quantity="one">%d line with no word in it</item>
+        <item quantity="other">%d lines with no word in them</item>
+    </plurals>
+    <plurals name="eu_gboard_why_not_word">
+        <item quantity="one">%d that is not one word: a space or a sign inside</item>
+        <item quantity="other">%d that are not one word: a space or a sign inside</item>
+    </plurals>
+    <plurals name="eu_gboard_why_duplicate">
+        <item quantity="one">%d line that repeats a word</item>
+        <item quantity="other">%d lines that repeat a word</item>
+    </plurals>
+    <plurals name="eu_gboard_why_long">
+        <item quantity="one">%1$d longer than %2$d characters</item>
+        <item quantity="other">%1$d longer than %2$d characters</item>
+    </plurals>
+    <plurals name="eu_gboard_why_unreadable">
+        <item quantity="one">%d line that is not in Gboard\'s form</item>
+        <item quantity="other">%d lines that are not in Gboard\'s form</item>
+    </plurals>
+    <plurals name="eu_gboard_why_cap">
+        <item quantity="one">%1$d past the %2$d words one file can bring</item>
+        <item quantity="other">%1$d past the %2$d words one file can bring</item>
+    </plurals>
+    <plurals name="eu_gboard_why_room">
+        <item quantity="one">%d more than this phone\'s words file has room for</item>
+        <item quantity="other">%d more than this phone\'s words file has room for</item>
+    </plurals>
+    <plurals name="eu_gboard_shortcuts">
+        <item quantity="one">%d shortcut stays behind: a kept word here has no shortcut. Its word is brought in.</item>
+        <item quantity="other">%d shortcuts stay behind: a kept word here has no shortcut. Their words are brought in.</item>
+    </plurals>
+    <plurals name="eu_gboard_readings">
+        <item quantity="one">%d Japanese reading stays behind: the word is kept, but the Japanese converter is not given it.</item>
+        <item quantity="other">%d Japanese readings stay behind: the words are kept, but the Japanese converter is not given them.</item>
+    </plurals>
+    <string name="eu_gboard_nothing_new">Nothing to bring in: no word in that file is new here.</string>
+    <string name="eu_gboard_do">Bring them in</string>
+    <string name="eu_gboard_not_now">Not now</string>
+    <string name="eu_gboard_close">Close</string>
+    <plurals name="eu_gboard_done">
+        <item quantity="one">Brought in %d word</item>
+        <item quantity="other">Brought in %d words</item>
+    </plurals>
+    <string name="eu_gboard_undo">Undo</string>
+    <plurals name="eu_gboard_undone">
+        <item quantity="one">%d word is as it was before</item>
+        <item quantity="other">%d words are as they were before</item>
+    </plurals>
+    <plurals name="eu_gboard_undo_left">
+        <item quantity="one">%d changed since and was left as it is</item>
+        <item quantity="other">%d changed since and were left as they are</item>
+    </plurals>
+    <string name="eu_gboard_fail_not">That file is not a Gboard dictionary. Choose the file Gboard\'s Export made: its name begins with PersonalDictionary and ends with .zip.</string>
+    <string name="eu_gboard_fail_no_entry">That zip file holds no dictionary.txt, so it is not Gboard\'s export.</string>
+    <string name="eu_gboard_fail_big">That file is too big to be a personal dictionary. It was not read.</string>
+    <string name="eu_gboard_fail_zip">That zip file is damaged and could not be read.</string>
+    <string name="eu_gboard_fail_read">That file could not be opened.</string>
+    <string name="eu_gboard_fail_empty">That Gboard dictionary holds no words.</string>
+    <string name="eu_gboard_fail_write">Not every word could be written.</string>
+</resources>
