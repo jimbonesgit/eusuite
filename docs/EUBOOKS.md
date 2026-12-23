@@ -500,6 +500,9 @@ as the usage." The one way past one-export-per-book: a **helper the person runs 
 signed-in notebook page**, that saves every book's highlights in one file. eubooks itself still has no internet,
 never contacts Amazon and never runs the helper; it shows it and reads what it saved.
 
+*(The switch below was taken away on 2026-12-23: see "Bring your Kindle, one plain page". The helper is the first way on
+the page now.)*
+
 **The switch.** Bring your Kindle › More › **"All books at once from Kindle in a browser"** (phone and desktop;
 `Store.kindleAllAtOnce`, settings key `kindleAllAtOnce`, false by default). Off: nothing of it is shown anywhere. On:
 the browser way is shown whichever ways were chosen, titled "All your books at once, from Kindle in a browser", with
@@ -565,6 +568,139 @@ the one with a copy.
 **Not observed:** the real read.amazon.com page (markup, the request, its paging, whether a long library loads in
 parts as one scrolls), a real bookmark in Chrome, Firefox or a phone browser, the console route, the file on a phone.
 
+#### Bring your Kindle, one plain page (2026-12-23)
+
+Jim, 2026-12-23, using it for real on the computer: "the kindle import is weird as f***. why is it switches and a 'show
+button' - why switches at all its just showing instructions? ... and so without a physical kindle device we still dont
+have a method of doing all at once not book by book? i thought there was a method we developed for this no?" The method
+existed (the helper above) behind three switches and a "More"; he never found it. This section replaces the page's
+design; everything under it (the door, matching, placing) is as written above. Where the two sections disagree, this one
+stands.
+
+**The page** (`shared/KindleScreen.kt`). No switch anywhere on it: a switch is for a setting that stays on, not for
+opening instructions. One line of what will happen ("Your highlights and notes come over. Your books are your own
+copies…"), then the ways as plain rows, the best first (`KindleRoute`):
+
+| | Computer | Phone |
+|---|---|---|
+| 1 | **Everything at once, from the Kindle website**: its four steps stand open on the page itself, with their buttons | **Everything at once, with a computer**: what a phone cannot do, and how the result reaches the phone |
+| 2 | **A Kindle e-reader by USB** | **One book at a time, from the Kindle app on this phone** |
+| 3 | **One book at a time, from the Kindle app** (said to be the slow way; Android, iPhone, PC or Mac, and one book saved from the website, each a fold) | **A Kindle e-reader by USB** |
+| 4 | **A file you already have** (drop, choose, paste, the door folder) | **A file you already have** (choose, share, paste) |
+
+A row opens that way's own short page; Back returns. "What has come over" stands at the top once anything has.
+
+**What each old switch did, and what became of it.**
+
+| Old | What it really did (in the code) | Now |
+|---|---|---|
+| "Where do you read on Kindle?", five switches, then **Show the steps** (`Store.kindleWays`) | Chose which step cards were drawn. Two had a second effect: "A Kindle e-reader" made eubooks look at a connected e-reader's `documents/` for as long as eubooks was open, and "Kindle for PC or Mac" at Kindle for PC's folder under Wine (`DeskHost.lookPlaces`). While none was chosen the shelf offered "Bring your Kindle" in words | Gone. Every way is a row. The e-reader and the Wine folder are looked at **by themselves while the page is open**. The shelf offers the page in words until it was opened once (`kindleWays` now only records that) |
+| **More › All books at once from Kindle in a browser** (`Store.kindleAllAtOnce`, also in Settings) | Only whether the helper's steps were shown at all. Off by Jim's word of 2026-12-19 | Gone. It is the first way, open on the page. The key is no longer read. The Settings row is gone with it |
+| **More › Also look in Downloads** (`Store.kindleDownloads`, also in Settings) | eubooks read Downloads every 4 s for as long as it was open, taking Kindle notes only | **The person's leave**, given with one button in step 4 ("Look in Downloads for it") and taken back there ("Stop looking in Downloads"). It is acted on **only while the page is open** |
+| (none) | | **The one standing setting**, Settings › Kindle › **Keep looking for Kindle files** (computer; off unless chosen; `Store.kindleWatch`): Downloads and a connected e-reader are looked at all the time eubooks is open. Whoever had "Also look in Downloads" on, or had chosen the e-reader or Kindle for PC, starts with it on: they keep what they had |
+
+The door folder `From Kindle/` and a drop on the window work whenever eubooks is open, as before. While the page is open
+eubooks looks every 2 s (`KindleIn.watching`, `KindleIn.look`, one look at a time); closed, every 4 s at the door folder
+alone. From Downloads only Kindle notes are ever taken (HTML, CSV, TXT, zip up to 32 MB that turn out to be Kindle's);
+never a book, and nothing is moved or changed there.
+
+**Everything at once, as a person does it** (computer; `KindleSteps.site`):
+
+0. *Why a helper:* one line on the page: eubooks has no internet and cannot sign in to Amazon, so the person runs a small
+   helper themselves, in their own browser, on Kindle's own page of their notes.
+1. **Open the helper page** (eubooks writes `kindle-helper.html` into its data folder; the system's own handler opens it,
+   never a family browser forced) and drag its button "eubooks: Kindle notes" to the bookmarks bar. The weak point is the
+   bar, so beside it: **Copy the helper** (then: a new bookmark, pasted as its address), and on the helper page a line
+   for each kind of browser (Firefox and eubrowser; Chrome, Edge, Brave, Vivaldi, Opera, where the address bar also works
+   if "javascript:" is typed before pasting; Safari), and the console for any browser.
+2. Open Kindle's notebook page, signed in. eubooks asks **which Amazon** the person's books are from (eight known sites,
+   `KindleSites`; never guessed from the language, none by default), shows the address to copy, and a button **Open
+   Kindle's notebook page** that hands the address to the person's own browser when THEY press it. eubooks itself asks
+   Amazon for nothing, now or ever.
+3. Click the bookmark. The box on Amazon's page counts ("reading 12 of 87 books: …", minutes left, "Keep this page open").
+4. The browser saves `kindle-notebook-<date>.html`. With the person's leave it is taken from Downloads the moment it
+   lands; otherwise they drop it on the window. eubooks then shows what came.
+
+"If something does not work" is one fold under the steps (truly depth): no bar, no bookmark at all (console), sign-in
+half way, the page not as expected, no file.
+
+**The helper, made sure by rule** (`kindle-helper.js`; still never run on the real page from here):
+
+- *A long library.* The list on the left is read to its end before any book: by the page's own "next part" mark
+  (`.kp-notebook-library-next-page-start`, asked as `/notebook?library=list&token=…`), and by scrolling the list to its
+  end while it grows. 400 books in 8 parts are read in the test.
+- *Sign-in half way.* An answer that is a sign-in (401/403, a redirect to `/ap/…` or `signin`, or a page with a sign-in
+  form and no notes) stops the run: what was read is saved, the box says after how many of how many, and the ASINs
+  already read are remembered **in that tab only** (`sessionStorage`, key `eubooks-kindle-done`, the day's date; nothing
+  else is kept). Run again after signing in, only the rest is asked for ("Read all again" overrides); eubooks puts the
+  two files together.
+- *Amazon busy* (429/503): waits 5, 15, 45 s and asks again; then stops as above, to be run again later.
+- *The publisher's limit.* Per book the file says how many highlights Kindle's page says it has
+  (`#kp-notebook-highlights-count` → `data-said-highlights`) and whether Kindle marks some as hidden
+  (`#kp-notebook-hidden-annotations-summary` shown, or fewer came than said → `data-limit="1"`, and a line a person can
+  read). The box counts those books; eubooks lists them on the result page ("Kindle says 40 highlights, 2 came").
+- *A changed page.* Every part has fallbacks after its first name (the `PAGE` table). When nothing fits: "this page is
+  not what the helper expects", with **what it saw** and a Copy button: counts by each name, the page's ids and classes
+  that begin `kp-`, `annotation`, `highlight`, `note`, `library` (ASINs and digits masked), the last answer's status and
+  size, the browser. It reads no text for it: no title, author or word of a book can be in it (tested). When the list is
+  right but three books in a row answer strangely and none was read, it stops rather than ask hundreds more.
+- *The download.* "Save the file again" stays in the box, for a browser that blocked the first.
+- It still sends nothing anywhere: its only requests are the page's own, to the page's own address.
+
+**What the helper relies on** (to hold against the first real run; ✱ = remembered from open-source readers of the page,
+chiefly hadynz/obsidian-kindle-plugin, never seen by us):
+
+| What | Name | If it differs |
+|---|---|---|
+| A book in the list ✱ | `.kp-notebook-library-each-book`, its `id` the ASIN | falls back to `[data-get-annotations-for-asin]` (ASIN from that attribute), then any id beginning `B0` inside the list; then the diagnostic |
+| Its title and author ✱ | `h2.kp-notebook-searchable`, `p.kp-notebook-searchable` ("By: …") | any `h2` / `p` in the item; a missing author is left empty |
+| The list's next part ✱ (least sure) | `.kp-notebook-library-next-page-start` → `GET /notebook?library=list&token=<t>` | if absent, only scrolling is tried; a long library could then come short: **compare the box's "found N books" with Kindle's own count** |
+| A book's notes ✱ | `GET /notebook?asin=<ASIN>&token=<t>&contentLimitState=<s>` → `#kp-notebook-annotations` | "the page's answer was not a book's notes" → after three, the diagnostic |
+| A row ✱ | `.a-row.a-spacing-base` holding `#annotationHighlightHeader` or `#annotationNoteHeader` | direct children of the notes with an id |
+| Words, note, location ✱ | `#highlight`, `#note`, `#kp-annotation-location` (value), header "Yellow highlight \| Location: 1,234" / "Page: 12" | `.kp-notebook-highlight span`, `.kp-notebook-note span:last-child`; location from the header's words |
+| Colour ✱ | class `kp-notebook-highlight-<colour>` | the header's first word |
+| Next page of a book ✱ | `.kp-notebook-annotations-next-page-start`, `.kp-notebook-content-limit-state` (values) | a book of more than one page would come short: its count against Kindle's shows it |
+| Kindle's own counts (unsure) | `#kp-notebook-highlights-count`, `#kp-notebook-notes-count` | no count is kept; the limit is then known only by Kindle's own mark |
+| Hidden by the limit (unsure) | `#kp-notebook-hidden-annotations-summary`, shown | only the count comparison says it |
+| Signed out | a redirect to `/ap/…` or `signin`, 401/403, `form[name="signIn"]`, `#ap_email` | the book fails as "not a book's notes" → the diagnostic after three |
+| The country sites (unsure) | read.amazon.com, read.amazon.co.uk, lesen.amazon.de, lire.amazon.fr, leer.amazon.es, leggi.amazon.it, read.amazon.co.jp, read.amazon.in, each `/notebook` | the person opens their own; the helper's requests are relative, so it works on any |
+
+**The file** is format 2 (`eubooks-kindle-notebook 2`): format 1 plus `data-said-highlights`, `data-said-notes`,
+`data-limit`, a readable `.eubooks-limit` line, and `data-listed` (books in Kindle's list) on `.eubooks-about`.
+`KindleAllBooks.parse` reads both formats; `KindleAllBooks.report` reads the new attributes.
+
+**The phone.** A phone's browser has no bookmarks bar, and the helper was never run in one, so the phone does not pretend:
+"Everything at once, with a computer" says to do it in eubooks on a computer, and how the result reaches the phone
+(placed highlights through eusync with "Keep your books on all your devices" on; or the saved file sent over and opened
+with or shared to eubooks, whose door takes HTML). The old phone-browser steps are kept under one fold, "Try it in this
+phone's browser", said to be untried. What works on the phone itself is next: the Kindle app's Export notebook shared to
+eubooks, about seven taps a book. **Kindle books still waiting for a copy are not carried by eusync** (the `kindle/`
+folder is not part of `BookCarry`): only highlights already placed in a book travel.
+
+**What came** (`KindleResult`, the same page; opened by itself when something comes while the page is open, and again any
+time from "What has come over"): books and highlights and notes that came, how many are placed in the text of how many
+of the person's books (and how many of those to check), kept but not found, books waiting for a copy with their
+highlights, books needing the person's word, kept without a copy; from the helper's files: how many books Kindle's page
+listed and how many of them have no note, which books were not read and why, which have highlights hidden by the
+publisher's limit with Kindle's count against what came. Files the person gave that held nothing are listed with why
+(`kindle/not-read.txt`, the newest 40; "Clear this list"). Under it every book, as before, with the ways to settle one
+that waits: "Find my copies in a folder", "Add my copy", and pairing by hand ("Choose from my books", the shelf's own
+picker). All of it is worked out from what is kept each time, so it reads the same whenever opened.
+
+**Tests.** `kindle_helper_test.py` (headless Chrome, stand-in on 127.0.0.1, through `scripts/eu-run`), 60 checks in nine
+cases: base (the real helper untouched: list in two parts, 3 pages, colours, a refused book, a limited book, ≥ 1 s between
+requests), many (400 books, 8 parts), signout (5 of 12, then the other 7 and no book twice), signin, elsewhere, renamed
+(fallback names, said), unknown and strange (the diagnostic, with no title or word in it), busy. `KindleDoorTest`: the new
+fixture, `report`, format 1 still read, the bookmark under 60,000 characters, the diagnostic reads no text.
+`KindlePageTest` (desktop, the real screens off screen, 5): the main way open with nothing pressed and no switch on the
+page; every way one press away and back; Downloads and a made-up e-reader looked at only while the page is open, Downloads
+only after the leave, nothing but Kindle notes taken; the old switch carried into the standing setting; the result page's
+figures, and the same again from a new eubooks; the phone's page. Under a test no real drive is ever looked at
+(`eubooks.drives`, `DeskHost.kindleDocuments`).
+
+**Not tried:** the real Amazon page (every ✱ above), a real bookmark dragged in Firefox or Chrome, a real e-reader, Jim's
+library, the phone's page on a phone.
+
 #### To check by hand (✱ above)
 
 1. Android Kindle app, current version: the exact menu words and that Export notebook reaches the share sheet
@@ -579,6 +715,7 @@ parts as one scrolls), a real bookmark in Chrome, Firefox or a phone browser, th
 8. What Amazon's "Request your data" zip holds for Kindle (a library list? annotations?).
 9. The helper on the real notebook page (it reads only; run it yourself, signed in): every book found (and whether
    a long list on the left loads in parts as you scroll), the per-book request and its paging, colours, pages, notes.
+   The table "What the helper relies on" lists each name to hold against it; if the box shows "what it saw", copy it.
 
 #### Open questions for Jim (Bring your Kindle)
 

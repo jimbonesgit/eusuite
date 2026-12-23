@@ -113,9 +113,14 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     /** A Kindle e-reader's documents folder, when one is connected: mounted as a drive, or through the desktop's MTP mount (gvfs). */
     private fun kindleDocuments(): List<File> {
         val user = System.getProperty("user.name")
-        val drives = listOf(File("/media/$user"), File("/run/media/$user")).flatMap { it.listFiles().orEmpty().toList() }
+        // A TEST NEVER LOOKS AT A DRIVE OF THE PERSON'S (docs/TESTS.md): under a test (the build names its throwaway home
+        // in eu.test.home) only the folders given in -Deubooks.drives count as places drives are mounted, and none is given
+        // unless the test made one up
+        val under = System.getProperty("eubooks.drives")?.split(File.pathSeparator)?.filter { it.isNotEmpty() }?.map(::File)
+            ?: if (System.getProperty("eu.test.home") != null) emptyList() else null
+        val drives = (under ?: listOf(File("/media/$user"), File("/run/media/$user"))).flatMap { it.listFiles().orEmpty().toList() }
             .map { File(it, "documents") }
-        val mtp = System.getenv("XDG_RUNTIME_DIR")?.let { File(it, "gvfs") }?.listFiles { f -> f.name.startsWith("mtp:") }.orEmpty()
+        val mtp = if (under != null) emptyList() else System.getenv("XDG_RUNTIME_DIR")?.let { File(it, "gvfs") }?.listFiles { f -> f.name.startsWith("mtp:") }.orEmpty()
             .flatMap { dev -> dev.listFiles().orEmpty().map { File(it, "documents") } }
         // a Kindle's own drive is named "Kindle"; through MTP the device's name says it. Another drive with a
         // documents folder counts only when it holds a My Clippings file.

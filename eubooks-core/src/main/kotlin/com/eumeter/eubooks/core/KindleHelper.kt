@@ -48,31 +48,53 @@ object KindleHelper {
     }
 
     /**
-     * A page of our own, opened from the computer in the person's browser: the link to drag to
-     * the bookmarks bar, and the same code to paste into the console. Nothing on it runs by
-     * itself and it loads nothing from anywhere.
+     * A page of our own, opened from the computer in the person's browser: the button to drag to
+     * the bookmarks bar, the same thing to copy into a new bookmark, a line per kind of browser, and
+     * the code to paste into the console. It loads nothing from anywhere; its only script copies the
+     * helper when its Copy button is pressed. [notebook]: the address of the person's Kindle notebook
+     * page when they chose their Amazon in eubooks, shown as a link THEY click; null leaves the words.
      */
-    fun page(): String {
+    fun page(notebook: String? = null): String {
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val open = if (notebook != null) """Open <a href="${esc(notebook)}" target="_blank" rel="noopener">${esc(notebook.removePrefix("https://"))}</a>, Kindle's page of your notes and highlights, and sign in as you usually do."""
+            else "Open Kindle's page of your notes and highlights (<b>read.amazon.com/notebook</b>, or your country's Amazon) and sign in as you usually do."
         return """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>eubooks: all your Kindle notes at once</title>
 <style>
 body{background:#0D0A08;color:#EFE7DC;font:16px/1.5 system-ui,sans-serif;max-width:44em;margin:2em auto;padding:0 1em}
-a.helper{display:inline-block;padding:10px 18px;border-radius:20px;background:#3A2E22;color:#F2A33A;text-decoration:none;font-weight:600}
-textarea{width:100%;height:14em;background:#1A1511;color:#EFE7DC;border:1px solid #3A2E22;border-radius:8px;font:12px/1.4 monospace}
-li{margin:.4em 0} .quiet{color:#B5A898;font-size:.9em}
+a{color:#F2A33A}
+a.helper,button{display:inline-block;padding:10px 18px;border-radius:20px;border:0;background:#3A2E22;color:#F2A33A;text-decoration:none;font:600 16px system-ui,sans-serif;cursor:pointer}
+textarea{width:100%;height:10em;background:#1A1511;color:#EFE7DC;border:1px solid #3A2E22;border-radius:8px;font:12px/1.4 monospace}
+li{margin:.6em 0} .quiet{color:#B5A898;font-size:.9em} h2{font-size:1.1em;margin-top:2em} dt{font-weight:600;margin-top:.8em} dd{margin:0}
 </style></head><body>
 <h1>All your Kindle notes at once</h1>
+<p class="quiet">eubooks has no internet and cannot sign in to Amazon. So you run this small helper yourself, in this browser, on Kindle's own page of your notes. It reads that page and saves one file; eubooks reads the file.</p>
 <ol>
-<li>Drag this link to your browser's bookmarks bar (Ctrl+Shift+B shows the bar): <a class="helper" href="${esc(bookmarklet)}">eubooks: Kindle notes</a></li>
-<li>Open <b>read.amazon.com/notebook</b> and sign in as you usually do.</li>
-<li>Click <b>eubooks: Kindle notes</b> in the bookmarks bar. A small box counts the books; it waits a second between books, so many books take a few minutes.</li>
-<li>Your browser saves one file, <b>kindle-notebook-(date).html</b>, in Downloads. Put it in eubooks' From Kindle folder, or drop it on eubooks' window. If "Also look in Downloads" is on in eubooks, it is found by itself.</li>
+<li>Drag this button to your browser's bookmarks bar: <a class="helper" href="${esc(bookmarklet)}" onclick="alert('Drag me to the bookmarks bar. On Kindle\'s page of your notes, click me there.');return false">eubooks: Kindle notes</a><br>
+<span class="quiet">No bar showing? Ctrl+Shift+B shows it (Cmd+Shift+B on a Mac). Other ways are below.</span></li>
+<li>$open</li>
+<li>On that page, click <b>eubooks: Kindle notes</b> in the bookmarks bar. A small box in the corner counts your books, about one a second. Leave the page open until it says <b>saved</b>.</li>
+<li>Your browser saves one file, <b>kindle-notebook-(date).html</b>. With eubooks' Bring your Kindle page open and looking in Downloads, it is taken in by itself. Otherwise drop the file on eubooks' window.</li>
 </ol>
-<p class="quiet">It only reads your notebook page. It changes nothing, sends nothing anywhere, and eubooks itself never contacts Amazon.</p>
-<h2>No bookmarks bar?</h2>
-<p>On the notebook page, open the console (F12, then Console), paste this, and press Enter. (Chrome asks you to type "allow pasting" the first time.)</p>
+<p class="quiet">The helper only reads your notebook page. It changes nothing there, sends nothing anywhere but into the file it saves, and eubooks itself never contacts Amazon. Kindle gives out at most what each book's publisher allows; the box says for how many books some highlights stayed hidden.</p>
+
+<h2>Other ways to get the helper in</h2>
+<p><button id="copy" onclick="var t=document.getElementById('mark');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')}this.textContent='Copied'">Copy the helper</button> <span class="quiet">then, for your browser:</span></p>
+<textarea id="mark" readonly onclick="this.select()" style="height:3em">${esc(bookmarklet)}</textarea>
+<dl>
+<dt>Firefox (and eubrowser)</dt><dd>Menu, Bookmarks, Manage bookmarks. Right-click Bookmarks Toolbar, Add Bookmark. Name it eubooks, paste the helper as its URL, Save. To show the bar: Ctrl+Shift+B.</dd>
+<dt>Chrome, Edge, Brave, Vivaldi, Opera</dt><dd>Show the bar with Ctrl+Shift+B. Right-click the bar, Add page. Name it eubooks, paste the helper as its URL, Save. Or without a bookmark: on Kindle's page, click the address bar, type <b>javascript:</b> and then paste (these browsers take the word javascript: off a pasted address, so it must be typed), and press Enter.</dd>
+<dt>Safari</dt><dd>View, Show Favourites Bar. Bookmark any page into the bar, then right-click it, Edit Address, and paste the helper.</dd>
+<dt>Any browser, without a bookmark</dt><dd>On Kindle's page press F12 and choose Console. Paste the code below and press Enter. (The browser may first ask you to type "allow pasting".)</dd>
+</dl>
 <textarea readonly onclick="this.select()">${esc(script)}</textarea>
+
+<h2>If something does not work</h2>
+<dl>
+<dt>Amazon asks you to sign in again half way</dt><dd>The helper saves what it has read. Sign in, go back to the notes page and click the bookmark again: it reads only the books still missing, and eubooks puts the files together.</dd>
+<dt>The box says the page is not what it expects</dt><dd>Amazon has changed its page. Press <b>Copy what I saw</b> in the box and send that to whoever looks after eubooks. It holds counts and the page's own element names, never a title or a word of a book.</dd>
+<dt>No file appears</dt><dd>Press <b>Save the file again</b> in the box, and allow this page to download if the browser asks.</dd>
+</dl>
 </body></html>
 """
     }
@@ -93,11 +115,40 @@ li{margin:.4em 0} .quiet{color:#B5A898;font-size:.9em}
  * Ours, so read by its own names; Amazon's are only in the helper. A book with no notes, or one
  * the helper could not read, brings nothing. The entries are the web notebook's ([KindleWebNotebook.SOURCE]):
  * the same page, so the same highlight saved one book at a time and all at once is one.
+ *
+ * Since format 2 the file also says, per book, how many highlights Kindle's page says it has (`data-said-highlights`),
+ * whether some stayed hidden by the publisher's limit (`data-limit`), and why a book was not read (`data-failed`); and
+ * in `.eubooks-about` how many books the page listed (`data-listed`). [report] reads those: counts to check against
+ * Kindle's own.
  */
 object KindleAllBooks {
     const val MARK = "eubooks-kindle-notebook"
 
     fun looksLike(head: String): Boolean = head.contains(MARK)
+
+    /** One book as the helper's file tells of it, whether or not it brought any notes. */
+    data class Told(val title: String, val author: String, val highlights: Int, val notes: Int,
+        /** How many highlights Kindle's own page says the book has; -1 when the page did not say. */ val saidHighlights: Int,
+        /** Some highlights stayed hidden by the publisher's limit. */ val limited: Boolean,
+        /** Why the helper could not read it; empty when it did. */ val failed: String)
+
+    /** What one helper file tells: [listed] books stood on Kindle's page (-1: an older file that did not say), and each book it holds. */
+    data class Report(val listed: Int, val books: List<Told>) {
+        val notRead: List<Told> get() = books.filter { it.failed.isNotEmpty() }
+        val limited: List<Told> get() = books.filter { it.limited }
+        val withoutNotes: Int get() = books.count { it.failed.isEmpty() && it.highlights == 0 && it.notes == 0 }
+    }
+
+    fun report(html: String): Report {
+        val doc = Jsoup.parse(html)
+        val listed = doc.selectFirst(".eubooks-about")?.attr("data-listed")?.toIntOrNull() ?: -1
+        return Report(listed, doc.select("section.eubooks-book").map { s ->
+            val entries = s.select("div.eubooks-entry")
+            Told(s.selectFirst(".eubooks-title")?.text()?.trim().orEmpty(), s.selectFirst(".eubooks-author")?.text()?.trim().orEmpty(),
+                entries.count { it.attr("data-kind") != "note" }, entries.count { it.attr("data-kind") == "note" || it.selectFirst(".eubooks-note") != null },
+                s.attr("data-said-highlights").toIntOrNull() ?: -1, s.attr("data-limit") == "1", s.attr("data-failed").trim())
+        })
+    }
 
     fun parse(html: String): List<KindleBook> {
         val doc = Jsoup.parse(html)

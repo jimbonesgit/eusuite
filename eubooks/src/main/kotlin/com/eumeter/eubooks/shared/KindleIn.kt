@@ -10,6 +10,7 @@ import com.eumeter.eubooks.core.BookText
 import com.eumeter.eubooks.core.CopyFinder
 import com.eumeter.eubooks.core.Epub
 import com.eumeter.eubooks.core.Kind
+import com.eumeter.eubooks.core.KindleAllBooks
 import com.eumeter.eubooks.core.KindleBook
 import com.eumeter.eubooks.core.KindleIntake
 import com.eumeter.eubooks.core.KindleParts
@@ -42,6 +43,11 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         private set
     /** Something is being taken in or placed. */
     var busy by mutableStateOf(false)
+        private set
+    /** "Bring your Kindle" is open: the places Kindle's files land in are looked at by themselves ([look]). */
+    var watching by mutableStateOf(false)
+    /** Bumped whenever Kindle notes came in (a file given, found, pasted): the page then shows what came. */
+    var arrived by mutableStateOf(0)
         private set
     /** Books that need the person: a copy to confirm. */
     val toSee: Int get() = statuses.count { it.state == KindleTransfer.State.TO_CONFIRM }
@@ -87,9 +93,12 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             }
         }
         val placed = settleNow()
+        if (!quiet) notRead(lines.filter { it.contains("couldn't be read") || it.contains("isn't something from Kindle") })
         val described = notes.map { KindleTransfer.keyOf(it) }.toSet()
         lines.addAll(0, notes.map { describe(it) } + placed.filter { p -> statuses.none { s -> s.incoming.keys.any { it in described } && p.startsWith(s.incoming.book.title) } })
         tell(lines)
+        // the page shows what came: whenever notes did, and whenever the person gave something themselves (also when it held nothing)
+        if (notes.isNotEmpty() || (!quiet && lines.isNotEmpty())) arrived++
         lines
     }
 
@@ -98,7 +107,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         settleNow()
         val lines = if (p.isNotes) p.books.map { describe(it) } else listOf(
             if (text.isBlank()) "There was nothing to paste." else "What you pasted isn't from Kindle's notebook. Copy the notebook page's words (select all, then copy) and paste again.")
-        tell(lines); lines
+        tell(lines); arrived++; lines
     }
 
     /** Reads the library, matches and places whatever changed. */
@@ -157,6 +166,61 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         return Counts(rows.count { it.placement == Placement.PLACED }, rows.count { it.placement == Placement.CHECK }, rows.count { it.placement == Placement.UNPLACED })
     }
 
+    // ── what came, to read again later ──────────────────────────────────────
+
+    private val notReadFile get() = File(host.dataDir, "kindle/not-read.txt")
+    /** Files the person gave that held nothing eubooks could take, with why: the newest first, a sentence each. */
+    var unread by mutableStateOf(runCatching { notReadFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList()))
+        private set
+    private fun notRead(lines: List<String>) {
+        if (lines.isEmpty()) return
+        unread = (lines + unread).distinct().take(40)
+        runCatching { notReadFile.parentFile.mkdirs(); SafeFile.writeText(notReadFile, unread.joinToString("\n", postfix = "\n")) }
+    }
+    fun forgetUnread() { unread = emptyList(); runCatching { notReadFile.delete() } }
+
+    /**
+     * What the helper's files ("everything at once") tell beside the notes themselves, the newest file's word on each
+     * book: how many books Kindle's page listed, which the helper could not read and why, and for which the publisher's
+     * limit hides highlights (core KindleAllBooks.report). A book not read in one file and read in a later one is read.
+     */
+    class Website(val files: Int, val listed: Int, val notRead: List<KindleAllBooks.Told>, val limited: List<KindleAllBooks.Told>, val withoutNotes: Int)
+
+    fun website(): Website? {
+        val files = transfer.arrivals().filter { it.format == KindleIntake.Format.WEB_ALL }
+        if (files.isEmpty()) return null
+        val told = LinkedHashMap<String, KindleAllBooks.Told>()
+        var listed = -1
+        for (a in files) {
+            val r = runCatching { KindleAllBooks.report(File(transfer.dir, "arrived/" + a.file).readText()) }.getOrNull() ?: continue
+            listed = maxOf(listed, r.listed)
+            for (b in r.books) {
+                val key = KindleTransfer.keyOf(KindleBook(b.title, b.author, emptyList()))
+                val had = told[key]
+                // a later file that could not read a book does not undo an earlier one that did
+                if (had == null || b.failed.isEmpty() || had.failed.isNotEmpty()) told[key] = b
+            }
+        }
+        val all = told.values.toList()
+        return Website(files.size, listed, all.filter { it.failed.isNotEmpty() }, all.filter { it.limited }, all.count { it.failed.isEmpty() && it.highlights == 0 && it.notes == 0 })
+    }
+
+    /** Everything that came, in figures a person can hold against Kindle's own. */
+    class Totals(val books: Int, val highlights: Int, val notes: Int, val inCopies: Int, val placed: Int, val check: Int, val unplaced: Int,
+        val toConfirm: Int, val waiting: Int, val waitingHighlights: Int, val noCopy: Int)
+
+    fun totals(): Totals {
+        val st = statuses
+        fun hs(l: List<KindleTransfer.Status>) = l.sumOf { s -> s.incoming.book.clips.count { it.kind == Kind.HIGHLIGHT } }
+        val inBook = st.filter { it.state == KindleTransfer.State.IN_BOOK }
+        val cs = inBook.map { counts(it) }
+        val waiting = st.filter { it.state == KindleTransfer.State.WAITING || it.state == KindleTransfer.State.TO_CONFIRM }
+        return Totals(st.size, hs(st), st.sumOf { s -> s.incoming.book.clips.count { it.kind == Kind.NOTE || it.note.isNotEmpty() } },
+            inBook.size, cs.sumOf { it.placed }, cs.sumOf { it.check }, cs.sumOf { it.unplaced },
+            st.count { it.state == KindleTransfer.State.TO_CONFIRM }, st.count { it.state == KindleTransfer.State.WAITING }, hs(waiting),
+            st.count { it.state == KindleTransfer.State.NO_COPY })
+    }
+
     // ── looking by itself (desktop) ─────────────────────────────────────────
 
     private val seenFile get() = File(host.dataDir, "kindle/seen.properties")
@@ -164,7 +228,16 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
 
     /** Reads what is new in the places eubooks looks in by itself. Quiet: only Kindle notes and books from the door speak. */
     suspend fun look() {
-        val places = host.lookPlaces(store.kindleWays, store.kindleDownloads)
+        // one look at a time: the app looks every few seconds, the Kindle page more often while it is open
+        looking.withLock { lookNow() }
+    }
+    private val looking = Mutex()
+
+    private suspend fun lookNow() {
+        // the door folder always; a connected e-reader, Kindle for PC's folder and (by the person's leave) Downloads only
+        // while "Bring your Kindle" is open, or all the time with the one standing setting on (Store.kindleWatch)
+        val wide = watching || store.kindleWatch
+        val places = host.lookPlaces(if (wide) setOf("ereader", "pc") else emptySet(), store.kindleWatch || (watching && store.kindleDownloads))
         if (places.isEmpty()) return
         val fresh = withContext(Dispatchers.IO) {
             places.flatMap { place ->

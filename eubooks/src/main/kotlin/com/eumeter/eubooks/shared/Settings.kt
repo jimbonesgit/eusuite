@@ -121,15 +121,13 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
             EuSettingAnchor("Keep your books on all your devices") { Between(store) }
         },
         EuSettingsGroup("kindle", "Kindle", "Highlights and notes from your Kindle life.", EuIcons.Into,
-            listOf(EuSetting("Bring your Kindle", "amazon import highlights notebook clippings"), EuSetting("All books at once", "browser helper notebook")) +
-                (if (host.doorDir != null) listOf(EuSetting("Also look in Downloads", "folder exports")) else emptyList())) {
-            EuSettingAnchor("Bring your Kindle") { EuNavRow("Bring your Kindle", onKindle, about = "The steps for where you read, and what has come over.") }
-            EuSettingAnchor("All books at once") {
-                EuSwitchRow("All books at once from Kindle in a browser", store.kindleAllAtOnce, { store.chooseKindleAllAtOnce(it) },
-                    about = "A small helper you run yourself on your own notebook page. Its steps are on the Kindle page while this is on.")
-            }
-            if (host.doorDir != null) EuSettingAnchor("Also look in Downloads") {
-                EuSwitchRow("Also look in Downloads", store.kindleDownloads, { store.chooseKindleDownloads(it) }, about = "Only files that are Kindle notes are taken.")
+            listOf(EuSetting("Bring your Kindle", "amazon import highlights notebook clippings all books at once website helper")) +
+                (if (host.doorDir != null) listOf(EuSetting("Keep looking for Kindle files", "downloads folder exports e-reader usb watch")) else emptyList())) {
+            EuSettingAnchor("Bring your Kindle") { EuNavRow("Bring your Kindle", onKindle, about = "Every way to bring your highlights over, and what has come.") }
+            // the one standing setting (computer): everything else on the Kindle page happens only while that page is open
+            if (host.doorDir != null) EuSettingAnchor("Keep looking for Kindle files") {
+                EuSwitchRow("Keep looking for Kindle files", store.kindleWatch, { store.chooseKindleWatch(it) },
+                    about = "Downloads and a connected Kindle e-reader are looked at all the time eubooks is open, not only on the Bring your Kindle page. Only Kindle's notes are taken, nothing else.")
             }
         },
     )

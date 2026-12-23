@@ -242,7 +242,7 @@ class KindleDoorTest {
         val p = one("all-books-helper.html")
         assertEquals(KindleIntake.Format.WEB_ALL, p.format)
         assertEquals("the book with no notes and the one the page refused bring nothing",
-            listOf("Pride and Prejudice", "The Long Book", "Odd <Characters> & \"Quotes\""), p.books.map { it.title })
+            listOf("Pride and Prejudice", "The Long Book", "Odd <Characters> & \"Quotes\"", "The Much Highlighted Book"), p.books.map { it.title })
         val pride = p.books[0]
         assertEquals("Jane Austen", pride.author)
         assertEquals(listOf(Kind.HIGHLIGHT, Kind.HIGHLIGHT, Kind.NOTE), pride.clips.map { it.kind })
@@ -259,7 +259,19 @@ class KindleDoorTest {
         assertEquals(listOf("pink", "orange"), odd.clips.map { it.colour })
         assertTrue(odd.clips[0].text.contains("<angle> & ampersand, “curly” quotes and an emoji 📚"))
         assertEquals("日本語のメモ", odd.clips[0].note)
-        assertEquals("3 books, 29 highlights, 8 notes (the Kindle notebook page, every book).", p.said)
+        assertEquals("4 books, 31 highlights, 8 notes (the Kindle notebook page, every book).", p.said)
+        // what the file tells beside the notes: counts to check against Kindle's own
+        val told = KindleAllBooks.report(String(sample("all-books-helper.html")))
+        assertEquals("Kindle's page listed six books", 6, told.listed)
+        assertEquals(6, told.books.size)
+        assertEquals(listOf("The Book The Page Refuses" to "the page answered 500"), told.notRead.map { it.title to it.failed })
+        val limited = told.limited.single()
+        assertEquals("The Much Highlighted Book", limited.title); assertEquals(40, limited.saidHighlights); assertEquals(2, limited.highlights)
+        assertEquals("the long book: Kindle says 25, 25 came", 25 to 25, told.books[1].let { it.saidHighlights to it.highlights })
+        assertEquals(1, told.withoutNotes)
+        // an older file (format 1) says none of it, and is read as before
+        val old = KindleAllBooks.report("<meta name=\"generator\" content=\"eubooks-kindle-notebook 1\"><section class=\"eubooks-book\" data-asin=\"B1\"><h2 class=\"eubooks-title\">T</h2></section>")
+        assertEquals(-1, old.listed); assertEquals(-1, old.books.single().saidHighlights); assertFalse(old.books.single().limited)
     }
 
     @Test fun hundredsOfBooksAndThousandsOfHighlights() {
@@ -306,7 +318,7 @@ class KindleDoorTest {
         rows.write(forgive.copy(deleted = true))
 
         // saved again a month later (a new date, so a new file): nothing doubled, nothing removed comes back
-        val later = String(all).replace("2026-12-19", "2027-01-19").toByteArray()
+        val later = String(all).replace("2026-12-23", "2027-01-19").toByteArray().also { assertFalse(it.contentEquals(all)) }
         t.receive("kindle-notebook-2027-01-19.html", later, now = 4)
         assertEquals(3, t.arrivals().size)
         settle()
@@ -318,7 +330,7 @@ class KindleDoorTest {
 
     @Test fun theHelperAsABookmarkIsTheSameCode() {
         val js = KindleHelper.script
-        assertTrue(js.contains("eubooks-kindle-notebook 1"))
+        assertTrue(js.contains("eubooks-kindle-notebook 2"))
         assertFalse("only block comments: a browser may join it into one line", js.lines().any { it.trim().startsWith("//") || Regex("""[;{})]\s*//""").containsMatchIn(it) })
         val b = KindleHelper.bookmarklet
         assertTrue(b.startsWith("javascript:"))
@@ -331,6 +343,13 @@ class KindleDoorTest {
         assertTrue(page.contains("href=\"javascript:")); assertTrue(page.contains("read.amazon.com/notebook"))
         assertFalse("the page loads nothing from anywhere", Regex("""(src|href)="https?:""").containsMatchIn(page))
         assertFalse("no em dashes in what a person reads", page.contains("—") || js.contains("—"))
+        // the person's own Amazon, chosen in eubooks, is a link THEY click; still nothing is loaded by the page itself
+        val mine = KindleHelper.page("https://read.amazon.co.uk/notebook")
+        assertTrue(mine.contains("<a href=\"https://read.amazon.co.uk/notebook\"")); assertFalse(Regex("""src="https?:""").containsMatchIn(mine))
+        assertTrue("every way in is on the page", listOf("Firefox", "Chrome", "Safari", "Console", "Copy the helper", "sign in again", "Copy what I saw").all { page.contains(it) })
+        // what the helper tells when a page is not as expected holds names and counts only: it never reads a text for it
+        val saw = js.substringAfter("function diagnostic(").substringBefore("function showDiagnostic(")
+        assertFalse("no text of the page in what it saw", saw.contains("textContent") || saw.contains("innerText") || saw.contains("innerHTML"))
     }
 
     private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {

@@ -2,6 +2,8 @@ package com.eumeter.eubooks
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +23,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,24 +43,90 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.eubooks.core.Kind
 import com.eumeter.eubooks.core.KindleHelper
+import com.eumeter.eubooks.core.KindleIntake
 import com.eumeter.eubooks.core.KindleTransfer
 import com.eumeter.look.EuFoldHeader
-import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuTopBar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * The ways a person reads on Kindle, in the order most people come from (docs/EUBOOKS.md,
- * "Bring your Kindle"): the phone apps first. Only the chosen ones' steps are shown.
+ * The Kindles a person may read on, for the one-book-at-a-time way (docs/EUBOOKS.md, "Bring your Kindle"): the phone
+ * apps first, as most people come from them.
  */
 enum class KindleWay(val key: String, val label: String) {
     ANDROID("android", "Kindle app on an Android phone or tablet"),
     IOS("ios", "Kindle app on an iPhone or iPad"),
     PC("pc", "Kindle for PC or Mac"),
-    WEB("web", "Kindle in a web browser"),
+    WEB("web", "Kindle in a web browser, one book"),
     EREADER("ereader", "A Kindle e-reader");
 
     companion object { fun of(k: String) = entries.firstOrNull { it.key == k } }
+}
+
+/**
+ * THE WAYS TO BRING A KINDLE OVER, as plain rows, the best first (Jim, 2026-12-23: "why switches at all its just
+ * showing instructions?"). Each opens its own short steps; none is behind a switch or a "More".
+ */
+enum class KindleRoute(val key: String) {
+    /** Every book at once, by the helper run on Kindle's own notebook page in the person's browser. */
+    SITE("site"),
+    /** Every highlight made on an e-reader, from its My Clippings file. */
+    EREADER("ereader"),
+    /** The Kindle apps' Export notebook: one book at a time. */
+    APP("app"),
+    /** A file the person already has, or the notebook page's words pasted. */
+    FILE("file");
+
+    fun title(phone: Boolean) = when (this) {
+        SITE -> if (phone) "Everything at once, with a computer" else "Everything at once, from the Kindle website"
+        EREADER -> "A Kindle e-reader by USB"
+        APP -> if (phone) "One book at a time, from the Kindle app on this phone" else "One book at a time, from the Kindle app"
+        FILE -> "A file you already have"
+    }
+
+    fun about(phone: Boolean) = when (this) {
+        SITE -> if (phone) "The fast way. A phone's browser cannot do it surely; a computer's can, and the highlights then come here."
+            else "Every book's highlights and notes in one file. No e-reader needed. About a second a book."
+        EREADER -> if (phone) "Everything highlighted on that e-reader, from its My Clippings file."
+            else "Everything highlighted on that e-reader at once. Plug it in while this page is open."
+        APP -> if (phone) "Works here now. The slow way: about seven taps a book."
+            else "The slow way, for when the others cannot be used."
+        FILE -> if (phone) "Choose it, share it to eubooks, or paste a notebook page's words."
+            else "Drop it on this window, choose it, or paste a notebook page's words."
+    }
+
+    companion object {
+        /** In the order shown. The phone leads with what needs a computer because it is the only way to all books at once; what works on the phone itself is next. */
+        fun shown(phone: Boolean) = if (phone) listOf(SITE, APP, EREADER, FILE) else listOf(SITE, EREADER, APP, FILE)
+    }
+}
+
+/**
+ * THE AMAZONS whose page of a person's Kindle notes and highlights has a known address. The person says which is theirs
+ * (never guessed from the language, never one country by default); eubooks only shows the address and, when the PERSON
+ * presses the button, hands it to their own browser. eubooks itself has no internet. The addresses are as the
+ * open-source readers of the page list them (docs/EUBOOKS.md, "What the helper relies on"); none was opened from here.
+ */
+object KindleSites {
+    class Site(val key: String, val shop: String, val host: String) { val address: String get() = "https://$host/notebook" }
+
+    /** In the order of Amazon's own list of its Kindle stores' reading pages, not by name. */
+    val all = listOf(
+        Site("com", "amazon.com", "read.amazon.com"),
+        Site("uk", "amazon.co.uk", "read.amazon.co.uk"),
+        Site("de", "amazon.de", "lesen.amazon.de"),
+        Site("fr", "amazon.fr", "lire.amazon.fr"),
+        Site("es", "amazon.es", "leer.amazon.es"),
+        Site("it", "amazon.it", "leggi.amazon.it"),
+        Site("jp", "amazon.co.jp", "read.amazon.co.jp"),
+        Site("in", "amazon.in", "read.amazon.in"),
+    )
+
+    fun of(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
 /**
@@ -66,13 +136,9 @@ enum class KindleWay(val key: String, val label: String) {
  * reported (docs/EUBOOKS.md lists what is still to be checked on a real device).
  */
 object KindleSteps {
-    /**
-     * [allAtOnce]: the switch "All books at once from Kindle in a browser" is on, so the browser way is the
-     * helper's (docs/EUBOOKS.md, "All books at once"). [downloads]: the desktop also looks in Downloads.
-     */
-    fun steps(way: KindleWay, here: String, allAtOnce: Boolean = false, downloads: Boolean = false): List<String> {
+    /** One book at a time, from each Kindle. */
+    fun steps(way: KindleWay, here: String): List<String> {
         val phone = here == "phone"
-        if (way == KindleWay.WEB && allAtOnce) return allAtOnce(phone, downloads)
         val appSteps = listOf(
             "In the Kindle app, open a book you highlighted.",
             "Tap the middle of the page, then the notebook icon at the top.",
@@ -81,153 +147,413 @@ object KindleSteps {
         return when (way) {
             KindleWay.ANDROID -> appSteps + if (phone)
                 "Choose eubooks in the list. eubooks does the rest; go back to Kindle for the next book. (If your Kindle app sends it by email instead, open the attachment and choose eubooks.)"
-            else "Send the file to this computer the way you usually do (to yourself by email, a shared folder…) and put it in the folder below."
+            else "Send the file to this computer the way you usually do (to yourself by email, a shared folder…) and drop it on this window."
             KindleWay.IOS -> appSteps + if (phone)
                 "Send the file to this phone (by email to yourself, or a shared folder), then share or open it with eubooks."
-            else "Mail it to yourself or save it to Files, then put the file in the folder below."
+            else "Mail it to yourself or save it to Files, then drop the file on this window."
             KindleWay.PC -> listOf(
                 "In Kindle for PC or Mac, open a book you highlighted.",
                 "Open the notebook (the icon at the top right).",
                 "Choose Export notes (at the top of the notebook), citation style “None”, then Export. Kindle saves an HTML file and opens it in your browser.",
                 if (phone) "Move that file to this phone, then share it to eubooks or use Choose files."
-                else "Put that file in the folder below, or drop it on this window.",
+                else "Drop that file on this window. (Kindle for PC run on this computer through Wine: eubooks finds its exports by itself while this page is open.)",
             )
             KindleWay.WEB -> listOf(
-                "In your own browser, open read.amazon.com/notebook (Amazon's page of your notes and highlights) and sign in as you usually do.",
+                "In your own browser, open Kindle's page of your notes and highlights (read.amazon.com/notebook, or your country's) and sign in as you usually do.",
                 "Choose a book on the left.",
-                if (phone) "Select all the page's words, copy them, and tap Paste here."
-                else "Save the page (Ctrl+S, “Webpage, HTML only”) into the folder below, or select all (Ctrl+A), copy, and press Paste here.",
+                if (phone) "Select all the page's words, copy them, and tap Paste under “A file you already have”."
+                else "Save the page (Ctrl+S, “Webpage, HTML only”) and drop the file on this window, or select all (Ctrl+A), copy, and press Paste under “A file you already have”.",
             )
             KindleWay.EREADER -> if (phone) listOf(
                 "Connect the Kindle to this phone with a USB cable (USB-C, or with an adapter).",
-                "Tap Choose files, open the Kindle, then documents, and choose My Clippings.txt.",
+                "Tap Choose the file, open the Kindle, then documents, and choose My Clippings.txt.",
             ) else listOf(
-                "Connect the Kindle to this computer with its USB cable.",
-                "That is all: while eubooks is open it reads My Clippings.txt from the Kindle by itself, now and whenever you connect it again. (If it doesn't, copy documents/My Clippings.txt from the Kindle into the folder below.)",
+                "Connect the Kindle to this computer with its USB cable, with this page open.",
+                "That is all: eubooks reads My Clippings.txt from the Kindle by itself, and what came is shown here. Connect it again any time for what is new.",
             )
         }
     }
 
-    /** Every book's notes in one file, by the helper the person runs on their own notebook page. */
-    fun allAtOnce(phone: Boolean, downloads: Boolean): List<String> = if (phone) listOf(
-        "Tap Copy the helper below.",
-        "In your phone's browser, bookmark any page, then edit that bookmark: name it eubooks and paste the helper as its address.",
-        "Open read.amazon.com/notebook and sign in as you usually do. Then type eubooks in the address bar and tap the bookmark of that name. A small box counts your books, about one a second; keep the page open until it says saved.",
-        "Open the file it saved, kindle-notebook-(date).html, from the browser's downloads, and share it to eubooks or open it with eubooks.",
-    ) else listOf(
-        "Press Open the helper page below. It opens in your browser: drag the link “eubooks: Kindle notes” to the bookmarks bar (Ctrl+Shift+B shows the bar).",
-        "Open read.amazon.com/notebook and sign in as you usually do.",
-        "Click “eubooks: Kindle notes” in the bookmarks bar. A small box counts your books, about one a second; keep the page open until it says saved.",
-        if (downloads) "Your browser saves kindle-notebook-(date).html in Downloads, and eubooks finds it there by itself."
-        else "Your browser saves kindle-notebook-(date).html in Downloads. Put it in the folder below, or drop it on this window. (With Also look in Downloads switched on under More, it is found by itself.)",
+    /** Every book at once, on the computer: what the person does, in four steps. The buttons stand under the step they belong to. */
+    val site = listOf(
+        "Put the helper in your browser: open the helper page and drag its button, eubooks: Kindle notes, to the bookmarks bar.",
+        "Open Kindle's page of your notes and highlights, signed in as you usually are.",
+        "On that page, click eubooks: Kindle notes in the bookmarks bar. A box in the corner counts your books, about one a second. Leave the page open until it says saved.",
+        "Your browser saves one file, kindle-notebook-(date).html. eubooks takes it in and shows what came.",
     )
 
-    fun note(way: KindleWay, phone: Boolean, allAtOnce: Boolean): String? =
-        if (way == KindleWay.WEB && allAtOnce) (if (phone) "Some phone browsers don't run bookmarks like this one. Then run it on a computer and send the file to this phone. "
-            else "No bookmarks bar? The helper page also has the same code to paste into the browser's console (F12, then Console). ") +
-            "The helper only reads your notebook page: it changes nothing and sends nothing anywhere, and eubooks itself never contacts Amazon. " +
-            "Kindle lets out at most what the publisher allows of each book; highlights past that come over cut short, and eubooks finds where they end in your copy."
-        else note(way)
+    /** Why a helper at all, in one line. */
+    const val WHY = "eubooks has no internet and cannot sign in to Amazon. So you run a small helper yourself, in your own browser, on Kindle's own page of your notes. It saves one file, and eubooks reads the file."
 
-    fun note(way: KindleWay): String? = when (way) {
+    const val HELPER_ONLY_READS = "The helper only reads that page. It changes nothing there and sends nothing anywhere but into the file it saves. " +
+        "Kindle gives out at most what each book's publisher allows: highlights past that stay hidden or come cut short, and eubooks says for which books."
+
+    /** What may go wrong on the way, each with what to do: depth, behind one fold. */
+    val siteTroubles = listOf(
+        "No bookmarks bar" to "Ctrl+Shift+B shows it in Firefox, Chrome, Edge, Brave and Vivaldi (Cmd+Shift+B on a Mac). Or press Copy the helper, make a new bookmark in your browser, and paste what was copied as its address. The helper page says how in each browser.",
+        "No bookmark at all" to "On Kindle's page press F12 and choose Console, press Copy it for the console here, paste, and press Enter. The browser may first ask you to type “allow pasting”.",
+        "Amazon asks you to sign in again half way" to "The helper saves what it has read. Sign in, go back to the notes page and click the bookmark again: it reads only the books still missing, and eubooks puts the files together.",
+        "The box says the page is not what it expects" to "Amazon has changed its page. Press Copy what I saw in the box and send that to whoever looks after eubooks. It holds counts and the page's own element names, never a title or a word of a book.",
+        "No file appears" to "Press Save the file again in the box, and allow the page to download if the browser asks.",
+    )
+
+    /** The phone: what it can do about all books at once, said as it is. */
+    val sitePhone = listOf(
+        "On a computer, open eubooks, then Bring your Kindle. The first way there, Everything at once, from the Kindle website, takes a few minutes for a whole library.",
+        "With eusync on both devices and “Keep your books on all your devices” on, the highlights placed in your books there come to this phone by themselves.",
+        "Without eusync: send the file the helper saved, kindle-notebook-(date).html, to this phone, and open it with eubooks or share it to eubooks.",
+    )
+
+    /** The same helper in a phone's own browser: kept for whoever wants to try; never tried by us on a phone. */
+    val sitePhoneTry = listOf(
+        "Tap Copy the helper below.",
+        "In your phone's browser, bookmark any page, then edit that bookmark: name it eubooks and paste the helper as its address.",
+        "Open Kindle's page of your notes and highlights and sign in as you usually do. Then type eubooks in the address bar and tap the bookmark of that name. A small box counts your books, about one a second; keep the page open until it says saved.",
+        "Open the file it saved, kindle-notebook-(date).html, from the browser's downloads, and share it to eubooks or open it with eubooks.",
+    )
+
+    fun note(way: KindleWay): String = when (way) {
         KindleWay.ANDROID, KindleWay.IOS, KindleWay.PC, KindleWay.WEB ->
             "One export per book, and only books with highlights need one. Kindle lets out at most what the publisher allows of each book (often about a tenth); highlights past that come over cut short, and eubooks finds where they end in your copy."
         KindleWay.EREADER ->
-            "My Clippings holds every highlight made on that e-reader, never cut short, but not those made in the Kindle apps: bring those by the app's Export notebook."
+            "My Clippings holds every highlight made on that e-reader, never cut short, but not those made in the Kindle apps or on the website: bring those the first way."
     }
 }
 
-/** "Bring your Kindle": which Kindle, its steps, the door that stays ready, and what has come over. */
+/**
+ * "BRING YOUR KINDLE", ONE PLAIN PAGE (Jim, 2026-12-23): a line of what will happen, then the ways as rows, the best
+ * first, each one tap from its steps. On the computer the main way's steps stand open on the page itself. No switch
+ * anywhere: nothing here is a setting. While the page is open eubooks looks by itself where Kindle's files land (the
+ * door folder, a connected e-reader, and Downloads once the person said it may); when something comes, the page shows
+ * what came ([KindleResult]), and that can be opened again from the top of this page at any time.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (Shelved) -> Unit) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
-    host.Back(true, onClose)
-    LaunchedEffect(Unit) { kindle.refresh() }
-    var choosing by remember { mutableStateOf(store.kindleWays.isEmpty()) }
-    var open by remember { mutableStateOf<String?>(null) }
-    var more by remember { mutableStateOf(false) }
-    var stepsOpen by remember { mutableStateOf(false) }
-    // with "All books at once" on, the browser way is shown whichever ways were chosen: it is how every book comes at once
-    val ways = (store.kindleWays.mapNotNull { KindleWay.of(it) } + listOfNotNull(KindleWay.WEB.takeIf { store.kindleAllAtOnce })).distinct().sortedBy { it.ordinal }
+    val phone = host.device == "phone"
+    var route by remember { mutableStateOf<KindleRoute?>(null) }
+    var result by remember { mutableStateOf(false) }
+    host.Back(true) { when { route != null -> route = null; result -> result = false; else -> onClose() } }
+    LaunchedEffect(Unit) { kindle.refresh(); if (store.kindleWays.isEmpty()) store.chooseKindleWays(setOf("seen")) }
+    // ONLY WHILE THIS PAGE IS OPEN: the places Kindle's files land in are looked at by themselves, at once and then every two seconds
+    DisposableEffect(kindle) { kindle.watching = true; onDispose { kindle.watching = false } }
+    if (host.doorDir != null) LaunchedEffect(kindle, store.kindleDownloads) { while (true) { runCatching { kindle.look() }; kotlinx.coroutines.delay(2000) } }
+    // something came while the page was open: what came is shown
+    val arrivedAtOpen = remember { kindle.arrived }
+    var shownFor by remember { mutableStateOf(arrivedAtOpen) }
+    LaunchedEffect(kindle.arrived) { if (kindle.arrived != shownFor) { shownFor = kindle.arrived; route = null; result = true } }
     val pad = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
 
     fun receive(files: List<Pair<String, () -> java.io.InputStream>>) { scope.launch { kindle.receive(files) } }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        EuTopBar("Bring your Kindle", onBack = onClose) {
+        val r = route
+        EuTopBar(when { r != null -> r.title(phone); result -> "What came from Kindle"; else -> "Bring your Kindle" },
+            onBack = { when { route != null -> route = null; result -> result = false; else -> onClose() } }) {
             if (kindle.busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(20.dp), strokeWidth = 2.dp)
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // what just happened
-            if (kindle.said.isNotEmpty()) item {
-                Surface(pad.clickable { kindle.dismiss() }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
-                    SelectionContainer { Text(kindle.said.joinToString("\n"), Modifier.padding(12.dp), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) }
-                }
+        when {
+            r != null -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Text(r.about(phone), pad, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                item { Box(pad) { RouteSteps(r, store, kindle, ::receive) } }
             }
-
-            if (choosing) {
+            result -> KindleResult(store, kindle, pad, onOpen) { route = null; result = false }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    Text("Where do you read on Kindle? Choose each one you use; eubooks shows only their steps.", pad, color = colors.onSurfaceVariant)
-                }
-                items(KindleWay.entries) { w ->
-                    val on = w.key in store.kindleWays
-                    EuSwitchRow(w.label, on, { v -> store.chooseKindleWays(if (v) store.kindleWays + w.key else store.kindleWays - w.key) }, pad)
-                }
-                item {
-                    Row(pad, horizontalArrangement = Arrangement.End) {
-                        FilledTonalButton(onClick = { choosing = false }, enabled = store.kindleWays.isNotEmpty()) { Text("Show the steps") }
+                    SelectionContainer {
+                        Text("Your highlights and notes come over. Your books are your own copies: Kindle's are locked to Amazon's apps, so each highlight goes into your own copy of the book.",
+                            pad, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            }
-
-            val st = kindle.statuses
-            // the steps: first while nothing has come; once things have, under the list, folded to one line
-            fun androidx.compose.foundation.lazy.LazyListScope.steps() {
-                if (choosing) return
-                if (st.isNotEmpty()) item {
-                    EuFoldHeader("How to bring more", ways.size, stepsOpen, modifier = pad) { stepsOpen = !stepsOpen }
-                }
-                if (st.isEmpty() || stepsOpen) {
-                    for (w in ways) item(key = "way-" + w.key) { WayCard(w, host.device, store, pad) }
-                    item {
-                        Row(pad, horizontalArrangement = Arrangement.End) { TextButton(onClick = { choosing = true }) { Text("Another way, or fewer") } }
+                // what has come over, to open again at any time
+                val st = kindle.statuses
+                if (st.isNotEmpty() || kindle.unread.isNotEmpty()) item(key = "came") {
+                    Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
+                        EuNavRow("What has come over", { result = true }, Modifier.padding(horizontal = 14.dp),
+                            about = if (st.isEmpty()) "Nothing yet. ${KindleIntake.plural(kindle.unread.size, "file")} could not be read." else summary(st))
                     }
                 }
-            }
-            if (st.isEmpty()) steps()
-
-            // the door
-            item { DoorCard(store, kindle, pad, more, { more = it }, ::receive) }
-
-            // what has come over
-            if (st.isNotEmpty()) {
-                item { Text(summary(st), pad, style = MaterialTheme.typography.titleSmall, color = colors.onBackground) }
-                val waiting = st.count { it.state == KindleTransfer.State.WAITING }
-                if (waiting > 0) item {
+                val ways = KindleRoute.shown(phone)
+                // the computer: the main way's steps stand open here, nothing to press to see them
+                if (!phone) item(key = "main") {
                     Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text("Kindle books are locked to Amazon's apps, so eubooks puts your highlights into your own copy (EPUB) of each book. " +
-                                "Add them with Add my copy, or let eubooks look for them in a folder of yours.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(8.dp))
-                            FilledTonalButton(onClick = { host.chooseFolder { f -> if (f != null) scope.launch { kindle.findCopies(f) } } }) {
-                                Text("Find my copies in a folder")
-                            }
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(KindleRoute.SITE.title(false), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                            Text(KindleRoute.SITE.about(false), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            RouteSteps(KindleRoute.SITE, store, kindle, ::receive)
                         }
                     }
                 }
-                for (s in st.sortedWith(compareBy({ order(it.state) }, { it.incoming.book.title.lowercase() }))) item(key = "k-" + s.incoming.key) {
-                    BookRow(s, kindle, open == s.incoming.key, { open = if (open == s.incoming.key) null else s.incoming.key }, onOpen, pad) {
-                        host.chooseBooks { chosen -> scope.launch { kindle.receive(chosen) } }
+                if (!phone) item { Text("Other ways", pad.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant) }
+                items(if (phone) ways else ways - KindleRoute.SITE, key = { "way-" + it.key }) { w ->
+                    EuNavRow(w.title(phone), { route = w }, pad, about = w.about(phone))
+                }
+                // what eubooks does by itself while this page is open, said plainly
+                host.doorDir?.let { door ->
+                    item {
+                        SelectionContainer {
+                            Text("While this page is open, eubooks takes in by itself: a file dropped on this window, a file put in ${door.path}, My Clippings from a connected Kindle e-reader" +
+                                (if (store.kindleDownloads) ", and Kindle's notes saved in Downloads." else ". It does not look in Downloads unless you say so in step 4."),
+                                pad.padding(top = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-                steps()
             }
         }
     }
 }
+
+/** A step: its number, its words, and under them whatever the person presses for it. */
+@Composable
+private fun Step(n: Int, words: String, under: @Composable () -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    Row {
+        Text("$n.", Modifier.width(22.dp), color = colors.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SelectionContainer { Text(words, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) }
+            under()
+        }
+    }
+}
+
+@Composable
+private fun QuietLine(words: String) = SelectionContainer { Text(words, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+
+/** One way's steps, with the buttons each step needs. The same on the page itself (the computer's main way) and on a way's own page. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RouteSteps(route: KindleRoute, store: Store, kindle: KindleIn, receive: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
+    val host = LocalHost.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val phone = host.device == "phone"
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (route) {
+            KindleRoute.SITE -> if (phone) {
+                QuietLine("On a phone, Kindle gives its notes one book at a time. All books at once needs a browser on a computer, where a small helper can run on Kindle's own page.")
+                KindleSteps.sitePhone.forEachIndexed { i, s -> Step(i + 1, s) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose the saved file") }
+                }
+                var trying by remember { mutableStateOf(false) }
+                var copied by remember { mutableStateOf(false) }
+                EuFoldHeader("Try it in this phone's browser", KindleSteps.sitePhoneTry.size, trying) { trying = !trying }
+                if (trying) {
+                    QuietLine("Never tried by us on a phone, and some phone browsers refuse bookmarks like this one. If it does nothing, use a computer.")
+                    KindleSteps.sitePhoneTry.forEachIndexed { i, s -> Step(i + 1, s) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { host.copy(KindleHelper.bookmarklet); copied = true }) { Text("Copy the helper") }
+                    }
+                    if (copied) QuietLine("The helper is copied, as a bookmark's address.")
+                    QuietLine(KindleSteps.HELPER_ONLY_READS)
+                }
+            } else {
+                var copied by remember { mutableStateOf("") }
+                var troubles by remember { mutableStateOf(false) }
+                val site = KindleSites.of(store.kindleSite)
+                QuietLine(KindleSteps.WHY)
+                Step(1, KindleSteps.site[0]) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = {
+                            // a page of our own, opened in the person's browser: the button to drag, every other way in, and what to do when something fails
+                            val f = java.io.File(host.dataDir, "kindle-helper.html")
+                            runCatching { f.parentFile?.mkdirs(); f.writeText(KindleHelper.page(site?.address)); host.openOutside(f.toURI().toString()) }
+                        }) { Text("Open the helper page") }
+                        TextButton(onClick = { host.copy(KindleHelper.bookmarklet); copied = "Copied. In your browser, make a new bookmark and paste this as its address." }) { Text("Copy the helper") }
+                    }
+                    if (copied.isNotEmpty()) QuietLine(copied)
+                }
+                Step(2, KindleSteps.site[1]) {
+                    QuietLine("Which Amazon are your Kindle books from?")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (s in KindleSites.all) FilterChip(selected = s.key == store.kindleSite, onClick = { store.chooseKindleSite(s.key) }, label = { EuLabel(s.shop) })
+                    }
+                    if (site != null) {
+                        SelectionContainer { Text(site.address, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) }
+                        // the PERSON opens it, in their own browser: eubooks asks Amazon for nothing, now or ever
+                        FilledTonalButton(onClick = { host.openOutside(site.address) }) { Text("Open Kindle's notebook page") }
+                    } else QuietLine("Another country's Amazon: open its Kindle notes page yourself. The helper works on each of them.")
+                }
+                Step(3, KindleSteps.site[2])
+                Step(4, KindleSteps.site[3]) {
+                    if (store.kindleDownloads) {
+                        QuietLine("While this page is open, eubooks looks in Downloads and takes Kindle's notes from there, nothing else.")
+                        TextButton(onClick = { store.chooseKindleDownloads(false); if (store.kindleWatch) store.chooseKindleWatch(false) }, contentPadding = PaddingValues(0.dp)) { Text("Stop looking in Downloads") }
+                    } else {
+                        QuietLine("With your leave, eubooks finds the file in Downloads by itself while this page is open. It takes Kindle's notes from there and nothing else. Or drop the file on this window.")
+                        FilledTonalButton(onClick = { store.chooseKindleDownloads(true) }) { Text("Look in Downloads for it") }
+                    }
+                }
+                EuFoldHeader("If something does not work", KindleSteps.siteTroubles.size, troubles) { troubles = !troubles }
+                if (troubles) {
+                    for ((what, todo) in KindleSteps.siteTroubles) SelectionContainer {
+                        Column {
+                            Text(what, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                            Text(todo, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    TextButton(onClick = { host.copy(KindleHelper.script); copied = "Copied, to paste into the browser's console." }, contentPadding = PaddingValues(0.dp)) { Text("Copy it for the console") }
+                }
+                QuietLine(KindleSteps.HELPER_ONLY_READS)
+            }
+
+            KindleRoute.EREADER -> {
+                KindleSteps.steps(KindleWay.EREADER, host.device).forEachIndexed { i, s -> Step(i + 1, s) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose the file") }
+                }
+                if (!phone) QuietLine("If nothing comes: on the Kindle, the file is documents/My Clippings.txt (named in the Kindle's own language). Choose it, or drop it on this window.")
+                QuietLine(KindleSteps.note(KindleWay.EREADER))
+            }
+
+            KindleRoute.APP -> {
+                QuietLine("The Kindle apps give out one book's notes at a time, so this is one export for each book you highlighted. Everything at once is the first way.")
+                // the Kindle most people have first; each opens in place
+                var open by remember { mutableStateOf(KindleWay.ANDROID) }
+                for (w in listOf(KindleWay.ANDROID, KindleWay.IOS, KindleWay.PC, KindleWay.WEB)) {
+                    val steps = KindleSteps.steps(w, host.device)
+                    EuFoldHeader(w.label, steps.size, open == w) { open = w }
+                    if (open == w) steps.forEachIndexed { i, s -> Step(i + 1, s) }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose files") }
+                    TextButton(onClick = { val t = host.paste(); scope.launch { kindle.receivePasted(t.orEmpty()) } }) { Text("Paste") }
+                }
+                QuietLine(KindleSteps.note(KindleWay.ANDROID))
+            }
+
+            KindleRoute.FILE -> {
+                val door = host.doorDir
+                SelectionContainer {
+                    Text(if (door == null) "Any file from Kindle: an app's Export notebook, My Clippings.txt, an e-reader's notes (CSV), the file the helper saved on a computer, a notebook page saved from a browser, or a zip of them. Share it to eubooks, open it with eubooks, or choose it here."
+                        else "Any file from Kindle: an app's Export notebook, My Clippings.txt, an e-reader's notes (CSV), the helper's file, a notebook page saved from a browser, or a zip of them. Drop it on this window, choose it, or put it in this folder, which eubooks reads whenever it is open:\n${door.path}",
+                        color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose files") }
+                    FilledTonalButton(onClick = { val t = host.paste(); scope.launch { kindle.receivePasted(t.orEmpty()) } }) { Text("Paste") }
+                    if (door != null) TextButton(onClick = { door.mkdirs(); host.showFolder(door) }) { Text("Open the folder") }
+                }
+                QuietLine("Paste takes the words of Kindle's notebook page, copied from a browser (select all, then copy).")
+            }
+        }
+    }
+}
+
+/**
+ * WHAT CAME FROM KINDLE, in figures a person can hold against Kindle's own, and every book with what is still to
+ * settle. Worked out each time from what is kept (the files as they came, the rows), so it reads the same whenever it
+ * is opened again. Shown by itself when something comes while "Bring your Kindle" is open.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: (Shelved) -> Unit, onMore: () -> Unit) {
+    val host = LocalHost.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf<String?>(null) }
+    val st = kindle.statuses
+    // counted off the screen's thread: a long library has hundreds of books to add up
+    var totals by remember { mutableStateOf<KindleIn.Totals?>(null) }
+    var website by remember { mutableStateOf<KindleIn.Website?>(null) }
+    LaunchedEffect(st, store.notesVersion) {
+        val (t, w) = withContext(Dispatchers.IO) { kindle.totals() to kindle.website() }
+        totals = t; website = w
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // what just happened, a sentence a book
+        if (kindle.said.isNotEmpty()) item(key = "said") {
+            Surface(pad.clickable { kindle.dismiss() }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
+                SelectionContainer { Text(kindle.said.joinToString("\n"), Modifier.padding(12.dp), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        val t = totals
+        if (st.isEmpty()) item { Text("Nothing has come from Kindle yet.", pad, color = colors.onSurfaceVariant) }
+        else if (t != null) item(key = "totals") {
+            Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
+                SelectionContainer {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for ((what, n) in resultLines(t, website)) Row {
+                            Text(n, Modifier.width(72.dp), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(what, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Text("Kindle shows the same figures: for all books on its notebook page, for one book at the top of its notes.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        // what could not be read, and why
+        val w = website
+        val notRead = w?.notRead.orEmpty()
+        if (notRead.isNotEmpty() || kindle.unread.isNotEmpty()) item(key = "notread") {
+            Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Not read", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (b in notRead) Text("${b.title.ifBlank { "A book" }}: ${b.failed}. Run the helper again for it.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                            for (l in kindle.unread) Text(l, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (kindle.unread.isNotEmpty()) TextButton(onClick = { kindle.forgetUnread() }, contentPadding = PaddingValues(0.dp)) { Text("Clear this list") }
+                }
+            }
+        }
+        // the publisher's limit, book by book
+        val limited = w?.limited.orEmpty()
+        if (limited.isNotEmpty()) item(key = "limited") {
+            Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
+                SelectionContainer {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Hidden by the publisher's limit", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                        Text("Kindle gives out only part of what you highlighted in these books. The rest never left Kindle; a Kindle e-reader's My Clippings file has them uncut, if they were made on one.",
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        for (b in limited) Text(b.title.ifBlank { "A book" } + (if (b.saidHighlights >= 0) ": Kindle says ${b.saidHighlights} highlights, ${b.highlights} came." else ": some highlights hidden."),
+                            color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+        // books waiting for a copy: the ways to settle them, once, above the list
+        val waiting = st.count { it.state == KindleTransfer.State.WAITING || it.state == KindleTransfer.State.TO_CONFIRM }
+        if (waiting > 0) item(key = "settle") {
+            Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (waiting == 1) "1 book waits for your own copy" else "$waiting books wait for your own copy", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                    Text("Kindle's books are locked to Amazon's apps, so eubooks puts your highlights into your own copy of each book. " +
+                        "Let eubooks look for the copies in a folder of yours, or settle a book below: Add my copy, or Choose from my books when a copy is on the shelf under another name.",
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { host.chooseFolder { f -> if (f != null) scope.launch { kindle.findCopies(f) } } }) { Text("Find my copies in a folder") }
+                    }
+                }
+            }
+        }
+        for (s in st.sortedWith(compareBy({ order(it.state) }, { it.incoming.book.title.lowercase() }))) item(key = "k-" + s.incoming.key) {
+            BookRow(s, kindle, open == s.incoming.key, { open = if (open == s.incoming.key) null else s.incoming.key }, onOpen, pad) {
+                host.chooseBooks { chosen -> scope.launch { kindle.receive(chosen) } }
+            }
+        }
+        item { Row(pad, horizontalArrangement = Arrangement.End) { TextButton(onClick = onMore) { Text("Bring more") } } }
+    }
+}
+
+/** The result's figures, each with its words: what a person checks against Kindle's own. */
+internal fun resultLines(t: KindleIn.Totals, w: KindleIn.Website?): List<Pair<String, String>> = listOfNotNull(
+    (if (t.books == 1) "book came over" else "books came over") + (w?.takeIf { it.listed >= 0 }?.let { " (Kindle's page listed ${it.listed}" + (if (it.withoutNotes > 0) "; ${it.withoutNotes} of them without a note" else "") + ")" } ?: "") to t.books.toString(),
+    (if (t.highlights == 1) "highlight" else "highlights") + (if (t.notes > 0) ", and " + KindleIntake.plural(t.notes, "note") else "") to t.highlights.toString(),
+    (t.placed + t.check).takeIf { t.inCopies > 0 }?.let { "placed in the text of " + KindleIntake.plural(t.inCopies, "book") + " of yours" + (if (t.check > 0) " (${t.check} of them to check: cut short by Kindle)" else "") to it.toString() },
+    t.unplaced.takeIf { it > 0 }?.let { "kept with their words but not found in your copy" to it.toString() },
+    t.waiting.takeIf { it > 0 }?.let { (if (it == 1) "book waits" else "books wait") + " for your own copy" to it.toString() },
+    t.toConfirm.takeIf { it > 0 }?.let { (if (it == 1) "book needs" else "books need") + " your word on which copy is yours" to it.toString() },
+    t.waitingHighlights.takeIf { it > 0 }?.let { (if (it == 1) "highlight is" else "highlights are") + " in those, kept until a copy is there" to it.toString() },
+    t.noCopy.takeIf { it > 0 }?.let { (if (it == 1) "book is" else "books are") + " kept without a copy, as you said" to it.toString() },
+    w?.notRead?.size?.takeIf { it > 0 }?.let { (if (it == 1) "book" else "books") + " could not be read (below)" to it.toString() },
+    w?.limited?.size?.takeIf { it > 0 }?.let { (if (it == 1) "book has" else "books have") + " highlights hidden by the publisher's limit (below)" to it.toString() },
+)
 
 private fun order(s: KindleTransfer.State) = when (s) {
     KindleTransfer.State.TO_CONFIRM -> 0; KindleTransfer.State.WAITING -> 1; KindleTransfer.State.IN_BOOK -> 2; KindleTransfer.State.NO_COPY -> 3
@@ -242,79 +568,6 @@ private fun summary(st: List<KindleTransfer.Status>): String {
         n(KindleTransfer.State.WAITING).takeIf { it > 0 }?.let { "$it waiting for your copy" },
         n(KindleTransfer.State.NO_COPY).takeIf { it > 0 }?.let { "$it kept without a copy" },
     ).joinToString(" · ")
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WayCard(w: KindleWay, here: String, store: Store, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val host = LocalHost.current
-    val helper = w == KindleWay.WEB && store.kindleAllAtOnce
-    var copied by remember { mutableStateOf("") }
-    Surface(modifier, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
-        Column(Modifier.padding(14.dp)) {
-            Text(if (helper) "All your books at once, from Kindle in a browser" else w.label, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-            Spacer(Modifier.height(6.dp))
-            SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KindleSteps.steps(w, here, store.kindleAllAtOnce, store.kindleDownloads).forEachIndexed { i, s ->
-                        Row {
-                            Text("${i + 1}.", Modifier.width(22.dp), color = colors.primary, fontWeight = FontWeight.SemiBold)
-                            Text(s, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    KindleSteps.note(w, here == "phone", store.kindleAllAtOnce)?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-            if (helper) {
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (here != "phone") FilledTonalButton(onClick = {
-                        // a page of our own, opened in the person's browser: the link to drag, and the code for the console
-                        val f = java.io.File(host.dataDir, "kindle-helper.html")
-                        runCatching { f.parentFile?.mkdirs(); f.writeText(KindleHelper.page()); host.openOutside(f.toURI().toString()) }
-                    }) { Text("Open the helper page") }
-                    FilledTonalButton(onClick = { host.copy(KindleHelper.bookmarklet); copied = "The helper is copied, as a bookmark's address." }) { Text("Copy the helper") }
-                    if (here != "phone") TextButton(onClick = { host.copy(KindleHelper.script); copied = "The helper is copied, to paste into the browser's console." }) { Text("Copy it for the console") }
-                }
-                if (copied.isNotEmpty()) Text(copied, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DoorCard(store: Store, kindle: KindleIn, modifier: Modifier, more: Boolean, setMore: (Boolean) -> Unit,
-                     receive: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
-    val host = LocalHost.current
-    val scope = rememberCoroutineScope()
-    val colors = MaterialTheme.colorScheme
-    val door = host.doorDir
-    Surface(modifier, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("eubooks is ready", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-            SelectionContainer {
-                Text(
-                    if (door == null) "Share Kindle's exports to eubooks, or open them with it: it takes them in whenever they come, and puts each highlight in your own copy of the book."
-                    else "Files put here are taken in while eubooks is open, and each highlight goes into your own copy of the book:\n${door.path}",
-                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose files") }
-                FilledTonalButton(onClick = { val t = host.paste(); scope.launch { kindle.receivePasted(t.orEmpty()) } }) { Text("Paste") }
-                if (door != null) TextButton(onClick = { door.mkdirs(); host.showFolder(door) }) { Text("Open the folder") }
-            }
-            if (!more) TextButton(onClick = { setMore(true) }) { Text("More") }
-            else {
-                if (door != null) EuSwitchRow("Also look in Downloads", store.kindleDownloads, { store.chooseKindleDownloads(it) },
-                    about = "Kindle's exports saved there come in by themselves. Only Kindle notes are taken; nothing else there is read twice or moved.")
-                EuSwitchRow("All books at once from Kindle in a browser", store.kindleAllAtOnce, { store.chooseKindleAllAtOnce(it) },
-                    about = "A helper you run on your own Kindle notebook page, in your own browser, saves every book's highlights and notes in one file for eubooks. It only reads that page; eubooks itself never contacts Amazon.")
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

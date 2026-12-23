@@ -19,7 +19,6 @@ import com.eumeter.look.EuFamily
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -30,8 +29,7 @@ import java.nio.file.Files
  * through the door before the person's own copy; the copy is then put in the door
  * folder, and eubooks by itself adds it, matches it and places the highlights.
  * Pictures go to EUBOOKS_SHOTS when set. The person's own folders are never touched
- * (the library and data are throwaway; only the Android-app way is chosen, so no
- * drive is looked at).
+ * (the library and data are throwaway; under a test no drive is looked at).
  */
 class KindleSceneTest {
     private val shots = System.getenv("EUBOOKS_SHOTS")?.let { File(it).apply { mkdirs() } }
@@ -96,9 +94,8 @@ class KindleSceneTest {
     }
 
     /**
-     * "All books at once" (docs/EUBOOKS.md): off, the browser way's steps are the old one-book ones and the
-     * helper is nowhere; switched on, the browser way shows the helper's steps even though only the Android
-     * app was chosen, and the one file the helper saves, put in the door folder, brings every book.
+     * "Everything at once" (docs/EUBOOKS.md): its steps are there with nothing switched on, and the one file the
+     * helper saves, put in the door folder, brings every book.
      */
     @Test fun allBooksAtOnceThroughTheDoor() {
         val root = Files.createTempDirectory("eubooks-kindle-all").toFile()
@@ -108,16 +105,12 @@ class KindleSceneTest {
         System.setProperty("eubooks.data", data.path)
         val host = DeskHost(DeskBack())
         val store = Store(host, "test")
-        store.chooseKindleWays(setOf("android"))
-        assertFalse("off until switched on", store.kindleAllAtOnce)
-        assertTrue(KindleSteps.steps(KindleWay.WEB, "computer", store.kindleAllAtOnce).none { it.contains("helper") })
-        store.chooseKindleAllAtOnce(true)
-        assertTrue(Store(host, "test").kindleAllAtOnce)
-        val steps = KindleSteps.steps(KindleWay.WEB, "computer", true, downloads = false)
-        assertTrue(steps.first().contains("Open the helper page")); assertTrue(steps.last().contains("Also look in Downloads"))
-        assertTrue(KindleSteps.steps(KindleWay.WEB, "computer", true, downloads = true).last().contains("finds it there by itself"))
-        assertTrue(KindleSteps.steps(KindleWay.WEB, "phone", true).first().contains("Copy the helper"))
-        assertTrue((steps + KindleSteps.allAtOnce(true, false) + KindleSteps.note(KindleWay.WEB, false, true)!!).none { it.contains("—") })
+        assertTrue(KindleSteps.site.first().contains("open the helper page")); assertEquals(4, KindleSteps.site.size)
+        assertTrue(KindleSteps.WHY.contains("no internet") && KindleSteps.WHY.contains("cannot sign in to Amazon"))
+        val everyWord = KindleSteps.site + KindleSteps.sitePhone + KindleSteps.sitePhoneTry + KindleSteps.siteTroubles.flatMap { listOf(it.first, it.second) } +
+            KindleWay.entries.flatMap { w -> listOf("phone", "computer").flatMap { KindleSteps.steps(w, it) } + KindleSteps.note(w) } +
+            com.eumeter.eubooks.KindleRoute.entries.flatMap { listOf(it.title(true), it.title(false), it.about(true), it.about(false)) } + KindleSteps.WHY + KindleSteps.HELPER_ONLY_READS
+        assertTrue("no em dashes in what a person reads", everyWord.none { it.contains("—") })
         val kindle = KindleIn(store, host)
 
         val w = 720; val h = 1400

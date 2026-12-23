@@ -61,7 +61,11 @@
     },
     {
      "title": "All books at once",
-     "text": "A small helper that runs on your own notebook page in your browser. Off until you switch it on."
+     "text": "The first way on the Bring your Kindle page: a small helper you run on Kindle's own page of your notes, in your own browser. It saves one file with every book, and eubooks reads it. No e-reader needed."
+    },
+    {
+     "title": "What came, in figures",
+     "text": "Books, highlights, how many are placed in your copies, how many wait for a copy, what could not be read and why. To hold against Kindle's own counts, and to open again any time."
     },
     {
      "title": "Placed, to check, or kept aside",
@@ -106,6 +110,10 @@
   {
    "title": "What to do with a doubtful highlight",
    "text": "Accept its place, move on, or leave it unplaced."
+  },
+  {
+   "title": "Looking for Kindle's files",
+   "text": "On the computer: only while Bring your Kindle is open, and in Downloads only after you say so there. Or all the time, with one setting."
   }
  ],
  "together": [
@@ -134,7 +142,7 @@
   "In a PDF, tables and formulas may come out as plain lines; its own pages are there for those.",
   "No typeface beyond the two.",
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
-  "The helper for all books at once has been tried only on a stand-in page."
+  "The helper for all your Kindle books at once has never been run on Amazon's real page, only on a made-up one. If Amazon's page differs, it says so and shows what it saw. A phone's browser cannot run it surely: use a computer."
  ],
  "source": "eubooks",
  "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT), Apache PDFBox with its Android port (Apache 2.0), and Apache Commons Compress (Apache 2.0) with XZ for Java (public domain) for comics packed as 7z.",
@@ -177,7 +185,7 @@
   {
    "file": "eubooks-kindle.webp",
    "where": "phone",
-   "caption": "Bringing a Kindle over: only the steps for where you read"
+   "caption": "Bringing a Kindle over"
   },
   {
    "file": "eubooks-reading.webp",
@@ -186,6 +194,16 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-23",
+   "items": [
+    "Bring your Kindle is one plain page with no switches. All your books at once, from the Kindle website, is the first way, with its steps open on the page. An e-reader, one book at a time, and a file you already have are rows under it.",
+    "The helper for all books at once says more: the minutes left, which books have highlights hidden by the publisher's limit, and what to do when Amazon asks you to sign in again half way (it then reads only the books still missing).",
+    "When Amazon's page is not what the helper expects, it shows what it saw, to copy and send: counts and the page's own names, never a title or a word of a book.",
+    "After a Kindle import a page of figures shows what came: books, highlights, placed, waiting for a copy, not read and why. It opens again from the top of Bring your Kindle.",
+    "On the computer eubooks looks for Kindle's files by itself only while that page is open, and in Downloads only after you press a button there. One setting, Keep looking for Kindle files, makes it all the time."
+   ]
+  },
   {
    "date": "2026-12-21",
    "items": [

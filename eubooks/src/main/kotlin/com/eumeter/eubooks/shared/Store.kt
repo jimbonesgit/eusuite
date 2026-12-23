@@ -99,17 +99,30 @@ class Store(private val host: BooksHost, deviceName: String) {
     var notesVersion by mutableStateOf(0)
         private set
 
-    /** How the person reads on Kindle ("android", "ios", "pc", "web", "ereader"): only those steps are shown. */
+    /**
+     * Not empty once the person has been to "Bring your Kindle" (the shelf then stops offering it in words; the gear
+     * always has it). Until 2026-12-23 these were five switches, "Where do you read on Kindle?", that only chose which
+     * steps were shown; the ways are plain rows now (docs/EUBOOKS.md, "Bring your Kindle, one plain page").
+     */
     var kindleWays by mutableStateOf(settings.getProperty("kindleWays").orEmpty().split(',').filter { it.isNotBlank() }.toSet())
         private set
-    /** The desktop also looks in Downloads for Kindle's exports (asked for, never by itself). */
+    /**
+     * THE PERSON'S LEAVE TO LOOK IN DOWNLOADS for Kindle's files (computer), given with one button on the Kindle page
+     * and taken back there. It is acted on only while that page is open, unless [kindleWatch] is on.
+     */
     var kindleDownloads by mutableStateOf(settings.getProperty("kindleDownloads") == "true")
         private set
     /**
-     * "All books at once from Kindle in a browser" (docs/EUBOOKS.md, "All books at once"): the helper the person runs
-     * on their own notebook page. Off until switched on (Jim, 2026-12-19); off, nothing of it is shown.
+     * THE ONE STANDING KINDLE SETTING (Settings › Kindle, computer; off unless chosen): Downloads and a connected Kindle
+     * e-reader are looked at all the time eubooks is open, not only while "Bring your Kindle" is. Whoever had the old
+     * switch "Also look in Downloads" on, or had said they read on an e-reader or in Kindle for PC (eubooks then looked
+     * at those all the time), keeps what they had.
      */
-    var kindleAllAtOnce by mutableStateOf(settings.getProperty("kindleAllAtOnce") == "true")
+    var kindleWatch by mutableStateOf(settings.getProperty("kindleWatch")?.let { it == "true" }
+        ?: (settings.getProperty("kindleDownloads") == "true" || kindleWays.any { it == "ereader" || it == "pc" }))
+        private set
+    /** Which Amazon the person's Kindle books are from (KindleSites), for the address of their notebook page; empty until they say. */
+    var kindleSite by mutableStateOf(settings.getProperty("kindleSite").orEmpty())
         private set
     /** Bumped when a book comes into the library, so the shelf reads it again. */
     var libraryVersion by mutableStateOf(0)
@@ -117,7 +130,9 @@ class Store(private val host: BooksHost, deviceName: String) {
 
     fun chooseKindleWays(w: Set<String>) { kindleWays = w; set("kindleWays", w.joinToString(",")) }
     fun chooseKindleDownloads(on: Boolean) { kindleDownloads = on; set("kindleDownloads", on.toString()) }
-    fun chooseKindleAllAtOnce(on: Boolean) { kindleAllAtOnce = on; set("kindleAllAtOnce", on.toString()) }
+    /** On is the leave for Downloads too: the setting says so. */
+    fun chooseKindleWatch(on: Boolean) { kindleWatch = on; set("kindleWatch", on.toString()); if (on) chooseKindleDownloads(true) }
+    fun chooseKindleSite(key: String) { kindleSite = key; set("kindleSite", key) }
 
     fun chooseTurn(t: TurnStyle) { turn = t; set("turn", t.key) }
     fun chooseTextSize(s: Float) { textSize = s.coerceIn(12f, 40f); set("textSize", textSize.toString()) }
