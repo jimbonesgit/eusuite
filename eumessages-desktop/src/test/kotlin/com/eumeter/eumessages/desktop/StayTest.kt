@@ -35,19 +35,23 @@ class StayTest {
         assertFalse(StayChoice.changeDue(s))
     }
 
-    @Test fun someoneItWentOnUnseenForGetsTheTrayAndIsToldOnce() {
-        // closed the window once under the old default: the notification "still listening" had been shown
+    @Test fun closingUnderTheOldDefaultIsNoChoiceItIsOffAndTheyAreTold() {
+        // closed the window once under the old default: it went on unseen, and they never chose that
         val closed = store(StayChoice.OLD_TOLD to "1")
-        assertTrue(StayChoice.wanted(closed, false)); assertTrue(StayChoice.changeDue(closed))
-        // switched it on themselves
+        assertFalse(StayChoice.wanted(closed, false)); assertEquals("0", closed.pref(StayChoice.KEY))
+        assertTrue(StayChoice.changeDue(closed))
+        // told until put away: not due again after, and still off
+        StayChoice.changeSaid(closed)
+        assertFalse(StayChoice.changeDue(closed)); assertFalse(StayChoice.wanted(closed, false))
+    }
+
+    @Test fun aChoiceOfTheirOwnBecomesTheTraySwitch() {
+        // switched "keep listening" on by hand (the old setting was written only when pressed)
         val chose = store(StayChoice.OLD to "1")
         assertTrue(StayChoice.wanted(chose, false)); assertTrue(StayChoice.changeDue(chose))
-        // had it start with the computer (without a window, then)
+        // switched on Start with the computer
         val login = store()
         assertTrue(StayChoice.wanted(login, startsAtLogin = true)); assertTrue(StayChoice.changeDue(login))
-        // said once: not due again, and the choice is kept as made
-        StayChoice.changeSaid(closed)
-        assertFalse(StayChoice.changeDue(closed)); assertTrue(StayChoice.wanted(closed, false))
     }
 
     @Test fun someoneWhoHadSwitchedItOffStaysOff() {
@@ -57,7 +61,7 @@ class StayTest {
     }
 
     @Test fun theChoiceMadeHereIsNeverWorkedOutAgain() {
-        val s = store(StayChoice.OLD_TOLD to "1")
+        val s = store(StayChoice.OLD to "1")
         assertTrue(StayChoice.wanted(s, false))
         StayChoice.set(s, false)
         assertFalse(StayChoice.wanted(s, startsAtLogin = true))
@@ -69,11 +73,12 @@ class StayTest {
         assertTrue("quits" in StayChoice.words(false, null))
         assertTrue("in the tray" in StayChoice.words(true, FamilyTray.State.UP))
         assertTrue("No tray on this desktop" in StayChoice.words(true, FamilyTray.State.NO_TRAY) && "closing the window quits" in StayChoice.words(true, FamilyTray.State.NO_TRAY))
-        assertTrue("now quits" in StayChoice.changedWords(up = false))
-        assertTrue("its icon is in the tray" in StayChoice.changedWords(up = true))
+        assertTrue("now quits" in StayChoice.changedWords(wanted = true, up = false))
+        assertTrue("its icon is in the tray" in StayChoice.changedWords(wanted = true, up = true))
+        StayChoice.changedWords(wanted = false, up = true).let { assertTrue("now closes when you close its window" in it && "Keep listening in the tray" in it) }
         assertEquals("Starts in the tray, without a window.", StayChoice.loginWords(canAutostart = true, wanted = true))
         assertEquals("Starts with its window open.", StayChoice.loginWords(canAutostart = true, wanted = false))
         // no em dash in what a person reads
-        for (w in listOf(StayChoice.words(false, null), StayChoice.words(true, FamilyTray.State.UP), StayChoice.words(true, FamilyTray.State.NO_TRAY), StayChoice.changedWords(true), StayChoice.changedWords(false), STAY_TITLE)) assertFalse('—' in w)
+        for (w in listOf(StayChoice.words(false, null), StayChoice.words(true, FamilyTray.State.UP), StayChoice.words(true, FamilyTray.State.NO_TRAY), StayChoice.changedWords(true, true), StayChoice.changedWords(true, false), StayChoice.changedWords(false, false), STAY_TITLE)) assertFalse('—' in w)
     }
 }

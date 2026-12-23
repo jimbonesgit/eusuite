@@ -1297,9 +1297,17 @@ they know what they want. absolutely."
    services it is linked to) is that program's part: named in its settings, started and ended with it, never left
    behind.
 
+**What became of the old way** (eumessages, `StayChoice.wanted`). Only a choice of the person's own turns the tray
+switch on: "keep listening" set by hand (the old setting was written only when its switch was pressed; left alone
+it was on by default, which is nobody's choice) or Start with the computer switched on. Someone who merely closed
+the window under the old default gets the switch off, and a notice in the window, the family's quiet chip, that
+stays until they press OK or swipe it away: eumessages now closes when its window is closed, and where the switch
+is. Someone who had switched it off, and someone new, are told nothing.
+
 **The one component.** eu-desk `StayTray` (`StayTray.kt`): the icon from the app's own mark (bitone, `TrayMark`),
 the menu ending with "Open <app>" and "Quit <app>", `closeHides` (true only while the icon is in the tray), and
 the watcher that brings the window back (`TrayGone`). eumessages (`Stay.kt`) and eusafe (`SafeStay.kt`) use it.
+The tray apps are eusync, euweather, eusafe and eumessages (the last only by its switch), and no others.
 euweather and eusync were built before it and keep their own code for the same rule (euweather-desktop `Main.kt`,
 eusync-desktop `DeskTray.kt`); a new app that stays uses `StayTray`.
 
@@ -1313,8 +1321,8 @@ again, that is the person's, from the menu (docs/EUINSTALLER.md).
 
 | App | Closing the last window | What can stay with no window | What is seen while it does | How it is ended |
 |---|---|---|---|---|
-| eumeter | ends (every open editor saved first) | nothing. While a tab of its own stands in another family app's window, eumeter goes on to draw it; started to lend a tab and lending none, it ends after a minute. It has no tray icon: its alarms and reminders ring on the computer while it is open | the tab, in that app's window | close that tab or that window |
-| eusync | goes to the tray (as it always did: it is the carrier) | eusync, carrying | its tray icon; where the desktop has no tray, Java's plain icon; where even that cannot stand, the window stays and closing minimises it | the icon's menu › Quit eusync |
+| eumeter | ends (every open editor saved first) | nothing. While a tab of its own stands in another family app's window, eumeter goes on to draw it; started to lend a tab and lending none, it ends after a minute. It has no tray icon, decided (Jim, 2026-12-23): closing eumeter ends it, and an alarm missed on the computer is meant, since it rings on the phone and the other devices | the tab, in that app's window | close that tab or that window |
+| eusync | goes to the tray (as it always did: it is the carrier) | eusync, carrying | its tray icon; where the desktop has no tray, Java's plain icon; where even that cannot stand, the window opens, says that no tray icon can show, and closing it **quits** (was: minimised) | the icon's menu › Quit eusync |
 | euhome | ends | nothing | | |
 | eumessages | **ends** (was: stayed, unseen). With Settings › Where messages come from › "Keep listening in the tray when the window is closed" on and the icon in the tray: goes to the tray | eumessages listening, and with it the windowless helpers of the services it is linked to | its tray icon | the icon's menu › Quit eumessages; the gear › Quit eumessages |
 | euweather | ends; with Settings › Tray icon on (it is, until switched off) and the icon in the tray: goes to the tray | euweather, renewing home's forecast about hourly | its tray icon with the temperature | the icon's menu › Quit euweather |
@@ -1346,10 +1354,11 @@ another app's window; a line that starts another program, which has a tray).
 
 **Seen running** (2026-12-23): `EUT_PLAY=closes eushell/tests/run.sh` starts the packaged eumessages and eusafe
 on an invisible GNOME desktop of their own (Ubuntu's tray extension, an empty home, no network) and closes their
-windows as the ✕ does: 28 of 28. Closing quits and the process list is empty; with the tray chosen the icon is in
+windows as the ✕ does: 31 of 31. Closing quits and the process list is empty; with the tray chosen the icon is in
 the bar, closing goes there, the menu's Open and Quit do what they say; the tray switched off brings the window
-back; `--hidden` with the switch off opens the window; the old "keep listening" becomes the tray switch and is
-said once in the window; `quit` on the socket ends it. Not tried: Jim's own session, a real login, KDE or any
+back; `--hidden` with the switch off opens the window; the old default leaves the switch off and the window says
+what changed until the notice is put away, while the old switch set by hand becomes the tray switch; `quit` on the
+socket ends it. Not tried: Jim's own session, a real login, KDE or any
 desktop but GNOME, euinstaller's button against the real helper (its test uses a made-up app).
 
 **What a machine cannot see**: whether the desktop really drew the icon. The state comes from the tray's own

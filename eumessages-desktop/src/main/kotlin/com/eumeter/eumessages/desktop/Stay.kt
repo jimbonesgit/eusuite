@@ -35,18 +35,22 @@ object StayChoice {
     const val CHANGED = "told.tray"
 
     /**
-     * The person's choice. The first time it is asked after the update, it is worked out from what they had:
-     * someone eumessages really went on unseen for (they closed its window while "keep listening" was on, switched
-     * that on themselves, or had it start with the computer) gets the tray icon in its place, and is told once;
-     * anyone else starts with it off, as someone new does.
+     * The person's choice. The first time it is asked after the update, it is worked out from what they had, and
+     * ONLY A CHOICE OF THEIR OWN turns the tray on (Jim: "let users close apps they know what they want"): they
+     * set "keep listening" on by hand (the old setting was written only when the switch was pressed; left alone it
+     * was on by default, which is nobody's choice), or switched on Start with the computer. Someone who merely
+     * closed the window under the old default never chose anything: for them it is off, closing quits, and the
+     * window says so until they put the notice away. Anyone else starts with it off and is told nothing.
      */
     fun wanted(store: Store, startsAtLogin: Boolean): Boolean {
         store.pref(KEY).let { if (it.isNotEmpty()) return it == "1" }
         val old = store.pref(OLD)
-        val had = old == "1" || (old.isEmpty() && (store.pref(OLD_TOLD) == "1" || startsAtLogin))
-        store.setPrefQuiet(KEY, if (had) "1" else "0")
-        if (had) store.setPrefQuiet(CHANGED, "due")
-        return had
+        val chose = old == "1" || (old.isEmpty() && startsAtLogin)
+        // it went on unseen for them (the old notification had been shown), by the default alone
+        val happened = old.isEmpty() && store.pref(OLD_TOLD) == "1"
+        store.setPrefQuiet(KEY, if (chose) "1" else "0")
+        if (chose || happened) store.setPrefQuiet(CHANGED, "due")
+        return chose
     }
 
     fun set(store: Store, on: Boolean) = store.setPref(KEY, if (on) "1" else "0")
@@ -54,10 +58,12 @@ object StayChoice {
     fun changeDue(store: Store): Boolean = store.pref(CHANGED) == "due"
     fun changeSaid(store: Store) = store.setPrefQuiet(CHANGED, "said")
 
-    /** What changed, said once in the window to someone who had the old way. */
-    fun changedWords(up: Boolean): String =
-        if (up) "Changed: eumessages no longer stays open unseen. While it listens with its window closed, its icon is in the tray, with Quit in its menu. Settings turns that off, and closing then quits."
-        else "Changed: eumessages no longer stays open unseen. This desktop shows no tray icon, so closing the window now quits eumessages."
+    /** What changed, in the window until put away, for someone who had the old way. [wanted]: the tray was their own choice. */
+    fun changedWords(wanted: Boolean, up: Boolean): String = when {
+        !wanted -> "Changed: eumessages now closes when you close its window. To keep it listening with the window closed, switch on Settings, Where messages come from, Keep listening in the tray: its icon then shows in the tray, with Quit in its menu."
+        up -> "Changed: eumessages no longer stays open unseen. While it listens with its window closed, its icon is in the tray, with Quit in its menu. Settings turns that off, and closing then quits."
+        else -> "Changed: eumessages no longer stays open unseen. This desktop shows no tray icon, so closing the window now quits eumessages."
+    }
 
     /** The switch's words: one state for the icon and what is said of it. */
     fun words(wanted: Boolean, state: FamilyTray.State?): String = when {

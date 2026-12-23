@@ -1,7 +1,7 @@
 """Run by run.sh (EUT_PLAY=closes) inside its private desktop, with Ubuntu's own tray extension: CLOSING A WINDOW CLOSES THE
 APP (docs/FAMILY_UI.md §22; Jim, 2026-12-23). eumessages and eusafe as packaged, in an empty home: closing quits; with the
 tray chosen and the icon there, closing goes to the tray, whose menu opens and quits; the tray gone, the window comes back;
-someone who had "keep listening" the old way gets the icon; asked to quit on its socket, it ends itself."""
+the old default is nobody's choice (off, and said until put away), a choice of their own becomes the icon; asked to quit on its socket, it ends itself."""
 import os, sys
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tabs.py")).read()
 exec(src[:src.index("\ndef inside(")])   # (check, ask, shell, windows, until, shot: the same as the tabs' play)
@@ -13,15 +13,23 @@ one = lambda app: f"{ICONS}.find(v => String(v._indicator.id).includes('{app}'))
 words = lambda app: [w for w in (shell(f"{one(app)}.menu._getMenuItems().map(i => i.label?.text ?? '')") or []) if w]
 
 
+def click(what):
+    x, y = shell(f"(() => {{ const a = {what}, [x, y] = a.get_transformed_position(); return [x + a.width / 2, y + a.height / 2]; }})()")
+    shell("global.eutMouse ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(0)"); time.sleep(0.5)
+    shell(f"global.eutMouse.notify_absolute_motion(GLib.get_monotonic_time(), {x}, {y})"); time.sleep(0.4)
+    for down in (1, 0): shell(f"global.eutMouse.notify_button(GLib.get_monotonic_time(), 1, {down})"); time.sleep(0.1)
+    time.sleep(1.2)
+
+
 def press(app, line):
-    """A real click of a mouse on the app's icon, then on the line of its menu."""
-    for what in [one(app), f"{one(app)}.menu._getMenuItems().find(i => i.label?.text === '{line}')"]:
-        x, y = shell(f"(() => {{ const a = {what}, [x, y] = a.get_transformed_position(); return [x + a.width / 2, y + a.height / 2]; }})()")
-        shell("global.eutMouse ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(0)"); time.sleep(0.5)
-        shell(f"global.eutMouse.notify_absolute_motion(GLib.get_monotonic_time(), {x}, {y})"); time.sleep(0.4)
-        for down in (1, 0): shell(f"global.eutMouse.notify_button(GLib.get_monotonic_time(), 1, {down})"); time.sleep(0.1)
-        time.sleep(1.2)
-        if what == one(app): menus[app] = words(app)   # (what the menu says, read while the click has it open)
+    """A real click of a mouse on the app's icon, then on the line of its menu. The click on the icon is made again if the
+    menu did not open (the shell's overview, when it is up, takes the first click to itself)."""
+    for _ in range(3):
+        shell("Main.overview.hide()"); time.sleep(0.8)
+        click(one(app))
+        if shell(f"{one(app)}.menu.isOpen"): break
+    menus[app] = words(app)   # (what the menu says, read while the click has it open)
+    click(f"{one(app)}.menu._getMenuItems().find(i => i.label?.text === '{line}')")
 
 
 menus = {}
@@ -76,7 +84,7 @@ h = ask("eumessages", op="hello")
 check("it says: no window, in the tray", h.get("window") is False and h.get("tray") is True, h)
 press("eumessages", "Open eumessages")
 check("its menu, opened by a click: Open eumessages, Quit eumessages", menus["eumessages"] == ["Open eumessages", "Quit eumessages"], menus["eumessages"])
-check("Open brings the window back", until(lambda: seen("eumessages"), 15), windows())
+if not check("Open brings the window back", until(lambda: seen("eumessages"), 15), windows()): shot("2-open-wrong")
 time.sleep(2); shot("2-back")
 close("eumessages"); until(lambda: not seen("eumessages"), 10)
 press("eumessages", "Quit eumessages")
@@ -98,14 +106,20 @@ check("--hidden with the switch off opens the window", until(lambda: seen("eumes
 close("eumessages"); check("and closing quits", ended(p, "eumessages"), running("eumessages"))
 shell(f"Main.extensionManager.enableExtension('{EXT}')"); time.sleep(3)
 
-# ── 5 · someone it went on unseen for (the old way): the icon in its place, said once; asked to quit, it ends itself ──
+# ── 5 · it went on unseen for them under the old default: no choice of theirs, so it is off; the window says so until put away ──
 prefs(told_stays=1)
+p = start("eumessages")
+check("the old default is not a choice: the window opens, no tray icon", until(lambda: seen("eumessages"), 40) and not any("eumessages" in i for i in icons()), icons())
+check("the switch is off, and what changed is still to be said", "tray=0" in kept() and "told.tray=due" in kept(), kept())
+time.sleep(12); shot("5-changed")
+check("the notice stays until put away (not said and gone)", "told.tray=due" in kept(), kept())
+close("eumessages"); check("and closing quits", ended(p, "eumessages"), running("eumessages"))
+
+# ── 5b · a choice of their own (the old switch set by hand): the icon in its place; asked to quit, it ends itself ──
+prefs(stay=1)
 p = start("eumessages", "--hidden")
 check("started without a window, it is in the tray and shows none", until(lambda: any("eumessages" in i for i in icons()), 40) and not seen("eumessages"), icons())
-check("the old setting became the tray switch, and what changed is still to be said", "tray=1" in kept() and "told.tray=due" in kept(), kept())
-press("eumessages", "Open eumessages"); until(lambda: seen("eumessages"), 15); time.sleep(4); shot("5-changed")
-check("said once, in the window", until(lambda: "told.tray=said" in kept(), 10), kept())
-close("eumessages"); until(lambda: not seen("eumessages"), 10)
+check("their own setting became the tray switch", "tray=1" in kept() and "told.tray=due" in kept(), kept())
 a = ask("eumessages", op="quit")
 check("asked to quit on its socket (euinstaller's Quit and update), it says yes and ends itself", a.get("ok") is True and ended(p, "eumessages"), a)
 

@@ -190,6 +190,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-23",
+   "items": [
+    "On a computer whose desktop can show no tray icon at all, eusync's window says so, and closing it stops eusync. Before, it was minimised and went on. With a tray, nothing changes: its icon says it is running, and Quit is in its menu."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "A file written again with the same length in the very instant eusync looked at it is no longer missed: eusync reads such a file once more before it calls it unchanged. It is checked without being loaded into memory, however large it is.",

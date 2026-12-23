@@ -278,7 +278,7 @@
    "items": [
     "On the computer, closing the window now quits eumessages. Before, it went on listening with nothing on screen to show it.",
     "To keep it listening with the window closed, switch on Settings, Where messages come from, Keep listening in the tray: its icon then sits in the tray, with Open and Quit in its menu. Where the desktop shows no tray icons, closing quits, and the setting says so.",
-    "If eumessages used to go on unseen for you, the tray icon is switched on in its place, and the window says once what changed.",
+    "If eumessages used to go on unseen for you, that was never your choice: the switch is off, closing quits, and the window says so until you put the notice away. Only if you had switched keep listening or Start with the computer on yourself is the tray icon on in its place.",
     "Start with the computer starts it in the tray when that switch is on, and with its window open when it is off.",
     "The notice \"eumessages is still listening\" is gone: the icon says it now."
    ]

@@ -2213,7 +2213,14 @@ private fun runApp(args: Array<String>) = application {
     }
 
     remember { drawing.countDown() }
-    val closeWindow = { if (noTrayAtAll) windowState.isMinimized = true else pageTabs.windowClosing { windowVisible = false } }
+    // eusync's tray icon is what says it is running. Where no icon can show at all (not the family's, not Java's plain
+    // one), closing the window QUITS eusync, and the window says so (Jim, 2026-12-23; until then it was minimised).
+    val closeWindow: () -> Unit = {
+        when (closeDoes(noTrayAtAll)) {
+            WindowClose.QUIT -> pageTabs.quit { exitApplication() }
+            WindowClose.TO_TRAY -> pageTabs.windowClosing { windowVisible = false }
+        }
+    }
     closedThere = { javax.swing.SwingUtilities.invokeLater { closeWindow() } }
     val page: @Composable () -> Unit = {
         // The family's theme (docs/FAMILY_UI.md), shared from ui-core.
@@ -2227,15 +2234,23 @@ private fun runApp(args: Array<String>) = application {
             ) {
                 Surface(Modifier.fillMaxSize().euMouseBack { eusyncBack.back() }, color = MaterialTheme.colorScheme.background) {
                     // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
-                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EusyncWindow(manager) }
+                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
+                        Column(Modifier.fillMaxSize()) {
+                            // no tray icon can show here: said in the window for as long as it is so (quiet, copyable)
+                            if (noTrayAtAll) androidx.compose.foundation.text.selection.SelectionContainer {
+                                androidx.compose.material3.Text(NO_TRAY_WORDS, Modifier.fillMaxWidth().padding(horizontal = androidx.compose.ui.unit.Dp(16f), vertical = androidx.compose.ui.unit.Dp(8f)),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Box(Modifier.weight(1f)) { EusyncWindow(manager) }
+                        }
+                    }
                 }
             }
         }
     }
     com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eusync-tile.png"), onKey = { eusyncBack.key(it) }) { page() }
     Window(
-        // close = to tray, not quit. With no tray icon at all there is nowhere
-        // to go to: the window is minimised instead, so eusync stays reachable.
+        // close = to the tray, where its icon says it is running; with no tray icon at all, close quits (closeDoes)
         onCloseRequest = { closeWindow() },
         visible = windowVisible && !pageTabs.aside,
         state = windowState,

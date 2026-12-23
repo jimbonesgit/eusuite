@@ -425,13 +425,16 @@ fun App(
             taken()
         }
     }
-    // someone who had "keep listening" the old way is told once, in the window and only when it is on screen, what changed
+    // someone who had "keep listening" the old way is told what changed: in the window, only when it is on screen, and
+    // UNTIL THEY PUT IT AWAY (a change in what closing does; a word that goes by itself is too easy to miss)
+    var changed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(inSight) {
         if (inSight && stay != null && StayChoice.changeDue(store)) {
             kotlinx.coroutines.delay(1_500)   // (the icon has said by now whether it is in the tray)
-            chips.say(StayChoice.changedWords(stay.up)); StayChoice.changeSaid(store)
+            changed = StayChoice.changedWords(stay.wanted, stay.up)
         }
     }
+    val changeSeen = { changed = null; StayChoice.changeSaid(store) }
     // a held Mark all read that eumail did not take when its time came: said here (DeskHeldRead has no screen)
     androidx.compose.runtime.DisposableEffect(Unit) { DeskHeldRead.trouble = { chips.say(it) }; onDispose { DeskHeldRead.trouble = null } }
     // DELETE, from every door (a row's menu, the thread's, the selection bar): out of sight at once, Undo on the chip
@@ -547,6 +550,8 @@ fun App(
                     }
                 }
             // THE FAMILY'S CHIP (eu-look EuChip), as the phone shows it: bottom centre, Undo where there is one
+            // (the family's quiet chip, kept until OK or a swipe; its words can be selected)
+            changed?.let { com.eumeter.look.EuChip(it, onDismiss = changeSeen, modifier = Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 76.dp), action = "OK", onAction = changeSeen, lines = 4) }
             com.eumeter.look.EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), lifeMs = com.eumeter.eumessages.HeldReads.HOLD_MS)
           }
           }

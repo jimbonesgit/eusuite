@@ -31,6 +31,13 @@ class DeskTrayTest {
         assertEquals(listOf("quick", "full", "clip", "file", "window", "quit"), done)
     }
 
+    @Test fun `closing goes to the tray, and quits where no tray icon can show`() {
+        assertEquals(WindowClose.TO_TRAY, closeDoes(noTrayAtAll = false))
+        assertEquals(WindowClose.QUIT, closeDoes(noTrayAtAll = true))
+        assertTrue("stops when this window is closed" in NO_TRAY_WORDS)
+        assertTrue('—' !in NO_TRAY_WORDS)
+    }
+
     @Test fun `every state has its picture, its soft edges kept`() {
         for (n in listOf("tray-idle.png", "tray-error.png") + (1..4).map { "tray-sync-$it.png" }) {
             val p = TrayPictures.of(n)

@@ -111,6 +111,19 @@ fun DeskTray(
     }
 }
 
+/** What closing eusync's window does. */
+internal enum class WindowClose { TO_TRAY, QUIT }
+
+/**
+ * eusync lives in the tray, and its icon is what tells the person it is running (docs/FAMILY_UI.md §22). So closing
+ * the window puts it there; but where no tray icon can show at all ([noTrayAtAll]: neither the family's icon nor
+ * Java's plain one stands), closing QUITS: nothing goes on that cannot be seen (Jim, 2026-12-23).
+ */
+internal fun closeDoes(noTrayAtAll: Boolean): WindowClose = if (noTrayAtAll) WindowClose.QUIT else WindowClose.TO_TRAY
+
+/** Said in the window while no tray icon can show. */
+internal const val NO_TRAY_WORDS = "No tray icon can show on this desktop, so eusync stops when this window is closed. On GNOME, the AppIndicator extension shows tray icons."
+
 private val troubleTold = java.util.concurrent.atomic.AtomicBoolean(false)
 
 /** A carrier must not stop carrying because of an icon: whatever goes wrong here is written down (once) and goes no further. */
