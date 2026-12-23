@@ -63,6 +63,11 @@ object NearbyLink {
     private const val CH_SERVICE = "nearby"
     private const val CH_ARRIVED = "nearby_arrived"
     private const val CH_QUIET = "nearby_quiet"
+    /** The codes of a first link: they wait on the person, so this one may come over what is in front. */
+    private const val CH_PAIRING = "nearby_pairing"
+    /** The share sheet's own row for the chosen computer (res/xml/shortcuts.xml names the same category). */
+    private const val SHARE_ID = "nearby-computer"
+    private const val SHARE_CATEGORY = "com.eumeter.eusync.category.SEND_TO_COMPUTER"
     const val NOTIF_SERVICE = 7301
     private const val NOTIF_PAIRING = 7302
 
@@ -82,6 +87,10 @@ object NearbyLink {
     val version = MutableStateFlow(0)
     /** Set when a notification asked for the Nearby screen; eusync's app opens it. */
     val screenOpen = MutableStateFlow(false)
+    /** How many Nearby pages are on screen (NearbyBody): the codes are in front of the person already. */
+    val bodyShown = java.util.concurrent.atomic.AtomicInteger()
+    /** The Nearby screen was opened by a code arriving, not by the person: it closes again if the code goes unanswered. */
+    @Volatile private var openedForCode = false
 
     /** Readies the link's engine (idempotent). Nothing connects until [poke]. */
     fun init(ctx: Context): LinkSession {
@@ -95,6 +104,7 @@ object NearbyLink {
             val s = LinkSession(home, phone = true, myName = { myName(c) }, host = Host(c))
             sessionRef = s
             _state.value = s.state
+            work.execute { shareTarget(c) }
             return s
         }
     }
@@ -245,7 +255,35 @@ object NearbyLink {
         publish()
     }
 
-    private fun bump() { version.value = version.value + 1; publish() }
+    private fun bump() { version.value = version.value + 1; publish(); app?.let { c -> work.execute { shareTarget(c) } } }
+
+    /**
+     * THE COMPUTER, AMONG THE SHARE SHEET'S OWN TARGETS (Jim, 2026-12-23: "share photo on mobile i dont see send to
+     * computer"). The entry "Send to computer" was there, but among every app that takes a share, in the order
+     * Android ranks them, so a new app stands far along the row or under More. A sharing shortcut puts the chosen
+     * computer, by its name and with eusync's icon, in the row of direct targets at the top. Only while Nearby is
+     * on and a computer is chosen; gone when either stops. The same row shows under a long press on eusync's icon,
+     * where it opens the Nearby page: so it carries the computer's name alone, which is true in both places.
+     */
+    private fun shareTarget(c: Context) {
+        runCatching {
+            val h = homeRef ?: return
+            if (!h.on || h.deviceAddr.isBlank()) {
+                androidx.core.content.pm.ShortcutManagerCompat.removeLongLivedShortcuts(c, listOf(SHARE_ID))
+                return
+            }
+            val name = h.peerName.ifBlank { h.deviceName }.ifBlank { "Computer" }
+            val shortcut = androidx.core.content.pm.ShortcutInfoCompat.Builder(c, SHARE_ID)
+                .setShortLabel(name)
+                .setLongLabel(name)
+                .setIcon(androidx.core.graphics.drawable.IconCompat.createWithResource(c, R.mipmap.ic_launcher))
+                .setCategories(setOf(SHARE_CATEGORY))
+                .setLongLived(true)
+                .setIntent(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_MAIN).putExtra(EXTRA_OPEN_SCREEN, true))
+                .build()
+            androidx.core.content.pm.ShortcutManagerCompat.pushDynamicShortcut(c, shortcut)
+        }
+    }
 
     private fun publish() {
         val s = sessionRef ?: return
@@ -276,12 +314,21 @@ object NearbyLink {
         }
 
         override fun pairing(code: String) {
-            notify(c, CH_ARRIVED, NOTIF_PAIRING, "Pairing with ${peer(c)}", "Check that the computer shows $code, then confirm in eusync.", screenIntent(c))
+            // it waits on the person (Jim, 2026-12-23: codes confirmed on one device and never seen on the other):
+            // with eusync in front on another page, the Nearby page takes its place; otherwise a notice that may
+            // come over what is in front (Android lets nothing more be brought forward from the background)
+            if (bodyShown.get() == 0) { openedForCode = true; screenOpen.value = true }
+            notify(c, CH_PAIRING, NOTIF_PAIRING, "Pairing with ${peer(c)}", "Check that the computer shows $code, then tap to confirm in eusync.", screenIntent(c))
         }
 
         override fun changed(state: LinkState) {
             _state.value = state
-            if (state.code == null) cancelPairingNote(c)
+            if (state.code == null) {
+                cancelPairingNote(c)
+                // a code that left unanswered while eusync was not looked at: the page it opened is not left standing
+                if (openedForCode && bodyShown.get() == 0) screenOpen.value = false
+                openedForCode = false
+            }
             NearbyService.refresh(c)
         }
     }
@@ -363,7 +410,11 @@ object NearbyLink {
             setShowBadge(false)
         })
         nm.createNotificationChannel(NotificationChannel(CH_ARRIVED, "From your computer", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "A page to open, a file received, a pairing code to confirm."
+            description = "A page to open, a file received."
+        })
+        nm.createNotificationChannel(NotificationChannel(CH_PAIRING, "Pairing code to confirm", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "The first time this phone and your computer link: the code to compare on both."
+            setShowBadge(false)
         })
         nm.createNotificationChannel(NotificationChannel(CH_QUIET, "Copied from your computer", NotificationManager.IMPORTANCE_LOW).apply {
             description = "Text the computer put on this phone's clipboard."
@@ -394,7 +445,11 @@ object NearbyLink {
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
-                .apply { if (tap != null) setContentIntent(tap); if (channel == CH_QUIET) setSilent(true) }
+                .apply {
+                    if (tap != null) setContentIntent(tap)
+                    if (channel == CH_QUIET) setSilent(true)
+                    if (channel == CH_PAIRING) { setPriority(NotificationCompat.PRIORITY_HIGH); setOnlyAlertOnce(true) }
+                }
                 .build()
             c.getSystemService(NotificationManager::class.java)?.notify(id, n)
         }

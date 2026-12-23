@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +50,19 @@ import com.eumeter.look.EuTopBar
  */
 @Composable
 fun NearbyScreen(onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(EuColors.BackgroundDeep).safeDrawingPadding()) {
+        EuTopBar("Nearby", onBack = onBack)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { NearbyBody() }
+    }
+}
+
+/**
+ * The Nearby page's cards, under whatever bar and scroll hold them: [NearbyScreen] (the welcome page's line, a
+ * notification) and Settings › Nearby, which draws them straight on its own page (Jim, 2026-12-23: the group "Nearby"
+ * used to hold one row "Nearby" under a heading "Nearby", which led here).
+ */
+@Composable
+fun NearbyBody() {
     val ctx = LocalContext.current
     val v by NearbyLink.version.collectAsState()
     val st by NearbyLink.state.collectAsState()
@@ -60,84 +74,111 @@ fun NearbyScreen(onBack: () -> Unit) {
         if (allowed) NearbyLink.setOn(ctx, true)
     }
     LaunchedEffect(Unit) { if (home.on) { NearbyService.start(ctx); NearbyLink.poke(ctx, force = true) } }
+    // while these cards are on screen the codes of a first link are too: nothing has to bring a page forward
+    DisposableEffect(Unit) { NearbyLink.bodyShown.incrementAndGet(); onDispose { NearbyLink.bodyShown.decrementAndGet() } }
+    // back from the phone's Bluetooth settings: the list of computers is read again
+    var resumes by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { resumes++; allowed = NearbyLink.allowed(ctx); onPauseOrDispose { } }
 
-    Column(Modifier.fillMaxSize().background(EuColors.BackgroundDeep).safeDrawingPadding()) {
-        EuTopBar("Nearby", onBack = onBack)
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SectionCard {
-                EuSwitchRow(
-                    "Link with your computer", on,
-                    { want ->
-                        if (!want) NearbyLink.setOn(ctx, false)
-                        else {
-                            val granted = { p: String -> androidx.core.content.ContextCompat.checkSelfPermission(ctx, p) == android.content.pm.PackageManager.PERMISSION_GRANTED }
-                            val need = buildList {
-                                if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) add(Manifest.permission.BLUETOOTH_CONNECT)
-                                if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            if (need.isEmpty()) NearbyLink.setOn(ctx, true) else ask.launch(need.toTypedArray())
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // the codes of a first link, first of all: they wait on the person
+        val code = st?.code
+        if (on && code != null) SectionCard {
+            Text("Pairing with ${NearbyLink.peer(ctx)}", style = MaterialTheme.typography.titleMedium)
+            Hint("The first time, both screens show a code. If the computer shows the same one, they are your two devices and nobody is in between.")
+            SelectionContainer { Text(code, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, letterSpacing = 4.sp), color = EuColors.OnSurfaceWarm) }
+            if (st?.confirmedHere == true) Hint("Confirmed here. Confirm it on the computer too: eusync there shows the same code, on its first page and in Settings › Nearby.")
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { NearbyLink.confirm(ctx, true) }) { EuLabel("Same code on the computer") }
+                TextButton(onClick = { NearbyLink.confirm(ctx, false) }) { EuLabel("Not the same") }
+            }
+        }
+
+        SectionCard {
+            com.eumeter.look.EuSettingAnchor("Link with your computer") { EuSwitchRow(
+                "Link with your computer", on,
+                { want ->
+                    if (!want) NearbyLink.setOn(ctx, false)
+                    else {
+                        val granted = { p: String -> androidx.core.content.ContextCompat.checkSelfPermission(ctx, p) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+                        val need = buildList {
+                            if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) add(Manifest.permission.BLUETOOTH_CONNECT)
+                            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                    },
-                    about = "Over Bluetooth, between this phone and a computer you paired it with. No network, no account. " +
-                        "eusync on the computer needs Nearby on too.",
-                )
-                if (on && !allowed) Hint("Android has not allowed eusync to use nearby devices. It can be allowed in the phone's Settings › Apps › eusync › Permissions.")
+                        if (need.isEmpty()) NearbyLink.setOn(ctx, true) else ask.launch(need.toTypedArray())
+                    }
+                },
+                about = "Over Bluetooth, between this phone and a computer you paired it with. No network, no account. " +
+                    "eusync on the computer needs Nearby on too.",
+            ) }
+            if (on && !allowed) Hint("Android has not allowed eusync to use nearby devices. It can be allowed in the phone's Settings › Apps › eusync › Permissions.")
+        }
+
+        if (on) {
+            val computers = remember(v, allowed, resumes) { NearbyLink.paired(ctx) }
+            SectionCard {
+                Text("Computer", style = MaterialTheme.typography.titleMedium)
+                if (computers.isEmpty()) {
+                    // nothing to choose from yet: say what comes first, and lead there (not allowed to look: the card above says so)
+                    if (allowed) Text(
+                        "This phone knows no paired computer yet. Pair the two in the phone's Bluetooth settings first " +
+                            "(the computer's Bluetooth settings open, so it can be found). Back here, the computer then shows to choose.",
+                        style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceWarm,
+                    )
+                    if (allowed) FilledTonalButton(onClick = {
+                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }) { EuLabel("Open Bluetooth settings") }
+                } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((addr, name) in computers) FilterChip(
+                        selected = addr == home.deviceAddr,
+                        onClick = { NearbyLink.choose(ctx, if (addr == home.deviceAddr) "" else addr, name) },
+                        label = { EuLabel(name) },
+                    )
+                }
+                val line = remember(v, st) { NearbyLink.line(ctx) }
+                if (line.isNotBlank()) SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceMuted) }
+                st?.sending?.takeIf { it.isNotBlank() }?.let { Hint(it) }
+                st?.receiving?.takeIf { it.isNotBlank() }?.let { Hint(it) }
+                st?.waitingFiles?.takeIf { it > 0 }?.let { Hint(if (it == 1) "1 file waiting to go." else "$it files waiting to go.") }
             }
 
-            if (on) {
-                val computers = remember(v, allowed) { NearbyLink.paired(ctx) }
-                SectionCard {
-                    Text("Computer", style = MaterialTheme.typography.titleMedium)
-                    if (computers.isEmpty()) Hint("Pair this phone with the computer in the phone's Bluetooth settings first; it then shows here.")
-                    else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for ((addr, name) in computers) FilterChip(
-                            selected = addr == home.deviceAddr,
-                            onClick = { NearbyLink.choose(ctx, if (addr == home.deviceAddr) "" else addr, name) },
-                            label = { EuLabel(name) },
-                        )
-                    }
-                    val line = remember(v, st) { NearbyLink.line(ctx) }
-                    if (line.isNotBlank()) SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceMuted) }
-                    st?.sending?.takeIf { it.isNotBlank() }?.let { Hint(it) }
-                    st?.receiving?.takeIf { it.isNotBlank() }?.let { Hint(it) }
-                    st?.waitingFiles?.takeIf { it > 0 }?.let { Hint(if (it == 1) "1 file waiting to go." else "$it files waiting to go.") }
-                }
+            // THE PHONE'S SOUND: pairing the two in Bluetooth settings also lets Android use the computer as a speaker and
+            // for calls (Jim, 2026-12-23: "audio went from phone to comp, even for like a phone call"). An app cannot
+            // change that on the phone, so it is said here, with the way to the place where it is switched off.
+            if (home.deviceAddr.isNotBlank()) SectionCard {
+                Text("This phone's sound and calls", style = MaterialTheme.typography.titleMedium)
+                SelectionContainer { Text(
+                    "Paired with a computer, a phone may send its music and its calls to it. Nearby needs neither. " +
+                        "eusync on ${NearbyLink.peer(ctx)} closes those two connections while it runs with Nearby on, unless you switch " +
+                        "\u201cPlay the phone's sound and calls through this computer\u201d on there.\n" +
+                        "To switch them off here for good: Bluetooth settings › the gear beside ${NearbyLink.peer(ctx)} › Calls and Audio off " +
+                        "(some phones call them Phone calls and Media audio). Headphones are not touched by any of this.",
+                    style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceWarm,
+                ) }
+                TextButton(onClick = {
+                    runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) { EuLabel("Open Bluetooth settings") }
+            }
 
-                val code = st?.code
-                if (code != null) SectionCard {
-                    Text("Pairing with ${NearbyLink.peer(ctx)}", style = MaterialTheme.typography.titleMedium)
-                    Hint("The first time, both screens show a code. If the computer shows the same one, they are your two devices and nobody is in between.")
-                    SelectionContainer { Text(code, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, letterSpacing = 4.sp), color = EuColors.OnSurfaceWarm) }
-                    if (st?.confirmedHere == true) Hint("Confirmed here. Confirm it on the computer too.")
-                    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { NearbyLink.confirm(ctx, true) }) { EuLabel("Same code on the computer") }
-                        TextButton(onClick = { NearbyLink.confirm(ctx, false) }) { EuLabel("Not the same") }
+            SectionCard {
+                Text("What the link carries", style = MaterialTheme.typography.titleMedium)
+                Hint("Each starts off. It carries once it is on here and on the computer. Under each: how you use it.")
+                for (ch in LinkFrames.CHANNELS) {
+                    val chOn = remember(v) { home.channelOn(ch) }
+                    val there = st?.linked == true && ch in st!!.theirChs
+                    val about = LinkFrames.about(ch, phone = true) + when {
+                        !chOn -> ""
+                        st?.phase == com.eumeter.common.LinkSession.Phase.LINKED && !there -> "\nOn here, off on the computer: it carries once it is on there too."
+                        else -> ""
                     }
+                    com.eumeter.look.EuSettingAnchor(LinkFrames.label(ch)) { EuSwitchRow(LinkFrames.label(ch), chOn, { NearbyLink.setChannel(ctx, ch, it) }, about = about) }
                 }
+                Hint("Unlocking eusafe and syncing with no server come later: they wait for eusafe's proof that both devices are yours.")
+            }
 
-                SectionCard {
-                    Text("What the link carries", style = MaterialTheme.typography.titleMedium)
-                    Hint("Each starts off. It carries once it is on here and on the computer.")
-                    for (ch in LinkFrames.CHANNELS) {
-                        val chOn = remember(v) { home.channelOn(ch) }
-                        val there = st?.linked == true && ch in st!!.theirChs
-                        val about = LinkFrames.about(ch, phone = true) + when {
-                            !chOn -> ""
-                            st?.phase == com.eumeter.common.LinkSession.Phase.LINKED && !there -> " Off on the computer."
-                            else -> ""
-                        }
-                        EuSwitchRow(LinkFrames.label(ch), chOn, { NearbyLink.setChannel(ctx, ch, it) }, about = about)
-                    }
-                    Hint("Unlocking eusafe and syncing with no server come later: they wait for eusafe's proof that both devices are yours.")
-                }
-
-                if (home.peerPub != null) SectionCard {
-                    Hint("This phone keeps ${NearbyLink.peer(ctx)}'s key: everything on the link is sealed with keys only these two devices can make, on top of Bluetooth's own encryption.")
-                    TextButton(onClick = { NearbyLink.forgetKey(ctx) }) { EuLabel("Forget ${NearbyLink.peer(ctx)}'s key") }
-                }
+            if (home.peerPub != null) SectionCard {
+                Hint("This phone keeps ${NearbyLink.peer(ctx)}'s key: everything on the link is sealed with keys only these two devices can make, on top of Bluetooth's own encryption.")
+                TextButton(onClick = { NearbyLink.forgetKey(ctx) }) { EuLabel("Forget ${NearbyLink.peer(ctx)}'s key") }
             }
         }
     }

@@ -88,6 +88,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="eumeter" android:host="join" />
             </intent-filter>
+            <!-- Nearby's computer among the share sheet's direct targets (res/xml/shortcuts.xml, NearbyLink.shareTarget) -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <!-- The home-screen widget (Widget.kt): the last run, and Sync now through eusync's own worker. -->
         <receiver
@@ -117,9 +119,12 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- "Send to computer" in every app's Share: eusync's icon, among the apps that take a share. While Nearby is
+             on and a computer is chosen, the computer also stands by its name among the direct targets at the top. -->
         <activity
             android:name=".nearby.SendActivity"
             android:label="Send to computer"
+            android:icon="@mipmap/ic_launcher"
             android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity=""

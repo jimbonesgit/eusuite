@@ -2978,14 +2978,11 @@ private fun HomeScreen(
             },
             EuSettingsGroup(
                 "nearby", "Nearby", "This phone and your computer, over Bluetooth: links, clipboard, files.", Icons.Outlined.Share,
-                listOf(EuSetting("Nearby", "bluetooth computer link clipboard files open codes pair")),
-            ) {
-                EuSection("Nearby")
-                EuSettingAnchor("Nearby") {
-                    EuNavRow("Nearby", onClick = { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true },
-                        about = "Open pages, copy text and send files between this phone and your computer, with no network.")
-                }
-            },
+                // found by what is on the page, never by the page's own name again
+                listOf(EuSetting("Link with your computer", "bluetooth pair code")) +
+                    com.eumeter.common.LinkFrames.CHANNELS.map { EuSetting(com.eumeter.common.LinkFrames.label(it), "nearby bluetooth computer") },
+                // the page itself, said once: no heading "Nearby" and no row "Nearby" under the bar's "Nearby"
+            ) { com.eumeter.eusync.nearby.NearbyBody() },
             EuSettingsGroup(
                 "names", "Names and places", "Your name and this device's, the eumeter folder, the Google account.", Icons.Outlined.Person,
                 listOf(

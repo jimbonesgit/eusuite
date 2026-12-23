@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The share sheet's direct targets: a share of anything may go to the computer Nearby is linked with.
+     The target itself (its name, eusync's icon) is published by NearbyLink.shareTarget while Nearby is on. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.eumeter.eusync.nearby.SendActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="com.eumeter.eusync.category.SEND_TO_COMPUTER" />
+    </share-target>
+</shortcuts>
