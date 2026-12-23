@@ -2306,9 +2306,16 @@ Outbox's icon in Local Folders is the quiet tone too (`--folder-color-outbox`).
 - ui, unified, family door, grid, conversation and search tests pass with it.
 - The phone app was laid on THUNDERBIRD_25_0 and assembled (`build.sh`, offline, JDK 21, under eu-run): `out/eumail.apk`
   carries `account_colors` as the eight. Its signin, people, quotes, tide and translate tests pass as before.
+- Seen once on an emulator (Android 17, no way out of the machine, that APK, two made-up accounts brought in from a
+  settings file, mail from a stand-in server of this machine). Orchard came in amber (#FFB300) and Lantern workshop
+  in a colour of its own (#123456): at the first mail list Orchard was teal, the first of the eight, and Lantern
+  workshop kept its own. Orchard's folder only named Spam (the server marks it as nothing, the app draws it as a
+  plain folder) held 12 unread once opened and loaded: its own row said 12, Orchard still said 2, Lantern workshop 2,
+  the Unified Account 4.
 
 **Not tried:** Jim's own eumail, accounts or screen (headless only, made-up accounts); a real Gmail account (§24.7's
-is Gmail-shaped, on a stand-in that is not Gmail); the phone's part on any phone or emulator, with any account.
+is Gmail-shaped, on a stand-in that is not Gmail); a real phone; on the emulator, a second start (that the move
+happens only once), a colour chosen after the move, the notification's figure, the widget.
 
 ### 24.7 A first-time person's walk with five accounts (`tests/home_walk_test.py`)
 
