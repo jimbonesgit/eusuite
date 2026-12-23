@@ -2170,3 +2170,18 @@ light side on a device.
 The phone has no search inside a mail (upstream's message view has none, and the mail's page runs no script), so
 there is nothing there for a search to open.
 
+## 23. Round 2026-12-23 (phone): the opening screen is always dark
+
+Jim, 2026-12-23: the screen Android shows with the mark before an app draws is dark in every family app, whatever
+the phone's mode and whatever theme was chosen (docs/FAMILY_UI.md §19). eumail's was Thunderbird's
+`Theme.Thunderbird.Startup`, which followed the phone: in light mode it opened on `#FEF7FF` with dark bar icons and
+then turned dark.
+
+One named edit in `eumail/android/apply.py` gives that theme the dark parent and the mark's ground `#0D0A08` for the
+window and for Android 12's opening, with light icons in both bars. Only the opening wears it: every activity sets
+its real theme itself when it starts (`BaseActivity`), so the theme chosen in the app is as it was.
+
+Seen on the emulator (Android 17, a fresh eumail with no account, network off; three cold starts in each phone mode,
+one with animations ten times slower): `#0D0A08` with light bar icons, then the first screen on `#1E1914`. No pale
+picture. **Not tried on a real phone, nor on Android older than 12, nor with an account set up** (the opening comes
+before any of that).

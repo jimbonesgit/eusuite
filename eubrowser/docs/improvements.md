@@ -897,3 +897,11 @@ the keyboard; the redesigned menu and tab tray; no tab groups or containers.
 Candidates for Jim: pull-to-refresh off, inactive-tabs archive off, list
 instead of grid tab view, toolbar position, strict tracking protection,
 about:config enabled.
+
+APPLIED 2026-12-23 (Jim: the opening screen of every family app is always dark, docs/FAMILY_UI.md §19): the
+screen Android shows with the mark before Firefox draws took its ground from the phone's mode, `#FCF3EE` on a phone
+in light mode. One named edit in `android/apply.py` gives it the mark's ground `#0D0A08` and light icons in both
+bars; nothing of Firefox's own theme is touched. Seen on the emulator in both phone modes (three cold starts each):
+`#0D0A08`, then the dark home. In 3 of those 6 starts the engine ended itself a few seconds later (a native crash;
+the emulator runs the arm64 engine by translation); the build of before was not run beside it. Not tried on a real
+phone.

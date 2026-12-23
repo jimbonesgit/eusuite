@@ -148,6 +148,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-23",
+   "items": [
+    "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "Japanese: two keyboards, rōmaji and the 12 keys with flicks, converted by Mozc inside the app. Nothing is learnt in a password field or while incognito, and what it learns can be forgotten in Your words.",

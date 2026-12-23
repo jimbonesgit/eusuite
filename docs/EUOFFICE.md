@@ -1877,7 +1877,8 @@ Checked on the emulator, the launch captured as a run of pictures and the bars r
 | As the device | light ground, dark icons | dark ground, light icons |
 
 Under a dialog the ground is dimmed and Android shows light icons on it, in every case: that is the platform's.
-The opening screen (the mark, before the app runs) is Android's and follows the phone's mode, not the choice.
+The opening screen (the mark, before the app runs) is Android's; on that day it followed the phone's mode. Since
+2026-12-23 it is always dark on Android 12 and later (§24).
 The questions were brought up in both themes and follow it: "Confirm File Format" (a .txt), "Opened in read-only mode"
 (a document handed over without leave to write), "This document is read-only. Do you want to make a copy for editing?".
 
@@ -1923,3 +1924,23 @@ A sheet has no page to fit. What is left of the width is the zoom's steps: the p
 editor's zoom levels (each 1.2 times the last) that fits, so Letter and A5 stand a step short at 80 %; the layer's
 zoom (§20) glides to those levels on purpose. `tests/phone/run.sh --apk` and `tests/phone/comments.sh` pass.
 **Not tried on a real phone.**
+
+## 24. The opening screen is always dark (2026-12-23)
+
+Jim, 2026-12-23: the screen Android shows with the mark before an app draws is dark in every family app, whatever
+the phone's mode and whatever theme was chosen (docs/FAMILY_UI.md §19). euoffice's followed the phone: on a phone in
+light mode it opened on `#F5EFE6` and then turned dark.
+
+**What was done.** One item in the layer's `LibreOfficeTheme` (`euoffice/android/apply.py`):
+`android:windowSplashScreenBackground` is `#0D0A08`, the mark's own ground, in the day and the night resources
+alike. Android 12 and later draw the opening from it and choose light bar icons themselves on a dark ground.
+
+**What was not, and why.** On Android 8 to 11 there is no such item: the opening is the window's own ground
+(`android:windowBackground`), and Collabora's start screen, its dialogs and the editor's first frame stand on the
+same ground. Making it dark for a person who chose Light risks a pale-on-dark page somewhere, and there is no phone
+of that age here to look at. Left following the phone there.
+
+**Seen** on the emulator (Android 17, the arm64 APK by translation, network off, three cold starts in each phone
+mode, one of them with animations ten times slower): `#0D0A08` with light bar icons, then the start screen on
+`#14110E`. No pale picture. `scripts/check-family-look.py` holds the line (kind `opening`).
+**Not tried on a real phone, nor on Android older than 12.**

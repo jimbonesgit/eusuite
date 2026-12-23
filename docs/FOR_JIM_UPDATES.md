@@ -93,7 +93,7 @@ and allow it to install apps; developer steps, 1) · the computer looks once a d
 flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
 deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in
 eubrowser and on the phone · eucalendar without its own notifications · the From day on
-every-N-days alarms · eutube opening on Music when signed out · eumail: the empty mail area can hold tiles you arrange (Arrange at its
+every-N-days alarms · eutube opening on Music when signed out · every phone app's opening screen dark whatever the phone's mode · eumail: the empty mail area can hold tiles you arrange (Arrange at its
 corner; `./install-desktop.sh eumail`, then close and reopen eumail).
 
 ## Try after installing
@@ -107,6 +107,34 @@ corner; `./install-desktop.sh eumail`, then close and reopen eumail).
 - In eubrowser, on a sign-up page: click the new-password box, change the length on the suggestion, Fill. The
   save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
   saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
+
+## The opening screen is always dark, 23 December
+
+Your word: the screen Android shows with an app's mark before the app draws is dark, always, in every phone app,
+whatever the phone's mode and whatever theme was chosen in the app. Built, family-wide:
+
+- **One place.** The sixteen apps we build ourselves take the opening from one shared style
+  (`eu-look/res`, `Theme.Eu.Opening`): the mark's own ground `#0D0A08`, light bar icons. Before, each had its own
+  copy and they were not the same tone (eusafe, eutime, eumusic and euinstaller opened on `#14110E`).
+- **What really changed for the eye** is four of the five apps built on others: with the phone in light mode
+  eubrowser, eumail, eukeyboard (its settings) and euoffice opened on a pale screen and then turned dark. They open
+  dark now, each through its layer. eutube already opened dark.
+- **Seen on the emulator** (Android 17, made-up data, network off; cold starts with the phone in light and in dark
+  mode, the screen read about four times a second, and once more with Android's animations ten times slower):
+  eumeter, eusync, eusafe, eufiles, eutime, eumaps, euhome, euinstaller, eubrowser, eumail, eukeyboard and euoffice
+  each showed `#0D0A08` with light bar icons and then the dark app. No pale picture in any run.
+- **The rule is held**: `scripts/check-family-look.py` fails an app whose opening is not the shared one (kind
+  `opening`; docs/FAMILY_UI.md §19), and `publish-release.sh` runs it.
+- **Not done, and why.** euoffice on Android 8 to 11 still opens in the phone's mode: there the opening is the
+  window's own ground, which Collabora's screens also stand on, and changing it without a phone of that age to
+  look at could turn a page pale-on-dark (docs/EUOFFICE.md §24). eutube on a TV opens on SmartTube's own dark
+  `#131313`, not `#0D0A08`: dark, left as it is.
+- **Never tried**: a real phone, a TV (no TV emulator here either), Android older than 12, and eutube was not
+  built or installed by this work, so its one line (the phone opening's ground) is only compiled.
+- **Seen beside it, not from this change**: between the opening and the first screen, eutime and eumeter sometimes
+  show one black picture (eutime built as before showed it in 4 of 6 starts, as now in 2 of 6). Black, not pale;
+  left alone. And eubrowser's engine ended itself a few seconds after opening in 3 of 6 starts on the emulator,
+  which runs the phone's engine by translation; a style cannot do that, but the old build was not run beside it.
 
 ## Our tests and your own files, 22 December
 

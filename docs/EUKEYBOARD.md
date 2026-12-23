@@ -1651,3 +1651,18 @@ password or incognito fields; the native engine's reading of the word list;
 writes whole or not at all; no word written to the log by the layer in a
 release build. A debug build of HeliBoard logs what is typed: never type real
 text on `build.sh --debug`.
+
+## 14. The opening screen of the settings is always dark (2026-12-23)
+
+Jim, 2026-12-23: the screen Android shows with the mark before an app draws is dark in every family app, whatever
+the phone's mode (docs/FAMILY_UI.md §19). The keyboard itself has no such screen; its settings page has. With the
+phone in light mode it opened on `#FEFBFF`, passed one grey picture and then turned dark.
+
+Three named edits in `eukeyboard/android/apply.py` on HeliBoard's `platformActivityTheme`: the window's ground and
+Android 12's opening ground are the mark's `#0D0A08`, with light icons in both bars; the older file (before
+Android 12) gets the same ground and status bar.
+
+Seen on the emulator (Android 17, nothing typed, network off; two cold starts in each phone mode): `#0D0A08` with
+light bar icons, then the settings on `#14110E`; no pale and no grey picture. HeliBoard ends its own process when
+it is force-stopped and started again at once, so the starts were made after `am kill`, and the third, slow one was
+not a cold start in either mode. **Not tried on a real phone, nor on Android older than 12.**

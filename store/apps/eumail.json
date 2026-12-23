@@ -265,6 +265,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-23",
+   "items": [
+    "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "The earlier mail quoted at the end of a mail starts closed behind one small control, Show quoted text. A press opens it where it stands, another closes it, so reading down a conversation is short. On the computer and on the phone, in a conversation and in a mail read alone.",
