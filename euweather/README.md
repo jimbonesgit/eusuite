@@ -1095,7 +1095,14 @@ written down); the same broadcast without `--es url` puts the real services back
 
 **Never tried**: the real services (Open-Meteo's archive, forecast `past_days` daily, geocoder: no request was made
 from this machine); a real phone; a real window on the computer (drawn off-screen only); typing with a real
-keyboard and a phone's keyboard.
+keyboard and a phone's keyboard. **The emulator was not run either** (2026-12-23): the debug build with the
+stand-in door is built and the stand-in's answers were read here without a network, but the one emulator was in
+use for the keyboard the whole evening, so the visit page, the When row, the search while typing, the offline words,
+the emptying field and the back gesture have NOT been seen on a phone's screen, and the door itself (the broadcast,
+the request reaching 10.0.2.2) has not been exercised. To do it: the emulator, its adb server and
+`tests/standin.py 8791` inside one `bwrap --unshare-net` under `scripts/eu-run` (so nothing but the stand-in can be
+reached), install `euweather-debug.apk`, the broadcast above, then Explore › a place › When; stopping the stand-in
+is "no connection".
 
 ## Not built
 

@@ -138,6 +138,15 @@ One rule changed with it, by your ask: a place name used to leave the device onl
 letters typed so far go after each pause. Settings › What leaves this phone says so. Detail: euweather/README.md,
 "Round of 2026-12-23".
 
+Later the same day, what that round had left unchecked: the test of the emptying field was shown to fail when the
+emptying is taken out, and covers Escape, Alt+Left, the mouse's back button and a phone's Back each by itself; every
+drawn page was looked at (the side-by-side table's headings collided on a phone and are short now: Day, Night, Wet,
+Rain, Dry); if the weather service ever answers without a column that was asked for, the page names it and leaves out
+only what rests on it; the exact addresses a visit asks are listed in euweather/README.md, to compare with your first
+real use (the Source fold of a visit shows them). A debug build can now be pointed at a stand-in for the emulator; a
+release build holds none of that (checked in the built file). **Still not done: seeing it on the emulator**, which
+was in use for the keyboard all evening, and the real service and a real phone as before.
+
 ## eusync: a change it could not see, 23 December
 
 eusync knows a file is unchanged by its size and its time, without opening it. A file written again with the same
