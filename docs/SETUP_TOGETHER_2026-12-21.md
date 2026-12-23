@@ -97,8 +97,11 @@ tell which of the two filled:
 2. **Phone:** in eubrowser, or in any app with a login (a bank, a shop), tap the user name box. eusafe's suggestion
    shows (above the keyboard, or under the box, as the keyboard does it); tap it, then the PIN or finger.
 3. **Both ways:** change one password on the computer (an entry you can safely test with, or a new entry "Test", user
-   "test", password "one"). Quick sync on the computer, then on the phone. Open it on the phone: it shows the new one.
-   Then change it on the phone and do it the other way.
+   "test", password "one"). Press nothing in eusync: eusafe asks it to carry at every save (eusync must be running
+   on the computer, its tray icon showing). On the phone, close eusafe if it is open, open it and unlock: within
+   about half a minute the entry shows the new one. Then change it on the phone and look on the computer the same
+   way (lock and unlock eusafe there). If one does not arrive after a minute, press Quick sync on the device it
+   should have left, and tell me which side needed it.
 
 **Check:** which of the three worked, and for the one that didn't, what you saw instead.
 

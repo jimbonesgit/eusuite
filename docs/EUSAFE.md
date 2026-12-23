@@ -4697,3 +4697,50 @@ eusync says "running" only its standing is asked, once every two seconds, which 
 network. *Anything running with the vault locked that did not before?* The new device has no vault open by
 design; the device that has it still stops at the first turn after a lock. *Does the page say more than it
 should?* eusync's own reason is shown as eusync gave it, as `EusyncStanding` already does.
+
+### 14.38 A change is sent when it is made, and fetched when eusafe is opened, 2026-12-23
+
+**Asked.** Decisions B19.1, Jim: "all recs ok". Until now eusafe asked eusync to carry in two places only: when
+the vault was first kept with it, and during a hand-over (§14.36). A password changed on one device left with
+eusync's next run of its own there (a quarter of an hour on a phone, later when Android holds it back) and
+arrived with the other device's next run; the together guide had Quick sync pressed on both for it.
+
+**What eusafe does now** (`LockModel`, shared by the phone and the computer):
+
+- *After every piece of work on the open vault* (`saveNow`, `changeNow`, `work`) and in the look that runs every
+  three seconds while it is open (`lookForNews`), it reads what the carry folder holds (`CarryFolder.stampAll`:
+  the names, lengths and times of the vault's own files there, a local listing) and compares it with what was
+  there when eusync was last asked. Different: eusync is asked (`sendWhatChanged`). The comparison, not the
+  call, decides: work that wrote nothing asks nothing, and a write by a path nobody thought of is still seen
+  within three seconds.
+- *At every unlock* it asks once, changed or not (`askCarryQuietly`): eusync's run goes both ways, so what the
+  other device sent is here a few seconds after eusafe is opened, and the look above reads it in.
+- *What another device's run brought in* moves the baseline and asks nothing (it came from eusync).
+- *Several saves close together make one ask*: an ask waits a second and a half, and a newer one replaces it.
+
+**Quiet, by rule** (`askCarryQuietly`). The vault must be kept with eusync (`folderRef == EUSYNC_REF`) and
+eusync installed; then eusync is first asked how it stands (`state`), which starts nothing, and asked to carry
+only if it answers that it carries a record. A computer whose eusync is not running is not started for it (a
+closed app stays closed); a phone's eusync that has no record is not asked. Nothing is shown in any of these
+cases: no prompt, no word about installing or setting up eusync, no error. The change then leaves as it did
+before, with eusync's next run. Never while locked: both paths need the open session, and the settle time is
+checked again after it.
+
+**What it costs.** One vault run of eusync per save or burst of saves and one per unlock: the folders of the
+vault listed, about six requests, no transfer when nothing moved (docs/EUSYNC_SPEC.md §15). On a phone that is
+an expedited job each time; a person who opens eusafe thirty times a day asks thirty short runs. No permission,
+no notification, nothing standing.
+
+**Read against it.** *Can a run feed itself?* A run that brings another device's lines changes the others'
+stamp, which moves the baseline without asking. A run that rewrote one of this device's own files would ask
+once more, and that run changes nothing. `aSaveAsksEusyncByItselfAndQuietlyWhereItCannot` counts the asks.
+*Can another app make eusafe ask?* No: the asks come from eusafe's own saves and unlocks only. *Does a locked
+eusafe ask?* No. *Does it start eusync?* No (`state` first).
+
+**Tested.** `HandoverFlowTest.aSaveAsksEusyncByItselfAndQuietlyWhereItCannot` (eusafe-desktop): a computer's real
+model over eusync-core's real vault ask and vault pass and a made-up cloud. Five saves close together make at
+most two asks and the lines are in the cloud with nothing else pressed; with eusync not answering, and with
+eusync carrying no record, a save asks nothing and says nothing; a save followed by a lock within the settle time
+asks nothing.
+
+**Never tried.** Jim's phone and computer.

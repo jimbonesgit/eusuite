@@ -199,6 +199,7 @@
     "Nearby: with nothing paired yet, the page says to pair the two in the system's Bluetooth settings first and has a button that opens them.",
     "Nearby on the phone: while it is on and a computer is chosen, the share sheet may offer the computer by its name at the top, beside Send to computer among the apps. Not yet seen on a real phone.",
     "On the phone, the run log now says each time eusafe asks for its vault to be carried, and what that run did.",
+    "eusafe now asks eusync to carry its vault after every change and at each unlock: a short run each time, named in the run log.",
     "On a computer whose desktop can show no tray icon at all, eusync's window says so, and closing it stops eusync. Before, it was minimised and went on. With a tray, nothing changes: its icon says it is running, and Quit is in its menu."
    ]
   },

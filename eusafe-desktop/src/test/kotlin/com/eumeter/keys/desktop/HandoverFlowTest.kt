@@ -71,10 +71,13 @@ class HandoverFlowTest {
         private val queued = java.util.concurrent.atomic.AtomicInteger()
         /** How many runs eusafe's asks have started here. */
         val asks = java.util.concurrent.atomic.AtomicInteger()
+        /** eusync carries a record here; false: it is installed and not set up. [answers] false: it is not running. */
+        @Volatile var carries = true
+        @Volatile var answers = true
         /** How long a queued run waits before it starts: Android's part on a phone. */
         @Volatile var startsAfterMs = 20L
         private val eusync = com.eumeter.eusync.core.VaultAsk(object : com.eumeter.eusync.core.VaultAsk.Host {
-            override fun rooms() = listOf(com.eumeter.eusync.core.VaultAsk.Room("a made-up record", main = true, carried = true))
+            override fun rooms() = if (carries) listOf(com.eumeter.eusync.core.VaultAsk.Room("a made-up record", main = true, carried = true)) else emptyList()
             override fun eusafe(): com.eumeter.eusync.core.LocalTree? = null
             override fun vault(): com.eumeter.eusync.core.LocalTree? = File(data, "carry").takeIf { it.isDirectory }?.let(::CarryFolderTree)
             override fun elsewhere(): com.eumeter.eusync.core.LocalTree = kept
@@ -97,7 +100,7 @@ class HandoverFlowTest {
             override val eusyncHere get() = true
             override fun handoverDir(): File = File(data, "carry/" + Handover.DIR)
             // (through the words on the wire, as the door and the socket carry them)
-            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? = VaultCarry.parse(eusync.answer(if (carry) VaultCarry.CARRY else VaultCarry.STATE).toJson())
+            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? = if (!answers) null else VaultCarry.parse(eusync.answer(if (carry) VaultCarry.CARRY else VaultCarry.STATE).toJson())
         }
         val m = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start(); it.handPollMs = 30; it.handCarryMs = 60 }
         fun file(n: String) = File(data, "carry/${Handover.DIR}/$n").takeIf { it.isFile }?.readText()
@@ -205,6 +208,37 @@ class HandoverFlowTest {
         p.m.clearBringing()
     }
     private fun handoverTroubleOf(m: LockModel) = com.eumeter.keys.ui.handoverTrouble(m.eusync, m.eusyncAsked, m.handSlow, m.platform.deviceWord)
+
+    /**
+     * A CHANGE IS SENT AT ONCE (decisions B19.1, docs/EUSAFE.md): a save on the open vault asks eusync for a run by
+     * itself, several saves make few asks, and the other device has it after a run of its own. Quiet where eusync is
+     * not running or carries nothing, and nothing is asked once locked.
+     */
+    @Test fun aSaveAsksEusyncByItselfAndQuietlyWhereItCannot() {
+        val cloud = Cloud(); val c = computer(cloud)
+        c.m.carrySettleMs = 80
+        until("quiet after the first sending") { Thread.sleep(300); !runBlocking { c.m.askEusync(carry = false) }!!.running }
+        val before = c.asks.get()
+        repeat(5) { n -> runBlocking { c.m.saveNow(null, EntryDraft(title = "Shop $n", user = "ada", password = "two")) } }
+        until("asked by itself") { c.asks.get() > before }
+        until("in the record's folder") { runBlocking { c.m.askEusync(carry = false) }?.sent == true }
+        assertTrue("five saves close together made ${c.asks.get() - before} asks", c.asks.get() - before <= 2)
+        assertTrue(cloud.files.keys.any { "/vault/" in it })
+
+        // eusync is on the computer and not running: it is not asked to carry (which would start it), and nothing is said
+        Thread.sleep(300); val quiet = c.asks.get(); c.answers = false
+        runBlocking { c.m.saveNow(null, EntryDraft(title = "Quiet", user = "ada", password = "three")) }; Thread.sleep(500)
+        assertEquals(quiet, c.asks.get())
+        // eusync is there and carries no record: not asked either
+        c.answers = true; c.carries = false
+        runBlocking { c.m.saveNow(null, EntryDraft(title = "Unset", user = "ada", password = "four")) }; Thread.sleep(500)
+        assertEquals(quiet, c.asks.get())
+        // locked before the moment has passed: no ask leaves a locked eusafe
+        c.carries = true; c.m.carrySettleMs = 600
+        runBlocking { c.m.saveNow(null, EntryDraft(title = "Late", user = "ada", password = "five")) }
+        c.m.lock(); until("locked") { c.m.screen == LockModel.Screen.Locked }
+        Thread.sleep(900); assertEquals(quiet, c.asks.get())
+    }
 
     @Test fun wrongFiguresEndItOnBothAndNothingCrosses() {
         val cloud = Cloud(); val c = computer(cloud); val (p, _, got) = phone(cloud)

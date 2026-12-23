@@ -263,6 +263,7 @@
    "date": "2026-12-23",
    "items": [
     "Getting in on a new device without the 24 words now goes through by itself. Before, each step waited until you pressed Quick sync in eusync. If eusync on a device does not answer or has not finished, the page now says so and what to press. Not yet tried on a real phone.",
+    "A password you change is now sent to your other devices at once, and what they changed is fetched when you unlock eusafe. Before, each waited for eusync's next sync, or for Quick sync pressed on both. It needs eusync running with your record; without it nothing is asked and nothing is shown.",
     "On the computer, eusafe never runs out of sight any more. While it stays for eubrowser, the SSH agent or the terminal command, its icon is in the tray, with Open and Quit in its menu. Before, closing the window left it running with nothing on screen.",
     "With none of those switched on, or on a desktop that shows no tray icons, closing the window quits eusafe. eubrowser starts it again when a login box needs it.",
     "Started with the computer for the SSH agent, it is in the tray and locked. Without a tray its window opens instead of nothing.",

@@ -113,6 +113,15 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
         File(root, d).walkTopDown().filter { it.isFile && !it.name.startsWith(".") && !it.name.startsWith("$mine.") }.map { "${it.relativeTo(root).path}:${it.length()}:${it.lastModified()}" }.toList()
     }.sorted().joinToString("\n")
 
+    /**
+     * Everything of the vault that is here, whoever wrote it, as names, lengths and times: changes when this device
+     * saves something, as well as when eusync has brought something. No file is read. eusafe asks eusync to carry
+     * when this has changed and [stamp] has not (docs/EUSAFE.md §14.38).
+     */
+    fun stampAll(): String = (listOf(Layout.VAULT, Layout.FILES, Sharing.DIR).flatMap { d ->
+        File(root, d).walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.map { "${it.relativeTo(root).path}:${it.length()}:${it.lastModified()}" }.toList()
+    } + File(root, Layout.HEADER).let { "${Layout.HEADER}:${it.length()}:${it.lastModified()}" }).sorted().joinToString("\n")
+
     // ---- kept files, in pieces ----
 
     private val piece = Regex("(.+)\\.([0-9]{4,6})")

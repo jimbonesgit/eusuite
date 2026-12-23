@@ -1131,7 +1131,8 @@ class LockModel(
         if (keys.keyId != r.keyId) { keys.wipe(); typed?.wipe(); fail("That opens a different vault."); return }
         val folder = r.folderRef.takeIf { it.isNotEmpty() }?.let { platform.openFolder(it) }
         val s = VaultSession(keys, r.deviceId, platform.localFolder(), folder).also { it.roomsDir = platform.roomsDir() }
-        carrySeen = carryNow(r)
+        carrySeen = carryNow(r); carrySent = carryAll(r)
+        if (r.folderRef == EUSYNC_REF) askCarryQuietly()
         s.refresh()
         if (folder == null && r.folderRef.isNotEmpty()) {
             fail("Your backup folder can't be reached right now; changes wait on this ${platform.deviceWord}.")
@@ -1839,7 +1840,53 @@ class LockModel(
         val r = record ?: return
         if (!isOpen || busy || editor != null || !withEusync) return
         val now = withContext(Dispatchers.IO) { carryNow(r) } ?: return
-        if (now != carrySeen) { carrySeen = now; refresh() }
+        // (what eusync brought is not this device's change: taken as sent, so that it is not asked to carry it back)
+        if (now != carrySeen) { carrySeen = now; withContext(Dispatchers.IO) { carrySent = carryAll(r) }; refresh() }
+        else withContext(Dispatchers.IO) { sendWhatChanged() }
+    }
+
+    /** Everything of the vault in the carry folder ([com.eumeter.keys.core.CarryFolder.stampAll]), as it was when eusync was last asked to take it. */
+    @Volatile private var carrySent: String? = null
+    private var carrySendJob: kotlinx.coroutines.Job? = null
+    internal var carrySettleMs = 1_500L
+    private fun carryAll(r: DeviceRecord): String? = if (r.folderRef != EUSYNC_REF) null
+        else runCatching { (platform.openFolder(EUSYNC_REF) as? com.eumeter.keys.core.CarryFolder)?.stampAll() }.getOrNull()
+
+    /**
+     * A CHANGE MADE HERE IS SENT AT ONCE (Jim, 2026-12-23, decisions B19.1: "all recs ok"). Until then eusafe asked
+     * eusync only when the vault was first kept with it; a changed password left with eusync's next run of its own,
+     * up to a quarter of an hour later on a phone, and the together guide had a Quick sync pressed for it.
+     *
+     * Called after every piece of work on the open vault, and by the look that runs while it is open. Where the vault
+     * in eusync's folder is not what it was at the last ask, eusync is asked to carry it now: a moment later
+     * ([carrySettleMs]), so several saves close together make one ask. QUIET: only where the vault is kept with
+     * eusync, eusync is on this device, is running and carries a record. Asked how it stands first; an eusync that
+     * does not answer (not running on a computer) or carries nothing is not started, set up or mentioned: what was
+     * saved leaves with its next run, as before. Never while locked. Local reads only; call it off the main thread.
+     */
+    private fun sendWhatChanged() {
+        val r = record ?: return
+        if (session == null || !platform.eusyncHere) return
+        val now = carryAll(r) ?: return
+        val was = carrySent; carrySent = now
+        if (was == null || was == now) return
+        askCarryQuietly()
+    }
+    /**
+     * eusync is asked to carry the vault now, both ways, by the quiet rule of [sendWhatChanged]. Also once at every
+     * unlock: what another device sent since is then here a few seconds after eusafe is opened ([lookForNews]), with
+     * no Quick sync pressed on this device either.
+     */
+    private fun askCarryQuietly() {
+        if (!platform.eusyncHere) return
+        carrySendJob?.cancel()
+        carrySendJob = scope.launch {
+            kotlinx.coroutines.delay(carrySettleMs)
+            // (an ask already on its way may have been for the state before this save: it is waited for, not counted)
+            var waited = 0; while (eusyncAsking && waited < 50) { kotlinx.coroutines.delay(200); waited++ }
+            if (session == null) return@launch
+            if (askEusync(carry = false)?.carrying == true && session != null) askEusync(carry = true)
+        }
     }
 
     // ---- travel (docs/EUSAFE.md §14.19) --------------------------------------
@@ -2512,7 +2559,7 @@ class LockModel(
         val asked = askNumber()
         return mutex.withLock {
             if (lockDueBefore(asked) != 0L) return null   // locked before this was asked: nothing is written ([lockDueAt])
-            withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s) } } }
+            withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s); sendWhatChanged() } } }
         }
     }
 
@@ -2524,7 +2571,7 @@ class LockModel(
         val asked = askNumber()
         return mutex.withLock {
             if (lockDueBefore(asked) != 0L) return null   // locked before this was asked: nothing is written ([lockDueAt])
-            withContext(Dispatchers.IO) { session?.let { s -> try { block(s) } finally { adopt(s) } } }
+            withContext(Dispatchers.IO) { session?.let { s -> try { block(s) } finally { adopt(s); sendWhatChanged() } } }
         }
     }
 
@@ -2742,7 +2789,7 @@ class LockModel(
                 try {
                     wipeIfLocked(asked)   // a lock asked before this work: its wipe first ([lockDueAt])
                     val before = session
-                    withContext(Dispatchers.IO) { block() }
+                    withContext(Dispatchers.IO) { block(); sendWhatChanged() }
                     // this work opened a vault, and a lock was asked after it was: that lock holds ([lockedSince])
                     if (session != null && session !== before && lockedSince(asked)) wipeIfLocked()
                 } catch (e: Exception) {
