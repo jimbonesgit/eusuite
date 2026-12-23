@@ -163,7 +163,7 @@ def CHECKS(r, check):
     # ── colours ──
     c = r.get("colours") or {}
     want = c.get("want") if c.get("scheme") else c.get("wantLight")
-    check("each account takes a colour of its own by its place, none of them amber", c.get("given") == want and len(set(c.get("given") or [])) == 3 and AMBER not in (c.get("given") or []), c)
+    check("each account takes a colour of its own, none of them amber", c.get("given") == want and len(set(c.get("given") or [])) == 3 and AMBER not in (c.get("given") or []), c)
     check("the accounts' icons wear it; Local Folders' and the Inbox's icons are the quiet tone, not amber",
           c.get("icons") == c.get("given") and AMBER not in [c.get("local"), c.get("inboxIcon")] and c.get("local") == c.get("inboxIcon"), c)
     check("in the one Inbox each mail's bar is its account's colour: three colours, no amber", len(c.get("bars") or []) == 3 and set(c.get("bars")) == set(c.get("given") or []), c.get("bars"))

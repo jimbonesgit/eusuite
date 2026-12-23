@@ -2266,10 +2266,14 @@ colour. So the first account read as "all unread".
 Now the inbox icon is the quiet text tone, and an account with no chosen colour takes one of eight by its place
 among the accounts (teal, blue, violet, green, pink, sky, periwinkle, orchid; a light-side and a dark-side value
 each, 60° or more from the amber round the colour wheel, away from the red of errors, readable on both grounds;
-`ACCOUNT_COLOURS`). Its icon and its mails' bars wear it. **A colour the person chose** in Account settings is
-Thunderbird's inline value and wins; nothing is written to the profile, so switching "Accounts take colours that
-are not amber" off (settings, Look; `eumail.home.colours`) leaves everything as Thunderbird had it. No logo, mark or
-icon shape was changed. Left as it was: the Outbox's icon in Local Folders is still Thunderbird's warm tone.
+`ACCOUNT_COLOURS`). Its icon and its mails' bars wear it. **The colour belongs to the account, not to its place in
+the list** (the lead, the same day: an account taken away must not shift the others): which of the eight each
+account has is kept by the account's own key in `eumail.home.colourOf` (`assign`). An account that goes is
+forgotten, a new one takes the colour fewest accounts wear, so past eight the repeats are spread as evenly as can
+be. **A colour the person chose** in Account settings is Thunderbird's inline value and wins; Thunderbird's account
+settings are never written, so switching "Accounts take colours that are not amber" off (settings, Look;
+`eumail.home.colours`) leaves everything as Thunderbird had it. No logo, mark or icon shape was changed. The
+Outbox's icon in Local Folders is the quiet tone too (`--folder-color-outbox`).
 
 ### 24.5 The phone (same class, checked)
 
@@ -2303,6 +2307,38 @@ icon shape was changed. Left as it was: the Outbox's icon in Local Folders is st
 - The phone app was laid on THUNDERBIRD_25_0 and assembled (`build.sh`, offline, JDK 21, under eu-run): `out/eumail.apk`
   carries `account_colors` as the eight. Its signin, people, quotes, tide and translate tests pass as before.
 
-**Not tried:** Jim's own eumail, accounts or screen (headless only, made-up POP accounts); a real Gmail account
-(the rule for its copies is read from Thunderbird's folder shapes, not seen); an IMAP server that flags its spam
-folder; the phone's part on any phone or emulator, with any account.
+**Not tried:** Jim's own eumail, accounts or screen (headless only, made-up accounts); a real Gmail account (§24.7's
+is Gmail-shaped, on a stand-in that is not Gmail); the phone's part on any phone or emulator, with any account.
+
+### 24.7 A first-time person's walk with five accounts (`tests/home_walk_test.py`)
+
+The three accounts above and two on stand-in mail servers of this machine (`imap_standin.py`, which now also says
+what a folder is for, RFC 6154, when a test asks it to): "Quay office", whose server marks a folder NAMED Quarantine
+as its junk (40 unread), and "Gull", a Gmail-shaped tree ([Gmail]/All Mail 30 unread, Spam 20, Important 1, Trash 2,
+Drafts 1, and Receipts 2 beside the Inbox). Checked, and each picture looked at:
+
+- At a start: the Inbox says 9 (every inbox, nothing else; the family door says 9 too), then Harbour 3, Orchard 1,
+  Lantern 3, Quay 3, Gull 3, where Thunderbird's own sums were 11, 476, 12, 46 and 57. No section names.
+- Opened out: no folder twice; Quarantine 40, All Mail 30, Gmail's Spam 20, Important 1 and every bin and drafts
+  folder as plain figures; [Gmail] folded says nothing; only inboxes and folded accounts wear the amber figure.
+- The Unread tile lists inboxes and the person's own folders (Choir, Projects, Receipts), nothing put aside.
+- The ⋯ menu's item brings Drafts, Templates, Sent, Archives, Spam and Trash of every account under the Inbox; each
+  opens. The unified Spam holds 66 (Harbour 6, Quay 40, Gull 20).
+- "Each inbox once" off: Thunderbird's two sections with their names, every account in both; on again, one list.
+- Orchard taken away: the other four keep their colours, the Inbox says 8.
+
+**Found on the walk and mended:** Thunderbird writes the name of a folder that just took new mail in the news
+colour, bold, with a spark. After the servers' folders were first read, "Spam", "Trash", "Drafts", "Archives" and
+Gmail's "Important" stood in amber. A folder put aside now never does (`data-eumail-aside`, eumail-chrome.css); the
+Gmail rule goes by the folder tree (right under "[Gmail]" or "[Google Mail]"), no longer by a property of the
+server that could not be checked.
+
+**Found and left, said plainly:**
+- The unified Spam is Thunderbird's and goes by its flag: a folder that is spam only by NAME (Orchard's 475,
+  Lantern's 9) is not in it. It is under its account, quiet. (Decisions, M9.)
+- The unified Trash held 4, not 6: without a real Gmail server Thunderbird does not take "[Gmail]/Trash" as the
+  account's bin (it goes by the name in the account's settings). Its row is still plain figures.
+- Mails just fetched into Spam carry Thunderbird's "new" spark in the mail list.
+- A folded account's NAME turns amber when new mail came to any of its folders but spam, a bin included.
+- The fifth picture's lower half is empty: the headless drawing, not the window (the tab measures full height, and
+  the test checks it).

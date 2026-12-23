@@ -155,6 +155,12 @@
      bin, spam. A folder of their own that mail is filed into stays bold while it holds unread mail. */
   #folderTree li:is([data-folder-type="drafts"], [data-folder-type="sent"], [data-folder-type="outbox"], [data-folder-type="templates"], [data-folder-type="archive"], [data-folder-type="trash"], [data-folder-type="junk"]) > .container,
   #folderTree li:is([data-folder-type="drafts"], [data-folder-type="sent"], [data-folder-type="outbox"], [data-folder-type="templates"], [data-folder-type="archive"], [data-folder-type="trash"], [data-folder-type="junk"]) > .container .name { font-weight: normal !important; }
+  /* Thunderbird writes the name of a folder that just took new mail in the news colour, bold. Where the folder is
+     put aside that is no news either (seen 2026-12-23 with five accounts: "Spam", "Trash", "Drafts", "Archives" and
+     Gmail's "Important" stood in amber after a check). EumailHome marks every such row `data-eumail-aside`. */
+  #folderTree li[data-eumail-aside]:not([data-folder-type="junk"]).new-messages:not(.selected) > .container > .name { color: inherit !important; }
+  #folderTree li[data-eumail-aside] > .container > .name { font-weight: normal !important; }
+  #folderTree li[data-eumail-aside]:not([data-folder-type="inbox"]) > .container .new-icon { visibility: hidden !important; }
   /* spam's name is muted too: it is not the person's own */
   #folderTree li[data-folder-type="junk"]:not(.selected) > .container .name { color: light-dark(#5E544A, #A89B8C) !important; }
   /* the main button: tonal (docs/FAMILY_UI.md §10), the one amber thing in the pane */

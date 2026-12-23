@@ -296,6 +296,11 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | M2 | eumail phone: switch push on for accounts that already exist? Ask for "Alarms & reminders" (send later to the minute)? | New accounts only; not asked. |
 | M3 | eumail's own Google sign-in (about 20 minutes in Google's console), or app passwords? | **Decided 18 Dec: Google sign-in** (Jim: "i do want gmail support in eumail mobile of course"). External and In production; what that means (the warning, at most 100 accounts until Google verifies eumail) and the steps: [developer steps, 3](DEVELOPER_STEPS.md#3-register-eumail-with-google-20-minutes). App passwords stay as the way that always works. |
 | M4 | euoffice: Excel's three conversion switches; which of `docs/EUOFFICE.md` §6 to take after a first try. | Upstream's behaviour. |
+| M5 | eumail on the computer: should a click on an account's row open its Inbox, not Thunderbird's account page? | **Answered by default, 2026/12/23:** Thunderbird's page stays; the Inbox is the first row under the account. |
+| M6 | eumail on the computer: Archives and Templates are left out of a folded account's unread figure, with spam, bin, drafts and sent. Keep them out? | **Answered by default, 2026/12/23:** kept out; mail there was put away by you. |
+| M7 | eumail on the phone: an account wearing one of Thunderbird's amber, orange or deep orange takes a family colour once, even if you had picked it by hand (the two cannot be told apart). Fine? | **Answered by default, 2026/12/23:** yes, once; what you pick afterwards stays. |
+| M8 | eumail on the phone: should a folder that is spam only by its name also become the account's Spam folder, so "mark as spam" moves mail there? | **Answered by default, 2026/12/23:** no; it is only left out of the unread figures. Where mail goes is not changed unasked. |
+| M9 | eumail on the computer: "Spam of every account together" (the folder list's ⋯ menu) holds the folders a server or Thunderbird marks as spam. A folder that is spam only by its name is not in it (it is under its account, quiet). Mark such a folder as the account's spam folder, so it is in there too? | **Answered by default, 2026/12/23:** no; marking it also makes Thunderbird move mail it judges junk into it. Say so if you want it. |
 
 ### The family as a whole
 

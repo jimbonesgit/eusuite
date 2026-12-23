@@ -121,7 +121,7 @@
       --folder-color-sent: light-dark(#5E544A, #CBBFB1) !important;
       --folder-color-archive: light-dark(#5E544A, #CBBFB1) !important;
       --folder-color-spam: light-dark(#5E544A, #9A8878) !important;
-      --folder-color-outbox: light-dark(#8A5500, #D4860A) !important;
+      --folder-color-outbox: light-dark(#5E544A, #CBBFB1) !important;   /* quiet too: amber is for news only (2026-12-23) */
       --folder-color-folder: light-dark(#8A7D6E, #9A8878) !important;
       --folder-color-folder-filter: light-dark(#8A7D6E, #9A8878) !important;
       --folderpane-unread-count-background: light-dark(#8A5500, #D4860A) !important;

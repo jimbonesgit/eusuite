@@ -59,6 +59,17 @@ export const ACCOUNT_COLOURS = [
   ["#4C55B5", "#9AA4F0"],   // periwinkle
   ["#8B3F9E", "#C77DD6"],   // orchid
 ];
+/** Which colour each account has, kept by the ACCOUNT (its key), never by its place in the list: an account taken
+ *  away leaves every other account its colour. [kept]: { key: index } as last kept; [keys]: the accounts there are
+ *  now, in their order. Answers the new { key: index }: an account already there keeps its own, one gone is
+ *  forgotten, a new one takes the colour fewest accounts wear (the earliest of those), so past eight accounts the
+ *  repeats are spread as evenly as can be. */
+export function assign(kept, keys) {
+  const n = ACCOUNT_COLOURS.length, out = {}, worn = new Array(n).fill(0);
+  for (const k of keys) { const i = kept?.[k]; if (Number.isInteger(i) && i >= 0 && i < n && !(k in out)) { out[k] = i; worn[i]++; } }
+  for (const k of keys) { if (k in out) continue; const i = worn.indexOf(Math.min(...worn)); out[k] = i; worn[i]++; }
+  return out;
+}
 /** The colour of the account at [index] (0 = the first), as [light, dark]. Past the last it starts again. */
 export const accountColour = index => ACCOUNT_COLOURS[((index % ACCOUNT_COLOURS.length) + ACCOUNT_COLOURS.length) % ACCOUNT_COLOURS.length];
 

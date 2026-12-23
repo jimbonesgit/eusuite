@@ -49,6 +49,18 @@ for (const [i, a] of H.ACCOUNT_COLOURS.entries()) for (const [j, b] of H.ACCOUNT
 check(apart >= 15, "no two of them are the same hue: the nearest pair is " + Math.round(apart) + "° apart");
 check([0, 1, 2, 3].every(i => [0, 1, 2, 3].every(j => i == j || H.hueApart(H.accountColour(i)[1], H.accountColour(j)[1]) >= 40)), "the first four accounts are clearly different colours");
 check(H.accountColour(8)[1] == H.accountColour(0)[1] && H.accountColour(-1)[1] == H.accountColour(7)[1], "past the last colour it starts again");
+// a colour belongs to the account, not to its place in the list
+const first = H.assign({}, ["server1", "server2", "server3"]);
+check(JSON.stringify(first) == '{"server1":0,"server2":1,"server3":2}', "three accounts take the first three colours");
+check(JSON.stringify(H.assign(first, ["server2", "server3"])) == '{"server2":1,"server3":2}', "an account taken away leaves the others their colours");
+check(JSON.stringify(H.assign(first, ["server3", "server1", "server2"])) == JSON.stringify(H.assign(first, ["server3", "server1", "server2"])) && H.assign(first, ["server3", "server1", "server2"]).server3 == 2, "accounts put in another order keep their colours");
+check(H.assign({ server2: 1, server3: 2 }, ["server2", "server3", "server9"]).server9 == 0, "a new account takes a colour nobody wears, not its place's");
+const many = H.assign({}, Array.from({ length: 19 }, (_, i) => "s" + i)), worn = new Array(8).fill(0);
+for (const i of Object.values(many)) worn[i]++;
+check(Math.max(...worn) - Math.min(...worn) <= 1 && Object.keys(many).length == 19, "nineteen accounts: no colour worn more than once oftener than another (" + worn.join(" ") + ")");
+const after = H.assign(Object.fromEntries(Object.entries(many).filter(([k]) => !["s0", "s8", "s16"].includes(k))), [...Object.keys(many).filter(k => !["s0", "s8", "s16"].includes(k)), "new"]);
+check(after.new == 0 && Object.keys(many).every(k => !(k in after) || after[k] == many[k]), "three wearers of one colour gone: the next account takes that colour, the rest keep theirs");
+check(JSON.stringify(H.assign({ a: 99, b: -1, c: "2", d: 1.5 }, ["a", "b", "c", "d"])) == '{"a":0,"b":1,"c":2,"d":3}' && JSON.stringify(H.assign(null, [])) == "{}", "a kept note that makes no sense is made anew; no accounts, no fault");
 check(H.nearAmber("#D4860A") && H.nearAmber("#FFB300") && H.nearAmber("#FB8C00") && !H.nearAmber("#1373D9") && !H.nearAmber("#9A8878"), "amber and orange are near the amber; blue and the family's grey are not");
 
 console.log(failed ? `\nFAILED: ${failed} of ${passed + failed}` : `\nPASSED: ${passed}`);

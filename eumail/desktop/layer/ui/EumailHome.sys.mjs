@@ -21,10 +21,11 @@
  *    choice of Folder Modes is the person's and is left as Thunderbird shows it.
  *
  * 3. ACCOUNT COLOURS CLEAR OF AMBER (`eumail.home.colours`). An account whose colour was never chosen takes one of
- *    EumailHomeRules' eight by its place among the accounts (the bar on each mail of the one Inbox, the account's
- *    icon). Nothing is written: a colour chosen in Thunderbird's account settings is kept by Thunderbird and wins.
+ *    EumailHomeRules' eight (the bar on each mail of the one Inbox, the account's icon). Which one is kept with the
+ *    account's own key in `eumail.home.colourOf`, so taking an account away leaves the others their colours.
+ *    Thunderbird's account settings are not written: a colour chosen there is kept by Thunderbird and wins.
  */
-import { asideKind, news, accountColour, FLAGS } from "resource://eumail-ui/EumailHomeRules.sys.mjs";
+import { asideKind, news, accountColour, assign, FLAGS } from "resource://eumail-ui/EumailHomeRules.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -44,11 +45,12 @@ const F = Ci.nsMsgFolderFlags;
 /** The mail accounts' servers (not Local Folders, feeds or chat), in the accounts' order. */
 const servers = () => lazy.MailServices.accounts.accounts.map(a => a.incomingServer).filter(s => s && !["none", "im", "rss"].includes(s.type) && !s.hidden);
 
-/** A Gmail account's folders that hold copies of mail counted elsewhere: Important and Starred, beside All Mail. */
+/** A Gmail account's folders that hold copies of mail counted elsewhere: All Mail, Important and Starred. They are
+ *  the folders right under Gmail's own "[Gmail]" (or "[Google Mail]") that are no special folder of the account. */
 function gmailCopy(folder) {
   try {
     const p = folder.parent;
-    return !!p && p instanceof Ci.nsIMsgImapMailFolder && p.isGmailFolder && !(folder.flags & F.SpecialUse);
+    return !!p && !p.isServer && /^\[(Gmail|Google Mail)\]$/i.test(p.name) && !(folder.flags & (F.SpecialUse & ~F.Archive));
   } catch (e) { return false; }
 }
 
@@ -96,7 +98,12 @@ function wrapRows(about) {
   proto.setFolderTypeFromFolder = function (folder) {
     type.call(this, folder);
     // a folder only named Spam: the junk folder's icon and plain figures (eumail-chrome.css goes by this word)
-    try { if (!this.dataset.folderType && aside(folder) == "junk") this.dataset.folderType = "junk"; } catch (e) { H.report("home", e); }
+    try {
+      const kind = aside(folder);
+      if (!this.dataset.folderType && kind == "junk") this.dataset.folderType = "junk";
+      // every folder put aside says so: its name is never written in the colour of news (eumail-chrome.css)
+      if (kind && kind != "search") this.dataset.eumailAside = kind; else delete this.dataset.eumailAside;
+    } catch (e) { H.report("home", e); }
   };
   return true;
 }
@@ -206,6 +213,15 @@ function menu(about) {
 }
 
 // ── 3 · the accounts' colours ─────────────────────────────────────────────────────────────────────────────────────
+const KEPT = "eumail.home.colourOf";
+/** Which colour each of the accounts [keys] has (EumailHomeRules `assign`), kept whenever it changed. */
+function given(keys) {
+  let kept = {}, text = "";
+  try { text = Services.prefs.getStringPref(KEPT, ""); kept = JSON.parse(text || "{}") || {}; } catch (e) { kept = {}; }
+  const now = assign(kept, keys), said = JSON.stringify(now);
+  if (said != text) try { Services.prefs.setStringPref(KEPT, said); } catch (e) { H.report("home", e); }
+  return now;
+}
 /** The style that gives each account its colour in [about]. Rules, not inline values: the colour a person chose is
  *  set by Thunderbird on the document itself and so comes first. */
 export function colours(about) {
@@ -216,8 +232,9 @@ export function colours(about) {
   // an account's icon is never the amber of news: the account's colour, or the folders' quiet tone
   let css = "#folderTree li[data-server-type] > .container > .icon { --icon-color: light-dark(#5E544A, #CBBFB1) !important; }\n";
   if (pref(P.colours)) {
-    servers().forEach((s, i) => {
-      const [light, dark] = accountColour(i), name = `--server-${esc(s.key)}-color`;
+    const which = given(servers().map(s => s.key));
+    servers().forEach(s => {
+      const [light, dark] = accountColour(which[s.key]), name = `--server-${esc(s.key)}-color`;
       css += `:root { ${name}: light-dark(${light}, ${dark}); }\n`
         + `#folderTree li[data-server-type][data-server-key="${esc(s.key)}"] > .container > .icon { --icon-color: var(${name}) !important; }\n`;
     });

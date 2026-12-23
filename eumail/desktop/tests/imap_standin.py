@@ -27,6 +27,8 @@ class Store:
         self.marked = set()  # (mailbox, number) of every mail the program then told the server was read
         self.fetched = []    # (mailbox, what was asked of its mails), for each FETCH
         self.slow = {}   # mailbox → seconds an APPEND to it waits first (a slow server, for the tests that race it)
+        self.special = {}   # mailbox → what the server says it is for ("\\Junk", "\\All", …); any: SPECIAL-USE is offered
+        self.noselect = set()   # mailboxes that only hold others ("[Gmail]")
         for n in ("INBOX", "Drafts", "Sent", "Trash"):
             self.box(n)
 
@@ -162,20 +164,25 @@ class Imap(socketserver.StreamRequestHandler):
             if cmd == "APPEND" and a and S.slow.get(a[0]): time.sleep(S.slow[a[0]])
             with LOCK:
                 try:
+                    caps = "IMAP4rev1 UIDPLUS" + (" SPECIAL-USE" if S.special else "")
                     if cmd == "CAPABILITY":
-                        self.say("* CAPABILITY IMAP4rev1 UIDPLUS AUTH=PLAIN"); self.say(f"{tag} OK done")
+                        self.say(f"* CAPABILITY {caps} AUTH=PLAIN"); self.say(f"{tag} OK done")
                     elif cmd == "LOGIN":
-                        self.say(f"{tag} OK [CAPABILITY IMAP4rev1 UIDPLUS] in")
+                        self.say(f"{tag} OK [CAPABILITY {caps}] in")
                     elif cmd == "AUTHENTICATE":
                         if len(a) < 2: self.say("+ "); self.wfile.flush(); self.rfile.readline()
-                        self.say(f"{tag} OK [CAPABILITY IMAP4rev1 UIDPLUS] in")
+                        self.say(f"{tag} OK [CAPABILITY {caps}] in")
                     elif cmd in ("LIST", "LSUB"):
+                        only = bool(a) and a[0].startswith("(")          # LIST (SPECIAL-USE) "" "*": those alone
+                        if only: a = a[1:]
                         pat = a[1] if len(a) > 1 else "*"
                         if pat == "": self.say(f'* {cmd} (\\Noselect) "/" ""')
                         else:
                             rx = re.compile("^" + re.escape(pat).replace(r"\*", ".*").replace("%", "[^/]*") + "$", re.I)
                             for n in S.boxes:
-                                if rx.match(n): self.say(f'* {cmd} (\\HasNoChildren) "/" "{n}"')
+                                if not rx.match(n) or (only and n not in S.special): continue
+                                kind = "\\Noselect \\HasChildren" if n in S.noselect else "\\HasNoChildren"
+                                self.say(f'* {cmd} ({kind}{" " + S.special[n] if n in S.special else ""}) "/" "{n}"')
                         self.say(f"{tag} OK done")
                     elif cmd in ("CREATE", "SUBSCRIBE", "UNSUBSCRIBE"):
                         S.box(a[0]); self.say(f"{tag} OK done")
