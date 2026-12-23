@@ -26,6 +26,26 @@ def own_home(env, work):
     for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
     return env
 
+def no_way_out(local=()):
+    """Prefs (name, JavaScript value) for a test's profile, so that nothing leaves this computer: whatever is not
+    local goes to a proxy that is not there, no name is looked up, and the engine does not update itself. `local`
+    names the made-up sites a test serves from 127.0.0.1 (they are in network.dns.localDomains too).
+
+    Why it is needed although the tests set a stand-in settings server and app.update.disabledForTesting: a release
+    engine ignores both outside Mozilla's own automation. Seen 2026-12-23 with a local proxy that refuses and writes
+    down: a test's browser asked for firefox.settings.services.mozilla.com, push.services.mozilla.com,
+    aus5.mozilla.org (updates, at 20 and 30 seconds), update.googleapis.com and ciscobinary.openh264.org. With the
+    network open and an update waiting at Mozilla, the first run of a test can fetch and stage it, and the second run
+    then starts as a copy of the first: its layer and not the one just laid. That is the one explanation found for
+    translate_site_test.py's nine failing checks of 2026-12-22 (the layer's module "not started" in both runs); it
+    was not tried again, since trying it means asking Mozilla."""
+    return [("network.proxy.type", "1"), ("network.proxy.http", '"127.0.0.1"'), ("network.proxy.http_port", "9"),
+            ("network.proxy.ssl", '"127.0.0.1"'), ("network.proxy.ssl_port", "9"),
+            ("network.proxy.no_proxies_on", '"%s"' % ", ".join(["127.0.0.1", "localhost", ".localhost"] + list(local))),
+            ("network.proxy.allow_hijacking_localhost", "false"), ("network.trr.mode", "5"), ("network.dns.disabled", "true"),
+            ("app.update.auto", "false"), ("app.update.background.enabled", "false"), ("app.update.staging.enabled", "false"),
+            ("media.gmp-manager.updateEnabled", "false"), ("dom.push.connection.enabled", "false")]
+
 def copy_engine(installed, to):
     """A copy of the installed engine for a test to lay its own modules into, WITHOUT an engine update that is
     staged and not yet applied: applied by the copy at its start, the update replaces the folder (the test's
@@ -33,3 +53,9 @@ def copy_engine(installed, to):
     still copied it, and timed out whenever an update was waiting)."""
     shutil.copytree(installed, to, symlinks=True,
                     ignore=lambda d, names: [n for n in names if d == installed and n in ("updated", "updates", "active-update.xml")])
+
+def still_laid(engine, folder, names):
+    """Ends the test with a sentence if the engine copy is no longer the one the test laid its files into (an engine
+    update swapped in at a start replaces the whole folder): what was checked would not be what was laid."""
+    missing = [n for n in names if not os.path.exists(os.path.join(engine, folder, n))]
+    if missing: raise SystemExit("the copy of the engine was replaced during the run (an engine update?): %s is gone from %s" % (", ".join(missing), folder))

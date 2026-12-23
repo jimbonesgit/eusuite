@@ -10,10 +10,11 @@ Firefox leaves "to" at "Choose a language" on the first).
     python3 eubrowser/desktop/tests/translate_browser_test.py [--engine DIR] [--keep]
 
 Nothing is fetched from anywhere and nothing is translated: the pages are files the test writes, the list of
-languages is the one Firefox carries, and the settings server is a stand-in address.
+languages is a made-up one handed to the translator (TranslateModelsStandIn.sys.mjs: Firefox would ask Mozilla
+for it), and whatever else the browser asks for goes to a proxy that is not there (own_home.no_way_out).
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile
-from own_home import own_home, copy_engine
+from own_home import own_home, copy_engine, no_way_out, still_laid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -36,7 +37,7 @@ def run(engine, work, name):
                      ("network.dns.disablePrefetch", "true"), ("network.prefetch-next", "false"), ("network.http.speculative-parallel-limit", "0"),
                      ("browser.urlbar.speculativeConnect.enabled", "false"), ("browser.places.speculativeConnect.enabled", "false"),
                      ("intl.accept_languages", '"en-US, en"'),
-                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
+                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")] + no_way_out():
             f.write('user_pref("%s", %s);\n' % (k, v))
     result = os.path.join(work, "result-%s.json" % name)
     # the layer's menu module starts only when eubrowser's launcher started the browser: any file that exists stands in
@@ -56,7 +57,7 @@ def lay(engine, with_ours):
     for n in os.listdir(os.path.join(LAYER, "menu")):
         if with_ours or n != "EubrowserTranslate.sys.mjs":
             shutil.copy(os.path.join(LAYER, "menu", n), mod)
-    shutil.copy(os.path.join(HERE, "TranslateSelfTest.sys.mjs"), mod)
+    shutil.copy(os.path.join(HERE, "TranslateSelfTest.sys.mjs"), mod); shutil.copy(os.path.join(HERE, "TranslateModelsStandIn.sys.mjs"), mod)
     cfg = open(os.path.join(LAYER, "eubrowser.cfg")).read() + """
 // TEST ONLY (translate_browser_test.py, on a copy of the engine).
 (function () {
@@ -96,6 +97,7 @@ def main():
         print("with eubrowser's layer:")
         lay(engine, True)
         r = run(engine, work, "ours")
+        still_laid(engine, "eubrowser-menu", ["EubrowserTranslate.sys.mjs"])
         if "error" in r: print(r["error"]); raise SystemExit(1)
         own = lang(r.get("own"))
         print("    the person's language: %s; a page in it: %s; a page not told: %s" % (r.get("own"), r.get("own_language"), r.get("untold")))

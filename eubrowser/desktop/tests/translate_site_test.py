@@ -8,10 +8,14 @@ translated) and with the layer.
 
     scripts/eu-run translate-test -- python3 eubrowser/desktop/tests/translate_site_test.py [--engine DIR]
 
-Nothing is fetched from anywhere.
+Nothing is fetched from anywhere: the languages the translator knows are a made-up list handed to it
+(TranslateModelsStandIn.sys.mjs: Firefox would ask Mozilla for them), and whatever else the browser asks for goes
+to a proxy that is not there (own_home.no_way_out). Until 2026-12-23 neither was so: the browser asked Mozilla for
+the languages and for an engine update, and an update staged during the control run makes the run with the layer
+start as a copy of the control (own_home.still_laid says so now, should it ever happen again).
 """
 import argparse, http.server, json, os, shutil, subprocess, sys, tempfile, threading
-from own_home import own_home, copy_engine
+from own_home import own_home, copy_engine, no_way_out, still_laid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -58,7 +62,7 @@ def run(engine, work, name, port):
                      ("browser.urlbar.speculativeConnect.enabled", "false"), ("browser.places.speculativeConnect.enabled", "false"),
                      ("intl.accept_languages", '"en-US, en"'),
                      ("network.dns.localDomains", '"%s"' % ",".join(NAMES)), ("dom.security.https_first", "false"), ("dom.security.https_first_schemeless", "false"),
-                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
+                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")] + no_way_out(NAMES):
             f.write('user_pref("%s", %s);\n' % (k, v))
     result = os.path.join(work, "result-%s.json" % name)
     env = dict(os.environ, EUBROWSER_TRANSLATE_SITE_SELFTEST=result, EUBROWSER_TEST_PORT=str(port), MOZ_HEADLESS="1",
@@ -76,7 +80,7 @@ def lay(engine, with_ours):
     mod = os.path.join(engine, "eubrowser-menu"); shutil.rmtree(mod, ignore_errors=True); os.makedirs(mod)
     for n in os.listdir(os.path.join(LAYER, "menu")):
         if with_ours or n != "EubrowserTranslateSites.sys.mjs": shutil.copy(os.path.join(LAYER, "menu", n), mod)
-    shutil.copy(os.path.join(HERE, "TranslateSiteSelfTest.sys.mjs"), mod); shutil.copy(os.path.join(HERE, "TranslateSiteHandChild.sys.mjs"), mod)
+    shutil.copy(os.path.join(HERE, "TranslateSiteSelfTest.sys.mjs"), mod); shutil.copy(os.path.join(HERE, "TranslateModelsStandIn.sys.mjs"), mod); shutil.copy(os.path.join(HERE, "TranslateSiteHandChild.sys.mjs"), mod)
     open(os.path.join(engine, "eubrowser.cfg"), "w").write(open(os.path.join(LAYER, "eubrowser.cfg")).read() + """
 // TEST ONLY (translate_site_test.py, on a copy of the engine).
 (function () {
@@ -122,7 +126,9 @@ def main():
             print("with eubrowser's layer:" if ours else "Firefox by itself (the control):")
             lay(engine, ours)
             r = run(engine, work, "ours" if ours else "control", srv.server_address[1])
+            if ours: still_laid(engine, "eubrowser-menu", ["EubrowserTranslateSites.sys.mjs"])
             if "error" in r: print(json.dumps(r, indent=1)); raise SystemExit(1)
+            print("    languages the translator was handed: %s" % r.get("languages"))
             for key, what, want, alone in WANT:
                 if not ours and key not in ("person", "next", "background"): continue
                 w = want if ours else alone

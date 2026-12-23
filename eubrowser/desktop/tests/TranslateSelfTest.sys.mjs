@@ -4,6 +4,7 @@
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { TranslationsParent } from "resource://gre/actors/TranslationsParent.sys.mjs";
+import { standInModels } from "resource://eubrowser-menu/TranslateModelsStandIn.sys.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(what, cond, ms = 20000) {
@@ -44,7 +45,11 @@ async function panelOn(win, html) {
   await sleep(2500);
   const to = document.getElementById("full-page-translations-panel-to"), from = document.getElementById("full-page-translations-panel-from");
   const go = document.getElementById("full-page-translations-panel-translate");
-  const seen = { from: from.value, to: to.value, translateOff: go ? go.disabled : null, choices: to.itemCount };
+  // Whether Translate cannot be pressed, read from the button a person presses: in Firefox 162 it is a moz-button
+  // with the real button inside (160 had a plain button), and the panel leaves its `disabled` at undefined (not false) where nothing stands
+  // in the way, which this test once took for "no button".
+  const off = () => go ? !!(go.shadowRoot?.querySelector("button") ?? go).disabled : null;
+  const seen = { from: from.value, to: to.value, translateOff: off(), choices: to.itemCount };
   // the person chooses "from": the panel must then be ready to translate into the language already there
   if (!from.value) {
     const other = [...from.querySelectorAll("menuitem")].map(m => m.value).find(v => v && v.split(",")[0] !== to.value.split(",")[0]);
@@ -56,7 +61,7 @@ async function panelOn(win, html) {
       const item = [...from.querySelectorAll("menuitem")].find(m => m.value === other);
       item.dispatchEvent(new win.Event("command", { bubbles: true }));
       await sleep(600);
-      seen.afterPick = { from: from.value, to: to.value, translateOff: go ? go.disabled : null };
+      seen.afterPick = { from: from.value, to: to.value, translateOff: off() };
     }
   }
   win.PanelMultiView.hidePopup(panel);
@@ -65,7 +70,8 @@ async function panelOn(win, html) {
 }
 
 async function run(win) {
-  const r = { own: await TranslationsParent.getTopPreferredSupportedToLang(), locale: Services.locale.appLocaleAsBCP47 };
+  const languages = await standInModels(); // Firefox would ask Mozilla for them
+  const r = { languages, own: await TranslationsParent.getTopPreferredSupportedToLang(), locale: Services.locale.appLocaleAsBCP47 };
   const words = "The quick brown fox jumps over the lazy dog. This page is written in plain English, in whole sentences, so that its language can be told. ".repeat(6);
   // a page the browser takes to be in the person's own language
   r.own_language = await panelOn(win, `<!doctype html><html lang="en"><meta charset="utf-8"><title>one</title><p>${words}</p></html>`);

@@ -7,7 +7,7 @@ shows the overwriting the layer is for). A third run takes one hook away: stock 
     python3 eubrowser/desktop/tests/autofill_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, shutil, subprocess, sys, tempfile, threading
-from own_home import own_home
+from own_home import own_home, no_way_out
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer")
 
 def page(mirror):
@@ -38,6 +38,7 @@ def run(engine, work, name, gentle=True, broken=False):
              "devtools.console.stdout.chrome": True, "devtools.console.stdout.content": True, "security.notification_enable_delay": 0}
     with open(os.path.join(prof, "user.js"), "w") as f:
         for k, v in prefs.items(): f.write("user_pref(%s, %s);\n" % (json.dumps(k), json.dumps(v)))
+        for k, v in no_way_out(): f.write('user_pref("%s", %s);\n' % (k, v))
     child = os.path.join(engine, "eubrowser-autofill", "EubrowserAutofillChild.sys.mjs")
     src = open(os.path.join(LAYER, "autofill", "EubrowserAutofillChild.sys.mjs")).read()
     open(child, "w").write(src.replace('"previewFields", "getField', '"previewFieldsGone", "getField') if broken else src)

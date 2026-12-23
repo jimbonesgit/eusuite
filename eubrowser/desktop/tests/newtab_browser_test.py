@@ -28,7 +28,7 @@ The page's own drawing and arranging are tested without a browser of ours by
 newtab_page_test.sh, and the rules by newtab_grid_test.mjs.
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile
-from own_home import own_home, copy_engine
+from own_home import own_home, copy_engine, no_way_out
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -57,7 +57,7 @@ def run(engine, work, name, prefs=()):
                      ("browser.region.network.url", '""'), ("browser.region.update.enabled", "false"),
                      ("network.dns.disablePrefetch", "true"), ("network.prefetch-next", "false"), ("network.http.speculative-parallel-limit", "0"),
                      ("browser.urlbar.speculativeConnect.enabled", "false"), ("browser.places.speculativeConnect.enabled", "false"),
-                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
+                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")] + no_way_out():
             f.write('user_pref("%s", %s);\n' % (k, v))
     result = os.path.join(work, "result-%s.json" % name)
     env = dict(os.environ, EUBROWSER_NEWTAB_SELFTEST=result, MOZ_HEADLESS="1")

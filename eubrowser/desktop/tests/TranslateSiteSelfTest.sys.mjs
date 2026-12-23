@@ -3,6 +3,7 @@
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { TranslationsParent } from "resource://gre/actors/TranslationsParent.sys.mjs";
+import { standInModels } from "resource://eubrowser-menu/TranslateModelsStandIn.sys.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PORT = Services.env.get("EUBROWSER_TEST_PORT");
@@ -40,6 +41,7 @@ const click = (b, id) => b.browsingContext.currentWindowGlobal.getActor("EuTestH
 
 async function run(win, r) {
   ChromeUtils.registerWindowActor("EuTestHand", { child: { esModuleURI: "resource://eubrowser-menu/TranslateSiteHandChild.sys.mjs" }, safeForUntrustedWebProcess: true, matches: ["http://*/*"] });
+  r.languages = await standInModels(); // Firefox would ask Mozilla for them
   TranslationsParent.requestTranslationsPort = async () => new win.MessageChannel().port1; // no engine here
   TranslationsParent.testAutomaticPopup = true;
   const { gBrowser } = win;

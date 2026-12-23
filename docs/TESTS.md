@@ -50,6 +50,14 @@ started, the session's display and bus are taken out of the environment, and a t
 with processes of its own (`bwrap --unshare-pid`). eubrowser's desktop tests pass their environment through
 `eubrowser/desktop/tests/own_home.py`.
 
+**A test's browser asks nobody outside.** A release Firefox ignores a stand-in settings server and
+`app.update.disabledForTesting` outside Mozilla's own automation: started by a test with the network open, it asks
+Mozilla for settings, push and updates, and stages an engine update into the test's copy when one is waiting (the
+next start is then that staged copy, not what the test laid: by all that can be seen without asking Mozilla, that
+is what failed nine checks of `translate_site_test.py` until 2026-12-23). So every test profile takes `own_home.no_way_out()`: whatever
+is not local goes to a proxy that is not there, no name is looked up, no update. What Firefox would fetch and the
+test needs is handed to it made up (`TranslateModelsStandIn.sys.mjs`: the languages the translator knows).
+
 ## Why this is written down
 
 Until 2026-12-22 `desktop`'s `AudioPlaybackTest` (written 2026-08-27) opened the real record on every

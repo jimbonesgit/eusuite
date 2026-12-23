@@ -19,7 +19,7 @@ this shape — that can only be seen with a signed-in account.
     python3 eubrowser/desktop/tests/eumessages_send_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading
-from own_home import own_home, copy_engine
+from own_home import own_home, copy_engine, no_way_out
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -118,7 +118,7 @@ def run(engine, work, on):
                      ("browser.newtabpage.activity-stream.asrouter.providers.message-groups", '""'),
                      ("messaging-system.rsexperimentloader.enabled", "false"),
                      ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true"),
-                     ("app.update.disabledForTesting", "true"), ("browser.shell.checkDefaultBrowser", "false")]:
+                     ("app.update.disabledForTesting", "true"), ("browser.shell.checkDefaultBrowser", "false")] + no_way_out():
             f.write('user_pref("%s", %s);\n' % (k, v))
     env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EUMESSAGES_SELFTEST=result, EUMESSAGES_SELFTEST_HOST="127.0.0.1",
                EUMESSAGES_SELFTEST_URL="http://127.0.0.1:%d/" % srv.server_address[1],
