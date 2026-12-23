@@ -9,6 +9,7 @@ touched). Nothing is fetched from anywhere.
     python3 eubrowser/desktop/tests/mirror_test.py [--engine DIR] [--keep]
 """
 import argparse, json, os, shutil, signal, subprocess, sys, tempfile
+from own_home import start_engine, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -24,7 +25,7 @@ def main():
     work = tempfile.mkdtemp(prefix="eubrowser-mirror-test-")
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
         # an engine update the install has staged and not yet applied would be applied by the COPY at its start, and
         # replace the folder (this test's module and cfg with it): the copy runs the engine as it stands
         for name in ("updated", "updates", "active-update.xml"):
@@ -70,8 +71,7 @@ def main():
         env = dict(os.environ, EUBROWSER_MIRROR_SELFTEST=result, MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=run,
                    XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
         for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
-        p = subprocess.Popen([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        p = start_engine(engine, profile, env, work, wait=False)
         try: said = p.communicate(timeout=150)[0]
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL); said = p.communicate()[0]

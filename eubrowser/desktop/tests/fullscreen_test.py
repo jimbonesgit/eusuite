@@ -7,6 +7,7 @@ full screen. Nothing is fetched from anywhere else; Google's page itself is not 
     scripts/eu-run eubrowser-fullscreen -- python3 eubrowser/desktop/tests/fullscreen_test.py [--engine DIR]
 """
 import argparse, http.server, json, os, shutil, signal, subprocess, sys, tempfile, threading, time
+from own_home import start_engine, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -27,7 +28,7 @@ def main():
     work = tempfile.mkdtemp(prefix="eubrowser-fullscreen-test-")
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
         # a staged engine update would be applied by the COPY at its start and replace the folder (mirror_test.py)
         for name in ("updated", "updates", "active-update.xml"):
             x = os.path.join(engine, name)
@@ -76,8 +77,7 @@ def main():
         for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
         # the family's door is only served in a window the launcher started: said so here, naming no real launcher
         env["EUBROWSER_LAUNCHER"] = os.path.join(work, "no-launcher")
-        p = subprocess.Popen([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        p = start_engine(engine, profile, env, work, wait=False)
         try: said = p.communicate(timeout=240)[0]
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL); said = p.communicate()[0]

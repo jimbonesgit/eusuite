@@ -7,7 +7,7 @@ shows the overwriting the layer is for). A third run takes one hook away: stock 
     python3 eubrowser/desktop/tests/autofill_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, shutil, subprocess, sys, tempfile, threading
-from own_home import own_home, no_way_out
+from own_home import start_engine, copy_engine, own_home
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer")
 
 def page(mirror):
@@ -38,7 +38,6 @@ def run(engine, work, name, gentle=True, broken=False):
              "devtools.console.stdout.chrome": True, "devtools.console.stdout.content": True, "security.notification_enable_delay": 0}
     with open(os.path.join(prof, "user.js"), "w") as f:
         for k, v in prefs.items(): f.write("user_pref(%s, %s);\n" % (json.dumps(k), json.dumps(v)))
-        for k, v in no_way_out(): f.write('user_pref("%s", %s);\n' % (k, v))
     child = os.path.join(engine, "eubrowser-autofill", "EubrowserAutofillChild.sys.mjs")
     src = open(os.path.join(LAYER, "autofill", "EubrowserAutofillChild.sys.mjs")).read()
     open(child, "w").write(src.replace('"previewFields", "getField', '"previewFieldsGone", "getField') if broken else src)
@@ -48,8 +47,7 @@ def run(engine, work, name, gentle=True, broken=False):
     os.makedirs(env["HOME"], exist_ok=True)
     own_home(env, work)
     env.pop("EUBROWSER_LAUNCHER", None)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", prof], env=env,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+    p = start_engine(engine, prof, env, work, timeout=240)
     srv.shutdown()
     log = p.stdout.decode(errors="replace")
     if not os.path.exists(result): print(log[-4000:]); raise SystemExit("no result")
@@ -74,7 +72,7 @@ def main():
         engine = os.path.join(work, "firefox")
         # a staged engine update is left out of the COPY: applied at its start it replaces the folder, this
         # test's module with it, and the run ends with no result (as eulock_fill_test.py; found here 2026-12-15)
-        shutil.copytree(a.engine, engine, symlinks=True, ignore=lambda d, names: [n for n in names if d == a.engine and n in ("updated", "updates", "active-update.xml")])
+        copy_engine(a.engine, engine)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         mod = os.path.join(engine, "eubrowser-autofill"); shutil.rmtree(mod, ignore_errors=True); shutil.copytree(os.path.join(LAYER, "autofill"), mod)
         shutil.copy(os.path.join(HERE, "AutofillSelfTest.sys.mjs"), mod)

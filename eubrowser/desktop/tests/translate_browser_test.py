@@ -14,7 +14,7 @@ languages is a made-up one handed to the translator (TranslateModelsStandIn.sys.
 for it), and whatever else the browser asks for goes to a proxy that is not there (own_home.no_way_out).
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile
-from own_home import own_home, copy_engine, no_way_out, still_laid
+from own_home import start_engine, copy_engine, own_home, still_laid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -37,14 +37,13 @@ def run(engine, work, name):
                      ("network.dns.disablePrefetch", "true"), ("network.prefetch-next", "false"), ("network.http.speculative-parallel-limit", "0"),
                      ("browser.urlbar.speculativeConnect.enabled", "false"), ("browser.places.speculativeConnect.enabled", "false"),
                      ("intl.accept_languages", '"en-US, en"'),
-                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")] + no_way_out():
+                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
             f.write('user_pref("%s", %s);\n' % (k, v))
     result = os.path.join(work, "result-%s.json" % name)
     # the layer's menu module starts only when eubrowser's launcher started the browser: any file that exists stands in
     env = dict(os.environ, EUBROWSER_TRANSLATE_SELFTEST=result, MOZ_HEADLESS="1", EUBROWSER_LAUNCHER=os.path.abspath(__file__), EUBROWSER_TRANSLATE_PAGES=profile, LANG="en_US.UTF-8", LANGUAGE="en_US")
     own_home(env, work)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+    p = start_engine(engine, profile, env, work, timeout=300)
     if os.environ.get("EUBROWSER_TEST_LOG"):
         print("\n".join(l for l in p.stdout.decode(errors="replace").splitlines() if "translat" in l.lower() or "Error" in l)[-6000:])
     if not os.path.exists(result):

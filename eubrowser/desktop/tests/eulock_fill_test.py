@@ -59,7 +59,7 @@ only the switch-ON pass, and prints the page's URL so the caller can check
 what eusafe now holds.
 """
 import argparse, http.server, json, os, secrets, shutil, socket, string, subprocess, sys, tempfile, threading, time
-from own_home import own_home
+from own_home import start_engine, copy_engine, own_home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -431,8 +431,7 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
         with open(stub, "w") as f: f.write("#!/bin/sh\necho \"$@\" > " + stub + ".started\n")
         os.chmod(stub, 0o755)
         env.update(EUBROWSER_LAUNCHER="/bin/true", EULOCK_SELFTEST_STUB=stub)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=480)
+    p = start_engine(engine, profile, env, work, timeout=480)
     if agent: agent.close()
     srv.shutdown()
     for x in extra: x.shutdown()
@@ -454,7 +453,7 @@ def main():
         engine = os.path.join(work, "firefox")
         # a staged engine update is left out of the COPY: applied at its start it replaces the folder, this
         # test's module with it, and the run hangs (as mirror_test.py and saved_pdf_test.py found, 2026-12-14)
-        shutil.copytree(a.engine, engine, symlinks=True, ignore=lambda d, names: [n for n in names if d == a.engine and n in ("updated", "updates", "active-update.xml")])
+        copy_engine(a.engine, engine)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         mod = os.path.join(engine, "eubrowser-eulock"); os.makedirs(mod, exist_ok=True)
         for n in os.listdir(os.path.join(LAYER, "eulock")):

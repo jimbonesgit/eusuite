@@ -7,6 +7,7 @@ how YouTube's own page takes a pairing code or which names it gives its televisi
 """
 import base64, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, urllib.parse as U, urllib.request, wave
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.join(HERE, "..", "..", ".."); LAYER = os.path.join(HERE, "..", "layer"); EUB = os.path.join(REPO, "eubrowser", "desktop", "layer")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "eubrowser", "desktop", "tests")); from own_home import start_engine, copy_engine   # the one way a test starts the engine
 ENGINE = os.path.expanduser("~/.local/share/eubrowser/firefox"); ASKED, PHONE, KEYS = [], {}, set()
 
 PAGE = r"""<!doctype html><title>tv</title><script>
@@ -73,7 +74,7 @@ work = tempfile.mkdtemp(prefix="eutube-tv-test-"); failed = []
 try:
     CLIP = os.path.join(work, "clip.wav")
     with wave.open(CLIP, "wb") as w: w.setnchannels(1); w.setsampwidth(1); w.setframerate(8000); w.writeframes(bytes([128]) * 8000 * 12)   # twelve quiet seconds
-    engine = os.path.join(work, "firefox"); shutil.copytree(ENGINE, engine, symlinks=True)
+    engine = os.path.join(work, "firefox"); copy_engine(ENGINE, engine)
     for name in ("updated", "updates", "active-update.xml"):
         x = os.path.join(engine, name); shutil.rmtree(x, ignore_errors=True) if os.path.isdir(x) else os.path.exists(x) and os.remove(x)
     shutil.copy(os.path.join(EUB, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
@@ -92,7 +93,7 @@ try:
                EUTUBE_TV_SCREEN="DP-2", EUTUBE_TV_SCREENS='[["DP-2","DELL"],["eDP-1","this computer\'s screen"]]', MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=tempfile.mkdtemp(dir=work), XDG_DATA_HOME=home + "/d", XDG_CONFIG_HOME=home + "/c", XDG_CACHE_HOME=home + "/k")
     if "--pictures" in sys.argv: env["EUTUBE_TV_PICTURES"] = os.path.abspath(sys.argv[sys.argv.index("--pictures") + 1])
     for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile, me + "/tv"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240); log = p.stdout.decode(errors="replace")
+    p = start_engine(engine, profile, env, work, args=[me + "/tv"], timeout=240); log = p.stdout.decode(errors="replace")
     if not os.path.exists(result): raise SystemExit(log[-4000:] + "\nno result")
     r = json.load(open(result))
     def check(ok, what, got=None):

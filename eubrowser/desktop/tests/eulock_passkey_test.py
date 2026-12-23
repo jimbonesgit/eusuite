@@ -33,7 +33,7 @@ machine to a proxy that does not exist.
     python3 eubrowser/desktop/tests/eulock_passkey_test.py [--engine DIR] [--keep] [--runtime DIR]
 """
 import argparse, base64, hashlib, http.server, importlib.util, json, os, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, urllib.parse
-from own_home import own_home
+from own_home import start_engine, copy_engine, own_home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -255,7 +255,7 @@ def main():
     try:
         engine = os.path.join(work, "firefox")
         # (a staged engine update is left out of the COPY, as in eulock_fill_test.py)
-        shutil.copytree(a.engine, engine, symlinks=True, ignore=lambda d, names: [n for n in names if d == a.engine and n in ("updated", "updates", "active-update.xml")])
+        copy_engine(a.engine, engine)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         mod = os.path.join(engine, "eubrowser-eulock"); os.makedirs(mod, exist_ok=True)
         for n in os.listdir(os.path.join(LAYER, "eulock")): shutil.copy(os.path.join(LAYER, "eulock", n), mod)
@@ -296,7 +296,7 @@ def main():
         env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EULOCK_PASSKEY_TEST=json.dumps(config), MOZ_HEADLESS="1")
         own_home(env, work)
         env.pop("EUBROWSER_LAUNCHER", None)
-        p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=420)
+        p = start_engine(engine, profile, env, work, timeout=420)
         if agent: agent.close()
         site.srv.shutdown()
         if os.environ.get("EULOCK_TEST_LOG"):

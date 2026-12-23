@@ -8,6 +8,7 @@ Lays the layer onto a COPY of the installed engine with a temporary profile; you
     python3 eubrowser/desktop/tests/tv_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, queue, shutil, socket, subprocess, sys, tempfile, threading, urllib.parse as U
+from own_home import start_engine, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer")
 ASKED, COMMANDS, CODES, EVENTS, RECEIVER = [], [], set(), queue.Queue(), []
@@ -81,7 +82,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--engine", default=os.path.expanduser("~/.local/share/eubrowser/firefox")); ap.add_argument("--keep", action="store_true"); ap.add_argument("--look", help="write the panel as a page to look at"); a = ap.parse_args()
     work = tempfile.mkdtemp(prefix="eubrowser-tv-test-")
     try:
-        engine = os.path.join(work, "firefox"); shutil.copytree(a.engine, engine, symlinks=True)
+        engine = os.path.join(work, "firefox"); copy_engine(a.engine, engine)
         for name in ("updated", "updates", "active-update.xml"):      # a staged update would replace the copy at its start
             x = os.path.join(engine, name)
             if os.path.isdir(x): shutil.rmtree(x, ignore_errors=True)
@@ -114,7 +115,7 @@ def main():
         env = dict(os.environ, EUBROWSER_TV_SELFTEST=result, EUBROWSER_TV_BASE="http://127.0.0.1:%d" % port, EUBROWSER_TV_PAGE="http://localhost:%d" % port, EUBROWSER_TV_UDP=str(udp.getsockname()[1]),
                    MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=tempfile.mkdtemp(prefix="eu-", dir=work), XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
         for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
-        p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+        p = start_engine(engine, profile, env, work, timeout=180)
         log = p.stdout.decode(errors="replace")
         if not os.path.exists(result): print(log[-4000:]); raise SystemExit("no result: Firefox's output above")
         r = json.load(open(result))

@@ -10,6 +10,7 @@ your library are never touched. Needs the core's jar first: scripts/gb :eurefere
     scripts/eu-run --mem 3G catch-test -- python3 eubrowser/desktop/tests/eureferences_catch_test.py [--engine DIR] [--keep]
 """
 import argparse, glob, http.server, json, os, shutil, subprocess, sys, tempfile, threading, urllib.parse as U
+from own_home import start_engine, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__)); LAYER = os.path.join(HERE, "..", "layer"); REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 ASKED, PDFS = [], []
@@ -83,7 +84,7 @@ def main():
     if not glob.glob(os.path.join(gradle, "**", "kotlin-stdlib-2.0.21.jar"), recursive=True): raise SystemExit("kotlin-stdlib-2.0.21.jar is not in Gradle's cache")
     work = tempfile.mkdtemp(prefix="eubrowser-catch-test-")
     try:
-        engine = os.path.join(work, "firefox"); shutil.copytree(a.engine, engine, symlinks=True)
+        engine = os.path.join(work, "firefox"); copy_engine(a.engine, engine)
         for name in ("updated", "updates", "active-update.xml"):      # a staged update would replace the copy at its start
             x = os.path.join(engine, name)
             if os.path.isdir(x): shutil.rmtree(x, ignore_errors=True)
@@ -118,7 +119,7 @@ def main():
         env = dict(os.environ, EUREF_SELFTEST=result, EUREF_BASE=base, EUREF_HELPER=os.path.join(HERE, "eureferences_catch_helper.sh"), EUREF_DATA=data, EUREF_CROSSREF=base + "/works", EUREF_PUBMED=base + "/eutils", EUREF_OPENLIBRARY=base + "/ol", EUREF_GRADLE_HOME=gradle,
                    TMPDIR=tmp, MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=tempfile.mkdtemp(prefix="eu-", dir=work), XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
         for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
-        p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+        p = start_engine(engine, profile, env, work, timeout=300)
         log = p.stdout.decode(errors="replace")
         if not os.path.exists(result): print(log[-4000:]); raise SystemExit("no result: Firefox's output above")
         r = json.load(open(result))

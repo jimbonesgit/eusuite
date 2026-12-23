@@ -454,8 +454,9 @@ function onWindow(win) {
   const doc = win.document;
   const g = win.gBrowser;
   const later = () => win.setTimeout(() => place(), 0);
-  // the mark travels with the tab in Firefox's own session, so a tab restored but not loaded yet is known as eumail's
-  try { win.SessionStore?.persistTabAttribute("eubrowser-eumail"); win.SessionStore?.persistTabAttribute("eu-sub"); } catch (e) { report("session", e); }
+  // (No mark of ours travels in Firefox's session: SessionStore.persistTabAttribute went with Firefox 161, and asking
+  // for it here only wrote an error at every window. A tab brought back is known by its address: restoredOurs,
+  // formerGuest, and EubrowserFamily's restoredGuest.)
   g.tabContainer.addEventListener("TabSelect", e => {
     const t = e.target;
     if (isOurs(t)) {

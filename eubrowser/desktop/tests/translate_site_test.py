@@ -15,7 +15,7 @@ the languages and for an engine update, and an update staged during the control 
 start as a copy of the control (own_home.still_laid says so now, should it ever happen again).
 """
 import argparse, http.server, json, os, shutil, subprocess, sys, tempfile, threading
-from own_home import own_home, copy_engine, no_way_out, still_laid
+from own_home import start_engine, copy_engine, own_home, still_laid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -62,14 +62,13 @@ def run(engine, work, name, port):
                      ("browser.urlbar.speculativeConnect.enabled", "false"), ("browser.places.speculativeConnect.enabled", "false"),
                      ("intl.accept_languages", '"en-US, en"'),
                      ("network.dns.localDomains", '"%s"' % ",".join(NAMES)), ("dom.security.https_first", "false"), ("dom.security.https_first_schemeless", "false"),
-                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")] + no_way_out(NAMES):
+                     ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
             f.write('user_pref("%s", %s);\n' % (k, v))
     result = os.path.join(work, "result-%s.json" % name)
     env = dict(os.environ, EUBROWSER_TRANSLATE_SITE_SELFTEST=result, EUBROWSER_TEST_PORT=str(port), MOZ_HEADLESS="1",
                EUBROWSER_LAUNCHER=os.path.abspath(__file__), LANG="en_US.UTF-8", LANGUAGE="en_US")
     own_home(env, work)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=400)
+    p = start_engine(engine, profile, env, work, local=NAMES, timeout=400)
     if os.environ.get("EUBROWSER_TEST_LOG"): print(p.stdout.decode(errors="replace")[-9000:])
     if not os.path.exists(result):
         print(p.stdout.decode(errors="replace")[-4000:]); raise SystemExit("no result — Firefox output above")

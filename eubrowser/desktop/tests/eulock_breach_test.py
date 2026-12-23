@@ -33,6 +33,7 @@ the browser has named the stand-in (the real eusafe switches its check on only t
 DIR/breach.done appears.
 """
 import argparse, glob, hashlib, http.server, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+from own_home import start_engine, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -176,8 +177,7 @@ def run(engine, work, name, standin, paired=True, prefs=(), runtime=None):
                EULOCK_BREACH_MODE=name if name in ("carry", "real") else "quiet", MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=run_dir,
                XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
     for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "EUBROWSER_LAUNCHER", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"): env.pop(k, None)
-    p = subprocess.Popen([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                         env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    p = start_engine(engine, profile, env, work, more=[("network.proxy.no_proxies_on", '"127.0.0.1"'), ("network.proxy.allow_hijacking_localhost", "true")], wait=False)
     try: said = p.communicate(timeout=240)[0]
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL); said = p.communicate()[0]
@@ -201,7 +201,7 @@ def main():
     standin = StandIn()
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
         # a staged engine update would be applied by the COPY at its start and replace the folder (mirror_test.py)
         for name in ("updated", "updates", "active-update.xml"):
             x = os.path.join(engine, name)

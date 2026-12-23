@@ -52,11 +52,30 @@ with processes of its own (`bwrap --unshare-pid`). eubrowser's desktop tests pas
 
 **A test's browser asks nobody outside.** A release Firefox ignores a stand-in settings server and
 `app.update.disabledForTesting` outside Mozilla's own automation: started by a test with the network open, it asks
-Mozilla for settings, push and updates, and stages an engine update into the test's copy when one is waiting (the
-next start is then that staged copy, not what the test laid: by all that can be seen without asking Mozilla, that
-is what failed nine checks of `translate_site_test.py` until 2026-12-23). So every test profile takes `own_home.no_way_out()`: whatever
-is not local goes to a proxy that is not there, no name is looked up, no update. What Firefox would fetch and the
-test needs is handed to it made up (`TranslateModelsStandIn.sys.mjs`: the languages the translator knows).
+Mozilla for settings, push and updates, Google and openh264 for media parts, and stages an engine update into the
+test's copy when one is waiting (the next start is then that staged copy, not what the test laid: by all that can
+be seen without asking Mozilla, that is what failed nine checks of `translate_site_test.py` until 2026-12-23). A
+dead proxy alone is not enough either: the browser still asked the computer's resolver for names. So, for every test
+of eubrowser's and eutube's desktop that starts the engine:
+
+- the copy of the engine is made by `own_home.copy_engine` (a staged update stays behind) and started by
+  `own_home.start_engine`, the one place that starts it: a home of the test's own, and `no_way_out()` written last
+  into the profile (whatever is not local goes to a proxy that is not there, with no falling back to a direct way;
+  no name is looked up; no update, no push, no media parts);
+- a test that starts the engine through a launcher of ours closes the profile with `own_home.close_profile`
+  (`update_continuity_test.sh`) or eutube's `standin.CLOSED`, which takes the same list (`window_test.py`);
+- what Firefox would fetch and the test needs is handed to it made up (`TranslateModelsStandIn.sys.mjs`: the
+  languages the translator knows);
+- `python3 eubrowser/desktop/tests/check_closed.py` reads the test files and fails if one starts or copies the
+  engine by itself. Run it after adding or changing such a test;
+- `update_continuity_test.sh` needs two of Mozilla's own files (an old Firefox and its update). With them in
+  `~/.cache/eubrowser-tests` it asks nobody; without them it stops and says so, and fetches them from Mozilla only
+  with `EUBROWSER_TEST_FETCH=1`.
+
+How it was shown, 2026-12-23, for each of them, in a sandbox with no network and no home in view, twice over: under
+`strace` (`bwrap --unshare-net`), every address it tried being 127.0.0.1; and with a way out that leads nowhere
+(a dummy interface holding the default route) and an ear on the resolver's address, no packet sent that way and no
+name asked. eutube's `window_test.py` passes only the second way: traced, it runs too slowly for its own waits.
 
 ## Why this is written down
 

@@ -7,6 +7,7 @@ a STAND-IN for YouTube's pages (standin.py) and a stand-in phone. YouTube is nev
 import json, os, shutil, socket, subprocess, sys, tempfile, threading, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); REPO = os.path.realpath(os.path.join(HERE, "..", "..", "..")); EUB = os.path.join(REPO, "eubrowser", "desktop", "layer")
 import standin
+from own_home import copy_engine   # (standin has named eubrowser's tests folder)
 failed, PHONE = [], {}
 def check(ok, what, got=None):
     print(("  ok    " if ok else "  FAIL  ") + what + ("" if ok else "  got: %r" % (got,)))
@@ -29,7 +30,7 @@ work = tempfile.mkdtemp(prefix="eutube-window-test-")
 try:
     me = standin.serve(); s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); UDP = s.getsockname()[1]; s.close()
     home, eb, result = work + "/home", work + "/eb", work + "/result.json"; os.makedirs(home + "/.local/share/icons/hicolor/64x64/apps"); os.makedirs(eb); os.makedirs(work + "/run", mode=0o700)
-    shutil.copytree(os.path.expanduser("~/.local/share/eubrowser/firefox"), eb + "/firefox", symlinks=True, ignore=shutil.ignore_patterns("updated", "updates", "active-update.xml")); shutil.copytree(EUB, eb + "/layer")
+    copy_engine(os.path.expanduser("~/.local/share/eubrowser/firefox"), eb + "/firefox"); shutil.copytree(EUB, eb + "/layer")
     shutil.copy(EUB + "/autoconfig.js", eb + "/firefox/defaults/pref/")
     open(eb + "/firefox/eubrowser.cfg", "w").write(open(EUB + "/eubrowser.cfg").read() + '\n(function () { try { var r = getenv("EUTUBE_TV_SELFTEST"); if (r) ChromeUtils.importESModule("resource://eubrowser-eutube/WindowSelfTest.sys.mjs").start(r); } catch (e) { Components.utils.reportError(e); } })();\n')
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "USER", "LOGNAME", "EU_JOB")}

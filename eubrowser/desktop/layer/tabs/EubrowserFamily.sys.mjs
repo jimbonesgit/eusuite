@@ -560,7 +560,6 @@ async function seeHosts() {
 function onWindow(win) {
   const doc = win.document, g = win.gBrowser;
   if (!g) return;
-  for (const n of ["eu-guest-owner", "eu-guest-tab", "eu-guest-pin", "eu-guest-title", "eu-sub"]) try { win.SessionStore?.persistTabAttribute(n); } catch (e) {}
   const later = () => win.setTimeout(() => placeAll(), 0);
   // a guest brought back by the session (ONE WAY IN AFTER A RESTART): known again by its address
   // (or by Ctrl+Shift+T: a guest closed here in this run is asked of its owner again, `restored`)

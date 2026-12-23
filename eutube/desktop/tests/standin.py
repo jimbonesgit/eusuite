@@ -1,7 +1,9 @@
 """A STAND-IN for YouTube's ordinary and television pages, for the tests: made up here, on this computer. It has the parts
 the layer leans on (a search field in #masthead, #movie_player with .ytp-fullscreen-button, pages changed without a load)
 and says nothing about how YouTube's own pages behave."""
-import http.server, json, struct, threading, urllib.parse as U, zlib
+import http.server, json, os, struct, sys, threading, urllib.parse as U, zlib
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "eubrowser", "desktop", "tests"))
+from own_home import no_way_out   # the family's one list for a closed test profile (docs/TESTS.md)
 ASKED = []
 PAGE = r"""<!doctype html><html><head><meta charset=utf-8><title>YouTube</title><style>
 body{margin:0;background:#0f0f0f;color:#f1f1f1;font:14px Roboto,system-ui} #masthead{height:56px;display:flex;align-items:center;gap:16px;padding:0 16px;position:sticky;top:0;background:#0f0f0f;z-index:3}
@@ -48,3 +50,4 @@ def serve():
 # nothing but this computer can be reached by the engine under test
 CLOSED = {"network.proxy.type": "1", "network.proxy.http": '"127.0.0.1"', "network.proxy.http_port": "9", "network.proxy.ssl": '"127.0.0.1"', "network.proxy.ssl_port": "9", "app.update.disabledForTesting": "true", "network.captive-portal-service.enabled": "false",
           "network.connectivity-service.enabled": "false", "services.settings.server": '"data:,#remote-settings-dummy/v1"', "devtools.console.stdout.chrome": "true", "toolkit.telemetry.reportingpolicy.firstRun": "false", "media.peerconnection.enabled": "false"}
+CLOSED.update(dict(no_way_out()))   # (for the test that starts eutube by its own launcher; the other goes through own_home.start_engine)

@@ -32,7 +32,12 @@ fails=0
 check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails+1)); fi; }
 
 # ---- the engine and the update (once) ------------------------------------
+# The two files are Mozilla's, from Mozilla: fetched only when asked for by name. With them in the cache the test
+# asks nobody: its browsers' profiles are closed (own_home.close_profile below; tests/check_closed.py looks for it).
 mkdir -p "$CACHE"
+if [ ! -x "$CACHE/firefox-$OLD/firefox" ] || [ ! -f "$CACHE/firefox-$OLD-$NEW.partial.mar" ]; then
+  [ "${EUBROWSER_TEST_FETCH:-}" = 1 ] || { echo "Firefox $OLD and its update to $NEW are not in $CACHE. Fetching them asks archive.mozilla.org: run once with EUBROWSER_TEST_FETCH=1 if that is wanted."; exit 2; }
+fi
 if [ ! -x "$CACHE/firefox-$OLD/firefox" ]; then
   "$REPO/scripts/mozilla-engine.sh" firefox "$CACHE/firefox-$OLD" "$OLD" en-US >/dev/null || exit 2
 fi
@@ -45,7 +50,9 @@ if [ ! -f "$MAR" ]; then
   mv "$MAR.part" "$MAR"
 fi
 
-WORK=$(mktemp -d); [ "$KEEP" = 1 ] && echo "work: $WORK" || trap 'rm -rf "$WORK"' EXIT
+# (the browsers Firefox's own restarts leave open are ended with the test: they are known by the folder they run from)
+WORK=$(mktemp -d); ended() { pkill -KILL -f "^$WORK/" 2>/dev/null; true; }
+if [ "$KEEP" = 1 ]; then echo "work: $WORK"; trap ended EXIT; else trap 'ended; rm -rf "$WORK"' EXIT; fi
 
 # The probe: a few lines added to the TEST copy's eubrowser.cfg. Each start
 # appends what Firefox itself says its name is, and its version; with
@@ -97,6 +104,8 @@ user_pref("app.update.background.enabled", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
 EOF
+  # nothing leaves this computer (the update is put in place from the file, by Mozilla's updater, not fetched)
+  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import own_home; own_home.close_profile(sys.argv[2])' "$HERE" "$W/app/profile"
 }
 # start <dir> <launcher> [env…]: one eubrowser start, as from the menu; waits for every process.
 start() {

@@ -19,7 +19,7 @@ this shape — that can only be seen with a signed-in account.
     python3 eubrowser/desktop/tests/eumessages_send_test.py [--engine DIR] [--keep]
 """
 import argparse, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading
-from own_home import own_home, copy_engine, no_way_out
+from own_home import start_engine, copy_engine, own_home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -118,15 +118,14 @@ def run(engine, work, on):
                      ("browser.newtabpage.activity-stream.asrouter.providers.message-groups", '""'),
                      ("messaging-system.rsexperimentloader.enabled", "false"),
                      ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true"),
-                     ("app.update.disabledForTesting", "true"), ("browser.shell.checkDefaultBrowser", "false")] + no_way_out():
+                     ("app.update.disabledForTesting", "true"), ("browser.shell.checkDefaultBrowser", "false")]:
             f.write('user_pref("%s", %s);\n' % (k, v))
     env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EUMESSAGES_SELFTEST=result, EUMESSAGES_SELFTEST_HOST="127.0.0.1",
                EUMESSAGES_SELFTEST_URL="http://127.0.0.1:%d/" % srv.server_address[1],
                EUMESSAGES_SELFTEST_WAIT="90000" if on else "14000", MOZ_HEADLESS="1")
     own_home(env, work)
     env.pop("EUBROWSER_LAUNCHER", None)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+    p = start_engine(engine, profile, env, work, timeout=240)
     agent.close(); srv.shutdown()
     if os.environ.get("EUMESSAGES_TEST_LOG"):
         print("\n".join(l for l in p.stdout.decode(errors="replace").splitlines() if "eumessages" in l.lower() or "Error" in l)[-6000:])

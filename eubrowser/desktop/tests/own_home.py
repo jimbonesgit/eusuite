@@ -5,25 +5,26 @@ XDG_RUNTIME_DIR the layer's family modules read the person's own files (their to
 and take the place of the running eubrowser on the family socket. Every test here that starts the engine
 passes its environment through own_home() first (2026-12-22; before it, eight of them did not).
 """
-import os, shutil
+import os, shutil, subprocess
 
 def own_home(env, work):
     """Points HOME and the XDG folders of `env` into `work`, and takes the person's session out of it.
 
     A socket folder the test has already named (XDG_RUNTIME_DIR different from the caller's own) is kept:
-    it is where the test's stand-in listens.
+    it is where the test's stand-in listens. So are a home and XDG folders the test has already named.
     """
-    home = os.path.join(work, "home")
+    mine = lambda name: env.get(name) and env.get(name) != os.environ.get(name)
+    home = env["HOME"] if mine("HOME") else os.path.join(work, "home")
     folders = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", "XDG_STATE_HOME": ".local/state", "XDG_CACHE_HOME": ".cache"}
     for name, sub in folders.items():
-        os.makedirs(os.path.join(home, sub), exist_ok=True)
-        env[name] = os.path.join(home, sub)
+        if not mine(name): env[name] = os.path.join(home, sub)
+        os.makedirs(env[name], exist_ok=True)
     env["HOME"] = home
     if env.get("XDG_RUNTIME_DIR") == os.environ.get("XDG_RUNTIME_DIR"):
         # (with the family's folder in it, as a session has: a browser started as the launcher starts it listens there)
         run = os.path.join(work, "run-own"); os.makedirs(os.path.join(run, "eu"), mode=0o700, exist_ok=True); os.chmod(run, 0o700)
         env["XDG_RUNTIME_DIR"] = run
-    for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
+    for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"): env.pop(k, None)
     return env
 
 def no_way_out(local=()):
@@ -42,9 +43,31 @@ def no_way_out(local=()):
     return [("network.proxy.type", "1"), ("network.proxy.http", '"127.0.0.1"'), ("network.proxy.http_port", "9"),
             ("network.proxy.ssl", '"127.0.0.1"'), ("network.proxy.ssl_port", "9"),
             ("network.proxy.no_proxies_on", '"%s"' % ", ".join(["127.0.0.1", "localhost", ".localhost"] + list(local))),
-            ("network.proxy.allow_hijacking_localhost", "false"), ("network.trr.mode", "5"), ("network.dns.disabled", "true"),
+            ("network.proxy.allow_hijacking_localhost", "false"), ("network.proxy.socks", '""'), ("network.proxy.failover_direct", "false"),
+            ("network.trr.mode", "5"), ("network.dns.disabled", "true"),
             ("app.update.auto", "false"), ("app.update.background.enabled", "false"), ("app.update.staging.enabled", "false"),
             ("media.gmp-manager.updateEnabled", "false"), ("dom.push.connection.enabled", "false")]
+
+def close_profile(profile, local=(), more=()):
+    """Writes no_way_out() at the end of the profile's user.js, where it has the last word over what the test wrote
+    before; `more` (name, JavaScript value) comes after it, for the one thing a test must have otherwise (a proxy of
+    its own on this computer). For a test that starts the engine through a launcher of ours; the others never call
+    this: start_engine does."""
+    with open(os.path.join(profile, "user.js"), "a") as f:
+        f.write("\n// own_home.close_profile: nothing leaves this computer\n")
+        for k, v in no_way_out(local) + list(more): f.write('user_pref("%s", %s);\n' % (k, v))
+
+def start_engine(engine, profile, env, work, local=(), more=(), args=(), wait=True, timeout=300):
+    """THE way a test starts its copy of the engine (check_closed.py fails a test file that starts it by itself):
+    headless, on the test's profile, in a home of the test's own (own_home), with the profile closed (close_profile).
+    wait=True gives what subprocess.run gives, the output in .stdout; wait=False the running process, in a session
+    of its own, for a test that drives it while it runs."""
+    close_profile(profile, local, more)
+    own_home(env, work)
+    env.update(MOZ_HEADLESS="1", MOZ_CRASHREPORTER_DISABLE="1")
+    cmd = [os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile] + list(args)
+    if wait: return subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
 
 def copy_engine(installed, to):
     """A copy of the installed engine for a test to lay its own modules into, WITHOUT an engine update that is

@@ -14,6 +14,7 @@ apps are never touched or asked). Nothing is fetched from anywhere.
     python3 eubrowser/desktop/tests/guest_reopen_test.py [--engine DIR] [--keep]
 """
 import argparse, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse
+from own_home import start_engine, copy_engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYER = os.path.join(HERE, "..", "layer")
@@ -79,7 +80,7 @@ def main():
     work = tempfile.mkdtemp(prefix="eubrowser-guestreopen-test-")
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        copy_engine(a.engine, engine)
         # a staged engine update would be applied by the COPY at its start and replace the folder (mirror_test.py)
         for name in ("updated", "updates", "active-update.xml"):
             x = os.path.join(engine, name)
@@ -128,8 +129,7 @@ def main():
         for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
         # the family's door is only served in a window the launcher started: said so here, naming no real launcher
         env["EUBROWSER_LAUNCHER"] = os.path.join(work, "no-launcher")
-        p = subprocess.Popen([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        p = start_engine(engine, profile, env, work, wait=False)
         own = {}
         def drive():
             end = time.time() + 90
@@ -160,6 +160,9 @@ def main():
         def check(ok, what):
             print(("  ok   " if ok else "  FAIL ") + what)
             if not ok: failures.append(what)
+        log = said.decode(errors="replace")
+        check("persistTabAttribute" not in log and '"eubrowser tabs: session"' not in log,
+              "each window starts without asking Firefox's session for what it no longer has (persistTabAttribute, gone with 161)")
         d = None
         try: d = json.loads((own.get("web") or {}).get("drag") or "null")
         except ValueError: pass
