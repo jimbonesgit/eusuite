@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eubrowser: its own password saving stands down where eusafe fills (layer/logins; laid by apply.py). -->
+<resources>
+    <string name="eubrowser_own_logins">Save and fill passwords in eubrowser itself</string>
+    <string name="eubrowser_own_logins_on">eubrowser asks to save passwords, fills them in and suggests them.</string>
+    <string name="eubrowser_own_logins_off_eusafe">Off, because eusafe fills passwords on this phone. Switch on to have eubrowser do it as well.</string>
+    <string name="eubrowser_own_logins_off">Off. eubrowser saves, fills and suggests no passwords.</string>
+    <plurals name="eubrowser_own_logins_kept">
+        <item quantity="one">%1$d password is still kept in eubrowser</item>
+        <item quantity="other">%1$d passwords are still kept in eubrowser</item>
+    </plurals>
+    <string name="eubrowser_own_logins_kept_about">Saved here earlier. Export them for eusafe, or remove them.</string>
+    <string name="eubrowser_own_logins_kept_dialog">Nothing is removed unless you ask. Export writes one file with every password in it, readable by anyone who opens it: bring it in with eusafe (Settings, Bring in passwords), then delete the file.</string>
+    <string name="eubrowser_own_logins_export">Export</string>
+    <string name="eubrowser_own_logins_remove">Remove from eubrowser</string>
+    <string name="eubrowser_own_logins_remove_sure">Every password kept in eubrowser on this phone is removed. Export them first if they are nowhere else. If passwords are synced with a Mozilla account, switch that off first, or they come back.</string>
+    <plurals name="eubrowser_own_logins_exported">
+        <item quantity="one">%1$d password written to the file</item>
+        <item quantity="other">%1$d passwords written to the file</item>
+    </plurals>
+    <string name="eubrowser_own_logins_export_failed">The file could not be written. Nothing was changed.</string>
+</resources>

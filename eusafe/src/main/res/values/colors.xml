@@ -2,4 +2,10 @@
 <resources>
     <!-- eumeter's BackgroundDeep, as every family mark. -->
     <color name="ic_launcher_background">#0D0A08</color>
+    <!-- The line eusafe shows in ANOTHER app's form (layout/fill_item.xml), drawn by Android in its own list: the family's
+         light look here, its dark one in values-night, by the phone's own mode. Named outright: a colour asked of
+         the theme is not there to be had in that list (the line used to come out blank; 2026-12-23). -->
+    <color name="fill_ground">#F5EFE6</color>
+    <color name="fill_text">#1A130A</color>
+    <color name="fill_quiet">#6B5D4E</color>
 </resources>

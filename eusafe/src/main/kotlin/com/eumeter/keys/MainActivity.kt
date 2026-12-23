@@ -97,7 +97,8 @@ class MainActivity : ComponentActivity() {
         setIntent(Intent(this, MainActivity::class.java))
     }
 
-    override fun onStart() { super.onStart(); model.shown() }
+    // (eusafe's own screen is up: what a fill in another app had opened is locked; fill/FillOpen)
+    override fun onStart() { super.onStart(); com.eumeter.keys.fill.FillOpen.close(); model.shown() }
 
     override fun onStop() { if (Held.isShowing(this)) model.hidden(); super.onStop() }
 
@@ -138,6 +139,9 @@ object Held {
     }
 
     fun isShowing(activity: MainActivity): Boolean = platform?.activity === activity
+
+    /** The vault of eusafe's own screen while it is open (within its own grace): a fill in another app is served from it ([com.eumeter.keys.fill.FillOpen]). */
+    fun open(): LockModel? = model?.takeIf { it.isOpen }
 
     fun detach(activity: MainActivity) {
         if (!isShowing(activity)) return   // a newer screen has taken over

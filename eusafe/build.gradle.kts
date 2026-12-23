@@ -91,6 +91,8 @@ dependencies {
     // Passkeys (docs/EUSAFE.md §14.10): Android's Credential Manager, the PROVIDER side only (what the system hands a
     // provider, and the entries it shows for one). Not the Play Services half; no permission comes with it.
     implementation(libs.credentials)
+    // the keyboard strip's chips (Android 11+ inline suggestions): the one way Android gives to draw them (fill/FillOffers.kt)
+    implementation("androidx.autofill:autofill:1.3.0")
     // eusafe › Protect: due backups run every few hours while eusafe is closed (ProtectWorker)
     implementation(libs.work.runtime.ktx)
     implementation(libs.compose.material.icons.ext)
@@ -99,4 +101,6 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(libs.junit)
+    // the tests build made-up vault entries: the real org.json, since the unit-test android.jar holds only stubs
+    testImplementation(libs.org.json)
 }

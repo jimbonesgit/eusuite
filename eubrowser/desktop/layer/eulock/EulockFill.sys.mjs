@@ -627,6 +627,8 @@ function panelFor(win) {
     }, true);
     (doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(panel);
   }
+  // (whoever takes the panel gets it at its ordinary size; the list under a login box makes it small, openMenu)
+  panel.firstChild.classList.remove("eulock-small");
   return panel;
 }
 
@@ -664,6 +666,7 @@ export async function openMenu(win, opts) {
   const doc = win.document;
   const current = begin(win);
   if (!opts.screen) listOf(win).key = null;
+  box.classList.toggle("eulock-small", !!opts.screen);
   const render = (...nodes) => { box.replaceChildren(...nodes); arm(win); };
   const show = () => {
     if (panel.state === "open" || panel.state === "showing") return;
@@ -756,7 +759,11 @@ export async function openMenu(win, opts) {
   if (!current()) return;
   // a login box in a frame of another site than the tab's: the list is for the frame's site, and says whose page it sits in
   const topHost = hostOf(win.gBrowser.selectedBrowser?.currentURI?.spec || "");
-  const nodes = [el(doc, "p", "eulock-title", "eusafe · " + (host || "") + (actor && topHost && topHost !== host ? " (a frame in " + topHost + ")" : ""))];
+  // SMALL UNDER A BOX (Jim, 2026-12-23: "box is big clunky can be less obstrusive"): there the list is one line per login,
+  // as a password manager's is, and its heading is one quiet word; the site is named only where it is not the tab's own
+  // (a frame of another site), which is the one case the person must read. Asked for by hand, the heading names the site.
+  const framed = actor && topHost && topHost !== host;
+  const nodes = [el(doc, "p", "eulock-title", opts.screen && !framed ? "eusafe" : "eusafe · " + (host || "") + (framed ? " (a frame in " + topHost + ")" : ""))];
   if (made && field.fresh) nodes.push(made);
   if (!r.items.length && !(made && opts.screen)) nodes.push(el(doc, "p", "eulock-note", "No login saved for " + host + "."));
   for (const item of r.items) nodes.push(row(doc, item, () => fill(win, panel, actor, url, item, false)));
@@ -1738,5 +1745,12 @@ const STYLE = `
 #eubrowser-eulock-panel .eulock-quiet { opacity: .7; font-size: .9em; }
 #eubrowser-eulock-panel .eulock-note, #eubrowser-eulock-panel .eulock-title { user-select: text; -moz-user-select: text; }
 #eubrowser-eulock-panel .eulock-scope { padding-block: 3px; opacity: .85; }
+#eubrowser-eulock-panel .eulock-small { min-width: 200px; max-width: 320px; padding: 2px; gap: 0; font-size: .92em; }
+#eubrowser-eulock-panel .eulock-small .eulock-title { margin: 1px 8px 0; font-weight: 400; font-size: .85em; opacity: .6; text-align: end; }
+#eubrowser-eulock-panel .eulock-small .eulock-row { flex-direction: row; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: 4px; }
+#eubrowser-eulock-panel .eulock-small .eulock-name { flex: 0 1 auto; }
+#eubrowser-eulock-panel .eulock-small .eulock-user { flex: 1 1 0; min-width: 0; }
+#eubrowser-eulock-panel .eulock-small .eulock-search { margin: 2px 4px 2px; padding: 2px 6px; font-size: .92em; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); background: transparent; color: inherit; outline: none; }
+#eubrowser-eulock-panel .eulock-small .eulock-note { margin: 2px 8px; }
 .eulock-bar-tick { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 8px; }
 `;

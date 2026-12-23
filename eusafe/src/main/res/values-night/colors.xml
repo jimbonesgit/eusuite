@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The line eusafe shows in another app's form, on a phone in dark mode (see values/colors.xml). -->
+    <color name="fill_ground">#1F1A15</color>
+    <color name="fill_text">#E4DACD</color>
+    <color name="fill_quiet">#9A8878</color>
+</resources>

@@ -185,6 +185,30 @@ pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
    Release builds would not hold it. I recommend yes: it is the one test that would have caught 23 December, and
    every other phone-and-computer path of eusync has the same gap.
 
+**B21. Filling on the phone** (23 December, rebuilt after it failed on your phone; docs/EUSAFE.md §14.39; say
+"fine" or name the number):
+1. eubrowser's own passwords (Firefox's) are off on the phone only while eusafe is the phone's autofill service,
+   and a switch on eubrowser's Passwords page turns them either way for good. You said they should be off "when
+   eusafe for passwords is set up", so that is what is built. Should they be off for everybody always, also for
+   somebody without eusafe, who would then have no password saving in eubrowser until they switch it on? I
+   recommend as built.
+2. Firefox's own filling of cards and addresses in eubrowser on the phone is left on, as Firefox ships it. eusafe
+   fills cards and identities too. Should those be off in the same way? I recommend yes, as the next small piece;
+   not done today because you named passwords.
+3. To name the asking app truthfully and to notice two apps with one name, eusafe now sees which apps on the
+   phone can be opened (a line in its manifest; not a permission, nothing is asked, and eusafe has no internet).
+   Is that acceptable? I recommend yes: without it a name match cannot be offered safely. Say no and the name
+   rule goes; the verified link and the id rule stay.
+4. An unlock made for a fill keeps eusafe open for filling for 30 seconds after the prompt has gone (the same
+   half minute as leaving eusafe's own screen), so the password page after a user name page asks nothing more.
+   1Password keeps it for minutes. Should it be longer, or follow "Lock by itself after"? I recommend 30 seconds.
+5. A login that an older build remembered for an app holds the app's id only, without who signed it. It still
+   counts for that app. Should those be asked about once more, so that each is rebound to the app's signer? I
+   recommend yes at the next fill in that app; not built.
+6. On your Samsung, Samsung Pass may show beside eusafe. To take it out: Settings, General management, Passwords,
+   passkeys and autofill: choose eusafe as the preferred service and switch Samsung Pass off under additional
+   services. Tell me if anything of Samsung's still shows in a login box after that.
+
 B15 (sharing) and B17 (the fresh reader's attack) asked nothing more: they are in [the updates](FOR_JIM_UPDATES.md).
 
 ## 1. Decisions

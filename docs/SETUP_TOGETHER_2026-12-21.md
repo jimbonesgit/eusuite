@@ -94,8 +94,17 @@ tell which of the two filled:
 1. **Computer:** in eubrowser, open a site whose login you keep in eusafe, and click into its login box. The first time
    it asks **Fill your logins from eusafe?**: **Connect eusafe**, then **Allow** in eusafe's window. Your login shows
    under the box; a click fills it.
-2. **Phone:** in eubrowser, or in any app with a login (a bank, a shop), tap the user name box. eusafe's suggestion
-   shows (above the keyboard, or under the box, as the keyboard does it); tap it, then the PIN or finger.
+2. **Phone:** needs the builds from after 23 December (the one before filled nothing). In eubrowser, or in any
+   app with a login (a bank, a shop), tap the user name box. **Unlock eusafe** shows under the box or above the
+   keyboard; tap it. A small card comes up over the app you are in: finger, or eusafe's PIN. With one login for
+   the place it is filled at once; with several they are listed under the box, one line each, and a tap fills.
+   For the next half minute any login box shows your logins straight away. An app that has no login of its own
+   but carries the name of a site you have one for shows that login "suggested for this app": tap it, read what
+   eusafe says about the app, then **Fill this once**. Tell me what you see at each step, and whether Samsung
+   Pass or the keyboard puts anything of its own in the way (Settings, General management, Passwords, passkeys
+   and autofill: eusafe preferred, Samsung Pass off).
+   In eubrowser, Settings, Passwords should say **Save and fill passwords in eubrowser itself** is off because
+   eusafe fills; if it names passwords eubrowser still keeps, **Export for eusafe** brings them over.
 3. **Both ways:** change one password on the computer (an entry you can safely test with, or a new entry "Test", user
    "test", password "one"). Press nothing in eusync: eusafe asks it to carry at every save (eusync must be running
    on the computer, its tray icon showing). On the phone, close eusafe if it is open, open it and unlock: within

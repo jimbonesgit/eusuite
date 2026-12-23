@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eubrowser: its own password saving stands down where eusafe fills (layer/logins; laid by apply.py). -->
+<resources>
+    <string name="eubrowser_own_logins">Passwörter in eubrowser selbst speichern und ausfüllen</string>
+    <string name="eubrowser_own_logins_on">eubrowser fragt, ob Passwörter gespeichert werden sollen, füllt sie aus und schlägt sie vor.</string>
+    <string name="eubrowser_own_logins_off_eusafe">Aus, weil eusafe auf diesem Telefon die Passwörter ausfüllt. Einschalten, damit eubrowser es ebenfalls tut.</string>
+    <string name="eubrowser_own_logins_off">Aus. eubrowser speichert keine Passwörter, füllt keine aus und schlägt keine vor.</string>
+    <plurals name="eubrowser_own_logins_kept">
+        <item quantity="one">%1$d Passwort liegt noch in eubrowser</item>
+        <item quantity="other">%1$d Passwörter liegen noch in eubrowser</item>
+    </plurals>
+    <string name="eubrowser_own_logins_kept_about">Früher hier gespeichert. Für eusafe exportieren oder entfernen.</string>
+    <string name="eubrowser_own_logins_kept_dialog">Nichts wird entfernt, ohne dass Sie es verlangen. Der Export schreibt eine einzige Datei mit allen Passwörtern, lesbar für jeden, der sie öffnet: in eusafe einlesen (Einstellungen, Passwörter übernehmen), danach die Datei löschen.</string>
+    <string name="eubrowser_own_logins_export">Exportieren</string>
+    <string name="eubrowser_own_logins_remove">Aus eubrowser entfernen</string>
+    <string name="eubrowser_own_logins_remove_sure">Alle Passwörter, die eubrowser auf diesem Telefon aufbewahrt, werden entfernt. Exportieren Sie sie vorher, wenn sie sonst nirgends sind. Werden Passwörter mit einem Mozilla-Konto synchronisiert, schalten Sie das zuerst aus, sonst kommen sie zurück.</string>
+    <plurals name="eubrowser_own_logins_exported">
+        <item quantity="one">%1$d Passwort in die Datei geschrieben</item>
+        <item quantity="other">%1$d Passwörter in die Datei geschrieben</item>
+    </plurals>
+    <string name="eubrowser_own_logins_export_failed">Die Datei konnte nicht geschrieben werden. Nichts wurde geändert.</string>
+</resources>

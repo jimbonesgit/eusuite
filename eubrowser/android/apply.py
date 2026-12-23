@@ -579,6 +579,7 @@ def main(src):
                         ?.takeUnless { !sessionTranslationsState.isTranslated && sameLanguage(it.code, reading?.code) }
 """)
     tide(app, edit)
+    logins(app, edit)
     print("eubrowser layer laid over", os.path.relpath(app))
 
 
@@ -639,6 +640,79 @@ def tide(app, edit):
          '            android:exported="true"\n'
          '            android:permission="com.eumeter.permission.FAMILY_SEAM" />\n\n'
          '        <provider\n            android:name=".components.LensFileProvider"\n')
+
+def logins(app, edit):
+    """PASSWORDS ARE EUSAFE'S ON THE PHONE (Jim, 2026-12-23, from his phone: "eubrowser lsited as an option for autofill
+    on android - why? thats a eusafe job", and a password "not in eusafe" filled in by itself with Firefox's own
+    suggestions "forced in my way ... which i explicitly asked to be not on when eusafe for passwords is set up").
+    Until this date the phone's layer set nothing here: Firefox's own saving, filling and suggesting ran as shipped.
+      1. eubrowser is no autofill service: Firefox's service (which fills OTHER apps from Firefox's logins) leaves the
+         manifest, and its switch "Autofill in other apps" leaves Settings. The family's filler is eusafe.
+      2. Firefox's own saving, filling, suggestions and password generation stand down where eusafe is the phone's
+         autofill service, unless the person chose otherwise with the one new switch on Settings › Passwords
+         (layer/logins/EubrowserOwnLoginsRule.kt, tests/own_logins_test.sh). The choice is a setting of ours that no
+         earlier eubrowser wrote, so an update takes nobody's Firefox defaults for a choice.
+      3. What is already kept in eubrowser is never removed by this: the same page says how many passwords are still
+         kept there, exports them for eusafe's "Bring in passwords", and removes them only when asked.
+    Cards and addresses are left as Firefox ships them: GeckoView hands a form without a password box to no autofill
+    service (docs/EUSAFE.md §14.13, 9a), so nobody else would fill them."""
+    ours = os.path.join(here, "layer", "logins")
+    main_ = os.path.join(app, "src", "main")
+    for name in ("EubrowserOwnLoginsRule.kt", "EubrowserOwnLogins.kt"):
+        shutil.copyfile(os.path.join(ours, name), os.path.join(main_, "java/org/mozilla/fenix/settings/logins", name))
+    for values in ("values", "values-de", "values-fr", "values-ja"):
+        shutil.copyfile(os.path.join(ours, "res", values, "eubrowser_own_logins_strings.xml"), os.path.join(main_, "res", values, "eubrowser_own_logins_strings.xml"))
+    print("  · passwords are eusafe's: our files laid")
+    edit("src/main/AndroidManifest.xml", "no autofill service of eubrowser's own",
+         '        <service android:name=".autofill.AutofillService"\n'
+         '            android:exported="true"\n'
+         '            android:label="@string/app_name"\n'
+         '            android:permission="android.permission.BIND_AUTOFILL_SERVICE">\n'
+         '            <intent-filter>\n'
+         '                <action android:name="android.service.autofill.AutofillService"/>\n'
+         '            </intent-filter>\n'
+         '            <meta-data\n'
+         '                android:name="android.autofill"\n'
+         '                android:resource="@xml/autofill_configuration" />\n'
+         '        </service>\n',
+         '        <!-- eubrowser: Firefox\'s autofill service is not offered. The family\'s filler is eusafe (apply.py, logins). -->\n')
+    java = "src/main/java/org/mozilla/fenix/"
+    edit(java + "FenixApplication.kt", "no autofill service: nothing to switch on or off",
+         "        val service = ComponentName(this, AutofillService::class.java)\n",
+         "        val service = ComponentName(this, AutofillService::class.java)\n"
+         "        // eubrowser: the service is not in the manifest (apply.py, logins); asking Android about it would throw\n"
+         "        if (runCatching { packageManager.getServiceInfo(service, 0) }.isFailure) return\n")
+    edit("src/main/res/xml/logins_preferences.xml", "no 'Autofill in other apps'",
+         '    <mozilla.components.feature.autofill.preference.AutofillPreference\n'
+         '        android:key="@string/pref_key_android_autofill"\n'
+         '        android:title="@string/preferences_android_autofill"\n'
+         '        android:summary="@string/preferences_android_autofill_description" />\n', '')
+    auth = java + "settings/logins/fragment/SavedLoginsAuthFragment.kt"
+    edit(auth, "no 'Autofill in other apps' (its row's update)",
+         "        requirePreference<AutofillPreference>(R.string.pref_key_android_autofill).apply {\n"
+         "            update()\n"
+         "        }\n\n", "")
+    edit(auth, "no 'Autofill in other apps' (import)", "import mozilla.components.feature.autofill.preference.AutofillPreference\n", "")
+    edit(auth, "eubrowser's own passwords: the switch and what is still kept",
+         "        setPreferencesFromResource(R.xml.logins_preferences, rootKey)\n",
+         "        setPreferencesFromResource(R.xml.logins_preferences, rootKey)\n"
+         "        org.mozilla.fenix.settings.logins.EubrowserOwnLogins.settings(this) // eubrowser (layer file)\n")
+    settings = java + "utils/Settings.kt"
+    gate = "org.mozilla.fenix.settings.logins.EubrowserOwnLogins.on(appContext, preferences)"
+    edit(settings, "Firefox's own saving of passwords stands down where eusafe fills",
+         "    var shouldPromptToSaveLogins by\n",
+         "    // eubrowser: Firefox's own value is kept as it was; what the app acts on also asks who keeps the passwords (layer/logins)\n"
+         "    var shouldPromptToSaveLogins: Boolean\n"
+         f"        get() = eubrowserFirefoxSaveLogins && {gate}\n"
+         "        set(value) { eubrowserFirefoxSaveLogins = value }\n\n"
+         "    private var eubrowserFirefoxSaveLogins by\n")
+    edit(settings, "Firefox's own filling of passwords stands down where eusafe fills",
+         "    var shouldAutofillLogins by\n",
+         "    var shouldAutofillLogins: Boolean\n"
+         f"        get() = eubrowserFirefoxAutofillLogins && {gate}\n"
+         "        set(value) { eubrowserFirefoxAutofillLogins = value }\n\n"
+         "    private var eubrowserFirefoxAutofillLogins by\n")
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 2: sys.exit(__doc__)

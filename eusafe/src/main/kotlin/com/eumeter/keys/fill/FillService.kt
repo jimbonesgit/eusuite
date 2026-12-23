@@ -6,30 +6,26 @@ import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
-import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
-import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
-import android.view.autofill.AutofillId
-import android.widget.RemoteViews
-import com.eumeter.keys.R
 import com.eumeter.keys.core.Forms
 
 /**
  * eusafe as Android's autofill service — switched on only by the person, in
  * Android's settings (eusafe's Settings has the button).
  *
- * It never opens the vault itself. A fill request is answered with ONE
- * suggestion, "Fill with eusafe" (where a box asks for a new password,
- * "eusafe: fill, or suggest a password"), whose tap opens [FillActivity]: unlock
- * there, pick (or have a password suggested), filled. So a locked eusafe reveals nothing — not even whether
- * it holds a login for the asking app or site. A save request is handed to
- * the same activity, which asks to unlock before anything is written.
+ * It never opens the vault itself. LOCKED, a fill request is answered with one line, "Unlock eusafe", whose tap
+ * brings eusafe's small unlock up OVER the app the person is in ([FillActivity]); so a locked eusafe reveals
+ * nothing, not even whether it holds a login for the asking app or site. OPEN (the person unlocked for a fill, or
+ * in eusafe itself, within the last half minute: [FillOpen]), it is answered with the place's own logins as lines
+ * of Android's own list under the box or in the keyboard's strip, which the tap on one fills ([FillPlan],
+ * [FillOffers]; 2026-12-23, docs/EUSAFE.md §14.39). A save request is handed to the same activity, which asks to
+ * unlock before anything is written.
  *
- * Identities and cards (2026-12-15, docs/EUSAFE.md §14.7) go the same way: a
+ * Identities and cards (2026-12-15, docs/EUSAFE.md §14.7): a
  * screen with boxes that SAY they are an address's or a card's (and no
- * password box, but for a person who is in a card's box) gets the same one suggestion; the pick is behind the unlock;
- * a typed card or address is offered through Android's own save question.
+ * password box, but for a person who is in a card's box) gets one line that opens eusafe's sheet; the pick is behind
+ * the unlock; a typed card or address is offered through Android's own save question.
  */
 class FillService : AutofillService() {
 
@@ -39,42 +35,16 @@ class FillService : AutofillService() {
         if (form.isEmpty || form.packageName == packageName) return callback.onSuccess(null)
 
         // WHICH SITE OR APP ASKS, AND WHICH BOXES, STAY IN THIS PROCESS (2026-12-15, docs/EUSAFE.md §14.12): the
-        // intent below must be one the system can add to (the screen's structure), so nothing the sheet decides
-        // by is read from it. It carries a number; what the number stands for is kept here ([FillStash]), as a
-        // sign-in waiting to be saved always was ([SaveStash]).
-        val intent = Intent(this, FillActivity::class.java)
-            .putExtra(FillActivity.EXTRA_MODE, FillActivity.MODE_FILL)
-            .putExtra(FillActivity.EXTRA_FILL_TOKEN, FillStash.put(form))
-        // MUTABLE: the system adds the screen's structure to this intent when it fires.
-        val sender = PendingIntent.getActivity(this, request.id, intent,
-            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
-
-        val response = FillResponse.Builder()
-            .setAuthentication(form.allIds.toTypedArray(), sender,
-                presentation(getString(if (form.fresh.isNotEmpty()) R.string.fill_or_suggest else R.string.fill_with_eusafe)))
-        if (form.passwords.isNotEmpty()) {
-            val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.usernames.isNotEmpty()) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
-            response.setSaveInfo(SaveInfo.Builder(type, form.passwords.toTypedArray<AutofillId>())
-                .apply { if (form.usernames.isNotEmpty()) setOptionalIds(form.usernames.toTypedArray()) }
-                .build())
-        } else if (form.hasForms) {
-            // Android asks "Save to eusafe?" only when the box named here was filled in by the person: the card's number,
-            // or the address's first line (its postcode where there is no such box). Everything else comes along if typed.
-            val number = form.card.filter { it.name == "cc-number" }.map { it.id }
-            val street = listOf("street-address", "address-line1", "address-streetname", "postal-code").firstNotNullOfOrNull { n -> form.identity.firstOrNull { it.name == n }?.id }
-            val (type, needed) = when {
-                number.isNotEmpty() -> SaveInfo.SAVE_DATA_TYPE_CREDIT_CARD to listOf(number.first())
-                street != null -> SaveInfo.SAVE_DATA_TYPE_ADDRESS to listOf(street)
-                else -> 0 to emptyList()
-            }
-            if (needed.isNotEmpty()) {
-                val rest = (form.card + form.identity).map { it.id }.filter { it !in needed }
-                response.setSaveInfo(SaveInfo.Builder(type, needed.toTypedArray<AutofillId>())
-                    .apply { if (rest.isNotEmpty()) setOptionalIds(rest.toTypedArray()) }
-                    .build())
-            }
-        }
-        callback.onSuccess(response.build())
+        // intents of the lines must be ones the system can add to (the screen's structure), so nothing the sheet
+        // decides by is read from them. They carry two numbers; what the numbers stand for is kept here
+        // ([FillStash]), as a sign-in waiting to be saved always was ([SaveStash]).
+        val inline = request.inlineSuggestionsRequest?.let { r -> r.inlinePresentationSpecs.take(r.maxSuggestionCount.coerceAtLeast(1)) }.orEmpty()
+        // (what Android says of the asking app, for an app with no login of its own: never asked for a page in a browser)
+        val model = FillOpen.open()
+        val app = if (form.webDomain == null && !form.unproven) runCatching { Apps.read(this, form.packageName, twins = model != null) }.getOrNull() else null
+        val asked = Asked(form, inline, app)
+        asked.offers = FillOffers.offers(this, asked, model?.vault) { model?.byUse(it) ?: it }
+        callback.onSuccess(FillOffers.response(this, asked, FillStash.put(asked), asked.offers, model?.vault))
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
@@ -99,36 +69,72 @@ class FillService : AutofillService() {
         val intent = Intent(this, FillActivity::class.java)
             .putExtra(FillActivity.EXTRA_MODE, FillActivity.MODE_SAVE)
             .putExtra(FillActivity.EXTRA_SAVE_TOKEN, token)
-        val sender = PendingIntent.getActivity(this, token, intent,
+        val sender = PendingIntent.getActivity(this, -token, intent,   // (below nought: the fill lines' numbers are above it, FillOffers)
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE).intentSender
         callback.onSuccess(sender)
     }
 
-    private fun presentation(text: String) = RemoteViews(packageName, R.layout.fill_item).apply {
-        setTextViewText(R.id.fill_text, text)
-    }
 }
 
 /**
- * What a "Fill with eusafe" suggestion stands for: the screen's boxes and the site or app that asks ([Form]), kept
- * in this process under a number. The suggestion's intent carries only the number. A suggestion can be tapped more
- * than once, so it is read and not taken; a few of the latest are kept, for ten minutes.
+ * What the lines of one answer stand for: the screen's boxes, the site or app that asks and the lines themselves
+ * ([Asked]), kept in this process under a number. A line's intent carries only that number and the line's place in
+ * the list, and who asked under eusafe's seal ([FillSeal]). A line can be tapped more than once, so it is read and
+ * not taken; a few of the latest are kept, for ten minutes. Android may end this process before the tap: the sheet
+ * then reads the screen again ([FillActivity]).
  */
 object FillStash {
-    private class Kept(val form: Form, val at: Long)
+    private class Kept(val asked: Asked, val at: Long)
     private val kept = LinkedHashMap<Int, Kept>()
-    private var next = 1
+    // (a number of this process's own, begun at random: one made before eusafe's process was ended is not met again by chance)
+    private var next = 1 + java.security.SecureRandom().nextInt(1 shl 24)
 
-    @Synchronized fun put(form: Form): Int {
+    @Synchronized fun put(asked: Asked): Int {
         val now = System.currentTimeMillis()
         kept.entries.removeAll { now - it.value.at > 10 * 60_000 }
         while (kept.size >= 16) kept.remove(kept.keys.first())
         val token = next++
-        kept[token] = Kept(form, now)
+        kept[token] = Kept(asked, now)
         return token
     }
 
-    @Synchronized fun get(token: Int): Form? = kept[token]?.takeIf { System.currentTimeMillis() - it.at <= 10 * 60_000 }?.form
+    @Synchronized fun get(token: Int): Asked? = kept[token]?.takeIf { System.currentTimeMillis() - it.at <= 10 * 60_000 }?.asked
+}
+
+/**
+ * THE VAULT, OPEN FOR FILLING (2026-12-23, docs/EUSAFE.md §14.39). Until this date every fill had a model of its
+ * own that was thrown away with its sheet: an unlock for each box, and nothing to show before one. Now the model
+ * behind the fill prompt is this process's, as eusafe's own screen's is ([com.eumeter.keys.Held]), and it follows
+ * the SAME rule: out of sight for more than [LockModel.HIDDEN_GRACE_MS] (half a minute) it locks, by the model's own
+ * timer. "In sight" is the prompt or sheet itself, so an unlock made for one fill serves the next box for half a
+ * minute and no longer; the password page after a username page is the case it is for. It opens no wider than the
+ * main screen: the same model class, the same PIN, fingerprint and waits after wrong tries, no quick-unlock offers.
+ *
+ * eusafe's own screen coming up closes it ([close]): a person who opens eusafe to lock it has locked all of it.
+ * An eusafe that is open on its own screen (within its own grace) serves a fill as well ([open]).
+ */
+object FillOpen {
+    private var platform: com.eumeter.keys.AndroidPlatform? = null
+    private var model: com.eumeter.keys.ui.LockModel? = null
+
+    /** The fill prompt's model, with [activity] as the screen its fingerprint prompt shows on. */
+    fun attach(activity: androidx.activity.ComponentActivity): com.eumeter.keys.ui.LockModel {
+        val p = platform ?: com.eumeter.keys.AndroidPlatform(activity.applicationContext).also { platform = it }
+        p.activity = activity
+        val m = model ?: com.eumeter.keys.ui.LockModel(p, kotlinx.coroutines.MainScope(), clock = android.os.SystemClock::elapsedRealtime, offersQuick = false)
+            .also { model = it; it.start() }
+        // What didn't happen (a chooser that won't open) is said on the sheet, and stays until put away.
+        p.problem = { m.fail(it) }
+        return m
+    }
+
+    fun detach(activity: androidx.activity.ComponentActivity) { if (platform?.activity === activity) platform?.activity = null }
+
+    /** A vault that is open right now and may be offered from: the fill prompt's own, else eusafe's own screen's. Main thread. */
+    fun open(): com.eumeter.keys.ui.LockModel? = model?.takeIf { it.isOpen } ?: com.eumeter.keys.Held.open()
+
+    /** eusafe's own screen came up: what was opened for filling is locked. */
+    fun close() { model?.takeIf { it.isOpen }?.lock() }
 }
 
 /** A login, a card or an address waiting to be saved until the sheet opens, which is at once: kept two minutes at the most, in memory only. */

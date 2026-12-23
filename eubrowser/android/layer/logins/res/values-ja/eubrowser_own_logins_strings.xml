@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eubrowser: its own password saving stands down where eusafe fills (layer/logins; laid by apply.py). -->
+<resources>
+    <string name="eubrowser_own_logins">eubrowser 自体でパスワードを保存・入力する</string>
+    <string name="eubrowser_own_logins_on">eubrowser がパスワードの保存を確認し、入力し、候補を表示します。</string>
+    <string name="eubrowser_own_logins_off_eusafe">オフ。この電話では eusafe がパスワードを入力します。eubrowser にも任せるにはオンにしてください。</string>
+    <string name="eubrowser_own_logins_off">オフ。eubrowser はパスワードを保存せず、入力も候補表示もしません。</string>
+    <plurals name="eubrowser_own_logins_kept">
+        <item quantity="other">%1$d 件のパスワードがまだ eubrowser に保存されています</item>
+    </plurals>
+    <string name="eubrowser_own_logins_kept_about">以前ここに保存されたものです。eusafe 用に書き出すか、削除できます。</string>
+    <string name="eubrowser_own_logins_kept_dialog">求めない限り何も削除されません。書き出しでは、すべてのパスワードを含むファイルが 1 つ作られ、開いた人は誰でも読めます。eusafe（設定、パスワードを取り込む）で取り込んだら、そのファイルを削除してください。</string>
+    <string name="eubrowser_own_logins_export">書き出す</string>
+    <string name="eubrowser_own_logins_remove">eubrowser から削除</string>
+    <string name="eubrowser_own_logins_remove_sure">この電話の eubrowser に保存されているパスワードをすべて削除します。ほかに無い場合は先に書き出してください。Mozilla アカウントでパスワードを同期している場合は、先に同期をオフにしないと戻ってきます。</string>
+    <plurals name="eubrowser_own_logins_exported">
+        <item quantity="other">%1$d 件のパスワードをファイルに書き出しました</item>
+    </plurals>
+    <string name="eubrowser_own_logins_export_failed">ファイルを書き込めませんでした。何も変更されていません。</string>
+</resources>

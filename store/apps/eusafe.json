@@ -213,7 +213,10 @@
  },
  "notyet": [
   "No outside expert has reviewed its security yet.",
-  "Filling in apps, and passkeys, have not been tried on a real phone.",
+  "Filling on the phone failed on a real phone on 23 December. It is rebuilt and has been seen working on an emulator only, in an app and in Chrome; not yet in eubrowser, on a real phone, with a fingerprint or with Samsung's keyboard.",
+  "On a Samsung phone, Samsung Pass may offer beside eusafe until it is switched off in the phone's settings (Passwords, passkeys and autofill).",
+  "Where the phone is short of memory and closes eusafe between two boxes, the second box asks you to unlock again.",
+  "Passkeys have not been tried on a real phone.",
   "On the computer passkeys work in eubrowser only.",
   "Sharing and importing are new and little tried. Keep your old password manager until you have checked what came over.",
   "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password.",
@@ -262,6 +265,12 @@
   {
    "date": "2026-12-23",
    "items": [
+    "Filling on the phone is rebuilt. Tried on a real phone on 23 December it opened eusafe's whole screen and then filled nothing; it had never worked.",
+    "Now: tap a login box, tap Unlock eusafe, and a small card comes up over the app you are in, for your fingerprint or PIN. One login is filled at once; several are listed under the box, one line each, and a tap fills.",
+    "Unlocked within the last half minute, your logins show under the box straight away, so the password page after a user name page asks nothing more. Search eusafe is always the last line.",
+    "The line under a login box is now readable on a light and on a dark phone, and can show in the keyboard's strip where the keyboard asks for it.",
+    "An app with no login of its own is offered the login of the site it plainly belongs to, marked suggested for this app. It is never filled by itself: eusafe first shows the app's real name, its id and where it was installed from.",
+    "Fill and remember this app keeps the app with the login, by its id and its signer. Not for this app stops the suggestion.",
     "Getting in on a new device without the 24 words now goes through by itself. Before, each step waited until you pressed Quick sync in eusync. If eusync on a device does not answer or has not finished, the page now says so and what to press. Not yet tried on a real phone.",
     "A password you change is now sent to your other devices at once, and what they changed is fetched when you unlock eusafe. Before, each waited for eusync's next sync, or for Quick sync pressed on both. It needs eusync running with your record; without it nothing is asked and nothing is shown.",
     "On the computer, eusafe never runs out of sight any more. While it stays for eubrowser, the SSH agent or the terminal command, its icon is in the tray, with Open and Quit in its menu. Before, closing the window left it running with nothing on screen.",

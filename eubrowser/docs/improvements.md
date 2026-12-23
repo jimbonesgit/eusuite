@@ -905,3 +905,39 @@ bars; nothing of Firefox's own theme is touched. Seen on the emulator in both ph
 `#0D0A08`, then the dark home. In 3 of those 6 starts the engine ended itself a few seconds later (a native crash;
 the emulator runs the arm64 engine by translation); the build of before was not run beside it. Not tried on a real
 phone.
+
+APPLIED 2026-12-23 (Jim, from his phone: "eubrowser lsited as an option for autofill on android - why? thats a eusafe
+job, eubrowser shouldnt get that permission?", and a password "not in eusafe" filled in by itself with "the eubrowser or
+firefox auto password fill suggestions forced in my way ... which i explicitly asked to be not on when eusafe for
+passwords is set up"). Until this date the phone's layer set nothing about passwords: Firefox's own saving ("Ask to
+save"), filling ("Autofill in eubrowser"), suggestions under a box, its strong-password offer and its Android autofill
+service all ran as Mozilla ships them. The desktop's stand-down (docs/EUSAFE.md §14, 2026-12-14) never had a phone half.
+`android/apply.py` `logins()`, with `android/layer/logins/`:
+
+- **eubrowser is no autofill service.** Firefox's `AutofillService` (it fills OTHER apps from Firefox's saved logins)
+  leaves the manifest, and its row "Autofill in other apps" leaves Settings › Passwords. Android no longer lists
+  eubrowser under "Autofill service". `android/tests/apk_test.sh` reads the built APK and fails if it declares an
+  autofill service or a credential (passkey) provider; it takes any family APK, and only eusafe may declare either.
+  A phone on which someone had chosen eubrowser there finds that place empty after the update, until a service is chosen.
+- **Firefox's own saving, filling, suggestions and password generation stand down where eusafe is the phone's autofill
+  service**, unless the person chose otherwise. One new switch, first on Settings › Passwords: "Save and fill
+  passwords in eubrowser itself". It is a setting of ours (`eubrowser_own_logins`) that no earlier eubrowser wrote, so
+  after the update nobody is taken to have chosen "on" merely because Firefox's own switches stood at their defaults
+  (Firefox writes those defaults to disk when its page is only looked at, so they could not be read as a choice).
+  Never touched: off exactly where Android's chosen autofill service is `com.eumeter.keys`, and as Firefox ships it
+  on a phone without eusafe filling ("not all users will be eusafe users"). Touched: the person's, for good. The
+  rule: `layer/logins/EubrowserOwnLoginsRule.kt`, run on the computer by `tests/own_logins_test.sh`. Firefox's two
+  own settings keep their values and are greyed while the switch is off; `Settings.shouldPromptToSaveLogins` and
+  `shouldAutofillLogins`, which every use in the app reads, answer false then. The engine's own `signon.autofillForms`
+  follows at the next start of eubrowser.
+- **Nothing already saved is removed.** The same page says "N passwords are still kept in eubrowser" when there are
+  any, with Export (the phone's lock is asked first; one CSV in the shape Firefox's own export writes, which eusafe's
+  "Bring in passwords" reads) and, separately and only when asked, "Remove from eubrowser". With passwords synced to
+  a Mozilla account the removal is of this phone's copy and sync brings them back: said in the question.
+- **Where the unasked password came from.** With eusafe not yet unlocked nothing of eusafe's is ever filled; a login
+  that goes into a page by itself in eubrowser is Firefox's own store: saved in eubrowser on that phone earlier
+  ("Save login?" answered yes), or brought by a Mozilla account with passwords synced. It is filled without a tap
+  because that is what Firefox's "Autofill in eubrowser" does. eusafe's "Save in eusafe?" then came from Android,
+  which asks the autofill service to save what a form was sent with, whoever typed it.
+- **Left as Firefox ships them:** cards and addresses. GeckoView hands a form without a password box to no autofill
+  service (docs/EUSAFE.md §14.13, 9a), so on the phone nobody else would fill them.

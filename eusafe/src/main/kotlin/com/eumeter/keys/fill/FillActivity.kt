@@ -10,14 +10,28 @@ import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
-import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import com.eumeter.keys.ui.EusafeMark
+import com.eumeter.keys.ui.IconLabel
+import com.eumeter.keys.ui.SecretField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,9 +59,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.eumeter.keys.AndroidPlatform
 import com.eumeter.keys.MainActivity
-import com.eumeter.keys.R
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.EntryVersion
@@ -70,39 +82,66 @@ import com.eumeter.keys.ui.matches
 import com.eumeter.keys.ui.Page
 import com.eumeter.keys.ui.Section
 import com.eumeter.keys.ui.Warning
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
 import com.eumeter.look.EuShapes
 
 /**
- * The only place autofill touches the vault: unlock (fingerprint / eusafe's
- * PIN or passphrase / words), then pick a login to fill, or confirm a login to save.
- * Opened by the system for [FillService]; never on its own.
- * The same for a card or an identity (docs/EUSAFE.md §14.7): pick one to fill, or confirm one to save.
+ * The only place autofill touches the vault's lock, and it comes up OVER the app the person is in (2026-12-23,
+ * docs/EUSAFE.md §14.39): a small card at the foot of the screen to unlock (the fingerprint prompt at once where one is
+ * set; eusafe's PIN or passphrase), then, by the line that was tapped ([FillPlan]):
+ *  - "Unlock eusafe": the one login of the place is filled; several go back to Android as lines of its own list
+ *    under the box; none, or a fill that wants a word first, shows eusafe's sheet here;
+ *  - a suggested login for an app ([AppSites]): a card that names the app as Android knows it, before anything goes in;
+ *  - "Search eusafe", a new password to suggest, a card or an identity: eusafe's sheet, over the lower part of the screen.
+ * Confirming a login to save keeps the whole screen. Opened by the system for [FillService]; never on its own.
+ *
+ * Until this date it was eusafe's whole screen for every fill, it answered Android with one login where Android
+ * takes a list (so nothing was ever filled), and its line under the box was drawn in a colour the list does not have.
  */
 class FillActivity : ComponentActivity() {
-    private val scope = MainScope()
-    private lateinit var model: LockModel
+    private lateinit var own: LockModel
+    /** The model this sheet reads: eusafe's own screen's while that is open, else the fill prompt's own ([FillOpen]). */
+    private var model by mutableStateOf<LockModel?>(null)
+    /** The person unlocked eusafe on this prompt (and not before it came up): [FillPlan.after]. */
+    private var unlockedHere = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
-        val platform = AndroidPlatform(this)
-        model = LockModel(platform, scope, clock = android.os.SystemClock::elapsedRealtime, offersQuick = false).also { it.start() }
-        // What didn't happen (a chooser that won't open) is said on this sheet, and stays until put away.
-        platform.problem = { model.fail(it) }
         val save = if (intent.getStringExtra(EXTRA_MODE) == MODE_SAVE) {
             SaveStash.take(intent.getIntExtra(EXTRA_SAVE_TOKEN, -1)) ?: run { finish(); return }
         } else null
-        // WHICH SITE OR APP ASKS, AND WHICH BOXES: never read from the intent (the system can add to it, so it is not
-        // ours alone), always from what the service kept in this process under the intent's number ([FillStash];
-        // docs/EUSAFE.md §14.12). Gone (eusafe was closed meanwhile): nothing is offered, and that is said.
-        val form = if (save == null) FillStash.get(intent.getIntExtra(EXTRA_FILL_TOKEN, -1)) ?: run {
-            android.widget.Toast.makeText(this, "eusafe was closed meanwhile. Tap the box again to fill.", android.widget.Toast.LENGTH_LONG).show()
+        // the bars over another app's screen under eusafe's shade: light icons; the save screen's follow eusafe's own look
+        com.eumeter.look.euBarsAtStart(this)
+        // WHICH SITE OR APP ASKS, WHICH BOXES AND WHICH LINE WAS TAPPED: what the service kept in this process under the
+        // intent's two numbers ([FillStash]; docs/EUSAFE.md §14.12), and only where it is about the app and site the
+        // line was made for ([FillSeal]: sealed with a key of eusafe's own, so nothing the app being filled can add
+        // to the intent counts).
+        // ANDROID ENDS A PROCESS NOBODY LOOKS AT, on a phone short of memory within seconds (seen 2026-12-23): what
+        // was kept is then gone while the line still stands under the box. The screen is then read again from what
+        // Android hands over with the tap, and counts only if it is the sealed app and site; the tap then unlocks
+        // and lists again. So a forged screen can say nothing but which of the asking app's own boxes to fill.
+        @Suppress("DEPRECATION")
+        val structure = runCatching { intent.getParcelableExtra<android.app.assist.AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE) }.getOrNull()
+        val who = if (save == null) FillSeal.read(this, intent) else null
+        val kept = who?.let { w -> FillStash.get(intent.getIntExtra(EXTRA_FILL_TOKEN, -1))?.takeIf { w.isFor(it.form) } }
+        val first = kept ?: who?.let { w ->
+            structure?.let { st -> runCatching { FormParser.parse(st) { Browsers.isBrowser(this, it) } }.getOrNull() }
+                ?.takeIf { !it.isEmpty && w.isFor(it) }?.let { Asked(it, emptyList(), null) }
+        }
+        val offer = if (kept != null) kept.offers.getOrNull(intent.getIntExtra(EXTRA_OFFER, -1))
+            else first?.let { FillPlan.Offer(if (intent.getStringExtra(EXTRA_MODE) == MODE_FILL) FillPlan.Kind.SHEET else FillPlan.Kind.UNLOCK, "") }
+        // (the asking app as Android says it now, with the other installed apps of its name counted: the service leaves that out while eusafe is locked)
+        val asked = first?.let { a ->
+            Asked(a.form, a.inline, if (a.form.webDomain == null && !a.form.unproven) runCatching { Apps.read(this, a.form.packageName) }.getOrNull() else null).also { it.offers = a.offers }
+        }
+        if (save == null && (asked == null || offer == null || offer.kind == FillPlan.Kind.LOGIN)) {
+            android.widget.Toast.makeText(this, "That screen changed. Tap the box again to fill.", android.widget.Toast.LENGTH_LONG).show()
             finish(); return
-        } else null
+        }
+        own = FillOpen.attach(this)
+        model = com.eumeter.keys.Held.open() ?: own
+        val form = asked?.form
         val users = form?.usernames.orEmpty()
         val passwords = form?.passwords.orEmpty()
         val domain = save?.webDomain ?: form?.webDomain
@@ -114,8 +153,6 @@ class FillActivity : ComponentActivity() {
         // password can be suggested. The username already typed on that screen, for "Save as a login".
         val fresh = form?.fresh.orEmpty()
         val rules = form?.rules ?: SiteRules()
-        @Suppress("DEPRECATION")
-        val structure = runCatching { intent.getParcelableExtra<android.app.assist.AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE) }.getOrNull()
         val typedUser = runCatching { structure?.let { st -> users.firstNotNullOfOrNull { FormParser.valueOf(st, it) } } }.getOrNull().orEmpty()
         // The boxes of a card and of an identity on that screen (FormParser; none beside a password box).
         // LOOKED AT AGAIN at the pick (docs/EUSAFE.md §14.13): Android hands the screen's structure over with the tap; a box
@@ -132,72 +169,145 @@ class FillActivity : ComponentActivity() {
         val cardBoxes = still(form?.card.orEmpty(), again); val identityBoxes = still(form?.identity.orEmpty(), again)
         val formsGone = form != null && form.hasForms && cardBoxes.isEmpty() && identityBoxes.isEmpty() && passwords.isEmpty() && users.isEmpty()
         if (formsGone) { android.widget.Toast.makeText(this, "That screen changed. Tap the box again to fill.", android.widget.Toast.LENGTH_LONG).show(); finish(); return }
+        val where = Matching.label(domain, pkg).let { w -> if (domain == null) asked?.app?.label?.takeIf { it.isNotBlank() } ?: w else w }
 
         // eusafe's theme choice (dark unless chosen otherwise), as in the app itself
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
+            // A PROMPT NOBODY CAN DRAW OVER: a tap that came through another app's window drawn over this one is not taken.
+            val view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.SideEffect { view.filterTouchesWhenObscured = true }
             // What was typed into "Save this login?" is held here, above the screens: the sheet locking (30 s away)
             // swaps the screen for the lock and back, and the typing used to be gone. Memory only, never saved state.
             val saveEdits = remember { mutableStateOf<List<String>?>(null) }
             // Suggesting a password (null = the list of logins). Opened by itself where the screen asks for a new
             // password and eusafe has nothing for it yet; otherwise from the list's "Suggest a password".
             var suggesting by remember { mutableStateOf<Boolean?>(null) }
-            // the bars' icons follow eusafe's own dark or light from the first frame (eu-look EuBars)
-            com.eumeter.look.EuBars(this@FillActivity, com.eumeter.look.euDark())
+            // What the open vault shows here: nothing yet (decided once it is open), eusafe's sheet, or a suggested login's card.
+            var stage by remember { mutableStateOf<Stage?>(null) }
+            val m = model ?: return@setContent
+            // eusafe's own screen's vault locked meanwhile (its half minute away is over): the fill prompt's own takes over, locked.
+            if (m !== own && !m.isOpen) androidx.compose.runtime.SideEffect { model = own }
             EuLockTheme {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.safeDrawingPadding().fillMaxSize()) {
-                        when (model.screen) {
-                            LockModel.Screen.Locked -> LockedScreen(model)
-                            LockModel.Screen.Open ->
-                                if (save?.typed != null) FormSaveScreen(model, save, save.typed, onDone = ::finish)
-                                else if (save != null) SaveScreen(model, save, saveEdits, onDone = ::finish)
-                                else if (passwords.isEmpty() && (cardBoxes.isNotEmpty() || identityBoxes.isNotEmpty()))
-                                    FormPickScreen(model, domain, pkg, cardBoxes, identityBoxes, form?.formPlace, form?.formInside, unproven,
-                                        onFill = { e -> fillForm(e, if (e.kind == Forms.CARD) cardBoxes else identityBoxes, structure) }, onCancel = ::finish)
+                if (save != null) {
+                    // the bars' icons follow eusafe's own dark or light from the first frame (eu-look EuBars)
+                    com.eumeter.look.EuBars(this@FillActivity, com.eumeter.look.euDark())
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.safeDrawingPadding().fillMaxSize()) {
+                            when (m.screen) {
+                                LockModel.Screen.Locked -> LockedScreen(m)
+                                LockModel.Screen.Open ->
+                                    if (save.typed != null) FormSaveScreen(m, save, save.typed, onDone = ::finish)
+                                    else SaveScreen(m, save, saveEdits, onDone = ::finish)
+                                LockModel.Screen.Loading -> {}
+                                else -> NotReady(m.screen == LockModel.Screen.Damaged, full = true)
+                            }
+                            Notice(m)
+                        }
+                    }
+                    return@EuLockTheme
+                }
+                asked!!; form!!; offer!!
+                val open = m.screen == LockModel.Screen.Open
+                if (m.screen == LockModel.Screen.Locked) androidx.compose.runtime.SideEffect { unlockedHere = true }
+                // THE VAULT IS OPEN: what the tapped line does now, decided once.
+                if (open && stage == null) androidx.compose.runtime.LaunchedEffect(m) {
+                    val matching = FillOffers.matching(asked, m.vault)
+                    val suggested = if (matching.isEmpty()) FillOffers.suggested(this@FillActivity, asked, m.vault) { m.byUse(it) } else emptyList()
+                    val f = FillOffers.facts(form)
+                    stage = when (offer.kind) {
+                        FillPlan.Kind.SUGGESTED -> suggested.firstOrNull { it.login.uid == offer.uid }?.let { Stage.Suggested(it) } ?: Stage.Sheet
+                        FillPlan.Kind.UNLOCK -> when (FillPlan.after(unlockedHere, f, matching.size, suggested.size)) {
+                            FillPlan.After.FILL_ONE -> { answer(FillOffers.filled(this@FillActivity, form, matching.first())); m.used(matching.first().uid); finish(); return@LaunchedEffect }
+                            FillPlan.After.LIST -> { relist(m, asked); finish(); return@LaunchedEffect }
+                            FillPlan.After.SHEET -> Stage.Sheet
+                        }
+                        else -> Stage.Sheet
+                    }
+                }
+                val st = stage
+                Over(tall = open && st == Stage.Sheet, onDismiss = ::finish) {
+                    when (m.screen) {
+                        LockModel.Screen.Locked -> UnlockCard(m, where, onOpenEusafe = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }, onCancel = ::finish)
+                        LockModel.Screen.Open -> when (st) {
+                            null -> {}
+                            is Stage.Suggested -> SuggestedCard(m, asked.app!!, st.s,
+                                onFill = { keep -> fill(m, st.s.login.current, users, passwords, if (keep) asked.app.cert?.let { AppSites.link(pkg, it) } else null) },
+                                // (the list under the box is made again, without that login: Android would go on showing the old one)
+                                onNot = { Apps.decline(this@FillActivity, pkg, st.s.login.uid); relist(m, asked); finish() }, onCancel = ::finish)
+                            Stage.Sheet ->
+                                if (passwords.isEmpty() && (cardBoxes.isNotEmpty() || identityBoxes.isNotEmpty()))
+                                    FormPickScreen(m, domain, pkg, cardBoxes, identityBoxes, form.formPlace, form.formInside, unproven,
+                                        onFill = { e -> fillForm(m, e, if (e.kind == Forms.CARD) cardBoxes else identityBoxes, structure) }, onCancel = ::finish)
                                 else {
                                     val into = fresh.ifEmpty { passwords }
-                                    val nothingHere = remember(model.vault) {
-                                        Matching.split(model.vault, domain, pkg).first.isEmpty() && Made.held(model.vault, domain, pkg).isEmpty()
+                                    val nothingHere = remember(m.vault) {
+                                        Matching.split(m.vault, domain, pkg).first.isEmpty() && Made.held(m.vault, domain, pkg).isEmpty()
                                     }
                                     if (suggesting ?: (fresh.isNotEmpty() && nothingHere))
-                                        SuggestScreen(model, domain, pkg, rules, typedUser, canFill = into.isNotEmpty(),
+                                        SuggestScreen(m, domain, pkg, rules, typedUser, canFill = into.isNotEmpty(),
                                             onFill = { fillMade(it, into) }, onBack = { suggesting = false }, onCancel = ::finish)
-                                    else PickScreen(model, domain, pkg, inside, unproven, onFill = { e, rememberHere -> fill(e, users, passwords, domain, pkg, rememberHere) },
+                                    else PickScreen(m, domain, pkg, inside, unproven, onFill = { e, rememberHere -> fill(m, e, users, passwords, if (rememberHere) Matching.here(domain, pkg) else null) },
                                         onFillMade = { fillMade(it, into) }, onSuggest = if (passwords.isNotEmpty()) ({ suggesting = true }) else null,
                                         onCancel = ::finish)
                                 }
-                            LockModel.Screen.Loading -> {}
-                            LockModel.Screen.Damaged -> Page("eusafe", onBack = ::finish) {
-                                Hint("eusafe needs your 24 words once on this phone before it can fill: what you kept is still here.")
-                                FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eusafe") }
-                            }
-                            else -> Page("eusafe", onBack = ::finish) {
-                                Hint("eusafe isn't ready to fill on this phone yet: open it once and finish setting it up.")
-                                FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eusafe") }
-                            }
                         }
-                        // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14), as eusafe's own window shows it
-                        model.notice?.let { n ->
-                            com.eumeter.look.EuChip(
-                                text = n, onDismiss = { model.notice = null }, lines = 4,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                            )
-                        }
+                        LockModel.Screen.Loading -> {}
+                        else -> NotReady(m.screen == LockModel.Screen.Damaged, full = false)
                     }
+                    Notice(m)
                 }
             }
         }
     }
 
-    private fun fill(e: EntryVersion, users: List<AutofillId>, passwords: List<AutofillId>, domain: String?, pkg: String, rememberHere: Boolean) {
-        val shown = RemoteViews(packageName, R.layout.fill_item).apply { setTextViewText(R.id.fill_text, e.title.ifBlank { "eusafe" }) }
+    private sealed interface Stage {
+        data object Sheet : Stage
+        class Suggested(val s: AppSites.Suggestion) : Stage
+    }
+
+    /** The lines of the open vault, as Android's own list under the box the person is in, in place of the ones it has. */
+    private fun relist(m: LockModel, asked: Asked) {
+        val matching = FillOffers.matching(asked, m.vault)
+        val suggested = if (matching.isEmpty()) FillOffers.suggested(this, asked, m.vault) { m.byUse(it) } else emptyList()
+        val next = Asked(asked.form, asked.inline, asked.app)
+        next.offers = FillPlan.offers(true, FillOffers.facts(asked.form), matching, suggested)
+        FillOffers.response(this, next, FillStash.put(next), next.offers, m.vault)?.let(::answer)
+    }
+
+    /** What goes back to Android: one login's values, or the lines of the open vault. */
+    private fun answer(result: android.os.Parcelable) { setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, result)) }
+
+    /** THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14), as eusafe's own window shows it. */
+    @Composable
+    private fun androidx.compose.foundation.layout.BoxScope.Notice(m: LockModel) {
+        // (on the small unlock card a wrong try is said at the field itself)
+        if (m.screen == LockModel.Screen.Locked && m.hasTyped) return
+        m.notice?.let { n ->
+            com.eumeter.look.EuChip(text = n, onDismiss = { m.notice = null }, lines = 4, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        }
+    }
+
+    @Composable
+    private fun NotReady(damaged: Boolean, full: Boolean) {
+        val body: @Composable () -> Unit = {
+            Hint(if (damaged) "eusafe needs your 24 words once on this phone before it can fill: what you kept is still here."
+                else "eusafe isn't ready to fill on this phone yet: open it once and finish setting it up.")
+            FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eusafe") }
+        }
+        if (full) Page("eusafe", onBack = ::finish) { body() }
+        else Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) { body() }
+    }
+
+    /** [link]: a line to add to the login so it is offered here by itself from now on (the page's or app's address, or [AppSites.link]). */
+    private fun fill(m: LockModel, e: EntryVersion, users: List<AutofillId>, passwords: List<AutofillId>, link: String?) {
+        val shown = FillOffers.row(this, e.title.ifBlank { "eusafe" }, "")
         val b = Dataset.Builder()
         @Suppress("DEPRECATION") users.forEach { b.setValue(it, AutofillValue.forText(e.user), shown) }
         @Suppress("DEPRECATION") passwords.forEach { b.setValue(it, AutofillValue.forText(e.password), shown) }
-        setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
-        val here = if (rememberHere) Matching.here(domain, pkg) else null
-        if (here != null) model.save(e.uid, EntryDraft.of(e).copy(urls = e.urls + here)) { finish() }
+        answer(b.build())
+        m.used(e.uid)
+        if (link != null && e.urls.none { it.equals(link, ignoreCase = true) }) m.save(e.uid, EntryDraft.of(e).copy(urls = e.urls + link)) { finish() }
         else finish()
     }
 
@@ -208,9 +318,9 @@ class FillActivity : ComponentActivity() {
      * Android puts a value only into the boxes named here, which are the ones
      * [FormParser] found: in view, in the page or frame the person is in.
      */
-    private fun fillForm(e: EntryVersion, boxes: List<FormBox>, structure: android.app.assist.AssistStructure?) {
+    private fun fillForm(m: LockModel, e: EntryVersion, boxes: List<FormBox>, structure: android.app.assist.AssistStructure?) {
         val values = Forms.values(e, boxes.map { it.name })
-        val shown = RemoteViews(packageName, R.layout.fill_item).apply { setTextViewText(R.id.fill_text, e.title.ifBlank { "eusafe" }) }
+        val shown = FillOffers.row(this, e.title.ifBlank { "eusafe" }, "")
         val b = Dataset.Builder()
         var any = false
         for (box in boxes) {
@@ -221,29 +331,123 @@ class FillActivity : ComponentActivity() {
             } else FormRules.text(v, box.max.takeIf { it > 0 }, box.lines)?.let { AutofillValue.forText(it) }
             if (value != null) { @Suppress("DEPRECATION") b.setValue(box.id, value, shown); any = true }
         }
-        if (any) setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
-        model.used(e.uid)
+        if (any) answer(b.build())
+        m.used(e.uid)
         finish()
     }
 
     /** A password eusafe made (and already holds) into the new-password boxes; the username is left as the person has it. */
     private fun fillMade(password: String, into: List<AutofillId>) {
         if (into.isEmpty()) { finish(); return }
-        val shown = RemoteViews(packageName, R.layout.fill_item).apply { setTextViewText(R.id.fill_text, "eusafe") }
+        val shown = FillOffers.row(this, "eusafe", "")
         val b = Dataset.Builder()
         @Suppress("DEPRECATION") into.forEach { b.setValue(it, AutofillValue.forText(password), shown) }
-        setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
+        answer(b.build())
         finish()
     }
 
-    override fun onDestroy() { model.closeNow(); scope.cancel(); super.onDestroy() }
+    // In sight and out of sight, by the rule of eusafe's own screen ([FillOpen]): half a minute after this prompt or
+    // sheet has gone, what it opened is locked, by the model's own timer.
+    override fun onStart() { super.onStart(); if (::own.isInitialized) own.shown() }
+    override fun onStop() { if (::own.isInitialized) own.hidden(); super.onStop() }
+    override fun onDestroy() { FillOpen.detach(this); super.onDestroy() }
 
     companion object {
         const val EXTRA_MODE = "eulock.mode"
         const val MODE_FILL = "fill"
+        const val MODE_UNLOCK = "unlock"
+        const val MODE_SUGGESTED = "suggested"
         const val MODE_SAVE = "save"
         const val EXTRA_SAVE_TOKEN = "eulock.save"
         const val EXTRA_FILL_TOKEN = "eulock.fill"
+        const val EXTRA_OFFER = "eulock.offer"
+    }
+}
+
+/** eusafe over the app the person is in: a shade over that app's screen, and at its foot the card or (tall) the sheet. A tap on the shade puts it away. */
+@Composable
+private fun Over(tall: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().then(if (tall) Modifier.fillMaxHeight(0.8f) else Modifier).pointerInput(Unit) { detectTapGestures { } },
+            shape = EuShapes.SheetTop, color = MaterialTheme.colorScheme.background,
+        ) { Box(content = content) }
+    }
+}
+
+/**
+ * The unlock, small: eusafe's mark, what it is for, and the way in this phone has. The fingerprint prompt (Android's
+ * own) comes at once where one is set; the PIN or passphrase is typed here. A phone whose only way in is the 24
+ * words is sent to eusafe itself: twenty-four words are not typed over another app.
+ */
+@Composable
+private fun UnlockCard(model: LockModel, where: String, onOpenEusafe: () -> Unit, onCancel: () -> Unit) {
+    val finger = model.hasFinger
+    val typed = model.hasTyped && !model.pinDead
+    var secret by remember { mutableStateOf("") }
+    LaunchedEffect(finger) { if (finger) model.unlockQuick(null) }
+    val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.notice = null; model.unlockTyped(s) } }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EusafeMark(32.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Unlock eusafe", style = MaterialTheme.typography.titleMedium)
+                if (where.isNotBlank()) Text("to fill $where", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onCancel) { Label("Cancel") }
+        }
+        if (typed) {
+            SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, digits = model.typedIsDigits, focus = !finger, again = model.busy, onGo = go)
+            model.notice?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
+        }
+        if (finger || typed) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (finger) FilledTonalButton(onClick = { model.unlockQuick(null) }, enabled = !model.busy, modifier = Modifier.weight(1f)) { IconLabel(Icons.Outlined.Fingerprint, "Fingerprint") }
+            if (typed) FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy, modifier = Modifier.weight(1f)) { Label(if (model.busy) "Opening…" else "Unlock") }
+        } else {
+            Hint("On this phone eusafe opens with your 24 words. Unlock it in eusafe itself and come back within half a minute: your logins are then offered here.")
+            FilledTonalButton(onClick = onOpenEusafe, modifier = Modifier.fillMaxWidth()) { Label("Open eusafe") }
+        }
+    }
+}
+
+/**
+ * A login SUGGESTED for an app ([AppSites]): before anything goes in, the app is named as Android knows it (its
+ * name, its id, where it was installed from), with why eusafe thinks the login is its, in plain words. The weaker
+ * the reason, the plainer the warning; a name alone proves nothing. "Fill and remember" adds the app, by its id AND
+ * its signing certificate, to the login; "Not for this app" stops the suggestion here.
+ */
+@Composable
+private fun SuggestedCard(model: LockModel, app: AppSites.App, s: AppSites.Suggestion, onFill: (remember: Boolean) -> Unit, onNot: () -> Unit, onCancel: () -> Unit) {
+    val e = s.login.current
+    val strong = s.why == AppSites.Why.VERIFIED || (s.why == AppSites.Why.REMEMBERED && app.store)
+    // (a login shared with other people is not changed from here; an app whose signer Android does not tell, or that is not from a store, is asked about each time)
+    val canRemember = app.cert != null && app.store && s.login.share == null && !model.readOnly && s.why != AppSites.Why.REMEMBERED
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Fill this login into ${app.label.ifBlank { app.pkg }}?", style = MaterialTheme.typography.titleMedium)
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("The login: ${FillPlan.name(s.login)}" + (if (e.user.isNotBlank()) ", ${e.user}" else "") + (if (s.site.isNotBlank()) ", saved for ${s.site}" else "") + ".", style = MaterialTheme.typography.bodyMedium)
+                Text("The app: ${app.label.ifBlank { "(no name)" }}, id ${app.pkg}, " + (if (app.store) "installed by ${app.installer ?: "a store"}" else "not installed from a store") + ".", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (strong) Hint(AppSites.words(s.why, s.site, app)) else Warning(AppSites.words(s.why, s.site, app))
+        // (docs/FAMILY_UI.md §10: where harm is possible the careful answer is the prominent one)
+        if (strong) {
+            if (canRemember) FilledTonalButton(onClick = { onFill(true) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Fill and remember this app") }
+            FilledTonalButton(onClick = { onFill(false) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label(if (canRemember) "Fill this once" else "Fill") }
+        } else {
+            FilledTonalButton(onClick = { onFill(false) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Fill this once") }
+            if (canRemember) TextButton(onClick = { onFill(true) }, enabled = !model.busy) { Label("Fill and remember this app") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(onClick = onNot) { Label("Not for this app") }
+            TextButton(onClick = onCancel) { Label("Cancel") }
+        }
     }
 }
 
@@ -610,8 +814,10 @@ fun AutofillSettings(activity: ComponentActivity) {
         afm == null || !afm.isAutofillSupported -> Warning("This phone doesn't let apps fill passwords in other apps. Copy them from eusafe instead: each login has copy buttons.")
         on -> {
             Text("Autofill is on", style = MaterialTheme.typography.titleMedium)
-            Hint("In apps and browsers, eubrowser among them, a login box offers \"Fill with eusafe\". Your logins appear only after you unlock. " +
+            Hint("In apps and browsers, eubrowser among them, a login box offers \"Unlock eusafe\", under the box or in the keyboard's strip. After the unlock, which comes up over the app you are in, " +
+                "your logins for that place are listed there and a tap fills one; a single one is filled at once. For half a minute after, the next box lists them without another unlock. " +
                 "When you sign in somewhere new, Android offers to save it here.")
+            Hint("In an app that has no login of its own yet, eusafe suggests the login of the site the app plainly belongs to. It is marked as a suggestion, and eusafe names the app and asks before it fills.")
             Hint("A form that asks for an address or a payment card offers the same: you pick the identity or the card after unlocking, and only the boxes in view are filled. " +
                 "A card is filled on a web page only over https.")
             Hint("Some browsers also need it switched on in their own settings (\"autofill using another service\").")
@@ -619,7 +825,7 @@ fun AutofillSettings(activity: ComponentActivity) {
         }
         else -> {
             Text("Have your logins filled in for you", style = MaterialTheme.typography.titleMedium)
-            Hint("In apps and browsers, eubrowser among them, a login box then offers \"Fill with eusafe\". Nothing is filled until you unlock eusafe and pick the login.")
+            Hint("In apps and browsers, eubrowser among them, a login box then offers \"Unlock eusafe\". Nothing is shown or filled until you unlock, which comes up over the app you are in; then your logins for that place are listed under the box.")
             Hint("What the button shows: Android's own list, \"Autofill service\". Choose eusafe there. Android then warns that the app you pick " +
                 "can see what is on screen to fill it in. That is what filling is; eusafe has no internet and sends nothing anywhere. Press OK, then Back to return here.")
             FilledTonalButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Label("Open Android's autofill list") }

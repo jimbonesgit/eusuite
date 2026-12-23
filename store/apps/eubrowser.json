@@ -223,7 +223,12 @@
   {
    "date": "2026-12-23",
    "items": [
-    "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
+    "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode.",
+    "On the phone, eubrowser is no longer in Android's list of autofill services. Filling passwords in apps is eusafe's.",
+    "On the phone, eubrowser's own saving, filling and suggesting of passwords are off while eusafe is the phone's autofill service. Before, a password eubrowser itself kept could go into a page unasked, and eusafe then asked to save it.",
+    "One switch on Settings, Passwords turns eubrowser's own passwords back on, and stays as you set it.",
+    "Passwords eubrowser already keeps are not deleted. Settings, Passwords says how many there are, with Export for eusafe and, separately, Remove from eubrowser.",
+    "On the computer, eusafe's list under a login box is smaller: one line a login."
    ]
   },
   {

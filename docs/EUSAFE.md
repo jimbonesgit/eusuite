@@ -4744,3 +4744,163 @@ eusync carrying no record, a save asks nothing and says nothing; a save followed
 asks nothing.
 
 **Never tried.** Jim's phone and computer.
+
+### 14.39 Filling on the phone: what Jim found, why, and what it is now, 2026-12-23
+
+**What happened.** Jim, on his phone (release 2026-12-23), in eubrowser, on a site he was not signed in to: "an
+autocomplete filled in and asked me to save in eusafe - if wasnt in eusafe where did this come from and why did it
+autofill with my password without asking? then the eubrowser or firefox auto password fill suggestions forced in
+my way cluttering up which i explicitly asked to be not on when eusafe for passwords is set up. then worst of all
+the eusafe box is completely blank, i tap it and instead of a minimal unlock fingerprint and then dropdown without
+leaving screen, it f***ing swings me into eusafe itself to select a login of two ... i select one, and it takes me
+back to the website but f***ing nothings even filled in ... the phone does not work at all at all." And: "eubrowser
+lsited as an option for autofill on android - why? thats a eusafe job". He is right on every point. Filling on the
+phone had never filled anything, on any phone: §14.3 onwards say "not tried on a real phone", and no test here
+went through Android's own filling.
+
+**The causes, one by one.**
+
+| What he saw | Cause | Where |
+|---|---|---|
+| Nothing filled after choosing a login | The service answered Android with ONE line that needed the unlock for the whole answer (`FillResponse.Builder.setAuthentication`), and the unlock screen then handed back one login (`Dataset`). Android takes a whole answer (`FillResponse`) back from that kind of unlock and drops anything else, with a line in its log and nothing on screen. It could not work | `FillService.onFillRequest` and `FillActivity.fill` as they were |
+| The box under the field was blank | The line's text colour was `?android:attr/textColorPrimary`. Android draws the line in its own list, outside eusafe, where that name stands for nothing: the text was there, with no colour | `res/layout/fill_item.xml` as it was |
+| Thrown into eusafe's whole screen | `FillActivity` was a full, opaque screen with eusafe's lock screen and then a full page to pick on, for every fill, even with one login | `AndroidManifest.xml` (`Theme.Eulock`), `FillActivity` |
+| A password went in unasked | Not eusafe. Firefox's own password manager inside eubrowser: it held a login for that site (saved in eubrowser on the phone earlier, or brought by a Mozilla account), and "Autofill in eubrowser" fills a page's one login without asking. The layer had set nothing about passwords on the phone | eubrowser's layer had no password edit for Android |
+| "Save in eusafe?" straight after | eusafe, correctly by Android's rule and wrongly for a person: Android asks its chosen filler to save whatever stands in a password box when the form is sent, whoever put it there. Firefox filled, the form was sent, so Android asked eusafe | `FillOffers.save` (the save question is unchanged; with Firefox's filling off it is asked only for what the person typed or eusafe filled) |
+| Firefox's own suggestions in the way | The same: Firefox's "Save passwords", "Autofill in eubrowser" and its strip above the keyboard were on | as above |
+| eubrowser in Android's list of autofill services | Firefox ships an autofill service of its own ("Autofill in other apps") and the layer left it in | Firefox's `AndroidManifest.xml` |
+
+**What it is now** (the way 1Password and Bitwarden do it on Android).
+
+- *Locked*: under the box, or in the keyboard's strip, one line: **Unlock eusafe**. It says nothing of the vault. A
+  tap brings a small card up at the foot of the screen, OVER the app (the app stays visible behind a shade): the
+  fingerprint prompt at once where a fingerprint is set, else the PIN or passphrase and one button. A phone whose
+  only way in is the 24 words is sent to eusafe itself, with the reason.
+- *After that unlock*: one login for the place goes in at once (the unlock was the tap). Several: the card goes and
+  Android's own list under the box shows them, one line each (the login's name, the account under it); a tap fills.
+  None, or a fill that wants a word first (a new password to suggest, a card or an identity, boxes in another
+  site's frame, a browser eusafe does not know by its signature): eusafe's sheet, over the lower four fifths.
+- *Open already* (unlocked for a fill, or in eusafe itself, within the last half minute): the logins are in
+  Android's list at the first tap in the box. No prompt, no screen. So the password page after a user-name page
+  costs no second unlock.
+- **Search eusafe** is always the last line: the sheet with the whole vault.
+- The line is drawn in colours of eusafe's own, for a light and a dark phone (`values/colors.xml`,
+  `values-night/colors.xml`), since eusafe's own dark-or-light choice cannot reach a list Android draws.
+- The keyboard's strip (Android 11 and later) gets the same lines as chips (`androidx.autofill`'s
+  `InlineSuggestionUi`, a library and not a permission), where the keyboard asks for them.
+
+How Android is answered (`FillOffers.response`): every line is a dataset. A login's dataset HOLDS its values, which
+Android keeps and puts in at the tap on its own list; no line's picture or text holds a secret (name and account
+only). Every other line (unlock, a suggestion, the sheet) holds no value and opens `FillActivity` by a
+dataset-level unlock, which Android does take a `Dataset` or a whole `FillResponse` back from. The intent of a
+line still carries two numbers and nothing else (§14.12): which request, which line.
+
+**How long it stays open** (`FillOpen`). The fill prompt's vault is now one for the process and follows the SAME
+rule as eusafe's own screen: out of sight for more than `LockModel.HIDDEN_GRACE_MS` (30 seconds) it locks, by the
+model's own timer; "in sight" is the prompt or sheet. It opens no wider than the main screen: the same model
+class, PIN, fingerprint and waits after wrong tries. eusafe's own screen coming up locks what was opened for
+filling; an eusafe open on its own screen (within its own grace) serves a fill too.
+
+**An app that plainly belongs to a site** (Jim, the same day: "when an app had the exact name of a website,
+prompt that - dont force it of course could be risk of misleading, but most of the time users dont want to search
+the website name that is exactly the app they downloaded"). `AppSites`. An app with no login of its own used to
+get only the search. Now, once eusafe is open, the logins of the site the app plainly belongs to are OFFERED as
+lines marked "suggested for this app". Strongest evidence first:
+
+1. *Android has verified it*: the app may open that site's links (Digital Asset Links, read from what the phone
+   already holds through `DomainVerificationManager`; eusafe asks nobody and has no network to ask with).
+2. *Its id reads as the site*: `com.example.app` backwards is `example.com`, the login's registrable domain.
+3. *Its name is the site's name or the login's title*, letter for letter, case and spaces aside. The weakest:
+   never where two installed apps carry that name, and "examp1e" or a look-alike letter of another alphabet is a
+   different name.
+
+A suggestion never fills by itself and is never shown while eusafe is locked. The tap opens a card that names the
+app as Android knows it (its name, its id, who installed it) and says why eusafe thinks so, as a warning for 2
+and 3 ("A name proves nothing: check it is the app you installed"). **Fill this once**, **Fill and remember this
+app**, **Not for this app** (kept on the phone as the app's id and the login's number; the suggestion stops for
+that app). Remembering writes a line on the login, `androidapp://<id>#<SHA-256 of the app's signing certificate>`:
+the id AND who signed it. It counts as the app's own login only for an app of that id, signed by that
+certificate and installed by a store; signed by another, or installed from outside a store, it is a suggestion
+again and the card asks each time. The other installed apps' names are read through a `<queries>` entry for
+launcher activities in the manifest: not a permission, and nothing leaves the phone.
+
+**eubrowser on the phone** (the layer, `eubrowser/android/apply.py` `logins()`, `layer/logins/`). Firefox's
+autofill service is out of the manifest and its "Autofill in other apps" row out of the settings, so eubrowser is
+no longer in Android's list. Firefox's own saving, filling and suggesting of passwords are off while eusafe is the
+phone's chosen autofill service, by a switch of ours on eubrowser's Passwords page that the person can turn either
+way and that then stays as set, through updates. Logins Firefox already keeps are never deleted: the page says how
+many there are, offers **Export for eusafe** (a file for eusafe's "Bring in passwords", after the phone's own
+screen lock) and, separately, **Remove from eubrowser**. Tests: `eubrowser/android/tests/own_logins_test.sh` (the
+rule), `apk_test.sh` (no built APK of the family but eusafe's declares an autofill service or a credential
+provider).
+
+**A fresh hostile read of this change.**
+
+- *A login for another site.* A page gets only the logins `Matching` gives its own site, as before; boxes in
+  another site's frame and a browser eusafe cannot prove get no line that fills, only the sheet with its warnings
+  (§14.12, §14.13 unchanged). An app that is not a browser never has its claimed web address believed.
+- *Secrets where they should not be.* No picture, chip, intent or stash holds a password: `FillPlanTest.
+  everyLineHasWordsAndNeverAPassword`. Values are only in the datasets Android holds for the tap. No client state
+  is used.
+- *Without the tap.* The first answer goes to Android alone. After an unlock with several logins, the list goes
+  back through the asking app's process, as every unlock answer in Android's design does: an app that fires the
+  unlock line's intent itself while eusafe is open can read ITS OWN logins (the ones the person linked to it)
+  without the tap on the list. It can read no other login. Bitwarden and 1Password stand the same. A suggested
+  login is never in such a list: it has no value until the card's button.
+- *Only an unlock made on this prompt fills by itself* (`FillPlan.after`, `unlockedHere`): an eusafe that was
+  open already shows lines and waits for the tap.
+- *A copied name.* An app can call itself anything. That is why a name is the weakest reason, is said as a
+  warning with the id and the installer shown, never fills by itself, and is dropped when two installed apps share
+  it. A remembered app is bound to its signer, so a different app with the same id is asked about again.
+- *Drawn over.* The prompt takes no tap that came through another app's window over it
+  (`filterTouchesWhenObscured`), and stays out of screenshots and the recents picture (`FLAG_SECURE`).
+- *Kept open by an app.* An app that fires an unlock line's intent again and again brings the sheet up each time
+  and so keeps the half minute running: the person sees a sheet they did not ask for. It gains nothing it could
+  not have had from one fill.
+- *Older app lines.* A login's plain `androidapp://<id>` line (written by "remember" before this date, or by an
+  import) still matches by id alone. See the decision in FOR_JIM_DECISIONS.
+
+**Found on the emulator while proving it, and fixed.**
+
+- *Android ends eusafe's process between the line and the tap.* On an emulator short of memory eusafe's process
+  was ended within seconds of answering, while its line still stood under the box; the tap then started a new
+  process that knew nothing of the request (`FillStash` is memory), and the prompt said "eusafe was closed
+  meanwhile". The old build had the same hole. Now the line's intent also says, under a seal, which app and page
+  it was made for (`FillSeal`: HMAC-SHA-256 with a key made on the phone, in eusafe's own files, over the two
+  numbers, the kind of line, the app id, the page's address and the time; a line counts for ten minutes). Where the kept request is gone, `FillActivity`
+  reads the screen Android hands it with the tap and takes it only if it is that app and that address; the tap
+  then unlocks and lists as usual. A kept request is likewise believed only where it matches the seal, and the
+  numbers now begin at random in each process, so a number from before the process was ended never means another
+  app's request. An app that fires the intent itself can forge that screen, but only as itself and for the sealed
+  address: it can say nothing but which of its own boxes to fill. `FillPlanTest.aSealIsOverEveryPart…`.
+- *The keyboard's strip was never asked.* Android passes a keyboard's wish for suggestions on only to a service
+  that declares `android:supportsInlineSuggestions` (`res/xml/autofill_service.xml`). It did not.
+- *"Not for this app" left the line standing* until the box was left: Android kept showing its old list. The
+  card now hands Android the list made again.
+- *The vault open for half a minute is memory too*: where Android ends the process, the next box asks for the
+  unlock again. That is the safe side, and a phone with memory to spare keeps it. Nothing keeps eusafe's process
+  alive on purpose (that would take a standing notification).
+- *A suggestion's mark was the part a keyboard cut away.* On a keyboard's strip a chip is cut short at its end,
+  and "suggested for this app" stood last. A suggestion's chip now begins "Suggested:" (`FillPlan.chipWords`,
+  tested); the list under the box and the card are as they were. This last change is tested but was not seen on
+  the emulator again: another helper had its turn there.
+
+**What was seen, and what was not.** Seen on the emulator (Android 17, the family-signed release build, made-up
+logins, flight mode, pages from this machine): the old build's faults (eubrowser in Android's list of autofill
+services; the tap opening eusafe's whole screen; the chosen login never arriving, with Android's own log line
+"invalid index (65535) for authentication id"); then the new build in a made-up app and in Chrome's pages
+(a plain form, a two-step form, a frame of the same site and a frame of another), locked and open, with one login
+and with two, in light and in dark, in the list under the box, in Gboard's strip and in eukeyboard's strip; the
+suggestion for an app with a login's name, remembered for a store's app, asked again after the same app came
+under another signer, and gone after "Not for this app"; the process ended between the line and the tap;
+eubrowser's Passwords page with its new switch off and on. The prompt itself is in no picture: it is a secure
+window, which a screenshot shows black; its words and place were read from the screen's own description.
+
+Not seen: **eubrowser's pages** (its engine, built for a phone's processor, does not draw a page on this
+emulator and ends in most starts, so the web path was walked in Chrome; eubrowser asks Android's autofill the
+same way, through GeckoView); **the blank box** (on plain Android the old line had its words in both modes; the
+likely cause is One UI's list ground against a system text colour, and the line now carries its own ground and
+colours, which only the A54 can confirm); **Jim's phone, One UI, Samsung Keyboard, Samsung Pass**; the
+fingerprint (the emulator's console was out of reach; the PIN was used); a passkey; the export and removal of
+passwords eubrowser already keeps (the row that counts them, Export and Remove are built, and were never run:
+the emulator's eubrowser kept no password, so the row was rightly absent).

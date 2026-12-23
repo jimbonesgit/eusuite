@@ -4,4 +4,14 @@
         <!-- The ground and the bars' icons are the family's opening screen's, always dark, from the parent
              (eu-look/res Theme.Eu.Opening; docs/FAMILY_UI.md §19). Never name a ground of this app's own here. -->
     </style>
+    <!-- eusafe over the app that is being filled (fill/FillActivity): a see-through window with no ground of its own,
+         no start screen and no animation; what is drawn in it is the family's (Compose). -->
+    <style name="Theme.Eusafe.Over" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

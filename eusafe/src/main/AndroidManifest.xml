@@ -22,6 +22,15 @@
         <package android:name="com.eumeter.eubrowser" />
         <package android:name="com.android.chrome" />
         <package android:name="org.mozilla.firefox" />
+        <!-- The apps a person can open (2026-12-23, fill/AppSites.kt): for an app that asks to be filled and has no login
+             of its own, eusafe reads its name, who signed it, where it was installed from and which sites Android has
+             verified it for, and whether another installed app carries the same name, to SUGGEST the right login and
+             to name the app truthfully before it fills. Not a permission; nothing is asked of the person; eusafe has
+             no internet, so what it sees of the installed apps goes nowhere. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <!-- No cloud backup and no device-to-device copy: the vault travels only
@@ -76,8 +85,9 @@
              permissions may be included, asked for only when used). Android's
              autofill service: does nothing until the person chooses eusafe in
              Android's settings (eusafe Settings › Filling in other apps). Only
-             the system can bind it. It never opens the vault: every fill or
-             save goes through FillActivity's unlock. -->
+             the system can bind it. It never opens the vault itself: the unlock
+             is FillActivity's, and an open vault is offered from for half a
+             minute (fill/FillOpen). -->
         <service
             android:name=".fill.FillService"
             android:label="@string/app_name"
@@ -117,12 +127,15 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Eulock" />
 
+        <!-- Comes up OVER the app that is being filled (a see-through window: the small unlock, a suggestion's card, the
+             sheet; docs/EUSAFE.md §14.39). Turning the phone does not make it again (a typed PIN would be gone). -->
         <activity
             android:name=".fill.FillActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Eulock" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:theme="@style/Theme.Eusafe.Over" />
     </application>
 </manifest>

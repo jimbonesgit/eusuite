@@ -1,0 +1,119 @@
+package com.eumeter.keys.fill
+
+import com.eumeter.keys.core.EntryHistory
+import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.fill.FillPlan.After
+import com.eumeter.keys.fill.FillPlan.Kind
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * WHAT EUSAFE OFFERS UNDER A BOX IN ANOTHER APP ([FillPlan]; docs/EUSAFE.md §14.39), on plain values: locked, it says
+ * nothing of the vault; open, one line per login of the place; never a password in a line; and what an unlock may
+ * do by itself. Made-up logins only.
+ */
+class FillPlanTest {
+    private fun login(uid: String, title: String, user: String) = EntryHistory(uid, listOf(EntryVersion(JSONObject().put("uid", uid).put("dev", "d").put("seq", 1).put("at", 1)
+        .put("kind", "login").put("title", title).put("user", user).put("password", "SECRET-$uid").put("urls", JSONArray(listOf("https://made.example"))), "t")))
+    private val plain = FillPlan.Facts(fresh = false, forms = false, framed = false, unproven = false)
+    private val one = login("a", "Made up", "jim@made.example")
+    private val two = login("b", "Made up, work", "work@made.example")
+
+    @Test fun lockedSaysNothingOfTheVault() {
+        for (matching in listOf(emptyList(), listOf(one), listOf(one, two))) {
+            val o = FillPlan.offers(false, plain, matching, emptyList())
+            assertEquals(listOf(Kind.UNLOCK), o.map { it.kind })
+            assertEquals("Unlock eusafe", o.single().title)
+            assertEquals("", o.single().sub)
+            assertEquals(null, o.single().uid)
+        }
+    }
+
+    @Test fun openOneLinePerLoginThenTheSearch() {
+        val o = FillPlan.offers(true, plain, listOf(one, two), emptyList())
+        assertEquals(listOf(Kind.LOGIN, Kind.LOGIN, Kind.SHEET), o.map { it.kind })
+        assertEquals(listOf("Made up", "Made up, work", "Search eusafe"), o.map { it.title })
+        assertEquals(listOf("jim@made.example", "work@made.example", ""), o.map { it.sub })
+        assertEquals(listOf("a", "b", null), o.map { it.uid })
+        // no login of the place: the search alone
+        assertEquals(listOf(Kind.SHEET), FillPlan.offers(true, plain, emptyList(), emptyList()).map { it.kind })
+    }
+
+    @Test fun everyLineHasWordsAndNeverAPassword() {
+        val untitled = login("c", "", "")
+        val suggested = AppSites.Suggestion(two, AppSites.Why.NAME, "made.example")
+        val all = FillPlan.offers(false, plain, listOf(one), emptyList()) + FillPlan.offers(true, plain, listOf(one, two, untitled), emptyList()) +
+            FillPlan.offers(true, plain, emptyList(), listOf(suggested)) + FillPlan.offers(true, FillPlan.Facts(true, false, false, false), listOf(one), emptyList())
+        for (o in all) {
+            assertTrue("a line with no words", o.title.isNotBlank())
+            assertFalse("a password in a line", "SECRET" in o.title || "SECRET" in o.sub)
+        }
+    }
+
+    @Test fun manyLoginsAreCutAndTheSearchStaysLast() {
+        val many = (1..9).map { login("u$it", "Login $it", "user$it") }
+        val o = FillPlan.offers(true, plain, many, emptyList())
+        assertEquals(FillPlan.MAX_LOGINS + 1, o.size)
+        assertEquals(Kind.SHEET, o.last().kind)
+    }
+
+    @Test fun aSuggestionIsMarkedAndOnlyWhereThePlaceHasNoLoginOfItsOwn() {
+        val s = AppSites.Suggestion(two, AppSites.Why.PACKAGE, "made.example")
+        val o = FillPlan.offers(true, plain, emptyList(), listOf(s))
+        assertEquals(listOf(Kind.SUGGESTED, Kind.SHEET), o.map { it.kind })
+        assertTrue(o.first().sub.endsWith("suggested for this app"))
+        // on a keyboard's strip the end of a chip is cut away: there the word comes first
+        assertTrue(FillPlan.chipWords(o.first()).first.startsWith("Suggested: "))
+        assertFalse("suggested for this app" in FillPlan.chipWords(o.first()).second)
+        assertEquals(o.last().title to o.last().sub, FillPlan.chipWords(o.last()))
+        assertEquals(AppSites.Why.PACKAGE, o.first().why)
+        // the place has its own login: no suggestion beside it
+        assertEquals(listOf(Kind.LOGIN, Kind.SHEET), FillPlan.offers(true, plain, listOf(one), listOf(s)).map { it.kind })
+    }
+
+    @Test fun aFillThatWantsAWordFirstIsOneLineToTheSheet() {
+        for (f in listOf(FillPlan.Facts(true, false, false, false), FillPlan.Facts(false, true, false, false), FillPlan.Facts(false, false, true, false), FillPlan.Facts(false, false, false, true))) {
+            val o = FillPlan.offers(true, f, listOf(one, two), emptyList())
+            assertEquals("no login's own line where the sheet must ask first", listOf(Kind.SHEET), o.map { it.kind })
+            assertEquals(After.SHEET, FillPlan.after(true, f, 1, 0))
+        }
+        assertEquals("eusafe: fill, or suggest a password", FillPlan.offers(true, FillPlan.Facts(true, false, false, false), listOf(one), emptyList()).single().title)
+    }
+
+    @Test fun onlyAnUnlockMadeForThisFillFillsByItself() {
+        assertEquals(After.FILL_ONE, FillPlan.after(unlockedHere = true, plain, matching = 1, suggested = 0))
+        // eusafe was open already: the lines are shown, the tap on one fills
+        assertEquals(After.LIST, FillPlan.after(unlockedHere = false, plain, matching = 1, suggested = 0))
+        assertEquals(After.LIST, FillPlan.after(true, plain, 2, 0))
+        // a suggestion is never filled by an unlock: its line, then its card
+        assertEquals(After.LIST, FillPlan.after(true, plain, 0, 1))
+        // nothing for the place: eusafe's sheet, with the search
+        assertEquals(After.SHEET, FillPlan.after(true, plain, 0, 0))
+    }
+
+    @Test fun aSealIsOverEveryPartAndNoTwoSetsOfPartsMakeOneText() {
+        val key = ByteArray(32) { it.toByte() }
+        val a = FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L))
+        // the same parts: the same seal; any one part changed: another
+        assertTrue(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L))))
+        for (other in listOf(
+            FillSeal.text(8, 1, "unlock", "net.madeup.cornershop", "", 1000L), FillSeal.text(7, 2, "unlock", "net.madeup.cornershop", "", 1000L),
+            FillSeal.text(7, 1, "fill", "net.madeup.cornershop", "", 1000L), FillSeal.text(7, 1, "unlock", "net.madeup.other", "", 1000L),
+            FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "tidebank.example", 1000L),
+        )) assertFalse(a.contentEquals(FillSeal.mac(key, other)))
+        // parts that run together are not one text: an app id that ends as a site begins
+        assertFalse(FillSeal.text(1, 1, "unlock", "a.b", "c", 1000L) == FillSeal.text(1, 1, "unlock", "a.", "bc", 1000L))
+        assertFalse(FillSeal.text(1, 11, "unlock", "a", "", 1000L) == FillSeal.text(11, 1, "unlock", "a", "", 1000L))
+        // made at another time: another seal; and a line is good for ten minutes, never from a clock ahead
+        assertFalse(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1001L))))
+        assertTrue(FillSeal.fresh(1000L, 1000L + FillSeal.LIVES_MS))
+        assertFalse(FillSeal.fresh(1000L, 1001L + FillSeal.LIVES_MS))
+        assertFalse(FillSeal.fresh(2000L, 1000L))
+        // another key (another phone, or none of eusafe's): another seal
+        assertFalse(a.contentEquals(FillSeal.mac(ByteArray(32) { 1 }, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L))))
+    }
+}

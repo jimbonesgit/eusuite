@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eubrowser: its own password saving stands down where eusafe fills (layer/logins; laid by apply.py). -->
+<resources>
+    <string name="eubrowser_own_logins">Enregistrer et remplir les mots de passe dans eubrowser lui-même</string>
+    <string name="eubrowser_own_logins_on">eubrowser propose d’enregistrer les mots de passe, les remplit et les suggère.</string>
+    <string name="eubrowser_own_logins_off_eusafe">Désactivé, car eusafe remplit les mots de passe sur ce téléphone. Activez pour qu’eubrowser le fasse aussi.</string>
+    <string name="eubrowser_own_logins_off">Désactivé. eubrowser n’enregistre, ne remplit et ne suggère aucun mot de passe.</string>
+    <plurals name="eubrowser_own_logins_kept">
+        <item quantity="one">%1$d mot de passe est encore conservé dans eubrowser</item>
+        <item quantity="other">%1$d mots de passe sont encore conservés dans eubrowser</item>
+    </plurals>
+    <string name="eubrowser_own_logins_kept_about">Enregistrés ici auparavant. Exportez-les pour eusafe, ou supprimez-les.</string>
+    <string name="eubrowser_own_logins_kept_dialog">Rien n’est supprimé sans votre demande. L’export écrit un seul fichier contenant tous les mots de passe, lisible par quiconque l’ouvre : importez-le dans eusafe (Réglages, Importer des mots de passe), puis supprimez le fichier.</string>
+    <string name="eubrowser_own_logins_export">Exporter</string>
+    <string name="eubrowser_own_logins_remove">Supprimer d’eubrowser</string>
+    <string name="eubrowser_own_logins_remove_sure">Tous les mots de passe conservés dans eubrowser sur ce téléphone sont supprimés. Exportez-les d’abord s’ils ne sont nulle part ailleurs. Si les mots de passe sont synchronisés avec un compte Mozilla, désactivez d’abord cette synchronisation, sinon ils reviennent.</string>
+    <plurals name="eubrowser_own_logins_exported">
+        <item quantity="one">%1$d mot de passe écrit dans le fichier</item>
+        <item quantity="other">%1$d mots de passe écrits dans le fichier</item>
+    </plurals>
+    <string name="eubrowser_own_logins_export_failed">Le fichier n’a pas pu être écrit. Rien n’a été modifié.</string>
+</resources>
