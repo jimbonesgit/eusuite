@@ -16,6 +16,8 @@
  * eumail-chrome.css), search, the tiles and the composer's From (a reply is written from the account the mail came
  * to: Thunderbird's own getIdentityForHeader reads the mail's real folder) all go by the mail's own folder.
  */
+import { arrange } from "resource://eumail-ui/EumailHome.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   MailServices: "resource:///modules/MailServices.sys.mjs",
@@ -63,7 +65,7 @@ function mode(about, show) {
 function layOnce(about) {
   if (!wanted() || laid() || accounts() < 2) return false;
   mode(about, true);
-  for (const a of about3Panes()) if (a != about) try { mode(a, true); } catch (e) { H.report("unified", e); }
+  for (const a of about3Panes()) if (a != about) try { mode(a, true); arrange(a); } catch (e) { H.report("unified", e); }
   noteLaid();
   return true;
 }
@@ -74,7 +76,7 @@ export function set(v) {
   Services.prefs.setBoolPref(PREF, !!v);
   if (accounts() < 2) return;
   noteLaid();
-  for (const a of about3Panes()) try { mode(a, !!v); } catch (e) { H.report("unified", e); }
+  for (const a of about3Panes()) try { mode(a, !!v); arrange(a); } catch (e) { H.report("unified", e); }
   if (v) { const a = about3Panes()[0], f = inbox(); if (a && f) try { a.displayFolder(f.URI); } catch (e) { H.report("unified", e); } }
 }
 
@@ -93,7 +95,7 @@ export function setup(helpers) {
   Services.prefs.addObserver("mail.accountmanager.accounts", () => {
     if (timer) return;
     timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
-    timer.initWithCallback(() => { timer = null; const a = about3Panes()[0]; if (a) try { layOnce(a); } catch (e) { H.report("unified", e); } }, 3000, Ci.nsITimer.TYPE_ONE_SHOT);
+    timer.initWithCallback(() => { timer = null; const a = about3Panes()[0]; if (a) try { if (layOnce(a)) arrange(a); } catch (e) { H.report("unified", e); } }, 3000, Ci.nsITimer.TYPE_ONE_SHOT);
   });
 }
 
@@ -117,6 +119,7 @@ export function attach(about) {
     if (!fp || !fp._initialized) { if (++tries < 80) about.setTimeout(go, 100); return; }
     try {
       layOnce(about);
+      arrange(about);   // each inbox once (EumailHome): before the one Inbox is shown, so that its row is the one in sight
       if (!first() || !wanted() || !fp.activeModes.includes("smart") || accounts() < 2) return;
       const show = () => {
         const f = about.gFolder;

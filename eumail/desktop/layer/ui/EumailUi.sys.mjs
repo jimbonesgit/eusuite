@@ -53,6 +53,7 @@ import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
 import * as Quotes from "resource://eumail-ui/EumailQuotes.sys.mjs";
 import * as Grid from "resource://eumail-ui/EumailGrid.sys.mjs";
 import * as Unified from "resource://eumail-ui/EumailUnified.sys.mjs";
+import * as Home from "resource://eumail-ui/EumailHome.sys.mjs";
 import * as Names from "resource://eumail-ui/EumailNames.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
@@ -148,6 +149,8 @@ export function init(dir) {
   try { Threads.setup({ report }); } catch (e) { report("threads", e); }
   // one inbox for every account: Thunderbird's Unified Folders, laid once (EumailUnified.sys.mjs; docs/EUMAIL.md §21)
   try { Unified.setup({ report }); } catch (e) { report("unified", e); }
+  // the folder list at a start: figures that are news, each inbox once, account colours clear of amber (EumailHome.sys.mjs; §24)
+  try { Home.setup({ report }); } catch (e) { report("home", e); }
   // search: people, suggestions, results in this tab; mails and searches in place, a tab only when asked (EumailSearch.sys.mjs)
   try { Search.setup({ el, pref, report }); } catch (e) { report("search", e); }
   // the folders, the mail list and the mail always fit the window or tab, whatever widths were kept (EumailPanes.sys.mjs)
@@ -317,7 +320,7 @@ function onDocument(doc) {
   } else if (url.startsWith("chrome://messenger/content/messageWindow.xhtml")) {
     whenReady(win, () => { each("keys", () => keys(win)); each("compose", () => Compose.attachMessageWindow(win)); });
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
-    whenReady(win, () => { each("panes", () => Panes.attach(win)); each("unified", () => Unified.attach(win)); closeMail(win); each("grid", () => Grid.attach(win)); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
+    whenReady(win, () => { each("panes", () => Panes.attach(win)); each("home", () => Home.attach(win)); each("unified", () => Unified.attach(win)); closeMail(win); each("grid", () => Grid.attach(win)); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
   } else if (url.startsWith("chrome://messenger/content/aboutMessage.xhtml") || url == "about:message") {
     whenReady(win, () => { each("labels", () => labels(win)); each("translate", () => Translate.attach(win)); each("quotes", () => Quotes.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {

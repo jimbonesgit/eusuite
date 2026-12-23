@@ -143,8 +143,9 @@
      really actually new info i wouldnt know is inbox, the rest is either known or not so relevant"; before it,
      2026-12-08 of drafts: "the bright orange makes it feel like action needed or new info when there isn't", and
      2026-11-30 of spam). The amber pill and the new-mail dot are the inbox's alone (each account's, the unified
-     one, and an account's own row, whose figure when folded is its inbox's with the rest). Every other folder
-     keeps its figure, as plain muted figures. */
+     one, and an account's own row, whose figure when folded is its inbox's with the person's own folders: never
+     spam, the bin, drafts, sent or the outbox, 2026-12-23, ui/EumailHome.sys.mjs, which also gives a folder that is
+     only NAMED Spam the junk folder's type here). Every other folder keeps its figure, as plain muted figures. */
   #folderTree li:not([data-folder-type="inbox"]):not([data-server-type]) > .container > :is(.unread-count, .total-count) {
     background: transparent !important; color: light-dark(#7A6E62, #8C7F70) !important; font-weight: normal !important;
     padding-inline: 4px !important; min-width: 0 !important; box-shadow: none !important; border: none !important;
@@ -291,6 +292,14 @@
 }
 #eumailCloseMail:hover { background: color-mix(in srgb, currentColor 14%, transparent); color: var(--layout-color-0); }
 #eumailCloseMail:focus-visible { outline: 2px solid light-dark(#8A5500, #D4860A); outline-offset: -2px; }
+
+/* EACH INBOX ONCE (Jim, 2026-12-23: "the home page with unified inbox each subinbox then whole other section with each
+   separate inbox is riddled with redundancy"; ui/EumailHome.sys.mjs, docs/EUMAIL.md §24). One list with no section
+   names: the one Inbox for every account (a row EumailHome lays at the head of All Folders), then each account once.
+   Thunderbird's Unified Folders stay on underneath, out of sight: they keep the one Inbox searching every inbox. */
+:root.eumail-once #folderTree > li[data-mode="smart"] { display: none !important; }
+:root.eumail-once #folderTree > li[data-mode="all"] > .mode-container { display: none !important; }
+:root.eumail-once #folderTree > li[data-mode="all"] > ul > li.eumail-head + li:not(.eumail-head) { margin-block-start: 6px !important; }
 
 /* Folders with no mail in them (the gear's "Show empty folders" brings them back). */
 li.eumail-empty { display: none !important; }

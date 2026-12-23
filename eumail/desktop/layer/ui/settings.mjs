@@ -13,6 +13,7 @@ const Addresses = ChromeUtils.importESModule("resource://eumail-ui/EumailAddress
 const Threads = ChromeUtils.importESModule("resource://eumail-ui/EumailThreads.sys.mjs");
 const Translate = ChromeUtils.importESModule("resource://eumail-ui/EumailTranslate.sys.mjs");
 const Unified = ChromeUtils.importESModule("resource://eumail-ui/EumailUnified.sys.mjs");
+const Home = ChromeUtils.importESModule("resource://eumail-ui/EumailHome.sys.mjs");
 const Names = ChromeUtils.importESModule("resource://eumail-ui/EumailNames.sys.mjs");
 const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
 
@@ -38,11 +39,15 @@ const GROUPS = [
     pick("Colours", UI.THEMES.map(([label, id]) => [label, id]), UI.currentTheme, id => UI.setTheme(id).catch(e => console.error("eumail settings: theme", e))),
     flip("Tones follow the day and seasons", "eu.tones", "The grounds shift a little with the hour and the time of year."),
     flip("The family's tabs", "eumail.familyTabs", "Off: the plain, flat tab strip."),
+    flip("Accounts take colours that are not amber", Home.P.colours, "An account whose colour you never chose gets one of eight. A colour chosen in Thunderbird's account settings stays."),
     flip("Two-line mail list", "eumail.layout.gmail", "Off: Thunderbird's three lines a mail."),
     flip("Tiles where no mail is open", "eumail.grid", "The empty mail area can hold tiles: unread mail, people, a folder, a search. Arrange tiles is in the gear."),
   ]],
   ["Reading", () => [
     { kind: "switch", label: "One inbox for every account", note: "With two or more accounts: every inbox's mails in one list by date, at the head of the folders. Each account's own folders stay below.", get: Unified.on, set: Unified.set },
+    flip("Each inbox once in the folder list", Home.P.once, "One list: the one Inbox, then each account, opening to its own folders. Off: Thunderbird's two sections, Unified Folders above All Folders.", { needs: Unified.on }),
+    flip("Drafts, sent, spam and bin of every account together", Home.P.more, "Under the one Inbox. Also in the folder list's ⋯ menu.", { fallback: false, needs: () => Unified.on() && bool(Home.P.once) }),
+    flip("Unread figures leave out spam, bin, drafts and sent", Home.P.news, "A folded account counts its inbox and your own folders. A folder only named Spam or Junk is treated as spam. Off: Thunderbird's sums."),
     flip("Conversation view", "eumail.conversation", "A conversation is one page that scrolls, your own answers in it.", { set: v => UI.setConversation(v) }),
     flip("Quoted text starts closed", "eumail.quotes.fold", "The earlier mail quoted at a mail's end waits behind “Show quoted text”. Off: every mail is shown whole."),
     flip("Show empty folders", "eumail.folders.show_empty", "Off: folders with no mail in them are left out of the list.", { fallback: false }),

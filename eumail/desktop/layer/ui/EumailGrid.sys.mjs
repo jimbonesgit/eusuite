@@ -19,6 +19,7 @@
  */
 import * as R from "resource://eumail-ui/EumailGridRules.sys.mjs";
 import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
+import { aside } from "resource://eumail-ui/EumailHome.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, { MailServices: "resource:///modules/MailServices.sys.mjs" });
@@ -116,6 +117,8 @@ function when(us) {
   if (d.toDateString() == now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   return d.getFullYear() + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0");   // the family's date (eu-common EuDate)
 }
+/** Is [f] inside a folder that is put aside (a folder in the Bin, under Spam)? */
+const underAside = f => { try { for (let p = f.parent; p && !p.isServer; p = p.parent) if (aside(p)) return true; } catch (e) {} return false; };
 const unread = f => { try { return Math.max(0, f.getNumUnread(false)); } catch (e) { return 0; } };
 /** A folder's name as the folder list shows it (Thunderbird renamed prettyName to localizedName for folders). */
 const nameOf = f => f.localizedName || f.prettyName || f.name;
@@ -318,7 +321,7 @@ class Grid {
       for (const s of accounts()) {
         const all = walk(s.rootFolder, 0, []);
         const inbox = all.find(x => x.folder.flags & F.Inbox);
-        const rest = all.filter(x => x.depth > 0 && x !== inbox && !(x.folder.flags & QUIET) && unread(x.folder) > 0);
+        const rest = all.filter(x => x.depth > 0 && x !== inbox && !(x.folder.flags & QUIET) && !aside(x.folder) && !underAside(x.folder) && unread(x.folder) > 0);
         if (!inbox && !rest.length) continue;
         if (inbox) list.appendChild(this.folderRow(inbox.folder, s.prettyName, 0, true));
         else list.appendChild(el(doc, "div", { class: "eg-account" }, s.prettyName));

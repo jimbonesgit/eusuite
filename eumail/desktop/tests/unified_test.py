@@ -101,8 +101,8 @@ def main():
 
         # ── one inbox for every account ──
         f = r.get("first") or {}
-        check("two accounts: Thunderbird's Unified Folders are laid above All Folders, and kept where Thunderbird keeps the modes",
-              f.get("accounts") == 2 and f.get("modes") == ["smart", "all"] and f.get("kept") == "smart,all" and f.get("on") is True, f)
+        check("two accounts: Thunderbird's Unified Folders are laid (under All Folders, out of sight: the one Inbox heads the one list, home_test.py), and kept where Thunderbird keeps the modes",
+              f.get("accounts") == 2 and f.get("modes") == ["all", "smart"] and f.get("kept") == "all,smart" and f.get("on") is True, f)
         check("the one inbox is the first thing shown", bool(f.get("one")) and f.get("folder") == f.get("one"), f)
         rows = r.get("rows") or []
         subjects = [x["subject"] for x in rows]
@@ -128,7 +128,7 @@ def main():
         sw = r.get("switch") or {}
         check("settings: One inbox for every account, off takes it out of the folder list (the accounts' folders stay)",
               sw.get("was") is True and sw.get("off") == [["all"], False, False, False], sw)
-        check("settings: on again, it is back at the head and shown", sw.get("on") == [["smart", "all"], True, True, True], sw)
+        check("settings: on again, it is back at the head and shown", sw.get("on") == [["all", "smart"], True, True, True], sw)
 
         # ── the name receivers see ──
         b = r.get("before") or {}

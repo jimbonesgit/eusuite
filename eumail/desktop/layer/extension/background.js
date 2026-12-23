@@ -157,6 +157,15 @@ function threads(messages, account, folder, max) {
   return [...groups.values()].filter((t) => t.id).sort((a, b) => b.time - a.time).slice(0, max);
 }
 
+async function isInbox(folderId) {
+  try {
+    const f = await messenger.folders.get(folderId, false);
+    return !!f && (f.specialUse || []).includes("inbox");
+  } catch (e) {
+    return false;
+  }
+}
+
 async function inbox(max, only) {
   let rows = [];
   let unread = 0;
@@ -165,8 +174,12 @@ async function inbox(max, only) {
       // The first page, newest first: enough for the threads asked for.
       const page = await messenger.messages.list(folder, { sortType: "date", sortOrder: "descending" });
       rows = rows.concat(threads(page.messages || [], account, folder, max));
-      const info = await messenger.folders.getFolderInfo(folder);
-      unread += info.unreadMessageCount || 0;
+      // the unread figure is news alone: an inbox's. A chosen Archive (or any folder put aside) is listed, never counted
+      // (2026-12-23: no unread figure counts spam, the bin, drafts, sent or archives; docs/EUMAIL.md §24).
+      if (await isInbox(folder)) {
+        const info = await messenger.folders.getFolderInfo(folder);
+        unread += info.unreadMessageCount || 0;
+      }
     } catch (e) {
       // a folder that went away since it was chosen: skipped, as on the phone
     }

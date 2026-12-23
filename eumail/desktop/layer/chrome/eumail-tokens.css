@@ -112,8 +112,11 @@
       --layout-border-1: light-dark(#C9BBA3, #3D352D) !important;
       --layout-border-2: light-dark(#8A7D6E, #5A4E44) !important;
 
-      /* folders: the family's few colours, not a rainbow; the Bin's and Junk's stay quiet */
-      --folder-color-inbox: light-dark(#8A5500, #D4860A) !important;
+      /* folders: the family's few colours, not a rainbow; the Bin's and Junk's stay quiet. The inbox's icon is no
+         longer amber (Jim, 2026-12-23: "identical to notif new message colour … i thought it was listing one inbox
+         as entirely unread"): amber is the unread figure and dot alone. This is also what an account with no colour
+         falls back to (the bar on each mail of the one Inbox); ui/EumailHome.sys.mjs gives every account a colour. */
+      --folder-color-inbox: light-dark(#5E544A, #CBBFB1) !important;
       --folder-color-draft: light-dark(#5E544A, #CBBFB1) !important;
       --folder-color-sent: light-dark(#5E544A, #CBBFB1) !important;
       --folder-color-archive: light-dark(#5E544A, #CBBFB1) !important;
