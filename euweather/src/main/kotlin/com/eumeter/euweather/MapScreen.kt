@@ -155,19 +155,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
     var predictNote by remember { mutableStateOf<String?>(null) }
     // Finding any town by name (Open-Meteo's geocoder, as Add a place does), to look at its radar.
     var finding by remember { mutableStateOf(false) }
-    var findText by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<List<Place>?>(null) }
-    val findScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun find() {
-        val q = findText.trim()
-        if (q.length < 2) return
-        findScope.launch {
-            found = try {
-                val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.searchUrl(q, Locale.getDefault().language.ifBlank { "en" })) }
-                withContext(Dispatchers.Default) { OpenMeteo.parsePlaces(json) }.take(8)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
-        }
-    }
+    val find = remember { FindState() }
     // The prediction follows the map: once the view has settled off the patch it was worked out for, it is worked out again there.
     var again by remember { mutableIntStateOf(0) }
     val main = remember { Handler(Looper.getMainLooper()) }
@@ -431,25 +419,13 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
         }
 
         // What is drawn, and the way to each saved place: one row, scrolled sideways rather than wrapped.
-        if (finding) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            com.eumeter.look.EuOutlinedTextField(
-                findText, { findText = it }, Modifier.weight(1f), singleLine = true, label = { Text("Any town or city", maxLines = 1) },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { find() }),
-            )
-            TextButton(onClick = { find() }, enabled = findText.trim().length >= 2) { Text("Go", maxLines = 1, softWrap = false) }
-        }
-        found?.let { list ->
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (list.isEmpty()) Text("No place by that name.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                for (p in list) Pill(p.name + if (p.detail.isNotBlank()) ", " + p.detail.substringBefore(',') else "", onClick = {
-                    js(String.format(Locale.ROOT, "euw.goTo(%.2f, %.2f, 8);", p.lat, p.lon))
-                    // Held, as a finger would: its weather under the map, Save and Climate beside it.
-                    probe = Place("", "", roundCoord(p.lat), roundCoord(p.lon)); probeNear = Triple(p.name, p.lat, p.lon); probed = null; probeJson = null; probeNote = null; naming = null
-                    found = null; finding = false; findText = ""
-                })
-            }
-        }
+        // Any town by name: the one place search (PlaceSearch), its answers as a row so the map stays in view.
+        if (finding) PlaceSearch(find, onPick = { p ->
+            js(String.format(Locale.ROOT, "euw.goTo(%.2f, %.2f, 8);", p.lat, p.lon))
+            // Held, as a finger would: its weather under the map, Save and Climate beside it.
+            probe = Place("", "", roundCoord(p.lat), roundCoord(p.lon)); probeNear = Triple(p.name, p.lat, p.lon); probed = null; probeJson = null; probeNote = null; naming = null
+            find.clear(); finding = false
+        }, modifier = Modifier.padding(horizontal = 4.dp), placeholder = "Any town or city", pills = true)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = radarOn, onClick = { radarOn = !radarOn }, label = { Text("Radar", maxLines = 1, softWrap = false) })
             // The hour after: ours, unless the radar service gives forecast frames of its own (then those are already on the slider).
@@ -457,7 +433,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
             FilterChip(selected = satelliteOn, onClick = { satelliteOn = !satelliteOn }, label = { Text("Satellite $satelliteDay", maxLines = 1, softWrap = false) })
             // Every saved place a tap away (Jim, 2026-11-21: "every place you might want radar, not only local"), then any town by name.
             for (p in store.places) Pill(listOfNotNull(p.name, tempAt(p)).joinToString(" "), onClick = { js(String.format(Locale.ROOT, "euw.goTo(%.2f, %.2f, 8);", p.lat, p.lon)) }, glyph = if (p.here) Glyph.HERE else Glyph.MAP)
-            FilterChip(selected = finding, onClick = { finding = !finding }, label = { Text("Find a town", maxLines = 1, softWrap = false) })
+            FilterChip(selected = finding, onClick = { finding = !finding; if (!finding) find.clear() }, label = { Text("Find a town", maxLines = 1, softWrap = false) })
         }
         val f = frames.getOrNull(index)
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {

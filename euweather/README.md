@@ -166,7 +166,9 @@ is not, what radar cannot see, what thirty days cannot tell).
   itself. A general statement without the numbers is a bug.
 
 - **What leaves the phone:** the coordinates of the place shown, rounded to
-  two decimals (~1 km) — `roundCoord`. Nothing else, to Open-Meteo only.
+  two decimals (~1 km) — `roundCoord`; and, since 2026-12-23, the letters
+  typed into a place search, after each pause in the typing (below, "Round of
+  2026-12-23"). To Open-Meteo only.
 - **Location** (coarse) is first read on tapping "Use my location"; once
   allowed, it is read when the app is opened or come back to (at most every
   ten minutes) so that "Here" is where the phone is — rounded like every
@@ -177,8 +179,9 @@ is not, what radar cannot see, what thirty days cannot tell).
   same manners; on the desktop "coming back" is the window gaining focus,
   and once an hour while left open. Never in the background there.
 - **Fetching (phone):** while open; in the background only while something is to be
-  told or a widget is placed (`Refresher.arm`). Never per keystroke, never
-  more often than the data changes.
+  told or a widget is placed (`Refresher.arm`). Never
+  more often than the data changes. (A place search asks while typing, after a
+  pause: "Round of 2026-12-23".)
 - **Unknown is NaN, never 0.**
 - **Extras can't break the forecast:** models, the field and past years are
   separate requests that fail quietly.
@@ -951,6 +954,103 @@ real app ever does this (there the days come from the store a moment after the p
 events). What it means for the pictures: of the thirteen Explore scenes drawn for
 this work, five (start, start-topic, start-two, dive-months, map-tools) were drawn without the dial's figures; the
 eight that show a stop gone down had them.
+
+## Round of 2026-12-23: Explore round a visit, places offered while typing, the field empties
+
+Jim: "euweather explore is very year focused- I might be curious about a narrower time range or across seasons or
+such. Very little for me. Also more rain focused. Like imagining user like a potential holiday place exploring likely
+weather as in past week or two and yearly and seasonal trends for the particular time of a potential visit right";
+"search should provide options before needing to hit search button too"; "after leaving a searched place the name
+remains in search bar area not cleared, should clear when done".
+
+### Explore: WHEN, and a visit's answer
+
+**What Explore did before.** Everything was the year or the months of it: a world map and the place's year as a
+dial of twelve months, subject cards (warmth, rain, frost, sky, wind, change) each with year-shaped questions, and
+going down from a month to its years and days. A window of one's own choosing existed only inside "Ask your own"
+(exact dates of ONE year, or whole months). Rain was a card and a column. Asked of the network: the archive
+(`archive-api.open-meteo.com/v1/archive`, ERA5 reanalysis), daily `temperature_2m_max`, `temperature_2m_min`,
+`precipitation_sum` for the last thirty whole years and this year so far; on need the extra daily columns
+(`temperature_2m_mean`, `snowfall_sum`, `precipitation_hours`, `sunshine_duration`, `wind_speed_10m_max`,
+`wind_gusts_10m_max`), the years from 1940, and ten years by the hour.
+
+**Now** (`core/Visit.kt`, `shared/Visit.kt`). Under Explore's places stands **When**: Whole year (everything above,
+unchanged) · A visit: dates (first and last day typed as 2027/07/12 or 07/12; any length) · Next 2 weeks · the four
+seasons (named for the place's hemisphere; near the equator only their months) · the twelve months. The choice is
+kept (`Store.visit`, "visit_window"). With a window chosen the page answers "what is it likely to be like there,
+then?", from what THOSE days were in each past year:
+
+- **The plain answer**, four lines, each with what it rests on: *Temperature* (by day and by night: the middle
+  half of every day's high and low, and nine days in ten); *Rain* (rain days out of the window's days and the total,
+  median year and middle half of the years, the share of days that stayed dry, the wettest and the driest year);
+  *Sun and wind* (sunshine a day against the daylight, the day's strongest wind; snow where any fell); *Lately* (the
+  last 14 days as they were, beside the same dates in the thirty years: "more than 20 of the 30").
+- **Three drawings**: each year (rain, rain days, by day, by night; a bar or a dot a year, the middle half as a band,
+  a tap reads the year); the chance of a dry day date by date (windows up to four months); where the window sits in
+  the year (twelve months of usual low-to-high and rain, the window marked).
+- **Folds**: *Rain, closer* (what a rain day brings, how it comes: the fewest days that held half the rain; heavy
+  days; the wettest day; the longest dry and wet runs; by the time of day once ten years of hours are fetched, on a
+  press) · *Temperature, closer* · *Sun, wind, snow and the air* (humidity and cloud from the hours) · *Across the
+  years* (a trend for by day, by night, rain, rain days, CLAIMED only with twenty years or more and a slope past the
+  ordinary 5% test, else the line with its figures and "no trend can be claimed"; "Look back to 1940"; every year
+  as a table with CSV) · *Side by side* (with Compare: one row a place) · *Source*.
+
+**What each figure rests on.**
+
+| Figure | Endpoint and columns | Years |
+|---|---|---|
+| by day, by night, rain, rain days, dry days, runs, date by date, the year by month, trends | archive, daily `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum` (the file Climate keeps: `climate_*`) | the last 30 whole years and this year where the window is over; from 1940 on a press (`climold_*`) |
+| sunshine, wind, gusts, snowfall | archive, daily `sunshine_duration`, `wind_speed_10m_max`, `wind_gusts_10m_max`, `snowfall_sum` (`climx_*`: one request more, made when a visit is first opened for a place) | the same |
+| rain by the time of day, humidity, cloud | archive, hourly `precipitation`, `relative_humidity_2m`, `cloud_cover` (`climh_*`: one larger request, on a press) | the last 10 whole years |
+| lately | forecast endpoint, `past_days=14`, daily `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`, `snowfall_sum`, `wind_speed_10m_max` (`recent14_*`, kept three hours): the forecast models' analysis of the days gone, said to be another source than the reanalysis | the last 14 whole days |
+| daylight | none: worked out from the latitude (`daylightHours`) | |
+
+Rules: a rain day is 1 mm or more, a heavy day 10 mm or more, a wet hour 0.1 mm or more; a year with under 90% of
+the window's days known is left out and counted; a 29 February at a window's end is the 28th in other years; a
+window across the New Year belongs to the year it begins in ("2019/20").
+
+**Cost.** Nothing is asked per window: the thirty years are one file per place, kept for good, so a second window
+or season costs no request. This was chosen over "fetch only the window's dates" because the archive takes one
+date range a request: a window in thirty years would be thirty requests, and the next window thirty more. Offline,
+what is kept is shown and said to be kept, with when it was fetched; with nothing kept, the page says so.
+
+**Left out**: two WINDOWS side by side (two places are); cloud as a daily figure (kept by the hour only); stations.
+`sunshine_duration` and the other extra columns are still unchecked against the live service (as on 2026-11-20).
+
+### Places offered while typing
+
+One search for every place it is done (`shared/PlaceSearch.kt`: `FindState`, `PlaceSearch`; before, five copies):
+Find a place, Add a place, Explore's "+ Any place", the radar's and the map's "any town". Answers appear under the
+field while typing: from three letters (two where the writing is not an alphabet; never one), 400 ms after the last
+letter; a letter typed inside the pause puts the ask off; an ask still out when the next letter comes is let go and
+its answer never shown (the request itself runs out, `HttpURLConnection` cannot be stopped; what it brings is kept
+for the session); answers are kept while euweather is open, so the same letters ask nothing twice. Search and Enter
+ask at once, from two letters. On the computer Down/Up go through the answers and Enter takes the one stood on.
+The order is the geocoder's own; the request carries the letters and the device's language (for the names) and
+nothing of where the device is. Namesakes with the same region and country are told apart by the district the
+service gives. With no connection: "No connection: a place can't be looked up by name just now…".
+**This replaces a rule**: until now a name left the device only on Search ("never per keystroke"). Settings ›
+What leaves this phone says the new one.
+
+### The field empties when the place found is left
+
+While a place looked at is open, the field keeps its name ("Find another place" opens on it). Leaving it by Back
+(the system's gesture; on the computer Escape, Alt+Left and the mouse's back button are one door), the arrow in its
+bar, Save, Places, a link, the keys that turn the page (which now leave the look; before they turned the page under
+it, unseen) empties the field and puts "Looked at lately" back. A SAVED place taken from the answers is no look: the
+field empties at once. Add a place, the radar and Explore's picker empty on a pick.
+
+### Verified, and not
+
+`VisitTest` (16: the window, across the New Year, a leap day, missing years, the southern hemisphere, no rain at
+all, how the rain comes, sun/wind/snow only where kept, lately, trends, the year by month, by the hour, daylight,
+units, typed dates, the request), `PlaceSearchTest` (9: one letter, the pause, the ask let go, the session's
+answers, no connection, arrow keys, clear, two signs, namesakes), `SearchLeavesTest` (5, the whole app off-screen
+against stand-ins: Back, the bar's arrow, the page keys, a link, a saved place). Drawn and looked at
+(`VisitScreensPreview`: `build/preview/visit-*.png`, `search-*.png`, 360 dp at font 1.15 and 1.3, and 1000 dp).
+**Never tried**: the real services (Open-Meteo's archive, forecast `past_days` daily, geocoder: no request was made
+from this machine); a phone or an emulator (the phone build has no way to be pointed at a stand-in); a real window
+on the computer (drawn off-screen only); typing with a real keyboard and a phone's keyboard.
 
 ## Not built
 

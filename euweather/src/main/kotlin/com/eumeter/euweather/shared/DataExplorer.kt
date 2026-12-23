@@ -147,7 +147,7 @@ internal const val HOUR_YEARS = 10
  * kept is fetched only when [fetch]; each kept for good, this year's renewed
  * after three days.
  */
-internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extras: Boolean, older: Boolean, fetch: Boolean, hourly: Boolean = false): Loaded? {
+internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extras: Boolean, older: Boolean, fetch: Boolean, hourly: Boolean = false, why: ((String) -> Unit)? = null): Loaded? {
     val memo = "${place.key}|$extras|$older|$hourly|$today"
     loadedDays[memo]?.let { return it }
     val year = today.year
@@ -168,7 +168,7 @@ internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extr
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problems += "$what couldn't be fetched (${e.message ?: "no connection"})"
+            problems += "$what couldn't be fetched (${OpenMeteo.whyFailed(e)})"
             if (had != null) sources += Triple(what, url, kept.second)
             had
         }
@@ -176,7 +176,9 @@ internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extr
     val end = today.minusDays(6)
     val thisYear = end.year == year
     val parts = listOfNotNull(
-        part("$first–${year - 1}: high, low, precipitation", "climate_${first}_${year - 1}", archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)), null, ::parseDayTable) ?: return null,
+        part("$first–${year - 1}: high, low, precipitation", "climate_${first}_${year - 1}", archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)), null, ::parseDayTable)
+            // (nothing kept and nothing fetched: the caller is told why, in the words of OpenMeteo.whyFailed)
+            ?: run { why?.invoke(problems.lastOrNull()?.substringAfterLast('(')?.removeSuffix(")") ?: "nothing is kept"); return null },
         if (thisYear) part("$year so far: high, low, precipitation", "climate_$year", archiveUrl(place, LocalDate.of(year, 1, 1), end), 3 * 86_400_000L, ::parseDayTable) else null,
         if (extras) part("$first–${year - 1}: mean, snow, wet hours, sunshine, wind, gusts", "climx_${first}_${year - 1}", archiveUrlWith(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31), EXTRA_DAILY), null, ::parseDayTable) else null,
         if (extras && thisYear) part("$year so far: the same", "climx_$year", archiveUrlWith(place, LocalDate.of(year, 1, 1), end, EXTRA_DAILY), 3 * 86_400_000L, ::parseDayTable) else null,
@@ -774,50 +776,14 @@ private fun Beside(q: Query, period: Period, year: Int, onChange: (Query) -> Uni
     Note("Other places: add them with the chips at the top: each is drawn in its own colour, on the same scale.")
 }
 
-/** The places to compare: the saved ones not yet chosen, or any town by name (one search, sent when asked). */
+/** The places to compare: the saved ones not yet chosen, or any town by name (offered while typing: [PlaceSearch]). */
 @Composable
 internal fun PlacePicker(store: Store, chosen: List<Place>, onPick: (Place) -> Unit, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Place>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf<String?>(null) }
-    fun search() {
-        val q = query.trim()
-        if (q.length < 2 || searching) return
-        searching = true; note = null
-        scope.launch {
-            try {
-                val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.searchUrl(q, Locale.getDefault().language.ifBlank { "en" })) }
-                results = withContext(Dispatchers.Default) { OpenMeteo.parsePlaces(json) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                results = null; note = "The search couldn't be reached."
-            } finally {
-                searching = false
-            }
-        }
-    }
+    val find = remember { FindState() }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val saved = store.places.filter { p -> chosen.none { it.key == p.key } }
         if (saved.isNotEmpty()) ChipRow { for (p in saved) FilterChip(selected = false, onClick = { onPick(p) }, label = { EuLabel(p.name) }) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            com.eumeter.look.EuOutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Any town or city") },
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
-            )
-            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
-        }
-        results?.let { found ->
-            if (found.isEmpty()) Note("No place by that name.")
-            for (p in found) Column(Modifier.fillMaxWidth().clickable { onPick(p) }.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
-                Text(p.name, style = MaterialTheme.typography.bodyLarge)
-                if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        note?.let { Note(it) }
+        PlaceSearch(find, onPick = { p -> find.clear(); onPick(p) }, placeholder = "Any town or city")
         Note("Any spot on Earth: hold it on the Map, then “Compare its data”. A new place costs one request to the archive, once; it is kept.")
         TextButton(onClick = onClose, modifier = Modifier.padding(start = 4.dp)) { EuLabel("Done") }
     }

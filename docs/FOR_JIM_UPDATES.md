@@ -109,6 +109,27 @@ corner; `./install-desktop.sh eumail`, then close and reopen eumail).
   save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
   saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
 
+## euweather: Explore for a visit, places while you type, 23 December
+
+**You, 23 December:** "explore is very year focused … a narrower time range or across seasons … more rain focused …
+a potential holiday place"; "search should provide options before needing to hit search button too"; "after leaving
+a searched place the name remains in search bar area not cleared".
+
+| What you asked | What was built |
+|---|---|
+| Explore for a narrower time, a visit | Under Explore's places there is **When**: Whole year (Explore as it was), A visit: dates, Next 2 weeks, the four seasons, the twelve months. For the days chosen the page says what they were like in each past year (thirty, or back to 1940 on a press): by day and by night, sun and wind, where those days sit in the year, and whether they have changed over the years. A trend is said only when the years bear it out; otherwise the line and its figures, and "no trend can be claimed" |
+| More on rain | Rain has as much room as temperature: rain days out of the visit's days, how much, the share of dry days, the wettest and driest year, a bar for every year, the chance of a dry day date by date, how much a rain day brings, whether it comes in bursts (the fewest days that held half of it), the longest dry run, and rain by the time of day (one larger request, on a press) |
+| The past week or two | "Lately": the last 14 days as they were, beside the same dates in thirty years ("more than 20 of the 30"). They come from the forecast service's own reading of the days gone; the page says that this is another source than the past years |
+| Places before pressing Search | Every place search (Find a place, Add a place, Explore's "+ Any place", the radar's and the map's) offers places while you type, after a short pause, from three letters. Search and Enter still work; on the computer the arrow keys go through the answers. Same-named places show their district, region and country |
+| The name left in the field | The field is empty again once the place you found is left, by Back, the arrow, Save, another place, a link or the page keys; while the place is open it keeps the name |
+
+Two places can be put side by side for a visit (Compare); two sets of dates side by side is not built. Compiled for
+the phone and the computer, tested on made-up histories, and the pages drawn and looked at. **Not tried**: against
+the real weather service (nothing may be asked of it from here), on a phone, or in a real window on your computer.
+One rule changed with it, by your ask: a place name used to leave the device only when Search was pressed; now the
+letters typed so far go after each pause. Settings › What leaves this phone says so. Detail: euweather/README.md,
+"Round of 2026-12-23".
+
 ## eusync: a change it could not see, 23 December
 
 eusync knows a file is unchanged by its size and its time, without opening it. A file written again with the same

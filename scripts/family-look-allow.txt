@@ -17,6 +17,7 @@ corner | eumessages-desktop/src/main/kotlin/com/eumeter/eumessages/desktop/Main.
 corner | eu-widget-kit/src/main/kotlin/com/eumeter/widgetkit/EuWidgetConfigActivity.kt | * | a picture of a home-screen widget on a stand-in wallpaper, with the corners a launcher gives one; the kit stands alone and does not compile eu-look
 corner | ui-core/src/main/kotlin/com/eumeter/ui/data/MetricDataViews.kt | CornerRadius(2.dp | a graph's own bars
 corner | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExploreDive.kt | CornerRadius( | a graph's own boxes and bars
+corner | euweather/src/main/kotlin/com/eumeter/euweather/shared/Visit.kt | CornerRadius( | a graph's own bars (the year by month, drawn as the dive's are)
 corner | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExplorePictures.kt | CornerRadius( | a graph's own bars and the ground under a label drawn inside it
 
 # ── colours ──────────────────────────────────────────────────────────────────────────────────────────────────────

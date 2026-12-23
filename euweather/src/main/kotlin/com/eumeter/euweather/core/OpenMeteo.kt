@@ -59,6 +59,20 @@ object OpenMeteo {
         place.lat, place.lon, HISTORY_HOURLY, pastDays.coerceIn(1, History.MAX_PAST_DAYS),
     ) + (source?.let { "&models=${it.id}" } ?: "")
 
+    /**
+     * THE DAYS JUST GONE, by the day (Explore's "lately", core/Visit.kt): the forecast service's own reading of the
+     * last [pastDays] days, in the daily columns the forecast already asks for (so no name here is new). It is the
+     * forecast models' analysis of those days, not a station's record and not the archive's reanalysis, which
+     * arrives about a week late; shown beside the reanalysis' past years, and said to be another source.
+     */
+    fun recentUrl(place: Place, pastDays: Int = 14): String = String.format(
+        Locale.ROOT,
+        "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&daily=%s&timezone=auto&past_days=%d&forecast_days=1",
+        place.lat, place.lon, RECENT_DAILY, pastDays.coerceIn(1, History.MAX_PAST_DAYS),
+    )
+
+    private const val RECENT_DAILY = "temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max"
+
     private const val HISTORY_HOURLY = "temperature_2m,apparent_temperature,precipitation,cloud_cover," +
         "wind_speed_10m,pressure_msl,relative_humidity_2m"
 
@@ -129,7 +143,15 @@ object OpenMeteo {
             val o = results.optJSONObject(i) ?: return@mapNotNull null
             if (!o.has("latitude") || !o.has("longitude")) return@mapNotNull null
             val detail = listOf(o.optString("admin1"), o.optString("country")).filter { it.isNotBlank() }.distinct().joinToString(", ")
-            Place(o.optString("name").ifBlank { "Place" }, detail, roundCoord(o.getDouble("latitude")), roundCoord(o.getDouble("longitude")))
+            Triple(Place(o.optString("name").ifBlank { "Place" }, detail, roundCoord(o.getDouble("latitude")), roundCoord(o.getDouble("longitude"))), o.optString("admin2"), o.optString("admin3"))
+        }.let { found ->
+            // Two answers that read the same (the same name, region and country) are told apart by the district
+            // the service gives for each; in the service's own order, which is its relevance (never ours, never A to Z).
+            val same = found.groupingBy { it.first.name + "\u0001" + it.first.detail }.eachCount()
+            found.map { (p, a2, a3) ->
+                val finer = listOf(a2, a3).firstOrNull { it.isNotBlank() && it != p.name && it !in p.detail.split(", ") }
+                if ((same[p.name + "\u0001" + p.detail] ?: 0) > 1 && finer != null) p.copy(detail = listOf(finer, p.detail).filter { it.isNotBlank() }.joinToString(", ")) else p
+            }
         }
     }
 }

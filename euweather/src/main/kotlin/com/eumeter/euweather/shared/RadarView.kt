@@ -404,50 +404,12 @@ private fun pct(v: Float): String = if (v > 0f && v < 0.01f) "under 1%" else "${
 @Composable
 internal fun RadarPage(store: Store, start: Place?, zoneOf: (Place) -> ZoneId?) {
     var place by remember { mutableStateOf(start) }
-    var query by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<List<Place>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    fun search() {
-        val q = query.trim()
-        if (q.length < 2 || searching) return
-        searching = true; note = null
-        scope.launch {
-            try {
-                val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.searchUrl(q, Locale.getDefault().language.ifBlank { "en" })) }
-                found = withContext(Dispatchers.Default) { OpenMeteo.parsePlaces(json) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                found = null; note = "The search couldn't be reached."
-            } finally {
-                searching = false
-            }
-        }
-    }
+    val find = remember { FindState() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
         ChipRow {
-            for (p in store.places) FilterChip(selected = place?.key == p.key, onClick = { place = p; found = null }, label = { EuLabel(p.name, Modifier.widthIn(max = 180.dp)) })
+            for (p in store.places) FilterChip(selected = place?.key == p.key, onClick = { place = p; find.clear() }, label = { EuLabel(p.name, Modifier.widthIn(max = 180.dp)) })
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            com.eumeter.look.EuOutlinedTextField(
-                query, { query = it }, Modifier.weight(1f), singleLine = true, label = { EuLabel("Any town or city") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
-            )
-            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
-        }
-        found?.let { list ->
-            if (list.isEmpty()) Note("No place by that name.")
-            for (p in list) Column(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 2.dp)
-                    .clickable { place = p; found = null; query = "" },
-            ) {
-                Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        note?.let { Note(it) }
+        PlaceSearch(find, onPick = { p -> place = p; find.clear() }, placeholder = "Any town or city")
         val p = place
         if (p == null) Note("Choose a place, or find any town by name.")
         else {

@@ -66,16 +66,18 @@ import com.eumeter.look.EuShapes
  * (location off, or the desktop). The places looked at lately are listed
  * under the field until cleared (Store.recentFinds, this device only).
  *
- * What it asks of the network is the geocoder Add a place already uses: the
- * name as typed, once per Search, never per keystroke.
+ * What it asks of the network is the geocoder Add a place already uses, the
+ * way every search here does ([FindState], [PlaceSearch] in PlaceSearch.kt):
+ * places offered while typing, after a pause, and at once on Search.
+ *
+ * THE FIELD EMPTIES WHEN THE PLACE FOUND IS LEFT (Jim, 2026-12-23: "after
+ * leaving a searched place the name remains in search bar area not cleared,
+ * should clear when done"): while the place looked at is open the field keeps
+ * its name (so "Find another place" opens on it); Back, Save, another page or
+ * place, a link, each ends the look and the search with it (App's leavePeek),
+ * and the list is "Looked at lately" again. A saved place picked from the
+ * answers is not a look: the field empties at once.
  */
-class FindState {
-    /** What was typed, the answers, and why there were none: kept while euweather is open, so search reopens as it was left. */
-    var query by mutableStateOf("")
-    var results by mutableStateOf<List<Place>?>(null)
-    var searching by mutableStateOf(false)
-    var note by mutableStateOf<String?>(null)
-}
 
 /** A place looked at, as one line for rememberSaveable (the system may end the app while it is shown). */
 internal fun peekCode(p: Place): String = listOf(p.name, p.detail, p.lat.toString(), p.lon.toString()).joinToString("\u0001")
@@ -96,29 +98,8 @@ internal fun QuickSearch(
     store: Store, find: FindState, onPick: (Place) -> Unit, modifier: Modifier = Modifier,
     focusFirst: Boolean = false, offerLocation: Boolean = false, onLocated: (Place) -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
     val first = remember { FocusRequester() }
     if (focusFirst) LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    fun search() {
-        val q = find.query.trim()
-        if (q.length < 2 || find.searching) return
-        focus.clearFocus(); keyboard?.hide()
-        find.searching = true; find.note = null
-        scope.launch {
-            try {
-                val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.searchUrl(q, Locale.getDefault().language.ifBlank { "en" })) }
-                find.results = OpenMeteo.parsePlaces(json)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                find.results = null; find.note = "The search couldn't be reached: " + OpenMeteo.whyFailed(e) + "."
-            } finally {
-                find.searching = false
-            }
-        }
-    }
     val host = LocalHost.current
     var locNote by remember { mutableStateOf<String?>(null) }
     val locate = host.rememberLocate(
@@ -128,15 +109,7 @@ internal fun QuickSearch(
     )
 
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            com.eumeter.look.EuSearchField(find.query, { find.query = it }, Modifier.weight(1f).padding(start = 8.dp).focusRequester(first), placeholder = "Town or city", onSearch = { search() })
-            TextButton(onClick = { search() }, enabled = find.query.trim().length >= 2 && !find.searching) { EuLabel(if (find.searching) "Searching…" else "Search") }
-        }
-        find.results?.let { found ->
-            if (found.isEmpty()) Text("No place by that name. Try the nearest larger town, or another spelling.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            for (p in found) PlaceRow(p, store.savedAt(p) != null) { onPick(p) }
-        }
-        find.note?.let { SelectionContainer { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error) } }
+        PlaceSearch(find, onPick, fieldModifier = Modifier.focusRequester(first), tag = { if (store.savedAt(it) != null) "saved" else null })
         val recent = store.recentFinds
         if (find.results == null && recent.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +117,7 @@ internal fun QuickSearch(
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { Section("Looked at lately") }
                 TextButton(onClick = { store.clearFinds() }) { EuLabel("Clear") }
             }
-            for (p in recent) PlaceRow(p, store.savedAt(p) != null) { onPick(p) }
+            for (p in recent) PlaceAnswer(p, if (store.savedAt(p) != null) "saved" else null, marked = false) { onPick(p) }
         }
         if (offerLocation && host.canLocate) Row(Modifier.padding(start = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill("Use my location", onClick = { locNote = null; locate() }, glyph = Glyph.HERE)
@@ -152,18 +125,6 @@ internal fun QuickSearch(
         locNote?.let { SelectionContainer { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error) } }
         Note("A place found here is shown, not saved: Save on its page adds it to your places.")
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun PlaceRow(p: Place, saved: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(EuShapes.Small).clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val detail = listOfNotNull(p.detail.ifBlank { null }, if (saved) "saved" else null).joinToString(" · ")
-        if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

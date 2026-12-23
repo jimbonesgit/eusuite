@@ -126,6 +126,25 @@ class StoreShotsTest {
         return DayTable(dates, linkedMapOf(Measure.HIGH to hi, Measure.LOW to lo, Measure.MEAN to FloatArray(hi.size) { (hi[it] + lo[it]) / 2 }, Measure.RAIN to rain), 50.1, -5.2, 38f)
     }
 
+    /** Explore for a visit (2026-12-23): a made-up fortnight in July at a made-up harbour; the last two weeks made up too. */
+    @Test fun visit() {
+        assumeTrue(out != null)
+        val today = LocalDate.of(2026, 12, 20)
+        val s = store(); val src = listOf(Triple("made up", "https://example.invalid/", 0L))
+        val loaded = mapOf(town.key to Loaded(days(0.0, 3), src, emptyList(), null), hills.key to Loaded(days(-3.5, 8), src, emptyList(), null))
+        val r = java.util.Random(5)
+        val last = (15L downTo 0L).map { today.minusDays(it) }
+        val lately = DayTable(last, linkedMapOf(Measure.HIGH to FloatArray(last.size) { 8f + r.nextFloat() * 3f }, Measure.LOW to FloatArray(last.size) { 3f + r.nextFloat() * 2f },
+            Measure.RAIN to FloatArray(last.size) { if (it % 3 == 0) 0f else 2f + r.nextFloat() * 8f }))
+        s.useVisit(Window(7, 12, 7, 26))
+        shot("euweather-visit", 360, 1160, 3f, s, 60, 25) {
+            ExploreStart(s, listOf(town), {}, null, "", {}, {}, {}, {}, {}, today, loaded, visitPreview = VisitPreview(lately, 0L, pickYear = 2014))
+        }
+        val find = FindState(ask = { listOf(Place("Millbrook", "North Riding, Upper Shire", 10.11, 20.22), Place("Millbrook", "The Coast", 30.33, 40.44), Place("Millbrook Ferry", "South Riding, Upper Shire", 11.11, 21.22)) }, pause = {}, answers = HashMap())
+        kotlinx.coroutines.runBlocking { find.typed("Millb", this) }
+        shot("euweather-search", 360, 300, 3f, s, 20, 10) { QuickSearch(s, find, onPick = {}) }
+    }
+
     @Test fun explore() {
         assumeTrue(out != null)
         val s = store(); val src = listOf(Triple("made up", "https://example.invalid/", 0L))

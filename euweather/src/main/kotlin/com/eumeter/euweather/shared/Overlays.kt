@@ -155,40 +155,15 @@ internal fun rememberTelling(onAnswered: () -> Unit = {}): () -> Unit = LocalHos
  * ADD A PLACE — the page after the last place (Jim, 2026-11-18: "swipe
  * right after the last place added should be an add place option screen;
  * adding through the top left is weird"): a search by name and "Use my
- * location". A search is sent only when asked for (Search / the keyboard's
- * search key), never per keystroke: half-typed names are nobody's business
- * and the geocoder is a shared, free service. Also the whole first screen
- * while there is no place at all.
+ * location". The search is the one every place search here is ([PlaceSearch]):
+ * places offered while typing, after a pause (Jim, 2026-12-23; until then only
+ * on Search). Also the whole first screen while there is no place at all.
  */
 @Composable
 internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
-    // A name half typed is kept across leaving and coming back (the system may end the app in between).
-    var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Place>?>(null) }
-    var searching by remember { mutableStateOf(false) }
+    // A name half typed is kept while the page is (and the answers with it); a place added empties the field.
+    val find = remember { FindState() }
     var note by remember { mutableStateOf<String?>(null) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
-    fun search() {
-        val q = query.trim()
-        if (q.length < 2 || searching) return
-        // Asked: the keyboard goes, so the answers have the screen.
-        focus.clearFocus(); keyboard?.hide()
-        searching = true; note = null
-        scope.launch {
-            try {
-                val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.searchUrl(q, Locale.getDefault().language.ifBlank { "en" })) }
-                results = OpenMeteo.parsePlaces(json)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                results = null; note = "The search couldn't be reached: " + OpenMeteo.whyFailed(e) + "."
-            } finally {
-                searching = false
-            }
-        }
-    }
     val host = LocalHost.current
     val locate = host.rememberLocate(
         onFound = { lat, lon -> onAdded(store.moveHere(roundCoord(lat), roundCoord(lon), asked = true)) },
@@ -196,25 +171,7 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
     )
 
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            com.eumeter.look.EuOutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                label = { Text("Town or city") }, modifier = Modifier.weight(1f).padding(start = 8.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-            )
-            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
-        }
-        results?.let { found ->
-            if (found.isEmpty()) Text("No place by that name. Try the nearest larger town, or another spelling.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            for (p in found) Column(
-                Modifier.fillMaxWidth().clickable { store.add(p); query = ""; results = null; onAdded(p) }.heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(p.name, style = MaterialTheme.typography.bodyLarge)
-                if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        PlaceSearch(find, onPick = { p -> store.add(p); find.clear(); onAdded(p) }, tag = { if (store.savedAt(it) != null) "saved" else null })
         // Only where the device can say where it is (the phone); the desktop adds places by name or from the map's spots.
         if (host.canLocate) Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE, filled = store.places.isEmpty())
@@ -565,12 +522,14 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                 }
             }
             EuSettingAnchor(leaves) {
-                Fold("What leaves this ${host.device}", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {
+                Fold("What leaves this ${host.device}", "The shown place's coordinates, rounded to about a kilometre, and a place name while you search", key = "more-data") {
                     SelectionContainer {
                         Text(
                             "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
                                 "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
-                                "euweather sends it one thing: the coordinates of the place shown, rounded to two decimals. " +
+                                "euweather sends it two things: the coordinates of the place shown, rounded to two decimals; and, when you look a " +
+                                "place up by name, the letters typed so far: places are offered while you type, so the name goes after each pause " +
+                                "in the typing (from three letters; never a single one) and when Search is pressed. " +
                                 (if (host.canLocate) "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
                                     "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
                                     "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. "

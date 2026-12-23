@@ -128,6 +128,14 @@ class Store(
 
     fun useExploration(e: com.eumeter.euweather.core.Exploration) { exploration = e; prefs.edit().putString("exploration", e.toJson()).apply() }
 
+    /**
+     * WHEN, in Explore (core/Visit.kt): the days of the year a visit is weighed for; null = the whole year, as
+     * Explore always was. Kept as left, like the exploration.
+     */
+    var visit by mutableStateOf(com.eumeter.euweather.core.Window.parse(prefs.getString("visit_window", null))?.takeIf { !it.wholeYear }); private set
+
+    fun useVisit(w: com.eumeter.euweather.core.Window?) { val v = w?.takeIf { !it.wholeYear }; visit = v; prefs.edit().putString("visit_window", v?.code).apply() }
+
     /** The one model the forecast is taken from; null = the service's best match (More › Forecast from). */
     var source by mutableStateOf(Model.entries.firstOrNull { it.id == prefs.getString("source", null) }); private set
 

@@ -396,7 +396,11 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
  */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}, turn: PageTurn? = null) {
+fun App(
+    store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}, turn: PageTurn? = null,
+    /** The place search's field and answers, kept while euweather is open (handed in by the tests, to read it). */
+    find: FindState = remember { FindState() },
+) {
     // Which view lies over the pages — kept across the system ending the process too (rememberSaveable):
     // someone deep in Settings or Explore who answers a call comes back to where they were, not to the first page.
     var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
@@ -416,10 +420,11 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     var peekSaved by rememberSaveable { mutableStateOf<String?>(null) }
     val peek = remember(peekSaved) { peekSaved?.let(::peekOf) }
     val peekState = remember(peek?.key) { PlaceState() }
-    val find = remember { FindState() }
     val appScope = rememberCoroutineScope()
     /** Leaves the place looked at: kept as one of the places ([save]), or everything fetched for it let go. */
-    fun leavePeek(save: Boolean = false) {
+    fun leavePeek(save: Boolean = false, searchDone: Boolean = true) {
+        // the search that found it is done with it: the field empty, the list as it was (Jim, 2026-12-23)
+        if (searchDone) find.clear()
         val p = peek ?: return
         peekSaved = null
         if (save) { store.add(p); goTo = p.page } else appScope.launch(Dispatchers.IO) { store.forgetUnsaved(p) }
@@ -430,7 +435,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
         if (overlay == Overlay.SEARCH) { overlay = back; back = Overlay.NONE }
         val saved = store.savedAt(p)
         if (saved != null) { leavePeek(); goTo = saved.page; return }
-        if (peek?.key != p.key) leavePeek()
+        // another place from the answers: the one looked at is left, the name just typed stays with the new one
+        if (peek?.key != p.key) leavePeek(searchDone = false)
         peekSaved = peekCode(p)
     }
     // EXPLORE IS ONE PAGE (Jim, 2026-12-20: "things being the same screen two places and looking different like euweather
@@ -449,7 +455,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     }
     /** Explore left another way (a swipe, a place picked): what it would have gone back to is let go. */
     fun exploreLeft() {
-        exploreFromPeek?.let(::peekOf)?.let { p -> appScope.launch(Dispatchers.IO) { store.forgetUnsaved(p) } }
+        exploreFromPeek?.let(::peekOf)?.let { p -> find.clear(); appScope.launch(Dispatchers.IO) { store.forgetUnsaved(p) } }
         exploreFrom = null; exploreFromPeek = null; exploreFromMap = false; exploreWhere = null
     }
     // a page asked for from outside: a family link (eu://euweather/place/<key>)
@@ -586,7 +592,9 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             // A turn asked by the desktop's keys (Ctrl+PageUp/PageDown): to the next or the previous page, never past the ends.
             LaunchedEffect(turn) {
                 val t = turn ?: return@LaunchedEffect
-                if (overlay == Overlay.NONE) pager.animateScrollToPage((pager.currentPage + t.by).coerceIn(0, pager.pageCount - 1))
+                // over a place looked at, the keys leave it for the page it lies on (the look is no page of the pager)
+                if (peek != null) { if (overlay == Overlay.NONE) leavePeek() }
+                else if (overlay == Overlay.NONE) pager.animateScrollToPage((pager.currentPage + t.by).coerceIn(0, pager.pageCount - 1))
             }
             val page = pager.currentPage
             val adding = ids.getOrNull(page) == ADD

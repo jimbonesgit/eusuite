@@ -48,6 +48,14 @@
      "text": "Any quantity (highs, lows, means, rain, snow, sunshine, wind) for any place, from 1940, by hour, day, month, year or decade."
     },
     {
+     "title": "A visit",
+     "text": "Choose the days (a visit's dates, a season, a month) and see what they were like in past years: temperature by day and night, rain days and amounts, sun, wind, the last two weeks against the usual."
+    },
+    {
+     "title": "Rain, closely",
+     "text": "The chance of a dry day on each date, how the rain tends to come, the wettest and driest year, and rain by the time of day."
+    },
+    {
      "title": "Compare",
      "text": "Places, years or your own plot: lines, bars, points or boxes, with figures beside them and the table to take away."
     },
@@ -118,7 +126,7 @@
   },
   {
    "title": "Your own questions",
-   "text": "Build a plot from any quantity, place and span, and choose how it is drawn."
+   "text": "Build a plot from any quantity, place and span, and choose how it is drawn. Or choose the days of a visit and compare places for them."
   },
   {
    "title": "Keep a history",
@@ -144,7 +152,7 @@
   }
  ],
  "needs": {
-  "internet": "Yes: for forecasts and past weather from Open-Meteo, radar from RainViewer, and maps from OpenFreeMap and NASA; airport reports only when you tap for them. Places are rounded to about a kilometre before they are asked for.",
+  "internet": "Yes: for forecasts and past weather from Open-Meteo, radar from RainViewer, and maps from OpenFreeMap and NASA; airport reports only when you tap for them. Places are rounded to about a kilometre before they are asked for. A place search sends the letters typed so far.",
   "permissions": [
    {
     "name": "Approximate location",
@@ -200,6 +208,16 @@
    "caption": "Explore: every place you keep, the map, the year at a glance"
   },
   {
+   "file": "euweather-visit.webp",
+   "where": "phone",
+   "caption": "Explore for a visit: what those days were like in past years"
+  },
+  {
+   "file": "euweather-search.webp",
+   "where": "phone",
+   "caption": "Places offered while you type"
+  },
+  {
    "file": "euweather-explore.webp",
    "where": "phone",
    "caption": "Eighty years of two places against each other"
@@ -231,6 +249,17 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-23",
+   "items": [
+    "Explore asks When: the whole year as before, or a visit's own dates, the next two weeks, a season or a month. For those days it shows what past years were like: by day and by night, rain days and how much, sun, wind, and the wettest and driest year.",
+    "Rain has its own room: the chance of a dry day date by date, how much a rain day brings, whether it comes in bursts, the longest dry run, and rain by the time of day.",
+    "The last two weeks at a place, as they were, beside what those dates usually bring.",
+    "Whether those days have changed over the years is said only when the years bear it out, with the figures either way.",
+    "Searching for a place offers places while you type; Search and Enter still work, and on a computer the arrow keys pick one.",
+    "After you leave a place you searched for, the search field is empty again."
+   ]
+  },
   {
    "date": "2026-12-22",
    "items": [

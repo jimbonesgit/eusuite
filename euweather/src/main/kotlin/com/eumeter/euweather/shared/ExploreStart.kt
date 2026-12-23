@@ -73,6 +73,8 @@ import com.eumeter.look.EuShapes
  * analogy"). Top to bottom:
  *
  *  - WHERE: every saved place as a chip ([PlaceChips]), and the world to tap ([WorldMap]);
+ *  - WHEN ([WhenChooser], since 2026-12-23): the whole year, which is everything below, or a window of it (a
+ *    visit's dates, the next two weeks, a season, a month), which is answered by [VisitPanel] in their place;
  *  - THAT PLACE'S YEAR as a dial ([YearDial]), its figures as a table one fold down;
  *  - WHAT: a card for each subject ([TOPICS]), its picture drawn from the place's own days; a card opens the subject's
  *    questions, each with the kind of picture that answers it;
@@ -91,6 +93,8 @@ internal fun ExploreStart(
     live: Boolean = true,
     /** Drawn already gone down (the previews): a [Dive]'s code; and the map's tools open. */
     diveAt: String? = null, mapTools: Boolean = false, mapLayer: MapLayer = MapLayer.DAY,
+    /** The previews: the visit's last days handed in, its date fields drawn open. */
+    visitPreview: VisitPreview? = null, visitDates: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val locale = remember { Locale.getDefault() }
@@ -137,6 +141,17 @@ internal fun ExploreStart(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
             PlaceChips(store, where, compare, onCompare, adding, { adding = it }, onWhere)
             if (adding) PlacePicker(store, where, onPick = { q -> adding = false; if (where.none { it.key == q.key }) go(q) }, onClose = { adding = false })
+
+            // WHEN (Jim, 2026-12-23: "very year focused … a narrower time range"): the whole year, as below, or a
+            // window of it; with a window the page is the visit's answer (Visit.kt), and the year's pictures wait
+            // behind "Whole year".
+            val visit = store.visit
+            WhenChooser(visit, p.lat, today, { store.useVisit(it); onTopic(null); diveCode = null }, datesOpen = visitDates)
+            if (visit != null) {
+                VisitPanel(store, where, visit, today, preloaded, visitPreview, openFolds)
+                Spacer(Modifier.height(24.dp))
+                return@Column
+            }
 
             val subject = topic?.let { id -> TOPICS.firstOrNull { it.id == id } }
             if (subject != null) {
