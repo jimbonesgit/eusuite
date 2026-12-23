@@ -175,6 +175,46 @@ object EuWords {
         }
     }
 
+    /** The word last kept from the strip's +, when, and what stood of it before: the strip offers to undo it. */
+    @Volatile private var lastKept: Triple<String, Long, List<WordStore.Word>>? = null
+    const val KEPT_MS = 5_000L
+    @JvmStatic fun keptJustNow(): String? = lastKept?.takeIf { System.currentTimeMillis() - it.second < KEPT_MS }?.first
+
+    /** The strip's +: kept for good, and remembered for a few seconds so the strip can say so and offer to undo it. */
+    @JvmStatic fun keepFromStrip(context: Context?, word: String?) {
+        val c = context?.applicationContext ?: return
+        val w = WordStore.clean(word) ?: return
+        knownNow = knownNow + w
+        forgottenNow = forgottenNow - w
+        lastKept = Triple(w, System.currentTimeMillis(), emptyList())
+        io.execute {
+            guarded("keep") {
+                val s = store(c)
+                val was = s.all().filter { it.word == w }
+                if (s.keep(w) != null) { lastKept = lastKept?.takeIf { it.first == w }?.copy(third = was); changed() }
+            }
+        }
+    }
+
+    /** Undo of the +: the word stands as it stood before (seen, learnt, or not there at all). */
+    @JvmStatic fun undoKeep(context: Context?) {
+        val c = context?.applicationContext ?: return
+        val (w, _, was) = lastKept ?: return
+        lastKept = null
+        knownNow = knownNow - w
+        io.execute {
+            guarded("undo keep") {
+                val s = store(c)
+                val kept = s.all().firstOrNull { it.word == w && it.how == WordStore.How.KEPT } ?: return@guarded
+                val before = was.firstOrNull { it.lang.isEmpty() }
+                if (before != null) s.restore(before)
+                else { s.restore(kept.copy(how = WordStore.How.CANDIDATE, uses = 1)); s.undone(w, "") }   // no line at all again
+                was.filter { it.lang.isNotEmpty() }.forEach { s.restore(it) }
+                changed()
+            }
+        }
+    }
+
     /** Forgotten: not offered, not learnt again from another device's file. */
     @JvmStatic @JvmOverloads fun forget(context: Context?, word: String?, locale: Locale? = null, then: (() -> Unit)? = null) {
         val c = context?.applicationContext ?: return

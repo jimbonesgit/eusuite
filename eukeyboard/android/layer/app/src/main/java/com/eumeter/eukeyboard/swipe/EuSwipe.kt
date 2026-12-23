@@ -11,6 +11,7 @@ import helium314.keyboard.latin.NgramContext
 import helium314.keyboard.latin.SuggestedWords
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
 import helium314.keyboard.latin.common.ComposedData
+import helium314.keyboard.latin.common.LocaleUtils
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
@@ -181,12 +182,28 @@ object EuSwipe {
     /** "word<TAB>frequency" lines of the main dictionaries of [locale], from the kept list when it is still true. */
     private fun mainWords(context: Context, locale: Locale): ByteArray {
         val cache = File(context.noBackupFilesDir, "euswipe-words-${locale.toLanguageTag()}.tsv")
+        // HeliBoard copies a bundled dictionary out of the APK to files/dicts/<locale>/main.dict the first time it
+        // is wanted, writing straight into that file. This thread used to ask for the same copy at the same moment:
+        // one of the two then read a file the other was still writing, the process died in HeliBoard's reader, the
+        // file stayed cut short, and every later start died on it (seen on the emulator, 2026-12-23, a new
+        // install). So: that file is HeliBoard's alone to write. What is still in the APK is read from a copy of
+        // our own, and a main.dict that is the bundled one cut short is not read (and removed once it is plainly
+        // not being written any more, so that HeliBoard copies it out again).
         val (extracted, inApk) = DictionaryFactory.getAvailableDictsForLocale(locale, context, false)
-        val files = extracted.toMutableList()
-        inApk.forEach { name -> DictionaryInfoUtils.extractAssetsDictionary(name, locale, context)?.let { files.add(it) } }
+        val bundled = bundled(context, locale)
+        val own = File(context.noBackupFilesDir, "euswipe-dict-${locale.toLanguageTag()}.dict")
+        val files = mutableListOf<File>()
+        var ownWanted = inApk.any { it.substringBefore("_") == Dictionary.TYPE_MAIN }
+        for (file in extracted) {
+            if (file.name == Dictionary.TYPE_MAIN + ".dict" && bundled != null && cutShort(context, file, bundled)) {
+                if (System.currentTimeMillis() - file.lastModified() > STALE_MS) runCatching { file.delete() }
+                ownWanted = true
+            } else files.add(file)
+        }
+        if (ownWanted && bundled != null && copyOut(context, bundled, own)) files.add(own)
         val updated = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
-        val newest = maxOf(updated, files.maxOfOrNull { maxOf(it.lastModified(), it.parentFile?.lastModified() ?: 0L) } ?: 0L)
-        if (cache.isFile && cache.lastModified() > newest) return cache.readBytes()
+        val newest = maxOf(updated, files.filter { it != own }.maxOfOrNull { maxOf(it.lastModified(), it.parentFile?.lastModified() ?: 0L) } ?: 0L)
+        if (cache.isFile && cache.lastModified() > newest) { own.delete(); return cache.readBytes() }
         val started = System.currentTimeMillis()
         val out = ByteArrayOutputStream()
         for (file in files) {
@@ -209,6 +226,7 @@ object EuSwipe {
                 dict.close()
             }
         }
+        own.delete()
         val bytes = out.toByteArray()
         Log.i(TAG, "read the words of $locale: ${bytes.size / 1024} KB in ${System.currentTimeMillis() - started} ms")
         if (bytes.isNotEmpty()) runCatching {
@@ -218,6 +236,46 @@ object EuSwipe {
         }
         return bytes
     }
+
+    private const val STALE_MS = 60_000L
+
+    /** The bundled main dictionary for [locale], by its name in the APK. */
+    private fun bundled(context: Context, locale: Locale): String? = runCatching {
+        val mains = DictionaryInfoUtils.getAssetsDictionaryList(context)
+            ?.filter { it.substringBefore("_") == Dictionary.TYPE_MAIN }.orEmpty()
+        LocaleUtils.getBestMatch(locale, mains) { DictionaryInfoUtils.extractLocaleFromAssetsDictionaryFile(it) }
+    }.getOrNull()
+
+    private fun asset(context: Context, name: String) =
+        context.assets.open(DictionaryInfoUtils.ASSETS_DICTIONARY_FOLDER + File.separator + name)
+
+    /** Whether [file] is the bundled dictionary [name] cut short: the same beginning, and shorter. */
+    private fun cutShort(context: Context, file: File, name: String): Boolean = runCatching {
+        val head = ByteArray(4096)
+        var whole = 0L
+        var had = 0
+        asset(context, name).use { input ->
+            while (had < head.size) { val n = input.read(head, had, head.size - had); if (n < 0) break; had += n }
+            whole = had.toLong()
+            val skip = ByteArray(64 * 1024)
+            while (true) { val n = input.read(skip); if (n < 0) break; whole += n }
+        }
+        val length = file.length()
+        if (length >= whole) return@runCatching false
+        val mine = ByteArray(minOf(had.toLong(), length).toInt())
+        file.inputStream().use { input ->
+            var at = 0
+            while (at < mine.size) { val n = input.read(mine, at, mine.size - at); if (n < 0) break; at += n }
+        }
+        mine.indices.all { mine[it] == head[it] }
+    }.getOrDefault(false)
+
+    /** A copy of the bundled dictionary [name] of our own, whole or not there at all. */
+    private fun copyOut(context: Context, name: String, to: File): Boolean = runCatching {
+        val part = File(to.parentFile, to.name + ".part")
+        asset(context, name).use { input -> part.outputStream().use { input.copyTo(it) } }
+        if (!part.renameTo(to)) { part.delete(); false } else true
+    }.getOrDefault(false)
 
     /**
      * The words for a swipe, best first, as HeliBoard's suggestion code expects them. Null when there is no engine

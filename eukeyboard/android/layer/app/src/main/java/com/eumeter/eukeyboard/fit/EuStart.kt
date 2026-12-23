@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.eumeter.eukeyboard.fit
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import helium314.keyboard.latin.common.Constants.Separators
+import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.ResourceUtils
+import helium314.keyboard.latin.utils.SubtypeSettings
+
+/**
+ * THE STARTING STATE OF THE KEYS: one choice, "as in Gboard" (the default) or "as in HeliBoard".
+ *
+ * It is a starting state and not a cage. Each time HeliBoard reads its settings, the DEFAULTS of its own size
+ * settings are set here for the screen as it is now (EuFit has the arithmetic and what was measured); a default
+ * is only what a setting is while the person has not set it, so:
+ *  - someone who never touched a size gets Gboard's places without doing anything, on a new install and on an
+ *    update alike (nothing is written, so there is no "old default" stored anywhere to tell apart);
+ *  - someone who set a size, to any value, keeps it;
+ *  - every slider in Appearance still moves from there, and "as in HeliBoard" gives HeliBoard's own back.
+ *
+ * With it go the two things that are places and not sizes: which keys stand between the comma and the space bar
+ * (Gboard: the emoji key with one language; with several, no key at all and a space bar one key wider, emoji
+ * and the language under a hold of the comma), and
+ * the second symbols page. The look is not touched: colours, icons and shapes are the family's.
+ */
+object EuStart {
+    const val PREF = "eu_start_like"
+    const val GBOARD = "gboard"
+    const val HELIBOARD = "heliboard"
+    /** How the language key chooses: "base" (back to the first language after typing in another) or "round". */
+    const val PREF_SWITCH = "eu_language_switch"
+    const val BASE = "base"
+    const val ROUND = "round"
+    /** Whether a hold of the comma also offers one-handed and floating. Off to start: people fell into them. */
+    const val PREF_MODES = "eu_modes_keys"
+    private const val PREF_DONE = "eu_start_done"
+    private const val TAG = "EuStart"
+
+    /** Whether the starting state is Gboard's: read by the defaults of the layouts (Defaults.kt). */
+    @JvmField @Volatile var gboard = true
+
+    /** What the emoji key's and the language key's switches are while the person has not set them. */
+    @JvmField @Volatile var emojiKey = false
+    @JvmField @Volatile var languageKey = false
+
+    /** Whether one-handed and floating are offered under the comma (TextKeyData). */
+    @JvmField @Volatile var modes = false
+
+    /** The file a layout starts from, given HeliBoard's own [own]: ours for the second symbols page and the bottom row (Defaults.kt). */
+    @JvmStatic fun layout(own: String): String = when {
+        !gboard -> own
+        own == "symbols_shifted" -> "eu_symbols_shifted"
+        own == "functional_keys" -> "eu_functional_keys"
+        else -> own
+    }
+
+    /** Whether the language key goes back to the first language (EuFit.next). */
+    @JvmField @Volatile var base = true
+
+    /** Called where HeliBoard reads its settings, before it reads them. Never throws: the defaults then stand as they were. */
+    @JvmStatic fun refresh(context: Context, prefs: SharedPreferences) {
+        try {
+            val like = prefs.getString(PREF, GBOARD) != HELIBOARD
+            gboard = like
+            base = prefs.getString(PREF_SWITCH, BASE) != ROUND
+            val languages = languages(prefs)
+            once(prefs, languages)
+            modes = prefs.getBoolean(PREF_MODES, false)
+            // between the comma and the space bar, as Gboard has it for this many languages
+            emojiKey = like && languages == 1
+            // with several languages Gboard has neither key there: its space bar is a key wider (measured), and the
+            // language is changed under a hold of the comma or of the space bar. The key itself is one switch away.
+            languageKey = false
+            sizes(context, like)
+        } catch (e: Throwable) {
+            Log.w(TAG, "the defaults are left as they were: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun sizes(context: Context, like: Boolean) {
+        val res = context.resources
+        val dm = res.displayMetrics
+        val landscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val at = if (landscape) 1 else 0     // HeliBoard's index: lying down 1, folded 2 (left as HeliBoard has it)
+        val s = if (like) EuFit.gboard(dm.widthPixels, dm.heightPixels, dm.density, landscape,
+            ResourceUtils.getDefaultKeyboardHeight(res, false)) else null
+        Defaults.PREF_KEYBOARD_HEIGHT_SCALE[at] = s?.height ?: 1f
+        Defaults.PREF_BOTTOM_PADDING_SCALE[at] = s?.bottom ?: if (landscape) 0f else 1f
+        Defaults.PREF_KEY_GAP_SCALE[at] = s?.gap ?: 1f
+        if (!landscape) Defaults.PREF_SIDE_PADDING_SCALE[0] = s?.side ?: 0f
+    }
+
+    /** How many languages are switched on. Nothing switched on by hand means the phone's own languages are used. */
+    private fun languages(prefs: SharedPreferences): Int {
+        val set = prefs.getString(Settings.PREF_ENABLED_SUBTYPES, Defaults.PREF_ENABLED_SUBTYPES).orEmpty()
+        if (set.isNotBlank()) return set.split(Separators.SETS).count { it.isNotBlank() }.coerceAtLeast(1)
+        return runCatching { SubtypeSettings.getEnabledSubtypes(true).size }.getOrDefault(1).coerceAtLeast(1)
+    }
+
+    /**
+     * Once, at the first start after this was built (Jim, 2026-12-23, typing on his phone: "I often accidentally
+     * hit emoji button aiming for spacebar"): with several languages on, Gboard has no emoji key beside the space
+     * bar, which is a key wider there. An emoji key that was switched on in that state goes back to its default
+     * (under a hold of the comma, as in Gboard); Preferences still has the switch, and it is not touched again.
+     */
+    private fun once(prefs: SharedPreferences, languages: Int) {
+        if (prefs.getInt(PREF_DONE, 0) >= 1) return
+        val e = prefs.edit().putInt(PREF_DONE, 1)
+        if (languages > 1 && prefs.getBoolean(Settings.PREF_SHOW_EMOJI_KEY, false)) e.remove(Settings.PREF_SHOW_EMOJI_KEY)
+        // someone who is in one-handed or floating now, or was, keeps the two keys under the comma
+        val uses = prefs.all.any { (k, v) -> v == true &&
+            (k.startsWith(Settings.PREF_ONE_HANDED_MODE_PREFIX) || k.startsWith(Settings.PREF_FLOATING_ENABLED_PREFIX)) }
+        if (uses && !prefs.contains(PREF_MODES)) e.putBoolean(PREF_MODES, true)
+        e.apply()
+    }
+}

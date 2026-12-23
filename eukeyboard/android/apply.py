@@ -644,6 +644,229 @@ def main(src, swipe, model_dir, mozc_out, release):
          f"        composable(\"eu_words\") {{ {W}.WordsScreen(onClickBack = ::goBack) }} // eukeyboard\n"
          "        composable(\"eu_licences\") { com.eumeter.eukeyboard.look.LicencesScreen(onClickBack = ::goBack) } // eukeyboard\n")
 
+    # ── where the keys sit at the start: as in Gboard (Jim, 2026-12-23; layer/.../fit; docs/EUKEYBOARD.md §15) ──
+    # Sizes are HeliBoard's own settings: only their DEFAULTS are set, for the screen as it is, each time HeliBoard
+    # reads its settings (EuStart.refresh). A size the person set is a stored value and is never read from a default.
+    FIT = "com.eumeter.eukeyboard.fit"
+    # EuFit mirrors HeliBoard's arithmetic: these fractions are what it rests on
+    for rel, name, text in (
+            (R + "values/config.xml", "top padding", '<fraction name="config_keyboard_top_padding_holo">2.335%p</fraction>'),
+            (R + "values/config.xml", "bottom padding", '<fraction name="config_keyboard_bottom_padding_holo">4.669%p</fraction>'),
+            (R + "values/config.xml", "row gap", '<fraction name="config_key_vertical_gap_holo">3.527%p</fraction>'),
+            (R + "values/config.xml", "key gap", '<fraction name="config_key_horizontal_gap_holo">1.089%p</fraction>'),
+            (R + "values-land/config.xml", "top padding lying down", '<fraction name="config_keyboard_top_padding_holo">2.727%p</fraction>'),
+            (R + "values-land/config.xml", "bottom padding lying down", '<fraction name="config_keyboard_bottom_padding_holo">2.5%p</fraction>'),
+            (R + "values-land/config.xml", "row gap lying down", '<fraction name="config_key_vertical_gap_holo">4.85%p</fraction>'),
+            (R + "values/config-common.xml", "side padding", '<fraction name="config_keyboard_left_padding">8%p</fraction>')):
+        must(rel, f"the starting sizes rest on HeliBoard's {name}", text)
+    must(J + "keyboard/internal/KeyboardParams.java", "the starting sizes rest on HeliBoard's arithmetic",
+         "            mBaseHeight = mOccupiedHeight - mTopPadding - mBottomPadding + mVerticalGap;\n")
+    edit(J + "latin/settings/Settings.java", "the starting sizes are set for this screen whenever the settings are read",
+         "            final SharedPreferences prefs = mPrefs;\n            Log.i(TAG, \"loadSettings\");\n",
+         "            final SharedPreferences prefs = mPrefs;\n            Log.i(TAG, \"loadSettings\");\n"
+         f"            {FIT}.EuStart.refresh(context, prefs); // eukeyboard\n")
+    # the two defaults are read from EuStart where HeliBoard reads them (a var in Defaults itself made a class the
+    # dexer refused)
+    SV = J + "latin/settings/SettingsValues.java"
+    edit(SV, "the language key's default is the starting state's",
+         "prefs.getBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, Defaults.PREF_SHOW_LANGUAGE_SWITCH_KEY);",
+         f"prefs.getBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, {FIT}.EuStart.languageKey); // eukeyboard")
+    edit(SV, "and the emoji key's",
+         "prefs.getBoolean(Settings.PREF_SHOW_EMOJI_KEY, Defaults.PREF_SHOW_EMOJI_KEY);",
+         f"prefs.getBoolean(Settings.PREF_SHOW_EMOJI_KEY, {FIT}.EuStart.emojiKey); // eukeyboard")
+    PS = J + "settings/screens/PreferencesScreen.kt"
+    edit(PS, "the language key's switch shows the same default",
+         "        SwitchPreference(it, Defaults.PREF_SHOW_LANGUAGE_SWITCH_KEY) {",
+         f"        SwitchPreference(it, {FIT}.EuStart.languageKey) {{ // eukeyboard\n")
+    edit(PS, "and the emoji key's switch",
+         "        SwitchPreference(it, Defaults.PREF_SHOW_EMOJI_KEY) {",
+         f"        SwitchPreference(it, {FIT}.EuStart.emojiKey) {{ // eukeyboard\n")
+    # The Kotlin compiler (2.x, as HeliBoard v4.2 pins it) writes a broken start-up for Defaults once this layer's
+    # edits are in: of HeliBoard's five `Array(n) { value }` in a row, the second's counter is read before it is
+    # set, and the dexer refuses the class ("Invalid stack map table ... iload 3", seen 2026-12-23 in a clean
+    # build, every time). The same arrays written out mean the same and compile right.
+    edit(D, "the size defaults are written out, not looped (a compiler fault, see above)",
+         "Array(4) { DEFAULT_SIZE_SCALE }",
+         "arrayOf(DEFAULT_SIZE_SCALE, DEFAULT_SIZE_SCALE, DEFAULT_SIZE_SCALE, DEFAULT_SIZE_SCALE) // eukeyboard", count=4)
+    edit(D, "and the side padding's",
+         "    val PREF_SIDE_PADDING_SCALE = Array(8) { 0f }\n",
+         "    val PREF_SIDE_PADDING_SCALE = arrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f) // eukeyboard\n")
+    # HeliBoard's own list is left word for word under another name and asked through one function of ours
+    # (written into the list itself, as an if or as a call, the dexer refused the class: D8, "Invalid stack map")
+    edit(D, "the second symbols page and the bottom row start as Gboard's",
+         "    val LayoutType.default get() = when (this) {\n",
+         f"    val LayoutType.default get() = {FIT}.EuStart.layout(heliBoardsDefault) // eukeyboard\n\n"
+         "    private val LayoutType.heliBoardsDefault get() = when (this) {\n")
+    # ── holding the space bar: the list of languages (Jim, 2026-12-23: "holding space suffices i think") ──
+    # HeliBoard's list put every other keyboard on the phone first, by name, then ours by name, on a pale sheet
+    # when the phone is in light mode. Ours come first now, in the person's own order (the base first), and every
+    # dialog the keyboard shows is dark, as the keyboard is.
+    IP = J + "latin/utils/InputMethodPicker.kt"
+    edit(IP, "this keyboard's languages head the list",
+         "        .sortedBy { it.hashCode() }.sortedBy { it.loadLabel(pm).toString() } // first label, then hashCode\n",
+         "        .sortedBy { it.hashCode() }.sortedBy { it.loadLabel(pm).toString() } // first label, then hashCode\n"
+         "        .sortedBy { it != thisImi } // eukeyboard: ours first\n")
+    edit(IP, "in the person's order, not by name",
+         "            else richImm.getEnabledInputMethodSubtypes(imi, true).sortedBy { it.displayName() }\n",
+         "            else SubtypeSettings.getEnabledSubtypes(true) // eukeyboard: the person's order\n")
+    edit(J + "latin/utils/DialogUtils.kt", "the keyboard's dialogs are dark whatever the phone's mode",
+         "    return ContextThemeWrapper(context, R.style.platformActivityTheme)\n",
+         "    val night = android.content.res.Configuration(context.resources.configuration) // eukeyboard\n"
+         "    night.uiMode = (night.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or\n"
+         "        android.content.res.Configuration.UI_MODE_NIGHT_YES\n"
+         "    val dark = runCatching { context.createConfigurationContext(night) }.getOrDefault(context)\n"
+         "    return ContextThemeWrapper(dark, R.style.platformActivityTheme)\n")
+
+    # ── one-handed and floating are not fallen into (Jim, 2026-12-23: "most users don't use floating or one handed
+    # mode and complain finding themselves in accidentally, should be off by default and just easy to turn back
+    # on"). HeliBoard's one way in that is on by default is a hold of the comma; the toolbar's keys for them and
+    # the split keyboard are off until the person switches them on. The two under the comma follow one switch of
+    # ours (Preferences), off to start; while the keyboard floats its key stays there, as the way out.
+    edit(TK0 := J + "keyboard/internal/keyboard_parser/floris/TextKeyData.kt", "one-handed is under the comma only when asked for",
+         "            if (!params.mId.oneHandedModeEnabled && !Settings.getValues().mIsFloatingKeyboard)\n",
+         f"            if ({FIT}.EuStart.modes && !params.mId.oneHandedModeEnabled && !Settings.getValues().mIsFloatingKeyboard) // eukeyboard\n")
+    edit(TK0, "and so is floating, which stays there while the keyboard floats",
+         "            if (!params.mId.deviceLocked)\n                keys.add(ToolbarKey.FLOATING.name.lowercase())\n",
+         f"            if (!params.mId.deviceLocked && ({FIT}.EuStart.modes || Settings.getValues().mIsFloatingKeyboard)) // eukeyboard\n"
+         "                keys.add(ToolbarKey.FLOATING.name.lowercase())\n")
+    must(J + "latin/utils/ToolbarUtils.kt", "the toolbar still starts without the one-handed, floating and split keys",
+         "    val default = listOf(SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT)\n")
+    must(D, "the split keyboard is still off to start", "    const val PREF_ENABLE_SPLIT_KEYBOARD = false\n")
+    must(D, "one-handed is still off to start", "    const val PREF_ONE_HANDED_MODE = false\n")
+    PR0 = J + "settings/screens/PreferencesScreen.kt"
+    edit(PR0, "the switch for the two keys under the comma is listed",
+         "        Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY,\n        Settings.PREF_LANGUAGE_SWITCH_KEY,\n",
+         f"        Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY,\n        Settings.PREF_LANGUAGE_SWITCH_KEY,\n        {FIT}.EuStart.PREF_MODES, // eukeyboard\n")
+    edit(PR0, "and is a switch that makes the keyboard again",
+         "    Setting(context, Settings.PREF_SHOW_EMOJI_KEY, R.string.show_emoji_key) {\n",
+         f"    Setting(context, {FIT}.EuStart.PREF_MODES, R.string.eu_modes_title, R.string.eu_modes_summary) {{ // eukeyboard\n"
+         "        SwitchPreference(it, false) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }\n    },\n"
+         "    Setting(context, Settings.PREF_SHOW_EMOJI_KEY, R.string.show_emoji_key) {\n")
+    # held, the comma offers emoji first (so a hold and a release opens emoji, as in Gboard), then what HeliBoard has
+    TK = J + "keyboard/internal/keyboard_parser/floris/TextKeyData.kt"
+    edit(TK, "a hold of the comma opens emoji first",
+         "            val keys = mutableListOf<String>()\n"
+         "            if (!params.mId.deviceLocked)\n"
+         "                keys.add(\"!icon/clipboard_normal_key|!code/key_clipboard\")\n"
+         "            if (!params.mId.emojiKeyEnabled && !params.mId.element.isNumberLayout)\n"
+         "                keys.add(\"!icon/emoji_normal_key|!code/key_emoji\")\n",
+         "            val keys = mutableListOf<String>()\n"
+         "            if (!params.mId.emojiKeyEnabled && !params.mId.element.isNumberLayout) // eukeyboard: first\n"
+         "                keys.add(\"!icon/emoji_normal_key|!code/key_emoji\")\n"
+         "            if (!params.mId.deviceLocked)\n"
+         "                keys.add(\"!icon/clipboard_normal_key|!code/key_clipboard\")\n")
+    AP = J + "settings/screens/AppearanceScreen.kt"
+    edit(AP, "the starting state is listed above the sizes",
+         "        Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX,\n        Settings.PREF_BOTTOM_ROW_SCALE_PREFIX,\n",
+         f"        {FIT}.EuStart.PREF, // eukeyboard\n        Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX,\n        Settings.PREF_BOTTOM_ROW_SCALE_PREFIX,\n")
+    edit(AP, "and is one choice of two",
+         "    Setting(context, Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, R.string.prefs_keyboard_height_scale) { setting ->\n",
+         f"    Setting(context, {FIT}.EuStart.PREF, R.string.eu_start_title, R.string.eu_start_summary) {{ // eukeyboard\n"
+         "        ListPreference(\n            it,\n            listOf(\n"
+         f"                stringResource(R.string.eu_start_gboard) to {FIT}.EuStart.GBOARD,\n"
+         f"                stringResource(R.string.eu_start_heliboard) to {FIT}.EuStart.HELIBOARD\n"
+         f"            ),\n            {FIT}.EuStart.GBOARD\n"
+         "        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }\n    },\n"
+         "    Setting(context, Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, R.string.prefs_keyboard_height_scale) { setting ->\n")
+
+    # ── the strip is never dead space: the toolbar's buttons stand there while there is nothing to suggest ──
+    # (Jim, 2026-12-23: "when the cursor is start of a new message or new block, no suggestions yet, also no
+    # toolbar, that space is dead"). HeliBoard has both halves as settings, off: they start on. Theirs to switch.
+    edit(D, "the toolbar shows while there is nothing to suggest", "    const val PREF_AUTO_SHOW_TOOLBAR = false\n", "    const val PREF_AUTO_SHOW_TOOLBAR = true // eukeyboard\n")
+    edit(D, "and gives way to suggestions", "    const val PREF_AUTO_HIDE_TOOLBAR = false\n", "    const val PREF_AUTO_HIDE_TOOLBAR = true // eukeyboard\n")
+
+    # ── languages: switching a second one on keeps the first; the key goes back as Gboard's does ──
+    # With nothing switched on by hand HeliBoard uses the phone's own languages; the first language switched on by
+    # hand then replaced them, so English went when French came (seen on the emulator, 2026-12-23).
+    SS = J + "latin/utils/SubtypeSettings.kt"
+    edit(SS, "switching a language on keeps the ones that were in use",
+         "    fun addEnabledSubtype(prefs: SharedPreferences, newSubtype: InputMethodSubtype) {\n"
+         "        val subtype = newSubtype.toSettingsSubtype()\n",
+         "    fun addEnabledSubtype(prefs: SharedPreferences, newSubtype: InputMethodSubtype) {\n"
+         "        if (enabledSubtypes.isEmpty() && prefs.getString(Settings.PREF_ENABLED_SUBTYPES, Defaults.PREF_ENABLED_SUBTYPES).isNullOrEmpty()) { // eukeyboard\n"
+         "            val own = getDefaultEnabledSubtypes().filter { it != newSubtype }\n"
+         "            if (own.isNotEmpty()) {\n"
+         "                prefs.edit { putString(Settings.PREF_ENABLED_SUBTYPES, createPrefSubtypes(own.map { it.toSettingsSubtype() })) }\n"
+         "                enabledSubtypes.addAll(own)\n"
+         "            }\n        }\n"
+         "        val subtype = newSubtype.toSettingsSubtype()\n")
+    SU = J + "latin/utils/SubtypeUtils.kt"
+    edit(SU, "the language key's rule is the layer's (EuFit.next): back to the first language, or the plain round",
+         "        if (oldCurrentSubtypeHasBeenUsed\n"
+         "            && isEnabled(lastActiveSubtype)\n"
+         "            && (currentSubtype != lastActiveSubtype)\n"
+         "        ) {\n"
+         "            switchToSubtype(lastActiveSubtype)\n"
+         "            return\n"
+         "        }\n"
+         "        // switchSubtype is called only for internal switching, so let's just switch to the next subtype\n"
+         "        switchToSubtype(richImm.getNextSubtypeInThisIme(true))\n",
+         "        // eukeyboard: one rule, tested on the desk\n"
+         "        val enabled = SubtypeSettings.getEnabledSubtypes(true)\n"
+         "        // the base: the language of the phone if it is switched on, or else the first in the list\n"
+         "        val phone = SubtypeSettings.getSystemLocales().firstOrNull()?.language\n"
+         f"        val base = if (!{FIT}.EuStart.base) null\n"
+         "            else enabled.firstOrNull { it.locale().language == phone } ?: enabled.firstOrNull()\n"
+         f"        val next = {FIT}.EuFit.next(enabled, currentSubtype, lastActiveSubtype, oldCurrentSubtypeHasBeenUsed, base)\n"
+         "        switchToSubtype(next ?: richImm.getNextSubtypeInThisIme(true))\n")
+    PR = J + "settings/screens/PreferencesScreen.kt"
+    edit(PR, "how the language key chooses is listed",
+         "        Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY,\n        Settings.PREF_LANGUAGE_SWITCH_KEY,\n",
+         f"        Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY,\n        Settings.PREF_LANGUAGE_SWITCH_KEY,\n        {FIT}.EuStart.PREF_SWITCH, // eukeyboard\n")
+    edit(PR, "and is a choice of two",
+         "    Setting(context, Settings.PREF_SHOW_EMOJI_KEY, R.string.show_emoji_key) {\n",
+         f"    Setting(context, {FIT}.EuStart.PREF_SWITCH, R.string.eu_switch_title) {{ // eukeyboard\n"
+         "        ListPreference(\n            it,\n            listOf(\n"
+         f"                stringResource(R.string.eu_switch_base) to {FIT}.EuStart.BASE,\n"
+         f"                stringResource(R.string.eu_switch_round) to {FIT}.EuStart.ROUND\n"
+         f"            ),\n            {FIT}.EuStart.BASE\n        )\n    }},\n"
+         "    Setting(context, Settings.PREF_SHOW_EMOJI_KEY, R.string.show_emoji_key) {\n")
+    # typing Japanese goes through Mozc and not through HeliBoard's own typing, which is where a language is noted
+    # as used: without this the key never went back from a Japanese keyboard
+    edit(L, "a language typed in through Mozc counts as used",
+         "    private boolean isShowingOptionDialog() {\n",
+         "    /** eukeyboard: something was typed in the language in use (the language key then goes back to the one before). */\n"
+         "    public void euLanguageUsed() { mSubtypeState.setCurrentSubtypeHasBeenUsed(); }\n\n"
+         "    private boolean isShowingOptionDialog() {\n")
+    edit(A, "and says so",
+         f"        if ({JA}.key(latinIME, connection, primaryCode)) {{ // eukeyboard: composed by Mozc\n",
+         f"        if ({JA}.key(latinIME, connection, primaryCode)) {{ // eukeyboard: composed by Mozc\n"
+         "            if (primaryCode > 0) latinIME.euLanguageUsed()\n")
+
+    # ── forgetting a wrong word from the strip: a hold, then one press anywhere on that word ──
+    # HeliBoard shows a bin on the held word and takes a press on the bin's own 24 dp only; a thumb misses it
+    # (Jim, 2026-12-23: "just as important as adding words ... is removing a past typo").
+    edit(S, "the held word is the bin: a press anywhere on it forgets it",
+         "                    if (0 < x && x < w && 0 < y && y < h) {\n", 
+         "                    if (0 < x && x < wordView.width && 0 < y && y < wordView.height) { // eukeyboard (was the bin's own w and h)\n", count=2)
+
+    # ── what the keyboard says, it says in the strip, never over the text (layer/.../words/EuStrip.kt) ──
+    edit(S, "a line of ours in the strip is seen at once, and the toolbar comes back after it",
+         "    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {\n",
+         "    /** eukeyboard: the strip is shown and drawn again now, so that a line of ours (Kept, Forgotten) is seen at once. */\n"
+         "    fun euNote() {\n"
+         f"        if (!{W}.EuStrip.noting()) return\n"
+         "        setToolbarVisibility(false)\n"
+         f"        {W}.EuStrip.mark(this, suggestionsStrip, wordViews, suggestedWords, if (::listener.isInitialized) listener else null)\n"
+         "    }\n\n"
+         "    /** eukeyboard: that line is gone: with nothing to suggest, the toolbar's buttons stand there again. */\n"
+         "    fun euRest() {\n"
+         "        if (suggestedWords.isEmpty && !isExternalSuggestionVisible && Settings.getValues().mAutoShowToolbar) setToolbarVisibility(true)\n"
+         "    }\n\n"
+         "    fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {\n")
+    edit(S, "the toolbar does not cover 'Forgotten: word, Undo'",
+         "        if (this.suggestedWords.isEmpty && Settings.getValues().mAutoShowToolbar) {\n",
+         f"        if (this.suggestedWords.isEmpty && Settings.getValues().mAutoShowToolbar && !{W}.EuStrip.noting()) {{ // eukeyboard\n")
+    # HeliBoard shows the toolbar by itself only at the start of a text or a line; an empty strip anywhere is as dead
+    edit(L, "the toolbar stands wherever there is nothing to suggest",
+         "                    || codePointBeforeCursor == Constants.NOT_A_CODE\n"
+         "                    || codePointBeforeCursor == Constants.CODE_ENTER) {\n"
+         "                mSuggestionStripView.setToolbarVisibility(true);\n",
+         "                    || codePointBeforeCursor == Constants.NOT_A_CODE\n"
+         "                    || codePointBeforeCursor == Constants.CODE_ENTER\n"
+         f"                    || (neutralSuggestions.isEmpty() && !{W}.EuStrip.noting() && !{JA}.keepsStrip())) {{ // eukeyboard\n"
+         "                mSuggestionStripView.setToolbarVisibility(true);\n")
+
     # ── the layer's own files, at the path they take in HeliBoard's tree; {{Tone}} is filled in .xml and .kt ──
     laid = 0
     for root, dirs, fs in os.walk(layer):

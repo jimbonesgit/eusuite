@@ -65,4 +65,18 @@
     <string name="eu_licences_mozc_credits">What Mozc itself is built on</string>
     <string name="eu_licences_show">Show</string>
     <string name="eu_licences_hide">Hide</string>
+    <string name="eu_words_forgot_note">Forgotten: %1$s</string>
+    <string name="eu_words_undo_plain">Undo</string>
+    <!-- Where the keys sit at the start (docs/EUKEYBOARD.md, section 15) -->
+    <string name="eu_start_title">Key sizes and places to start from</string>
+    <string name="eu_start_summary">Only what you have not set yourself follows this. Every size below is still yours to change.</string>
+    <string name="eu_start_gboard">As in Gboard, so a hand that comes from it finds every key</string>
+    <string name="eu_start_heliboard">As in HeliBoard</string>
+    <string name="eu_modes_title">One-handed and floating under the comma</string>
+    <string name="eu_modes_summary">Hold the comma to reach them. Off to start, so nobody lands in one by accident.</string>
+    <string name="eu_switch_title">The language key goes</string>
+    <string name="eu_switch_base">Back to your first language after you typed in another; pressed again, on to the next</string>
+    <string name="eu_switch_round">Round, one language after the other</string>
+    <string name="layout_eu_symbols_shifted">More symbols (as in Gboard)</string>
+    <string name="layout_eu_functional_keys">Functional keys (as in Gboard)</string>
 </resources>

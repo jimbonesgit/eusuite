@@ -1,6 +1,6 @@
 [
   [
-    { "$": "keyboard_state_selector", "alphabet": { "label": "emoji", "width": 0.2 } },
+    { "$": "keyboard_state_selector", "alphabet": { "label": "language_switch", "width": 0.2 } },
     { "type": "placeholder" },
     { "$": "keyboard_state_selector", "alphabet": { "label": "delete", "width": 0.2 } }
   ],
@@ -10,7 +10,7 @@
     { "$": "keyboard_state_selector", "alphabet": { "label": "right", "type": "function", "width": 0.2 } }
   ],
   [
-    { "$": "keyboard_state_selector", "alphabet": { "label": "language_switch", "width": 0.2 }, "default": { "label": "shift", "width": 0.15 } },
+    { "$": "keyboard_state_selector", "alphabet": { "label": "emoji", "width": 0.2 }, "default": { "label": "shift", "width": 0.15 } },
     { "type": "placeholder" },
     { "$": "keyboard_state_selector", "alphabet": { "label": "space", "width": 0.2 }, "default": { "label": "delete", "width": 0.15 } }
   ],

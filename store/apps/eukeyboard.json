@@ -75,6 +75,14 @@
    "text": "The family's dark tones to start. Every colour scheme the keyboard is built on is still there, and you can make your own."
   },
   {
+   "title": "Where the keys start",
+   "text": "As in Gboard to start, or as in HeliBoard. Height, spacing and padding are still yours to set, and what you set is kept."
+  },
+  {
+   "title": "Languages",
+   "text": "The language key goes back to your first language after you typed in another, or round. The key itself, the emoji key, and one-handed and floating under the comma are each a switch."
+  },
+  {
    "title": "Layouts",
    "text": "QWERTY, AZERTY and many more; change any key, the toolbar, the height and the spacing."
   },
@@ -118,10 +126,10 @@
  },
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
+  "The keys were matched to Gboard on an emulator at a Pixel's sizes, not on a Samsung phone. The strip above the keys is a little lower than Gboard's, and Japanese on QWERTY keeps its own second and bottom rows.",
   "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
   "Japanese is new and has only been typed on an emulator, never on a real phone.",
   "What Japanese learns is not in Save a copy. With Carry with eusync on, the words you chose travel (a reading and its word), not the phrases it suggests; a word the other device's dictionary does not have is left out. Forgetting it on one device forgets it on all that carry. eusync carrying it between two real devices has not been tried yet.",
-  "Switching on a second language in Languages & Layouts switches the first off unless you switch that on too, or put both on one layout.",
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "It cannot bring in your words from Gboard yet.",
   "eusafe's sealed backups do not include the words yet: use Save a copy.",
@@ -150,6 +158,15 @@
   {
    "date": "2026-12-23",
    "items": [
+    "The keys start where Gboard's are: the same rows, the same widths, each key within a hair of where your thumb expects it. Nothing to set. A size you had set yourself is left alone, and Appearance has one choice to go back to HeliBoard's own.",
+    "With several languages on, nothing stands between the comma and the space bar, which is a key wider, as in Gboard. Hold the comma for emoji and the space bar for your languages; Preferences can put the language key back. With one language the emoji key is there.",
+    "\"Kept\" is said in the strip above the keys, with Undo, and no longer over what you are typing.",
+    "Take a wrong word out as easily as you keep one: hold it in the strip, press the bin. It is gone from suggestions and swiping at once, and the strip offers Undo.",
+    "When there is nothing to suggest, the strip shows the toolbar instead of standing empty; it gives way as soon as you type.",
+    "The language key goes back to your first language after you typed in another, and on to the next when pressed again. Preferences has the plain round.",
+    "Switching on a second language no longer switches the first off.",
+    "One-handed and floating are no longer under a hold of the comma, where people fell into them; Preferences has the switch.",
+    "A new install could stop working at its first start and stay so. Fixed.",
     "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
    ]
   },

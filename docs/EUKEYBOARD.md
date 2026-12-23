@@ -1666,3 +1666,230 @@ Seen on the emulator (Android 17, nothing typed, network off; two cold starts in
 light bar icons, then the settings on `#14110E`; no pale and no grey picture. HeliBoard ends its own process when
 it is force-stopped and started again at once, so the starts were made after `am kill`, and the third, slow one was
 not a cold start in either mode. **Not tried on a real phone, nor on Android older than 12.**
+
+## 15. The keys start where Gboard's are (2026-12-23)
+
+Jim, 2026-12-23: "eukeyboard key sizes and layout should start matched to gboard, so users can really easily
+quickly keep using their muscle memory. that would be so much nicer for them. making transition smooth."
+
+### 15.1 What was measured, and how
+
+**Gboard 17.0.9**, the copy that comes with the emulator's Android 17 Google Play image (Pixel 8 AVD, 1080 px
+wide), at its factory settings. The emulator ran with no network at all (its own network namespace, loopback
+only; airplane mode; never signed in), so nothing reached Google and nothing was downloaded. Every figure below
+is **measured** unless the line says "remembered": a screenshot (`adb exec-out screencap`), then the keys' edges
+read from the picture by a small script (the rows and keys as runs of key colour against the ground; scratch
+only, not kept). Densities were set with `wm density`, sizes with `wm size`. Text typed was made up.
+
+Portrait, 1080 x 2340, density 420 (411 dp wide, the Pixel 8's own):
+
+| What | Gboard, px |
+|---|---|
+| Top of the keyboard (its strip) | y 1457: 883 above the screen's bottom. The same at 1080 x 2400, 2000, 1800 and 2800 high: the screen's height does not move it |
+| Rows as drawn | y 1594–1717, 1748–1872, 1903–2027, 2058–2183: centres 1656, 1810, 1965, 2120 |
+| Row pitch | 155 px = 59 dp; a key is 124 high, 31 between rows |
+| Letters | drawn 93 wide, 14 between, pitch 107; the first from x 12 to 105 |
+| Second row (a…l) | starts at x 66: half a key in |
+| Shift, backspace | x 12–158 and 921–1068: a key and a half |
+| Bottom row, one language | ?123 14–156, comma 172–265, emoji 279–372, space 386–800, full stop 814–907, enter 923–1066 |
+| Bottom row, several languages | ?123 14–156, comma 172–265 (a small emoji drawn on it), **space 279–800**, full stop 814–907, enter 923–1066. No emoji key and no language key in the row: the globe is Android's, in the navigation bar |
+| Under the last row | 157 px to the screen's bottom, with a gesture line and with three buttons alike |
+| Number row | none |
+
+Other widths of screen (the row pitch is what changes; the keys stay a tenth of the width):
+
+| Density (dp wide) | Row pitch, px (dp) |
+|---|---|
+| 360 (480), 400 (432), 420 (411), 430 (402) | 132.7, 147.3, 155, 158.5 (59 each) |
+| 435 (397), 440 (393), 450 (384), 480 (360) | 138, 139.3, 142.5, 152 (50.7 each) |
+| 510 (339), 540 (320) | 153.5, 162.5 (48.1 each) |
+
+So the pitch is 59 dp from 400 dp of width (the edge lies between 397 and 402), 50.7 dp below that, and 48.1 dp on
+narrow screens. The edge between the last two was not found: 360 dp is taken as it (**assumed**). At 450 the rows
+are y 1635–1748, 1776–1890, 1918–2032, 2060–2178 (centres 1692, 1833, 1975, 2119), the keyboard's top 1488.
+
+Lying down (2340 x 1080, Gboard's full-screen writing view, the camera cut-out 129 px at the left): at 420 the
+rows are y 507–610, 620–723, 733–837, 847–944 (pitch 113 px = 43 dp, 136 px under the last row), the keys from
+x 136 to 2333; at 450 the pitch is 114 px = 40.5 dp.
+
+Symbols, first page: `1…0` / `@ # $ _ & - + ( ) /` / `=\< * " ' : ; ! ? ⌫` / `ABC , 1234 space . ⏎`. Second page:
+`~ ` | • √ π ÷ × § ∆` / `£ ¢ € ¥ ^ ° = { } \` / `?123 % © ® ™ ✓ [ ] ⌫` / `ABC < 1234 space > ⏎`. The keys' places are the
+letters page's.
+
+Held keys (read from small pictures, so the order is right and the places approximate): `e` gives two rows of
+four with the digit 3 first chosen among è é ê ë ē ė ę; `a` gives à first chosen; the full stop gives three rows
+of punctuation; the comma gives a clipboard-like key, emoji (first chosen: hold and let go opens emoji) and
+settings.
+
+Japanese, 12 keys, at 420: five columns x 11–213, 225–427, 439–641, 653–855, 867–1069; rows y 1594–1734,
+1749–1889, 1904–2044, 2059–2199. Left column: undo, ◀, emoji, あa1. Right: ⌫, ▶, space (変換 while composing),
+enter. Japanese on QWERTY: the second row has ten keys and ー with no half-key step; the bottom row is あa1 (a key
+and a half), comma, ?, a space two keys wide, 。, ◀, ▶, enter. Both layouts were there offline; Gboard's Japanese
+language pack was "not downloaded" and was never fetched, so its conversion was not seen.
+
+The language key (Android's globe with Gboard, four languages on): after typing, a press goes to the language
+typed in before; pressed again without typing, it goes on to the next in the list.
+
+Emoji page: a back arrow, a search field and the category icons in one row at the top, recent ones first; one
+list with a heading per category, eight across; at the bottom ABC at the left, tabs (emoji, GIF, stickers,
+emoticons) and backspace at the right, hidden while the list is moving.
+
+Words: Settings › Dictionary › Personal dictionary › a language › ⋮ › Export shares
+`PersonalDictionary-<n>.zip`, which holds `dictionary.txt`: two `#` lines (`# Gboard Dictionary version:2`,
+`# Gboard Dictionary format:shortcut\tword\tlanguage_tag\tpos_tag`), then one line per word. Android's shared
+personal dictionary stayed empty. What Gboard learnt from typing is in no file an app can read.
+
+**Never measured: Gboard on a Samsung phone, on One UI, or on Jim's Galaxy A54** (1080 x 2340 at about 403 dp
+wide by Samsung's default, which is on the 59 dp side of the edge, but One UI lets the screen zoom be changed and
+its navigation bar differs).
+
+### 15.2 How eukeyboard is matched
+
+HeliBoard already had the same shape of board (ten letters across, the second row half a key in, shift,
+backspace, ?123 and enter a key and a half, no number row). What differed was where the rows are, how high the
+board is, and the keys beside the space bar. All of it is reached through HeliBoard's own settings and layout
+files; nothing draws differently.
+
+- **The sizes are defaults, not values.** `layer/…/fit/EuFit.kt` (pure Kotlin, tested) works out, for the screen
+  as it is, which values of HeliBoard's four size settings (keyboard height, bottom padding, key gap, side
+  padding) put a row's centre where Gboard's is. `fit/EuStart.kt` puts those values in as the settings'
+  **defaults** each time HeliBoard reads its settings (one named edit in `Settings.java`). HeliBoard only stores
+  a size the person has set, so: someone who never touched a size gets Gboard's places with no step of theirs,
+  on a new install and on an update alike; a size the person set is never overwritten; every slider still moves.
+- **One plain choice**, Appearance › "Key sizes and places to start from": "As in Gboard, so a hand that comes
+  from it finds every key" (to start) or "As in HeliBoard".
+- **Beside the space bar**, as Gboard has it for the number of languages switched on: with one language the
+  emoji key; with several, **no key at all between the comma and the space bar, which is a key wider** (Jim,
+  typing on his phone the same day: "I often accidentally hit emoji button aiming for spacebar"). Emoji is then
+  under a hold of the comma, first, so a hold and a release opens it, as in Gboard; the language is changed under
+  the same hold, or by holding the space bar (the list of all), or with the language key, which is one switch
+  (Preferences › Language switch key). An emoji key that had been switched on while several languages were on
+  goes back to this once, at the first start of this build; the switch is still there and is not touched again.
+  **Decided (Jim, 2026-12-23):** his Gboard does show a globe key in the row, "but dont need it by default
+  holding space suffices i think". So with several languages the row has no language key to start; holding the
+  space bar (0.3 s, HeliBoard's long-press time, one slider in Advanced) opens the list of languages, this
+  keyboard's first and in the person's order, dark like the keyboard; the key is put back by one switch,
+  Preferences › Additional keys › "Language switch key". A swipe along the space bar moves the cursor, as in
+  Gboard (HeliBoard can make it switch language instead: Advanced has that choice; it was
+  left as it is so that it does not fight what a hand from Gboard expects).
+- **The second symbols page** is Gboard's (`layouts/more_symbols/eu_symbols_shifted.txt`), with the money signs
+  of the person's own place where Gboard has £ ¢ € ¥. The first page already was the same.
+- **Japanese, 12 keys**: ◀, emoji and あa1 are where Gboard has them in the left column. The top left key is the
+  language key here, where Gboard has undo.
+- A named edit dodges a fault of the Kotlin compiler that these edits brought out (HeliBoard's five size arrays
+  are written out instead of looped; the dexer refused the class otherwise).
+
+Where the swipe engine gets its key centres: from the keyboard as it is laid out, each time (`EuSwipe.Board`
+reads every letter key's rectangle and the board's height to width). So it follows the new places by itself.
+
+### 15.3 Side by side (all measured, same emulator, same screens, px)
+
+Portrait 1080 x 2340, density 420, gesture navigation. "Before" is the build of the morning of 2026-12-23.
+Key borders were switched on in eukeyboard to see the keys' edges (they are off to start); nothing else was set.
+
+| | Gboard | eukeyboard before | eukeyboard after | after, off by |
+|---|---|---|---|---|
+| Row centres, y | 1656, 1810, 1965, 2120 | 1630, 1791, 1952, 2113 | 1656, 1810, 1966, 2120 | 0, 0, 1, 0 px |
+| Rows as drawn | 1594–1717 … 2058–2183 | 1562–1698 … 2045–2181 | 1594–1717 … 2059–2182 | 1 px |
+| Letter pitch; q's centre | 107; 58.5 | 108; 54 | 107; 58.5 | 0 |
+| a's centre (second row) | 112.5 | 108 | 112.5 | 0 |
+| Shift; backspace | 12–158; 921–1068 | 6–156; 924–1074 | 13–157; 923–1067 | 2 px |
+| ?123; enter | 14–156; 923–1066 | 6–156; 924–1074 | 13–157; 923–1067 | 1 px |
+| Comma; full stop | 172–265; 814–907 | 168–264; 816–912 | 174–265; 816–907 | 2 px |
+| Space bar, one language | 386–800 (0.357–0.741 of the width) | 276–804 (0.256–0.744) | 388–800 (0.359–0.741) | 2 px |
+| Space bar, several languages | 279–800 (0.258–0.741) | 276–804 (0.256–0.744) with no key beside it; 384–804 with the emoji key switched on | 281–800 (0.260–0.741) | 2 px |
+| Keyboard's top (the strip's) | 1457 | 1442 | 1475 | 18 px: the strip is 40 dp, Gboard's about 46 |
+
+At density 450 (384 dp wide), where Gboard's rows are closer: Gboard's centres 1692, 1833, 1975, 2119; before
+1621, 1782, 1943, 2104 (off by 71, 51, 32, 15 px, up to 8% of the keyboard's height); after 1690, 1833, 1976,
+2118 (off by 2 px at most).
+
+So every key named in the task is within 2 px of Gboard's, which is 0.2% of the screen's width and 0.3% of the
+keyboard's height; the aim was 2%. A key is drawn 91 wide where Gboard's is 93 (the gap between keys is 16 against
+14): the centres are the same.
+
+**Not matched, and why.** The strip above the keys is 6 dp lower than Gboard's (HeliBoard's own height; the keys
+do not move with it). Gboard's popups (which accented letter is first, the digit among them) are HeliBoard's own.
+Japanese on QWERTY keeps HeliBoard's second row (half a key in) and bottom row, where Gboard has ー at the end of
+the second row and its own bottom row. Lying down and tablets: the arithmetic is there for lying down (43 and
+40.5 dp) and was not looked at on the emulator after the change; a tablet (600 dp and up) keeps HeliBoard's own.
+
+### 15.4 What else changed with it (2026-12-23)
+
+Each from Jim's words of the day, each seen on the emulator with made-up words unless it says otherwise.
+
+- **The notice stays in the strip** ("The pop up for saved word goes over text and should just stay in toolbar
+  area"). The + no longer shows a toast. The strip itself says "Kept: word" and Undo for five seconds
+  (`EuStrip.note`), and "Forgotten: word" with Undo the same way. Nothing the keyboard shows of ours is drawn
+  over the text. Undo stands past the middle of the strip because the toolbar that follows has its own undo key
+  left of the middle: a press a moment late undid typed text when the two were in the same place.
+- **Taking a word out** ("removing a past typo ... hold it and deleting"). HeliBoard already shows a bin when a
+  suggestion is held; only the small picture took the press. Now the whole word does (a named edit, twice). The
+  word is written as `forgotten` in the journal, is gone from suggestions and from swiping at once, and the
+  strip offers Undo. A dictionary word goes on HeliBoard's own blacklist, as before. It takes a hold and then a
+  press, so not by accident. Dragging to a bin was not built.
+- **No dead strip** ("that space is dead. think should be toolbar buttons until typing starting"). HeliBoard has
+  the two settings (show the toolbar when input starts, hide it when suggestions come); both now start on, and
+  one named edit shows the toolbar whenever the strip has nothing to offer, not only at the start of a text.
+  Whoever arranged the toolbar keeps it; the keys are HeliBoard's order (settings, voice, clipboard, undo, redo,
+  select, copy, paste, left, right). In a password field the strip is as HeliBoard has it there.
+- **The language key** ("gboard smartly has base as english and always goes back to english after any typing in
+  another one (not through full rotation every time)"). `EuFit.next`, tested: from another language, once
+  something was typed, the key goes back to the base; from the base it goes to the other language used before;
+  pressed again without typing it goes on through the list, so every language is reached. The base is the
+  phone's own language if it is switched on, or else the first in the list. Preferences › "The language key
+  goes" has the plain round. Typing Japanese (through Mozc) now counts as typing. Measured Gboard does it a
+  little differently (back to whichever language was typed in before); Jim's words were followed.
+  **Seen on the emulator only as far as the key under the comma's hold; the round of four languages by hand
+  was walked in the JVM test, not on a screen.**
+- **A second language no longer switches the first off.** With nothing switched on by hand HeliBoard uses the
+  phone's languages, and the first one switched on by hand replaced them. Now they are kept
+  (`SubtypeSettings.addEnabledSubtype`). French and both Japanese keyboards are three switches from the
+  search of Languages & Layouts.
+- **One-handed and floating** ("most users don't use floating or one handed mode and complain finding themselves
+  in accidentally, should be off by default and just easy to turn back on"). Every way in, and how it starts:
+  the two keys under a hold of the comma (**were on; now behind Preferences › "One-handed and floating under the
+  comma", off**); the toolbar's one-handed, floating and split keys (off to start in HeliBoard, checked by
+  `apply.py`); Appearance › Enable split keyboard (off to start, only acts on wide screens); no swipe or other
+  hold leads there. Someone in one of the modes at the first start of this build, or who was, gets the switch
+  on. The way out is on the keyboard: one-handed has its own close button at the side, and while the keyboard
+  floats the floating key stays under the comma.
+- **A new install could die at its first start, for good.** Found while trying this build. HeliBoard copies a
+  bundled dictionary out of the APK the first time it is wanted, writing straight into the file; our swipe
+  engine's word list asked for the same copy at the same moment on its own thread. One then read a file the
+  other was still writing, the process died inside HeliBoard's dictionary reader, the file stayed cut short, and
+  every later start died on it. `EuSwipe.mainWords` now reads a copy of its own, never writes HeliBoard's file,
+  and removes a main dictionary that is the bundled one cut short so that HeliBoard copies it out again (seen:
+  the emulator's cut file was healed by installing the new build).
+
+### 15.5 Seen after the change, and what was not
+
+On the emulator (Android 17, 1080 x 2340, no network, made-up words), with the release build unless said:
+
+- **An update with nothing touched**: this morning's build with four languages on, then this one installed over
+  it: the keys are at Gboard's places (the table above) and the space bar is 281–800.
+- **An update with a size set by hand**: the height set to 115% in this morning's build, then this one over it:
+  still 115% (the keyboard's top stays at y 1337).
+- "Kept: word" and Undo in the strip, the word whole; Undo takes it back (the journal says so).
+- A hold on a kept word, the bin, "Forgotten: word" and Undo; `forgotten` in the journal.
+- The toolbar in an empty field, suggestions while typing, the toolbar again after a word is committed.
+- A hold of the comma: language, emoji (first chosen), clipboard, settings; no one-handed, no floating.
+- A hold of the space bar: the list, this keyboard's four first, English at the top, dark.
+- The language key: English → typed → French; typed → English; pressed again → French → Japanese (12 keys).
+- **Japanese, on a debug build of the same source** (the release has no Mozc for the emulator's processor):
+  rōmaji `kyouhaiitenkidesune` → きょうはいいてんきですね → space → 今日はいい天気ですね, › widens the part being
+  converted, enter commits; the language key then went to English, and after typing there back to Japanese.
+  12 keys: flicks (な left に, は down ほ, わ up ん), か twice き, the convert key → 日本気 and other candidates
+  with ‹ ›, enter commits; the pad's language key then went to English.
+- `build.sh --release`: the layer's JVM tests, `apk_test.py` ("apk good: no network permission …"),
+  `scripts/release/check-artifacts.py eukeyboard/android/out` (exit 0).
+
+**Not tried:** a real phone, the Galaxy A54, One UI (its navigation bar, its screen zoom, its own Gboard); the
+keyboard lying down or in split screen after the change; a tablet; swiping sentences after the change (the engine
+reads the keys' places from the keyboard itself, and its desk test does not depend on them); dragging a word to
+a bin; a bias toward the space bar when a press lands between two keys (HeliBoard takes the nearer key; with no
+key beside the space bar the case Jim met is gone). On the emulator the first Japanese letters typed while Mozc
+was still loading went in as Latin letters, once, on a debug build under memory pressure: not chased.
+
+Set aside for the next commit, built but not yet seen on a screen: the emoji page as one list with search, bringing
+words in from Gboard's export, and keeping a list of the mistakes a person often corrects.

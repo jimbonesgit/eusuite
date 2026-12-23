@@ -65,4 +65,17 @@
     <string name="eu_licences_mozc_credits">Ce sur quoi Mozc lui-même est construit</string>
     <string name="eu_licences_show">Afficher</string>
     <string name="eu_licences_hide">Masquer</string>
+    <string name="eu_words_forgot_note">Oublié : %1$s</string>
+    <string name="eu_words_undo_plain">Annuler</string>
+    <string name="eu_start_title">Tailles et places des touches au départ</string>
+    <string name="eu_start_summary">Seul ce que vous n\'avez pas réglé vous-même suit ce choix. Chaque taille ci-dessous reste à vous.</string>
+    <string name="eu_start_gboard">Comme dans Gboard, pour qu\'une main qui en vient retrouve chaque touche</string>
+    <string name="eu_start_heliboard">Comme dans HeliBoard</string>
+    <string name="eu_modes_title">Une main et flottant sous la virgule</string>
+    <string name="eu_modes_summary">Maintenez la virgule pour y arriver. Éteint au départ, pour que personne n\'y tombe par accident.</string>
+    <string name="eu_switch_title">La touche de langue va</string>
+    <string name="eu_switch_base">À votre première langue après avoir écrit dans une autre ; pressée encore, à la suivante</string>
+    <string name="eu_switch_round">En rond, une langue après l\'autre</string>
+    <string name="layout_eu_symbols_shifted">Plus de symboles (comme dans Gboard)</string>
+    <string name="layout_eu_functional_keys">Touches de fonction (comme dans Gboard)</string>
 </resources>
