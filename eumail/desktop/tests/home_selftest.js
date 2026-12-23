@@ -160,6 +160,10 @@
         // a colour the person chose (Thunderbird's account settings) wins, and comes back out when reset
         P.setColor(keys[0].rootFolder.URI, "#123456"); Services.obs.notifyObservers(MailServices.accounts.findAccountForServer(keys[0]), "server-color-changed", "#123456"); await wait(win, 600);
         out.colours.chosen = [colourOf(keys[0]), icon(keys[0]), colourOf(keys[1])];
+        out.colours.chosenWant = rgb(R.readable("#123456", R.GROUNDS[out.colours.scheme ? 1 : 0])); out.colours.chosenKept = P.getColor(keys[0].rootFolder.URI);
+        // one that can be seen as it is, is drawn as it is
+        P.setColor(keys[0].rootFolder.URI, "#4a90d9"); Services.obs.notifyObservers(MailServices.accounts.findAccountForServer(keys[0]), "server-color-changed", "#4a90d9"); await wait(win, 600);
+        out.colours.chosenSeen = [colourOf(keys[0]), icon(keys[0])];
         P.setColor(keys[0].rootFolder.URI, undefined); Services.obs.notifyObservers(MailServices.accounts.findAccountForServer(keys[0]), "server-color-changed"); await wait(win, 600);
         out.colours.reset = [colourOf(keys[0]), icon(keys[0])];
         prefs.setBoolPref(H.P.colours, false); await wait(win, 500);

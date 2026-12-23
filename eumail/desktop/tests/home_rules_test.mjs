@@ -63,5 +63,19 @@ check(after.new == 0 && Object.keys(many).every(k => !(k in after) || after[k] =
 check(JSON.stringify(H.assign({ a: 99, b: -1, c: "2", d: 1.5 }, ["a", "b", "c", "d"])) == '{"a":0,"b":1,"c":2,"d":3}' && JSON.stringify(H.assign(null, [])) == "{}", "a kept note that makes no sense is made anew; no accounts, no fault");
 check(H.nearAmber("#D4860A") && H.nearAmber("#FFB300") && H.nearAmber("#FB8C00") && !H.nearAmber("#1373D9") && !H.nearAmber("#9A8878"), "amber and orange are near the amber; blue and the family's grey are not");
 
+// a chosen colour is drawn where it can be seen, and is left alone where it already can
+const [LIGHT, DARK] = H.GROUNDS;
+check(H.readable("#2E8F82", DARK) == "#2E8F82" && H.readable("#123456", LIGHT) == "#123456" && H.readable("#ffffff", DARK) == "#FFFFFF", "a colour that stands out on its ground is drawn exactly as chosen");
+for (const c of ["#123456", "#000000", "#0D0A08", "#200000", "#001a00"]) {
+  const d = H.readable(c, DARK);
+  check(H.contrast(d, DARK) >= 3 && H.contrast(d, DARK) < 3.6, `${c}, too dark on the dark ground, is drawn ${d}: seen (${H.contrast(d, DARK).toFixed(2)}), and no lighter than it takes`);
+}
+for (const c of ["#FFF7C0", "#FFFFFF", "#EDE5D8", "#C8F0E0"]) {
+  const d = H.readable(c, LIGHT);
+  check(H.contrast(d, LIGHT) >= 3 && H.contrast(d, LIGHT) < 3.6, `${c}, too light on the light ground, is drawn ${d}: seen (${H.contrast(d, LIGHT).toFixed(2)}), and no darker than it takes`);
+}
+check(H.hueApart(H.readable("#123456", DARK), "#123456") < 12 && H.hueApart(H.readable("#C8F0E0", LIGHT), "#C8F0E0") < 12, "it stays the colour it was: the same place on the colour wheel");
+check(H.readable("blue", DARK) === null && H.readable(null, DARK) === null && H.readable("#12345", DARK) === null, "what is not a colour is not drawn as one");
+
 console.log(failed ? `\nFAILED: ${failed} of ${passed + failed}` : `\nPASSED: ${passed}`);
 process.exit(failed ? 1 : 0);

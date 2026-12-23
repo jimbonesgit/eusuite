@@ -25,7 +25,7 @@
  *    account's own key in `eumail.home.colourOf`, so taking an account away leaves the others their colours.
  *    Thunderbird's account settings are not written: a colour chosen there is kept by Thunderbird and wins.
  */
-import { asideKind, news, accountColour, assign, FLAGS } from "resource://eumail-ui/EumailHomeRules.sys.mjs";
+import { asideKind, news, accountColour, assign, readable, GROUNDS, FLAGS } from "resource://eumail-ui/EumailHomeRules.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -333,8 +333,15 @@ function given(keys) {
   if (said != text) try { Services.prefs.setStringPref(KEPT, said); } catch (e) { H.report("home", e); }
   return now;
 }
-/** The style that gives each account its colour in [about]. Rules, not inline values: the colour a person chose is
- *  set by Thunderbird on the document itself and so comes first. */
+/** The style that gives each account its colour in [about]. Rules, not inline values. The colour a person chose is
+ *  the one drawn, brought only as far towards the light or the dark as it takes to be seen ([readable]). */
+/** The colour the person chose for [server] in Thunderbird's account settings ("#rrggbb"), or null. */
+function chosen(server) {
+  try {
+    const c = ChromeUtils.importESModule("resource:///modules/FolderTreeProperties.sys.mjs").FolderTreeProperties.getColor(server.rootFolder.URI);
+    return /^#[0-9a-f]{6}$/i.test(String(c ?? "")) ? c : null;
+  } catch (e) { H.report("home", e); return null; }
+}
 export function colours(about) {
   const doc = about.document;
   let style = doc.getElementById("eumailAccountColours");
@@ -345,8 +352,11 @@ export function colours(about) {
   if (pref(P.colours)) {
     const which = given(servers().map(s => s.key));
     servers().forEach(s => {
-      const [light, dark] = accountColour(which[s.key]), name = `--server-${esc(s.key)}-color`;
-      css += `:root { ${name}: light-dark(${light}, ${dark}); }\n`
+      const name = `--server-${esc(s.key)}-color`, own = chosen(s);
+      // a colour the person chose is drawn as chosen where it can be seen, and only as far towards the light (or the
+      // dark) as it takes where it cannot; Thunderbird keeps what was chosen, and its settings show that
+      const [light, dark] = own ? [readable(own, GROUNDS[0]), readable(own, GROUNDS[1])] : accountColour(which[s.key]);
+      css += `:root { ${name}: light-dark(${light}, ${dark})${own ? " !important" : ""}; }\n`
         + `#folderTree li[data-server-type][data-server-key="${esc(s.key)}"] > .container > .icon { --icon-color: var(${name}) !important; }\n`;
     });
   }
@@ -379,6 +389,7 @@ export function setup(helpers) {
   Services.prefs.addObserver(P.once, () => each(arrange));
   Services.prefs.addObserver(P.more, () => each(arrange));
   Services.prefs.addObserver(P.colours, () => each(colours));
+  Services.obs.addObserver({ observe: () => each(colours) }, "server-color-changed");
   let timer = null;
   Services.prefs.addObserver("mail.accountmanager.accounts", () => {
     if (timer) return;

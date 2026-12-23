@@ -167,8 +167,11 @@ def CHECKS(r, check):
     check("the accounts' icons wear it; Local Folders' and the Inbox's icons are the quiet tone, not amber",
           c.get("icons") == c.get("given") and AMBER not in [c.get("local"), c.get("inboxIcon")] and c.get("local") == c.get("inboxIcon"), c)
     check("in the one Inbox each mail's bar is its account's colour: three colours, no amber", len(c.get("bars") or []) == 3 and set(c.get("bars")) == set(c.get("given") or []), c.get("bars"))
-    check("a colour the person chose wins (bar and icon), the others stay; reset, the given one is back",
-          c.get("chosen") == ["rgb(18, 52, 86)", "rgb(18, 52, 86)", (c.get("given") or [0, 0])[1]] and c.get("reset") == [(c.get("given") or [0])[0]] * 2, [c.get("chosen"), c.get("reset")])
+    check("a colour the person chose that can be seen is drawn exactly as chosen (bar and icon); reset, the given one is back",
+          c.get("chosenSeen") == ["rgb(74, 144, 217)"] * 2 and c.get("reset") == [(c.get("given") or [0])[0]] * 2, [c.get("chosenSeen"), c.get("reset")])
+    check("one too dark to see on this ground (#123456) is drawn lighter, only as far as it takes; the others stay; what was chosen is kept as chosen",
+          c.get("chosen") == [c.get("chosenWant")] * 2 + [(c.get("given") or [0, 0])[1]] and c.get("chosenWant") not in (None, "rgb(18, 52, 86)") and c.get("chosenKept") == "#123456",
+          [c.get("chosen"), c.get("chosenWant"), c.get("chosenKept")])
     check("settings: the colours' switch off leaves no colour given, and still no amber icon", (c.get("off") or [0, 0])[0] == "rgb(1, 2, 3)" and (c.get("off") or [0, AMBER])[1] not in (AMBER, (c.get("given") or [0])[0]), c.get("off"))
 
 

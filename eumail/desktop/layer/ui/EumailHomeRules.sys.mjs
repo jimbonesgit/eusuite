@@ -85,5 +85,18 @@ export const hueApart = (a, b) => { const d = Math.abs(hue(a) - hue(b)) % 360; r
 const lum = hex => { const [r, g, b] = rgb(hex).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 /** WCAG contrast of two colours. */
 export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** [hex] as it is DRAWN on [ground]: itself when it stands out (contrast [least] or better), otherwise the same
+ *  colour brought towards white on a dark ground or towards black on a light one, only as far as it takes. What
+ *  the person chose is never rewritten; this is for the drawing alone. Not a colour: null. */
+export function readable(hex, ground, least = 3) {
+  if (!/^#[0-9a-f]{6}$/i.test(String(hex ?? ""))) return null;
+  if (contrast(hex, ground) >= least) return hex.toUpperCase();
+  const to = lum(ground) < 0.18 ? 1 : 0, from = rgb(hex);
+  for (let t = 0.02; t < 1; t += 0.02) {
+    const mixed = "#" + from.map(v => Math.round((v + (to - v) * t) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+    if (contrast(mixed, ground) >= least) return mixed;
+  }
+  return to ? "#FFFFFF" : "#000000";
+}
 /** Is [hex] (a colour someone might give an account) too near the amber of news to tell them apart at a glance? */
 export const nearAmber = hex => AMBER.some(a => hueApart(hex, a) < 40) && (() => { const [r, g, b] = rgb(hex); return Math.max(r, g, b) - Math.min(r, g, b) > 0.25; })();
