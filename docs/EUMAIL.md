@@ -2185,3 +2185,124 @@ Seen on the emulator (Android 17, a fresh eumail with no account, network off; t
 one with animations ten times slower): `#0D0A08` with light bar icons, then the first screen on `#1E1914`. No pale
 picture. **Not tried on a real phone, nor on Android older than 12, nor with an account set up** (the opening comes
 before any of that).
+
+## 24. Round 2026-12-23: spam is not unread mail; each inbox once; an account never wears amber (computer first, then the phone)
+
+Jim, 2026-12-23: "eumail unified inbox is treating 475 spam messages like 475 unread again. frustrating. the home page
+with unified inbox each subinbox then whole other section with each separate inbox is riddled with redundancy. …
+the colour for first inbox being like identical to notif new message colour also a bad choice, very confusing, i
+thought it was listing one inbox as entirely unread for a minute." And the same day: "the spam count i didnt mention
+phone, that was desktop. the shared inbox now treats the spam as valid when summarizing inbox by inbox it seems."
+
+All three were the computer's folder list, and all three were ours.
+
+### 24.1 Why the spam count came back
+
+The two earlier fixes (2026-11-30, the junk folder quiet; 2026-12-09, only the inbox is news; both rules in
+`eumail-chrome.css`) restyle a folder's OWN row, and know a spam folder only by Thunderbird's Junk flag. Two things
+were never covered:
+
+- **A folded account's row.** Its figure is Thunderbird's sum of every folder under it, spam, bin and drafts
+  included, and the rule that makes a figure plain left account rows out. So "Orchard 476" stood in the amber pill
+  with 475 of it in Spam. Before 2026-12-21 that was one row low in the list. The one-inbox change of that day
+  (§21.1) laid Thunderbird's Unified Folders above All Folders, which lists every account again under the unified
+  Inbox: the folded account rows, with their sums, became the first thing under the Inbox, twice. That is the
+  "summarizing inbox by inbox".
+- **A folder that is only NAMED Spam.** A server that marks no folder as spam (many POP and older IMAP services)
+  leaves it with no flag, so not even its own row was quiet.
+
+### 24.2 What counts now (`layer/ui/EumailHome.sys.mjs`, rules in `EumailHomeRules.sys.mjs`)
+
+A folder is **put aside** when Thunderbird flags it Junk, Trash, Drafts, Sent, Outbox, Templates, Archives or as a
+saved search, or when its own name means spam (`spamName`: whole names only, in the languages mail services write
+it in; "Spam reports from the choir" is the person's own folder), or when it is one of Gmail's copies ([Gmail]/All
+Mail, Important, Starred). An inbox never is, whatever it is named. Every place a figure is made:
+
+| Where | What it counts | Changed |
+|---|---|---|
+| A folder's own row | That folder's unread mail (Thunderbird). Spam, bin, drafts, sent, templates, archives: plain muted figures, never the pill | A folder that is spam by name now takes Thunderbird's junk dress too |
+| A FOLDED row (an account, or a folder with folders under it) | Its own unread plus that of every folder under it that is not put aside, nor under one that is (`news`) | Was Thunderbird's sum of everything. This is the 475 |
+| The one Inbox | Thunderbird's saved search over every folder flagged Inbox | No |
+| The Unread tile (§10.4) | Inboxes, then other folders, never one put aside or under one | By-name spam and Gmail's copies now left out |
+| The family door's `inbox` → `unread` (eumessages, eumeter) | Unread mail in inboxes only | Was every new mail the door had seen, in any folder (door extension 1.3) |
+| The new-mail alert, and with it the orb on eumail's tab while lent | Thunderbird skips flagged folders | A folder that is spam by name is skipped too (`quietAlerts`) |
+| The system's badge | Inboxes (Thunderbird's own default) | No |
+| A folder tile | The folder the person put there | No |
+
+Switch: settings, Reading, "Unread figures leave out spam, bin, drafts and sent" (`eumail.home.news`). Off gives
+Thunderbird's own sums back.
+
+### 24.3 Each thing once
+
+Before: the heading "Unified Folders", the Inbox, six more unified folders (Drafts, Templates, Sent, Archives, Spam,
+Trash), every account; then the heading "All Folders" and every account again. Now one list with no headings:
+
+- **Inbox**: every account's mail together. One row, nothing under it.
+- **One row per account**, in the person's own order (never by name). Opened, its folders, its Inbox first.
+- Local Folders last, as Thunderbird has it.
+
+Thunderbird's Unified Folders mode stays switched on underneath (it is what keeps the one Inbox's search current);
+its section is not shown, its rows cannot be reached by the keyboard, and the Inbox row is laid at the head of the
+one list. **Nothing was removed.** Where each thing that went from sight is:
+
+| What stood there twice | Where it is now |
+|---|---|
+| Each account, in both sections | Once |
+| An account's own Inbox | Under its account, first |
+| Drafts, Templates, Sent, Archives, Spam and Trash of every account together | The folder list's ⋯ menu, "Drafts, sent, spam and bin of every account together" (also settings, Reading; `eumail.home.more`): they come back as rows under the Inbox. Off to start: sleek until asked |
+| Thunderbird's two sections with their headings | Settings, Reading, "Each inbox once in the folder list" off (`eumail.home.once`); Thunderbird's own Folder Modes in the ⋯ menu work as before |
+
+An arrangement the person made themselves (any other set of Folder Modes) is never touched: the one list is laid
+only where the modes are exactly the two that §21.1 laid. With "One inbox for every account" off there is only All
+Folders, as before.
+
+### 24.4 An account never wears amber
+
+Amber means news in the family (docs/FAMILY_UI.md) and nothing else may wear it. Three things did: the inbox icon
+(`--folder-color-inbox`, set to the accent by our own tones), every account's icon (Thunderbird's `--primary`), and
+the bar beside each mail in the one Inbox, which for an account whose colour nobody chose falls back to the inbox
+colour. So the first account read as "all unread".
+
+Now the inbox icon is the quiet text tone, and an account with no chosen colour takes one of eight by its place
+among the accounts (teal, blue, violet, green, pink, sky, periwinkle, orchid; a light-side and a dark-side value
+each, 60° or more from the amber round the colour wheel, away from the red of errors, readable on both grounds;
+`ACCOUNT_COLOURS`). Its icon and its mails' bars wear it. **A colour the person chose** in Account settings is
+Thunderbird's inline value and wins; nothing is written to the profile, so switching "Accounts take colours that
+are not amber" off (settings, Look; `eumail.home.colours`) leaves everything as Thunderbird had it. No logo, mark or
+icon shape was changed. Left as it was: the Outbox's icon in Local Folders is still Thunderbird's warm tone.
+
+### 24.5 The phone (same class, checked)
+
+- **Count.** Upstream leaves out of an account's unread figure (its row, the sum for all accounts, the widget) only
+  the folders the ACCOUNT names as Spam, Bin, Drafts, Sent and Outbox, by id. Where the server marks none, a folder
+  named Spam was counted. `EumailAsideCounts` (one line in `DefaultMessageCountsProvider`) also leaves out a folder
+  that is spam by name, by `EumailAsideCore`, whose words are the computer's (the test compares the two lists). The
+  seam's `inbox` already counted inboxes only (and Archive when asked for); a folder's own row and the Unified Inbox
+  (the folders the person switched in) are as they were.
+- **Once.** The drawer shows the chosen account's folders, with the Unified Inbox as one row and each account once
+  in the rail. Nothing is listed twice; not changed.
+- **Colour.** Upstream's sixteen account colours began with amber, orange, deep orange and red, and a new account
+  took a least-used one at random. `account_colors` is now the family's eight (`EumailAccountColours.PALETTE`, one
+  middle tone each because the phone keeps one number per account: 3 : 1 or more on both grounds), for new accounts
+  and for the list offered in an account's settings. **An install that already has accounts:** once, an account
+  wearing exactly one of upstream's three amber-like colours (`#FFB300`, `#FB8C00`, `#F4511E`) takes the least used
+  of the eight; every other colour stays. A person who picked one of those three by hand cannot be told from one who
+  was given it, so that one moves too, this once; what is picked afterwards is never touched.
+
+### 24.6 Tested, and not
+
+- `node eumail/desktop/tests/home_rules_test.mjs`: 73 checks of the rules (which folders are put aside, the folded
+  figure, the colours). With the by-name rule taken out, 4 fail.
+- `python3 eumail/desktop/tests/home_test.py <thunderbird> [--look FOLDER]`: headless, a copy of the engine, three
+  made-up accounts, one with 475 unread in a folder only named Spam: the one list, the keyboard's rows, the folded
+  figures (3, 1, 3 where Thunderbird summed 476), no alert for the by-name spam, each switch off and on, a mode of
+  the person's left alone, the colours given, chosen, reset. With the row's figure left as Thunderbird's, it fails.
+- `eumail/android/tests/aside_test.sh`: 23 checks of the phone's rules and colours, plain Kotlin. With the by-name
+  rule taken out, 4 fail.
+- ui, unified, family door, grid, conversation and search tests pass with it.
+- The phone app was laid on THUNDERBIRD_25_0 and assembled (`build.sh`, offline, JDK 21, under eu-run): `out/eumail.apk`
+  carries `account_colors` as the eight. Its signin, people, quotes, tide and translate tests pass as before.
+
+**Not tried:** Jim's own eumail, accounts or screen (headless only, made-up POP accounts); a real Gmail account
+(the rule for its copies is read from Thunderbird's folder shapes, not seen); an IMAP server that flags its spam
+folder; the phone's part on any phone or emulator, with any account.

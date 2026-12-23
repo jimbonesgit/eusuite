@@ -81,6 +81,9 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     EumailImportSignIn (legacy/core), EumailImportNotes (feature/settings/import), texts; OnboardingNavHost 1 line,
     AccountAutoDiscoveryContent 4, SettingsImporter 1, PasswordPromptDialogFragment 1, SettingsImportFragment 1,
     its layout 1 text.
+  - spam is not unread mail, and an account never wears amber (Jim, 2026-12-23; §24): EumailAsideCore,
+    EumailAccountColours (mail/common, plain Kotlin), EumailAsideCounts (legacy/core), EumailAccountColoursMove
+    (legacy/ui/legacy), `account_colors` over the theme library's; DefaultMessageCountsProvider 1 line.
   - To/Cc/Bcc suggest the people of the mails, not only the phone's contacts (Jim, 2026-12-17; §13): EumailPeople,
     EumailPeopleCore; RecipientLoader 1 line.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
@@ -812,6 +815,25 @@ def main(src):
          "                        if (eumailIsQuietFolder(displayFolder)) EumailQuietBadge(unreadCount) else // eumail (layer file)\n"
          "                        FolderListItemBadge(\n")
 
+    # 3j · spam is not unread mail, and an account never wears amber (Jim, 2026-12-23; docs/EUMAIL.md §24).
+    #      PATCH, one line: an account's unread figure also leaves out a folder that is spam by its NAME (upstream
+    #      leaves out only the folders the account's settings name). LAYER-ONLY: the rules (plain Kotlin, tests/
+    #      aside_test.sh), the colours a new account takes and the list its settings offer (`account_colors`, the
+    #      theme library's, overridden by name from the app module), and the one-time move of an amber-like colour
+    #      (called from EumailDeleteSnackbar.attach, a layer file).
+    overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt", source=os.path.join(layer, "kotlin", "EumailAsideCore.kt"))
+    overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt", source=os.path.join(layer, "kotlin", "EumailAccountColours.kt"))
+    overlay("legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt", source=os.path.join(layer, "kotlin", "EumailAsideCounts.kt"))
+    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
+            source=os.path.join(layer, "kotlin", "EumailAccountColoursMove.kt"))
+    edit("legacy/core/src/main/java/com/fsck/k9/controller/DefaultMessageCountsProvider.kt", "spam by its name is not unread mail",
+         "            excludeSpecialFolders(account, outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(account.id))\n"
+         "            limitToDisplayableFolders()\n",
+         "            excludeSpecialFolders(account, outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(account.id))\n"
+         "            EumailAsideCounts.exclude(this, account, messageStoreManager) // eumail (layer file)\n"
+         "            limitToDisplayableFolders()\n")
+    overlay(f"{APP}/src/main/res/values/eu_account_colors.xml", account_colours_xml(layer))
+
     # 4 · the family's colours: XML screens (overlay) and Compose screens (patch)
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
     recolour_bolt(src)
@@ -888,6 +910,10 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     QUOTES_CORE,
     "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailQuoteFold.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
+    "mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt",
+    "mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt",
+    "legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
     # the tide (tide())
     "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme/EumailTide.kt",
     "legacy/ui/base/src/main/java/com/fsck/k9/ui/base/EumailTones.kt",
@@ -986,6 +1012,22 @@ def mark_close(mark, dp, white=False):
             '<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" '
             f'android:width="{dp}dp" android:height="{dp}dp" android:viewportWidth="{side:g}" android:viewportHeight="{side:g}">\n'
             f'<group android:translateX="{-x:g}" android:translateY="{-y:g}">\n{paths}\n</group>\n</vector>\n')
+
+
+def account_colours_xml(layer):
+    """`account_colors` as EumailAccountColours.PALETTE has it (one list, the Kotlin file's)."""
+    kt = open(os.path.join(layer, "kotlin", "EumailAccountColours.kt"), encoding="utf-8").read()
+    body = re.search(r"val PALETTE.*?\n    \)", kt, re.S)
+    found = re.findall(r"0xFF([0-9A-F]{6})\.toInt\(\)", body.group(0) if body else "")
+    if len(found) != 8: sys.exit(f"account colours: expected 8 in EumailAccountColours.PALETTE, found {len(found)}")
+    lines = ['<?xml version="1.0" encoding="utf-8"?>',
+             "<!-- eumail: the colours an account may take, none of them the amber of news (docs/EUMAIL.md §24). Over the",
+             "     theme library's list of the same name; the app module wins. Written from EumailAccountColours.kt. -->",
+             "<resources>"]
+    lines += [f'    <color name="eu_account_{i + 1}">#{c}</color>' for i, c in enumerate(found)]
+    lines.append('    <integer-array name="account_colors">')
+    lines += [f"        <item>@color/eu_account_{i + 1}</item>" for i in range(len(found))]
+    return "\n".join(lines + ["    </integer-array>", "</resources>"]) + "\n"
 
 
 def colours_xml():

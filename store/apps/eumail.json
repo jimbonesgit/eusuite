@@ -157,6 +157,14 @@
    "text": "With several accounts, one inbox for all at the head of the folders, or only each account's own (computer)."
   },
   {
+   "title": "The folder list",
+   "text": "Each inbox once, or Thunderbird's two sections; every account's drafts, sent, spam and bin together, shown or not; unread figures with or without spam, bin, drafts and sent (computer)."
+  },
+  {
+   "title": "Account colours",
+   "text": "Each account's colour is yours to choose; one you did not choose is never amber."
+  },
+  {
    "title": "Swipes and actions on the phone",
    "text": "What a swipe to each side does, in Settings."
   },
@@ -267,6 +275,10 @@
   {
    "date": "2026-12-23",
    "items": [
+    "On the computer, spam is not unread mail: an account's folded row counts only what is news, and a folder that is only named Spam or Junk is known as spam. It used to show 476 for one new mail and 475 in Spam.",
+    "On the computer, the folder list shows each thing once: one Inbox for every account, then a row per account that opens to its folders. Drafts, sent, spam and bin of every account together are in the list's menu.",
+    "Accounts take colours of their own (teal, blue, violet and more), never the amber that means new mail. A colour you chose stays.",
+    "On the phone, a folder that is only named Spam no longer counts as unread mail, and new accounts are not given amber or orange.",
     "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."
    ]
   },

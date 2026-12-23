@@ -23,6 +23,7 @@ internal object EumailDeleteSnackbar {
         EumailScheduledMenu.attach(activity) // "Scheduled" (send later) in the same screen's menu
         com.fsck.k9.activity.compose.EumailPeople.warm(activity) // who one writes to, before the first letter (docs/EUMAIL.md §19)
         EumailSignInNotice.attach(activity) // "Couldn't sign in to …" under the top bar (docs/EUMAIL.md §17)
+        EumailAccountColoursMove.once(activity) // an account never wears the amber of news (docs/EUMAIL.md §24)
     }
 
     private class Shown(private val activity: AppCompatActivity) : DefaultLifecycleObserver, EumailDeleteUndo.Listener {
