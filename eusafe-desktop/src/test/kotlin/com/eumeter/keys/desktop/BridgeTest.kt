@@ -25,7 +25,7 @@ class BridgeTest {
 
     private fun waitFor(what: String, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + 20_000
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out: $what" }; Thread.sleep(20) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out: $what") }; Thread.sleep(20) }
     }
 
     private lateinit var model: LockModel
@@ -331,7 +331,7 @@ class BridgeTest {
         val anna = (0 until items.length()).map { items.getJSONObject(it) }.first { it.getString("kind") == "identity" }
         assertEquals("Visa ·· 1111", card.getString("line")); assertEquals("Exampleton", anna.getString("line"))
         assertEquals(setOf("id", "kind", "title", "line"), card.keySet())
-        for (secret in listOf("4111111111111111", "4111 1111", "737", "anna@example.org", "+353")) assertFalse("the list carries \"$secret\"", list.toString().contains(secret))
+        for (secret in listOf("4111111111111111", "4111 1111", "737", "anna@example.org", "+353")) assertFalse("the list carries \"$secret\"", list.toString().withoutIds().contains(secret))
         // logins are no part of it, and only the kinds asked for are listed
         assertEquals(listOf("Everyday card"), names(ask(req("forms", shop).put("kinds", org.json.JSONArray().put("card"))).getJSONArray("items")))
 
@@ -360,7 +360,7 @@ class BridgeTest {
         for ((url, top) in listOf("http://shop.example.com/checkout" to "http://shop.example.com/checkout", "https://pay.example.net/frame" to "http://shop.example.com/",
             "http://pay.example.net/frame" to shop)) {
             val a = ask(req("form", url, top).put("id", card.getString("id")).put("fields", all))
-            assertEquals("$url in $top", "not-https", a.getString("error")); assertFalse(a.toString().contains("4111"))
+            assertEquals("$url in $top", "not-https", a.getString("error")); assertFalse(a.toString().withoutIds().contains("4111"))
             val l = ask(req("forms", url, top))
             assertEquals("not-https", l.getString("cards")); assertEquals("no card is even listed there, identities are", listOf("Anna at home"), names(l.getJSONArray("items")))
         }
@@ -455,7 +455,7 @@ class BridgeTest {
         val (a, b) = listOf("Everyday", "Work").map { t -> model.vault.kept.first { it.current.title == t }.uid }
         // nobody answers: no code, and nothing else of the card either
         val no = form(a, listOf("cc-number", "cc-csc"))
-        assertEquals("declined", no.getString("error")); assertFalse(no.toString().contains("4111") || no.toString().contains("737"))
+        assertEquals("declined", no.getString("error")); assertFalse(no.toString().withoutIds().contains("4111") || no.toString().withoutIds().contains("737"))
         // the first card without its code: the pick in the browser's list is enough
         assertEquals("4111111111111111", form(a, listOf("cc-number", "cc-exp")).getJSONObject("values").getJSONObject("cc-number").getString("v"))
         // its code: asked once, naming the card, the page and where the boxes really come from
@@ -503,7 +503,7 @@ class BridgeTest {
         // a card's number and code are in no answer, whatever changed
         assertEquals("added", ask(req("formSave", "card", mapOf("cc-number" to "4111111111111111", "cc-exp" to "04/31", "cc-csc" to "737")).put("code", true)).getString("saved"))
         val k = ask(req("formCheck", "card", mapOf("cc-number" to "4111111111111111", "cc-exp" to "05/34", "cc-csc" to "999")))
-        assertEquals("04/31", k.getJSONObject("was").getString("Expires")); for (s in listOf("737", "4111111111111111")) assertFalse(k.toString().contains(s))
+        assertEquals("04/31", k.getJSONObject("was").getString("Expires")); for (s in listOf("737", "4111111111111111")) assertFalse(k.toString().withoutIds().contains(s))
 
         // shared: said so in the list and at the check, and written to only when it is named as that
         val own = model.vault.kept.first { it.current.kind == "identity" }.uid

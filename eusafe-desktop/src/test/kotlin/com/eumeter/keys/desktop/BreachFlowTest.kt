@@ -63,7 +63,7 @@ class BreachFlowTest {
 
     private fun waitFor(what: String, ms: Long = 20_000, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + ms
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out: $what" }; Thread.sleep(10) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out: $what") }; Thread.sleep(10) }
     }
 
     private fun ask(req: JSONObject, ms: Int = 15_000): JSONObject {

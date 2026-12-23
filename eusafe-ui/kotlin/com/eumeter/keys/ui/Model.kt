@@ -2282,14 +2282,38 @@ class LockModel(
         protect?.locked()
         breach.locked()
         clearOpened()
-        scope.launch {
-            // (the words too: a set-up that was still running when the lock was asked for hands them over as it ends)
-            mutex.withLock { session?.lock(); session = null; dropFirstWords(); dropShown() }
-            // (again, after running work let go: a file that was being opened as the vault locked)
-            if (openedAny) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() }; openedAny = false }
-            vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null
-            if (record != null) screen = Screen.Locked
-        }
+        lockDue.set(asks.incrementAndGet())
+        scope.launch { mutex.withLock { wipeIfLocked() } }
+    }
+
+    /**
+     * A LOCK AND WHAT IS ASKED AFTER IT KEEP THEIR ORDER (2026-12-23). The wipe waits for running vault work, in a turn
+     * of its own; until this date nothing said that turn came before the turn of an unlock asked AFTER the lock. Where
+     * it came later, the unlock opened the vault and the lock's wipe then closed it again: the right passphrase, a
+     * locked page, and not a word. (The windows give the model one thread, on which turns keep the order they were
+     * asked in; the tests give it several and met it. It is no longer left to the thread.) Every lock and every work
+     * takes a number as it is asked ([asks]); [lockDue] is the number of a lock whose wipe has not been done. Whoever
+     * holds the vault's turn next and was asked after that lock does the wipe first: a later work ([work]), and a
+     * later save that answers its caller ([saveNow], [changeNow]), so nothing is written with a key the person has
+     * already locked away. What was asked BEFORE the lock still ends first, as it always did: no save is dropped.
+     * The whole wipe is done inside the vault's turn; its last part (what is shown emptied, the page locked) used
+     * to come after the turn was given up, where it could land on a vault opened in between.
+     */
+    private val asks = java.util.concurrent.atomic.AtomicLong()
+    private val lockDue = java.util.concurrent.atomic.AtomicLong()
+
+    /** The wipe a lock asked for, if one is due and was asked before [asked]. Only ever with the vault's turn ([mutex]) held. */
+    private suspend fun wipeIfLocked(asked: Long = Long.MAX_VALUE) {
+        val due = lockDue.get()
+        if (due == 0L || due > asked) return
+        // (the words too: a set-up that was still running when the lock was asked for hands them over as it ends)
+        session?.lock(); session = null; dropFirstWords(); dropShown()
+        // (again, after running work let go: a file that was being opened as the vault locked)
+        if (openedAny) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() }; openedAny = false }
+        vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null
+        if (record != null) screen = Screen.Locked
+        // (a lock asked while this ran keeps its own number, and its own wipe)
+        lockDue.compareAndSet(due, 0L)
     }
 
     // ---- other apps asking (the desktop's eubrowser bridge) -------------------
@@ -2387,16 +2411,24 @@ class LockModel(
     fun openState(): VaultState? = if (isOpen && session != null) vault else null
 
     /** Save now and return the uid (null while locked) — for callers that need the answer. */
-    suspend fun saveNow(uid: String?, draft: EntryDraft): String? = mutex.withLock {
-        withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s) } } }
+    suspend fun saveNow(uid: String?, draft: EntryDraft): String? {
+        val asked = asks.incrementAndGet()
+        return mutex.withLock {
+            wipeIfLocked(asked)
+            withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s) } } }
+        }
     }
 
     /**
      * Several saves as one piece of work on the open vault, with the answer (null while locked): what the
      * shared rules in eusafe-core do to it (holding a made password, a site's settings, a sign-in; [com.eumeter.keys.core.Made]).
      */
-    suspend fun <T> changeNow(block: (VaultSession) -> T): T? = mutex.withLock {
-        withContext(Dispatchers.IO) { session?.let { s -> try { block(s) } finally { adopt(s) } } }
+    suspend fun <T> changeNow(block: (VaultSession) -> T): T? {
+        val asked = asks.incrementAndGet()
+        return mutex.withLock {
+            wipeIfLocked(asked)
+            withContext(Dispatchers.IO) { session?.let { s -> try { block(s) } finally { adopt(s) } } }
+        }
     }
 
     /** [changeNow] from a screen: failures are said as every save's are; [then] runs once it is written. */
@@ -2605,17 +2637,20 @@ class LockModel(
     /** Works asked for and not finished: [busy] is true from the tap itself, so a second tap queues nothing unseen. */
     private val queued = java.util.concurrent.atomic.AtomicInteger()
     private fun work(block: suspend () -> Unit) {
-        queued.incrementAndGet(); busy = true
+        val asked = asks.incrementAndGet()
+        // (counted and said as one step: a work ending on another thread at this moment said "not busy" over the new one)
+        synchronized(queued) { queued.incrementAndGet(); busy = true }
         scope.launch {
             mutex.withLock {
                 try {
+                    wipeIfLocked(asked)   // a lock asked before this work: its wipe first ([lockDue])
                     withContext(Dispatchers.IO) { block() }
                 } catch (e: Exception) {
                     // Said plainly: a failed save means the change was NOT saved
                     // (the editor stays open with it); stored entries are untouched.
                     fail("That didn't work: ${e.message ?: e.javaClass.simpleName}. Anything not yet saved is still on screen.")
                 } finally {
-                    busy = queued.decrementAndGet() > 0
+                    synchronized(queued) { busy = queued.decrementAndGet() > 0 }
                 }
             }
         }

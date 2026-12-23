@@ -74,7 +74,7 @@ class VaultOnItsWayTest {
         val m = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
     }
 
-    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(15) } }
+    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(15) } }
     private fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
     private fun pw(m: LockModel, title: String) = m.vault.live.firstOrNull { it.current.title == title }?.current?.password
 

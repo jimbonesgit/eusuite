@@ -48,7 +48,7 @@ class ShareFlowTest {
 
     private fun waitFor(what: String, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + 20_000
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out waiting for $what" }; Thread.sleep(20) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out waiting for $what") }; Thread.sleep(20) }
     }
 
     private class Opened(val model: LockModel, val phone: PhoneFlowTest.FakePhone, val words: String, val data: File)

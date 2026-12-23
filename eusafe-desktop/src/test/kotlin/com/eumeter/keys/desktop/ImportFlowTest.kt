@@ -35,7 +35,7 @@ class ImportFlowTest {
 
     private fun waitFor(what: String, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + 20_000
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out waiting for $what" }; Thread.sleep(20) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out waiting for $what") }; Thread.sleep(20) }
     }
 
     private val fixtures = File("../eusafe-core/src/test/resources/fixtures/imports").absoluteFile

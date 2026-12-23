@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
 class StoreShotsTest {
     @get:Rule val tmp = TemporaryFolder()
     private val out = System.getenv("STORE_SHOTS")?.let { File(it).apply { mkdirs() } }
-    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(20) } }
+    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(20) } }
     private fun f(n: String, v: String, hidden: Boolean = false) = EntryVersion.Field(n, v, hidden)
 
     private fun draw(name: String, w: Int = 360, h: Int = 780, d: Float = 3f, content: @Composable () -> Unit) {

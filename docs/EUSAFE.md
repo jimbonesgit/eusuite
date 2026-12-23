@@ -4385,3 +4385,57 @@ storages (Google Drive, WebDAV) and the real connection check. **Never tried:** 
 eusync together in Jim's own session; Google Drive; any of these pages on a real screen.
 
 **Run, the same day, whole suites, none failed:** `:eu-common:test` 261, `:eusafe-core:test` 419, `:eusync-core:test` 332, `:eusync-desktop:test` 18, `:eusafe-desktop:test` 173 (4 skipped: the ones that need the browser, a stand-in server or the store pictures), and the phone unit tests `:eu-seam:testDebugUnitTest` 8, `:eusync:testDebugUnitTest` 6, `:eusafe:testDebugUnitTest` 34.
+
+### 14.32 A lock and what is asked after it keep their order, 2026-12-23
+
+`:eusafe-desktop:test` failed in most runs of 2026-12-22 and 23, one or two tests, different ones each time, most as a wait of 20 s that
+never came true ("never: open again" after a lock and the right passphrase). It was not the machine's load.
+
+**The cause, in the model (`LockModel.lock`).** A lock empties the page at once and wipes the key "as soon as
+running vault work lets go", in a turn of its own. Nothing said that this turn came before the turn of an unlock
+asked AFTER the lock. Where it came later, the unlock opened the vault and the lock's wipe then closed it again:
+the right passphrase, a locked page, no word said. And the last part of the wipe (what is shown emptied, the page
+set to locked, the opened files removed) was done after the vault's turn had been given up, so it could land on a
+vault opened in between even where the turns did keep their order. A second fault of the same kind: `busy` was
+counted and said in two steps, so a work ending on one thread could say "not busy" over a work just asked on
+another, and whoever waited for "not busy" went on too early.
+
+**Could a person have met it?** By the code as read, not by hand. The windows give the model one thread
+(`MainScope` on the phone, the window's own scope on the computer), on which turns keep the order they were asked
+in; the tests give it several (`Dispatchers.Default`), and that is where it was met. The one way left on one
+thread needed a file opened from the vault, a lock, and an unlock that ended within the few milliseconds the
+removal of the opened copies takes: no finger is that fast. It was the model leaning on its caller's thread for
+something a vault must hold by itself, and it does not lean on it any more.
+
+**The fix.** Every lock and every work takes a number as it is asked. A lock leaves the number of its wipe as
+due. Whoever holds the vault's turn next and was asked after that lock does the wipe first: a later work, and a
+later save that answers its caller (`saveNow`, `changeNow`: autofill's sheet, the browser's bridge), so nothing
+is written with a key the person has already locked away. What was asked BEFORE the lock still ends first, as it
+always did: no save is dropped. The whole wipe is inside the vault's turn. `busy` is counted and said as one step.
+
+**Pinned.** `DoorTest.anUnlockAskedAfterALockIsNotUndoneByThatLock` gives the model its turns in the worst order
+on purpose (the lock's own turn held back 1.5 s, the unlock's at once): it stays open and can be written, three
+times over; a lock with nothing after it still wipes and nothing is written from the lock on; a wrong passphrase
+after a lock opens nothing and leaves no earlier key behind. It failed on the code of before ("it stays open
+expected:<Open> but was:<Locked>") and passes now.
+
+**A wait that gives up says where everything stood.** Every wait of these tests (`waitFor`, `until`, 23 of them)
+now writes every thread of the test's process, with what it was doing, into the test's error output when it runs
+out (`Stuck.kt`), so the next "never: …" explains itself.
+
+**A second cause, in the tests only, found by the runs that proved the first.** Two of the browser bridge's
+tests look through an answer for a made-up secret made of digits (a card's "737", a PIN's "9731"). An answer
+rightly carries the entries' own names, 32 random letters and digits new in every run, and "737" turns up inside
+one by chance about one run in thirty: `BridgeHostileTest` then said "a list … carries "737"" over the name
+"9737c290…". No value was ever in the answer. The names are taken out before the looking (`Leaks.kt`,
+`withoutIds`), in the 13 places that look for digits.
+
+**A third, in one test only.** `HandoverFlowTest`: a new device that nobody answers says so on its page and
+then takes its ask back as it ends, a moment later; the test read the file the instant the page had changed, and
+once in nineteen runs was there first. It waits for the file now.
+
+**Run, 2026-12-23, the whole `:eusafe-desktop:test` (177, 4 skipped as before), one call at a time:** 28 runs in
+all. Before all three were fixed (the model's fix in every one): 19 runs, 17 clean, and the two that failed were
+the second and third causes above, once each, neither at a lock. With all three: 9 runs in a row, none failed. `:eusafe:testDebugUnitTest`
+37, none failed (the model is compiled into the phone app too). **Never tried:** a phone, or the installed eusafe
+in a window; nothing a person does there was changed.

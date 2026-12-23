@@ -36,7 +36,7 @@ class FilesFlowTest {
 
     private fun waitFor(what: String, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + 20_000
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out waiting for $what" }; Thread.sleep(20) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out waiting for $what") }; Thread.sleep(20) }
     }
 
     /** What the desktop's opener was handed: the file, what it held and who could read it, at that moment. */

@@ -70,7 +70,7 @@ class HandoverFlowTest {
         fun file(n: String) = File(data, "carry/${Handover.DIR}/$n").takeIf { it.isFile }?.readText()
     }
 
-    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(15) } }
+    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(15) } }
     private fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
     private val pass = "lantern river moss"
 
@@ -166,7 +166,8 @@ class HandoverFlowTest {
         p4.m.clearBringing(); p4.m.handSessionMs = 200
         p4.m.bringFromOtherDevice({ emptySet() }) { }
         until("gave up") { p4.m.handNew is LockModel.HandNew.Failed }
-        assertTrue(p4.file(Handover.NEW)!!.contains("\"end\""))
+        // (it says so first and takes the ask back as it ends, a moment later and on a thread of its own: waited for, not read at once)
+        until("its ask taken back") { p4.file(Handover.NEW)?.contains("\"end\"") == true }
         assertNull(got()); assertNull(got2()); assertNull(got3()); assertNull(got4())
     }
 

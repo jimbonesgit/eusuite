@@ -30,7 +30,7 @@ class PasskeyFlowTest {
 
     private fun waitFor(what: String, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + 20_000
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out waiting for $what" }; Thread.sleep(20) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out waiting for $what") }; Thread.sleep(20) }
     }
     private fun settle(m: LockModel) { Thread.sleep(40); waitFor("the work") { !m.busy } }
 

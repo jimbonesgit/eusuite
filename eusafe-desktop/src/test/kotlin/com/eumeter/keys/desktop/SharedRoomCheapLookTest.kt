@@ -61,7 +61,7 @@ class SharedRoomCheapLookTest {
 
     private fun waitFor(what: String, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + 20_000
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out waiting for $what" }; Thread.sleep(20) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out waiting for $what") }; Thread.sleep(20) }
     }
 
     /** A person's device: a real eusafe on throwaway folders, and eusync's people pass for the one room. */

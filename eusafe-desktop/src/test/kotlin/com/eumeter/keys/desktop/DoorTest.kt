@@ -43,7 +43,7 @@ class DoorTest {
 
     private fun waitFor(what: String, ms: Long = 30_000, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + ms
-        while (!cond()) { check(System.currentTimeMillis() < until) { "timed out waiting for $what" }; Thread.sleep(10) }
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out waiting for $what") }; Thread.sleep(10) }
     }
 
     private val quiet = CoroutineExceptionHandler { _, _ -> }
@@ -207,6 +207,50 @@ class DoorTest {
         use = com.eumeter.keys.ui.DeviceUse(null); now.addAndGet(5_000); open()
         now.addAndGet(10 * 60_000L + 1); gone("eusafe was not used")
         open(); m.lock(); assertNull("locked by the person: nothing to explain", m.lockedWhy)
+    }
+
+    /**
+     * LOCKED, THEN OPENED AT ONCE (2026-12-23). A lock empties the screen at once and wipes the key "as soon as running
+     * work lets go", in a turn of its own. Where that turn came after the turn of an unlock asked after the lock, the
+     * unlock opened the vault and the lock's late turn then closed it again: the right passphrase, and a locked page
+     * with no word said. The model's turns here are given in the worst order on purpose: the lock's own is held back
+     * until the unlock has had time to finish. (The windows give the model one thread, where turns keep their order;
+     * the tests give it several, and met this in most of their runs.)
+     */
+    @Test fun anUnlockAskedAfterALockIsNotUndoneByThatLock() {
+        val pool = Executors.newScheduledThreadPool(4)
+        val heldBack = java.util.concurrent.atomic.AtomicBoolean(false)
+        val turns = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (heldBack.getAndSet(false)) pool.schedule(block, 1_500, java.util.concurrent.TimeUnit.MILLISECONDS) else pool.execute(block)
+            }
+        }
+        try {
+            val m = opened(home("at-once"), scope = scope(turns))
+            waitFor("idle") { !m.busy }; Thread.sleep(200)
+            repeat(3) { round ->
+                heldBack.set(true); m.lock()
+                assertFalse("the lock's own turn is the one held back", heldBack.get())
+                assertEquals(LockModel.Screen.Locked, m.screen); assertNull("nothing is shown from the lock on", m.openState())
+                m.unlockTyped(PASS.toCharArray())
+                waitFor("open again (round $round)") { m.screen == LockModel.Screen.Open && !m.busy }
+                Thread.sleep(2_000)   // the lock's late turn has come and gone
+                assertEquals("round $round: it stays open", LockModel.Screen.Open, m.screen)
+                assertEquals("round $round: and what is in it is there", 1 + round, m.openState()?.live?.size)
+                assertNotNull("round $round: and it can be written", runBlocking { m.saveNow(null, EntryDraft(title = "Note $round", password = "x")) })
+            }
+            // and a lock with nothing asked after it still wipes, late turn or not
+            heldBack.set(true); m.lock()
+            assertNull("nothing is written from the lock on, its own turn come or not", runBlocking { m.saveNow(null, EntryDraft(title = "No", password = "x")) })
+            Thread.sleep(2_000); assertEquals(LockModel.Screen.Locked, m.screen); assertNull(m.openState())
+            // a wrong passphrase asked after a lock opens nothing, and the key of before the lock is gone all the same
+            assertTrue(tryPass(m, PASS))
+            heldBack.set(true); m.lock()
+            assertFalse(tryPass(m, "not the passphrase"))
+            assertNull("the earlier session is not left behind a locked page", runBlocking { m.saveNow(null, EntryDraft(title = "No", password = "x")) })
+            Thread.sleep(2_000)
+            assertTrue("and it opens as ever afterwards", tryPass(m, PASS)); assertEquals("with nothing written while it was locked", 4, m.openState()?.live?.size)
+        } finally { pool.shutdownNow() }
     }
 
     @Test fun aTouchInTheLastHalfMinuteKeepsItOpen() {

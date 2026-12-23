@@ -138,7 +138,7 @@ abstract class TravelRoomsScenarios {
     protected fun home(d: Device) = wordsOf { com.eumeter.keys.ui.HomeScreen(d.m, {}, {}, {}) }
     private fun row(d: Device) = "Sharing through a room is off on this ${d.word}: switch it on again"
 
-    protected fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(15) } }
+    protected fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(15) } }
     protected fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
 
     /** One device: a real eusafe, and the eusync beside it. [vault]: the person's record; [room]: the shared room's own storage. */

@@ -80,7 +80,7 @@ class TravelEusyncFlowTest {
             keptDir.walkTopDown().filter { it.isFile && it.name != VaultPass.LEFT }.map { "kept/" + it.relativeTo(keptDir).path }).toList()
     }
 
-    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(15) } }
+    private fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(15) } }
     private fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
     private fun add(d: Device, title: String) { runBlocking { d.m.saveNow(null, EntryDraft(title = title, user = "ada", password = "pw-$title")) }; settled(d.m) }
 
