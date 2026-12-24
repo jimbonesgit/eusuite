@@ -186,6 +186,11 @@ echo "In all $(du -sh "$OUT" | cut -f1)."
 # (scripts/release/check-artifacts.py); one hit and nothing is published.
 if nm=$(python3 -I scripts/release/check-artifacts.py "$OUT" 2>&1); then echo "No name in any file gathered."
 else echo "$nm" | tail -40; echo "NOT PUBLISHED: a name is in the files above. Take it out of the source, build again."; exit 1; fi
+# NO PERMISSION NOBODY ASKED FOR (2026-12-24): an app with a written list (<app>/permissions.allow; eusafe first) goes
+# out only if its APK lists nothing outside it (scripts/release/check-apk-permissions.py). A library had put four
+# into eusafe unseen.
+if pm=$(python3 -I scripts/release/check-apk-permissions.py --release "$OUT" 2>&1); then echo "$pm" | grep -v '^(' || true
+else echo "$pm"; echo "NOT PUBLISHED: an APK lists a permission its list does not allow (above). Take it out at the app's manifest or ask Jim, build again."; exit 1; fi
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then

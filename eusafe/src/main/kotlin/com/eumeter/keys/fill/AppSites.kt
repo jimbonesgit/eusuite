@@ -70,6 +70,33 @@ object AppSites {
     fun remember(urls: List<String>, pkg: String, cert: String): List<String> =
         (urls.filterNot { it.trim().equals(Matching.appRef(pkg), ignoreCase = true) } + link(pkg, cert)).distinctBy { it.trim().lowercase() }
 
+    /**
+     * "THIS PAGE IN THIS APP" IS A LINE OF ITS OWN (2026-12-24, docs/EUSAFE.md §14.44): what the tick "Don't ask
+     * again for this login in this app" writes, for a page shown inside an app. Until then it wrote the app's own
+     * line ([link]), so a login the person had let into one page of an app read as the app's own login, and the
+     * other way round: the app's own login went unasked into any page of the same site the app showed, a subdomain
+     * among them. The line names the app, its signer and the page's exact address (scheme and host); it matches
+     * only that. It is no web address and not the app's own line: nothing else in eusafe matches by it.
+     */
+    fun pageLink(pkg: String, cert: String, page: String): String? {
+        val host = Import.hostOf(page)?.lowercase() ?: return null
+        return link(pkg, cert) + "/page/" + (if (Matching.schemeOf(page) == "http") "http" else "https") + "://" + host
+    }
+    fun rememberPage(urls: List<String>, pkg: String, cert: String, page: String): List<String>? =
+        pageLink(pkg, cert, page)?.let { (urls + it).distinctBy { u -> u.trim().lowercase() } }
+    /** The login was let into exactly this page ([page]: scheme and host, as the app says it) in exactly this app, by its signer now or before. */
+    fun pageLinked(login: EntryHistory, app: App, page: String?): Boolean = page != null && app.cert != null &&
+        (setOf(app.cert) + app.past).any { c -> pageLink(app.pkg, c, page)?.let { l -> login.current.urls.any { it.trim().equals(l, ignoreCase = true) } } == true }
+
+    /**
+     * Whether "Fill and remember this app" may be offered with a suggestion. Not for a login that carries only the
+     * app's bare id ([Why.BARE]): another app under that id, signed by anybody, gets the same one question while
+     * the real app is not on the phone, and remembering would write ITS signer onto the login. Such a login is
+     * filled once at a time; it is remembered when Android has verified the app for the login's site (then the
+     * reason is [Why.VERIFIED], which comes first), or when the person saves the sign-in again from the real app.
+     */
+    fun mayRemember(why: Why) = why != Why.BARE
+
     /** Letters and figures only, in lower case: "My Bank" and "mybank" are one name; "examp1e" and "example" are two, and so are look-alike letters of another alphabet. */
     fun plain(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
 
@@ -126,14 +153,18 @@ object AppSites {
     /** The words for why a login is suggested, said on the card. */
     fun words(why: Why, site: String): String = when (why) {
         Why.VERIFIED -> "Android has checked with $site that this app may open its links: the site vouches for the app."
-        Why.BARE -> "This login was saved for an app with this id, before eusafe kept who signed the app. An id proves nothing: check it is the app you installed. Remembered now, it is kept with the app's signer."
+        Why.BARE -> "This login was saved for an app with this id, before eusafe kept who signed the app. An id proves nothing, and another app can carry it: check it is the app you installed. Here it is filled once at a time."
         Why.PACKAGE -> "The app's id reads as $site. Anyone can choose an id: check it is the app you installed."
         Why.NAME -> "The app's name is the same as this login's. A name proves nothing: check it is the app you installed."
     }
 
     /** How the card names the app: its name, as a NAME (a name can be anything, a site's address too), its id, and what put it on, by id (an installer's own name is its to choose). */
-    fun appWords(app: App): String =
-        "The app: named \"${app.label.ifBlank { "(no name)" }}\", id ${app.pkg}, " + (app.installer?.takeIf { it.isNotBlank() }?.let { "put on by $it" } ?: "no installer named (put on by hand, or with the phone)") + "."
+    fun appWords(app: App): String = "The app: named \"${app.label.ifBlank { "(no name)" }}\", id ${app.pkg}."
+
+    /** Where the app came from, as a line of its own: it is the one thing on the card another app cannot choose for itself. */
+    fun installerWords(app: App): String =
+        app.installer?.takeIf { it.isNotBlank() }?.let { "Put on this phone by: $it." } ?: "Put on this phone by hand, or it came with the phone: no store is named for it."
+    fun fromAStore(app: App): Boolean = !app.installer.isNullOrBlank()
 }
 
 /** What Android says of the asking app, read for [AppSites]. Nothing here asks a network. */

@@ -1,0 +1,12 @@
+# EVERY PERMISSION eusafe's phone APK may list, and nothing else (docs/EUSAFE.md §14.43).
+# scripts/release/check-apk-permissions.py reads this file: an APK of eusafe that lists a permission that is not
+# here is not published (scripts/publish-release.sh), and the check says which. A line is a permission's full name;
+# what follows the name is why it is there. To add one is Jim's decision, never a library's: a library that brings
+# a permission of its own is answered in eusafe/src/main/AndroidManifest.xml (tools:node="remove") or put to him.
+# No internet permission may ever be written here.
+
+android.permission.USE_BIOMETRIC              the system's own fingerprint prompt for quick unlock; granted at install
+android.permission.HIDE_OVERLAY_WINDOWS       no other app's window over eusafe's screens (Jim, 2026-12-24); gives sight of nothing
+com.eumeter.permission.FAMILY_SEAM            the family's own, held only by apps signed as the family: the door the family apps ask each other through
+com.eumeter.keys.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eusafe's own in-app listeners closed to other apps; made by eusafe, held by eusafe alone
+android.permission.RECEIVE_BOOT_COMPLETED     UNDECIDED, Jim's to answer (docs/FOR_JIM_DECISIONS.md B21.11): puts the sealed backups' timetable back after the phone restarts. Brought by WorkManager; in every eusafe since 2026-11-18

@@ -212,6 +212,52 @@ class DoorTest {
         m.hidden(); now.addAndGet(20_000); assertTrue(m.stillOpen()); now.addAndGet(20_000); assertFalse(m.stillOpen())
     }
 
+    /**
+     * docs/EUSAFE.md §14.44, 3: the page that offers an easier way in after the 24 words holds the key and the words.
+     * Left by Home it was no "open page", so the half minute, the asking of the clock and coming back all passed it
+     * over: three hours later the key was still there, and whoever came back set a new way in.
+     */
+    @Test fun theOfferAfterTheWordsLocksWhenLeftAsTheOpenPageDoes() {
+        fun atTheOffer(name: String, now: AtomicLong, gate: Gate, grace: Long = LockModel.HIDDEN_GRACE_MS): LockModel {
+            val h = home(name)
+            val m = LockModel(h.platform(), scope(gate), now::get, grace).also { it.start() }
+            waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+            m.begin(null)
+            m.establish((m.screen as LockModel.Screen.Start).phrase, h.sync.path, "~/Sync")
+            waitFor("the offer") { m.screen is LockModel.Screen.Quick }
+            return m
+        }
+        // asked of the clock (the phone's fill, the tile): the key counts, not the page
+        val now = AtomicLong(1_000_000); val gate = Gate()
+        val m = atTheOffer("offer-asked", now, gate)
+        assertTrue(m.keyHeld); assertFalse(m.isOpen)
+        assertTrue("the key is here: unlocked, whatever page shows", m.stillUnlocked())
+        assertFalse("and nothing is filled from a vault that is not on its open page", m.stillOpen())
+        gate.settle(); gate.held = true                    // no timer gets a turn: the phone sleeps
+        m.hidden()
+        now.addAndGet(5_000); assertTrue(m.stillUnlocked())
+        now.addAndGet(3 * 3_600_000L)
+        assertFalse("three hours out of sight", m.stillUnlocked())
+        assertEquals(LockModel.Screen.Locked, m.screen)
+        gate.release()
+        waitFor("keys gone") { !m.keyHeld }
+        // coming back after the grace finds it locked, not the offer with the key
+        val now2 = AtomicLong(1_000_000); val gate2 = Gate()
+        val b = atTheOffer("offer-back", now2, gate2)
+        gate2.settle(); gate2.held = true
+        b.hidden(); now2.addAndGet(LockModel.HIDDEN_GRACE_MS + 1_000)
+        b.shown()
+        assertEquals(LockModel.Screen.Locked, b.screen)
+        gate2.release()
+        waitFor("keys gone") { !b.keyHeld }
+        // and the timer, where it does get its turn, locks the offer as it locks the open page
+        val now3 = AtomicLong(1_000_000)
+        val t = atTheOffer("offer-timer", now3, Gate(), grace = 200)
+        t.hidden(); now3.addAndGet(5_000)
+        waitFor("locked by the timer") { t.screen == LockModel.Screen.Locked && !t.keyHeld }
+    }
+
+    // ── the whole computer's use (docs/EUSAFE.md §14.16) ─────────────────────────────────────────────
     // ── the whole computer's use (docs/EUSAFE.md §14.16) ─────────────────────────────────────────────
 
     @Test fun theComputersOwnUseKeepsItOpenAndItSaysWhyItLocks() {

@@ -178,11 +178,21 @@ class ClassifierTest {
     }
 
     @Test fun whatWaitsToBeSavedIsKeptTwoMinutesAtMost() {
-        val t = SaveStash.put(SaveStash.Pending("https://shop.example", "app", "", "", SaveStash.Typed("card", mapOf("cc-csc" to "737"))))
-        SaveStash.purge(System.currentTimeMillis() + SaveStash.KEPT_MS + 1)
-        assertEquals(null, SaveStash.take(t))
-        val u = SaveStash.put(SaveStash.Pending(null, "app", "me", "pw"))
-        assertEquals("me", SaveStash.take(u)?.user); assertEquals("once", null, SaveStash.take(u))
+        var now = 50_000L
+        val was = SaveStash.clock; SaveStash.clock = { now }
+        try {
+            val t = SaveStash.put(SaveStash.Pending("https://shop.example", "app", "", "", SaveStash.Typed("card", mapOf("cc-csc" to "737"))))
+            now += SaveStash.KEPT_MS
+            assertEquals(null, SaveStash.take(t))
+            val u = SaveStash.put(SaveStash.Pending(null, "app", "me", "pw"))
+            now += SaveStash.KEPT_MS - 1
+            assertEquals("me", SaveStash.take(u)?.user); assertEquals("once", null, SaveStash.take(u))
+            // the clock is the phone's time since it started, which counts through sleep and nobody can set; a time
+            // "after now" (it cannot happen on that clock) is not kept for good
+            val w = SaveStash.put(SaveStash.Pending(null, "app", "me", "pw"))
+            now -= 10_000
+            assertEquals(null, SaveStash.take(w))
+        } finally { SaveStash.clock = was }
     }
 
     @Test fun aValueGoesInOnlyInAShapeTheBoxTakes() {

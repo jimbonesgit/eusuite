@@ -69,7 +69,7 @@ class FillService : AutofillService() {
         val app = if (form.webDomain == null) runCatching { Apps.read(this, form.packageName, twins = false) }.getOrNull() else null
         val token = SaveStash.put(SaveStash.Pending(form.webDomain, form.packageName, user, password, typed,
             place = if (form.webDomain == null && !form.unproven) AppSites.place(form.packageName, app?.cert) else null, label = app?.label,
-            unproven = form.unproven, named = form.named, claimed = form.claimed))
+            unproven = form.unproven, named = form.named, claimed = form.claimed, browser = form.browser))
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ SaveStash.purge() }, SaveStash.KEPT_MS + 1_000)
         val intent = Intent(this, FillActivity::class.java)
             .putExtra(FillActivity.EXTRA_MODE, FillActivity.MODE_SAVE)
@@ -160,8 +160,10 @@ object SaveStash {
      * for the app, and the site's address is the person's to confirm.
      */
     class Pending(val webDomain: String?, val packageName: String, val user: String, val password: String, val typed: Typed? = null,
-        val place: String? = null, val label: String? = null, val unproven: Boolean = false, val named: Boolean = false, val claimed: String? = null) {
-        val at = System.currentTimeMillis()
+        val place: String? = null, val label: String? = null, val unproven: Boolean = false, val named: Boolean = false, val claimed: String? = null,
+        /** As [Form.browser]: typed into a believed browser's part that has no address. Never saved for the browser. */
+        val browser: Boolean = false) {
+        val at = now()
     }
 
     private val pending = HashMap<Int, Pending>()
@@ -175,7 +177,12 @@ object SaveStash {
     }
 
     /** What is past its time goes, also when nothing new comes (a timer of the service's calls this). */
-    @Synchronized fun purge(now: Long = System.currentTimeMillis()) { pending.entries.removeAll { now - it.value.at >= KEPT_MS } }
+    @Synchronized fun purge(now: Long = now()) { pending.entries.removeAll { now - it.value.at !in 0 until KEPT_MS } }
+
+    /** The clock nobody can set and that counts while the phone sleeps (2026-12-24: it was the wall clock, which a
+     *  person or the network can turn back, keeping a typed password in memory past its time). */
+    @Volatile internal var clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private fun now(): Long = clock()
 
     @Synchronized fun take(token: Int): Pending? { purge(); return pending.remove(token) }
 }

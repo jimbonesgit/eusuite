@@ -18,6 +18,55 @@ class LoginRulesTest {
     private fun user(origin: String?, top: String? = origin, focused: Boolean = false) = LoginRules.Box(Role.USERNAME, origin, top, focused)
     private fun pass(origin: String?, top: String? = origin, focused: Boolean = false) = LoginRules.Box(Role.PASSWORD, origin, top, focused)
 
+    /**
+     * docs/EUSAFE.md §14.44, 1. "In a page" was decided only by a web domain being set. A form in a frame the engine
+     * reports no host for (srcdoc, about:blank written by script, data:) read as the app's own screen, and the
+     * app's own login went in at the unlock.
+     */
+    @Test fun aPageWithNoAddressIsAPageAndNeverTheAppsOwnScreen() {
+        val none = LoginRules.NO_HOST
+        // the walk: a web view's class or HTML told for a node makes a page where no address is around it
+        assertEquals(none, LoginRules.placeOf(null, null, null, page = true))
+        assertEquals(none, LoginRules.placeOf(null, "https", " ".trim(), page = true))
+        assertNull("an app's own view stays the app's own", LoginRules.placeOf(null, null, null, page = false))
+        assertEquals("https://bank.example", LoginRules.placeOf(null, "HTTPS", "Bank.Example", page = true))
+        assertEquals("a frame with no address inside a page that has one is that page's", bank, LoginRules.placeOf(bank, null, null, page = true))
+        assertEquals(none, LoginRules.placeOf(none, null, null, page = true))
+        // what the engine was seen to report for a frame whose origin is nobody's (sandboxed, data:): the word "null"
+        assertEquals("never a site called null", none, LoginRules.placeOf(null, null, "null", page = true))
+        assertEquals("nor the page's around it", none, LoginRules.placeOf(bank, null, "null", page = true))
+        assertEquals(none, LoginRules.placeOf(bank, "https", " NULL ", page = false))
+        assertEquals("and what is in it stays there", none, LoginRules.placeOf(none, null, null, page = true))
+        assertTrue(LoginRules.webClass("android.webkit.WebView")); assertTrue(LoginRules.webClass("org.mozilla.geckoview.GeckoView"))
+        assertFalse(LoginRules.webClass("android.widget.EditText")); assertFalse(LoginRules.webClass(null))
+        // the rule: nobody's place
+        val p = LoginRules.pick(listOf(user(none, focused = true), pass(none)), browser = false)
+        assertTrue(p.nowhere); assertNull(p.site); assertNull(p.claimed)
+        assertEquals(listOf(0), p.usernames); assertEquals(listOf(1), p.passwords)
+        assertTrue("so the screen is one eusafe cannot vouch for", ScreenRules.unproven(browser = false, named = false, login = p))
+        // the app's own boxes beside such a page: where the person is decides, and the two are never one place
+        val own = LoginRules.pick(listOf(user(null, focused = true), pass(null), pass(none)), browser = false)
+        assertFalse(own.nowhere); assertEquals(listOf(1), own.passwords)
+        assertFalse(ScreenRules.unproven(false, false, own))
+        val page = LoginRules.pick(listOf(user(null), pass(null), pass(none, focused = true)), browser = false)
+        assertTrue(page.nowhere); assertEquals(listOf(2), page.passwords); assertTrue(page.usernames.isEmpty())
+        // a frame that names a site inside a page with no address is said as a frame
+        assertEquals(LoginRules.NO_ADDRESS_WORDS, LoginRules.pick(listOf(pass(bank, top = none, focused = true)), browser = true).inside)
+    }
+
+    /** docs/EUSAFE.md §14.44, 2: in a browser eusafe believes, boxes at no address (a hostless frame, the browser's own screen) are no site, and no place of the browser's. */
+    @Test fun inABelievedBrowserBoxesAtNoAddressAreUnproven() {
+        for (at in listOf(LoginRules.NO_HOST, null)) {
+            val p = LoginRules.pick(listOf(user(at, focused = true), pass(at)), browser = true)
+            assertNull(p.site); assertNull(p.claimed)
+            assertTrue("at ${at ?: "the browser's own screen"}", ScreenRules.unproven(browser = true, named = false, login = p))
+        }
+        val b = LoginRules.pick(listOf(user(bank, focused = true), pass(bank)), browser = true)
+        assertFalse(ScreenRules.unproven(true, false, b))
+        // a screen of a believed browser with no login box at all (an address form on a page) is not made unproven by this
+        assertFalse(ScreenRules.unproven(true, false, LoginRules.pick(emptyList(), browser = true)))
+    }
+
     @Test fun aFrameOfAnotherSiteNeitherNamesTheSiteNorGetsTheBoxesFilled() {
         // the bank's own page, the person in its username box; further down the tree an advertiser's frame with a password box of its own
         val p = LoginRules.pick(listOf(user(bank, focused = true), pass(bank), pass(evil, top = bank)), browser = true)

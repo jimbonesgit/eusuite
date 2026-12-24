@@ -314,6 +314,28 @@ came after that answer and are still yours to correct. As they were asked:
    phone I built one minute: the proof there is your finger, so it need not be stretched, and a minute is how
    long the phone keeps eusafe open while you pick the passkey in Android's list, so you are not asked twice in
    a row. Shorter would ask twice at every sign-in; longer serves nothing. Is one minute right? I recommend yes.
+11. **eusafe on the phone carried four permissions nobody asked for** (found 24 December in the built app;
+   docs/EUSAFE.md §14.43). A library eusafe uses for one thing, the six-hourly timetable of the sealed backups,
+   adds them to any app that uses it: keep the phone awake, see the network's state, run in the foreground,
+   start with the phone. They were in every eusafe built since 18 November, the six releases of 20 to 23
+   December included, and nothing in eusafe's source or on its store page showed them. None is the internet.
+   Three are taken out (eusafe never used them for the backups), and a check now stops a release whose eusafe
+   lists anything outside a written list. **The fourth is yours: "start with the phone".** What it is for:
+   after a restart the timetable is gone, and with this permission Android wakes eusafe once when the phone has
+   started, so it can put the timetable back. It lets eusafe see or reach nothing. Without it the backups come
+   back only when eusafe next starts for another reason: you open it, you tap a login box it fills, you use its
+   tile, or another family app asks it something. Somebody who restarts the phone and does none of these gets
+   no sealed backup until they do, with nothing said. If you say nothing it stays, as it has been, and the
+   store page now names it. I recommend keeping it: a backup that stops without a word is the worse fault, and
+   eumeter, eutime and eusync hold the same one so that what they do goes on after a restart. Say "take it out" and it goes with one line.
+12. With "see the network's state" gone, eusafe's own slim status strip (the one an app draws while your clock
+   is hidden) no longer shows the Wi-Fi mark; battery, signal and airplane mode stay. It only ever showed there
+   because of the permission nobody had asked for. The strip already has no Wi-Fi mark in eucalendar, eufiles,
+   eumusic, eureferences, eustudio, eutime and euview, for the same reason; eumeter has it because
+   euhome tells it. Should euhome tell every family app's strip, so the mark is everywhere with no app holding
+   a network permission for it? It means each of those apps may ask euhome that one thing (the family's own
+   door, signed apps only; a line in each app's manifest). I recommend yes, as one small family piece; not built,
+   because it changes eight apps and adds a line of permission to each.
 
 B15 (sharing) and B17 (the fresh reader's attack) asked nothing more: they are in [the updates](FOR_JIM_UPDATES.md).
 

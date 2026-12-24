@@ -269,6 +269,18 @@ class MadeTest {
         assertFalse("https is not offered on http, exact or not", Matching.exact(s.state.entry(uid)!!.current, "http://example.com"))
     }
 
+    /** docs/EUSAFE.md §14.43: the save carries out the question that was asked. "New" by the exact rule is saved as new, never into the parent's login. */
+    @Test fun aSaveByTheExactRuleNeverWritesIntoTheLoginOfAnotherHost() {
+        val s = session()
+        val uid = s.save(null, EntryDraft(title = "Example", user = "me", password = "real-pw", urls = listOf("https://example.com")))
+        assertEquals(Made.Saved.ADDED, Made.save(s, "https://evil.example.com", null, "me", "typed-there", exact = true))
+        assertEquals("real-pw", s.state.entry(uid)!!.current.password)
+        assertEquals(2, s.state.logins.size)
+        // the exact host: updated
+        assertEquals(Made.Saved.UPDATED, Made.save(s, "https://www.example.com/login", null, "me", "changed", exact = true))
+        assertEquals("changed", s.state.entry(uid)!!.current.password)
+    }
+
     @Test fun signingInWithTheHeldPasswordMakesItTheLoginAndNoDuplicate() {
         val s = session()
         val uid = Made.hold(s, site, null, "one-1111")!!

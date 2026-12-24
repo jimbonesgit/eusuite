@@ -2,13 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The TWO permissions eusafe asks for itself, both granted at install,
-         never asked of the person, and neither reads anything. NO INTERNET,
-         ever (docs/EUSAFE.md §3). (The built app carries four more that
-         Android's WorkManager library adds by itself: WAKE_LOCK,
-         ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE; seen
-         in the built APK on 2026-12-24, there before that date, none of them
-         the internet, and not changed here.) The first: to show the system's own fingerprint
+    <!-- What the built app lists, all of it (eusafe/permissions.allow is the whole list, held by
+         scripts/release/check-apk-permissions.py; docs/EUSAFE.md §14.43). NO INTERNET, ever (docs/EUSAFE.md §3).
+         Two eusafe asks for itself, written below: both are granted at install, never asked of the person, and
+         neither reads anything. Two are private names that no other maker's app can hold:
+         com.eumeter.permission.FAMILY_SEAM (eu-seam: the door the family's apps ask each other through, held only
+         by apps signed as the family) and com.eumeter.keys.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (Android's own
+         library makes it for every app, to keep the app's in-app listeners closed to other apps). One comes with
+         the backups' timetable and waits for Jim's answer (RECEIVE_BOOT_COMPLETED, further down).
+         The first of eusafe's own: to show the system's own fingerprint
          prompt for quick unlock. The autofill service below needs no
          permission of eusafe's own; the person switches it on in Android's
          settings when they want it. -->
@@ -22,6 +24,21 @@
          sight of nothing and reach into nothing: it only hides, and only
          while eusafe's own window is in front. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+
+    <!-- What Android's WorkManager library (the timetable of the sealed backups, ProtectWorker.kt) adds to every app
+         that uses it, whether the app needs it or not. eusafe's work is one plain job with no condition, never in
+         the foreground, on Android 11 and later, where the system's own job scheduler runs it. So three of the four
+         are taken out here (2026-12-24; they were in every built eusafe since 2026-11-18, docs/EUSAFE.md §14.43):
+         WAKE_LOCK (taken only for foreground work and on Android before 6), ACCESS_NETWORK_STATE (read only for work
+         that waits for a network: eusafe has none and no internet), FOREGROUND_SERVICE (eusafe shows no standing
+         notice). With them go the two parts of the library that would have used them. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <!-- The fourth, RECEIVE_BOOT_COMPLETED, STAYS until Jim answers (docs/FOR_JIM_DECISIONS.md B21.11): it is what
+         puts the backups' timetable back after the phone restarts without eusafe being opened. It is not written
+         here because the library brings it; taking it out is one line like the three above, plus the library's
+         RescheduleReceiver. -->
 
     <!-- Scanning a one-time-code key (eusafe/…/Scan.kt): eusafe only ASKS
          apps the phone already has — a scanner app, or the camera app for
@@ -153,6 +170,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:theme="@style/Theme.Eulock" />
 
         <!-- Comes up OVER the app that is being filled (a see-through window: the small unlock, a suggestion's card, the
@@ -165,5 +183,9 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:theme="@style/Theme.Eusafe.Over" />
+        <!-- Parts of WorkManager eusafe never uses, taken out with their permissions (see the top of this file):
+             the service for work shown as a standing notice, and the listener for the network coming and going. -->
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy" tools:node="remove" />
     </application>
 </manifest>

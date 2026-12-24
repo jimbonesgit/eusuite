@@ -210,7 +210,48 @@ object LoginRules {
 
     /** Positions in the list given to [pick]. [site]: the page or frame the boxes are of; [inside]: the host of the page around it, when that is another site. */
     /** [claimed]: the same from an app that is no browser eusafe believes: what it SAYS, never matched as if it were so. */
-    class Picked(val usernames: List<Int>, val passwords: List<Int>, val fresh: List<Int>, val site: String?, val inside: String?, val claimed: String? = null)
+    /**
+     * [nowhere]: the boxes are in a page that has NO ADDRESS ([NO_HOST]): a frame written by another page (srcdoc,
+     * about:blank filled by script, data:), a page loaded from text. It is nobody's place: not a site, not a claim,
+     * and never the app's or the browser's own screen (2026-12-24, docs/EUSAFE.md §14.44).
+     */
+    class Picked(val usernames: List<Int>, val passwords: List<Int>, val fresh: List<Int>, val site: String?, val inside: String?, val claimed: String? = null, val nowhere: Boolean = false)
+
+    /**
+     * The [Box.origin] of a box that sits in a page with no address of its own and none around it. Told apart from
+     * null (an app's own screen) so that the two are never one place, and from every real address (which has a scheme).
+     */
+    const val NO_HOST = ""
+    /** What a web engine reports as the host of a frame whose origin is nobody's ([placeOf]). */
+    const val OPAQUE = "null"
+    /** What the sheet calls the page around a frame when that page has no address. */
+    const val NO_ADDRESS_WORDS = "a page with no address"
+
+    /**
+     * A node that is a page, whatever it says of its address: the web views' own classes. (A view that only draws
+     * like one says nothing here; the engines also mark every box of a page with its HTML, which the walk reads.)
+     */
+    fun webClass(className: String?): Boolean =
+        className != null && (className == "android.webkit.WebView" || className.endsWith(".GeckoView") || className.endsWith("WebView"))
+
+    /**
+     * Where a node is, from where the node around it is ([origin]; null: an app's own screen): its own address
+     * where it names a host; else, where it is a page or a page's box ([page]: a web view's class, or HTML told for
+     * it) with no page around it, [NO_HOST]; else as around it. A frame that reports no host at all INSIDE a page
+     * that has one stays that page's: it was written by it, and the engine reports that page's host for it when it
+     * reports one (seen for srcdoc and for about:blank written by script). A frame that reports the host "null" is
+     * [NO_HOST] wherever it sits.
+     */
+    fun placeOf(origin: String?, scheme: String?, host: String?, page: Boolean): String? = when {
+        // SEEN on the emulator (Android System WebView 145, 2026-12-24): a frame whose origin is nobody's (a sandboxed
+        // frame; data: is the same kind) reports the WORD "null" for its host and no scheme. That is no address: taken
+        // as a host it was a site called "null", in an app a claim called "null". It is a page with no address, and
+        // not the page's around it either (a sandboxed frame is how a page holds what it does not trust).
+        host != null && host.trim().equals(OPAQUE, ignoreCase = true) -> NO_HOST
+        !host.isNullOrBlank() -> "${scheme.orEmpty().lowercase()}://${host.lowercase()}"
+        origin == null && page -> NO_HOST
+        else -> origin
+    }
 
     fun pick(boxes: List<Box>, browser: Boolean): Picked {
         fun place(i: Int) = boxes[i].origin
@@ -228,11 +269,19 @@ object LoginRules {
         // A password box with no recognised username: the text box just before it, in the same place, is the username.
         if (usernames.isEmpty() && pws.isNotEmpty()) here.lastOrNull { it < pws.first() && boxes[it].role == null && !boxes[it].other }?.let { usernames = listOf(it) }
         val top = here.firstNotNullOfOrNull { boxes[it].top }
-        return Picked(usernames, pws, fresh, if (browser) at else null, around(at, top), if (browser) null else at)
+        // (a page with no address is no site and no claim: [Picked.nowhere])
+        val named = at?.takeIf { it != NO_HOST }
+        return Picked(usernames, pws, fresh, if (browser) named else null, around(at, top), if (browser) null else named, nowhere = at == NO_HOST)
     }
 
     /** The host of the page [top] around the frame [at], when that is another site; null when it is the same one, or there is none. */
-    fun around(at: String?, top: String?): String? = if (at != null && top != null && top != at && !oneSite(at, top)) com.eumeter.keys.core.Import.hostOf(top) else null
+    fun around(at: String?, top: String?): String? = when {
+        at == null || top == null || top == at -> null
+        // (a frame that names a site, in a page that has no address: said, and asked about like any other frame)
+        top == NO_HOST -> NO_ADDRESS_WORDS
+        oneSite(at, top) -> null
+        else -> com.eumeter.keys.core.Import.hostOf(top)
+    }
 
     /** Two addresses of one registrable domain (login.bank.com in a page of bank.com), by the list eusafe carries. */
     private fun oneSite(a: String, b: String): Boolean {
@@ -276,6 +325,15 @@ object ScreenRules {
         }
     }
 
+    /**
+     * The screen is a page eusafe cannot vouch for ([Form.unproven]). An app that is no believed browser: where it
+     * is a browser by name, names a page, or shows one with no address. A believed browser: wherever its login
+     * boxes are at no address ([LoginRules.Picked.site] null), a hostless frame or its own screen alike.
+     */
+    fun unproven(browser: Boolean, named: Boolean, login: LoginRules.Picked): Boolean =
+        if (browser) login.site == null && (login.usernames.isNotEmpty() || login.passwords.isNotEmpty() || login.nowhere)
+        else named || login.claimed != null || login.nowhere
+
     fun pick(boxes: List<Raw>, browser: Boolean, named: Boolean): Picked {
         val names = names(boxes)
         fun card(i: Int) = names[i]?.startsWith("cc-") == true
@@ -289,7 +347,7 @@ object ScreenRules {
         val none = FormRules.Picked(emptyList(), emptyList())
         return when {
             login.passwords.isEmpty() -> Picked(login, forms, names)
-            inCard -> Picked(LoginRules.Picked(emptyList(), emptyList(), emptyList(), login.site, login.inside, login.claimed), FormRules.Picked(emptyList(), forms.card, forms.place, forms.inside), names)
+            inCard -> Picked(LoginRules.Picked(emptyList(), emptyList(), emptyList(), login.site, login.inside, login.claimed, login.nowhere), FormRules.Picked(emptyList(), forms.card, forms.place, forms.inside), names)
             else -> Picked(login, none, names)
         }
     }
@@ -322,6 +380,12 @@ class Form(
     val claimed: String? = null,
     /** A browser by its name alone ([Browsers.named]), not believed. */
     val named: Boolean = false,
+    /**
+     * A browser eusafe believes, and the boxes are at no address it could be believed about: a frame or page with no
+     * address, or the browser's own screen. [unproven] is true with it: the browser's id is never a place
+     * (2026-12-24, docs/EUSAFE.md §14.44: it was, and one "remember" put the browser itself on a bank's login).
+     */
+    val browser: Boolean = false,
     /** The identity's and card's boxes are of THIS page or frame, as the app says it (scheme and host), and the page around it is [formInside]'s when that is another site. Believed only where [webDomain] is. */
     val formPlace: String? = null,
     val formInside: String? = null,
@@ -373,7 +437,8 @@ object FormParser {
         fun boxes(at: List<Int>) = at.map { i -> FormBox(found[i].id, p.names[i]!!, found[i].max, !found[i].raw.text, found[i].lines) }
         return Form(p.login.usernames.map { found[it].id }, p.login.passwords.map { found[it].id }, if (browser) p.login.site else null, pkg,
             fresh.map { it.id }, fresh.firstOrNull()?.rules ?: com.eumeter.keys.core.SiteRules(), boxes(p.forms.identity), boxes(p.forms.card),
-            inside = p.login.inside, unproven = !browser && (named || p.login.claimed != null), claimed = p.login.claimed, named = !browser && named, formPlace = p.forms.place, formInside = p.forms.inside,
+            inside = p.login.inside, unproven = ScreenRules.unproven(browser, named, p.login), claimed = p.login.claimed, named = !browser && named,
+            browser = browser && p.login.site == null, formPlace = p.forms.place?.takeIf { it != LoginRules.NO_HOST }, formInside = p.forms.inside,
             inView = found.indices.filter { found[it].raw.seen && p.names[it] != null }.associate { found[it].id to p.names[it]!! }, focused = found.any { it.raw.focused })
     }
 
@@ -420,10 +485,13 @@ object FormParser {
      */
     private fun walkIn(node: AssistStructure.ViewNode, origin: String?, top: String?, https: Boolean, shown: Boolean, visit: (AssistStructure.ViewNode, String?, String?, Boolean, Boolean) -> Unit) {
         val host = node.webDomain?.takeIf { it.isNotBlank() }
-        val here = if (host != null) "${node.webScheme.orEmpty().lowercase()}://${host.lowercase()}" else origin
+        // A PAGE WITH NO ADDRESS IS STILL A PAGE (2026-12-24, §14.44): until then only a web domain made a box "in a
+        // page", so a form in a frame the engine reports no host for read as the app's own screen, and got the app's
+        // own login at the unlock. A web view's class, or HTML told for the node, says page as well.
+        val here = LoginRules.placeOf(origin, node.webScheme, host, page = node.htmlInfo != null || LoginRules.webClass(node.className))
         // the page all of it sits in: the first one met on the way down (the outermost)
         val outer = top ?: here
-        val secure = if (host != null && here != origin) https && node.webScheme.equals("https", true) else https
+        val secure = if (here != origin) https && host != null && node.webScheme.equals("https", true) else https
         // (an app's own screen has no page around it: "https" says nothing there and is never asked)
         visit(node, here, outer, secure && here != null, shown)
         val within = shown && node.visibility == View.VISIBLE && node.alpha >= 0.3f

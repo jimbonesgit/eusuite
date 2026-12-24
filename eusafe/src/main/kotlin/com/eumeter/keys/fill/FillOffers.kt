@@ -99,16 +99,31 @@ object FillPlan {
     }
 
     /**
+     * Whether the unlock itself may put a login with these saved lines into the page [webDomain] (null: an app's own
+     * screen, where the app's own login always may). Saved for exactly this host ([Matching.exact]), AND the page
+     * is https or one of those lines itself says http for this host: a line with no scheme ("bank.example") is
+     * listed on an http page and filled at the tap, never by the unlock (2026-12-24, docs/EUSAFE.md §14.44).
+     */
+    fun unlockFills(urls: List<String>, webDomain: String?): Boolean {
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.lowercase()?.removePrefix("www.") ?: return webDomain.isNullOrBlank()
+        val same = urls.filter { u -> com.eumeter.keys.core.Import.hostOf(u)?.lowercase()?.removePrefix("www.") == host && Matching.matchesUrl(u, webDomain, null) }
+        if (same.isEmpty()) return false
+        return when (Matching.schemeOf(webDomain)) { "https" -> true; "http" -> same.any { Matching.schemeOf(it) == "http" }; else -> false }
+    }
+
+    /**
      * What the unlock card and the sheet call the place. A page a browser eusafe believes shows: its host. An app:
      * "the app" with its name in quotes AND its id, because a name can be anything, a site's address too. A page
      * inside an app, or in a browser eusafe does not know: said as that, with the page only as what the app says.
      */
-    fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?): String {
+    fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?, browser: Boolean = false): String {
         val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
         if (host != null && !unproven) return host
         val app = "the app \"${label?.takeIf { it.isNotBlank() } ?: "(no name)"}\" ($pkg)"
         if (!unproven) return app
         val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        // (a browser eusafe believes, and boxes at no address: a frame written by another page, or the browser's own screen)
+        if (browser) return "a part of the browser " + app.removePrefix("the app ") + " that has no address"
         return (if (named) "a page in the browser " + app.removePrefix("the app ") else "a page inside $app") + (if (says != null) ", which says the page is $says" else "")
     }
 }
@@ -135,10 +150,27 @@ object Unproven {
     class Lists(val own: List<EntryHistory>, val claims: List<EntryHistory>, val others: List<EntryHistory>)
 
     fun lists(logins: List<EntryHistory>, claimed: String?, named: Boolean, app: AppSites.App?): Lists {
-        val own = if (named || app == null) emptyList() else logins.filter { web(it, claimed) && AppSites.linked(it, app) }
+        // (2026-12-24, §14.44: by the line for this very page in this very app, [AppSites.pageLinked]; until then by the
+        // app's own line and the same site, so the app's own login went unasked into any page of that site it showed)
+        val own = if (named || app == null) emptyList() else logins.filter { web(it, claimed) && AppSites.pageLinked(it, app, claimed) }
         val claims = logins.filter { web(it, claimed) && it !in own }.sortedBy { if (Matching.exact(it.current, claimed)) 0 else 1 }
         return Lists(own, claims, logins.filter { it !in own && it !in claims })
     }
+
+    /** What "Save" writes into ([into]; null: a new login), and the login that may be updated by the plain line under it ([instead]). */
+    class SaveInto(val into: EntryHistory?, val instead: EntryHistory?)
+
+    /**
+     * [into]: the login the sign-in would go into by eusafe-core's rule; [there]: the person's login of exactly that
+     * address and name. From a page eusafe cannot vouch for nothing that is there is written into by "Save"; one of
+     * the person's own (never one shared with others) is offered as the second, plain choice.
+     */
+    fun saveInto(unproven: Boolean, into: EntryHistory?, there: EntryHistory?): SaveInto =
+        if (unproven) SaveInto(null, there?.takeIf { it.share == null }) else SaveInto(into, null)
+
+    /** What the app says the page is, as an address to offer beside the box (never put into it unasked); null where it names none. */
+    fun offered(claimed: String?): String? =
+        claimed?.let { c -> com.eumeter.keys.core.Import.hostOf(c)?.let { if (Matching.schemeOf(c) == "http") "http://$it" else it } }
 
     /**
      * The address a login typed into such a page is saved for: what the person confirmed or typed, as a site's
@@ -180,7 +212,7 @@ object FillOffers {
     }
 
     /** That login is the place's by an exact line: [FillPlan.after]. */
-    fun exact(asked: Asked, h: EntryHistory): Boolean = Matching.exact(h.current, asked.form.webDomain)
+    fun exact(asked: Asked, h: EntryHistory): Boolean = FillPlan.unlockFills(h.current.urls, asked.form.webDomain)
 
     /** For an app with no login of its own: the logins of the site it plainly belongs to. Never in a browser. */
     fun suggested(context: Context, asked: Asked, vault: VaultState, order: (List<EntryHistory>) -> List<EntryHistory>): List<AppSites.Suggestion> {
@@ -236,7 +268,7 @@ object FillOffers {
         return PendingIntent.getActivity(context, token * 16 + index, intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
     }
 
-    /** The values of one login into the place's boxes. The line shown with it never holds them. */
+    /** The values of one login into the place's boxes: what [FillActivity] answers at the tap, never what a line under the box holds. */
     fun filled(context: Context, form: Form, h: EntryHistory, spec: InlinePresentationSpec? = null): Dataset {
         val e = h.current
         val shown = row(context, FillPlan.name(h), e.user)
@@ -251,10 +283,10 @@ object FillOffers {
     }
 
     /**
-     * What Android is answered: one dataset per line of [offers]. A login's dataset holds its values, which Android
-     * puts in at the person's tap on Android's own list; every other line opens [FillActivity] over the app
-     * (the unlock, the suggestion's card, the sheet) and holds no value. [vault]: the open vault the logins' values
-     * are read from (null: locked).
+     * What Android is answered: one dataset per line of [offers]. NO LINE HOLDS A VALUE (2026-12-24, §14.44; a
+     * login's used to hold its password, and Android keeps what it was answered past eusafe's lock): every line's tap
+     * comes to [FillActivity], which fills a login at once while the vault is open and asks for the unlock otherwise.
+     * [vault] is not read any more; it stays in the signature for the callers.
      */
     fun response(context: Context, asked: Asked, token: Int, offers: List<FillPlan.Offer>, vault: VaultState?): FillResponse? {
         val form = asked.form
@@ -264,20 +296,17 @@ object FillOffers {
         var any = false
         offers.forEachIndexed { i, o ->
             val spec = asked.inline.getOrNull(i) ?: asked.inline.lastOrNull()
-            if (o.kind == FillPlan.Kind.LOGIN) {
-                val h = vault?.logins?.firstOrNull { it.uid == o.uid } ?: return@forEachIndexed
-                if (form.usernames.isEmpty() && form.passwords.isEmpty()) return@forEachIndexed
-                response.addDataset(filled(context, form, h, spec)); any = true
-                return@forEachIndexed
-            }
+            if (o.kind == FillPlan.Kind.LOGIN && form.usernames.isEmpty() && form.passwords.isEmpty()) return@forEachIndexed
             val shown = row(context, o.title, o.sub)
-            val words = FillPlan.chipWords(o)
+            // (a login's chip says the account first, as it did: the name of the login under it)
+            val words = if (o.kind == FillPlan.Kind.LOGIN) o.sub.ifBlank { o.title } to (if (o.sub.isBlank()) "" else o.title) else FillPlan.chipWords(o)
             val chip = chip(context, spec, words.first, words.second)
             val b = Dataset.Builder()
             // (no value: the tap opens eusafe over the app, and what comes back is filled)
             ids.forEach { id -> @Suppress("DEPRECATION") if (chip != null) b.setValue(id, null, shown, chip) else b.setValue(id, null, shown) }
             b.setAuthentication(sender(context, form, token, i, when (o.kind) {
                 FillPlan.Kind.UNLOCK -> FillActivity.MODE_UNLOCK
+                FillPlan.Kind.LOGIN -> FillActivity.MODE_LOGIN
                 FillPlan.Kind.SUGGESTED -> FillActivity.MODE_SUGGESTED
                 else -> FillActivity.MODE_FILL
             }))
@@ -332,9 +361,10 @@ object FillSeal {
 
     /**
      * The place a screen is, as one text: a page a believed browser shows ("w" and its address), a page an app only
-     * claims ("c" and the claim), or an app's own screen (""). A claimed page is never the same place as a believed one.
+     * claims ("c" and the claim), a page with no address or a browser known only by name ("u"), or an app's own
+     * screen (""). No two of these are ever the same place.
      */
-    fun place(form: Form): String = form.webDomain?.let { "w$it" } ?: form.claimed?.let { "c$it" } ?: ""
+    fun place(form: Form): String = form.webDomain?.let { "w$it" } ?: form.claimed?.let { "c$it" } ?: if (form.unproven) "u" else ""
 
     class Who(val pkg: String, val site: String) {
         fun isFor(form: Form) = form.packageName == pkg && place(form) == site
@@ -382,4 +412,14 @@ object FillSeal {
             intent.getStringExtra(FillActivity.EXTRA_MODE).orEmpty(), pkg, site, at, boot))
         return if (java.security.MessageDigest.isEqual(want, seal) && fresh(at, android.os.SystemClock.elapsedRealtime(), boot, boot(context))) Who(pkg, site) else null
     }
+}
+
+/**
+ * WHEN THE FILL PROMPT COMING UP COUNTS AS "IN SIGHT" (2026-12-24, docs/EUSAFE.md §14.44), on plain values. The app
+ * being filled holds the lines' intents and can bring the prompt up whenever it likes. A vault that is open already
+ * when it comes keeps counting the absence it is in; only a prompt that finds the vault locked, where the person
+ * then unlocks, begins a time in sight.
+ */
+object FillSight {
+    fun endsAbsence(openAlready: Boolean): Boolean = !openAlready
 }

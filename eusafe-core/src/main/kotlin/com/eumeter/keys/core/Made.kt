@@ -365,15 +365,18 @@ object Made {
      * Save a sign-in as [onSubmit] reads it. A held password becomes or updates the login; it never makes a second one.
      * [intoShared]: the person's word that the shared login of that id is to get the password ([Submit.Shared]);
      * without it, what was typed is saved as a login of their own.
+     * [exact]: as [onSubmit]'s, and it must be given here whenever it was given there: the question the person
+     * answered ("Save this login?") is then the one that is carried out. Without it, a sign-in "checked" as new at
+     * evil.example.com was SAVED into example.com's login of the same name (found 2026-12-24, docs/EUSAFE.md §14.43).
      */
-    fun save(s: VaultSession, webDomain: String?, packageName: String?, user: String, password: String, title: String? = null, intoShared: String? = null): Saved {
+    fun save(s: VaultSession, webDomain: String?, packageName: String?, user: String, password: String, title: String? = null, intoShared: String? = null, exact: Boolean = false): Saved {
         fun fresh(): Saved {
             val here = requireNotNull(Matching.here(webDomain, packageName)) { "no site" }
             s.save(null, EntryDraft(title = title?.takeIf { it.isNotBlank() } ?: Matching.label(webDomain, packageName),
                 user = user, password = password, urls = listOf(here)))
             return Saved.ADDED
         }
-        return when (val x = onSubmit(s.state, webDomain, packageName, user, password)) {
+        return when (val x = onSubmit(s.state, webDomain, packageName, user, password, exact)) {
             Submit.Known -> Saved.KNOWN
             is Submit.Update -> {
                 s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password))

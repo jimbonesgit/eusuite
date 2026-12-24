@@ -96,6 +96,28 @@ class BridgeTest {
         assertFalse(search.getJSONObject(0).getBoolean("matches"))
     }
 
+    /**
+     * docs/EUSAFE.md §14.41 (7d) and §14.43: a sign-in typed at another host of the same site never rewrites the
+     * login saved for the first. Before 2026-12-24 the computer answered "update: Bank" to a page at
+     * evil.bank.example.com, and a yes put what was typed there into the bank's login.
+     */
+    @Test fun aSignInAtAnotherHostOfTheSiteNeitherAsksToUpdateNorRewritesTheLoginOfTheFirst() {
+        val token = setUp()
+        fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)
+        val bank = model.vault.logins.single { it.current.title == "Bank" }
+        val there = "https://evil.bank.example.com/login"
+        val check = ask(req("check", there).put("user", "me").put("password", "typed-there"))
+        assertFalse("not offered as a change of the bank's password", check.has("update"))
+        assertTrue(check.getBoolean("new"))
+        // and the save that follows the person's yes is the one that was asked: a login of its own
+        assertEquals("added", ask(req("save", there).put("user", "me").put("password", "typed-there")).getString("saved"))
+        assertEquals("bank-pw", model.vault.entry(bank.uid)!!.current.password)
+        assertEquals("typed-there", model.vault.logins.single { it.uid != bank.uid && it.current.user == "me" && it.current.urls.any { u -> u.contains("evil.bank.example.com") } }.current.password)
+        // the very login typed at a subdomain is known, and the exact host is updated as ever
+        assertTrue(ask(req("check", "https://login.bank.example.com").put("user", "me").put("password", "bank-pw")).getBoolean("known"))
+        assertEquals("Bank", ask(req("check", "https://www.bank.example.com/x").put("user", "me").put("password", "changed")).getString("update"))
+    }
+
     @Test fun savesNewAndChangedLoginsAndWaitsForUnlock() {
         val token = setUp()
         fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)

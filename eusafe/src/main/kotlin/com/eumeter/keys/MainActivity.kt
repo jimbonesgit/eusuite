@@ -101,7 +101,10 @@ class MainActivity : ComponentActivity() {
     // (eusafe's own screen is up: what a fill in another app had opened is locked; fill/FillOpen)
     override fun onStart() { super.onStart(); com.eumeter.keys.fill.FillOpen.close(); model.shown() }
     // (a tap that came through another app's window is not taken: [Obscured])
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean = if (Obscured.drop(this, ev, prompt = false)) true else super.dispatchTouchEvent(ev)
+    // (and on the unlock itself, also one that came while another app's window lay anywhere over eusafe: there the words
+    // decide, as on the prompts. Another app's see-through screen on top is not among the windows Android hides.)
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
+        if (Obscured.drop(this, ev, prompt = Obscured.asPrompt(model.screen == com.eumeter.keys.ui.LockModel.Screen.Locked))) true else super.dispatchTouchEvent(ev)
 
     override fun onStop() { if (Held.isShowing(this)) model.hidden(); super.onStop() }
 

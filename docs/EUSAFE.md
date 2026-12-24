@@ -5678,7 +5678,7 @@ drawn in the sheet itself (`AskPane`), no dialog is left in `FillActivity`. eusa
 through another app's window at the tapped point, and lets one pass where a window lies elsewhere: a chat bubble
 at the edge would otherwise shut the whole app, and nothing there leaves at a tap. Hiding other apps' windows
 outright (`HIDE_OVERLAY_WINDOWS`) is a permission and was left for Jim to say; he said yes the same day, and it
-is built on top of this: §14.42. Left as it is: dialogs inside eusafe's own screens (eusafe-ui) are still
+is built on top of this: §14.42. Left as it was then (Android 11: §14.43, 5): dialogs inside eusafe's own screens (eusafe-ui) are still
 windows of their own, which the dropped touches do not cover and the hiding (Android 12 and later) does.
 `UnprovenTest.aTapUnderAnotherAppsWindowIsNotTaken`. Not known: whether something of One UI's own (an edge panel's
 handle) counts as "another app" on Jim's phone; if it does, the prompt says "Another app is drawing over the
@@ -5740,7 +5740,7 @@ change upstream stops the build. A removal that fails says so (it failed without
   to lock. A phone that sleeps without the screen-off notice reaching eusafe is caught by `stillOpen`.
 - *Still open:* an app with several signers, or whose signer Android does not tell, is matched by nothing and its
   saved login carries the bare id (a reason to ask, never a match), so each sign-in there offers to save again.
-  A login waiting to be saved (`SaveStash`, two minutes, memory) still counts on the settable clock.
+  A login waiting to be saved (`SaveStash`, two minutes, memory) still counted on the settable clock; closed in §14.43, 4.
 
 **What was seen, and what was not** (24 December, the emulator, Android 17, made-up apps and logins, a release
 build of this code; the network closed):
@@ -5787,12 +5787,12 @@ its own screen (the unlock, every secret shown, every question), the fill prompt
 one of them is in front Android shows no bubble, floating button or screen filter of another app at all, so
 nothing can be laid over eusafe's words or buttons, its dialogs included. What the permission is: "normal",
 granted at install, never asked of the person; it gives eusafe sight of nothing and reach into nothing, and it
-hides only while eusafe's own window is in front. eusafe's manifest now asks for two permissions (the
-fingerprint prompt and this) and still not the internet. *Found while checking the built APK, there before this
-change and not changed by it:* the app as built carries four more, which Android's WorkManager library adds by
-itself (WAKE_LOCK, ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE). None is the internet;
-the manifest's old words "eusafe's ONLY permission" and the store page's one line did not name them. Said to
-the lead; whether they are taken out or named is not decided here. The dropped touches of §14.41 stay, for Android 11 and as a second line.
+hides only while eusafe's own window is in front. eusafe's manifest now asks for two permissions itself (the
+fingerprint prompt and this) and still not the internet. "Two" was not the whole truth of the built app: it
+carried four more that Android's WorkManager library adds by itself (WAKE_LOCK, ACCESS_NETWORK_STATE,
+RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE) and two private names (the family's door and Android's own guard
+for in-app listeners). None is the internet. Three of the four are taken out, the fourth is put to Jim, and
+every one the built app lists is named, in §14.43, 1. The dropped touches of §14.41 stay, for Android 11 and as a second line.
 Not known: what One UI does with it; Android's own windows are not hidden by it.
 
 **2. Passkeys on the phone by the computer's five rules (§14.37).** The phone read only "required": at a site
@@ -5865,8 +5865,8 @@ locks all, a dropped vault is not kept alive).
 - *The loop:* a site cannot bring the sheet up by itself (Android's own picker comes first), and three proofs
   asked in one sheet end it.
 - *Still open:* a sign-in from an app that did not make the passkey shows the app question after the proof, and
-  a minute on that page asks for the unlock again. The phone has no "three answers of no rest the question" as
-  the computer's bridge has; Android's picker stands between a page and eusafe instead.
+  a minute on that page asks for the unlock again. The phone had no "three answers of no rest the question" as
+  the computer's bridge has; it has since §14.43, 3.
 
 **What was seen, and what was not** (24 December, the emulator, Android 17, a release build, made-up data):
 
@@ -5884,3 +5884,274 @@ locks all, a dropped vault is not kept alive).
   certificate), a required large blob.
 - *The tile.* Added to the panel: dim with the mark while locked; eusafe unlocked, it was lit with the arc swung
   round; a tap, and it was dim again and eusafe's own screen said "Locked from the quick settings."
+
+### 14.43 The phone: four permissions a library brought, the save that follows its question, three noes, a clock nobody sets, 2026-12-24
+
+Open ends of §14.41 and §14.42, closed the same day.
+
+**1. Four permissions nobody asked for (found in the built app, 24 December).** eusafe's own manifest asked
+for one permission, then two. The app as built listed four more: `WAKE_LOCK`, `ACCESS_NETWORK_STATE`,
+`RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`. Android's WorkManager library declares them in its own manifest,
+and the build merges that into every app that uses the library, used or not. eusafe uses it for one thing: the
+timetable of the sealed backups (`ProtectWorker`: every six hours, and once soon after a backup is switched on,
+it runs what is due; no condition, never in the foreground). *Since when:* the library came in with the sealed
+backups on 2026-11-18 (commit 6a916ef7), so every eusafe built since then carried the four, and so does the
+eusafe in each of the six releases gathered on this computer from 20 to 23 December (2026-12-20, -20.5, -21,
+-22, -23, -23.2; read from the files). Nothing in eusafe's own source showed them, and the store page did not
+name them. None is the internet.
+
+*What each is for in the library* (WorkManager 2.9.1, read from its classes, not from its documentation):
+
+| Permission | Where the library uses it | eusafe |
+|---|---|---|
+| `WAKE_LOCK` | only for work shown as a standing notice (`Processor.startForeground`) and in its scheduler for Android before 6 | never: no such work, Android 11 and later |
+| `ACCESS_NETWORK_STATE` | only to watch the network for work that waits for one | never: no condition, no internet |
+| `FOREGROUND_SERVICE` | its service for work shown as a standing notice | never: eusafe shows none |
+| `RECEIVE_BOOT_COMPLETED` | its `RescheduleReceiver`: the library's jobs are not kept across a restart (it asks Android not to), and this puts them back when the phone has started | this is what resumes the backups' timetable after a restart without eusafe being opened |
+
+*Done:* the first three are taken out at eusafe's manifest (`tools:node="remove"`), with the two parts of the
+library that would have used them (`SystemForegroundService`, the network listener of the old scheduler). The
+fourth stays as it was and is put to Jim (B21.11): without it the timetable comes back only when eusafe's
+process next starts for another reason (eusafe opened, a login box eusafe is asked to fill, its tile, another
+family app asking through the door), and a person who restarts the phone and does none of these has no sealed
+backup until they do. It is named on the store page now ("Start with the phone").
+
+*One thing goes with `ACCESS_NETWORK_STATE`, and it is said, not hidden:* the family's slim status strip, which
+an app draws while the phone's clock is hidden (eu-look `EuClockBar`), shows Wi-Fi's mark only where the app can
+read the network (eu-seam `PhoneBar.wifi`, which answers nothing without the permission) or is told by euhome
+(eumeter only). eusafe read it by the permission it held unasked. Without it eusafe's strip shows battery,
+signal and airplane mode and no Wi-Fi mark, as the strip already does in eucalendar, eufiles, eumusic, eureferences,
+eustudio, eutime and euview. Whether those and eusafe should be told by euhome, as eumeter is: B21.12.
+
+*Seen on the emulator (Android 17, the release build without the three):* the built file lists five permissions
+(fingerprint, hiding, start with the phone, and the two private names) and Android grants exactly those; the
+backups' job is scheduled at the first opening, ran when asked to at once and ended by itself ("app called
+jobFinished"), and was set again for six hours on; nothing was refused in the log. After a restart of the
+phone, eusafe never opened: Android started eusafe once for the library's `RescheduleReceiver` and the job was
+there again. With that receiver off it could not be tried (a phone's shell may not switch off a part of a
+release app); that the job is not kept across a restart otherwise is read from the library, not seen.
+
+*Held from now on:* `eusafe/permissions.allow` is the whole list the built app may carry, each with its reason;
+`scripts/release/check-apk-permissions.py` reads the BUILT file (what the phone is told), never the source, and
+`scripts/publish-release.sh` publishes nothing when an app with such a list carries a permission outside it
+(after the gate for names). The same script with `--list` only prints. An app without a list is not judged yet.
+
+**2. The save follows its question, on the computer and on the phone (7d of §14.41, which was closed on the
+phone only).** The computer's bridge still asked `Made.onSubmit` without `exact`: a sign-in typed at
+evil.example.com was answered "update: Example", and a yes wrote what was typed there into example.com's login.
+Passing `exact` to the question alone would not have closed it: `Made.save`, which carries the yes out, asked
+the same rule again WITHOUT it, so a sign-in "checked" as new was still saved into the parent's login. `save`
+now takes `exact` and both callers give it: the bridge's "check" and "save", and the phone's "Update the shared
+one" (the phone's ordinary Save writes by the entry it showed and was not affected). A login typed at another
+host of a site is a login of its own; the very login typed at a subdomain is known; the exact host (www. aside)
+is updated as ever. `MadeTest.aSaveByTheExactRuleNeverWritesIntoTheLoginOfAnotherHost`,
+`BridgeTest.aSignInAtAnotherHostOfTheSiteNeitherAsksToUpdateNorRewritesTheLoginOfTheFirst`. Left as it is:
+`Made.keep` (a password eusafe itself made for the site, put into a login the person picks from the site's
+own) still goes by the site and not the exact host; the pick is the person's, from a list eusafe shows.
+
+**3. Three noes rest the question, on the phone as on the computer.** The rule moved out of the bridge into
+eusafe-core (`PasskeyRest`: three answers of no for one registrable domain within five minutes, of more than 64
+sites the one whose last no is oldest forgotten, a no from "after now" dropped), and the bridge asks it there.
+On the phone a no is the person's own "Not now" or Back on a passkey question that was showing (make, sign in,
+the check); a question eusafe gave up by itself, or a locked screen left, is not one. While it rests, the
+prompt says so in eusafe's words and asks nothing; the site is told "refused". Counted on the phone's time since
+it started, in memory: it ends with eusafe's process and with a restart. Android's own picker still stands
+between a page and eusafe, and that one is not eusafe's to rest. `PasskeyRestTest`; `BridgePasskeyTest`
+unchanged and passing against the moved rule.
+
+**4. A login waiting to be saved is counted on the clock nobody sets.** `SaveStash` (a typed password, two
+minutes, memory) counted by the wall clock, which a person or the network can turn back; it now counts the
+phone's time since it started, which runs through sleep, and what carries a time "after now" goes.
+`ClassifierTest.whatWaitsToBeSavedIsKeptTwoMinutesAtMost`.
+
+**5. Questions inside eusafe's own screens, on Android before 12.** eusafe runs on Android 11 and later, so
+"before 12" is Android 11 alone. There the hiding of §14.42 does not exist, and a question that opens as a
+window of its own is not seen by the activity's dropped touches. On Android 12 and later one window that asks
+for the hiding is enough while it is on screen, and the screen under a question is such a window, so these are
+covered there. The windows of their own that take a yes or show something secret, on the phone:
+
+- *take a yes that changes something:* Delete an entry; Archive; Leave without saving; Remove this phone from
+  the vault; Stop using a PIN or passphrase; Forget the leak check's answers; Start empty; "One slip found"
+  (recover with a corrected word); Leave the set-up; Remove a person; Remove a member; Leave a collection; Stop
+  sharing; the room to send through; a name typed for a collection or a person; Scan a code.
+- *show something secret:* the generator (a password not yet saved). No dialog shows a saved password or the 24
+  words; those are on pages of the activity itself.
+- *not on the phone at all:* the questions that come from the computer's bridge (let a browser fill, fill,
+  card, secret, SSH, passkey); the phone's filling asks inline since §14.41.
+
+What was cheap is done: on Android 11 every window of eusafe's process is told to take no touch that came
+through another app's window (`Obscured.guardWindows`, Android's own filter, set each time an eusafe screen
+loses or gains the front, as it does when such a window opens). It covers the tapped point only, the case that
+makes a tap land on a yes; words drawn beside a bare button are not caught there, and such a touch is dropped
+without a word. Not done: bringing those questions inline, which is thirty call sites in screens shared with the
+computer and other hands at work in them. **Never run on Android 11**: there is no such phone or emulator image
+here.
+
+### 14.44 The phone's filling, read a second time by somebody hostile: a page with no address, a vault unlocked out of sight, lines that kept their passwords, 2026-12-24
+
+A second fresh reader went over the two commits of §14.41 and §14.42 (and eubrowser's Passwords page) and
+found that the first seven were mostly closed, not fully, and that the fixes had opened things. Fifteen points;
+each has its state here, and its test where a rule could be tested without a phone. What was seen is said as
+seen: one emulator (Android 17, Android System WebView and Chrome 145), made-up apps and made-up logins, no
+network. **Never tried:** a real phone, Android 11 to 16, another maker's Android, Firefox's engine on the phone.
+
+**1. A page with no address was read as the app's own screen (high).** "A page inside an app" was decided only
+by a web address being told for a box. A page can hold its form in a frame that has none. *What the engine
+really reports* (a made-up autofill service that only wrote down what it was shown, under a made-up app with a
+web view, and under Chrome):
+
+| The form is in | Android System WebView 145 | Chrome 145 |
+|---|---|---|
+| a `srcdoc` frame | the boxes carry the host and scheme of the page around it | the same |
+| an `about:blank` frame written by script | the same: the page's around it | the same |
+| a sandboxed frame (an origin that is nobody's) | the host is the WORD `null`, no scheme | the same |
+| a `data:` frame | the frame never loaded in the web view (no load, no error) | shown, and Chrome asks for no filling at all |
+| a top page with no address (loaded from text) | no filling asked at all ("not a secure context") | not tried |
+
+So with this engine the two frames the reader named are reported truthfully as their parent's, a page with no
+address asks nothing, and the hole that was there is the third row: a host called `null` was a site called
+"null" in a browser and a claim called "null" in an app. None of that is promised by Android, another engine
+may report nothing where this one reports a word, and eusafe now holds in both cases:
+
+- a box is *in a page* when any node on its way down names a host, **or** has HTML told for it, **or** sits
+  under a web view (`android.webkit.WebView`, GeckoView; `LoginRules.webClass`). In a page and with no host on
+  the way: `LoginRules.NO_HOST`, which is nobody's place: not a site, not a claim (`Picked.nowhere`), never
+  null, which is an app's own screen (`LoginRules.placeOf`, `Fields.walkIn`);
+- a host reported as `null` is `NO_HOST` wherever it sits, also inside a page that has an address: a sandboxed
+  frame is how a page holds what it does not trust;
+- such a screen is one eusafe cannot vouch for (`ScreenRules.unproven`): the sheet, with "It names no page",
+  nothing at the unlock, nothing by the app's id, nothing remembered or saved under the app.
+
+`LoginRulesTest.aPageWithNoAddressIsAPageAndNeverTheAppsOwnScreen`. *Seen with the new eusafe:* a
+made-up app showing a page whose form is in a sandboxed frame, with a login of that app's own in the vault: the
+line under the box was "Unlock eusafe" only; after the unlock nothing was filled; the sheet said "This is a page
+inside the app "Mail" (net.madeup.mail): the app shows a page of its own choosing, and eusafe cannot check
+which. It names no page. Nothing goes in without your yes." and "Pick the login yourself below."
+
+**2. In a browser eusafe believes, a box with no host became "the browser app's own screen" (medium).** One
+"Fill anyway" with the tick already on wrote `androidapp://com.android.chrome#…` onto a bank's login, and after
+that every hostless frame on any site in Chrome got it at the unlock; a Save from such a frame did the same.
+Now, where the app is a believed browser (or one by its name), boxes at no address are **no place**: the screen
+is unproven (`ScreenRules.unproven`, the browser branch; `Form.browser`), so the sheet only, no line that
+fills, no match by the browser's id (`Unproven.lists`), nothing remembered (no tick is shown), and a Save needs
+an address the person gives. A browser's own sign-in screen (its account) falls under the same rule and is
+filled from the sheet: said on the sheet in a line. `LoginRulesTest.inABelievedBrowserBoxesAtNoAddressAreUnproven`,
+`UnprovenTest.inABelievedBrowserBoxesAtNoAddressAreNoPlace`. *Seen in Chrome,* the same frame in a page whose own login is in the vault, the vault open: the
+one line was "Fill with eusafe" (no login's line); the sheet said "These boxes are in a part of the browser
+"Chrome" (com.android.chrome) that has no address: a frame that a page wrote itself, or the browser's own
+screen. eusafe cannot tell which site they belong to. It names no page. Nothing goes in without your yes, and
+nothing is remembered for this browser."; the login found by search was asked about ("Fill it here?", "Don't
+fill" the button, "Fill anyway" plain, no tick) and went in on "Fill anyway". The page's own boxes, outside the
+frame, were filled at the unlock as before.
+
+**3. The screen going off and the tile skipped a vault that was not on its open page (medium; the reader
+proved it by a probe).** `Vaults` locked only `if (it.isOpen)`. (a) The offer of an easier way in after the 24
+words (`Screen.Quick`) holds the key and stands with the vault unlocked behind it: after screen-off it was
+still there, three hours later too, and whoever came set a new way in; the tile said "Locked". (b) An unlock
+still being worked out when the lock came ended open. Now `Vaults` locks every vault it holds, whatever page it
+shows (`lock = { it.lock(why) }`), and asks `LockModel.stillUnlocked()`; `LockModel.unlocked` (the open page,
+or the key held on the offer page) is what `shown()`, the grace's timer and `stillOpen()` go by, on top of the
+computer's side of the same fault (5d2e39fc: `tick()` locks on the offer, `windowGone` on close), not beside
+it. The tile therefore says "Unlocked" on the offer page and locks it.
+`DoorTest.theOfferAfterTheWordsLocksWhenLeftAsTheOpenPageDoes` (hours asleep, coming back after the grace, the
+timer). *Not under a test:* the one line in `Vaults` and the activity's calls are Android's; they were read,
+and walked on the emulator. *Seen:* eusafe unlocked on its
+own screen, the screen off and on: "eusafe is locked", "Locked because the phone's screen went off." *Not
+walked on the emulator:* the offer page itself (it comes after typing the 24 words).
+
+**4. The passkey sheet stayed unlocked when left (medium).** `PasskeyActivity` had no `onStop`: unlock for
+"Make a passkey", press Home, and the vault stayed open in a task that is not in Recents; and turning the phone
+made the sheet anew and lost the unlock. Now it locks when it goes out of sight unless it is ending by its own
+answer or handing the open vault to its second step (`PasskeyIntro.locksWhenLeft`), and the manifest gives it
+the same `configChanges` as the filling's sheet, so a turn of the phone is not a new sheet.
+`PasskeyIntroTest.leftItLocksAndEndingByItsOwnAnswerItDoesNot`. *Not walked on the emulator:* no made-up app that asks for a passkey was at hand this time
+(§14.42 walked the sheet before these changes).
+
+**5. Lines already given to Android kept their passwords after eusafe locked (medium; needed a device).**
+*Tried, and it is so:* in Chrome, a login's line under the box with eusafe open; nothing touched for fifty
+seconds, so eusafe had locked itself; Android still showed the same line, from the answer it held. With the
+lines as they were that tap would have filled. Whatever a version of Android does with an answer it holds, eusafe no longer gives it one worth
+holding: **no line carries a value.** A login's line is an authentication (`FillActivity.MODE_LOGIN`, sealed as
+the others): tapped with the vault open and in sight it fills at once, with no screen shown; tapped when eusafe
+has locked it asks for the unlock and then fills that login (*seen:* that same tap brought "Unlock eusafe, to
+fill 127.0.0.1", and after the PIN the login went in). What Android keeps is names and sealed tickets.
+The app being filled holds those tickets too and could fire one without a tap; it gets the login of its own
+place only, which is the one the tap would have given it, and only while the vault is open: nothing crosses to
+somebody who did not have it.
+
+**6. The app being filled could hold the half minute open (low to medium).** Each firing of a kept ticket with
+the vault open ended the absence and returned new tickets. Now only an unlock made in the sheet ends an
+absence: the sheet coming up over an open vault does not call `shown()` (`FillSight.endsAbsence`), so the half
+minute out of sight runs on from where the person left eusafe.
+`UnprovenTest.thePromptComingUpOverAnOpenVaultDoesNotEndTheAbsence`.
+
+**7. The "Site address" box made a claim into "Update the password?" (low to medium).** Prefilled with what
+the app said, and with a matching username, two presses replaced the real login's password. From a page eusafe
+cannot vouch for it is now always **"Save as a new login"**; "Update "…" with this password instead" is plain
+text beneath, never the button (`Unproven.saveInto`). The address box starts empty; what the app says is
+offered as a text button, "Use the address it says: …", so it never reads as checked.
+`UnprovenTest.fromSuchAPageSaveIsAlwaysANewLogin`.
+
+**8. "Don't ask again for this login in this app" wrote the app's own login (low to medium).** It now writes
+a line of its own, for this page in this app: `androidapp://<id>#<signer>/page/<scheme>://<host>`
+(`AppSites.pageLink`, `rememberPage`), matched on the exact host and never read as the app's own
+(`AppSites.pageLinked`; the core's `hostOf` reads no host from it).
+`UnprovenTest.onlyALoginLetIntoThisVeryPageInThisVeryAppIsItsOwn`.
+
+**9. The tick started on.** It starts off everywhere.
+
+**10. A login known only by an app's bare id.** The one ask could be driven by another signer's app of the same
+id when the real one is absent, and "Fill and remember this app" then wrote the hostile signer. For a bare line
+"remember" is not offered on that ask (`AppSites.mayRemember`); an app Android has verified for the login's
+host is suggested as verified and may be remembered. Where the app came from is a line of its own in heavier
+type, in the warning colour when no store is named (`AppSites.installerWords`, `fromAStore`).
+`AppSitesTest.aLoginKnownOnlyByTheBareIdIsNeverRememberedFromTheCard`. *Seen:* the card for a login brought in with a
+bare id had "Not for this app" as its button, "Fill this once" and "Cancel" as plain text, no "remember", and
+"Put on this phone by hand, or it came with the phone: no store is named for it."
+
+**11. A login saved with no scheme was filled at the unlock on an http page.** At the unlock only on https,
+unless the saved line itself says http (`FillPlan.unlockFills`; *seen:* a login saved as `http://127.0.0.1:8000/`
+went in at the unlock on that page); otherwise it is a line to tap.
+`FillPlanTest.theUnlockFillsOnHttpOnlyALoginWhoseOwnLineSaysHttp`. Ports cannot be compared (Android tells
+none); an international name that does not read fails closed.
+
+**12. Overlays.** On eusafe's own screen a touch that came with another app's window *beside* it is now
+dropped as well as one that came *through* one while the unlock is in front (`Obscured.asPrompt`; the open
+vault's ordinary pages keep the lighter rule, or a floating button anywhere on the phone would stop eusafe
+being used). Said plainly for Android 11, the one version before the hiding exists that eusafe runs on: the
+activity's own screens drop covered touches; the forty-odd questions and menus that open as windows of their
+own (listed in §14.43, 5) are told to take no touch that came *through* another window
+(`Obscured.guardWindows`), which is the case that makes a tap land on a yes; a window *beside* one of those is
+not caught; none of it was ever run on Android 11. Another app's see-through activity on top of eusafe is not a
+window the hiding hides: there the dropped touches are the whole defence, on every version.
+
+**13. The safe answer has the weight.** On the passkey sheet, "Sign in, and allow this app" and "Make the
+passkey" under the app warning are plain text now and "Not now" is the button. Before the first unlock the
+sheet names who asks (the page's host and the browser, or the app's name and id) and for which site, and the
+fingerprint prompt comes only when the person goes on (`PasskeyIntro`).
+`PasskeyIntroTest.theSiteAndTheAskerAreNamedBeforeTheUnlock`.
+
+**14. eubrowser.** Firefox's "use saved login" prompt gate (`BaseBrowserFragment`, `isLoginAutofillEnabled`)
+is the fourth text `apply.py` holds with `must()`: if Firefox changes it the build stops and says so. The
+Passwords page no longer takes a storage that fails for an empty one: the count is asked of the storage
+itself, a list that does not match the count writes no file and says it could not be read, and a removal is
+judged by the count afterwards (`EubrowserOwnLoginsRule.whole`; `own_logins_test.sh`, ten checks).
+
+**15. Words that were not true.** "Two permissions": the manifest's comment, §14.42 and the store page name
+every permission the built app lists now, the two private ones in a line each (§14.43, 1). "A single one is
+filled at once": only one saved for exactly that address. "The screen going off locks eusafe, every vault the
+process holds": true since 3. The tile on the offer page: 3.
+
+**By mutation.** In a throwaway copy, the rule of each of 1 to 4 was put back as it had been and the tests
+run. Each failed where it should: 1, `LoginRulesTest.aPageWithNoAddressIsAPageAndNeverTheAppsOwnScreen`
+(`placeOf` without the page rule); 2, `LoginRulesTest.inABelievedBrowserBoxesAtNoAddressAreUnproven`
+(`ScreenRules.unproven` without the browser's part); 3,
+`DoorTest.theOfferAfterTheWordsLocksWhenLeftAsTheOpenPageDoes` (`LockModel.unlocked` as the open page only);
+4, `PasskeyIntroTest.leftItLocksAndEndingByItsOwnAnswerItDoesNot` (`locksWhenLeft` never). The same was done
+for the first reader's 1, 2, 3 and 6 of §14.41, the rules of the commit before it put back under that commit's
+tests: `LoginRulesTest.aPageInsideAnAppIsAClaimAndNeverTheAppsOwnScreen`,
+`UnprovenTest.aBrowserKnownOnlyByItsNameHasNoLoginOfItsOwnOnAnyPage`,
+`DoorTest.aVaultOutOfSightIsAskedOfTheClockAndNotOfATimerThatNeverRan` and
+`AppSitesTest.theIdAloneIsNeverTheAppsOwnOnlyAReasonToAsk` failed, and nothing else did. What a mutation cannot
+reach: the lines that are Android's (the `Vaults` lambda, the activities' `onStop`, the walk over Android's
+own view of a screen).

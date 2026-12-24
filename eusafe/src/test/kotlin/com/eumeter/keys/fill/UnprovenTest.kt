@@ -38,11 +38,25 @@ class UnprovenTest {
         assertEquals(FillPlan.After.SHEET, FillPlan.after(true, f, 1, 0, exact = true))
     }
 
-    @Test fun onlyALoginThatRemembersThisAppAndCarriesTheClaimedSiteIsItsOwn() {
-        val both = login("both", "https://accounts.madeup.example", AppSites.link("net.madeup.mail", cert))
-        val site = login("site", "https://accounts.madeup.example")
-        val l = Unproven.lists(listOf(site, both), "https://accounts.madeup.example", named = false, app = mail)
+    @Test fun onlyALoginLetIntoThisVeryPageInThisVeryAppIsItsOwn() {
+        val page = "https://accounts.madeup.example"
+        val both = login("both", page, AppSites.pageLink("net.madeup.mail", cert, page)!!)
+        val site = login("site", page)
+        val l = Unproven.lists(listOf(site, both), page, named = false, app = mail)
         assertEquals(listOf("both"), l.own.map { it.uid })
+        // §14.44, 8. THE APP'S OWN LOGIN IS NOT A PAGE'S: one saved for the app's own screen (its id and signer) that also
+        // carries the site's address was "own" on any page of that site the app showed, a subdomain among them.
+        val apps = login("apps", "https://madeup.example", AppSites.link("net.madeup.mail", cert))
+        for (at in listOf("https://madeup.example", "https://evil.madeup.example"))
+            assertTrue("the app's own line makes nothing own in a page ($at)", Unproven.lists(listOf(apps), at, named = false, app = mail).own.isEmpty())
+        // and the line for one page is for exactly that host and scheme: not its parent, a subdomain, or the same host on http
+        for (at in listOf("https://madeup.example", "https://evil.accounts.madeup.example", "http://accounts.madeup.example"))
+            assertTrue("not own at $at", Unproven.lists(listOf(both), at, named = false, app = mail).own.isEmpty())
+        // the page's line is not the app's own line: on the app's own screen that login is not the app's
+        assertTrue(AppSites.remembered(mail, listOf(both)).isEmpty())
+        assertFalse(AppSites.bare(both, "net.madeup.mail"))
+        assertNull("no line for a page that names no host", AppSites.pageLink("net.madeup.mail", cert, "about:blank"))
+        assertEquals(listOf(page, "androidapp://net.madeup.mail#$cert/page/$page"), AppSites.rememberPage(listOf(page), "net.madeup.mail", cert, "$page/login?x=1"))
         assertEquals("the site's other login is shown as the page's claim, and asked about", listOf("site"), l.claims.map { it.uid })
         // the same login, the app showing ANOTHER page: not its own there
         assertTrue(Unproven.lists(listOf(both), evil, named = false, app = mail).own.isEmpty())
@@ -81,6 +95,45 @@ class UnprovenTest {
         assertNull(Unproven.address("localhost"))
     }
 
+    /** §14.44, 2: in a browser eusafe BELIEVES, boxes at no address were "the browser app's own screen": remembered there once, a login was offered in every such frame on every site. */
+    @Test fun inABelievedBrowserBoxesAtNoAddressAreNoPlace() {
+        val chrome = AppSites.App("com.android.chrome", "Chrome", cert, emptySet())
+        val bank = login("bank", "https://tidebank.example", AppSites.link("com.android.chrome", cert))   // (what one "remember" wrote before)
+        val form = Form(emptyList(), emptyList(), null, "com.android.chrome", unproven = true, browser = true)
+        assertTrue("nothing matches by the browser's id", FillOffers.matching(Asked(form, emptyList(), chrome), com.eumeter.keys.core.VaultState.EMPTY).isEmpty())
+        val l = Unproven.lists(listOf(bank), null, named = false, app = chrome)
+        assertTrue(l.own.isEmpty() && l.claims.isEmpty())
+        assertTrue(FillPlan.wantsSheet(FillOffers.facts(form)))
+        assertEquals(FillPlan.After.SHEET, FillPlan.after(true, FillOffers.facts(form), 1, 0, exact = true))
+        // such a place is never the same as the browser's page, an app's own screen, or a claimed page (the seal)
+        assertEquals("u", FillSeal.place(form))
+        assertEquals("", FillSeal.place(Form(emptyList(), emptyList(), null, "net.madeup.mail")))
+        // the words name it as what it is
+        val w = FillPlan.whereWords(null, "com.android.chrome", "Chrome", true, false, null, browser = true)
+        assertTrue(w, w.contains("no address") && w.contains("com.android.chrome"))
+    }
+
+    /** §14.44, 7: from a page eusafe cannot vouch for, Save never writes into a login that is there, and the address box is not filled from what the app says. */
+    @Test fun fromSuchAPageSaveIsAlwaysANewLogin() {
+        val real = login("real", "https://tidebank.example")
+        val c = Unproven.saveInto(unproven = true, into = real, there = real)
+        assertNull("Save makes a new login", c.into)
+        assertEquals("the one that is there is the second, plain choice", "real", c.instead?.uid)
+        // a believed place: as it was
+        val b = Unproven.saveInto(unproven = false, into = real, there = real)
+        assertEquals("real", b.into?.uid); assertNull(b.instead)
+        // what the app says is offered beside the box, as text, with http where it said http
+        assertEquals("tidebank.example", Unproven.offered("https://tidebank.example"))
+        assertEquals("http://intranet.madeup.example", Unproven.offered("http://intranet.madeup.example"))
+        assertNull(Unproven.offered(null))
+    }
+
+    /** §14.44, 6: the app being filled can bring the prompt up as often as it likes; that does not begin the half minute again. */
+    @Test fun thePromptComingUpOverAnOpenVaultDoesNotEndTheAbsence() {
+        assertFalse(FillSight.endsAbsence(openAlready = true))
+        assertTrue(FillSight.endsAbsence(openAlready = false))
+    }
+
     /** §14.41, 4: which taps are dropped. A window of another app over the tapped point: everywhere. One anywhere over the window: on the prompts. */
     @Test fun aTapUnderAnotherAppsWindowIsNotTaken() {
         val o = com.eumeter.keys.Obscured
@@ -88,5 +141,7 @@ class UnprovenTest {
         assertTrue(o.drops(o.COVERED, prompt = true)); assertTrue(o.drops(o.COVERED, prompt = false))
         assertTrue(o.drops(o.BESIDE, prompt = true)); assertFalse(o.drops(o.BESIDE, prompt = false))
         assertEquals("Android's own values", 0x1 to 0x2, o.COVERED to o.BESIDE)
+        // §14.44, 12: eusafe's own screen is a prompt while its unlock is in front
+        assertTrue(o.drops(o.BESIDE, prompt = o.asPrompt(locked = true))); assertFalse(o.drops(o.BESIDE, prompt = o.asPrompt(locked = false)))
     }
 }

@@ -135,13 +135,25 @@ class FillActivity : ComponentActivity() {
         val asked = first?.let { a ->
             Asked(a.form, a.inline, if (a.form.webDomain == null) runCatching { Apps.read(this, a.form.packageName) }.getOrNull() else null).also { it.offers = a.offers }
         }
-        if (save == null && (asked == null || offer == null || offer.kind == FillPlan.Kind.LOGIN)) {
+        if (save == null && (asked == null || offer == null)) {
             android.widget.Toast.makeText(this, "That screen changed. Tap the box again to fill.", android.widget.Toast.LENGTH_LONG).show()
             finish(); return
         }
         own = FillOpen.attach(this)
         own.stillOpen()   // (asked of the clock before anything is drawn from it: a phone that slept ran no timer)
         model = com.eumeter.keys.Held.open() ?: own
+        // A LOGIN'S LINE HOLDS NO PASSWORD (2026-12-24, docs/EUSAFE.md §14.44): Android keeps the lines it was answered
+        // with and shows them again, also after eusafe has locked. They used to carry the values, so a tap filled
+        // from Android's copy while eusafe said "Locked". Now the tap comes here: with the vault open (asked of the
+        // clock) the login goes in at once and nothing is drawn; locked, the unlock card comes first.
+        if (save == null && offer?.kind == FillPlan.Kind.LOGIN) {
+            val m = model
+            val h = if (m != null && m.isOpen) FillOffers.matching(asked!!, m.vault).firstOrNull { it.uid == offer.uid } else null
+            if (m != null && h != null && asked!!.form.let { it.usernames.isNotEmpty() || it.passwords.isNotEmpty() }) {
+                answer(FillOffers.filled(this, asked.form, h)); m.used(h.uid)
+                finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0); return
+            }
+        }
         val form = asked?.form
         val users = form?.usernames.orEmpty()
         val passwords = form?.passwords.orEmpty()
@@ -170,7 +182,7 @@ class FillActivity : ComponentActivity() {
         val formsGone = form != null && form.hasForms && cardBoxes.isEmpty() && identityBoxes.isEmpty() && passwords.isEmpty() && users.isEmpty()
         if (formsGone) { android.widget.Toast.makeText(this, "That screen changed. Tap the box again to fill.", android.widget.Toast.LENGTH_LONG).show(); finish(); return }
         // (an app is named as an app, with its id: a name can be anything, a site's address too)
-        val where = FillPlan.whereWords(domain, pkg, asked?.app?.label, unproven, form?.named == true, form?.claimed)
+        val where = FillPlan.whereWords(domain, pkg, asked?.app?.label, unproven, form?.named == true, form?.claimed, browser = form?.browser == true)
         // THE PLACE AS EUSAFE-CORE TAKES IT (2026-12-24, §14.41): a page a believed browser shows, by its address and
         // never the browser's id; an app's own screen, by its id WITH its signer ([AppSites.place]); a page eusafe
         // cannot vouch for, by the page it claims and never the app ([Unproven]: each fill is asked about).
@@ -213,6 +225,8 @@ class FillActivity : ComponentActivity() {
                 asked!!; form!!; offer!!
                 val open = m.screen == LockModel.Screen.Open
                 if (m.screen == LockModel.Screen.Locked) androidx.compose.runtime.SideEffect { unlockedHere = true }
+                // (the prompt's own vault found locked, or locked while the sheet is up: a time in sight begins, so the unlock made here is not at once "away too long")
+                if (m === own) androidx.compose.runtime.LaunchedEffect(m.screen == LockModel.Screen.Locked) { if (m.screen == LockModel.Screen.Locked) own.shown() }
                 // THE VAULT IS OPEN: what the tapped line does now, decided once.
                 if (open && stage == null) androidx.compose.runtime.LaunchedEffect(m) {
                     val matching = FillOffers.matching(asked, m.vault)
@@ -220,6 +234,9 @@ class FillActivity : ComponentActivity() {
                     val f = FillOffers.facts(form)
                     stage = when (offer.kind) {
                         FillPlan.Kind.SUGGESTED -> suggested.firstOrNull { it.login.uid == offer.uid }?.let { Stage.Suggested(it) } ?: Stage.Sheet
+                        // (the tapped login, after the unlock its line asked for: the tap named it, the unlock was the yes)
+                        FillPlan.Kind.LOGIN -> matching.firstOrNull { it.uid == offer.uid && !FillPlan.wantsSheet(f) }
+                            ?.let { answer(FillOffers.filled(this@FillActivity, form, it)); m.used(it.uid); finish(); return@LaunchedEffect } ?: Stage.Sheet
                         FillPlan.Kind.UNLOCK -> when (FillPlan.after(unlockedHere, f, matching.size, suggested.size, exact = matching.size == 1 && FillOffers.exact(asked, matching.first()))) {
                             FillPlan.After.FILL_ONE -> { answer(FillOffers.filled(this@FillActivity, form, matching.first())); m.used(matching.first().uid); finish(); return@LaunchedEffect }
                             FillPlan.After.LIST -> { relist(m, asked); finish(); return@LaunchedEffect }
@@ -354,7 +371,15 @@ class FillActivity : ComponentActivity() {
 
     // In sight and out of sight, by the rule of eusafe's own screen ([FillOpen]): half a minute after this prompt or
     // sheet has gone, what it opened is locked, by the model's own timer.
-    override fun onStart() { super.onStart(); if (::own.isInitialized) own.shown() }
+    // ONLY AN UNLOCK MADE HERE ENDS AN ABSENCE (2026-12-24, docs/EUSAFE.md §14.44). This prompt coming up used to count as
+    // "in sight" whatever it found, and the app that is being filled can bring it up as often as it likes (it holds
+    // the lines' intents): each time the half minute began again and the place's logins were handed over anew, for
+    // as long as the app kept asking. Now a vault that is open when the prompt comes keeps the clock of the absence
+    // it is in; the half minute is counted from the unlock, or from the last time eusafe's own sheet was left.
+    override fun onStart() {
+        super.onStart()
+        if (::own.isInitialized && FillSight.endsAbsence(openAlready = own.stillOpen())) own.shown()
+    }
 
     // A PROMPT NOBODY CAN DRAW OVER (2026-12-24, docs/EUSAFE.md §14.41): a tap that came through another app's window, or
     // while one lies anywhere over this prompt, is not taken ([com.eumeter.keys.Obscured]). The questions asked here
@@ -362,13 +387,14 @@ class FillActivity : ComponentActivity() {
     // never sees. Until this date one view looked, at the tapped point only, and the dialogs not at all.
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
         if (com.eumeter.keys.Obscured.drop(this, ev, prompt = true)) true else super.dispatchTouchEvent(ev)
-    override fun onStop() { if (::own.isInitialized) own.hidden(); super.onStop() }
+    override fun onStop() { if (::own.isInitialized) own.hidden(); super.onStop() }   // (said again while already away, it starts nothing over: [LockModel.hidden])
     override fun onDestroy() { FillOpen.detach(this); super.onDestroy() }
 
     companion object {
         const val EXTRA_MODE = "eulock.mode"
         const val MODE_FILL = "fill"
         const val MODE_UNLOCK = "unlock"
+        const val MODE_LOGIN = "login"
         const val MODE_SUGGESTED = "suggested"
         const val MODE_SAVE = "save"
         const val EXTRA_SAVE_TOKEN = "eulock.save"
@@ -441,7 +467,8 @@ private fun SuggestedCard(model: LockModel, app: AppSites.App, s: AppSites.Sugge
     val e = s.login.current
     val strong = AppSites.strong(s.why)
     // (a login shared with other people is not changed from here; an app whose signer Android does not tell is asked about each time)
-    val canRemember = app.cert != null && s.login.share == null && !model.readOnly
+    // (and never for a login that carries only the app's bare id: [AppSites.mayRemember])
+    val canRemember = app.cert != null && s.login.share == null && !model.readOnly && AppSites.mayRemember(s.why)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Fill this login into the app?", style = MaterialTheme.typography.titleMedium)
         androidx.compose.foundation.text.selection.SelectionContainer {
@@ -449,6 +476,9 @@ private fun SuggestedCard(model: LockModel, app: AppSites.App, s: AppSites.Sugge
                 val saved = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u) }.distinct()
                 Text("The login: ${FillPlan.name(s.login)}" + (if (e.user.isNotBlank()) ", ${e.user}" else "") + (if (saved.isNotEmpty()) ", saved for ${saved.joinToString()}" else "") + ".", style = MaterialTheme.typography.bodyMedium)
                 Text(AppSites.appWords(app), style = MaterialTheme.typography.bodyMedium)
+                // (where it came from, a line of its own in heavier type: the one thing here the app cannot choose for itself)
+                Text(AppSites.installerWords(app), style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = if (AppSites.fromAStore(app)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
             }
         }
         if (strong) Hint(AppSites.words(s.why, s.site)) else Warning(AppSites.words(s.why, s.site))
@@ -508,7 +538,8 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
     val held = remember(model.vault) { if (site == null && place == null) emptyList() else Made.held(model.vault, site, place) }
     var query by remember { mutableStateOf("") }
     var ask by remember { mutableStateOf<Ask?>(null) }
-    val frame = if (inside != null) " The boxes are in a part of the page that says it belongs to ${says ?: where}; the page around it is $inside." else ""
+    // (a frame with no address says it belongs to nobody: only the page around it is named)
+    val frame = if (inside == null) "" else if (says != null) " The boxes are in a part of the page that says it belongs to $says; the page around it is $inside." else " The page around these boxes is $inside."
     // A FRAME OF ANOTHER SITE (docs/EUSAFE.md §14.12): the boxes are a part of the page that belongs to [where], and the
     // page around it is [inside]'s. Nothing goes into it before the person has been told and said yes.
     val framed = { go: () -> Unit ->
@@ -525,15 +556,18 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
             val urls = when {
                 !can -> null
                 site != null -> Matching.here(site, null)?.let { here -> if (e.urls.any { it.equals(here, ignoreCase = true) }) null else e.urls + here }
+                // (a login that carries this app's bare id is not rewritten with whoever signs the app now: [AppSites.mayRemember])
+                AppSites.bare(h, form.packageName) -> null
                 else -> app?.cert?.let { AppSites.remember(e.urls, form.packageName, it) }
             }
             Ask("Fill it here?", "\"${e.title}\" is saved for ${savedFor(e)}, not for $where. If you didn't expect to sign in to $where, stop: a look-alike page is how passwords get stolen.",
-                "Fill anyway", tick = if (urls != null) "Offer it for $where from now on" else null, ticked = urls != null) { t -> onFill(e, if (t) urls else null) }
+                "Fill anyway", tick = if (urls != null) "Offer it for $where from now on" else null, ticked = false) { t -> onFill(e, if (t) urls else null) }
         } else {
             // (remembered only in an app, never a browser, and only for a login that already carries the claimed page's address)
-            val urls = if (can && !form.named && app?.cert != null && claims.any { it.uid == h.uid }) AppSites.remember(e.urls, form.packageName, app.cert) else null
+            // (the line is for this very page in this very app, [AppSites.pageLink]: never the app's own line, never a browser)
+            val urls = if (can && !form.named && !form.browser && app?.cert != null && claims.any { it.uid == h.uid }) AppSites.rememberPage(e.urls, form.packageName, app.cert, form.claimed.orEmpty()) else null
             Ask("Fill it here?", "\"${e.title}\" is saved for ${savedFor(e)}. This is $where. eusafe cannot check which page this really is: only the " +
-                (if (form.named) "browser" else "app") + " says so.$frame If you didn't expect to sign in here, stop: a look-alike page is how passwords get stolen.",
+                (if (form.named || form.browser) "browser" else "app") + " says so.$frame If you didn't expect to sign in here, stop: a look-alike page is how passwords get stolen.",
                 "Fill anyway", tick = if (urls != null) "Don't ask again for this login in this app" else null, ticked = false) { t -> onFill(e, if (t) urls else null) }
         }
     }
@@ -541,8 +575,9 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
     Page(if (unproven) "Fill with eusafe" else "Fill $where", onBack = onCancel) {
         if (inside != null && !unproven) Warning("These boxes are in a part of the page that belongs to $where. The page around it is $inside.")
         if (unproven) Warning((if (form.named) "eusafe does not know this browser by its signature, so it cannot be sure which page asks. "
+            else if (form.browser) "These boxes are in $where: a frame that a page wrote itself, or the browser's own screen. eusafe cannot tell which site they belong to. "
             else "This is ${where.substringBefore(", which says")}: the app shows a page of its own choosing, and eusafe cannot check which. ") +
-            (if (says != null) "It says the page is $says. " else "It names no page. ") + "Nothing goes in without your yes" + (if (form.named) ", and nothing is remembered for this browser." else "."))
+            (if (says != null) "It says the page is $says. " else "It names no page. ") + "Nothing goes in without your yes" + (if (form.named || form.browser) ", and nothing is remembered for this browser." else "."))
         if (matching.isEmpty() && claims.isEmpty()) Hint(if (unproven) (if (says != null) "No login saved for $says." else "Pick the login yourself below.") else "No login saved for $where yet.")
         matching.forEach { h -> LoginRow(h, model.vault) { guarded { onFill(h.current, null) } } }
         if (claims.isNotEmpty()) Hint("Saved for $says, the page it names:")
@@ -809,7 +844,11 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
 private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.compose.runtime.MutableState<List<String>?>, onDone: () -> Unit) {
     val says = p.claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
     // (what the app says, to check: the host, with "http://" before it where the page was plain http, so it is saved as it was)
-    var address by remember { mutableStateOf(edits.value?.getOrNull(3) ?: says?.let { if (Matching.schemeOf(p.claimed.orEmpty()) == "http") "http://$it" else it }.orEmpty()) }
+    // THE ADDRESS BOX STARTS EMPTY (2026-12-24, §14.44): it used to start with what the app said, which for a hostile
+    // app is whatever it likes, standing in eusafe's own box as if eusafe had read it. What the app says is offered
+    // beside the box, as its saying, for one tap.
+    val offered = Unproven.offered(p.claimed)
+    var address by remember { mutableStateOf(edits.value?.getOrNull(3).orEmpty()) }
     val site = if (p.unproven) Unproven.address(address) else p.webDomain
     val place = if (p.unproven) null else p.place
     val host = site?.let { com.eumeter.keys.core.Import.hostOf(it) }
@@ -826,8 +865,13 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
     // eusafe has this site and name only as an entry SHARED with other people (docs/EUSAFE.md §14.12): what was typed would
     // reach them. So it is said, with whom, and the first answer keeps the password the person's own.
     val shared = (submit as? Made.Submit.Shared)?.login?.takeIf { same == null }
-    val existing = (submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same
-    val into = submit.into ?: same
+    // FROM A PAGE EUSAFE CANNOT VOUCH FOR, "SAVE" NEVER WRITES INTO A LOGIN THAT IS THERE (2026-12-24, §14.44): with the
+    // address an app claimed and a matching name, the screen read "Update the password?" and two presses replaced
+    // the real login's password with whatever was typed into the app's page. There it is always a new login; the
+    // login that is there can be updated by a plain line under the button, named as what it is ([Unproven.saveInto]).
+    val choice = Unproven.saveInto(p.unproven, submit.into ?: same, (submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same)
+    val existing = if (p.unproven) null else (submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same
+    val into = choice.into
     var title by remember { mutableStateOf(edits.value?.get(0) ?: into?.current?.title?.takeIf { it.isNotBlank() } ?: (if (p.webDomain != null || p.unproven) host else p.label?.takeIf { it.isNotBlank() }) ?: Matching.label(p.webDomain, p.packageName)) }
     var user by remember { mutableStateOf(edits.value?.get(1) ?: p.user) }
     var password by remember { mutableStateOf(edits.value?.get(2) ?: p.password) }
@@ -838,10 +882,12 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
             else "For $where.")
         if (p.unproven) {
             val app = "\"${p.label?.takeIf { it.isNotBlank() } ?: "(no name)"}\" (${p.packageName})"
-            Warning("This was typed into a page " + (if (p.named) "in the browser $app, which eusafe does not know by its signature" else "shown inside the app $app") +
+            Warning("This was typed into " + (if (p.named) "a page in the browser $app, which eusafe does not know by its signature" else if (p.browser) "a part of the browser $app that has no address (a frame a page wrote itself, or the browser's own screen)" else "a page shown inside the app $app") +
                 ". eusafe cannot check which page it was" + (if (says != null) ": it is said to be $says" else ", and none was named") + ". Check the site's address. The login is saved for it and offered there.")
             OutlinedTextField(address, { address = it }, label = { Label("Site address") }, singleLine = true, modifier = Modifier.fillMaxWidth(), isError = site == null)
             if (site == null) Hint("Type the site's address (for example example.com) to save this login.")
+            if (offered != null && address.isBlank()) TextButton(onClick = { address = offered }) { Label("Use the address it says: $offered") }
+            choice.instead?.let { Hint("eusafe already has \"${it.current.title.ifBlank { "(untitled)" }}\" for this address and name. Saved as a new login, that one stays as it is.") }
         }
         if (shared != null) {
             val whom = model.vault.sharedWithWords(shared)
@@ -859,12 +905,17 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
             val base = into?.current?.let { EntryDraft.of(it) } ?: EntryDraft()
             val urls = if (base.urls.any { Matching.matchesUrl(it, site, place) }) base.urls else base.urls + here!!
             val draft = base.copy(kind = EntryVersion.KIND_LOGIN, title = title.trim().ifBlank { host ?: Matching.label(null, p.packageName) }, user = user.trim(), password = password, urls = urls)
-            val spent = submit.spent
+            val spent = if (p.unproven) null else submit.spent
             model.change(then = onDone) { s -> s.save(into?.uid, draft); spent?.let { s.delete(it.uid) } }
-        }, enabled = can, modifier = Modifier.fillMaxWidth()) { Label(if (shared != null) "Save as my own" else "Save") }
+        }, enabled = can, modifier = Modifier.fillMaxWidth()) { Label(if (shared != null) "Save as my own" else if (p.unproven) "Save as a new login" else "Save") }
+        choice.instead?.let { old ->
+            TextButton(onClick = { val pw = password; model.change(then = onDone) { s -> s.save(old.uid, EntryDraft.of(old.current).copy(password = pw)) } }, enabled = can) {
+                Label("Update \"${old.current.title.ifBlank { "(untitled)" }}\" with this password instead")
+            }
+        }
         if (shared != null) TextButton(onClick = {
             val t = title.trim(); val u = user.trim(); val pw = password
-            model.change(then = onDone) { s -> Made.save(s, site, place, u, pw, t, intoShared = shared.uid) }
+            model.change(then = onDone) { s -> Made.save(s, site, place, u, pw, t, intoShared = shared.uid, exact = true) }
         }, enabled = can) { Label("Update the shared one") }
         TextButton(onClick = onDone) { Label("Not now") }
     }
@@ -888,7 +939,7 @@ fun AutofillSettings(activity: ComponentActivity) {
         on -> {
             Text("Autofill is on", style = MaterialTheme.typography.titleMedium)
             Hint("In apps and browsers, eubrowser among them, a login box offers \"Unlock eusafe\", under the box or in the keyboard's strip. After the unlock, which comes up over the app you are in, " +
-                "your logins for that place are listed there and a tap fills one; a single one is filled at once. For half a minute after, the next box lists them without another unlock. " +
+                "your logins for that place are listed there and a tap fills one; a single one saved for exactly that address is filled at once. For half a minute after, the next box lists them without another unlock. " +
                 "When you sign in somewhere new, Android offers to save it here.")
             Hint("In an app that has no login of its own yet, eusafe suggests the login of the site the app plainly belongs to. It is marked as a suggestion, and eusafe names the app and asks before it fills.")
             Hint("A form that asks for an address or a payment card offers the same: you pick the identity or the card after unlocking, and only the boxes in view are filled. " +

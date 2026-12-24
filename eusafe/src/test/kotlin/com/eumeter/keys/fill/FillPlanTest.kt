@@ -105,6 +105,18 @@ class FillPlanTest {
     }
 
     /** §14.41, 5e: an app is named as an app, with its id; a name that reads as a site is still shown as a name. */
+    /** §14.44, 11: a login saved with no scheme is listed on an http page and filled at the tap, never by the unlock. */
+    @Test fun theUnlockFillsOnHttpOnlyALoginWhoseOwnLineSaysHttp() {
+        assertTrue(FillPlan.unlockFills(listOf("tidebank.example"), "https://tidebank.example"))
+        assertTrue(FillPlan.unlockFills(listOf("https://www.tidebank.example/login"), "https://tidebank.example"))
+        assertFalse("no scheme saved, an http page", FillPlan.unlockFills(listOf("tidebank.example"), "http://tidebank.example"))
+        assertFalse("https saved, an http page", FillPlan.unlockFills(listOf("https://tidebank.example"), "http://tidebank.example"))
+        assertTrue("the line itself says http", FillPlan.unlockFills(listOf("http://intranet.madeup.example"), "http://intranet.madeup.example"))
+        assertFalse("another host of the site", FillPlan.unlockFills(listOf("https://tidebank.example"), "https://evil.tidebank.example"))
+        assertTrue("an app's own screen: the app's own login", FillPlan.unlockFills(listOf("androidapp://net.madeup.one#aa"), null))
+        assertFalse("a page whose scheme is not told", FillPlan.unlockFills(listOf("tidebank.example"), "tidebank.example"))
+    }
+
     @Test fun theWordsForThePlaceNeverLetAnAppsNameReadAsASite() {
         assertEquals("tidebank.example", FillPlan.whereWords("https://tidebank.example", "com.android.chrome", null, false, false, null))
         val app = FillPlan.whereWords(null, "net.madeup.lookalike", "google.com", false, false, null)

@@ -101,6 +101,8 @@ class PasskeyActivity : ComponentActivity() {
     private var makeAfterProof by mutableStateOf(false)
     /** How many times the proof was asked for in this sheet: an unlock that would not count as one must not turn in a ring. */
     private var proofsAsked = 0
+    /** The person has read which site and which app ask, and pressed on to the unlock ([PasskeyIntro]). */
+    private var told by mutableStateOf(false)
 
     /** Who asks, settled: [origin] is what the signed client data says; [web] the page, for a browser; [hash] a browser's own client data hash. */
     private class Asker(val pkg: String, val cert: String, val label: String, val origin: String, val web: Passkeys.Origin?, val hash: ByteArray?)
@@ -138,6 +140,9 @@ class PasskeyActivity : ComponentActivity() {
                                 Warning(errand.why)
                                 FilledTonalButton(onClick = { cancel(errand) }) { Label("Close") }
                             }
+                            // WHO ASKS, BEFORE THE FINGER (2026-12-24, docs/EUSAFE.md §14.44): the lock page named neither site
+                            // nor app and the fingerprint prompt came at once, so the finger was given to an unnamed asker.
+                            model.screen == LockModel.Screen.Locked && !told -> Intro(errand)
                             model.screen == LockModel.Screen.Locked -> LockedScreen(model)
                             model.screen == LockModel.Screen.Open -> when (errand) {
                                 is Errand.Listing -> LaunchedEffect(Unit) { list(errand) }
@@ -188,7 +193,7 @@ class PasskeyActivity : ComponentActivity() {
                 val id = intent.getStringExtra(EXTRA_ID)?.takeIf { Passkeys.isId(it) } ?: return Errand.Refused("Nothing was picked.")
                 for (o in req.credentialOptions.filterIsInstance<GetPublicKeyCredentialOption>()) {
                     val get = PasskeyWire.readGet(o.requestJson) ?: continue
-                    return when (val a = asker(req.callingAppInfo, get.rpId, o.clientDataHash)) { is String -> Errand.Refused(a); else -> Errand.Signing(get, id, a as Asker) }
+                    return when (val a = asker(req.callingAppInfo, get.rpId, o.clientDataHash)) { is String -> Errand.Refused(a); else -> rested(get.rpId) ?: Errand.Signing(get, id, a as Asker) }
                 }
                 return Errand.Refused("This is not a request for a passkey.")
             }
@@ -199,7 +204,7 @@ class PasskeyActivity : ComponentActivity() {
                 if (Passkeys.OFFERED.none { it in create.algs }) return Errand.Refused("This site asks for a kind of passkey eusafe does not make.")
                 // (a promise eusafe could not keep is not made: a required large blob, an enforced protection level; as on the computer)
                 if (create.asked.cannot) return Errand.Refused("This site requires something of a passkey that eusafe does not do. Nothing was made.")
-                return when (val a = asker(req.callingAppInfo, create.rpId, call.clientDataHash)) { is String -> Errand.Refused(a); else -> Errand.Making(create, a as Asker) }
+                return when (val a = asker(req.callingAppInfo, create.rpId, call.clientDataHash)) { is String -> Errand.Refused(a); else -> rested(create.rpId) ?: Errand.Making(create, a as Asker) }
             }
         }
         return Errand.Refused("Nothing was asked.")
@@ -237,6 +242,38 @@ class PasskeyActivity : ComponentActivity() {
     // ---- the answers ----------------------------------------------------------------------------
 
     private fun done(result: Intent) { setResult(Activity.RESULT_OK, result); finish() }
+
+    @Composable
+    private fun Intro(errand: Errand) {
+        val (kind, rpId, a) = when (errand) {
+            is Errand.Listing -> Triple(PasskeyIntro.Kind.LIST, errand.get.rpId, errand.asker)
+            is Errand.Signing -> Triple(PasskeyIntro.Kind.SIGN, errand.get.rpId, errand.asker)
+            is Errand.Making -> Triple(PasskeyIntro.Kind.MAKE, errand.create.rpId, errand.asker)
+            is Errand.Refused -> return
+        }
+        Page(PasskeyIntro.title(kind, rpId), onBack = { cancel(errand) }) {
+            Hint(PasskeyIntro.words(kind, rpId, a.label, a.pkg, a.web?.host))
+            FilledTonalButton(onClick = { told = true }, modifier = Modifier.fillMaxWidth()) { Label("Unlock eusafe") }
+            TextButton(onClick = { cancel(errand) }) { Label("Not now") }
+        }
+    }
+
+    // LEFT, IT LOCKS (2026-12-24, §14.44). This sheet had no word for being left: unlocked for "Make a passkey", then
+    // Home, the vault stayed open in a task that is not among the recent ones, with nothing to lock it but the screen
+    // going off. Turning the phone made the sheet anew and threw the unlock away; it no longer does (the manifest).
+    override fun onStop() {
+        if (::model.isInitialized && !handedOn && !isChangingConfigurations && PasskeyIntro.locksWhenLeft(isFinishing)) model.lock("Locked: the passkey question was left.")
+        super.onStop()
+    }
+
+    // THREE NOES REST THE QUESTION, as on the computer (2026-12-24, eusafe-core PasskeyRest; docs/EUSAFE.md §14.43): an
+    // app or a page cannot keep a passkey question coming until a tired person says yes. A no is the person's own
+    // "Not now" or back on a question that was showing; a question eusafe gave up by itself is not one.
+    private fun rested(rpId: String): Errand? = if (PasskeyRests.rest.resting(rpId)) Errand.Refused(PasskeyRests.rest.words(rpId)) else null
+    private fun no(errand: Errand) {
+        when (errand) { is Errand.Signing -> PasskeyRests.rest.saidNo(errand.get.rpId); is Errand.Making -> PasskeyRests.rest.saidNo(errand.create.rpId); else -> {} }
+        cancel(errand)
+    }
 
     private fun cancel(errand: Errand) {
         val i = Intent()
@@ -282,27 +319,26 @@ class PasskeyActivity : ComponentActivity() {
             Passkeys.UvNeed.NONE -> {}
             Passkeys.UvNeed.PROOF -> { LaunchedEffect(Unit) { prove(e, "${e.get.rpId} asks eusafe to check it is you. Unlock again to sign in.") }; return }
             Passkeys.UvNeed.PROOF_OR_WITHOUT -> if (!without) {
-                Page("Sign in to ${e.get.rpId}?", onBack = { cancel(e) }) {
+                Page("Sign in to ${e.get.rpId}?", onBack = { no(e) }) {
                     Hint("${e.get.rpId} would like eusafe to check it is you before it signs in" + (h.passkey.account.takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") + ".")
                     FilledTonalButton(onClick = { prove(e, "Unlock again to sign in to ${e.get.rpId}.") }, modifier = Modifier.fillMaxWidth()) { Label("Check it is me") }
                     Hint("This passkey was made without that check, so the site may take it without one. It will then ask for your password as well.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { without = true }) { Label("Sign in without the check") }
-                        TextButton(onClick = { cancel(e) }) { Label("Not now") }
+                        TextButton(onClick = { no(e) }) { Label("Not now") }
                     }
                 }
                 return
             }
         }
         if (a.web != null || h.passkey.allows(a.pkg, a.cert)) { LaunchedEffect(Unit) { sign(e, h.passkey, h.entry.uid, allowApp = false) }; return }
-        Page("Sign in to ${e.get.rpId}?", onBack = { cancel(e) }) {
+        Page("Sign in to ${e.get.rpId}?", onBack = { no(e) }) {
             Hint("The app \"${a.label}\" (${a.pkg}) asks to sign in to ${e.get.rpId} as ${h.passkey.account.ifBlank { "you" }} with the passkey eusafe keeps.")
             Warning("eusafe cannot check that this app belongs to ${e.get.rpId}: that takes the internet, which eusafe does not have. The site is told which app asked, " +
                 "and refuses one that is not its own. Say yes only if this is the site's own app.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { sign(e, h.passkey, h.entry.uid, allowApp = true) }, enabled = !model.busy) { Label("Sign in, and allow this app") }
-                TextButton(onClick = { cancel(e) }) { Label("Not now") }
-            }
+            // (under a warning the safe answer is the button; the other is plain text: docs/FAMILY_UI.md §10)
+            FilledTonalButton(onClick = { no(e) }, modifier = Modifier.fillMaxWidth()) { Label("Not now") }
+            TextButton(onClick = { sign(e, h.passkey, h.entry.uid, allowApp = true) }, enabled = !model.busy) { Label("Sign in, and allow this app") }
         }
     }
 
@@ -328,15 +364,20 @@ class PasskeyActivity : ComponentActivity() {
         var working by remember { mutableStateOf(false) }
         // (the yes was given before the proof was asked for: with the proof, the making goes on)
         if (makeAfterProof && !working && model.provedWithin(Passkeys.UV_FRESH_PHONE_MS)) LaunchedEffect(Unit) { makeAfterProof = false; working = true; make(e) }
-        Page("Make a passkey for ${c.rpId}?", onBack = { cancel(e) }) {
+        Page("Make a passkey for ${c.rpId}?", onBack = { no(e) }) {
             Hint((if (a.web != null) "${a.label} asks eusafe" else "The app \"${a.label}\" (${a.pkg}) asks eusafe") + " to make a passkey" +
                 (c.userName.ifBlank { c.displayName }.takeIf { it.isNotBlank() }?.let { " for $it" } ?: "") + " at ${c.rpId}. From then on you sign in there with eusafe instead of typing a password.")
             Hint(if (home != null) "It is kept with your login \"${home.current.title.ifBlank { c.rpId }}\"." else "It is kept as a new login for ${c.rpId}.")
             if (c.rpName.isNotBlank() && c.rpName != c.rpId) Hint("The site calls itself \"${c.rpName}\"; the passkey works only at ${c.rpId}.")
             if (a.web == null) Warning("eusafe cannot check that this app belongs to ${c.rpId}. The passkey will sign in only from this app, until you allow another.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { working = true; make(e) }, enabled = !working && !model.busy && !model.readOnly) { Label("Make the passkey") }
-                TextButton(onClick = { cancel(e) }) { Label("Not now") }
+            val can = !working && !model.busy && !model.readOnly
+            if (a.web == null) {
+                // (an app eusafe cannot check: the safe answer is the button)
+                FilledTonalButton(onClick = { no(e) }, modifier = Modifier.fillMaxWidth()) { Label("Not now") }
+                TextButton(onClick = { working = true; make(e) }, enabled = can) { Label("Make the passkey") }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { working = true; make(e) }, enabled = can) { Label("Make the passkey") }
+                TextButton(onClick = { no(e) }) { Label("Not now") }
             }
         }
     }
@@ -388,6 +429,29 @@ class PasskeyActivity : ComponentActivity() {
         const val MAX_ROWS = 20
     }
 }
+
+/** What the passkey sheet says before the unlock, and when leaving it locks: on plain values. */
+internal object PasskeyIntro {
+    enum class Kind { LIST, SIGN, MAKE }
+
+    fun title(kind: Kind, rpId: String) = if (kind == Kind.MAKE) "A passkey for $rpId?" else "Sign in to $rpId with a passkey?"
+
+    /** [page]: the host of the page a browser says asks; null for an app, which is then named with its id (a name can be anything). */
+    fun words(kind: Kind, rpId: String, label: String, pkg: String, page: String?): String {
+        val who = if (page != null) "The page at $page, in ${label.ifBlank { pkg }}," else "The app \"${label.ifBlank { "(no name)" }}\" ($pkg)"
+        return who + when (kind) {
+            Kind.MAKE -> " asks eusafe to make a passkey for $rpId."
+            Kind.SIGN -> " asks to sign in to $rpId with a passkey eusafe keeps."
+            Kind.LIST -> " asks to sign in to $rpId. eusafe shows its passkeys for $rpId to pick from."
+        } + " eusafe is unlocked for this only if you go on."
+    }
+
+    /** The sheet went out of sight. Ending by its own answer ([finishing]) it has nothing left to lock: the vault is closed with it. */
+    fun locksWhenLeft(finishing: Boolean) = !finishing
+}
+
+/** The noes of this run of eusafe, on the clock nobody can set (in memory only: it ends with the process). */
+internal object PasskeyRests { val rest = com.eumeter.keys.core.PasskeyRest { SystemClock.elapsedRealtime() } }
 
 /**
  * THE OPEN VAULT, KEPT FOR ONE SIGN-IN. The system's flow is two steps (unlock eusafe to see its passkeys; pick one),

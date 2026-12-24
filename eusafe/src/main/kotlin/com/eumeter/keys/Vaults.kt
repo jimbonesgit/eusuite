@@ -37,7 +37,13 @@ class Doors<T : Any>(private val isOpen: (T) -> Boolean, private val lock: (T) -
 
 object Vaults {
     private var why: String? = null
-    private val doors = Doors<LockModel>(isOpen = { it.stillOpen() }, lock = { if (it.isOpen) it.lock(why) })
+    // EVERY ONE IS LOCKED, WHATEVER PAGE IT SHOWS (2026-12-24, docs/EUSAFE.md §14.44). It used to lock only a vault on
+    // its open page. That passed over the page that offers an easier way in after the 24 words, which holds the key
+    // and the words (screen off, three hours, still there, and the tile said "Locked"); and over an unlock still
+    // being worked out, which then ended open after the lock. [LockModel.lock] is safe to ask of any page: it wipes
+    // what is held, stops an unlock in flight, and leaves a set-up that has no vault yet where it is.
+    // "Open" for the tile and for whoever asks is the key being here, not the page ([LockModel.stillUnlocked]).
+    private val doors = Doors<LockModel>(isOpen = { it.stillUnlocked() }, lock = { it.lock(why) })
 
     fun add(model: LockModel) = doors.add(model)
 

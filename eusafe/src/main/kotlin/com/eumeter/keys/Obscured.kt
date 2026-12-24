@@ -24,7 +24,9 @@ import android.view.MotionEvent
  * That takes the permission HIDE_OVERLAY_WINDOWS, which eusafe holds since 2026-12-24 by Jim's word that day ("yes
  * to … the permission"; it had been asked of him, docs/FOR_JIM_DECISIONS.md B21.8): granted at install, never asked
  * of the person, and it gives eusafe sight of nothing and reach into nothing. The dropping of touches above stays,
- * for Android 11 and for whatever a phone's maker lets through.
+ * for Android 11 and for whatever a phone's maker lets through. One window with that mark hides them for as long as
+ * it is on screen, so a question that opens as a window of its own over an eusafe screen is covered too; on
+ * Android 11 such windows get [guardWindows].
  */
 object Obscured {
     const val COVERED = MotionEvent.FLAG_WINDOW_IS_OBSCURED
@@ -36,7 +38,28 @@ object Obscured {
     /** While this activity's window is in front, Android shows no other app's window over the screen (Android 12+; before that, the dropped touches alone). */
     fun hide(activity: Activity) {
         if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { activity.window.setHideOverlayWindows(true) }
+        runCatching { activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener { guardWindows() } }
     }
+
+    /** eusafe's own screen is treated as a prompt (a tap beside another app's window is dropped too) while its unlock is in front. */
+    fun asPrompt(locked: Boolean): Boolean = locked
+
+    /**
+     * THE WINDOWS OF THEIR OWN: a question inside eusafe's own screens ("Delete this login?", the generator, a menu)
+     * is a window of its own, which the activity's [drop] never sees. Each time a screen of eusafe loses or gains
+     * the front, as it does when such a window opens over it, every window of eusafe is told to take no touch that
+     * came through another app's window (Android's own filter: the [COVERED] case; such a touch is dropped without
+     * a word, unlike [drop]'s). The [BESIDE] case is NOT caught in those windows. On Android 12 and later they are
+     * covered by [hide] as well, but for another app's see-through screen on top, which is no overlay window; on
+     * Android 11 this filter is all they have. Returns how many windows were newly told. NEVER SEEN AT WORK: on the
+     * emulator (Android 17) the hiding leaves no window of another app to tap through, and there is no Android 11
+     * phone or image here (docs/EUSAFE.md §14.43, §14.44).
+     */
+    internal fun guardWindows(): Int = runCatching {
+        android.view.inspector.WindowInspector.getGlobalWindowViews().count { v ->
+            (!v.filterTouchesWhenObscured).also { if (it) v.filterTouchesWhenObscured = true }
+        }
+    }.getOrDefault(0)
 
     private var saidAt = 0L
 

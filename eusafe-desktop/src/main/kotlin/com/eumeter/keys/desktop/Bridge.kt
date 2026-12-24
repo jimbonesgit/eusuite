@@ -345,7 +345,9 @@ class Bridge(
             "check" -> {
                 val state = model.openState() ?: return locked(null)
                 // the shared rules (eusafe-core Made): a sign-in with a held password becomes or updates the login
-                when (val x = Made.onSubmit(state, url, null, req.optString("user"), req.optString("password"))) {
+                // (exact: a login is "known" or offered for update only when it is saved for exactly this host; one saved for
+                // another host of the same site stays as it is and this sign-in is offered as its own. docs/EUSAFE.md §14.41, 7d)
+                when (val x = Made.onSubmit(state, url, null, req.optString("user"), req.optString("password"), exact = true)) {
                     Made.Submit.Known -> ok().put("known", true)
                     is Made.Submit.Update -> ok().put("update", x.login.current.title)
                     // only an entry SHARED with other people has this site and name: said as that, with whom, and with
@@ -497,7 +499,7 @@ class Bridge(
         // "shared": the id "check" gave for an entry shared with other people, said back only when the person chose
         // "Update the shared one". Without it nothing typed on a page ever goes into a shared entry (eusafe-core Made).
         val intoShared = (req.opt("shared") as? String)?.takeIf { it.isNotEmpty() }
-        fun doSave(): String = when (runBlocking { model.changeNow { s -> Made.save(s, url, null, user, password, title, intoShared) } }) {
+        fun doSave(): String = when (runBlocking { model.changeNow { s -> Made.save(s, url, null, user, password, title, intoShared, exact = true) } }) {
             null -> "locked"
             Made.Saved.KNOWN -> "known"
             Made.Saved.UPDATED -> "updated"
@@ -892,30 +894,13 @@ class Bridge(
      */
     private fun uvWanted(req: JSONObject): String = Passkeys.uvWord(req.opt("uv"))   // (one reading for the computer and the phone: eusafe-core)
 
-    /**
-     * When the person ANSWERED NO to a passkey question: a page cannot keep the question coming. Counted for the
-     * site's registrable domain (a page chooses its site id among its own subdomains, and would have a fresh count
-     * with each); a question that ran out unanswered is not a no (the person may not have been there); of more than
-     * [PASSKEY_SITES] sites the one whose last no is oldest is forgotten (2026-12-24: it was whichever came first in
-     * the table).
-     */
-    private val passkeyNos = HashMap<String, ArrayDeque<Long>>()
+    /** Three noes rest the question: the rule is eusafe-core's [com.eumeter.keys.core.PasskeyRest], the same on the phone. The browser is told "resting", and says so. */
     @Volatile internal var passkeyClock: () -> Long = { System.currentTimeMillis() }
-    private fun restKey(rpId: String): String = com.eumeter.keys.core.Psl.registrable(rpId) ?: rpId
-    private fun saidNo(rpId: String) = synchronized(passkeyNos) {
-        passkeyNos.getOrPut(restKey(rpId)) { ArrayDeque() }.addLast(passkeyClock())
-        while (passkeyNos.size > PASSKEY_SITES) passkeyNos.remove(passkeyNos.minByOrNull { it.value.lastOrNull() ?: Long.MIN_VALUE }!!.key)
-    }
-    /** [PASSKEY_NOS] answers of no for this site within [PASSKEY_NO_MS]: not asked again until the oldest is that old. The browser is told "resting", and says so. */
-    private fun askedEnough(rpId: String): Boolean = synchronized(passkeyNos) {
-        val key = restKey(rpId)
-        val q = passkeyNos[key] ?: return false
-        while (q.isNotEmpty() && passkeyClock() - q.first() !in 0..PASSKEY_NO_MS) q.removeFirst()
-        if (q.isEmpty()) { passkeyNos.remove(key); return false }
-        (q.size >= PASSKEY_NOS).also { if (it) model.notice = "eusafe is not asking about a passkey for $key again for a few minutes: the question was answered no $PASSKEY_NOS times." }
-    }
-    /** How many sites' answers are remembered just now (the tests). */
-    internal val passkeyRests: Set<String> get() = synchronized(passkeyNos) { passkeyNos.keys.toSet() }
+    private val passkeyRest = com.eumeter.keys.core.PasskeyRest { passkeyClock() }
+    private fun saidNo(rpId: String) = passkeyRest.saidNo(rpId)
+    private fun askedEnough(rpId: String): Boolean = passkeyRest.resting(rpId).also { if (it) model.notice = passkeyRest.words(rpId) }
+    /** The sites whose answers are remembered just now (the tests). */
+    internal val passkeyRests: Set<String> get() = passkeyRest.sites
 
     private fun clientName(req: JSONObject): String {
         val h = hash(req.optString("token"))
@@ -1090,9 +1075,9 @@ class Bridge(
         /** The most identities or cards one list carries. */
         const val MAX_FORM_ROWS = 25
         /** A passkey question answered no this many times for one site within [PASSKEY_NO_MS] is not asked again until then. */
-        const val PASSKEY_NOS = 3
-        const val PASSKEY_NO_MS = 5 * 60_000L
-        const val PASSKEY_SITES = 64
+        const val PASSKEY_NOS = com.eumeter.keys.core.PasskeyRest.NOS
+        const val PASSKEY_NO_MS = com.eumeter.keys.core.PasskeyRest.REST_MS
+        const val PASSKEY_SITES = com.eumeter.keys.core.PasskeyRest.SITES
         /** The most passkeys one list carries, and the most ids read from a site's allow or exclude list. */
         const val MAX_PASSKEY_ROWS = 25
         const val MAX_PASSKEY_IDS = 256

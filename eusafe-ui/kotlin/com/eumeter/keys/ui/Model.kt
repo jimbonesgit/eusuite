@@ -2702,7 +2702,7 @@ class LockModel(
                 kotlinx.coroutines.delay(left + 1)
             }
             // …and only for the absence it was started for: a timer that outlived its absence locks nothing.
-            if (hiddenAt == at && isOpen) lock(AWAY)
+            if (hiddenAt == at && unlocked) lock(AWAY)
         }
     }
 
@@ -2714,7 +2714,7 @@ class LockModel(
         val at = hiddenAt; hiddenAt = null
         val grace = graceMs; graceMs = hiddenGraceMs
         // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
-        if (at != null && isOpen && (clock() - at).let { it > grace || it < 0 }) lock(AWAY)
+        if (at != null && unlocked && (clock() - at).let { it > grace || it < 0 }) lock(AWAY)
         touched()
     }
 
@@ -2725,8 +2725,20 @@ class LockModel(
      * still "open" hours later, for whoever woke the phone (2026-12-24, docs/EUSAFE.md §14.41). Past the grace, or
      * with a clock that went back, it locks here and now. It starts nothing over: only [shown] ends an absence.
      */
-    fun stillOpen(): Boolean {
-        if (!isOpen) return false
+    fun stillOpen(): Boolean = stillUnlocked() && isOpen
+
+    /**
+     * THE KEY IS HERE, whatever page shows: the open page, or the offer of an easier way in after the 24 words
+     * ([Screen.Quick]), which stands with the vault unlocked behind it. What locks by being away is the key, not
+     * the page (as [tick] counts it since 2026-12-24): [shown], the grace's timer and [stillOpen] looked at the open
+     * page only, so that offer left by Home stayed unlocked for good, and whoever came back set a new way in
+     * (docs/EUSAFE.md §14.44).
+     */
+    val unlocked: Boolean get() = isOpen || (keyHeld && screen is Screen.Quick)
+
+    /** As [stillOpen], for the key: unlocked, and not out of sight for longer than the grace by the clock (past it, locked here and now). */
+    fun stillUnlocked(): Boolean {
+        if (!unlocked) return false
         val at = hiddenAt ?: return true
         if ((clock() - at).let { it > graceMs || it < 0 }) { lock(AWAY); return false }
         return true

@@ -77,8 +77,9 @@ class AppSitesTest {
         assertEquals(mapOf("shop" to Why.PACKAGE), whys(app("example.cornershop.app", "Cornershop", twins = 1)))
         // (§14.41, 5e/5b) the card names the app as a name, with its id and its installer's ID (an installer's own name is its to choose)
         val words = AppSites.appWords(AppSites.App("net.madeup.lookalike", "google.com", certA, emptySet(), "net.madeup.installer"))
-        assertEquals("The app: named \"google.com\", id net.madeup.lookalike, put on by net.madeup.installer.", words)
-        assertTrue("no installer named" in AppSites.appWords(AppSites.App("net.madeup.one", "One", certA, emptySet(), null)))
+        assertEquals("The app: named \"google.com\", id net.madeup.lookalike.", words)
+        assertEquals("Put on this phone by: net.madeup.installer.", AppSites.installerWords(AppSites.App("net.madeup.lookalike", "google.com", certA, emptySet(), "net.madeup.installer")))
+        assertTrue("no store is named" in AppSites.installerWords(AppSites.App("net.madeup.one", "One", certA, emptySet(), null)))
     }
 
     @Test fun aLookAlikeNameIsNotTheName() {
@@ -115,6 +116,22 @@ class AppSitesTest {
     }
 
     /** §14.41, 6: "androidapp://<id>" with no signer matched any app of that id, and was still being written. Now it is a reason to ask, once. */
+    /** §14.44, 10: the one question a bare id earns can be driven by another app under that id; remembering would write ITS signer onto the login. */
+    @Test fun aLoginKnownOnlyByTheBareIdIsNeverRememberedFromTheCard() {
+        assertFalse(AppSites.mayRemember(Why.BARE))
+        for (w in listOf(Why.VERIFIED, Why.PACKAGE, Why.NAME)) assertTrue(AppSites.mayRemember(w))
+        // an app Android has verified for the login's site is suggested as VERIFIED, bare line or not: there it may be remembered
+        val old = login("old", "Old", "https://old.example", "androidapp://net.madeup.one")
+        assertEquals(Why.VERIFIED, AppSites.suggest(app("net.madeup.one", "One", verified = setOf("old.example")), listOf(old)).single().why)
+        assertEquals(Why.BARE, AppSites.suggest(app("net.madeup.one", "One", cert = certB), listOf(old)).single().why)
+        // where the app came from is a line of its own, and "no store" is said as that
+        assertTrue(AppSites.fromAStore(app("net.madeup.one", "One")))
+        val byHand = AppSites.App("net.madeup.one", "One", certA, emptySet(), installer = null)
+        assertFalse(AppSites.fromAStore(byHand)); assertTrue(AppSites.installerWords(byHand).contains("no store"))
+        assertTrue(AppSites.installerWords(app("net.madeup.one", "One")).contains("com.android.vending"))
+        assertFalse(AppSites.appWords(app("net.madeup.one", "One")).contains("put on"))
+    }
+
     @Test fun theIdAloneIsNeverTheAppsOwnOnlyAReasonToAsk() {
         val old = login("old", "Old", "https://old.example", "androidapp://net.madeup.one")
         val a = app("net.madeup.one", "One")
