@@ -137,7 +137,8 @@ def right(x, y):
 
 def walk():
     """The whole walk, each step checked by what the program wrote, what the stand-in xdg-open was asked, or what the
-    other window was given; the places are those of the made-up Zotero of 5,000 in a window put at 0,40 1200x940."""
+    other window was given; the places are those of the made-up Zotero of 5,000 in a window put at 0,40 1200x940
+    (measured 2026-12-24: the list's lines stand at 260 + 26 n, the folders start closed from "archive" at 427, 32 apart)."""
     import shutil
     # the first page: Zotero's folder found; the press reads it (a notice of the desktop may take the first press)
     T.click(600, 531); T.until(lambda: lib()["works"] > 0, 12) or (T.click(600, 531), T.until(lambda: lib()["works"] > 0, 25))
@@ -148,51 +149,53 @@ def walk():
     shot("02b-brought"); T.click(20, 101); time.sleep(2.5); shot("03-library")      # the arrow back, to the library
     # a press selects; Enter and a double click open the PDF with the person's own program (here the stand-in)
     key("Shift_L")      # (the first key of a keyboard just made is lost by the desktop: one that means nothing goes first)
-    T.move(450, 362); time.sleep(.2); T.button(True); time.sleep(.15); T.shot("04-pressed"); T.button(False); time.sleep(.6)
+    T.move(450, 364); time.sleep(.2); T.button(True); time.sleep(.15); T.shot("04-pressed"); T.button(False); time.sleep(.6)
     key("Return"); time.sleep(1); o = [x for x in opened() if x]
     say(len(o) == 1 and "/Zotero/storage/" in o[0] and o[0].endswith(".pdf"), "Enter opens the work's PDF from Zotero's storage", str(o))
-    double(450, 388); time.sleep(1); o = [x for x in opened() if x]
+    double(450, 390); time.sleep(1); o = [x for x in opened() if x]
     say(len(o) == 2 and o[1] != o[0], "a double click opens another work's PDF", str(o[1:]))
     # a button of the open work pressed, then the arrows: the list still moves (Enter then opens the next work's file)
-    T.click(1028, 520); time.sleep(.8)       # "Show in its folder"
+    # ("Open outside", beside "Open the PDF", which opens the reader here: the same file is asked of the person's own program once more)
+    T.click(1015, 301); time.sleep(1); o1 = [x for x in opened() if x]
+    say(len(o1) == len(o) + 1 and o1[-1] == o[-1], "“Open outside” opens the open work's file with the person's own program", str(o1[len(o):]))
     key("Down"); key("Down"); time.sleep(.4); shot("05-arrows-after-button"); key("Return"); time.sleep(1); o2 = [x for x in opened() if x]
-    say(len(o2) > len(o) and o2[-1] not in o, "the arrows move the list after a button of the open work was pressed", str(o2[len(o):]))
+    say(len(o2) > len(o1) and o2[-1] not in o, "the arrows move the list after a button of the open work was pressed", str(o2[len(o1):]))
     key("End"); time.sleep(.6); shot("06-end"); key("Home"); time.sleep(.5)
     wheel(500, 500, 12); shot("07-wheel"); wheel(500, 500, -12)
     # a folder, and a search in it that finds nothing: the whole library is offered
-    T.click(115, 501); time.sleep(.8); shot("08-folder")
-    T.click(450, 284); time.sleep(.3); key("f", ctrl=True); time.sleep(.3); typed("zzqx"); time.sleep(.8); shot("09-nothing-anywhere")
+    T.click(115, 523); time.sleep(.8); shot("08-folder")
+    T.click(450, 260); time.sleep(.3); key("f", ctrl=True); time.sleep(.3); typed("zzqx"); time.sleep(.8); shot("09-nothing-anywhere")
     key("a", ctrl=True); typed("tidal memory"); time.sleep(1); shot("10-search-in-folder")
-    T.click(750, 160); time.sleep(.3); key("a", ctrl=True); key("BackSpace"); time.sleep(.3); T.click(75, 101); time.sleep(.8)
+    T.click(600, 160); time.sleep(.3); key("a", ctrl=True); key("BackSpace"); time.sleep(.3); T.click(75, 101); time.sleep(.8)
     # out of the window: a work into another program is its entry in the list
     T.start("gtkdrop", "python3", REPO + "/eufiles-desktop/tests/drop_window.py", OUT + "/gtk.json")
     say(bool(T.until(lambda: T.window("dropwindow"), 20)), "another program's window stands beside it")
     time.sleep(1.5); T.put("dropwindow", 1200, 40, 400, 900); time.sleep(1)
-    T.drag((450, 284), (1400, 400)); time.sleep(1.5); T.drag((450, 310), (1400, 420), pic="11-work-out"); time.sleep(1.5)
+    T.drag((450, 260), (1400, 400)); time.sleep(1.5); T.drag((450, 286), (1400, 420), pic="11-work-out"); time.sleep(1.5)
     d = (gtk().get("drops") or [{}])[-1]; text = d.get("text") or ""
     say(len(text) > 40 and "(" in text and "Journal of Currents" in text, "a work dragged into another program arrives as its entry in the list", repr(text[:160]))
     say(any(t.startswith("text/html") for t in d.get("types", [])), "and with its italics (text/html offered)")
     # onto a folder: in it too, and still after Zotero is read again
-    b = lib(); T.drag((450, 336), (115, 533), pic="12-onto-folder"); time.sleep(1.2); a = lib()
+    b = lib(); T.drag((450, 338), (115, 587), pic="12-onto-folder"); time.sleep(1.2); a = lib()
     say(a["filed"] == b["filed"] + 1, "a work dragged onto a folder is in it too", "%d -> %d" % (b["filed"], a["filed"]))
-    T.click(181, 958); time.sleep(6); shot("13-read-again"); c = lib()
+    T.click(181, 911); time.sleep(6); shot("13-read-again"); c = lib()
     say(c["filed"] == a["filed"] and c["works"] == a["works"], "“Read again” keeps that and adds nothing", "%d works, filed %d" % (c["works"], c["filed"]))
     # several at once
-    T.click(450, 362); time.sleep(.3)
-    T.shell("{ const C = imports.gi.Clutter; const k = global._euk, t = global.get_current_time() * 1000; k.notify_keyval(t, C.KEY_Shift_L, C.KeyState.PRESSED); 1 }"); T.click(450, 440)
+    T.click(450, 364); time.sleep(.3)
+    T.shell("{ const C = imports.gi.Clutter; const k = global._euk, t = global.get_current_time() * 1000; k.notify_keyval(t, C.KEY_Shift_L, C.KeyState.PRESSED); 1 }"); T.click(450, 442)
     T.shell("{ const C = imports.gi.Clutter; const k = global._euk, t = global.get_current_time() * 1000; k.notify_keyval(t, C.KEY_Shift_L, C.KeyState.RELEASED); 1 }"); time.sleep(.4)
-    b = lib(); T.drag((450, 414), (115, 565), pic="14-several-held"); time.sleep(1.2); a = lib(); shot("15-several-done")
+    b = lib(); T.drag((450, 416), (115, 619), pic="14-several-held"); time.sleep(1.2); a = lib(); shot("15-several-done")
     say(1 <= a["filed"] - b["filed"] <= 4, "four selected works dragged onto a folder together", "%d -> %d" % (b["filed"], a["filed"]))
     T.click(258, 101); time.sleep(.4)      # the selection's x
     # a folder into another
-    b = lib(); T.drag((115, 853), (115, 373)); time.sleep(1.2); a = lib(); shot("16-nested")
+    b = lib(); T.drag((115, 843), (115, 427)); time.sleep(1.2); a = lib(); shot("16-nested")
     moved = [k for k in a["parents"] if a["parents"][k] != b["parents"].get(k)]
     say(len(moved) == 1, "a folder dragged onto another is inside it", str(moved))
     # the right button: the menu, with the file first
-    right(450, 492); T.shot("17-menu"); key("Escape"); time.sleep(.5); T.shot("17b-menu-closed")
+    right(450, 494); T.shot("17-menu"); key("Escape"); time.sleep(.5); T.shot("17b-menu-closed")
     # a work's file, out
-    T.click(450, 362); time.sleep(.6); n = len(gtk().get("drops") or [])
-    for y in (866, 833, 800):      # (the file's line stands lower the more folders the work is in)
+    T.click(450, 364); time.sleep(.6); n = len(gtk().get("drops") or [])
+    for y in (675, 643, 707, 739):      # (the file's line stands lower the more folders the work is in)
         T.drag((930, y), (1400, 500)); time.sleep(1.5); d = (gtk().get("drops") or [{}])[-1]
         if len(gtk().get("drops") or []) > n and d.get("uris"): break
     say(len(gtk().get("drops") or []) > n and any(u.startswith("file://") and u.endswith(".pdf") for u in d.get("uris") or []), "a work's file dragged out is the file", str(d.get("uris")))
@@ -203,12 +206,12 @@ def walk():
     T.start("nautilus", "nautilus", "--new-window", HOME + "/Papers")
     if say(bool(T.until(lambda: T.window("nautilus"), 30)), "GNOME's Files stands beside it"):
         time.sleep(2); T.put("nautilus", 1200, 40, 400, 900); time.sleep(2)
-        b = lib(); T.drag((1306, 160), (500, 284), pic="18-pdf-onto-work"); time.sleep(1.5); a = lib(); shot("19-linked")
+        b = lib(); T.drag((1306, 160), (500, 286), pic="18-pdf-onto-work"); time.sleep(1.5); a = lib(); shot("19-linked")
         say(a["files"] == b["files"] + 1 and a["works"] == b["works"], "a PDF dropped on a work is linked to it", "files %d -> %d" % (b["files"], a["files"]))
         say(os.path.exists(HOME + "/Papers/haddad_2024_salt.pdf"), "and stays where it was")
-        b = a; T.drag((1306, 160), (500, 401), pic="20-pdf-between"); time.sleep(3); a = lib(); shot("21-new-work")
+        b = a; T.drag((1306, 160), (500, 403), pic="20-pdf-between"); time.sleep(3); a = lib(); shot("21-new-work")
         say(a["works"] == b["works"] + 1, "a PDF dropped between two works is a new work", "%d -> %d" % (b["works"], a["works"]))
-        b = a; T.drag((1491, 160), (115, 293)); time.sleep(3); a = lib(); shot("22-bib")
+        b = a; T.drag((1491, 160), (115, 339)); time.sleep(3); a = lib(); shot("22-bib")
         say(a["works"] == b["works"] + 1, "a .bib file dropped on the window is brought in", "%d -> %d" % (b["works"], a["works"]))
         subprocess.run(["pkill", "-f", "nautilus"])
     z = sorted(os.listdir(HOME + "/Zotero"))
