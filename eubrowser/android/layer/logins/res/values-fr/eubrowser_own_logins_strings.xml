@@ -3,8 +3,8 @@
 <resources>
     <string name="eubrowser_own_logins">Enregistrer et remplir les mots de passe dans eubrowser lui-même</string>
     <string name="eubrowser_own_logins_on">eubrowser propose d’enregistrer les mots de passe, les remplit et les suggère.</string>
-    <string name="eubrowser_own_logins_off_eusafe">Désactivé, car eusafe remplit les mots de passe sur ce téléphone. Activez pour qu’eubrowser le fasse aussi.</string>
-    <string name="eubrowser_own_logins_off">Désactivé. eubrowser n’enregistre, ne remplit et ne suggère aucun mot de passe.</string>
+    <string name="eubrowser_own_logins_off_eusafe">Désactivé, car eusafe remplit les mots de passe sur ce téléphone. Activez pour qu’eubrowser le fasse aussi. Si la synchronisation des mots de passe d’un compte Mozilla est active, des mots de passe arrivent encore et figurent dans la liste ci-dessous, mais eubrowser n’en remplit aucun.</string>
+    <string name="eubrowser_own_logins_off">Désactivé. eubrowser n’enregistre, ne remplit et ne suggère aucun mot de passe. Si la synchronisation des mots de passe d’un compte Mozilla est active, des mots de passe arrivent encore et figurent dans la liste ci-dessous, mais eubrowser n’en remplit aucun.</string>
     <plurals name="eubrowser_own_logins_kept">
         <item quantity="one">%1$d mot de passe est encore conservé dans eubrowser</item>
         <item quantity="other">%1$d mots de passe sont encore conservés dans eubrowser</item>
@@ -19,4 +19,5 @@
         <item quantity="other">%1$d mots de passe écrits dans le fichier</item>
     </plurals>
     <string name="eubrowser_own_logins_export_failed">Le fichier n’a pas pu être écrit. Rien n’a été modifié.</string>
+    <string name="eubrowser_own_logins_remove_failed">Les mots de passe n’ont pas pu être supprimés. Rien n’a été modifié.</string>
 </resources>

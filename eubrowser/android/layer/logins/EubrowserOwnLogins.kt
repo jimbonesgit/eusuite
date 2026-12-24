@@ -30,6 +30,15 @@ import org.mozilla.fenix.ext.components
  * What eubrowser already keeps is never removed by this: a row says how many passwords are still kept here, and
  * offers to export them (the file Firefox's own export writes, which eusafe's "Bring in passwords" reads) and,
  * separately and only when asked, to remove them from eubrowser.
+ *
+ * NO RESTART IS NEEDED for the rule to take hold (2026-12-24): what Firefox acts on is asked each time, of
+ * [on], which asks Android who the phone's autofill service is. The engine's own switch (Core.kt sets
+ * loginAutofillEnabled once, at start) may still stand at "on" until eubrowser is started again, but it has nothing
+ * to fill with: GeckoLoginStorageDelegate.onLoginFetch answers with no login, the prompt for a saved login is not
+ * shown, and nothing is offered to save, each behind a question asked at that moment (apply.py holds those three
+ * lines of Firefox's to their text, so a change upstream stops the build instead of passing unseen).
+ * A Mozilla account's password sync is not touched by any of this: its passwords still arrive and show in
+ * Firefox's list; the page says so.
  */
 object EubrowserOwnLogins {
     private const val KEY = "eubrowser_own_logins"
@@ -160,7 +169,9 @@ object EubrowserOwnLogins {
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.eubrowser_own_logins_remove) { _, _ ->
                                 fragment.lifecycleScope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { storage.wipeLocal() } }
+                                    // (a removal that did not happen is said: until 2026-12-24 it failed without a word)
+                                    val gone = runCatching { withContext(Dispatchers.IO) { storage.wipeLocal(); storage.list().isEmpty() } }.getOrDefault(false)
+                                    if (!gone) Toast.makeText(context, R.string.eubrowser_own_logins_remove_failed, Toast.LENGTH_LONG).show()
                                     count()
                                 }
                             }

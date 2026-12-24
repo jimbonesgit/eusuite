@@ -228,6 +228,7 @@
     "On the phone, eubrowser's own saving, filling and suggesting of passwords are off while eusafe is the phone's autofill service. Before, a password eubrowser itself kept could go into a page unasked, and eusafe then asked to save it.",
     "One switch on Settings, Passwords turns eubrowser's own passwords back on, and stays as you set it.",
     "Passwords eubrowser already keeps are not deleted. Settings, Passwords says how many there are, with Export for eusafe and, separately, Remove from eubrowser.",
+    "Settings, Passwords says that a Mozilla account's password sync still brings passwords into the list, though eubrowser fills none while its own passwords are off. A removal that fails now says so.",
     "On the computer, eusafe's list under a login box is smaller: one line a login."
    ]
   },

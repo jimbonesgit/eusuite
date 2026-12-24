@@ -3,8 +3,8 @@
 <resources>
     <string name="eubrowser_own_logins">eubrowser 自体でパスワードを保存・入力する</string>
     <string name="eubrowser_own_logins_on">eubrowser がパスワードの保存を確認し、入力し、候補を表示します。</string>
-    <string name="eubrowser_own_logins_off_eusafe">オフ。この電話では eusafe がパスワードを入力します。eubrowser にも任せるにはオンにしてください。</string>
-    <string name="eubrowser_own_logins_off">オフ。eubrowser はパスワードを保存せず、入力も候補表示もしません。</string>
+    <string name="eubrowser_own_logins_off_eusafe">オフ。この電話では eusafe がパスワードを入力します。eubrowser にも任せるにはオンにしてください。Mozilla アカウントのパスワード同期がオンの場合、パスワードは引き続き届いて下の一覧に表示されますが、eubrowser は入力しません。</string>
+    <string name="eubrowser_own_logins_off">オフ。eubrowser はパスワードを保存せず、入力も候補表示もしません。Mozilla アカウントのパスワード同期がオンの場合、パスワードは引き続き届いて下の一覧に表示されますが、eubrowser は入力しません。</string>
     <plurals name="eubrowser_own_logins_kept">
         <item quantity="other">%1$d 件のパスワードがまだ eubrowser に保存されています</item>
     </plurals>
@@ -17,4 +17,5 @@
         <item quantity="other">%1$d 件のパスワードをファイルに書き出しました</item>
     </plurals>
     <string name="eubrowser_own_logins_export_failed">ファイルを書き込めませんでした。何も変更されていません。</string>
+    <string name="eubrowser_own_logins_remove_failed">パスワードを削除できませんでした。何も変更されていません。</string>
 </resources>

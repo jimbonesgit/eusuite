@@ -3,8 +3,8 @@
 <resources>
     <string name="eubrowser_own_logins">Passwörter in eubrowser selbst speichern und ausfüllen</string>
     <string name="eubrowser_own_logins_on">eubrowser fragt, ob Passwörter gespeichert werden sollen, füllt sie aus und schlägt sie vor.</string>
-    <string name="eubrowser_own_logins_off_eusafe">Aus, weil eusafe auf diesem Telefon die Passwörter ausfüllt. Einschalten, damit eubrowser es ebenfalls tut.</string>
-    <string name="eubrowser_own_logins_off">Aus. eubrowser speichert keine Passwörter, füllt keine aus und schlägt keine vor.</string>
+    <string name="eubrowser_own_logins_off_eusafe">Aus, weil eusafe auf diesem Telefon die Passwörter ausfüllt. Einschalten, damit eubrowser es ebenfalls tut. Ist die Passwort-Synchronisierung eines Mozilla-Kontos an, kommen weiterhin Passwörter an und stehen unten in der Liste, eubrowser füllt aber keines aus.</string>
+    <string name="eubrowser_own_logins_off">Aus. eubrowser speichert keine Passwörter, füllt keine aus und schlägt keine vor. Ist die Passwort-Synchronisierung eines Mozilla-Kontos an, kommen weiterhin Passwörter an und stehen unten in der Liste, eubrowser füllt aber keines aus.</string>
     <plurals name="eubrowser_own_logins_kept">
         <item quantity="one">%1$d Passwort liegt noch in eubrowser</item>
         <item quantity="other">%1$d Passwörter liegen noch in eubrowser</item>
@@ -19,4 +19,5 @@
         <item quantity="other">%1$d Passwörter in die Datei geschrieben</item>
     </plurals>
     <string name="eubrowser_own_logins_export_failed">Die Datei konnte nicht geschrieben werden. Nichts wurde geändert.</string>
+    <string name="eubrowser_own_logins_remove_failed">Die Passwörter konnten nicht entfernt werden. Nichts wurde geändert.</string>
 </resources>

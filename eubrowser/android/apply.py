@@ -697,6 +697,21 @@ def logins(app, edit):
          "        setPreferencesFromResource(R.xml.logins_preferences, rootKey)\n",
          "        setPreferencesFromResource(R.xml.logins_preferences, rootKey)\n"
          "        org.mozilla.fenix.settings.logins.EubrowserOwnLogins.settings(this) // eubrowser (layer file)\n")
+    # THE RULE TAKES HOLD WITHOUT A RESTART, and this holds Firefox to it (2026-12-24): the engine's own switch is set
+    # once at start (Core.kt), so what keeps Firefox from filling after eusafe is chosen while eubrowser runs is that
+    # each of these asks the setting AT THAT MOMENT. Nothing is changed in them; were one reworded upstream, the
+    # build stops here instead of the rule quietly waiting for a restart.
+    def must(path, name, text):
+        found = open(path, encoding="utf-8").read().count(text)
+        assert found == 1, f"{name}: expected once, found {found} times in {path}"
+        print(f"  · {name}: as expected")
+    must(os.path.join(app, java, "gecko/GeckoProvider.kt"), "Firefox's logins are fetched only where the setting says so, asked each time",
+         "                    isLoginAutofillEnabled = { context.components.settings.shouldAutofillLogins },\n")
+    must(os.path.join(app, "..", "..", "android-components/components/service/sync-logins/src/main/java/mozilla/components/service/sync/logins/GeckoLoginStorageDelegate.kt"),
+         "with the setting off, no login is handed to a page",
+         "        if (!isLoginAutofillEnabled()) {\n            return CompletableDeferred(listOf())\n        }\n")
+    must(os.path.join(app, java, "browser/BaseBrowserFragment.kt"), "saving is offered only where the setting says so, asked each time",
+         "                        context.components.settings.shouldPromptToSaveLogins\n")
     settings = java + "utils/Settings.kt"
     gate = "org.mozilla.fenix.settings.logins.EubrowserOwnLogins.on(appContext, preferences)"
     edit(settings, "Firefox's own saving of passwords stands down where eusafe fills",

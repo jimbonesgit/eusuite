@@ -3,8 +3,8 @@
 <resources>
     <string name="eubrowser_own_logins">Save and fill passwords in eubrowser itself</string>
     <string name="eubrowser_own_logins_on">eubrowser asks to save passwords, fills them in and suggests them.</string>
-    <string name="eubrowser_own_logins_off_eusafe">Off, because eusafe fills passwords on this phone. Switch on to have eubrowser do it as well.</string>
-    <string name="eubrowser_own_logins_off">Off. eubrowser saves, fills and suggests no passwords.</string>
+    <string name="eubrowser_own_logins_off_eusafe">Off, because eusafe fills passwords on this phone. Switch on to have eubrowser do it as well. With a Mozilla account\'s password sync on, passwords still arrive and show in the list below, but eubrowser fills none of them.</string>
+    <string name="eubrowser_own_logins_off">Off. eubrowser saves, fills and suggests no passwords. With a Mozilla account\'s password sync on, passwords still arrive and show in the list below, but eubrowser fills none of them.</string>
     <plurals name="eubrowser_own_logins_kept">
         <item quantity="one">%1$d password is still kept in eubrowser</item>
         <item quantity="other">%1$d passwords are still kept in eubrowser</item>
@@ -19,4 +19,5 @@
         <item quantity="other">%1$d passwords written to the file</item>
     </plurals>
     <string name="eubrowser_own_logins_export_failed">The file could not be written. Nothing was changed.</string>
+    <string name="eubrowser_own_logins_remove_failed">The passwords could not be removed. Nothing was changed.</string>
 </resources>
