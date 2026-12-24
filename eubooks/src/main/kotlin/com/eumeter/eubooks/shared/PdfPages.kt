@@ -15,6 +15,7 @@ import com.eumeter.eubooks.core.PdfSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,8 +107,9 @@ internal class Drawn(val image: ImageBitmap, val box: PdfBox, val perPoint: Floa
 }
 
 /**
- * AN OPEN PDF and what it keeps ready. Everything that reads the file runs off the main thread, in two lanes of
- * one thread each (a PDF library is not for two threads at once): one draws, one reads words. Memory is bounded
+ * AN OPEN PDF and what it keeps ready. Everything that reads the file runs off the main thread, in lanes of one
+ * thread each (a PDF library is not for two threads at once): one draws, one reads words, one writes drawn pages
+ * to the cache. Memory is bounded
  * whatever the PDF: drawn pages are held up to [budget] bytes and the least lately shown go first; a page looked
  * at closely is drawn only where it is seen ([sharp]); words are kept for the pages near the open one.
  */
@@ -115,9 +117,20 @@ internal class PdfDoc(val src: PdfSource, val id: String, private val host: Book
     val painter = src as? PagePainter
     val count = src.pageCount
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val drawLane = Dispatchers.IO.limitedParallelism(1)
-    private val wordLane = Dispatchers.IO.limitedParallelism(1)
-    private val keepLane = Dispatchers.IO.limitedParallelism(1)
+    /**
+     * A lane is ONE THREAD OF ITS OWN, the same one from the first page to the last, and not one-at-a-time turns on
+     * the shared pool's threads. Measured on the computer (2026-12-24, 600 pages under -Xmx160m): on the pool the
+     * drawing moved between three or four threads, the C library gave each its own store of memory, and each store
+     * kept the page pictures given back to it for itself: the program stood anywhere from 550 to 1000 MB and grew
+     * as the pages went by, with Java's own memory and the pictures held both flat (asked to give the spare back,
+     * the C library returned 350 to 440 MB at once). With a thread of its own a lane's next picture takes the room
+     * its last one left: 540 to 590 MB, every run. The thread ends by itself half a minute after its last work.
+     */
+    private fun lane(name: String) = java.util.concurrent.ThreadPoolExecutor(1, 1, 30, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r -> Thread(r, "eubooks pdf $name").apply { isDaemon = true } }
+        .apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
+    private val drawLane = lane("draw")
+    private val wordLane = lane("words")
+    private val keepLane = lane("keep")
     @Volatile private var closed = false
 
     /** Raised whenever something drawn or measured arrives: what is on screen reads it and draws again. */

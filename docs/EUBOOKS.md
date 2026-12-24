@@ -231,10 +231,18 @@ The old switch (`printed.<book>`) is no longer read.
   with no bound). **Measured, 2026-12-24, made-up 600-page PDF, this computer**: a page drawn 1000 px wide in 20 ms on
   average, a part at 8 times in 28 ms, the first page of the file shown 0.1 to 0.5 s after opening; pictures held and
   waiting at most 217 MB (held to 240). The whole program, all 600 pages drawn 1200 px wide, read and cached under
-  `-Xmx160m`, stood from page 100 to the end at about 600 MB in four runs and at 920 MB in a fifth, steady within each
-  run: some 230 MB is Java, Compose and PDFBox before the first page, up to 160 MB Java's own memory, the pictures up to
-  240 MB, and the rest is the C library keeping memory the pictures gave back, more in some runs than others (not
-  bounded from our side). The test holds it to no growth between page 200 and page 575 and under 1200 MB at any moment.
+  `-Xmx160m`, stands at 540 to 590 MB from page 100 to the end: some 230 MB is Java, Compose and PDFBox before the
+  first page, up to 160 MB Java's own memory, the pictures up to 240 MB. The test holds it to no growth between page
+  200 and page 575 (under 120 MB) and under 800 MB at any moment. **It was not so until the lanes got threads of their
+  own**: runs stood anywhere from 550 to 1000 MB and one grew from 547 MB at page 200 to 799 MB at page 575. Measured
+  by kind: Java's own account of itself (native memory tracking) was flat at 250 MB, the pictures held flat at 240 MB,
+  and the rest was the C library's: asked to hand back what it had spare, it returned 350 to 440 MB at once. The
+  drawing ran as one-at-a-time turns on the shared pool, so on three or four threads in turn, the C library keeps a
+  store of memory for each thread, and each store kept the 8 MB pictures given back to it. With one store for all
+  (`MALLOC_ARENA_MAX=1`) or big blocks always handed straight back (`MALLOC_MMAP_THRESHOLD_`), tried only to find the
+  cause, the same run stood at 450 to 550 MB. The mend is ours and needs no setting: each lane (draw, words, keep) is
+  one thread of its own (`PdfDoc.lane`), so a lane's next picture takes the room its last one left; the thread ends
+  half a minute after its last work.
   A third thing
   without a bound was found the same way: the PNG bytes Skia hands out for each page written to the cache were left to
   Java's tidying (the program stood at 1040 MB); they are closed now. Under the phone's bounds, run on the computer,

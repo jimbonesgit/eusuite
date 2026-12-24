@@ -242,12 +242,13 @@ object PdfLongRun {
         // the whole program's memory at its highest, the pictures' dots outside Java's own included (Linux says it)
         val most = runCatching { File("/proc/self/status").readLines().first { it.startsWith("VmHWM:") }.filter { it.isDigit() }.toLong() / 1024 }.getOrNull()
         // What is held to: memory does not grow with the pages (the faults found here did), and the highest moment stays
-        // under 1200 MB. The pictures are counted and bounded above (240 MB). The whole program stood, from page 100 to the
-        // end, at about 600 MB in four runs and at 920 MB in a fifth, steady within each: some 230 MB is Java, Compose and
-        // PDFBox before the first page, up to 160 MB Java's own memory, and the rest is the C library keeping memory that
-        // pictures gave back, more in some runs than others. That last part is not ours to bound from here.
+        // under 800 MB. The pictures are counted and bounded above (240 MB). Some 230 MB is Java, Compose and PDFBox
+        // before the first page, up to 160 MB Java's own memory, and the pictures. The runs that stood at 800 to 1000 MB
+        // and grew (547 MB at page 200, 799 MB at page 575) were the drawing moving between the shared pool's threads,
+        // each with a store of the C library's that kept the pictures given back to it; a lane is now a thread of its
+        // own (PdfDoc.lane), and the program stands at 540 to 590 MB.
         check(at575 - at200 < 120) { "memory grew with the pages: $at200 MB at page 200, $at575 MB at page 575" }
-        check(most == null || most < 1200) { "the whole program held $most MB" }
+        check(most == null || most < 800) { "the whole program held $most MB" }
         println("PDF figures (small heap): 600 pages drawn 1200 px wide and read under -Xmx160m; heap in use at most ${peak / 1024 / 1024} MB; the whole program $at200 MB at page 200 and $at575 MB at page 575, at its highest moment ${most ?: "?"} MB")
         System.exit(0)
     }
