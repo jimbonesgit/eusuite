@@ -239,7 +239,9 @@ typed(PASS, title="eusafe")
 check("and the caret is still in that page's field: the passphrase typed there unlocks", until(lambda: said() == "unlocked", 30), said())
 time.sleep(2); shot("7-open-window")
 close("eusafe")
-check("closing the window keeps it in the tray, unlocked as it was", until(lambda: not seen("eusafe"), 10) and p.poll() is None and said() == "unlocked", said())
+# (nothing reaches this eusafe from outside: no filling, no SSH agent, no terminal command. Closing then locks, unless the person chose
+# otherwise, Jim 2026-12-24; with one of them on it stays as it was, which section 8 runs with the terminal command on)
+check("closing the window keeps it in the tray, and with nothing switched on that reaches it, locked", until(lambda: not seen("eusafe"), 10) and p.poll() is None and until(lambda: said() == "locked", 10), said())
 press("eusafe", "Quit eusafe")
 check("Quit in the tray ends eusafe: no process is left", ended(p, "eusafe"), running("eusafe"))
 # none running: the key's command starts it in the tray, locked, with the box
@@ -302,7 +304,7 @@ time.sleep(1); shot("8-ask-in-front")
 close("eusafe"); t.join(30)
 check("its ✕ answers no: the program is told declined and gets no token", '"declined"' in asked.get("answer", "") and "token" not in asked.get("answer", ""), asked)
 check("the question's window is gone", until(lambda: not seen("eusafe"), 10), windows())
-# the terminal command's question, where its door answers in here
+# the terminal command's question (until 2026-12-24 the packed Java lacked jdk.net, the door let nobody in, and this was only a note)
 bring("eumessages")
 g = get()
 if until(lambda: front() == "eusafe asks", 20):
@@ -311,7 +313,13 @@ if until(lambda: front() == "eusafe asks", 20):
     check("closed, the command gets nothing", g.returncode == 1 and "made-up-s3cret" not in out + err and out.strip() == "", (g.returncode, out, err))
 else:
     out, err = answer(g)
-    print("note  the terminal command got no answer from eusafe in this play (%s, %r): its question was not seen here" % (g.returncode, err.strip()))
+    # why: what the door's socket itself says to a plain connection, and what is in eusafe's folder
+    try:
+        c = socket.socket(socket.AF_UNIX); c.settimeout(8); c.connect(os.environ["XDG_RUNTIME_DIR"] + "/eusafe/cli.sock")
+        c.sendall(b'{"get":"nothing of that name","field":""}\n'); why = "the door said %r" % c.recv(4096)
+    except Exception as e: why = "the door: %r" % e
+    print("why   ", why, sorted(os.listdir(os.environ["XDG_RUNTIME_DIR"] + "/eusafe")), subprocess.run(["id"], capture_output=True, text=True).stdout.strip())
+    check("a command asks for a secret: its question is in front too (the packed Java can ask who is there, module jdk.net)", False, (g.returncode, err.strip(), why))
     check("and nothing was given to it", "made-up-s3cret" not in out + err and out.strip() == "", (out, err))
 bring("eumessages")
 a = ask("eusafe", op="toggle-lock"); time.sleep(3)

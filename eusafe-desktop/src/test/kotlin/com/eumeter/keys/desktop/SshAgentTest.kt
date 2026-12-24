@@ -178,6 +178,32 @@ class SshAgentTest {
         assertEquals("/usr/bin/ssh (process 4400)", said()!!.program)
     }
 
+    /**
+     * The hostile read of 2026-12-24: a program that only LISTS the keys (a `git fetch` in the background) brought the
+     * unlock box, with the keyboard, every time. Once, then; left unanswered, a listing asks nobody again for a while.
+     */
+    @Test fun aListingBringsTheUnlockBoxOnceAndASignatureStillAsks() {
+        setUp()
+        val blob = identities().single().first
+        model.lock()
+        waitFor("locked") { model.screen == LockModel.Screen.Locked && model.openState() == null }
+        raisedToUnlock = 0
+        assertTrue(identities().isEmpty()); assertEquals(1, raisedToUnlock)
+        assertNull("why it was asked is taken back when the asker stops waiting", model.attention)
+        repeat(3) { assertTrue(identities().isEmpty()) }
+        assertEquals("the next listings bring nothing up", 1, raisedToUnlock)
+        // a signature is asked for by someone who is there: it still brings the box
+        assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, ByteArray(8))))
+        assertEquals(2, raisedToUnlock)
+        // the rest is over: a listing asks again
+        agent.listRestMs = 0; Thread.sleep(5)
+        assertTrue(identities().isEmpty()); assertEquals(3, raisedToUnlock)
+        // unlocked: listed, and the rest is forgotten
+        model.unlockTyped("computer pass".toCharArray())
+        waitFor("open again") { model.screen == LockModel.Screen.Open && model.openState() != null }
+        assertEquals(1, identities().size)
+    }
+
     @Test fun refusesEverythingElse() {
         setUp()
         val blob = identities().single().first

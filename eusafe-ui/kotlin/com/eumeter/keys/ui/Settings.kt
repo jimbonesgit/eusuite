@@ -867,6 +867,7 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
 @Composable
 fun Asks(model: LockModel) {
     model.pairAsk?.let { ask ->
+        val armed = askArmed(model, ask)
         AlertDialog(
             onDismissRequest = {},
             title = { Text("Let ${ask.name} fill your logins?") },
@@ -884,7 +885,7 @@ fun Asks(model: LockModel) {
                     Text("Allow it only if you asked eubrowser to connect just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(true) }) { Label("Allow") } },
+            confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.pairAsk = null; ask.answer.complete(true) } }) { Label("Allow") } },
             dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
         )
     }
@@ -892,6 +893,19 @@ fun Asks(model: LockModel) {
     model.sshAsk?.let { ask -> SshAskDialog(model, ask) }
     model.secretAsk?.let { ask -> SecretAskDialog(model, ask) }
     model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
+}
+
+/**
+ * Whether the answers of [ask] that GIVE something may be pressed yet ([LockModel.askArmed]): not for a moment after
+ * the question first shows, nor after it is brought forward again. The buttons read this for their look; what they do
+ * asks the model again at the press.
+ */
+@Composable
+internal fun askArmed(model: LockModel, ask: Any): Boolean {
+    LaunchedEffect(ask) { model.askFront() }
+    var armed by remember(ask) { mutableStateOf(false) }
+    LaunchedEffect(ask, model.askFrontAt) { armed = false; while (!model.askArmed()) kotlinx.coroutines.delay(40); armed = true }
+    return armed
 }
 
 /** One of [Asks] is open and waits for the person. */
@@ -964,6 +978,7 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
     ask.card?.let { return CardAskDialog(model, ask, it) }
     fun answer(yes: Boolean) { if (model.fillAsk === ask) model.fillAsk = null; ask.answer.complete(yes) }
     var remember by remember(ask) { mutableStateOf(false) }
+    val armed = askArmed(model, ask)
     val who = if (ask.user.isNotBlank()) " (${ask.user})" else ""
     AlertDialog(
         onDismissRequest = {},
@@ -990,8 +1005,9 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
                 }
             }
         },
-        confirmButton = { FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") } },
-        dismissButton = { TextButton(onClick = { ask.remember = remember && ask.mayRemember; answer(true) }) { Label("Fill") } },
+        // (the answer that gives is in the confirm slot, which the keyboard reaches LAST: in the other slot it was the first stop of Tab)
+        confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.remember = remember && ask.mayRemember; answer(true) } }) { Label("Fill") } },
+        dismissButton = { FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") } },
     )
 }
 
@@ -1004,6 +1020,7 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
     fun answer(yes: Boolean, withoutCode: Boolean = false) { ask.withoutCode = withoutCode; if (model.fillAsk === ask) model.fillAsk = null; ask.answer.complete(yes) }
     // an ordinary checkout: Fill is the likely answer. Another card than before: the safe answer is the prominent one.
     val likely = !card.another
+    val armed = askArmed(model, ask)
     AlertDialog(
         onDismissRequest = {},
         title = { Text(if (card.code) "Fill this card with its security code?" else "Fill this card?") },
@@ -1021,15 +1038,16 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
+        // (the answer that gives is in the confirm slot, which the keyboard reaches last, prominent only where it is the likely one)
         confirmButton = {
-            if (likely) FilledTonalButton(onClick = { answer(true) }) { Label("Fill") }
-            else FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") }
+            if (likely) FilledTonalButton(enabled = armed, onClick = { if (model.askArmed()) answer(true) }) { Label("Fill") }
+            else TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(true) }) { Label("Fill") }
         },
         dismissButton = {
             Row {
-                if (card.code) TextButton(onClick = { answer(true, withoutCode = true) }) { Label("Fill without the code") }
                 if (likely) TextButton(onClick = { answer(false) }) { Label("Don't fill") }
-                else TextButton(onClick = { answer(true) }) { Label("Fill") }
+                else FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") }
+                if (card.code) TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(true, withoutCode = true) }) { Label("Fill without the code") }
             }
         },
     )
@@ -1041,6 +1059,7 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
  */
 @Composable
 fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
+    val armed = askArmed(model, ask)
     val from = if (ask.asker != null) "What this computer says ran it: ${ask.asker}." else "eusafe could not find out what ran the command."
     if (ask.entry == null) {
         // nothing to give: said, so that a command guessing at names is seen. The command is told no more than for a no.
@@ -1068,7 +1087,7 @@ fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
                 Text("Give it only if you ran eusafe --get just now. eusafe asks every time: it cannot be told to stop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { model.secretAsk = null; ask.answer.complete(true) }) { Label("Give it") } },
+        confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.secretAsk = null; ask.answer.complete(true) } }) { Label("Give it") } },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) }) { Label("Don't, and switch this off") }
@@ -1084,6 +1103,7 @@ fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
  */
 @Composable
 fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
+    val armed = askArmed(model, ask)
     var keep by remember(ask) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = {},
@@ -1099,7 +1119,7 @@ fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
                 if (ask.mayRemember) SwitchRow("Don't ask again for this program and this key until eusafe locks", keep) { keep = it }
             }
         },
-        confirmButton = { TextButton(onClick = { ask.untilLock = keep; model.sshAsk = null; ask.answer.complete(true) }) { Label("Sign") } },
+        confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.untilLock = keep; model.sshAsk = null; ask.answer.complete(true) } }) { Label("Sign") } },
         dismissButton = { TextButton(onClick = { model.sshAsk = null; ask.answer.complete(false) }) { Label("Don't sign") } },
     )
 }

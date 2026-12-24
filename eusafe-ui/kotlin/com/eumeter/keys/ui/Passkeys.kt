@@ -90,34 +90,41 @@ private fun PasskeyRow(model: LockModel, h: EntryHistory, p: Passkey, canChange:
  * the site's id is shown as eusafe itself checked it, never as a page worded it. Where the person must be checked
  * and was not just now, the same proof as for showing the 24 words is asked ([Reconfirm]).
  */
+/**
+ * What the question to MAKE a passkey says, whether or not a proof is asked with it: who asks, for which account,
+ * with which login it is kept, and what the site calls itself against where the passkey works. (With a proof asked,
+ * which is the usual case since 2026-12-23, all of this was replaced by one line and the passphrase was typed
+ * without it: 2026-12-24.)
+ */
+internal fun passkeyMakeWords(ask: LockModel.PasskeyAsk): List<String> = listOfNotNull(
+    "${ask.from} asks eusafe to make a passkey${if (ask.account.isNotBlank()) " for ${ask.account}" else ""} at ${ask.site}. From then on you sign in there with eusafe instead of typing a password.",
+    if (ask.into != null) "It is kept with your login \"${ask.into}\"." else "It is kept as a new login for ${ask.site}.",
+    if (ask.siteName.isNotBlank() && ask.siteName != ask.site) "The site calls itself \"${ask.siteName}\"; the passkey works only at ${ask.site}." else null,
+)
+
 @Composable
 internal fun PasskeyAskDialog(model: LockModel, ask: LockModel.PasskeyAsk) {
     fun answer(yes: Boolean) { if (model.passkeyAsk === ask) model.passkeyAsk = null; ask.answer.complete(yes) }
     val who = if (ask.account.isNotBlank()) " for ${ask.account}" else ""
+    val armed = askArmed(model, ask)
     AlertDialog(
         onDismissRequest = {},
         title = { Text(if (ask.sign) "Sign in to ${ask.site}?" else "Make a passkey for ${ask.site}?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (ask.sign) Text("${ask.from} asks to sign in to ${ask.site}$who with the passkey eusafe keeps. The site asks that you are checked first.")
-                else if (ask.prove) Text("The site asks that you are checked. A passkey made that way can sign you in without your password, where the site allows it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else {
-                    Text("${ask.from} asks eusafe to make a passkey$who at ${ask.site}. From then on you sign in there with eusafe instead of typing a password.")
-                    Text(if (ask.into != null) "It is kept with your login \"${ask.into}\"." else "It is kept as a new login for ${ask.site}.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (ask.siteName.isNotBlank() && ask.siteName != ask.site) Text("The site calls itself \"${ask.siteName}\"; the passkey works only at ${ask.site}.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else passkeyMakeWords(ask).forEachIndexed { i, line ->
+                    if (i == 0) Text(line) else Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (ask.prove) Reconfirm(model, "The site asks that you are checked.", if (ask.sign) "Sign in" else "Make the passkey") { e -> e.fill(0); answer(true) }
+                if (ask.prove) Reconfirm(model, if (ask.sign) "The site asks that you are checked." else "The site asks that you are checked. A passkey made that way can sign you in without your password, where the site allows it.", if (ask.sign) "Sign in" else "Make the passkey") { e -> e.fill(0); answer(true) }
                 if (ask.prove && ask.mayWeak) {
                     Text("This passkey was made without that check, so the site may take it without one. It will then ask for your password as well.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { ask.weak = true; answer(true) }) { Label("Sign in without the check") }
+                    TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.weak = true; answer(true) } }) { Label("Sign in without the check") }
                 }
             }
         },
-        confirmButton = { if (!ask.prove) TextButton(onClick = { answer(true) }) { Label(if (ask.sign) "Sign in" else "Make the passkey") } },
+        confirmButton = { if (!ask.prove) TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(true) }) { Label(if (ask.sign) "Sign in" else "Make the passkey") } },
         dismissButton = { TextButton(onClick = { answer(false) }) { Label("Not now") } },
     )
 }

@@ -67,6 +67,9 @@ class SecretDoor(
 
     @Synchronized fun start() {
         if (server != null) return
+        // the door lets in only who the kernel says is this account: a Java packed without the means to ask would let
+        // in nobody and say nothing (an installed eusafe did exactly that until 2026-12-24), so it says so here
+        check(canAskWho()) { "this eusafe cannot ask the computer who is at the other end" }
         val dir = socketPath.parent.toFile()
         dir.mkdirs()
         runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
@@ -128,13 +131,16 @@ class SecretDoor(
     private fun opened(): VaultState? {
         model.openState()?.let { return it }
         if (model.screen !is LockModel.Screen.Locked) return null
+        // (why the unlock is asked, said in the box; taken back when this asker stops waiting)
+        val why = "A command in the terminal asks eusafe for a secret"; model.attention = why
         raiseToUnlock()
         val until = System.currentTimeMillis() + unlockMs
         while (System.currentTimeMillis() < until) {
             Thread.sleep(200)
             model.openState()?.let { return it }
-            if (model.screen !is LockModel.Screen.Locked) return null
+            if (model.screen !is LockModel.Screen.Locked) break
         }
+        if (model.attention === why) model.attention = null
         return null
     }
 
@@ -166,6 +172,9 @@ class SecretDoor(
     }
 
     companion object {
+        /** The packed Java has the kernel's "who is there" (module jdk.net). */
+        internal fun canAskWho(): Boolean = runCatching { jdk.net.ExtendedSocketOptions.SO_PEERCRED != null }.getOrDefault(false)
+
         const val MAX_REQUEST = 4096
         const val MAX_CONNECTIONS = 4
         const val UNLOCK_MS = 45_000L

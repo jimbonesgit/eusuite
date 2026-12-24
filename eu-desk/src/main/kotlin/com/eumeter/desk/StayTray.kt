@@ -46,6 +46,11 @@ class StayTray(
     /** A bus address; null = the session bus (tests give a private one). */
     private val address: String? = null,
     private val goneMs: Long = 5_000,
+    /**
+     * What brings the window back when the icon has gone ([TrayGone]); [onOpen] unless the program says otherwise.
+     * (eusafe locks first: its window is then on the screen by nobody's choice.)
+     */
+    private val onBack: () -> Unit = onOpen,
     /** How long the first wait may be (a start at login); [goneMs] after that. */
     firstMs: Long = goneMs,
     private val lookMs: Long = 1_000,
@@ -74,7 +79,7 @@ class StayTray(
                 if (++n % 30 == 0) runCatching { tray?.look() }
                 if (gone.step(runCatching(hidden).getOrDefault(false), up, locked)) {
                     note("tray: $app out of sight with no icon in the tray, its window comes back")
-                    runCatching(onOpen)
+                    runCatching(onBack)
                 }
             }
         }, "eu-stay-$app").apply { isDaemon = true }.start()

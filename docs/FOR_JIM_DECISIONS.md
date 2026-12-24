@@ -166,8 +166,11 @@ vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mo
 9. Health extras: cards and passports about to expire.
 10. Not for us unless you say: masked email, virtual cards, business single sign-on.
 
-**B18. eusafe in the tray, locked or unlocked** (23 December; built on the computer, docs/EUSAFE.md §14.35;
-say "fine" or name the number):
+**B18. eusafe in the tray, locked or unlocked** (23 December; built on the computer, docs/EUSAFE.md §14.35).
+**All answered 24 December: "all recommendations agreed".** 2: yes, off until chosen, Super+Shift+L. 3: yes, the
+phone's tile is to be built (with the phone's work). 4: yes, the notification stays. 5: yes, and built the same
+day: with filling, the SSH agent and the terminal command all off, closing the window locks, unless you set the
+switch yourself, which is never overridden. One new question since, 6 below. As they were asked:
 1. Answered 23 December: none of the three signs (dot, ring, tick). Built as you said: locked is the mark as it
    is, unlocked is the same mark with its arc of dots flipped about its right foot, as a padlock's shackle swings
    round. Nothing added. [The sheet](marks/eusafe-tray-states.png) shows it at 16, 22, 24 and 32 points. Two
@@ -193,6 +196,14 @@ say "fine" or name the number):
    switch in Settings, off. Should it be on by default for someone with eubrowser's filling, the SSH agent and
    the terminal command all off (for them an unlocked eusafe with no window serves only quick find)? I recommend
    yes; it is off for everyone as built.
+6. New, 24 December, from a fresh reader's hostile pass: on the computer, eusafe in the tray stays unlocked for
+   as long as the computer is being used at all, because its idle time counts any use of the computer (as
+   1Password's does), and locks only with the screen, with sleep, or by your hand. With eubrowser's filling on,
+   that means a whole working day unlocked after one passphrase in the morning. Do you want eusafe to count its
+   OWN use as well while its window is closed: no use of eusafe itself (its window, a login filled, an SSH
+   signature, a command's secret) for a time locks it, whatever else you do on the computer? I recommend yes, on
+   by default at one hour, with "only with the screen and sleep" as a choice in Settings beside it; unlocking is
+   one passphrase in the small box. Nothing of this is built.
 
 **B19. eusafe and eusync between your phone and computer** (23 December, after the hand-over that needed three
 pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
@@ -219,8 +230,13 @@ pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
    (docs/EUSYNC_SPEC.md §16).
 
 **B20. eusafe's passkeys: made checked, and eusafe's own name** (23 December, after your Google passkey showed as
-"iCloud Keychain … can only be used with a password"; built on the computer, docs/EUSAFE.md §14.37; say "fine" or
-name the number):
+"iCloud Keychain … can only be used with a password"; built on the computer, docs/EUSAFE.md §14.37).
+**All answered 24 December: "all recommendations agreed".** 1: you left it to us ("i am honestly ignorant and
+prefer you to think and research and decide what is best for us"), and it is decided: not now. eusafe's value is
+proposed to the public list at the wider release, after you have remade a passkey with this build and seen it
+work; nothing is sent before. 2: yes, no passkey without the proof. 3: yes, "Sign in without the check" stays
+until yours is remade. 4: yes, two minutes. 5: yes, a page's own passkey list is built next, after the phone.
+As they were asked:
 1. eusafe now tells sites which model made a passkey, with a value of its own
    (`0b200d29-d2bb-435e-9238-e37db822e0dd`), in place of zeros that a site read as another maker's. Sites take the
    name and icon they show from a public list on GitHub (passkeydeveloper/passkey-authenticator-aaguids). Until

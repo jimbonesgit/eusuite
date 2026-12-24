@@ -96,7 +96,12 @@ class SafeTrayTest {
         assertEquals(SafeState.LOCKED, SafeTray.state(LockModel.Screen.Locked, false))
         assertEquals("an open page whose key is already wiped (eusafe is closing)", SafeState.LOCKED, SafeTray.state(LockModel.Screen.Open, false))
         assertEquals(SafeState.STARTING, SafeTray.state(LockModel.Screen.Loading, false))
-        for (sc in listOf<LockModel.Screen>(LockModel.Screen.Welcome, LockModel.Screen.Damaged, LockModel.Screen.Recover)) assertEquals(SafeState.NO_VAULT, SafeTray.state(sc, false))
+        for (sc in listOf<LockModel.Screen>(LockModel.Screen.Welcome, LockModel.Screen.Recover)) assertEquals(SafeState.NO_VAULT, SafeTray.state(sc, false))
+        // a record that cannot be read is not "no vault yet": a state and words of its own
+        assertEquals(SafeState.DAMAGED, SafeTray.state(LockModel.Screen.Damaged, false))
+        assertEquals("eusafe cannot read its record on this computer", SafeTray.words(SafeState.DAMAGED))
+        assertEquals(SafeTray.Toggle.OPEN, SafeTray.toggle(SafeState.DAMAGED)); assertFalse(SafeTray.asksInBox(SafeState.DAMAGED, windowUp = false, hasPassphrase = true))
+        assertEquals(1, SafeTray.lines(SafeState.DAMAGED, {}, {}).size)
     }
 
     @Test fun theMenuSaysTheStateFirstAndOffersOnlyThatStatesAct() {
@@ -391,6 +396,76 @@ class SafeTrayTest {
 
     // ── the key's command, over a socket of the test's own ───────────────────
 
+    /** A vault just made, on the page that offers an easier way in: the 24 words in the page, the vault unlocked behind it. */
+    private fun atTheOffer(platform: DesktopPlatform, clock: () -> Long): Pair<LockModel, com.eumeter.keys.core.Phrase> {
+        val m = LockModel(platform, scope(), clock).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null)
+        val p = (m.screen as LockModel.Screen.Start).phrase
+        m.establish(p, "", "")
+        waitFor("the offer") { m.screen is LockModel.Screen.Quick && m.keyHeld && !m.busy }
+        return m to p
+    }
+
+    /**
+     * The hostile read of 2026-12-24: on the page that offers an easier way in the key is in memory, and with the
+     * window closed nothing ever locked it (the idle time, the screen lock and sleep were counted for the open page
+     * only); whoever opened the window again could set a passphrase of their own. And a lock there left the words.
+     */
+    @Test fun thePageThatOffersAnEasierWayInLocksByItselfAndItsWordsAreWiped() {
+        fun gone(m: LockModel, p: com.eumeter.keys.core.Phrase, how: String) {
+            waitFor("locked $how") { m.screen == LockModel.Screen.Locked && !m.keyHeld }
+            assertTrue("the words wiped $how", p.entropy().all { it == 0.toByte() })
+            assertEquals(SafeState.LOCKED, state(m))
+        }
+        // the idle time
+        run {
+            val now = AtomicLong(1_000_000); val pl = platform("idle"); var use: DeviceUse? = DeviceUse(0); pl.use = { use }
+            val (m, p) = atTheOffer(pl, now::get)
+            assertEquals("the icon says the key is here", SafeState.UNLOCKED, state(m))
+            m.tick(); assertTrue(m.keyHeld)
+            now.addAndGet(8 * 3_600_000L); use = DeviceUse(8 * 3_600_000L); m.tick()
+            gone(m, p, "by the idle time")
+        }
+        // the computer's screen locks
+        run {
+            val now = AtomicLong(1_000_000); val pl = platform("screen"); var use: DeviceUse? = DeviceUse(0); pl.use = { use }
+            val (m, p) = atTheOffer(pl, now::get)
+            m.tick(); use = DeviceUse(0, screenLocked = true); m.tick()
+            gone(m, p, "with the screen")
+        }
+        // the computer sleeps
+        run {
+            val now = AtomicLong(1_000_000); val pl = platform("sleep"); var use: DeviceUse? = DeviceUse(0); pl.use = { use }
+            val (m, p) = atTheOffer(pl, now::get)
+            m.tick(); now.addAndGet(5_000); use = DeviceUse(0, sleptAt = now.get()); m.tick()
+            gone(m, p, "by the sleep")
+        }
+        // Lock now, from the tray
+        run {
+            val (m, p) = atTheOffer(platform("lock"), System::currentTimeMillis)
+            m.lock(); gone(m, p, "by Lock now")
+        }
+        // a passphrase pressed just as the lock came: the wiped words are not made into a way in
+        run {
+            val (m, p) = atTheOffer(platform("late"), System::currentTimeMillis)
+            m.lock(); m.enrolQuick(p, "a made-up late one".toCharArray()); gone(m, p, "by Lock now")
+            waitFor("the work") { !m.busy }
+            assertFalse("no passphrase was set from wiped words", m.hasTyped)
+        }
+        // the window closed: the page does not wait in the tray
+        run {
+            val (m, p) = atTheOffer(platform("close"), System::currentTimeMillis)
+            assertTrue(SafeStay.leavesWords(m.screen)); m.windowGone(); gone(m, p, "with its window")
+            assertFalse(SafeStay.leavesWords(LockModel.Screen.Open)); assertFalse(SafeStay.leavesWords(LockModel.Screen.Locked))
+            val w = LockModel(platform("start"), scope()).also { it.start() }
+            waitFor("welcome") { w.screen == LockModel.Screen.Welcome }
+            w.begin(null); val first = (w.screen as LockModel.Screen.Start).phrase
+            assertTrue(SafeStay.leavesWords(w.screen)); w.windowGone()
+            assertEquals(LockModel.Screen.Welcome, w.screen); assertTrue(first.entropy().all { it == 0.toByte() })
+        }
+    }
+
     @Test fun theKeysCommandLocksOrAsksAndCarriesNothing() {
         val m = opened(platform())
         val asks = AtomicInteger()
@@ -404,6 +479,7 @@ class SafeTrayTest {
             // unlocked: it locks
             var a = FamilySocket.ask(file, JSONObject().put("op", SafeTray.OP))!!
             assertEquals("locked", a.getString("did")); assertEquals(setOf("ok", "did"), a.keySet())
+            assertFalse("the answer \"locked\" is given once the key is out of memory, not before", m.keyHeld)
             waitFor("locked by the command") { m.screen == LockModel.Screen.Locked && !m.keyHeld && !m.busy }
             // locked: it asks, and whatever a caller sends with it (a passphrase, the right one) opens nothing
             for (extra in listOf(JSONObject(), JSONObject().put("passphrase", PASS).put("secret", PASS).put("unlock", true).put("act", "unlock"))) {
@@ -422,6 +498,41 @@ class SafeTrayTest {
         assertEquals("--toggle-lock", SafeTray.ARG); assertTrue(LockShortcut.command().endsWith(" --toggle-lock"))
     }
 
+    /** The hostile read of 2026-12-24, the smaller points that are plain rules. */
+    @Test fun theBoxKeepsWhatIsTypedAndAQuestionsYesWaitsAMoment() {
+        // asked for again while it is up: brought forward, not shown again (shown again it starts empty)
+        assertEquals(1 to 0, SafeTray.boxAsked(up = false, shown = 0, raised = 0))
+        assertEquals(1 to 1, SafeTray.boxAsked(up = true, shown = 1, raised = 0))
+        assertEquals(1 to 2, SafeTray.boxAsked(up = true, shown = 1, raised = 1))
+        assertEquals(2 to 2, SafeTray.boxAsked(up = false, shown = 1, raised = 2))
+        // an Enter that arrives as the box takes the keyboard is not a try
+        assertFalse(SafeTray.enterCounts(0)); assertFalse(SafeTray.enterCounts(SafeTray.ENTER_MS - 1)); assertTrue(SafeTray.enterCounts(SafeTray.ENTER_MS))
+        // a question's giving answers are dead for a moment after it came in front, and again each time it is brought forward
+        val m = LockModel(platform("arm"), scope())
+        m.askFront(10_000)
+        assertFalse(m.askArmed(10_000)); assertFalse(m.askArmed(10_000 + LockModel.ASK_ARM_MS - 1)); assertTrue(m.askArmed(10_000 + LockModel.ASK_ARM_MS))
+        m.askFront(20_000); assertFalse("brought forward again", m.askArmed(20_100)); assertTrue(m.askArmed(20_000 + LockModel.ASK_ARM_MS))
+        assertTrue(LockModel.ASK_ARM_MS in 500..700)
+        // the "eusafe is waiting for you" notice: for a question, or a program waiting for the unlock; never for a plain Open eusafe
+        assertTrue(Waiting.waits(asking = true, attention = null, screen = LockModel.Screen.Open))
+        assertTrue(Waiting.waits(asking = false, attention = "eubrowser asks", screen = LockModel.Screen.Locked))
+        for (sc in listOf<LockModel.Screen>(LockModel.Screen.Locked, LockModel.Screen.Welcome, LockModel.Screen.Recover, LockModel.Screen.Damaged, LockModel.Screen.Open))
+            assertFalse("Open eusafe on $sc", Waiting.waits(asking = false, attention = null, screen = sc))
+        // the question to make a passkey says the whole of it with a proof asked as without
+        for (prove in listOf(false, true)) {
+            val words = com.eumeter.keys.ui.passkeyMakeWords(LockModel.PasskeyAsk("a made-up browser", "shop.example.com", "The Shop Ltd", "anna@example.com", "The Shop", prove, sign = false,
+                answer = kotlinx.coroutines.CompletableDeferred())).joinToString(" ")
+            for (w in listOf("a made-up browser", "anna@example.com", "shop.example.com", "\"The Shop\"", "\"The Shop Ltd\"", "works only at shop.example.com")) assertTrue("$w, prove=$prove", w in words)
+        }
+        // the shortcut's command is one word however the program's file is named; the desktop's other words for Super are read
+        assertEquals("/opt/eusafe/bin/eusafe", FindShortcut.quoted("/opt/eusafe/bin/eusafe"))
+        assertEquals("'/home/a b/eusafe'", FindShortcut.quoted("/home/a b/eusafe"))
+        assertEquals("'/tmp/it'\\''s; rm -rf x/eusafe'", FindShortcut.quoted("/tmp/it's; rm -rf x/eusafe"))
+        assertEquals(GnomeKey.keys("<Super><Shift>l"), GnomeKey.keys("<Mod4><Shift>L")); assertEquals(GnomeKey.keys("<Super>l"), GnomeKey.keys("<Meta>l"))
+        assertEquals(GnomeKey.keys("<Alt>x"), GnomeKey.keys("<Mod1>x"))
+        assertTrue("stays there until you remove it here" in GnomeKey.STAYS)
+    }
+
     // ── closing, and what someone from before is told ────────────────────────
 
     @Test fun closingGoesToTheTrayOnlyWhileTheIconIsThere() {
@@ -433,6 +544,28 @@ class SafeTrayTest {
         // what used to keep it going unseen (what someone from before is told depends on it)
         assertFalse(BridgeSettings().staysOn)
         assertTrue(BridgeSettings(enabled = true).staysOn); assertTrue(BridgeSettings(sshAgent = true).staysOn); assertTrue(BridgeSettings(terminal = true).staysOn)
+    }
+
+    /** Jim, 2026-12-24: with nothing reaching eusafe from outside, closing the window locks it, unless the person chose. */
+    @Test fun closingLocksWhereNothingReachesEusafeUnlessThePersonChose() {
+        assertTrue(BridgeSettings().lockOnClose)
+        for (on in listOf(BridgeSettings(enabled = true), BridgeSettings(sshAgent = true), BridgeSettings(terminal = true))) assertFalse(on.lockOnClose)
+        // their own choice stands either way, whatever is switched on or off afterwards
+        assertFalse(BridgeSettings(closeLocks = false).lockOnClose); assertTrue(BridgeSettings(enabled = true, closeLocks = true).lockOnClose)
+        assertFalse(BridgeSettings(closeLocks = false).copy(enabled = true).copy(enabled = false).lockOnClose)
+        // nothing is written until they choose, and a choice comes back as it was written
+        assertFalse("lockOnClose" in BridgeSettings().toJson()); assertNull(BridgeSettings.parse(BridgeSettings(terminal = true).toJson()).closeLocks)
+        assertEquals(false, BridgeSettings.parse(BridgeSettings(closeLocks = false).toJson()).closeLocks)
+        assertEquals(true, BridgeSettings.parse(BridgeSettings(closeLocks = true).toJson()).closeLocks)
+        // a file from before today always held the value: it counts as their choice, on or off
+        assertFalse(BridgeSettings.parse("""{"enabled": false, "lockOnClose": false}""").lockOnClose)
+        assertTrue(BridgeSettings.parse("""{"enabled": true, "lockOnClose": true}""").lockOnClose)
+        assertTrue(BridgeSettings.parse("{}").lockOnClose); assertTrue(BridgeSettings.parse(null).lockOnClose)
+        // the switch in Settings writes the choice
+        val dir = tmp.newFolder("close-config"); val p = DesktopPlatform(dir, tmp.newFolder("close-data"))
+        p.bridge = Bridge(opened(p), dir, dir.toPath().resolve("no.sock"), raise = {})
+        assertTrue(p.lockOnClose); p.lockOnClose = false; assertFalse(p.lockOnClose)
+        assertEquals(false, BridgeSettings.kept(dir).closeLocks)
     }
 
     @Test fun someoneFromBeforeIsToldOnceAndSomeoneNewNever() {

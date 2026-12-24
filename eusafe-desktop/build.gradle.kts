@@ -104,7 +104,10 @@ compose.desktop {
             packageVersion = "0.1.0"
             description = "eusafe — passwords, one-time codes and keys, locked with 24 words"
             // dbus-java (the tray icon) signs in to the session bus with the person's uid
-            modules("jdk.security.auth")
+            // jdk.net: asking the kernel who is at the other end of a socket (SO_PEERCRED: the bridge, the SSH agent, the
+            // terminal command's door). Without it in the packed Java the door let nobody in, so `eusafe --get` never
+            // worked in an installed eusafe, and the other two checked the folder's permissions only (found 2026-12-24).
+            modules("jdk.security.auth", "jdk.net")
             linux { iconFile.set(project.file("src/main/resources/eusafe-icon.png")) }
         }
     }

@@ -113,18 +113,27 @@ export async function onAsk(actor, data) {
 }
 
 /**
- * Whether eusafe would answer a passkey request right now: switched on, running, this browser allowed, its passkeys on.
- * What a page's isUserVerifyingPlatformAuthenticatorAvailable() is made of. Asked of eusafe at most once in five seconds.
+ * What a page's isUserVerifyingPlatformAuthenticatorAvailable() is made of: this browser's own settings and nothing
+ * else (filling on, passkeys on, this browser allowed by eusafe at some time). eusafe itself is NOT asked: asked, any
+ * https page could tell, every few seconds, whether eusafe is running on this computer (2026-12-24).
  */
-let can = { at: 0, yes: false };
 export async function onCan() {
   try {
-    if (!on()) return false;
-    if (Date.now() - can.at < 5000) return can.yes;
-    const status = await Agent.ask({ op: "status" });
-    can = { at: Date.now(), yes: !!(status && status.ok && status.enabled && status.paired && status.passkeys) };
-    return can.yes;
+    return on() && Services.prefs.getBoolPref("eubrowser.eulock.paired", false) && !!Services.prefs.getStringPref("eubrowser.eulock.token", "");
   } catch (e) { return false; }
+}
+
+/**
+ * eusafe answered "resting": its question for this site was answered no three times, and it is not asking again for
+ * a few minutes. Said here, where the person is looking, with the one other way; closed any other way is "no".
+ */
+async function rested(actor, id, place, where) {
+  const choice = await ask(actor, id, place, (doc, choose, armed) => [
+    Parts.el(doc, "p", "eulock-title", "eusafe is not asking about a passkey for " + where.rpId + " just now"),
+    Parts.el(doc, "p", "eulock-note", "Its question for this site was answered no three times. It asks again in a few minutes."),
+    armed(OTHER, "", () => choose(ENGINE)),
+  ]);
+  return choice === ENGINE ? ENGINE : NO;
 }
 
 export function onAbort(actor, data) {
@@ -211,6 +220,7 @@ async function signIn(actor, id, place, where, said) {
     if (!placeOf(actor)) return NO;       // the page moved on while the list was up
     const r = await Agent.ask(Object.assign({ op: "passkeyGet", id: choice.item.id, challenge: said.challenge, uv: said.uv, allow: said.allow }, where), 150000);
     if (r.ok && r.locked) { list.locked = true; continue; }
+    if (!r.ok && r.error === "resting") return await rested(actor, id, place, where);
     if (!r.ok || !b64ok(r.signature, 400) || !b64ok(r.authenticatorData, 400) || !b64ok(r.clientDataJSON, 4000) || r.id !== choice.item.id) return NO;
     return { ok: true, id: r.id, clientDataJSON: r.clientDataJSON, authenticatorData: r.authenticatorData, signature: r.signature, userHandle: b64ok(r.userHandle, 90) ? r.userHandle : "" };
   }
@@ -245,6 +255,7 @@ async function make(actor, id, place, where, said) {
       if (!(await waitUnlocked(place.win, where, {}))) return NO;
       continue;
     }
+    if (!r.ok && r.error === "resting") return await rested(actor, id, place, where);
     if (!r.ok) return { error: r.error === "already-there" ? "InvalidStateError" : "NotAllowedError" };
     if (!b64ok(r.id) || !b64ok(r.attestationObject, 4000) || !b64ok(r.authenticatorData, 4000) || !b64ok(r.clientDataJSON, 4000) || !b64ok(r.publicKey, 400)) return NO;
     return { ok: true, id: r.id, clientDataJSON: r.clientDataJSON, attestationObject: r.attestationObject, authenticatorData: r.authenticatorData, publicKey: r.publicKey };

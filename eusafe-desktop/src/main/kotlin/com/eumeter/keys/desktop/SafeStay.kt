@@ -32,9 +32,13 @@ internal object SafeStay {
     /** What closing the window does: true = into the tray, false = eusafe quits. */
     fun closeHides(tray: FamilyTray.State?): Boolean = tray == FamilyTray.State.UP
 
+    /** A page that holds the 24 words: it does not wait behind a closed window (the offer of an easier way in, a set-up's first step). */
+    fun leavesWords(screen: com.eumeter.keys.ui.LockModel.Screen): Boolean =
+        screen is com.eumeter.keys.ui.LockModel.Screen.Quick || screen is com.eumeter.keys.ui.LockModel.Screen.Start
+
     /** Settings › This computer: what closing the window does here, in one state with the icon. Null: nothing to say yet. */
     fun words(tray: FamilyTray.State?): String? = when (tray) {
-        FamilyTray.State.UP -> "With its window closed, eusafe stays in the tray, locked or unlocked as it was, and still locks by itself. Its icon shows which; Unlock, Lock now, Open and Quit are in the icon's menu."
+        FamilyTray.State.UP -> "With its window closed, eusafe stays in the tray and still locks by itself. The switch above says whether closing locks it at once. Its icon shows whether it is locked; Unlock, Lock now, Open and Quit are in the icon's menu."
         FamilyTray.State.NO_TRAY -> "No tray on this desktop: nothing here shows indicator icons (on GNOME, the AppIndicator extension draws them), so closing the window quits eusafe. eubrowser starts it again when a login box needs it."
         else -> null
     }
@@ -65,7 +69,7 @@ internal class TrayTold(private val dir: File) {
     companion object {
         /** What changed, for the tray as it is now; null: nothing to say here yet (the tray has not answered). [stayed]: one of the three switches was on, so it used to go on unseen. */
         fun words(tray: FamilyTray.State?, stayed: Boolean): String? = when {
-            tray == FamilyTray.State.UP -> "Changed: eusafe now stays in the tray when you close its window, locked or unlocked as it was. Its icon shows which. To end it, choose Quit eusafe in the icon's menu."
+            tray == FamilyTray.State.UP -> "Changed: eusafe now stays in the tray when you close its window. Its icon shows whether it is locked. To end it, choose Quit eusafe in the icon's menu."
             tray == FamilyTray.State.NO_TRAY && stayed -> "Changed: eusafe no longer stays open unseen. This desktop shows no tray icon, so closing the window now quits eusafe."
             else -> null
         }

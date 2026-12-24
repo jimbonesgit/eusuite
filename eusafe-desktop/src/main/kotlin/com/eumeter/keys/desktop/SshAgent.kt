@@ -44,7 +44,9 @@ import java.nio.file.attribute.PosixFilePermissions
  *  - nothing unless the person switched it on; the socket is not even there while it is off;
  *  - a private key never leaves eusafe: only signatures do. Keys cannot be added, removed or read through it;
  *  - only the vault's own entries (never an entry of a shared collection: a member could plant a key there);
- *  - locked: the window comes up to be unlocked and the asker waits ([UNLOCK_MS]); no unlock, no keys;
+ *  - locked: the unlock box comes up and the asker waits ([UNLOCK_MS]); no unlock, no keys. A program that only
+ *    LISTS the keys (every `git fetch` in the background does) brings the box once; left unanswered, listing does
+ *    not bring it again for [LIST_REST_MS] (2026-12-24: it came with the keyboard at every fetch);
  *  - EVERY PROGRAM IS ASKED ABOUT in eusafe's own window before its first signature with a key: which program
  *    (as the kernel names it), which key, and what is being signed as far as the request says (the user name of
  *    a sign-in; the namespace of a signed file). "Until eusafe locks" lasts until the next lock; a program the
@@ -68,6 +70,9 @@ class SshAgent(
     private var allowedIn = -1
     private val asking = Any()
     @Volatile internal var unlockMs = UNLOCK_MS
+    /** When a listing last brought the unlock box and nobody unlocked; 0: never, or unlocked since. */
+    @Volatile private var listUnanswered = 0L
+    @Volatile internal var listRestMs = LIST_REST_MS
     @Volatile internal var askMs = ASK_MS
     @Volatile internal var idleMs = IDLE_MS
 
@@ -138,16 +143,22 @@ class SshAgent(
     fun keys(state: VaultState = model.openState() ?: VaultState.EMPTY): List<Kept> = keysOf(state).onEach { it.key.wipe() }
 
     /** Waits for the vault to be opened, bringing the window up once; null: it was not. A device with no vault is not asked. */
-    private fun opened(): VaultState? {
-        model.openState()?.let { return it }
+    private fun opened(listing: Boolean = false): VaultState? {
+        model.openState()?.let { listUnanswered = 0; return it }
         if (model.screen !is LockModel.Screen.Locked) return null
+        // (a listing that was left unanswered a short while ago asks nobody again: the program is told "no keys")
+        if (listing && listUnanswered != 0L && System.currentTimeMillis() - listUnanswered in 0..listRestMs) return null
+        // (why the unlock is asked, said in the box; taken back when this asker stops waiting)
+        val why = "ssh asks for a key kept in eusafe"; model.attention = why
         raiseToUnlock()
         val until = System.currentTimeMillis() + unlockMs
         while (System.currentTimeMillis() < until) {
             Thread.sleep(200)
-            model.openState()?.let { return it }
-            if (model.screen !is LockModel.Screen.Locked) return null
+            model.openState()?.let { listUnanswered = 0; return it }
+            if (model.screen !is LockModel.Screen.Locked) break
         }
+        if (model.attention === why) model.attention = null
+        if (listing && model.screen is LockModel.Screen.Locked) listUnanswered = System.currentTimeMillis()
         return null
     }
 
@@ -155,7 +166,7 @@ class SshAgent(
         val r = SshWire.Reader(msg)
         return when (r.byte()) {
             REQUEST_IDENTITIES -> {
-                val ks = opened()?.let(::keysOf).orEmpty()
+                val ks = opened(listing = true)?.let(::keysOf).orEmpty()
                 val w = SshWire.Writer().byte(IDENTITIES_ANSWER).u32(ks.size.toLong())
                 for (k in ks) { k.key.wipe(); w.bytes(k.key.blob).string(k.title.ifBlank { k.key.comment }) }   // (only the public half is asked for)
                 w.done()
@@ -210,6 +221,8 @@ class SshAgent(
         const val MAX_MESSAGE = 256 * 1024L
         const val MAX_CONNECTIONS = 16
         const val UNLOCK_MS = 45_000L
+        /** How long a listing of the keys that nobody unlocked for keeps the next listings from asking again. */
+        const val LIST_REST_MS = 10 * 60_000L
         const val ASK_MS = 60_000L
         const val IDLE_MS = 30_000L
 

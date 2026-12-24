@@ -50,8 +50,11 @@ data class BridgeSettings(
     val forms: Boolean = true,
     /** Make and use passkeys for sites in the browser (2026-12-15, docs/EUSAFE.md §14.10). */
     val passkeys: Boolean = true,
-    /** Closing eusafe's window locks it at once, rather than by its own rules (2026-12-20). */
-    val lockOnClose: Boolean = false,
+    /**
+     * What the person CHOSE for "Closing the window locks it" (2026-12-20), or null where they never chose: then
+     * [lockOnClose] goes by what eusafe is on for. A value already in the file counts as their choice, on or off.
+     */
+    val closeLocks: Boolean? = null,
     val clients: List<Client> = emptyList(),
     /** eusafe is this computer's SSH agent (2026-12-21, docs/EUSAFE.md §14.21). Off until switched on. */
     val sshAgent: Boolean = false,
@@ -63,7 +66,16 @@ data class BridgeSettings(
     /** Something is switched on that other programs reach eusafe for: closing its window then puts it away, and does not end it. */
     val staysOn: Boolean get() = enabled || sshAgent || terminal
 
-    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("lockOnClose", lockOnClose).put("sshAgent", sshAgent).put("terminal", terminal)
+    /**
+     * Closing eusafe's window locks it at once, rather than by its own rules. As the person chose; where they never
+     * did, ON while nothing reaches eusafe from outside (no filling, no SSH agent, no terminal command): an unlocked
+     * eusafe with no window would then serve nobody but quick find (Jim, 2026-12-24, docs/EUSAFE.md §14.35), and off
+     * while something does, so the tray's quick lock and unlock stand as they are.
+     */
+    val lockOnClose: Boolean get() = closeLocks ?: !staysOn
+
+    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("sshAgent", sshAgent).put("terminal", terminal)
+        .also { o -> closeLocks?.let { o.put("lockOnClose", it) } }   // (written only once chosen)
         .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
         .toString(2) + "\n"
 
@@ -71,7 +83,7 @@ data class BridgeSettings(
         fun parse(text: String?): BridgeSettings = runCatching {
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
-            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true), o.optBoolean("passkeys", true), o.optBoolean("lockOnClose"),
+            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true), o.optBoolean("passkeys", true), if (o.has("lockOnClose")) o.optBoolean("lockOnClose") else null,
                 List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } }, o.optBoolean("sshAgent"), o.optBoolean("terminal"))
         }.getOrDefault(BridgeSettings())
 
@@ -883,17 +895,30 @@ class Bridge(
      */
     private fun uvWanted(req: JSONObject): String = when (req.opt("uv")) { "required" -> "required"; "discouraged" -> "discouraged"; else -> "preferred" }
 
-    /** When the person answered no (or nothing) to a passkey question, by site id: a page cannot keep the question coming. */
+    /**
+     * When the person ANSWERED NO to a passkey question: a page cannot keep the question coming. Counted for the
+     * site's registrable domain (a page chooses its site id among its own subdomains, and would have a fresh count
+     * with each); a question that ran out unanswered is not a no (the person may not have been there); of more than
+     * [PASSKEY_SITES] sites the one whose last no is oldest is forgotten (2026-12-24: it was whichever came first in
+     * the table).
+     */
     private val passkeyNos = HashMap<String, ArrayDeque<Long>>()
     @Volatile internal var passkeyClock: () -> Long = { System.currentTimeMillis() }
-    private fun saidNo(rpId: String) = synchronized(passkeyNos) { passkeyNos.getOrPut(rpId) { ArrayDeque() }.addLast(passkeyClock()); if (passkeyNos.size > 64) passkeyNos.remove(passkeyNos.keys.first()) }
-    /** [PASSKEY_NOS] answers of no for this site within [PASSKEY_NO_MS]: not asked again until the oldest is that old. Said once in eusafe. */
-    private fun askedEnough(rpId: String): Boolean = synchronized(passkeyNos) {
-        val q = passkeyNos[rpId] ?: return false
-        while (q.isNotEmpty() && passkeyClock() - q.first() !in 0..PASSKEY_NO_MS) q.removeFirst()
-        if (q.isEmpty()) { passkeyNos.remove(rpId); return false }
-        (q.size >= PASSKEY_NOS).also { if (it) model.notice = "eusafe is not asking about a passkey for $rpId again for a few minutes: the question was answered no $PASSKEY_NOS times." }
+    private fun restKey(rpId: String): String = com.eumeter.keys.core.Psl.registrable(rpId) ?: rpId
+    private fun saidNo(rpId: String) = synchronized(passkeyNos) {
+        passkeyNos.getOrPut(restKey(rpId)) { ArrayDeque() }.addLast(passkeyClock())
+        while (passkeyNos.size > PASSKEY_SITES) passkeyNos.remove(passkeyNos.minByOrNull { it.value.lastOrNull() ?: Long.MIN_VALUE }!!.key)
     }
+    /** [PASSKEY_NOS] answers of no for this site within [PASSKEY_NO_MS]: not asked again until the oldest is that old. The browser is told "resting", and says so. */
+    private fun askedEnough(rpId: String): Boolean = synchronized(passkeyNos) {
+        val key = restKey(rpId)
+        val q = passkeyNos[key] ?: return false
+        while (q.isNotEmpty() && passkeyClock() - q.first() !in 0..PASSKEY_NO_MS) q.removeFirst()
+        if (q.isEmpty()) { passkeyNos.remove(key); return false }
+        (q.size >= PASSKEY_NOS).also { if (it) model.notice = "eusafe is not asking about a passkey for $key again for a few minutes: the question was answered no $PASSKEY_NOS times." }
+    }
+    /** How many sites' answers are remembered just now (the tests). */
+    internal val passkeyRests: Set<String> get() = synchronized(passkeyNos) { passkeyNos.keys.toSet() }
 
     private fun clientName(req: JSONObject): String {
         val h = hash(req.optString("token"))
@@ -914,13 +939,17 @@ class Bridge(
     }
 
     /** eusafe's own window asks; the answer, or false when the time is up or another question is already open. */
+    @Volatile private var ranOut = false
     private fun ask(make: (CompletableDeferred<Boolean>) -> LockModel.PasskeyAsk): Boolean? {
         if (!passkeyAsking.compareAndSet(false, true)) return null
         val answer = CompletableDeferred<Boolean>()
         return try {
             model.passkeyAsk = make(answer)
             raise()
-            runBlocking { withTimeoutOrNull(passkeyMs) { answer.await() } } == true
+            // (run out with no answer: not a yes, and not a no either, [saidNo])
+            val said = runBlocking { withTimeoutOrNull(passkeyMs) { answer.await() } }
+            ranOut = said == null
+            said == true
         } finally {
             if (model.passkeyAsk?.answer === answer) model.passkeyAsk = null
             passkeyAsking.set(false)
@@ -944,11 +973,11 @@ class Bridge(
         // choose, in that window, to sign in without, told that the site will ask for the password too.
         val want = uvWanted(req)
         if (want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)) {
-            if (askedEnough(site.rpId)) return err("declined")
+            if (askedEnough(site.rpId)) return err("resting")
             val mayWeak = want == "preferred" && !held.passkey.madeVerified
             var shown: LockModel.PasskeyAsk? = null
             val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, held.passkey.rpName, held.passkey.account, null, prove = true, sign = true, answer = it, mayWeak = mayWeak).also { a -> shown = a } } ?: return err("busy")
-            if (!yes) { saidNo(site.rpId); return err("declined") }
+            if (!yes) { if (!ranOut) saidNo(site.rpId); return err("declined") }
             if (!model.provedWithin(Passkeys.UV_FRESH_MS) && !(mayWeak && shown?.weak == true)) return err("declined")
         }
         // (the vault may have locked while the window asked)
@@ -981,10 +1010,10 @@ class Bridge(
         // A passkey is NEVER made weaker than the site asked without a word: where the site requires or prefers the
         // check, it is made only with the proof ("user verified", the truth); without the proof, nothing is made.
         val want = uvWanted(req)
-        if (askedEnough(site.rpId)) return err("declined")
+        if (askedEnough(site.rpId)) return err("resting")
         val prove = want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)
         val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, rpName, userName.ifBlank { shown }, home?.current?.title?.ifBlank { site.rpId }, prove, sign = false, answer = it) } ?: return err("busy")
-        if (!yes) { saidNo(site.rpId); return err("declined") }
+        if (!yes) { if (!ranOut) saidNo(site.rpId); return err("declined") }
         if (want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)) return err("declined")
         val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
         var made: Passkeys.Made? = null
@@ -1066,6 +1095,7 @@ class Bridge(
         /** A passkey question answered no this many times for one site within [PASSKEY_NO_MS] is not asked again until then. */
         const val PASSKEY_NOS = 3
         const val PASSKEY_NO_MS = 5 * 60_000L
+        const val PASSKEY_SITES = 64
         /** The most passkeys one list carries, and the most ids read from a site's allow or exclude list. */
         const val MAX_PASSKEY_ROWS = 25
         const val MAX_PASSKEY_IDS = 256

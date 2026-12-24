@@ -162,8 +162,15 @@ class FindShortcut(run: (List<String>) -> String? = ::runTool, desktop: String =
         fun command(arg: String): String {
             val me = ProcessHandle.current().info().command().orElse("")
             val launcher = me.takeIf { java.io.File(it).name == "eusafe" } ?: "/opt/eusafe/bin/eusafe"
-            return "$launcher $arg"
+            return "${quoted(launcher)} $arg"
         }
+
+        /**
+         * [file] as one word of a command line, the way the desktop reads a shortcut's command (as a shell splits
+         * words): left as it is when it is plain, else between single quotes. Unquoted, a program kept in a folder
+         * with a space in its name was a command that ran something else (2026-12-24).
+         */
+        fun quoted(file: String): String = if (Regex("[A-Za-z0-9_@%+=:,./-]+").matches(file)) file else "'" + file.replace("'", "'\\''") + "'"
 
         /** A desktop tool run to its end (2 s at most); its output, or null when it is not there, failed or was slow. Never a secret in what is run. */
         fun runTool(cmd: List<String>): String? = runCatching {
@@ -234,13 +241,16 @@ open class GnomeKey(private val path: String, private val name: String, private 
 
     companion object {
         const val SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
+        /** Said beside a key that is set: taking eusafe off the computer does not take the key out of the desktop's settings (a package cannot reach a person's own settings). */
+        const val STAYS = "The key is kept in this computer's own keyboard settings, and stays there until you remove it here: do that before you take eusafe off this computer."
         const val ITEM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
         /** Where the desktop keeps its own shortcuts: looked through before a key is given, never written. */
         val TAKEN = listOf("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings", "org.gnome.mutter.wayland.keybindings", SCHEMA)
 
         /** "<Shift><Super>L" and "<Super><Shift>l" are the same keys: the modifiers as a set (Primary is Control) and the key, lowercase. Null: not keys. */
         fun keys(binding: String): Pair<Set<String>, String>? {
-            val mods = Regex("<([^>]+)>").findAll(binding).map { it.groupValues[1].lowercase().let { m -> if (m == "primary" || m == "ctrl") "control" else m } }.toSet()
+            // (the desktop's other words for one key: Primary and Ctrl are Control; Mod4, Meta, Hyper and Win are Super; Mod1 is Alt)
+            val mods = Regex("<([^>]+)>").findAll(binding).map { it.groupValues[1].lowercase().let { m -> when (m) { "primary", "ctrl" -> "control"; "mod4", "meta", "hyper", "win" -> "super"; "mod1" -> "alt"; else -> m } } }.toSet()
             val key = binding.substringAfterLast('>').trim().lowercase()
             return if (key.isEmpty()) null else mods to key
         }
@@ -266,7 +276,7 @@ fun QuickFindSection(model: LockModel, open: () -> Unit, shortcut: FindShortcut 
         "It opens only what eusafe's own window opens, asks for the unlock when eusafe is locked, and the copy is cleared from the clipboard after ${LockModel.clipWords(model.record?.clipSeconds ?: 45)}.")
     if (gnome) {
         if (bound != null) {
-            Hint("Its key: ${if (bound == FindShortcut.BINDING) FindShortcut.BINDING_WORDS else bound}. To change it: the computer's Settings › Keyboard › View and Customise Shortcuts › Custom Shortcuts.")
+            Hint("Its key: ${if (bound == FindShortcut.BINDING) FindShortcut.BINDING_WORDS else bound}. To change it: the computer's Settings › Keyboard › View and Customise Shortcuts › Custom Shortcuts. " + GnomeKey.STAYS)
             TextButton(onClick = { if (!shortcut.remove()) model.fail("The shortcut couldn't be removed: the desktop's settings refused."); tick++ }) { Label("Remove the key") }
         } else FilledTonalButton(onClick = { if (!shortcut.set()) model.fail("The key couldn't be set: the desktop's settings refused. Nothing was changed."); tick++ }) { Label("Give it the key ${FindShortcut.BINDING_WORDS}") }
     } else {

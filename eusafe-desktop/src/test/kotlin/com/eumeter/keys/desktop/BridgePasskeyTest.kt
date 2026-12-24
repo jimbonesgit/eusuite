@@ -327,16 +327,37 @@ class BridgePasskeyTest {
         person = { it.answer.complete(false) }
         repeat(Bridge.PASSKEY_NOS) { assertEquals("declined", create(url, null, n = 3).getString("error")) }
         val n = asked.size
-        assertEquals("declined", create(url, null, n = 3).getString("error"))
-        assertEquals("declined", create(url, null, n = 3, uv = "discouraged").getString("error"))
+        // the browser is told why, in a word of its own, so that it can say it where the person is looking
+        assertEquals("resting", create(url, null, n = 3).getString("error"))
+        assertEquals("resting", create(url, null, n = 3, uv = "discouraged").getString("error"))
         assertEquals("not asked a fourth time", n, asked.size)
-        assertTrue(model.notice.orEmpty().contains("shop.example.com"))
+        assertTrue(model.notice.orEmpty().contains("example.com"))
+        // another name of the same site is the same count: a page chooses its site id among its own subdomains
+        assertEquals("resting", create("https://pay.example.com/", null, n = 3).getString("error")); assertEquals(n, asked.size)
         // another site is its own count
         assertEquals("declined", create("https://other.example.org/", null, n = 3).getString("error")); assertEquals(n + 1, asked.size)
         // five minutes on: asked again
         now += Bridge.PASSKEY_NO_MS + 1_000
         person = { it.answer.complete(true) }
         assertTrue(create(url, null, n = 3).getBoolean("ok")); assertEquals(n + 2, asked.size)
+    }
+
+    /** The hostile read of 2026-12-24: a question nobody answered counted as a no, and of many sites an arbitrary one was forgotten. */
+    @Test fun aQuestionThatRanOutIsNotANoAndTheOldestSiteIsTheOneForgotten() {
+        setUp()
+        var now = 1_000_000L
+        bridge.passkeyClock = { now }
+        // nobody there: the question runs out, as many times as a page likes, and is still asked
+        person = null; bridge.passkeyMs = 150
+        repeat(Bridge.PASSKEY_NOS + 1) { assertEquals("declined", create("https://shop.example.com/", null, n = 3).getString("error")) }
+        assertEquals("asked every time", Bridge.PASSKEY_NOS + 1, asked.size)
+        assertTrue(bridge.passkeyRests.isEmpty())
+        // more sites than are remembered, each answered no once, one after the other: the first is the one forgotten
+        bridge.passkeyMs = 20_000; person = { it.answer.complete(false) }
+        for (i in 0..Bridge.PASSKEY_SITES) { now += 10; assertEquals("declined", create("https://site$i.example/", null, n = 3).getString("error")) }
+        val kept = bridge.passkeyRests
+        assertEquals(Bridge.PASSKEY_SITES, kept.size)
+        assertFalse("the oldest went", "site0.example" in kept); assertTrue("site1.example" in kept); assertTrue("site${Bridge.PASSKEY_SITES}.example" in kept)
     }
 
     @Test fun lockedNothingIsListedSignedOrMade() {

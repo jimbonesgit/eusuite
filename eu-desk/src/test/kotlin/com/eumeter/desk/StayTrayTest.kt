@@ -100,6 +100,19 @@ class StayTrayTest {
         Thread.sleep(600); assertEquals(1, shown.get())
     }
 
+    /** A program may do something else when its window comes back UNASKED than when the person chose Open (eusafe locks first). */
+    @Test fun aWindowThatComesBackUnaskedGoesTheProgramsOwnWay() {
+        val addr = bus()
+        val hidden = java.util.concurrent.atomic.AtomicBoolean(true)
+        val opens = AtomicInteger(); val backs = AtomicInteger()
+        val t = StayTray("eutest", ::mark, onOpen = { opens.incrementAndGet() }, onQuit = {}, hidden = { hidden.get() }, locked = { false },
+            address = addr, goneMs = 300, lookMs = 100, onBack = { backs.incrementAndGet(); hidden.set(false) })
+        opened += t
+        t.set(true)
+        waitFor("the window came back its own way") { backs.get() == 1 }
+        Thread.sleep(400); assertEquals(1, backs.get()); assertEquals("not as if the person had chosen Open", 0, opens.get())
+    }
+
     @Test fun inTheTrayClosingHidesAndTheMenuOpensAndQuits() {
         val addr = bus()
         val wc = connect(addr); val w = FakeWatcher()

@@ -28,7 +28,7 @@ dependencies {
 // Every Java module any of them asks for (each app's `modules(...)` and Compose's own).
 val modules = listOf(
     "java.base", "java.datatransfer", "java.desktop", "java.logging", "java.naming", "java.net.http", "java.prefs", "java.security.jgss",
-    "java.security.sasl", "java.sql", "java.transaction.xa", "java.xml", "jdk.crypto.ec", "jdk.security.auth", "jdk.unsupported",
+    "java.security.sasl", "java.sql", "java.transaction.xa", "java.xml", "jdk.crypto.ec", "jdk.net", "jdk.security.auth", "jdk.unsupported",
 )
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 

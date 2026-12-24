@@ -30,9 +30,11 @@
  *    "preferred": { supported: false } (§10.1.5). Not done, and said so. A
  *    making that REQUIRES largeBlob, or enforces a credProtect level above
  *    the plain one, is the engine's alone: eusafe could not keep that promise;
- *  - isUserVerifyingPlatformAuthenticatorAvailable is true only while eusafe
- *    answers and its passkeys are on (it can check the person: its unlock);
- *    otherwise the engine's own answer;
+ *  - isUserVerifyingPlatformAuthenticatorAvailable is true where this browser
+ *    is allowed by eusafe and its passkeys are on (eusafe can check the
+ *    person: its unlock), by the browser's own settings alone: eusafe is not
+ *    asked, so a page cannot tell whether it is running; otherwise the
+ *    engine's own answer;
  *  - a sign-in from the page's autofill list (mediation "conditional") and
  *    everything not named here (getClientCapabilities, the signal methods,
  *    related origins) is the engine's own, untouched: eusafe claims none.
@@ -118,8 +120,8 @@ export class EulockPasskeyChild extends JSWindowActorChild {
     try {
       Object.defineProperty(proto, "create", { value: Cu.exportFunction(wrap("create"), win), writable: true, enumerable: true, configurable: true });
       Object.defineProperty(proto, "get", { value: Cu.exportFunction(wrap("get"), win), writable: true, enumerable: true, configurable: true });
-      // With eusafe's passkeys on AND eusafe answering, this browser has an authenticator of its own that checks the person: sites ask
-      // this before offering a passkey. With eusafe not running (or switched off since), the engine's own answer.
+      // With eusafe's passkeys on and this browser allowed by it, this browser has an authenticator of its own that checks the person:
+      // sites ask this before offering a passkey. Switched off (or never allowed), the engine's own answer. eusafe is not asked.
       const engineSays = w.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable;
       Object.defineProperty(w.PublicKeyCredential, "isUserVerifyingPlatformAuthenticatorAvailable",
         { value: Cu.exportFunction(() => new w.Promise(Cu.exportFunction(resolve => {

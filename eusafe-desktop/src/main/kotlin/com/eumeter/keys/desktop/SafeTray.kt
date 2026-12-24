@@ -42,8 +42,10 @@ internal enum class SafeState {
     LOCKED,
     /** The vault's key is in memory (or the words just typed are, on the page that offers a passphrase). */
     UNLOCKED,
-    /** No vault on this computer yet, or its record cannot be read: nothing to lock or unlock. */
+    /** No vault on this computer yet: nothing to lock or unlock. */
     NO_VAULT,
+    /** This computer's own record of the vault cannot be read ([LockModel.Screen.Damaged]): eusafe's window says what to do. */
+    DAMAGED,
     /** eusafe has not read its record yet (the first moment of a start). */
     STARTING,
 }
@@ -69,6 +71,7 @@ internal object SafeTray {
         keyHeld || screen is LockModel.Screen.Quick -> SafeState.UNLOCKED
         screen is LockModel.Screen.Locked || screen is LockModel.Screen.Open -> SafeState.LOCKED
         screen is LockModel.Screen.Loading -> SafeState.STARTING
+        screen is LockModel.Screen.Damaged -> SafeState.DAMAGED
         else -> SafeState.NO_VAULT
     }
 
@@ -77,6 +80,7 @@ internal object SafeTray {
         SafeState.LOCKED -> "eusafe is locked"
         SafeState.UNLOCKED -> "eusafe is unlocked"
         SafeState.NO_VAULT -> "eusafe has no vault on this computer yet"
+        SafeState.DAMAGED -> "eusafe cannot read its record on this computer"
         SafeState.STARTING -> null
     }
 
@@ -205,20 +209,45 @@ internal object SafeTray {
     fun toggle(s: SafeState): Toggle = when (s) {
         SafeState.UNLOCKED -> Toggle.LOCK
         SafeState.LOCKED -> Toggle.ASK
-        SafeState.NO_VAULT -> Toggle.OPEN
+        SafeState.NO_VAULT, SafeState.DAMAGED -> Toggle.OPEN
         SafeState.STARTING -> Toggle.WAIT
     }
 
     /**
      * The family socket's answer to [OP]. NOTHING IN THE REQUEST IS READ (it is not even handed here): without a
      * secret this can only lock, or make eusafe ask for the passphrase in its own box. The answer says which of the
-     * two it did, and nothing of the vault. [lock] and [ask] are run by the caller's window thread.
+     * two it did, and nothing of the vault. [ask] is run by the caller's window thread. THE ANSWER "locked" IS TRUE
+     * WHEN IT IS GIVEN (2026-12-24: it was given before the lock had run): the lock is asked here and the answer waits
+     * until the key is out of memory; where running vault work still holds it after [LOCK_WAIT_MS], the answer is
+     * "locking" (the page is locked, the key goes as that work ends).
      */
     fun asked(model: LockModel, lock: () -> Unit, ask: () -> Unit): org.json.JSONObject {
         val did = toggle(state(model.screen, model.keyHeld))
-        if (did == Toggle.LOCK) lock() else ask()
-        return com.eumeter.desk.FamilySocket.ok().put("did", when (did) { Toggle.LOCK -> "locked"; Toggle.OPEN -> "opened its window"; else -> "asks for the passphrase" })
+        var gone = true
+        if (did == Toggle.LOCK) {
+            lock()
+            val until = System.nanoTime() + LOCK_WAIT_MS * 1_000_000
+            while (model.keyHeld && System.nanoTime() < until) Thread.sleep(10)
+            gone = !model.keyHeld
+        } else ask()
+        return com.eumeter.desk.FamilySocket.ok().put("did", when (did) { Toggle.LOCK -> if (gone) "locked" else "locking"; Toggle.OPEN -> "opened its window"; else -> "asks for the passphrase" })
     }
+    const val LOCK_WAIT_MS = 3_000L
+
+    /**
+     * Enter (or Unlock) in the small box counts only once the box has had the keyboard for [ENTER_MS]: the box takes
+     * the keyboard from whatever the person was typing into, and a line they were finishing there must not be taken
+     * as a wrong passphrase and counted.
+     */
+    /**
+     * The box asked for: (how many times it was SHOWN, how many times only BROUGHT FORWARD). Asked for while it is
+     * up (a second program, the key pressed again), it is brought forward and nothing else: shown again it started
+     * empty, and what the person was typing was gone (2026-12-24).
+     */
+    fun boxAsked(up: Boolean, shown: Int, raised: Int): Pair<Int, Int> = if (up) shown to raised + 1 else shown + 1 to raised
+
+    fun enterCounts(sinceFrontMs: Long): Boolean = sinceFrontMs >= ENTER_MS
+    const val ENTER_MS = 500L
 
     /** Where the passphrase is asked: eusafe's small box, or its window's own locked page (the words, a damaged PIN: only that page has them). */
     fun asksInBox(s: SafeState, windowUp: Boolean, hasPassphrase: Boolean): Boolean = s == SafeState.LOCKED && !windowUp && hasPassphrase
@@ -231,10 +260,14 @@ internal object SafeTray {
  * time the box comes up; nothing is ever put into it but by the keyboard.
  */
 @Composable
-fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> Unit) {
+fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> Unit, raised: Int = 0) {
     var secret by remember(shown) { mutableStateOf("") }
+    // (when it last came in front: each showing, and each time it was only brought forward again, which keeps what is typed)
+    val frontAt = remember(shown, raised) { System.nanoTime() }
+    // what is said in the error colour is this box's own try and nothing else of eusafe's
+    var tried by remember(shown) { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
-    val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.notice = null; model.unlockTyped(s) } }
+    val go = { if (secret.isNotEmpty() && !model.busy && SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000)) { val s = secret.toCharArray(); secret = ""; model.notice = null; tried = true; model.unlockTyped(s) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             EusafeMark(36.dp)
@@ -243,7 +276,7 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
         // why it is asked, when another program asked (eubrowser for a login box, ssh, the terminal command)
         model.attention?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) } }
         SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, focus = true, again = shown to model.busy, onGo = go)
-        model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
+        if (tried) model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = inWindow) { Label("Open eusafe") }
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))

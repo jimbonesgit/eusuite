@@ -836,6 +836,8 @@ class LockModel(
     fun enrolQuick(p: Phrase, secret: CharArray?) = work {
         val r = record ?: return@work
         val e = p.entropy()
+        // (the words were wiped by a lock that came between the press and this turn: nothing is made of them, 2026-12-24)
+        if (e.all { it == 0.toByte() }) { secret?.fill(' '); return@work }
         val quick = try {
             if (platform.quickNeedsSecret && secret != null) wrapTyped(e, r.deviceId, secret) else platform.enrolQuick(e, r.deviceId, secret)
         } finally { e.fill(0); secret?.fill(' ') }
@@ -855,6 +857,7 @@ class LockModel(
     fun enrolPin(p: Phrase, secret: CharArray, finger: Boolean) = work {
         val r = record ?: run { secret.fill(' '); return@work }
         val e = p.entropy()
+        if (e.all { it == 0.toByte() }) { secret.fill(' '); return@work }   // (wiped by a lock meanwhile, as above)
         try {
             val w = try { wrapTyped(e, r.deviceId, secret) } finally { secret.fill(' ') }
             if (w == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was changed."); return@work }
@@ -2405,6 +2408,11 @@ class LockModel(
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
+        // THE PAGE THAT HOLDS THE 24 WORDS WITH THE VAULT UNLOCKED BEHIND IT (the offer of an easier way in) is left
+        // with the words wiped (2026-12-24). Until then a lock there dropped the page and left the words' bytes in
+        // memory. (A first set-up's page, [Screen.Start], has no vault yet and is not left by a lock: its words go
+        // when its window does, [windowGone].)
+        (screen as? Screen.Quick)?.let { at -> at.phrase.wipe(); screen = if (record != null) Screen.Locked else Screen.Welcome }
         importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
         confirmedAt = null; freshAt = null
         protect?.locked()
@@ -2485,6 +2493,17 @@ class LockModel(
     class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>, val program: String? = null,
         /** The filling is off: this yes switches it on as well, and the question says so. */ val switchesOn: Boolean = false)
     var pairAsk by mutableStateOf<PairAsk?>(null)
+
+    /**
+     * A QUESTION'S YES IS LIVE ONLY A MOMENT AFTER THE QUESTION CAME IN FRONT (2026-12-24). On the computer a question
+     * comes over whatever the person was doing, with the keyboard, at a place they did not choose: a click or a key
+     * meant for the program underneath must not land on Allow, Sign, Give it or Fill. As the browser's own panel
+     * does, every answer that gives something waits [ASK_ARM_MS] from the moment the question was put in front, and
+     * again each time it is brought forward. The answers that give nothing are live at once.
+     */
+    var askFrontAt by mutableStateOf(0L); private set
+    fun askFront(now: Long = System.nanoTime() / 1_000_000) { askFrontAt = now }
+    fun askArmed(now: Long = System.nanoTime() / 1_000_000): Boolean = now - askFrontAt >= ASK_ARM_MS
 
     /**
      * A program asking eusafe's SSH agent to sign with a key kept here (the desktop; docs/EUSAFE.md §14.21). [key] is
@@ -2620,7 +2639,10 @@ class LockModel(
 
     fun tick() {
         protect?.tick()
-        if (!isOpen) { openSince = 0; locksSoon = false; return }
+        // WHAT LOCKS BY ITSELF IS THE KEY, not the page (2026-12-24): the offer of an easier way in ([Screen.Quick])
+        // stands with the vault unlocked behind it. Counted only for the open page, that page with its window closed
+        // kept the key for ever, through the idle time, the computer's screen lock and its sleep.
+        if (!isOpen && !(keyHeld && screen is Screen.Quick)) { openSince = 0; locksSoon = false; return }
         if (openSince == 0L) openSince = maxOf(1L, clock())
         val minutes = record?.lockMinutes ?: 5
         // (a clock that went BACK is no reason to stay open: with nothing to count by, it locks)
@@ -2847,6 +2869,8 @@ class LockModel(
         const val LOCKED_FIRST = "eusafe locked before that was done; nothing was changed. Unlock it and do it again."
 
         /** "40 s", "5 min": a wait as it is said. */
+        /** How long after a question came in front its giving answers stay dead ([askArmed]). */
+        const val ASK_ARM_MS = 600L
         fun waitWords(ms: Long): String = if (ms >= 120_000) "${(ms + 59_999) / 60_000} min" else "${(ms + 999) / 1000} s"
 
         /** "45 s", "2 min": a clearing time as it is said. */

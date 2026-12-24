@@ -79,7 +79,7 @@ fun LockKeySection(model: LockModel, shortcut: LockShortcut = remember { LockSho
         }
         if (bound != null) {
             TextButton(onClick = { if (!shortcut.remove()) model.fail("The key couldn't be removed: the desktop's settings refused."); tick++ }) { Label("Remove the key") }
-            Hint("Any other combination: the computer's Settings, Keyboard, View and Customise Shortcuts, Custom Shortcuts, where it is listed as \"${LockShortcut.NAME}\".")
+            Hint("Any other combination: the computer's Settings, Keyboard, View and Customise Shortcuts, Custom Shortcuts, where it is listed as \"${LockShortcut.NAME}\". " + GnomeKey.STAYS)
         }
     } else {
         Hint("This desktop gives eusafe no way to set a key by itself. To have one, give this command a shortcut in your desktop's keyboard settings:")
