@@ -64,6 +64,10 @@
      "text": "Shows weak, repeated and old ones."
     },
     {
+     "title": "Locked or unlocked, at a glance",
+     "text": "On the computer eusafe's icon sits in the tray and shows whether it is locked. Its menu unlocks with a small box for your passphrase, or locks at once, without opening the window."
+    },
+    {
      "title": "Quick find on the computer",
      "text": "One key from any program opens a small window: type a few letters, press Enter, and the password is copied. The copy is cleared after the time you set."
     },
@@ -146,6 +150,10 @@
    "text": "From one minute to an hour without use. On a computer any use of the computer counts, and it locks with the screen and when the computer sleeps. The page says why it locked."
   },
   {
+   "title": "A key to lock and unlock",
+   "text": "On the computer, one key combination of your choosing locks eusafe from any program, or brings up the unlock box. Off until you choose it."
+  },
+  {
    "title": "How long a copied password stays",
    "text": "The clipboard is cleared after the time you set."
   },
@@ -218,12 +226,16 @@
   "Where the phone is short of memory and closes eusafe between two boxes, the second box asks you to unlock again.",
   "Passkeys have not been tried on a real phone.",
   "On the computer passkeys work in eubrowser only.",
+  "A site's own list of passkeys under its username field does not show eusafe's yet; its sign in with a passkey button does.",
+  "On the phone a passkey can still be made unchecked where a site only prefers the check; the computer no longer does that.",
   "Sharing and importing are new and little tried. Keep your old password manager until you have checked what came over.",
   "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password.",
   "Authy, Microsoft Authenticator and Duo cannot write their codes to a file, so those codes cannot be brought over; set each one up again from the site.",
   "Travel with eusync on the device needs a current eusync, and has not been tried on real devices yet. eusync stays signed in on the trip unless you sign it out, and its own history still says what it carried.",
   "While you travel, what the people you share with change does not reach that device, and what you change there does not reach them, until you are back and switch sharing through a room on again.",
   "Quick find copies; it does not type into other programs' windows.",
+  "The key to lock and unlock sets itself up only on the GNOME desktop; elsewhere eusafe shows the command to give a key in your desktop's own settings. The tray icon needs a desktop that shows tray icons.",
+  "The tray icon, its small unlock box and the key are new: tried on a stand-in desktop, not yet in everyday use.",
   "Trusted people's pieces work with no asking and no waiting time: enough of them together can open your vault at once. A piece cannot be taken back.",
   "Codes from other apps, Travel, quick find, SSH keys, the terminal command, trusted people and letting a new device in are new: tested by program, not yet used on a real phone or seen on a real screen."
  ],
@@ -273,10 +285,17 @@
     "Fill and remember this app keeps the app with the login, by its id and its signer. Not for this app stops the suggestion.",
     "Getting in on a new device without the 24 words now goes through by itself. Before, each step waited until you pressed Quick sync in eusync. If eusync on a device does not answer or has not finished, the page now says so and what to press. Not yet tried on a real phone.",
     "A password you change is now sent to your other devices at once, and what they changed is fetched when you unlock eusafe. Before, each waited for eusync's next sync, or for Quick sync pressed on both. It needs eusync running with your record; without it nothing is asked and nothing is shown.",
-    "On the computer, eusafe never runs out of sight any more. While it stays for eubrowser, the SSH agent or the terminal command, its icon is in the tray, with Open and Quit in its menu. Before, closing the window left it running with nothing on screen.",
-    "With none of those switched on, or on a desktop that shows no tray icons, closing the window quits eusafe. eubrowser starts it again when a login box needs it.",
-    "Started with the computer for the SSH agent, it is in the tray and locked. Without a tray its window opens instead of nothing.",
-    "Settings, Lock by itself after, says what closing the window does on this computer.",
+    "On the computer, eusafe's icon is in the tray for as long as eusafe runs, and shows whether it is locked: the padlock closed is locked, and unlocked its arc of dots swings open to the side. Its menu says which in words.",
+    "Unlock from the tray: a small box asks for your passphrase and nothing else. Unlocked, no window comes, and eusafe is open for eubrowser, ssh and the terminal command.",
+    "Lock now in the tray's menu locks at once.",
+    "One key for both, from any program: it locks eusafe when it is unlocked and brings up the unlock box when it is locked. Off until you choose it in Settings, Lock and unlock key (Super+Shift+L unless you pick another).",
+    "Closing the window now leaves eusafe in the tray, locked or unlocked as it was, and it still locks by itself. Quit eusafe is in the icon's menu. On a desktop that shows no tray icons, closing the window quits eusafe, as before.",
+    "Before, with eubrowser's filling, the SSH agent or the terminal command on, closing the window left eusafe running with nothing on screen. It never runs out of sight any more.",
+    "A passkey made in eusafe on the computer now signs you in without the password where the site allows it: eusafe asks your passphrase in its small box when the site wants you checked, and tells the site so. Before, it only did that when a site insisted.",
+    "A passkey you made before stays as the site recorded it, and the site may keep asking for the password: remove it there and in eusafe, and make it again.",
+    "Sites are now told that a passkey was made by eusafe. Before, eusafe said nothing and a site could show another maker's name.",
+    "When eusafe needs you (to unlock, to allow a browser, a passkey, an SSH key or a command), it now comes to the front with the keyboard in it, as a small box over what you were doing. Before, it could open behind your other windows. If the desktop will not let it come forward, a notification says so.",
+    "Without your passphrase, the tray, the key and other programs can only lock eusafe. Unlocking always means typing the passphrase into eusafe's own box.",
     "Search on home takes the whole word now. Before, only the first letter arrived and the rest went nowhere.",
     "Search finds an entry when every word you type is somewhere in it: its name, username, website, tags or notes, in any order, with or without capitals and accents. Names that start with what you typed come first. It never looks inside a password, a code or a hidden field.",
     "Enter opens the first result and Esc empties the search. What you look for is also found when it is archived, deleted, or in the other list (Passwords, Other things to keep), and eusafe says where.",

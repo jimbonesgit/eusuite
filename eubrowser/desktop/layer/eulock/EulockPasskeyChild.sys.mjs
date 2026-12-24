@@ -17,8 +17,25 @@
  * What a page can tell: the two functions are not the engine's (their text is
  * not "[native code]"), and with eusafe's passkeys on this browser says it has
  * a built-in authenticator. The credential handed back has the standard's
- * shape and prototype but is made here; an extension eusafe does not do (prf,
- * largeBlob) is simply absent from its results, as the standard allows.
+ * shape and prototype but is made here.
+ *
+ * WHAT A SITE READS TO DECIDE WHAT A PASSKEY IS GOOD FOR, and what it is told
+ * (2026-12-23; WebAuthn Level 3). Each is the truth about eusafe:
+ *  - authenticatorAttachment "platform" (§5.1: it is in this device, not a key
+ *    plugged in); transports ["internal"] (§5.8.4; not "hybrid": eusafe does
+ *    not sign for another device over a QR code);
+ *  - credProps.rk true when asked (§10.1.3: every passkey eusafe makes can be
+ *    found by a sign-in that names no account);
+ *  - prf asked at a making: { enabled: false } (§10.1.4); largeBlob asked as
+ *    "preferred": { supported: false } (§10.1.5). Not done, and said so. A
+ *    making that REQUIRES largeBlob, or enforces a credProtect level above
+ *    the plain one, is the engine's alone: eusafe could not keep that promise;
+ *  - isUserVerifyingPlatformAuthenticatorAvailable is true only while eusafe
+ *    answers and its passkeys are on (it can check the person: its unlock);
+ *    otherwise the engine's own answer;
+ *  - a sign-in from the page's autofill list (mediation "conditional") and
+ *    everything not named here (getClientCapabilities, the signal methods,
+ *    related origins) is the engine's own, untouched: eusafe claims none.
  */
 
 const PREF_ON = "eubrowser.eulock.fill";
@@ -101,9 +118,15 @@ export class EulockPasskeyChild extends JSWindowActorChild {
     try {
       Object.defineProperty(proto, "create", { value: Cu.exportFunction(wrap("create"), win), writable: true, enumerable: true, configurable: true });
       Object.defineProperty(proto, "get", { value: Cu.exportFunction(wrap("get"), win), writable: true, enumerable: true, configurable: true });
-      // With eusafe's passkeys on, this browser has an authenticator of its own that checks the person: sites ask this before offering a passkey.
+      // With eusafe's passkeys on AND eusafe answering, this browser has an authenticator of its own that checks the person: sites ask
+      // this before offering a passkey. With eusafe not running (or switched off since), the engine's own answer.
+      const engineSays = w.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable;
       Object.defineProperty(w.PublicKeyCredential, "isUserVerifyingPlatformAuthenticatorAvailable",
-        { value: Cu.exportFunction(() => w.Promise.resolve(true), win), writable: true, enumerable: true, configurable: true });
+        { value: Cu.exportFunction(() => new w.Promise(Cu.exportFunction(resolve => {
+            const engine = () => { try { resolve(engineSays.call(w.PublicKeyCredential)); } catch (e) { resolve(false); } };
+            if (!actor.on()) { engine(); return; }
+            actor.sendQuery("EulockPasskey:Can", {}).then(yes => { if (yes === true) resolve(true); else engine(); }, engine);
+          }, win)), win), writable: true, enumerable: true, configurable: true });
     } catch (e) {}
   }
 
@@ -128,8 +151,13 @@ export class EulockPasskeyChild extends JSWindowActorChild {
       const userId = bytesOf(user.id);
       const algs = (Array.isArray(pk.pubKeyCredParams) ? pk.pubKeyCredParams : []).filter(p => p && p.type === "public-key" && Number.isInteger(p.alg)).map(p => p.alg).slice(0, 64);
       if (!userId || !algs.includes(-7)) return null;
+      // promises eusafe could not keep are not made in its name: the engine's own function answers those
+      const blob = ext.largeBlob && typeof ext.largeBlob === "object" ? ext.largeBlob : null;
+      if (blob && blob.support === "required") return null;
+      if (ext.enforceCredentialProtectionPolicy === true && typeof ext.credentialProtectionPolicy === "string" && ext.credentialProtectionPolicy !== "userVerificationOptional") return null;
       return { challenge, rpId: text(rp.id), rpName: text(rp.name), userId, userName: text(user.name), displayName: text(user.displayName), algs,
-        exclude: ids(pk.excludeCredentials), uv: text(sel.userVerification, 32) || "preferred", credProps: ext.credProps === true };
+        exclude: ids(pk.excludeCredentials), uv: text(sel.userVerification, 32) || "preferred", credProps: ext.credProps === true,
+        prf: !!ext.prf && typeof ext.prf === "object", largeBlob: !!blob };
     }
     if (ext.appid) return null;      // an old security key's registration: the engine's business
     const allowed = Array.isArray(pk.allowCredentials) ? pk.allowCredentials : [];
@@ -145,7 +173,12 @@ export class EulockPasskeyChild extends JSWindowActorChild {
     const response = w.Object.create(kind === "create" ? w.AuthenticatorAttestationResponse.prototype : w.AuthenticatorAssertionResponse.prototype);
     own(response, "clientDataJSON", buffer(a.clientDataJSON));
     let json;
-    const results = kind === "create" && said.credProps ? { credProps: { rk: true } } : {};
+    const results = {};
+    if (kind === "create") {
+      if (said.credProps) results.credProps = { rk: true };
+      if (said.prf) results.prf = { enabled: false };
+      if (said.largeBlob) results.largeBlob = { supported: false };
+    }
     if (kind === "create") {
       own(response, "attestationObject", buffer(a.attestationObject));
       own(response, "getTransports", fn(() => plain(["internal"])));

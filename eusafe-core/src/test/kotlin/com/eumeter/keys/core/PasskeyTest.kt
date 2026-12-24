@@ -389,6 +389,50 @@ class PasskeyTest {
         assertTrue(s.state.entry(shop.uid)!!.passkeys.isEmpty())
     }
 
+    /**
+     * WHAT A SITE READS OF A PASSKEY'S MAKING, byte for byte (WebAuthn Level 3 §6.1 authenticator data, §6.5.1 attested
+     * credential data, §8.7 attestation "none"): the site id's hash, the flags, a counter of 0, eusafe's own model
+     * (2026-12-23; sixteen zeros before, which a large site read as another maker's), the id's length, the id, the key.
+     */
+    @Test fun theMakingSaysEusafesOwnModelAndVerifiedOnlyWhenToldSo() {
+        assertEquals("0b200d29-d2bb-435e-9238-e37db822e0dd", Passkeys.AAGUID_TEXT)
+        assertEquals("0b200d29d2bb435e9238e37db822e0dd", Passkeys.AAGUID.joinToString("") { "%02x".format(it) })
+        Passkeys.AAGUID.fill(9); assertEquals("a reader cannot change it for the next", 0x0b, Passkeys.AAGUID[0].toInt())
+        assertFalse("not the zeros of before", Passkeys.AAGUID.all { it == 0.toByte() })
+        for (uv in listOf(true, false)) for (backed in listOf(true, false)) {
+            val m = Passkeys.make("example.com", "Example", byteArrayOf(1, 2, 3), "anna", "Anna", uv, backed, 5L)
+            val a = m.authData
+            assertTrue(Passkeys.sha256("example.com".toByteArray()).contentEquals(a.copyOfRange(0, 32)))
+            assertEquals(0x01 or (if (uv) 0x04 else 0) or 0x08 or (if (backed) 0x10 else 0) or 0x40, a[32].toInt() and 0xff)
+            assertTrue("the counter is 0", a.copyOfRange(33, 37).all { it == 0.toByte() })
+            assertTrue(Passkeys.AAGUID.contentEquals(a.copyOfRange(37, 53)))
+            assertEquals(0, a[53].toInt()); assertEquals(Passkeys.ID_BYTES, a[54].toInt())
+            assertTrue(Passkeys.unb64(m.passkey.id)!!.contentEquals(a.copyOfRange(55, 55 + Passkeys.ID_BYTES)))
+            assertTrue(m.cose.contentEquals(a.copyOfRange(55 + Passkeys.ID_BYTES, a.size))); assertEquals(77, m.cose.size)
+            // attestation "none": {"fmt": "none", "attStmt": {}, "authData": …} in canonical CBOR, and nothing else
+            val att = m.attestationObject
+            val head = hex("a363666d74646e6f6e656761747453746d74a068617574684461746158") + byteArrayOf(a.size.toByte())
+            assertTrue(head.contentEquals(att.copyOfRange(0, head.size))); assertTrue(a.contentEquals(att.copyOfRange(head.size, att.size)))
+            // eusafe remembers whether the site was told "verified" at the making, and says nothing when it was not
+            assertEquals(uv, m.passkey.madeVerified); assertEquals(uv, m.passkey.json.has("uv"))
+        }
+    }
+
+    /** A passkey made before eusafe had a model of its own (zeros in what the site keeps, no "uv" in what eusafe keeps) signs as before: a sign-in carries neither. */
+    @Test fun aPasskeyFromBeforeSignsAsBefore() {
+        val m = make(uv = false)
+        val old = Passkey(JSONObject(m.passkey.json.toString()).also { it.remove("uv") })
+        assertTrue(old.usable); assertFalse(old.madeVerified)
+        val hash = Passkeys.sha256("client data".toByteArray())
+        for (uv in listOf(false, true)) {
+            val s = Passkeys.sign(old, hash, uv, backedUp = true)!!
+            assertEquals("a sign-in is the site's hash, the flags and the counter: no model in it", 37, s.authData.size)
+            assertEquals(0x01 or (if (uv) 0x04 else 0) or 0x08 or 0x10, s.authData[32].toInt() and 0xff)
+            val pub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(m.spki))
+            assertTrue(Signature.getInstance("SHA256withECDSA").apply { initVerify(pub); update(s.authData); update(hash) }.verify(s.signature))
+        }
+    }
+
     @Test fun whatIsPrintedOfAPasskeyIsNeverItsKey() {
         val m = make()
         val key = m.passkey.json.getString("key")

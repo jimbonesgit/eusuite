@@ -1,6 +1,7 @@
 package com.eumeter.keys.desktop
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledTonalButton
@@ -33,6 +34,7 @@ import com.eumeter.keys.core.VaultFolder
 import com.eumeter.keys.ui.EulockApp
 import com.eumeter.keys.ui.LockModel
 import com.eumeter.look.desk.euMouseBack
+import com.eumeter.keys.ui.asking
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import com.eumeter.keys.ui.IconAction
@@ -104,13 +106,14 @@ class DesktopPlatform(
     /** What the computer says of its own use ([ComputerUse]); set by the running program, null in the tests. */
     var use: (() -> com.eumeter.keys.ui.DeviceUse?)? = null
     override fun deviceUse() = use?.invoke()
-    override val staysWhenClosed: Boolean get() = bridge?.settings?.enabled == true
+    /** Closing the window leaves eusafe in the tray (SafeStay), or eubrowser may still ask it: either way "Closing the window locks it" has something to say. */
+    override val staysWhenClosed: Boolean get() = bridge?.settings?.enabled == true || SafeStay.closeHides(tray?.invoke())
     override var lockOnClose: Boolean
         get() = bridge?.settings?.lockOnClose == true
         set(on) { bridge?.update { it.copy(lockOnClose = on) } }
-    /** Where eusafe's tray icon is (null: none wanted); set by the running program (SafeStay), null in the tests. */
+    /** Where eusafe's tray icon is; set by the running program (SafeStay), null in the tests. */
     var tray: (() -> com.eumeter.desk.FamilyTray.State?)? = null
-    override val closeWords: String? get() = SafeStay.words(bridge?.settings?.staysOn == true, tray?.invoke())
+    override val closeWords: String? get() = SafeStay.words(tray?.invoke())
 
     override val fillName = "Filling in eubrowser"
     override val fillAbout = "eubrowser fills your usernames and passwords from eusafe, and offers to save new ones."
@@ -254,6 +257,7 @@ class DesktopPlatform(
     @Composable
     override fun ExtraSettings(model: LockModel) {
         bridge?.let { BridgeSection(it, quit) }
+        LockKeySection(model)
         QuickFindSection(model, open = find)
         val b = bridge; val a = ssh
         if (b != null && a != null) SshSection(model, b, a)
@@ -515,6 +519,43 @@ fun pickFileNative(title: String = "Choose the export file", exports: Boolean = 
 }
 
 /**
+ * A window of eusafe's comes to the front WITH THE KEYBOARD WHERE IT WAS IN IT. Asked of the window itself
+ * (`requestFocus()`), a window that was already up took the keyboard away from its own page: the caret left the
+ * passphrase field, and what was typed next went nowhere (seen 2026-12-23: the unlock box asked for a second time
+ * while it was up). The keyboard is asked for the part of the window that last had it.
+ */
+internal fun comeForward(window: java.awt.Window, waits: Boolean = false) {
+    window.toFront()
+    (window.mostRecentFocusOwner ?: window).requestFocus()
+    // TO THE FRONT, NOT MERELY OPEN BEHIND (Jim, 2026-12-23: "make sure things that require eusafe action bring eusafe
+    // up not just in background but bring to foreground"). GNOME refuses `toFront` from a program that does not have
+    // the keyboard; the window is asked for as a pager asks (eu-desk X11.activate, the family's way: SelfWindow), which
+    // the desktop does honour. [waits]: eusafe is asking the person something. If the window still has not got the
+    // keyboard a moment later, a notification says that eusafe is waiting and brings it up when pressed, so a
+    // question is never left behind other windows without a word. It says nothing of what is asked.
+    Thread({
+        runCatching {
+            var id: Long? = null
+            for (i in 0 until 10) { id = if (window.isShowing) com.eumeter.desk.X11.windowId(window) else null; if (id != null) break; Thread.sleep(60) }
+            id?.let { com.eumeter.desk.X11.activate(it) }
+            if (waits) {
+                Thread.sleep(1_500)
+                if (window.isShowing && !window.isFocused) Waiting.say { java.awt.EventQueue.invokeLater { comeForward(window) } }
+            }
+        }
+    }, "eusafe-forward").apply { isDaemon = true }.start()
+}
+
+/** The one notification "eusafe is waiting for you", for a question that could not come to the front; taken back once nothing waits. */
+internal object Waiting {
+    const val TITLE = "eusafe is waiting for you"
+    const val BODY = "It asks you something and could not come to the front. Press to bring it up."
+    @Volatile private var id: Long? = null
+    fun say(bring: () -> Unit) { id = runCatching { com.eumeter.desk.FamilyNotify.own("eusafe", TITLE, BODY, click = bring, replaces = id ?: 0L) }.getOrNull() ?: id }
+    fun done() { id?.let { runCatching { com.eumeter.desk.FamilyNotify.close(it) } }; id = null }
+}
+
+/**
  * An entry a family link asked for (`eu://eusafe/item/<uid or title>`, eu-desk FamilyOpen), as the model's
  * `wanted` ("item:<id>"): shown once the vault is open, so it is always behind the lock. Null for anything else.
  */
@@ -542,11 +583,18 @@ fun main(args: Array<String>) {
     // started with the computer for the SSH agent (docs/EUSAFE.md §14.26): no window. It ends at once where an eusafe
     // already runs, or where the agent was switched off since (the login entry is taken away with the switch; one left
     // behind by hand starts nothing)
+    // the lock and unlock key (docs/EUSAFE.md §14.35): one word to the running eusafe, which locks, or asks for the passphrase
+    // in its own box. Nothing is sent with it and nothing comes back but what it did. None running: this one starts, in
+    // the tray and locked, with the box.
+    val forToggle = SafeTray.ARG in args
+    if (forToggle) com.eumeter.desk.FamilySocket.ask("eusafe", SafeTray.OP)?.takeIf { it.optBoolean("ok") }?.let { println("eusafe: " + it.optString("did")); return }
     val hidden = AtLogin.ARG in args
     if (hidden && (com.eumeter.desk.FamilySocket.isRunning("eusafe") || !AtLogin.wanted(BridgeSettings.kept()))) return
     if (!forFind && Bridge.showRunning()) return
     // eubrowser started it for a login box (EulockFill.sys.mjs "Open eusafe to fill"): out of the way again once unlocked
     val forFill = "--fill" in args
+    // had this person an eusafe here before today's? Looked at before this start writes anything (TrayTold)
+    val told = TrayTold(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")).also { it.atStart() }
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusafe") { com.eumeter.look.EuTide.enabled = it }
     // this program's theme: dark unless the person chose light or the computer's (eu-look EuTheme, eu-desk ThemePref)
     com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eusafe")) { com.eumeter.desk.ThemePref.set("eusafe", it) }
@@ -565,8 +613,20 @@ fun main(args: Array<String>) {
             }
         }
         val scope = rememberCoroutineScope()
-        var visible by remember { mutableStateOf(!forFind && !hidden) }
+        var visible by remember { mutableStateOf(!forFind && !hidden && !forToggle) }
+        // the small unlock box (SafeTray): asked for (the tray's Unlock…, the key); showing; how many times shown (each starts it empty)
+        var unlockWanted by remember { mutableStateOf(forToggle) }
+        var unlocking by remember { mutableStateOf(false) }
+        var unlockShown by remember { mutableStateOf(0) }
+        // asked for by another program (eubrowser, ssh, the terminal command), not by the person at the tray: where it has
+        // to be the whole window (no passphrase here), that window goes away again once unlocked
+        var unlockForOther by remember { mutableStateOf(false) }
+        // A QUESTION FOR THE PERSON (Asks) comes in a small window of its own while eusafe's window is not up, and to the
+        // front either way; how many times one was raised
+        var askRaised by remember { mutableStateOf(0) }
         var raised by remember { mutableStateOf(0) }
+        val askUp: () -> Unit = { if (visible) raised++ else askRaised++ }
+        val unlockUp: () -> Unit = { if (visible) raised++ else { unlockForOther = true; unlockWanted = true } }
         // quick find: asked for (by the key, or in settings); showing; how many times it was shown (each starts it afresh)
         var findWanted by remember { mutableStateOf(forFind) }
         var finding by remember { mutableStateOf(false) }
@@ -579,7 +639,7 @@ fun main(args: Array<String>) {
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.
         remember {
-            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + "find" + com.eumeter.common.SealedCarry.ASK) { op, req ->
+            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + "find" + SafeTray.OP + com.eumeter.common.SealedCarry.ASK) { op, req ->
                 val runner = model.protect?.runner
                 if (runner != null) com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.keys.ui.ProtectSwitches.offers(runner) {
                     if (runner.deviceId.isNotEmpty()) Thread({ runCatching { runner.runDue() } }, "eusafe-protect-soon").apply { isDaemon = true }.start()
@@ -596,14 +656,18 @@ fun main(args: Array<String>) {
                 }
                 // the quick-find key's command: nothing of the vault is asked or answered, only the small window shown
                 if (op == "find") { findWanted = true; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
+                // the lock and unlock key's command: it can lock, or make eusafe ask in its own box, and nothing else (SafeTray.asked)
+                if (op == SafeTray.OP) return@FamilySocket SafeTray.asked(model,
+                    lock = { javax.swing.SwingUtilities.invokeLater { model.lock() } }, ask = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } })
                 if (op == "show") { awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
         }
         val bridge = remember {
             Bridge(model, DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"), Bridge.defaultSocket(),
-                raise = { awayAfter = false; visible = true; raised++ },
-                // brought up from out of sight only to be unlocked: it goes back there once it is (a window that was open stays)
-                raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ }).also { b ->
+                raise = askUp,
+                // locked and out of sight: the small unlock box, and no window (a window that was open asks on its own page)
+                raiseToUnlock = unlockUp,
+                show = { awayAfter = false; visible = true; raised++ }).also { b ->
                 // The bridge that couldn't start is said (eubrowser then finds no eusafe, with nothing here to explain it).
                 runCatching { b.start() }.onFailure { e ->
                     if (b.settings.enabled) model.fail("eubrowser can't reach eusafe just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.")
@@ -611,39 +675,61 @@ fun main(args: Array<String>) {
                 platform.bridge = b
                 platform.find = { findWanted = true }
                 // SSH (§14.21): there only once switched on. Asked while out of sight, the window comes up for the question.
-                val agent = SshAgent(model, raise = { visible = true; raised++ }, raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ })
+                val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp)
                 platform.ssh = agent
                 if (b.settings.sshAgent) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 // a secret for a command (§14.27): there only once switched on; every call is a question in this window
-                val door = SecretDoor(model, raise = { visible = true; raised++ }, raiseToUnlock = { if (!visible) awayAfter = true; visible = true; raised++ },
+                val door = SecretDoor(model, raise = askUp, raiseToUnlock = unlockUp,
                     switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." })
                 platform.door = door
                 if (b.settings.terminal) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
             }
         }
-        // WITH ITS WINDOW CLOSED EUSAFE IS IN THE TRAY, OR IT IS NOT RUNNING (SafeStay; docs/FAMILY_UI.md §22). Wanted
-        // exactly while something the person switched on needs eusafe to stay (eubrowser's filling, the SSH agent, the
-        // terminal command). A window that would be out of sight without the icon comes back; the short stay after a
-        // quick find started by the key alone (below: until the copy is cleared, then it ends) is not that.
+        // WITH ITS WINDOW CLOSED EUSAFE IS IN THE TRAY, OR IT IS NOT RUNNING (SafeStay; docs/FAMILY_UI.md §22). Its icon is
+        // there for as long as eusafe runs and shows whether the vault is locked (SafeTray; Jim, 2026-12-23: "icon always
+        // showing"). A window that would be out of sight without the icon comes back; the short stay after a quick find
+        // started by the key alone on a desktop with no tray (below: until the copy is cleared, then it ends) is not that.
         var trayState by remember { mutableStateOf<com.eumeter.desk.FamilyTray.State?>(null) }
-        val staysNow = SafeStay.closeHides(bridge.settings.staysOn, trayState)
+        val staysNow = SafeStay.closeHides(trayState)
         val staysRef = androidx.compose.runtime.rememberUpdatedState(staysNow)
         val stay = remember {
             com.eumeter.desk.StayTray("eusafe", mark = { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) },
                 onOpen = { javax.swing.SwingUtilities.invokeLater { awayAfter = false; visible = true; raised++ } },
                 onQuit = { javax.swing.SwingUtilities.invokeLater { platform.quit() } },
-                hidden = { !visible && !finding && !findWanted && !(forFind && !staysRef.value) },
+                hidden = { !visible && !finding && !findWanted && !unlocking && !unlockWanted && !model.asking && !(forFind && !staysRef.value) },
                 note = { System.err.println("eusafe $it") },
                 onState = { s -> javax.swing.SwingUtilities.invokeLater { trayState = s } },
                 // at login the desktop's tray may come after eusafe
                 firstMs = if (hidden) 60_000 else 5_000)
         }
         platform.tray = { trayState }
-        LaunchedEffect(bridge.settings.staysOn) { val on = bridge.settings.staysOn; withContext(Dispatchers.IO) { stay.set(on) } }
+        // THE ICON SAYS THE STATE, AND ONLY THE MODEL'S OWN (SafeTray.state: is the key in memory), in one lane (SafeTray.follow)
+        LaunchedEffect(stay) {
+            val mark = withContext(Dispatchers.IO) { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) }
+            SafeTray.follow(model, stay, mark,
+                onUnlock = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } },
+                onLock = { javax.swing.SwingUtilities.invokeLater { model.lock() } })
+        }
+        // THE UNLOCK ASKED FOR FROM OUTSIDE THE WINDOW (the tray's Unlock…, the key): the small box, where this computer has
+        // a passphrase and the window is not up; else the window's own locked page (one place asks, never two). The box
+        // goes the moment the vault is open, the window comes up, or there is nothing left to unlock.
+        val safeNow = SafeTray.state(model.screen, model.keyHeld)
+        LaunchedEffect(safeNow, unlockWanted, visible, model.hasTyped, model.pinDead) {
+            if (unlockWanted && safeNow != SafeState.STARTING) {
+                unlockWanted = false
+                when {
+                    safeNow == SafeState.UNLOCKED -> Unit
+                    SafeTray.asksInBox(safeNow, visible, model.hasTyped && !model.pinDead) -> { model.front(); unlocking = true; unlockShown++ }
+                    else -> { awayAfter = unlockForOther && !visible; visible = true; raised++ }
+                }
+                unlockForOther = false
+            }
+            if (unlocking && !SafeTray.asksInBox(safeNow, visible, model.hasTyped && !model.pinDead)) unlocking = false
+        }
         androidx.compose.runtime.DisposableEffect(Unit) {
             // what shows of it, and its own Quit, for whoever asks on the family socket (euinstaller, for an update that waits)
-            com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = visible || finding, tray = stay.up) }
+            com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = visible || finding || unlocking || model.asking, tray = stay.up) }
             com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { platform.quit() } }
             onDispose { stay.close() }
         }
@@ -651,7 +737,7 @@ fun main(args: Array<String>) {
         // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
         LaunchedEffect(model.screen) {
             if (awayAfter && model.screen !is LockModel.Screen.Loading) {
-                if (model.screen is LockModel.Screen.Open && staysNow && model.wanted == null && model.pairAsk == null && model.sshAsk == null && model.secretAsk == null) visible = false
+                if (model.screen is LockModel.Screen.Open && staysNow && model.wanted == null && !model.asking) visible = false
                 if (model.screen !is LockModel.Screen.Locked) awayAfter = false
             }
         }
@@ -681,7 +767,7 @@ fun main(args: Array<String>) {
             onPreviewKeyEvent = { model.touched(); quickKeys.door?.invoke(it) ?: false },
             state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(520.dp, 430.dp)),
         ) {
-            LaunchedEffect(findShown) { if (findShown > 0) { window.toFront(); window.requestFocus() } }
+            LaunchedEffect(findShown) { if (findShown > 0) comeForward(window) }
             // losing the front is closing: a small window left open behind others would be a list of names on show
             androidx.compose.runtime.DisposableEffect(window) {
                 val l = object : java.awt.event.WindowAdapter() { override fun windowLostFocus(e: java.awt.event.WindowEvent?) { finding = false } }
@@ -696,13 +782,53 @@ fun main(args: Array<String>) {
                 }
             }
         }
+        Window(
+            onCloseRequest = { unlocking = false }, visible = unlocking, title = "Unlock eusafe", alwaysOnTop = true, resizable = false,
+            icon = painterResource("eusafe-icon.png"),
+            state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(440.dp, 232.dp)),
+        ) {
+            LaunchedEffect(unlockShown) { if (unlockShown > 0) comeForward(window, waits = true) }
+            com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
+                com.eumeter.keys.ui.EuLockTheme {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        if (unlocking) UnlockBox(model, unlockShown, cancel = { unlocking = false },
+                            inWindow = { unlocking = false; awayAfter = false; visible = true; raised++ })
+                    }
+                }
+            }
+        }
+        // A QUESTION, WITH EUSAFE'S WINDOW NOT UP: a small window with the question and its answers and nothing else, in
+        // front, over the program that asked. Closed by its ✕, the answer is no.
+        val askBox = model.asking && !visible
+        Window(
+            onCloseRequest = {
+                model.pairAsk?.let { model.pairAsk = null; it.answer.complete(false) }; model.passkeyAsk?.let { model.passkeyAsk = null; it.answer.complete(false) }
+                model.sshAsk?.let { model.sshAsk = null; it.answer.complete(false) }; model.secretAsk?.let { model.secretAsk = null; it.answer.complete(false) }
+                model.fillAsk?.let { model.fillAsk = null; it.answer.complete(false) }
+            },
+            visible = askBox, title = "eusafe asks", alwaysOnTop = true, icon = painterResource("eusafe-icon.png"),
+            onPreviewKeyEvent = { model.touched(); false },
+            state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(560.dp, 520.dp)),
+        ) {
+            LaunchedEffect(askRaised, askBox) { if (askBox) comeForward(window, waits = true) }
+            com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
+                com.eumeter.keys.ui.EuLockTheme {
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        if (askBox) com.eumeter.keys.ui.Asks(model)
+                    }
+                }
+            }
+        }
+        // nothing waits on the person any more: the "eusafe is waiting" notification, if one was needed, is taken back
+        LaunchedEffect(model.asking, unlocking) { if (!model.asking && !unlocking) Waiting.done() }
+        // the six figures of a hand-over have arrived and are to be typed here: the window, to the front
+        LaunchedEffect(model.handHave) { if (model.handHave == LockModel.HandHave.Typing) { visible = true; raised++ } }
         // the idle lock counts with no window to count in, too
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); model.tick() } }
         Window(
-            // CLOSING THE WINDOW QUITS. Only while eubrowser may fill from eusafe (or the SSH agent or the terminal
-            // command is on) AND eusafe's icon is in the tray does closing put the window away and eusafe go on, there,
-            // locking by its own rules (or at once, where the person set that). Until 2026-12-23 it went on with
-            // nothing on screen at all (SafeStay).
+            // CLOSING THE WINDOW puts it away and eusafe goes on in the tray, in the state it is in, locking by its own
+            // rules (or at once, where the person set that): but only while its icon really is in the tray. Where no
+            // icon can show, closing QUITS. Until 2026-12-23 it could go on with nothing on screen at all (SafeStay).
             onCloseRequest = {
                 awayAfter = false   // (closed instead of unlocked: opened again later, it is the person's window and stays)
                 if (staysNow) { if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false }
@@ -723,11 +849,20 @@ fun main(args: Array<String>) {
                 val l = object : java.awt.event.WindowAdapter() { override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { model.front(); model.tick() } }
                 window.addWindowFocusListener(l); onDispose { window.removeWindowFocusListener(l) }
             }
-            LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; window.toFront(); window.requestFocus() } }
+            LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; comeForward(window, waits = model.asking || model.screen !is LockModel.Screen.Open) } }
             // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+            // someone who had eusafe before is told once what closing does now, in the window, until they put it away (TrayTold)
+            var change by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(visible, trayState) { if (visible && change == null && told.due) change = TrayTold.words(trayState, bridge.settings.staysOn) }
+            val changeSeen = { change = null; told.said() }
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 // the mouse's back button goes back, as in the family's other windows (2026-12-23: it did nothing here)
-                androidx.compose.material3.Surface(Modifier.euMouseBack { model.keys.back?.let { it(); true } ?: false }, color = androidx.compose.material3.MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) } }
+                androidx.compose.material3.Surface(Modifier.euMouseBack { model.keys.back?.let { it(); true } ?: false }, color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                    androidx.compose.foundation.layout.Box {
+                        com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) }
+                        change?.let { com.eumeter.look.EuChip(it, onDismiss = changeSeen, modifier = Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 24.dp), action = "OK", onAction = changeSeen, lines = 4) }
+                    }
+                }
             }
         }
     }
@@ -741,7 +876,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     if (s.enabled) {
         if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")
         else Hint("Click a login box in eubrowser and pick the login. Signing in somewhere new offers to save it here. Logins come only while " +
-            "eusafe is unlocked; with its window closed it stays ready in the tray, where its icon has Open and Quit, and it locks by itself as set under This computer.")
+            "eusafe is unlocked; with its window closed it stays ready in the tray, where its icon says whether it is locked and has Unlock, Lock now, Open and Quit. It locks by itself as set under This computer.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
         SwitchRow("Suggest a password in new-password boxes", s.suggest,

@@ -373,6 +373,15 @@ class LockModel(
     var wanted by mutableStateOf<String?>(null)
 
     @Volatile private var session: VaultSession? = null
+        set(v) { field = v; keyHeld = v != null }
+    /**
+     * THE VAULT'S KEY IS IN MEMORY NOW (2026-12-23): true from the moment an unlock puts the vault in place until the
+     * lock's wipe has taken it, which is a moment AFTER the page says locked when vault work was still running. What
+     * shows the state outside the window (the computer's tray icon and its menu, docs/EUSAFE.md §14.35) reads this
+     * and never the page: it must not say "locked" while the key is here, nor "unlocked" once it is gone. Set in
+     * one place only, where [session] itself is set.
+     */
+    var keyHeld by mutableStateOf(false); private set
     private val mutex = Mutex()
     private var lastActive = clock()
     /** When it went out of sight; null while it is in sight. (Read by the grace's timer on another thread.) */
@@ -2533,7 +2542,12 @@ class LockModel(
      * cleaned, and only shown. [prove]: the person must be checked now ([Reconfirm]); [sign]: a sign-in, not a new passkey.
      */
     class PasskeyAsk(val from: String, val site: String, val siteName: String, val account: String, val into: String?, val prove: Boolean, val sign: Boolean,
-        val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
+        val answer: kotlinx.coroutines.CompletableDeferred<Boolean>,
+        /** A sign-in the site only PREFERS checked, with a passkey that was made unchecked: the person may sign in without the proof, and is told what that means. */
+        val mayWeak: Boolean = false) {
+        /** The person chose to sign in without the proof ([mayWeak]); the signature then says "not verified", which is the truth. */
+        @Volatile var weak: Boolean = false
+    }
     var passkeyAsk by mutableStateOf<PasskeyAsk?>(null)
 
     /**

@@ -159,7 +159,8 @@ data class BridgeSettings(
  *    passkeys for exactly that site id, never a key. A passkey is MADE only
  *    on the person's yes in eusafe's own window. "User verified" is said only
  *    when eusafe itself checked the person within [Passkeys.UV_FRESH_MS];
- *    where the site requires it and that is not so, eusafe's window asks.
+ *    where the site requires OR PREFERS it and that is not so, eusafe's window
+ *    asks, and nothing is made without the proof (2026-12-23, §14.37).
  *
  * On Linux any program running as you could talk to it while eusafe is
  * unlocked, just as it could read your keystrokes (docs/EUSAFE.md §2).
@@ -175,6 +176,8 @@ class Bridge(
     private val raise: () -> Unit,
     /** Brought forward only to be unlocked for eubrowser: the window may go out of the way again after. */
     private val raiseToUnlock: () -> Unit = raise,
+    /** The browser's "Open eusafe": the whole window. ([raise] is for a question, which may come in a small window of its own.) */
+    private val show: () -> Unit = raise,
 ) {
     private val file get() = File(configDir, "bridge.json")
     /** Seen live by its page in Settings: a browser allowed meanwhile shows there at once. */
@@ -297,7 +300,7 @@ class Bridge(
 
     fun handle(req: JSONObject, peer: () -> String? = { null }): JSONObject {
         val op = req.optString("op")
-        if (op == "show") { raise(); return ok() }
+        if (op == "show") { show(); return ok() }
         val s = settings
         if (op == "status") return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
             .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
@@ -869,8 +872,28 @@ class Bridge(
 
     private fun challenge(req: JSONObject): ByteArray? = (req.opt("challenge") as? String)?.let { Passkeys.unb64(it) }?.takeIf { it.size in 16..1024 }
 
-    /** "required", or anything else: only "required" makes eusafe ask; the flag itself is never set from this word. */
-    private fun uvRequired(req: JSONObject) = req.opt("uv") == "required"
+    /**
+     * What the site said about checking the person (WebAuthn Level 3 §5.8.6, UserVerificationRequirement): "required",
+     * "discouraged", and everything else is "preferred", which is also what the standard reads when nothing is said
+     * (§5.4.4, §5.5). Until 2026-12-23 only "required" made eusafe ask. Google and most large sites say "preferred":
+     * a passkey made then, with nobody checked in the last two minutes, was made "not verified", and the site
+     * rightly kept asking for the password beside it (Jim's first one). Now eusafe asks for the proof whenever the
+     * site requires OR prefers it; only "discouraged" skips it. THE FLAG ITSELF IS NEVER SET FROM THIS WORD: only
+     * from [LockModel.provedWithin].
+     */
+    private fun uvWanted(req: JSONObject): String = when (req.opt("uv")) { "required" -> "required"; "discouraged" -> "discouraged"; else -> "preferred" }
+
+    /** When the person answered no (or nothing) to a passkey question, by site id: a page cannot keep the question coming. */
+    private val passkeyNos = HashMap<String, ArrayDeque<Long>>()
+    @Volatile internal var passkeyClock: () -> Long = { System.currentTimeMillis() }
+    private fun saidNo(rpId: String) = synchronized(passkeyNos) { passkeyNos.getOrPut(rpId) { ArrayDeque() }.addLast(passkeyClock()); if (passkeyNos.size > 64) passkeyNos.remove(passkeyNos.keys.first()) }
+    /** [PASSKEY_NOS] answers of no for this site within [PASSKEY_NO_MS]: not asked again until the oldest is that old. Said once in eusafe. */
+    private fun askedEnough(rpId: String): Boolean = synchronized(passkeyNos) {
+        val q = passkeyNos[rpId] ?: return false
+        while (q.isNotEmpty() && passkeyClock() - q.first() !in 0..PASSKEY_NO_MS) q.removeFirst()
+        if (q.isEmpty()) { passkeyNos.remove(rpId); return false }
+        (q.size >= PASSKEY_NOS).also { if (it) model.notice = "eusafe is not asking about a passkey for $rpId again for a few minutes: the question was answered no $PASSKEY_NOS times." }
+    }
 
     private fun clientName(req: JSONObject): String {
         val h = hash(req.optString("token"))
@@ -915,10 +938,18 @@ class Bridge(
         val id = (req.opt("id") as? String)?.takeIf { Passkeys.isId(it) } ?: return err("bad request")
         val state = model.openState() ?: return locked("eubrowser asks to sign in to ${site.rpId} with a passkey. Unlock to continue.")
         val held = Passkeys.forSite(state, site.rpId, ids(req, "allow")).firstOrNull { it.passkey.id == id } ?: return err("no-such-passkey")
-        if (uvRequired(req) && !model.provedWithin(Passkeys.UV_FRESH_MS)) {
-            val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, held.passkey.rpName, held.passkey.account, null, prove = true, sign = true, answer = it) } ?: return err("busy")
-            if (!yes) return err("declined")
-            if (!model.provedWithin(Passkeys.UV_FRESH_MS)) return err("declined")
+        // THE PROOF, where the site requires or prefers one and nobody was checked in the last two minutes: asked in
+        // eusafe's own window, which comes to the front. No proof, no signature. The one way round it: a site that only
+        // PREFERS the check, and a passkey that was made unchecked (so the site took it that way): the person may then
+        // choose, in that window, to sign in without, told that the site will ask for the password too.
+        val want = uvWanted(req)
+        if (want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)) {
+            if (askedEnough(site.rpId)) return err("declined")
+            val mayWeak = want == "preferred" && !held.passkey.madeVerified
+            var shown: LockModel.PasskeyAsk? = null
+            val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, held.passkey.rpName, held.passkey.account, null, prove = true, sign = true, answer = it, mayWeak = mayWeak).also { a -> shown = a } } ?: return err("busy")
+            if (!yes) { saidNo(site.rpId); return err("declined") }
+            if (!model.provedWithin(Passkeys.UV_FRESH_MS) && !(mayWeak && shown?.weak == true)) return err("declined")
         }
         // (the vault may have locked while the window asked)
         if (model.openState() == null) return err("declined")
@@ -947,10 +978,14 @@ class Bridge(
         val state = model.openState() ?: return locked("eubrowser asks to make a passkey for ${site.rpId}. Unlock to continue.")
         val exclude = ids(req, "exclude").toSet()
         val home = Passkeys.home(state, site.rpId, userName)
-        val prove = uvRequired(req) && !model.provedWithin(Passkeys.UV_FRESH_MS)
+        // A passkey is NEVER made weaker than the site asked without a word: where the site requires or prefers the
+        // check, it is made only with the proof ("user verified", the truth); without the proof, nothing is made.
+        val want = uvWanted(req)
+        if (askedEnough(site.rpId)) return err("declined")
+        val prove = want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)
         val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, rpName, userName.ifBlank { shown }, home?.current?.title?.ifBlank { site.rpId }, prove, sign = false, answer = it) } ?: return err("busy")
-        if (!yes) return err("declined")
-        if (uvRequired(req) && !model.provedWithin(Passkeys.UV_FRESH_MS)) return err("declined")
+        if (!yes) { saidNo(site.rpId); return err("declined") }
+        if (want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)) return err("declined")
         val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
         var made: Passkeys.Made? = null
         val saved = try {
@@ -1028,6 +1063,9 @@ class Bridge(
         const val CANDIDATE_MS = 30 * 60_000L
         /** The most identities or cards one list carries. */
         const val MAX_FORM_ROWS = 25
+        /** A passkey question answered no this many times for one site within [PASSKEY_NO_MS] is not asked again until then. */
+        const val PASSKEY_NOS = 3
+        const val PASSKEY_NO_MS = 5 * 60_000L
         /** The most passkeys one list carries, and the most ids read from a site's allow or exclude list. */
         const val MAX_PASSKEY_ROWS = 25
         const val MAX_PASSKEY_IDS = 256

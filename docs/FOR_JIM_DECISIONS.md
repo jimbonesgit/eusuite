@@ -166,6 +166,34 @@ vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mo
 9. Health extras: cards and passports about to expire.
 10. Not for us unless you say: masked email, virtual cards, business single sign-on.
 
+**B18. eusafe in the tray, locked or unlocked** (23 December; built on the computer, docs/EUSAFE.md §14.35;
+say "fine" or name the number):
+1. Answered 23 December: none of the three signs (dot, ring, tick). Built as you said: locked is the mark as it
+   is, unlocked is the same mark with its arc of dots flipped about its right foot, as a padlock's shackle swings
+   round. Nothing added. [The sheet](marks/eusafe-tray-states.png) shows it at 16, 22, 24 and 32 points. Two
+   things to correct if you want: the open padlock is wider, so it is drawn about a fifth smaller to fit the
+   square; and at a bar's small sizes its dots are thickened so they do not break up.
+2. The key is off until you choose it in Settings, as quick find's is, because it writes the computer's keyboard
+   settings. Its default is Super+Shift+L (beside the desktop's Super+L, which locks the screen). Keep it off by
+   default with that combination? I recommend yes.
+3. On the phone there is no quick lock outside the app: eusafe locks 30 seconds after you leave it, after its idle
+   time, and by "Lock now" in home's gear menu; it has no notification and no quick-settings tile. Do you want a
+   quick-settings tile "Lock eusafe" (it shows locked or unlocked and a tap locks; unlocking stays in the app,
+   with the fingerprint)? It adds no permission and no notification. I recommend yes, as a small next piece;
+   nothing was built on the phone today.
+4. Built since, by your word that what needs you must come to the front: eubrowser, ssh and the terminal command,
+   finding eusafe locked, bring the small unlock box, and each question (allow a browser, a passkey, an SSH key,
+   a secret for a command, a fill that asks) comes in a small window of its own over what you were in, with the
+   keyboard. Where the desktop refuses, a notification "eusafe is waiting for you" brings it up when pressed. Is
+   that notification wanted, or should eusafe then only wait? I recommend keeping it: a question nobody sees
+   runs out and the login or the command fails without a word.
+5. Closing the window leaves eusafe in the tray as it was, so an unlocked eusafe stays unlocked (your words: a
+   quick option to lock or unlock as the user desires), until its idle time, the screen lock or sleep. The idle
+   time counts any use of the computer, so while you work it stays open. "Closing the window locks it" is a
+   switch in Settings, off. Should it be on by default for someone with eubrowser's filling, the SSH agent and
+   the terminal command all off (for them an unlocked eusafe with no window serves only quick find)? I recommend
+   yes; it is off for everyone as built.
+
 **B19. eusafe and eusync between your phone and computer** (23 December, after the hand-over that needed three
 pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
 1. A password you change is not sent at once: eusafe has never asked eusync on a save. It leaves with eusync's
@@ -189,6 +217,28 @@ pressed syncs; fixed, docs/EUSAFE.md §14.36; say "fine" or name the number):
    each unlock so the other device's change is fetched when you open it; quiet where eusync is absent or carries
    no record (docs/EUSAFE.md §14.38). 2 stays as it is. 3 yes, built, in debug builds only
    (docs/EUSYNC_SPEC.md §16).
+
+**B20. eusafe's passkeys: made checked, and eusafe's own name** (23 December, after your Google passkey showed as
+"iCloud Keychain … can only be used with a password"; built on the computer, docs/EUSAFE.md §14.37; say "fine" or
+name the number):
+1. eusafe now tells sites which model made a passkey, with a value of its own
+   (`0b200d29-d2bb-435e-9238-e37db822e0dd`), in place of zeros that a site read as another maker's. Sites take the
+   name and icon they show from a public list on GitHub (passkeydeveloper/passkey-authenticator-aaguids). Until
+   eusafe is in it, a site shows a generic word or "unknown". Getting in means a public pull request under the
+   project's name with three things: that value, the name "eusafe", and a small icon in light and dark (the
+   mark is yours, so the icon needs your word). Nothing was sent. Shall it be proposed, and with which icon? I
+   recommend yes, with the mark as it is, after you have made a passkey with this build and seen it work.
+2. Where a site only prefers that you are checked and you do not type the passphrase, eusafe makes no passkey
+   at all (before, it made one that then needed your password, without saying so). Keep that? I recommend yes.
+3. A passkey from before today (yours for Google) can still sign in without the passphrase where the site only
+   prefers the check: the box offers "Sign in without the check" and says the site will ask for your password
+   as well. Keep that way round, or always ask the passphrase? I recommend keeping it until you have remade
+   that passkey; it can go afterwards.
+4. Each sign-in with a passkey now asks your passphrase in the small box, unless you unlocked or typed it in
+   the last two minutes. Is two minutes right? Longer is fewer boxes and a weaker "checked". I recommend two
+   minutes on the computer; on the phone the fingerprint makes it a touch.
+5. Passkeys in a page's own autofill list (the kind that appears in the username field) are not eusafe's yet:
+   the site's "sign in with a passkey" button is. Build it next? I recommend yes, after the phone.
 
 **B21. Filling on the phone** (23 December, rebuilt after it failed on your phone; docs/EUSAFE.md §14.39; say
 "fine" or name the number):

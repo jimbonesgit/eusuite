@@ -123,6 +123,24 @@ class StayTrayTest {
         waitFor("Open ran") { opens.get() == 1 }
         menu.Event(2, "clicked", Variant(0), UInt32(0))
         waitFor("Quit ran") { quits.get() == 1 }
+        // a program with a state to show: its picture, its words and its own lines above Open and Quit, told to the desktop
+        val item = c.getRemoteObject(w.got[0], FamilyTray.ITEM_PATH, Properties::class.java)
+        fun bytes(v: Any?): ByteArray = when (v) { is ByteArray -> v; is List<*> -> ByteArray(v.size) { (v[it] as Number).toByte() }; is Array<*> -> ByteArray(v.size) { (v[it] as Number).toByte() }; else -> error("not bytes") }
+        fun iconOf(p: Properties) = bytes((p.GetAll(FamilyTray.SNI)["IconPixmap"]!!.value as List<*>)[0].let { if (it is Array<*>) it[2] else (it as Pixmap).argb })
+        fun icon() = iconOf(item)
+        val plain = icon()
+        val other = TrayMark.pixmaps(BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB).also { g -> for (y in 8 until 56) for (x in 8 until 20) g.setRGB(x, y, 0xFFFFA040.toInt()) })
+        t.picture(other); t.tooltip("eutest: on"); t.lines(listOf(FamilyTray.Item.Line("eutest is on"), FamilyTray.Item.Action("Turn off") { quits.addAndGet(10) }))
+        waitFor("the picture changed") { !icon().contentEquals(plain) && icon().contentEquals(other[0].argb) }
+        assertEquals(5, menu.GetLayout(0, -1, emptyList()).b.children.size)
+        assertEquals("eutest is on", menu.GetProperty(1, "label").value); assertEquals(false, menu.GetProperty(1, "enabled").value)
+        assertEquals("Turn off", menu.GetProperty(2, "label").value); assertEquals("separator", menu.GetProperty(3, "type").value)
+        assertEquals("Open eutest", menu.GetProperty(4, "label").value); assertEquals("Quit eutest", menu.GetProperty(5, "label").value)
+        menu.Event(2, "clicked", Variant(0), UInt32(0)); waitFor("the program's own line ran") { quits.get() == 11 }
+        // switched off and on again, the state's picture is still what shows (never the plain mark by mistake)
+        t.set(false); t.set(true); waitFor("back in the tray") { t.up && w.got.size == 2 }
+        val again = c.getRemoteObject(w.got[1], FamilyTray.ITEM_PATH, Properties::class.java)
+        assertTrue(iconOf(again).contentEquals(other[0].argb))
         // switched off: the icon leaves, and closing quits again
         t.set(false)
         assertNull(t.state); assertFalse(t.closeHides)

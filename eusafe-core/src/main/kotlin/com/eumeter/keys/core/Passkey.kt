@@ -53,6 +53,11 @@ class Passkey(val json: JSONObject) {
     val used: Long get() = json.optLong("used", 0)
     /** A sign-in that names no account can find it. Every passkey eusafe makes is. */
     val discoverable: Boolean get() = json.optBoolean("disc", true)
+    /**
+     * The site was told "user verified" when this passkey was made (eusafe had checked the person, [Passkeys.UV_FRESH_MS]).
+     * Not said for one made before 2026-12-23 or brought in from elsewhere: unknown, read as no.
+     */
+    val madeVerified: Boolean get() = json.optBoolean("uv", false)
     /** The statement that put it on the entry ([PasskeySet]). */
     val at: Long get() = json.optLong("at", 0)
     val by: String get() = json.optString("by")
@@ -134,10 +139,18 @@ object Passkeys {
     /** What eusafe can make, in its order of preference; the site's own order among these decides. */
     val OFFERED = listOf(ES256)
     /**
-     * The model of authenticator a site is told: sixteen zero bytes, which is "not said". With attestation "none"
-     * (below) a site learns that a passkey was made and that it syncs, and not whose program made it.
+     * THE MODEL OF AUTHENTICATOR A SITE IS TOLD (WebAuthn §6.5.1, the AAGUID): eusafe's own, one fixed value made
+     * once at random (2026-12-23) and the same in every eusafe on every device. Until that day it was sixteen zero
+     * bytes, "not said", and a large site read the zeros of a passkey that syncs as another maker's (Jim's first
+     * passkey was listed as "iCloud Keychain"). It says "eusafe", as every password manager's says which manager;
+     * it is shared by everyone who uses eusafe, so it says nothing of who, which device or which vault. The
+     * attestation stays "none" (below): eusafe still proves nothing about itself, and a site may not rely on the
+     * value. A passkey made before keeps working: a site read the value once, at the making, and a sign-in does
+     * not carry it.
      */
-    val AAGUID = ByteArray(16)
+    const val AAGUID_TEXT = "0b200d29-d2bb-435e-9238-e37db822e0dd"
+    /** [AAGUID_TEXT] as its sixteen bytes; a fresh array at every reading, so nothing can change it for the next. */
+    val AAGUID: ByteArray get() = AAGUID_TEXT.replace("-", "").let { h -> ByteArray(16) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() } }
     /** A credential id eusafe makes: 32 random bytes. One it brings in from elsewhere may be up to [MAX_ID]. */
     const val ID_BYTES = 32
     const val MAX_ID = 1023
@@ -300,6 +313,7 @@ object Passkeys {
         val json = try {
             JSONObject().put("id", b64(id)).put("rp", rpId).put("rpName", clean(rpName)).put("uh", b64(userHandle))
                 .put("user", clean(userName)).put("name", clean(displayName)).put("alg", ES256).put("key", b64(pkcs8)).put("created", now).put("disc", true)
+                .also { if (uv) it.put("uv", true) }
         } finally { pkcs8.fill(0) }
         return Made(Passkey(json), auth, attestationObject(auth), cose, pair.public.encoded)
     }

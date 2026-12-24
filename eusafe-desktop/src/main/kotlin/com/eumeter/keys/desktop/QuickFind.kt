@@ -144,48 +144,25 @@ class QuickKeys { var door: ((KeyEvent) -> Boolean)? = null }
  * when the person presses the button (three `gsettings` calls, nothing of the vault in them) and removes again.
  * Elsewhere the command is shown, to be given a key in that desktop's settings.
  */
-class FindShortcut(private val run: (List<String>) -> String? = ::runTool, private val desktop: String = System.getenv("XDG_CURRENT_DESKTOP").orEmpty()) {
-    val gnome: Boolean get() = desktop.split(':').any { it.equals("GNOME", true) || it.equals("ubuntu", true) } && run(listOf("gsettings", "--version")) != null
-
-    private fun list(): List<String>? = run(listOf("gsettings", "get", SCHEMA, "custom-keybindings"))?.let { out -> Regex("'([^']+)'").findAll(out).map { it.groupValues[1] }.toList() }
-
-    /** The keys eusafe's shortcut has now, as the desktop writes them ("<Control><Shift>space"); null: there is none. */
-    fun bound(): String? {
-        if (list()?.contains(PATH) != true) return null
-        return run(listOf("gsettings", "get", "$ITEM:$PATH", "binding"))?.trim()?.trim('\'')?.takeIf { it.isNotEmpty() }
-    }
-
+class FindShortcut(run: (List<String>) -> String? = ::runTool, desktop: String = System.getenv("XDG_CURRENT_DESKTOP").orEmpty()) : GnomeKey(PATH, "eusafe quick find", run, desktop) {
     /** Give eusafe's quick find [binding]; the other custom shortcuts stay as they are. False: the desktop refused. */
-    fun set(command: String = command(), binding: String = BINDING): Boolean {
-        val have = list() ?: return false
-        val ok = run(listOf("gsettings", "set", "$ITEM:$PATH", "name", "eusafe quick find")) != null &&
-            run(listOf("gsettings", "set", "$ITEM:$PATH", "command", command)) != null &&
-            run(listOf("gsettings", "set", "$ITEM:$PATH", "binding", binding)) != null
-        if (!ok) return false
-        return PATH in have || run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", (have + PATH).joinToString(", ", "[", "]") { "'$it'" })) != null
-    }
-
-    fun remove(): Boolean {
-        val have = list() ?: return false
-        if (PATH !in have) return true
-        val rest = have - PATH
-        val ok = run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", if (rest.isEmpty()) "@as []" else rest.joinToString(", ", "[", "]") { "'$it'" })) != null
-        for (k in listOf("name", "command", "binding")) run(listOf("gsettings", "reset", "$ITEM:$PATH", k))
-        return ok
-    }
+    fun set(command: String = command(), binding: String = BINDING): Boolean = give(command, binding)
 
     companion object {
-        const val SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
-        const val ITEM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
+        const val SCHEMA = GnomeKey.SCHEMA
+        const val ITEM = GnomeKey.ITEM
         const val PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/eusafe-find/"
         const val BINDING = "<Control><Shift>space"
         const val BINDING_WORDS = "Ctrl+Shift+Space"
 
         /** What a key is given: this program as it was started, with `--find`. */
-        fun command(): String {
+        fun command(): String = command("--find")
+
+        /** This program as it was started (the installed one where it was started another way), with [arg]. */
+        fun command(arg: String): String {
             val me = ProcessHandle.current().info().command().orElse("")
             val launcher = me.takeIf { java.io.File(it).name == "eusafe" } ?: "/opt/eusafe/bin/eusafe"
-            return "$launcher --find"
+            return "$launcher $arg"
         }
 
         /** A desktop tool run to its end (2 s at most); its output, or null when it is not there, failed or was slow. Never a secret in what is run. */
@@ -195,6 +172,86 @@ class FindShortcut(private val run: (List<String>) -> String? = ::runTool, priva
             if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); return null }
             out.takeIf { p.exitValue() == 0 }
         }.getOrNull()
+    }
+}
+
+/**
+ * ONE CUSTOM SHORTCUT OF GNOME'S, by its place in the desktop's keyboard settings ([path]) and the name it is listed
+ * under there: quick find's, and the lock and unlock key's (LockKey.kt). Three `gsettings` calls give it, one list
+ * names it; the other custom shortcuts stay as they are. Nothing of the vault is in what is run. Written only when
+ * the person presses the button, removed whole when they take the key away.
+ */
+open class GnomeKey(private val path: String, private val name: String, private val run: (List<String>) -> String? = FindShortcut::runTool,
+                    private val desktop: String = System.getenv("XDG_CURRENT_DESKTOP").orEmpty()) {
+    val gnome: Boolean get() = desktop.split(':').any { it.equals("GNOME", true) || it.equals("ubuntu", true) } && run(listOf("gsettings", "--version")) != null
+
+    private fun list(): List<String>? = run(listOf("gsettings", "get", SCHEMA, "custom-keybindings"))?.let { out -> Regex("'([^']+)'").findAll(out).map { it.groupValues[1] }.toList() }
+
+    /** The keys this shortcut has now, as the desktop writes them ("<Control><Shift>space"); null: there is none. */
+    fun bound(): String? {
+        if (list()?.contains(path) != true) return null
+        return run(listOf("gsettings", "get", "$ITEM:$path", "binding"))?.trim()?.trim('\'')?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Give [command] the keys [binding]; the other custom shortcuts stay as they are. False: the desktop refused. */
+    fun give(command: String, binding: String): Boolean {
+        val have = list() ?: return false
+        val ok = run(listOf("gsettings", "set", "$ITEM:$path", "name", name)) != null &&
+            run(listOf("gsettings", "set", "$ITEM:$path", "command", command)) != null &&
+            run(listOf("gsettings", "set", "$ITEM:$path", "binding", binding)) != null
+        if (!ok) return false
+        return path in have || run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", (have + path).joinToString(", ", "[", "]") { "'$it'" })) != null
+    }
+
+    fun remove(): Boolean {
+        val have = list() ?: return false
+        if (path !in have) return true
+        val rest = have - path
+        val ok = run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", if (rest.isEmpty()) "@as []" else rest.joinToString(", ", "[", "]") { "'$it'" })) != null
+        for (k in listOf("name", "command", "binding")) run(listOf("gsettings", "reset", "$ITEM:$path", k))
+        return ok
+    }
+
+    /**
+     * What already has the keys [binding] on this desktop, in the desktop's own word for it ("screensaver", or the
+     * name of another custom shortcut); null: nothing that could be found. Read only: the desktop's own shortcuts
+     * (windows, the shell, the media keys) and the other custom ones.
+     */
+    fun usedBy(binding: String): String? {
+        val want = keys(binding) ?: return null
+        for (schema in TAKEN) for (line in run(listOf("gsettings", "list-recursively", schema)).orEmpty().lines()) {
+            val parts = line.trim().split(' ', limit = 3)
+            if (parts.size < 3 || parts[1] == "custom-keybindings") continue
+            if (Regex("'([^']*)'").findAll(parts[2]).any { keys(it.groupValues[1]) == want }) return parts[1]
+        }
+        for (other in list().orEmpty()) {
+            if (other == path) continue
+            val b = run(listOf("gsettings", "get", "$ITEM:$other", "binding"))?.trim()?.trim('\'').orEmpty()
+            if (keys(b) == want) return run(listOf("gsettings", "get", "$ITEM:$other", "name"))?.trim()?.trim('\'')?.takeIf { it.isNotEmpty() } ?: "another custom shortcut"
+        }
+        return null
+    }
+
+    companion object {
+        const val SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
+        const val ITEM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
+        /** Where the desktop keeps its own shortcuts: looked through before a key is given, never written. */
+        val TAKEN = listOf("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings", "org.gnome.mutter.wayland.keybindings", SCHEMA)
+
+        /** "<Shift><Super>L" and "<Super><Shift>l" are the same keys: the modifiers as a set (Primary is Control) and the key, lowercase. Null: not keys. */
+        fun keys(binding: String): Pair<Set<String>, String>? {
+            val mods = Regex("<([^>]+)>").findAll(binding).map { it.groupValues[1].lowercase().let { m -> if (m == "primary" || m == "ctrl") "control" else m } }.toSet()
+            val key = binding.substringAfterLast('>').trim().lowercase()
+            return if (key.isEmpty()) null else mods to key
+        }
+
+        /** The keys as a person says them: "<Super><Shift>l" is "Super+Shift+L". */
+        fun words(binding: String): String {
+            val (mods, key) = keys(binding) ?: return binding
+            val order = listOf("control" to "Ctrl", "alt" to "Alt", "super" to "Super", "shift" to "Shift")
+            val said = order.filter { it.first in mods }.map { it.second } + mods.filter { m -> order.none { it.first == m } }.map { it.replaceFirstChar(Char::uppercase) }
+            return (said + (if (key.length == 1) key.uppercase() else key.replaceFirstChar(Char::uppercase))).joinToString("+")
+        }
     }
 }
 

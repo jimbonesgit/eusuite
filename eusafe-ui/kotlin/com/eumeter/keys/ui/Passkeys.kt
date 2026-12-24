@@ -100,6 +100,8 @@ internal fun PasskeyAskDialog(model: LockModel, ask: LockModel.PasskeyAsk) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (ask.sign) Text("${ask.from} asks to sign in to ${ask.site}$who with the passkey eusafe keeps. The site asks that you are checked first.")
+                else if (ask.prove) Text("The site asks that you are checked. A passkey made that way can sign you in without your password, where the site allows it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
                     Text("${ask.from} asks eusafe to make a passkey$who at ${ask.site}. From then on you sign in there with eusafe instead of typing a password.")
                     Text(if (ask.into != null) "It is kept with your login \"${ask.into}\"." else "It is kept as a new login for ${ask.site}.", style = MaterialTheme.typography.bodySmall,
@@ -108,6 +110,11 @@ internal fun PasskeyAskDialog(model: LockModel, ask: LockModel.PasskeyAsk) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (ask.prove) Reconfirm(model, "The site asks that you are checked.", if (ask.sign) "Sign in" else "Make the passkey") { e -> e.fill(0); answer(true) }
+                if (ask.prove && ask.mayWeak) {
+                    Text("This passkey was made without that check, so the site may take it without one. It will then ask for your password as well.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { ask.weak = true; answer(true) }) { Label("Sign in without the check") }
+                }
             }
         },
         confirmButton = { if (!ask.prove) TextButton(onClick = { answer(true) }) { Label(if (ask.sign) "Sign in" else "Make the passkey") } },

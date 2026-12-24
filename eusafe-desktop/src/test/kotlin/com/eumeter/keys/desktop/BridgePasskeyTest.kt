@@ -75,6 +75,8 @@ class BridgePasskeyTest {
         waitFor("saved") { model.vault.live.size == 1 }
         bridge = Bridge(model, tmp.newFolder("bridge"), File(tmp.newFolder("run"), "eusafe/agent.sock").toPath(), raise = { raised++ })
         bridge.start()
+        // (the three-noes rule has a test of its own; everywhere else each question is a long time after the last)
+        val tick = java.util.concurrent.atomic.AtomicLong(0); bridge.passkeyClock = { tick.addAndGet(Bridge.PASSKEY_NO_MS + 1) }
         bridge.update { it.copy(enabled = true) }
         Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
         token = ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")
@@ -219,16 +221,15 @@ class BridgePasskeyTest {
         // two minutes and a little later: eusafe is still open, but nobody has been checked lately
         time.addAndGet(Passkeys.UV_FRESH_MS + 5_000)
         assertNotNull(model.openState())
-        for (word in listOf("preferred", "discouraged", "", "REQUIRED", "true")) {
-            val r = get(url, null, id, uv = word)
-            assertTrue(r.toString(), r.getBoolean("ok"))
-            assertFalse("\"$word\": signed, and not called verified", r.getBoolean("uv")); assertEquals(0, flags(r) and Passkeys.FLAG_UV)
-        }
-        assertEquals("nothing asked for those", 1, asked.size)
+        // DISCOURAGED: the site wants nobody checked. Signed, nothing asked, and not called verified
+        val quiet = get(url, null, id, uv = "discouraged")
+        assertTrue(quiet.toString(), quiet.getBoolean("ok")); assertFalse(quiet.getBoolean("uv")); assertEquals(0, flags(quiet) and Passkeys.FLAG_UV)
+        assertEquals("nothing asked for that", 1, asked.size)
         // required: eusafe's window asks for the proof. The person closes it: no signature at all
         person = { it.answer.complete(false) }
         assertEquals("declined", get(url, null, id, uv = "required").getString("error"))
         assertTrue(asked.last().sign && asked.last().prove); assertEquals("anna", asked.last().account)
+        assertFalse("required: no way round the proof is offered", asked.last().mayWeak)
         // a "yes" that is not a proof (the window's button is not there, but suppose) gives no verified signature either
         person = { it.answer.complete(true) }
         assertEquals("declined", get(url, null, id, uv = "required").getString("error"))
@@ -244,11 +245,98 @@ class BridgePasskeyTest {
         person = { it.answer.complete(true) }
         assertEquals("declined", create(url, null, user = "bob", n = 3, uv = "required").getString("error"))
         assertTrue(asked.last().prove && !asked.last().sign)
-        val made = create(url, null, user = "bob", n = 4, uv = "preferred")
-        assertTrue(made.getBoolean("ok")); assertFalse("made, and not called verified", made.getBoolean("uv"))
-        assertEquals(0, Passkeys.unb64(made.getString("authenticatorData"))!![32].toInt() and Passkeys.FLAG_UV)
-        assertEquals("bob had no login here: one of his own", 2, model.vault.live.size)
-        assertEquals("", model.vault.live.single { it.current.user == "bob" }.current.password)
+    }
+
+    /**
+     * 2026-12-23, Jim's first passkey (a Google account; Google says "preferred"): made with nobody checked in the last
+     * two minutes, it was made "not verified" and the site kept asking for the password beside it. PREFERRED, and
+     * nothing said (the standard's default), now ask for the proof as "required" does; a passkey is never made weaker
+     * than the site asked without a word.
+     */
+    @Test fun aSiteThatPrefersThePersonCheckedGetsThemChecked() {
+        setUp()
+        val url = "https://shop.example.com/"
+        fun flags(r: JSONObject) = Passkeys.unb64(r.getString("authenticatorData"))!![32].toInt()
+        time.addAndGet(Passkeys.UV_FRESH_MS + 5_000)      // eusafe open, nobody checked lately
+        assertNotNull(model.openState())
+        // MAKING. The window asks for the proof; "Not now": nothing is made, nothing kept
+        person = { it.answer.complete(false) }
+        for (word in listOf("preferred", "", "REQUIRED", "true")) {
+            assertEquals("\"$word\"", "declined", create(url, null, n = 3, uv = word).getString("error"))
+            assertTrue("\"$word\": the proof was asked", asked.last().prove && !asked.last().sign)
+        }
+        assertTrue("nothing made", model.vault.live.single().passkeys.isEmpty())
+        // a yes with no proof behind it makes nothing either
+        person = { it.answer.complete(true) }
+        assertEquals("declined", create(url, null, n = 3).getString("error"))
+        assertTrue(model.vault.live.single().passkeys.isEmpty())
+        // the proof given: made, and made VERIFIED, with eusafe's own model in what the site keeps
+        person = { a -> runBlocking { model.fresh("computer pass".toCharArray())?.fill(0) }; a.answer.complete(true) }
+        val made = create(url, null, n = 4)
+        assertTrue(made.toString(), made.getBoolean("ok")); assertTrue(made.getBoolean("uv"))
+        val auth = Passkeys.unb64(made.getString("authenticatorData"))!!
+        assertEquals(Passkeys.FLAG_UP or Passkeys.FLAG_UV or Passkeys.FLAG_BE or Passkeys.FLAG_BS or Passkeys.FLAG_AT, auth[32].toInt() and 0xff)
+        assertEquals(Passkeys.AAGUID_TEXT.replace("-", ""), auth.copyOfRange(37, 53).joinToString("") { "%02x".format(it) })
+        val kept = model.vault.live.single().passkeys.single()
+        assertTrue("and eusafe remembers it was made checked", kept.madeVerified)
+        val id = made.getString("id")
+        // SIGNING IN, later, the site preferring: the proof is asked; given, the signature says verified
+        time.addAndGet(Passkeys.UV_FRESH_MS + 5_000)
+        val before = asked.size
+        val signed = get(url, null, id, uv = "preferred")
+        assertTrue(signed.toString(), signed.getBoolean("ok")); assertTrue(signed.getBoolean("uv")); assertEquals(Passkeys.FLAG_UV, flags(signed) and Passkeys.FLAG_UV)
+        assertEquals(before + 1, asked.size); assertTrue(asked.last().sign && asked.last().prove)
+        assertFalse("made checked: no signing without the check is offered", asked.last().mayWeak)
+        // within the two minutes: not asked again
+        val again = get(url, null, id, uv = "preferred", n = 5)
+        assertTrue(again.getBoolean("uv")); assertEquals(before + 1, asked.size)
+        // a "weak" yes for a passkey that was made checked is no way round
+        time.addAndGet(Passkeys.UV_FRESH_MS + 5_000)
+        person = { a -> a.weak = true; a.answer.complete(true) }
+        assertEquals("declined", get(url, null, id, uv = "preferred").getString("error"))
+    }
+
+    /** A passkey from before (made unchecked, as Jim's): a site that only prefers the check may be signed in to without it, by the person's own choice in eusafe's window, and the signature says so. */
+    @Test fun aPasskeyMadeUncheckedMaySignWithoutTheCheckWhereTheSiteOnlyPrefersIt() {
+        setUp()
+        val url = "https://shop.example.com/"
+        fun flags(r: JSONObject) = Passkeys.unb64(r.getString("authenticatorData"))!![32].toInt()
+        time.addAndGet(Passkeys.UV_FRESH_MS + 5_000)
+        val id = create(url, null, uv = "discouraged").getString("id")       // (made as the old eusafe made Jim's: nobody checked)
+        assertFalse(model.vault.live.single().passkeys.single().madeVerified)
+        // the window offers both; the person chooses to go without
+        person = { a -> a.weak = true; a.answer.complete(true) }
+        val weak = get(url, null, id, uv = "preferred")
+        assertTrue(asked.last().prove && asked.last().mayWeak && asked.last().sign)
+        assertTrue(weak.toString(), weak.getBoolean("ok")); assertFalse("NOT called verified", weak.getBoolean("uv")); assertEquals(0, flags(weak) and Passkeys.FLAG_UV)
+        // where the site REQUIRES it, that choice is not there and does nothing
+        assertEquals("declined", get(url, null, id, uv = "required").getString("error"))
+        assertFalse(asked.last().mayWeak)
+        // the proof, on the old passkey: verified this time (the site's own record of how it was made is the site's)
+        person = { a -> runBlocking { model.fresh("computer pass".toCharArray())?.fill(0) }; a.answer.complete(true) }
+        val proved = get(url, null, id, uv = "preferred")
+        assertTrue(proved.getBoolean("uv")); assertEquals(Passkeys.FLAG_UV, flags(proved) and Passkeys.FLAG_UV)
+    }
+
+    /** A page cannot keep eusafe's question coming: three answers of no for a site, and it is not asked again for five minutes. */
+    @Test fun threeAnswersOfNoAndTheQuestionRests() {
+        setUp()
+        val url = "https://shop.example.com/"
+        var now = 1_000_000L
+        bridge.passkeyClock = { now }
+        person = { it.answer.complete(false) }
+        repeat(Bridge.PASSKEY_NOS) { assertEquals("declined", create(url, null, n = 3).getString("error")) }
+        val n = asked.size
+        assertEquals("declined", create(url, null, n = 3).getString("error"))
+        assertEquals("declined", create(url, null, n = 3, uv = "discouraged").getString("error"))
+        assertEquals("not asked a fourth time", n, asked.size)
+        assertTrue(model.notice.orEmpty().contains("shop.example.com"))
+        // another site is its own count
+        assertEquals("declined", create("https://other.example.org/", null, n = 3).getString("error")); assertEquals(n + 1, asked.size)
+        // five minutes on: asked again
+        now += Bridge.PASSKEY_NO_MS + 1_000
+        person = { it.answer.complete(true) }
+        assertTrue(create(url, null, n = 3).getBoolean("ok")); assertEquals(n + 2, asked.size)
     }
 
     @Test fun lockedNothingIsListedSignedOrMade() {

@@ -1036,7 +1036,7 @@ relying party's check written apart from eusafe.
 A login's version may carry
 
 ```
-"passkeys":   [{"id","rp","rpName","uh","user","name","alg":-7,"key","created","used","disc","apps","at","by"}, …]
+"passkeys":   [{"id","rp","rpName","uh","user","name","alg":-7,"key","created","used","disc","uv","apps","at","by"}, …]
 "nopasskeys": [{"id","at","by"}, …]
 ```
 
@@ -1127,8 +1127,15 @@ map keys in order (shorter encoded key first, then bytewise) and never twice.
 
 ```
 SHA-256(site id as UTF-8)[32] | flags[1] | counter[4] = 00 00 00 00
-at a creation, then:  AAGUID[16] = 00…00 | id length[2, big-endian] | id | COSE_Key
+at a creation, then:  AAGUID[16] | id length[2, big-endian] | id | COSE_Key
 ```
+
+The AAGUID is eusafe's own, `0b200d29-d2bb-435e-9238-e37db822e0dd` (2026-12-23;
+made once at random, the same in every eusafe). Before that day it was sixteen
+zero bytes. A passkey made then keeps working: the value is read by the site
+once, at the making, and is in no sign-in. A passkey made while the site was
+told "user verified" carries `"uv": true` in what eusafe keeps of it; one made
+before, or without, carries nothing.
 
 Flags: `0x01` user present, always; `0x04` user verified, only when eusafe
 checked the person within the last 120 s; `0x08` backup eligible, always;

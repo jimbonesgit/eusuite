@@ -4589,6 +4589,184 @@ and Quit eusafe, Open brings the window back, the tray switched off brings the w
 ends it. **Not tried**: Jim's own desktop, a login start, a vault that is open, the unlock for eubrowser going to
 the tray, the SSH agent's start.
 
+### 14.35 In the tray for as long as it runs, locked or unlocked, with the quick way to either, 2026-12-23
+
+Jim, the same day as §14.34: eusafe "should have a general locked/unlocked icon and option to unlock, which then
+enables autofilling on eubrowser or other apps if configured as such later and other features. its a general lock
+or not with quick option to lock or unlock as the user desires. a keyboard shortcut for that would be cool". Asked
+whether the icon should then show whenever eusafe runs, and closing the window keep eusafe in the tray: "yes build
+it that way, icon always showing." This takes the place of §14.34's first two points (the icon only while one of
+three switches was on; closing quits otherwise). The rest of §14.34 stands.
+
+**What a person sees and does** (computer; `SafeTray.kt`, `SafeStay.kt`, `LockKey.kt`, eu-desk `StayTray`).
+
+- **eusafe's icon is in the tray for as long as eusafe runs**, and says whether the vault is locked. It is eusafe's
+  mark, bitone like every family tray icon. **Locked is the mark as it is**: a padlock, the arc of dots its closed
+  shackle; the picture is the tray icon eusafe had before. **Unlocked is the same mark with the arc of dots swung
+  open**: mirrored about its right foot, as a padlock's shackle turns round on its long leg and stands open to the
+  side; one foot stays over the body, the arc hangs out past the body's edge. Nothing is added. (Three added signs
+  were drawn first, a dot, a ring and a tick; Jim, the same day: "mark candidates are terrible frankly, just flip
+  the dot arc horizontally, like the way a lock piece rotates around. the dots are that part of the lock they can
+  unlock like that, thats the whole point the logos a d*** lock in the first place.") It is made from the mark's
+  own pixels (`SafeTray.swung`): the body where it was, each pixel of the arc at its mirror place. The open
+  padlock is wider than the closed one, so it is drawn about a fifth smaller to fit the same square; at a bar's
+  small sizes (16 points most, 22 and 24 a little) the arc's dots are thickened so that they stand about as large
+  as in the locked picture and do not break up.
+  This is the tray's unlocked picture alone: the app's mark, its launcher icon and every other icon are
+  untouched. The sheet, drawn by the code that draws the icon: `docs/marks/eusafe-tray-states.png`.
+- **Its menu** (the desktop's own): the state as a first line that cannot be pressed, "eusafe is locked" or "eusafe is
+  unlocked"; then **Unlock…** when locked or **Lock now** when unlocked; then **Open eusafe** and **Quit eusafe**. The
+  tooltip says "eusafe: locked" or "eusafe: unlocked". No vault here yet: "eusafe has no vault on this computer yet",
+  Open and Quit. Nothing of what is kept is in the menu or the tooltip: no names, no counts.
+- **Unlock…** brings up a small window of eusafe's own, titled "Unlock eusafe": the passphrase field, Unlock,
+  Cancel, and "Open eusafe" (for the 24 words). What is typed goes to the model's own unlock
+  (`LockModel.unlockTyped`): the same check, the same count of wrong tries kept in the record, the same waits, said
+  in the same words. The field is empty every time. Unlocked, the box goes and no window comes: the vault is open
+  for whatever is switched on (eubrowser's filling, the SSH agent, the terminal command) and locks by its own rules.
+  Where this computer has no passphrase for eusafe (only the words), or the window is already up, Unlock… is the
+  window's own locked page: one place asks, never two.
+- **Lock now** is the model's own lock (`LockModel.lock`), at once: the page emptied, the key wiped as soon as
+  running vault work lets go (§14.32), what eusafe copied cleared from the clipboard, the files it had opened
+  removed, every question that was waiting answered no, what the agent was allowed "until eusafe locks" void.
+  The agent, the bridge and the terminal door read the vault only through the model, so from that moment they
+  have nothing to give.
+- **Closing the window** leaves eusafe in the tray in the state it is in, while the icon really is in the tray;
+  with "Closing the window locks it" on, locked. It goes on locking by itself there: the tick that counts the idle
+  time runs in the program, not in a window, and the computer's screen lock and sleep lock it as before.
+  **Where no tray icon can show, closing quits**, as before, and Settings says why. **Quit eusafe** ends it
+  (what was copied cleared, the vault closed and its key wiped, the bridge, the agent and the door stopped).
+- **Someone who had eusafe before** is told once, in the window, by the family's quiet chip that stays until they
+  press OK or swipe it away: "Changed: eusafe now stays in the tray when you close its window, locked or unlocked
+  as it was. Its icon shows which. To end it, choose Quit eusafe in the icon's menu." (With no tray, and only where
+  one of the three switches was on: that it no longer stays open unseen and closing now quits.) Someone new is
+  told nothing: the icon is there from their first start. One small file beside this computer's record says which
+  (`tray-told`: due, said or new), looked at before the start writes anything.
+- **A start at login** (`--hidden`, only where the SSH agent's login entry was switched on: nothing new starts at
+  login) is into the tray, locked.
+
+**The key** (`LockKey.kt`). One combination from anywhere: it locks when unlocked and brings up the unlock box when
+locked. A program cannot take a key from the whole desktop by itself under Wayland; the desktop gives a key to a
+command. So the key runs `eusafe --toggle-lock`, which says one word (`toggle-lock`) to the running eusafe on its
+family socket, or, with none running, starts eusafe into the tray, locked, with the box. The route is quick find's
+(§14.20), made one piece for both (`GnomeKey`): on GNOME a custom shortcut in the desktop's own keyboard settings,
+listed there as "eusafe lock or unlock", written by `gsettings` only when the person chooses a key in eusafe's
+Settings › Lock and unlock key, and taken out whole by "Remove the key". **Off until chosen**, as quick find's key
+is (the precedent: a button, never a default), because it writes the person's desktop settings. Not the XDG
+GlobalShortcuts portal (it asks through a window of the desktop's at every start of the program, and GNOME's came
+late), and not eushell (a key for eusafe must not need the family's extension).
+**The default is Super+Shift+L**: beside the desktop's own Super+L (lock the screen), which is left alone. No
+schema installed on this Ubuntu GNOME gives Super+Shift+L to anything in its defaults (every `*.gschema.xml` and
+override was read, 2026-12-23), and programs do not use the Super key for shortcuts of their own, so it takes
+nothing from the window in front (Ctrl+Shift+L would: editors use it). The other choice offered is
+Ctrl+Alt+Shift+L; any other combination is set in the computer's Settings › Keyboard, and eusafe's Settings shows
+whatever it is. Before a key is given, what the person's desktop has on those keys now is looked up (its window,
+shell and media-key shortcuts and the other custom ones, read only) and a taken combination is refused with the
+name of what has it. On a desktop that is not GNOME, Settings says plainly that eusafe has no way to set a key
+there and shows the command to give one in that desktop's own settings.
+
+**Security, by construction.**
+
+1. *Only a lock without a secret.* The tray's Lock now, the socket's `toggle-lock` and the key lead to
+   `LockModel.lock()`. The tray's Unlock…, and the same word when locked, set one flag: show the box. There is no
+   word on the family socket that unlocks, and `toggle-lock`'s request is not handed to the code that answers it
+   (`SafeTray.asked` takes the model and two acts, no request): a passphrase sent with it is never read. Another
+   program running as the person can therefore lock eusafe or make it ask, which it could already do by ending
+   eusafe or starting it. The answer says which of the two was done and nothing else.
+2. *The box is eusafe's own.* A window of the eusafe program, titled "Unlock eusafe", never pre-filled, with no way
+   in but the keyboard; its unlock is the locked page's. It holds no trust of its own: opening it grants nothing.
+   (A program running as the person could draw a window that looks like it and ask for the passphrase; that is the
+   compromised account of §2, and equally true of the locked page.)
+3. *The state shown is the model's.* `LockModel.keyHeld` is set in the one place where the open vault's session is
+   set or dropped: true exactly while the vault's key is in memory. `SafeTray.state` is made of it and the page;
+   the picture, the tooltip and the menu are made of that one value and handed to the desktop together, one state
+   at a time and in order (`SafeTray.follow`). So a lock whose page is already locked while a running save still
+   holds the key shows **unlocked** until the wipe is done, and nothing is shown unlocked once the key is gone.
+   The one moment it does not cover is the unlock itself: while the typed passphrase is being stretched and the
+   vault read, the key exists in that work's own hands and the icon still says locked, until the vault is in
+   place; nothing can be asked of the vault in that moment (the agent, the bridge and the door see it locked).
+4. *Nothing more in memory while locked.* The always-running tray holds the mark's pictures and three strings.
+   Locked, eusafe holds what it held locked before: this computer's record (the passphrase's wrap, not the key).
+
+**What it costs**: the one connection to the session bus that §14.34 made only while a switch was on is now made
+whenever eusafe runs.
+
+**Tests.** `SafeTrayTest` (15): the state for every page with and without the key; the menu's lines and what each
+does; the picture (bitone; locked is the mark's own tray picture; the swing keeps the body pixel for pixel and
+every pixel of the arc, its right foot in place; the open padlock whole inside the square; locked and unlocked told apart
+at every size, black for a light panel); against a real vault of made-up data, a private bus and a stand-in tray:
+Lock now from the menu wipes and the agent has no keys, Unlock… opens nothing by itself, a wrong passphrase
+stays locked and is counted, the right one opens and the icon, tooltip and menu follow each time as one state; a
+lock asked in the middle of an unlock's key derivation, four timings, ends locked with no key and says so; the
+idle time, the computer's screen lock and its sleep lock a vault that has no window, and the icon follows; the
+key's word over a socket of the test's own locks, asks, and opens nothing whatever is sent with it; the notice
+for someone from before; the shortcut against a stand-in and against the real `gsettings` writing a settings
+file under the test's own home (never the session's). eu-desk `StayTrayTest`: a program's state picture, tooltip
+and lines reach the desktop, and survive the icon being switched off and on.
+
+**A fresh hostile read of the change, the same day** (the questions of the brief, answered from the code).
+*Can anything unlock without the passphrase?* No: `keyHeld` is set only where the session is; the only callers of
+an unlock are the pages' fields and the box's field. *Can the icon lie?* Not about a held key (point 3). It can be
+late: the desktop's tray extension (Ubuntu's AppIndicator) brings a menu up to date when the menu is opened, so the
+menu a person opens is right, and the icon's picture and tooltip are told at once; a desktop that drops what it
+is told would show an old picture, and the next state tells it again. *Can Lock now leave something behind?* The
+key, the agent's allowances, the open questions, the clipboard copy and the opened files go as with every lock
+(§14.32, §14.33). What a lock has never taken, and still does not: a password the browser suggested and has not
+used yet (the bridge keeps it up to its few minutes, so a lock between the suggestion and its use does not lose a
+password already typed into a site), and a login that waits for the next unlock (§14.33, 5). *The key's command
+in another program's hands*: lock, or the box; it also learns from the answer whether eusafe was unlocked, which
+the tooltip tells every program on the session bus anyway. *More in memory while locked?* No key. But one thing
+is wider than before for someone with none of the three switches on: closing the window used to end the program,
+and with it everything Java had not yet reused of what the window drew (names and passwords shown are Java
+strings; a lock cannot wipe them, only stop holding them). Now the program goes on, locked, with that until Java
+reuses the memory. Quit eusafe ends it as before. And: **closing the window does not lock** unless "Closing the
+window locks it" is on. With eubrowser's filling off, an unlocked eusafe in the tray serves only quick find, yet
+stays unlocked while the computer is in use (the idle time counts the whole computer's use, §14.16). That is as
+asked ("in whatever state it is in"), the icon shows it, and it is a question for Jim (docs/FOR_JIM_DECISIONS.md
+B18, 5).
+
+**Whatever needs the person comes to the FRONT** (Jim, the same day: "make sure things that require eusafe action
+bring eusafe up not just in background but bring to foreground in that case"). Until now each of these called
+`toFront()` on eusafe's window, which GNOME does not honour from a program that does not have the keyboard: the
+window was open behind whatever the person was in, or flashed in the dock. Every ask found, and how it comes
+forward now:
+
+| What waits on the person | Who asks | Where it shows |
+|---|---|---|
+| Allow a browser to connect (`pairAsk`) | eubrowser, `Bridge` | the question's own small window, "eusafe asks" |
+| Fill this, a card's security code, an entry saved for another site (`fillAsk`) | eubrowser, `Bridge` | the same |
+| Keep or use a passkey (`passkeyAsk`) | eubrowser, `Bridge` | the same |
+| Sign with an SSH key (`sshAsk`) | ssh, `SshAgent` | the same |
+| Give a secret to a command (`secretAsk`) | `eusafe --get`, `SecretDoor` | the same |
+| Unlock, for a login box, a save that waited, ssh or a command | all three | the small "Unlock eusafe" box, with the line that says why; the whole window only where this computer has no passphrase (the 24 words), and that window goes again once unlocked |
+| Unlock… in the tray, the key | the person | the small box |
+| The six figures of a hand-over to type | another device, through eusync | eusafe's window (the page is there) |
+| Quick find; Open eusafe; a family link; eubrowser's "open eusafe" | the person | that window |
+
+One route for all of them (`comeForward` in `Main.kt`): the window is raised, the keyboard asked for the part of
+it that last had it (a window asked for the keyboard itself took it from its own field: the second box's caret,
+seen in the play), and then the window is asked for **as a pager asks** (`_NET_ACTIVE_WINDOW`, eu-desk
+`X11.activate`: the family's way, the one `SelfWindow` raises its own windows by), which GNOME does honour. A
+question comes in **a small window of its own** ("eusafe asks", always on top, the question and its answers and
+nothing else) while eusafe's window is not up; where that window is already up, the question is in it and it
+comes forward. Its ✕ answers no. Both small windows are eusafe's own and hold nothing but what the main window
+would show. **Where the desktop still does not give it the keyboard** a second and a half later, one
+notification says "eusafe is waiting for you" (nothing of what is asked), brings it up when pressed, and is
+taken back once nothing waits. **Never the reverse**: a lock, a fill that needs no question, a save, a notice
+("Passkey kept") bring nothing forward; the routes above are called only from the places that set a question or
+need the passphrase.
+
+Seen in the play (`eushell/tests/closes.py`, 8; the packaged program on a headless GNOME, 67 points right, none
+wrong): eusafe's window closed and its icon locked in the bar; another program's window in front with the
+keyboard; the key's word arrives; "Unlock eusafe" is the focused window; the passphrase typed with nothing
+brought forward by hand unlocks, and the icon is the open padlock; a made-up browser then asks to be connected:
+"eusafe asks" is the focused window, over the other program, and eusafe's own window is not up; its ✕ answers
+no and the browser gets no token; a lock from the key's word brings nothing forward and the other program still
+has the keyboard. **Not seen there**: the terminal command's question. Inside the play's sandbox `eusafe --get`
+answered "eusafe did not answer" before any question was put; the cause was not found (the door's own tests
+pass, and the caller check was tried alone in the same kind of sandbox and held), so the play writes it as a
+note and the command's question coming forward stands on the code and on the pair question's route, which is
+the same one.
+
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 
 **What happened.** Jim, on his phone (the new device) and his computer (the one with the vault), release
@@ -4697,6 +4875,125 @@ eusync says "running" only its standing is asked, once every two seconds, which 
 network. *Anything running with the vault locked that did not before?* The new device has no vault open by
 design; the device that has it still stops at the first turn after a lock. *Does the page say more than it
 should?* eusync's own reason is shown as eusync gave it, as `EusyncStanding` already does.
+
+### 14.37 A passkey made in eusafe is made checked, and says it is eusafe's, 2026-12-23
+
+**What happened.** Jim made his first real passkey, for a Google account, in eubrowser on the computer. Google's
+page then listed it as "iCloud Keychain … This key can only be used with a password", beside 1Password's, which
+has no such line. His words: "so why is it saying an apple keychain, and why does the passkey for eusafe still
+need a password when 1paswword doesnt? whats going on here?"
+
+**The two causes, both eusafe's.**
+1. *The name.* What a site keeps of a passkey's making includes sixteen bytes that say which model of
+   authenticator made it (the AAGUID, WebAuthn Level 3 §6.5.1). eusafe sent sixteen zeros, "not said" (§14.10:
+   so a site would not learn whose program made it). Sites name a passkey from those bytes through a public
+   list; one maker's synced passkeys also send zeros, and a site that sees zeros on a passkey that syncs takes
+   its guess. The name was Google's guess from eusafe's zeros. (Read from the standard and the code; Google's
+   page was not asked from here, and no public service was contacted.)
+2. *The password.* A passkey's making and every sign-in carry one bit, "user verified" (UV, §6.1): the
+   authenticator itself checked who is at the device. eusafe sets it only when it checked the person within
+   the last two minutes (`Passkeys.UV_FRESH_MS`), and that stays. But it ASKED for that check only when the site
+   said `userVerification: "required"`. Google says "preferred", which is also what the standard reads when a
+   site says nothing (§5.4.4, §5.5, §5.8.6). Jim's eusafe had been open longer than two minutes, so the passkey
+   was made unverified, and Google rightly treats such a one as a second step beside the password.
+
+**Built.**
+1. **The check is asked whenever the site requires or prefers it** (`Bridge.uvWanted`); only "discouraged"
+   skips it. At a making and at a sign-in, with nobody checked in the last two minutes, eusafe's own window
+   asks for the passphrase (the question's small window, §14.35: in front, with the keyboard, naming the site
+   as eusafe itself checked it and what is asked), then signs with UV = 1. Within two minutes of an unlock or
+   of the last proof nothing more is asked.
+   - *A making without the proof makes nothing.* "Not now", the window closed, a wrong passphrase, or the two
+     minutes of the question running out: the site gets NotAllowedError and eusafe keeps nothing. A passkey is
+     never made weaker than the site asked without a word.
+   - *A sign-in without the proof* is refused, with one way round, by the person's own choice in that window:
+     where the site only PREFERS the check and the passkey was made unchecked (one from before today, or made
+     for a site that said "discouraged"), the window also offers "Sign in without the check", under the words
+     "This passkey was made without that check, so the site may take it without one. It will then ask for your
+     password as well." The signature then says UV = 0, which is the truth. A passkey made checked is never
+     offered that. eusafe remembers which is which in one word kept with the passkey (`"uv": true`,
+     `Passkey.madeVerified`; docs/EUSAFE_FORMAT.md §17).
+   - UV is still set from one place only, `LockModel.provedWithin`: never from the site's word, the browser's,
+     or a yes in the window.
+2. **eusafe's own model in place of the zeros**: `Passkeys.AAGUID_TEXT` =
+   `0b200d29-d2bb-435e-9238-e37db822e0dd`, made once at random and written into the source; the same in every
+   eusafe. Attestation stays "none" (§8.7): eusafe proves nothing about itself. What it gives away: that the
+   passkey was made by eusafe, as every password manager's value says which manager. It is shared by everyone
+   who uses eusafe, so it says nothing of who, which device or which vault. Until the value is in the public
+   list sites take names from, a site shows such a passkey by its own generic word or as unknown; how Google
+   words it was not looked at. Being in that list is a public act under the project's name and is Jim's to
+   decide (docs/FOR_JIM_DECISIONS.md B20); nothing was sent anywhere.
+3. **What else a site reads**, each checked against the standard and what the browser's layer hands the page
+   (`eubrowser/desktop/layer/eulock/EulockPasskeyChild.sys.mjs`):
+
+   | What | Standard (Level 3) | Before | Now |
+   |---|---|---|---|
+   | UP, BE, BS, AT flags; counter 0 | §6.1 | right | the same |
+   | UV | §6.1, §5.8.6 | only asked for on "required" | asked for on "required" and "preferred" |
+   | AAGUID | §6.5.1 | zeros | eusafe's own |
+   | attestation "none", canonical CBOR | §8.7 | right | the same, now tested byte for byte |
+   | `authenticatorAttachment` | §5.1 | "platform" | the same (the passkey is in this device; what the large managers say) |
+   | transports | §5.8.4 | ["internal"] | the same; not "hybrid" (eusafe does not sign for another device over a QR code) |
+   | `credProps.rk` when asked | §10.1.3 | true | the same (every passkey eusafe makes is found by a sign-in that names no account) |
+   | `prf` asked at a making | §10.1.4 | absent | `{enabled: false}`: not done, and said |
+   | `largeBlob` "preferred" at a making | §10.1.5 | absent | `{supported: false}` |
+   | `largeBlob` "required", or an enforced `credProtect` level above the plain one | §10.1.5, CTAP 2.1 §12.1 | eusafe answered, ignoring it | the engine's own function answers: eusafe could not keep that promise |
+   | `getPublicKey`, `getPublicKeyAlgorithm`, `getAuthenticatorData`, `getTransports`, `toJSON` | §5.2.1 | there | the same |
+   | `isUserVerifyingPlatformAuthenticatorAvailable()` | §5.1.6 | true whenever the switch was on | true only while eusafe answers and its passkeys are on; else the engine's own answer |
+   | a sign-in from the page's autofill list (`mediation: "conditional"`) | §5.1.4 | the engine's | the same: eusafe's passkeys are not in that list. Not built |
+   | `getClientCapabilities`, the signal methods, related origins | §5.1.7, §5.1.10, §5.11 | the engine's | the same: eusafe claims none |
+
+**What Jim does about the passkey he made.** A site records how a passkey was made, at the making; nothing in a
+later sign-in changes that record by the standard (a sign-in carries its own UV bit and no model), and whether
+Google would relabel one that later signs in verified was not tried (it would mean asking Google). So, once
+this eusafe is on the computer: on Google's page remove the passkey listed as "iCloud Keychain" (made 23
+December); in eusafe open that login and remove its passkey (Remove…); then on Google's page add a passkey
+again and type the passphrase when eusafe's small window asks. In that order: with the old one still on
+Google's list, Google names it as already there and eusafe makes nothing. 1Password's stays where it is until
+then. The old one would keep signing in meanwhile, as the second step it is.
+
+**The phone (`PasskeyActivity`, Android's Credential Manager): what must hold there.** Not changed here (another
+helper has those files today); the core it stands on is (`Passkeys.make` writes eusafe's model and the
+`"uv"` word by itself).
+1. `PasskeyWire.Create` and `.Get` carry only `uvRequired`. They must carry the site's word: "required",
+   "discouraged", and everything else (nothing said, an unknown word) is "preferred".
+2. At a making: where the word is not "discouraged" and `model.provedWithin(UV_FRESH_MS)` is false, the sheet
+   asks for the proof (the fingerprint or PIN prompt of eusafe's own unlock IS the proof) before `make`;
+   without it, cancel: nothing is made. (`make` today continues with UV = 0 on "preferred".)
+3. At a sign-in: the same; and only for "preferred" with a passkey whose `madeVerified` is false may the sheet
+   offer signing without, in the computer's words.
+4. UV only from `provedWithin`, as now. The sheet usually opens by unlocking, so the proof is fresh; the gap is
+   a vault held open from before (`PasskeyHold`, or eusafe already open) for more than two minutes.
+5. `PasskeyWire.registration` says `credProps.rk` whether or not the site asked; it should say it only when
+   asked, and answer `prf` / `largeBlob` as the computer does.
+
+**Tests.** eusafe-core `PasskeyTest`: the making's bytes against the standard's layout for every pair of UV and
+backed-up (site hash, flags, counter, eusafe's model, id length, id, key; the attestation object's CBOR); a
+passkey from before signs as before and carries no model. `BridgePasskeyTest`: preferred, nothing said and
+unknown words ask for the proof at a making and make nothing without it; with it the passkey is made verified
+and carries eusafe's model; a preferring sign-in asks, signs verified, and does not ask again within two
+minutes; discouraged asks nothing; required as before; "without the check" only for a passkey made unchecked
+at a site that only prefers, signed UV = 0; three answers of no and the question rests five minutes, per site.
+`eubrowser/desktop/tests/eulock_passkey_test.py` (closed, a copy of the engine, its own home): the page asks
+"preferred" with `credProps`, `prf` and `largeBlob`; the relying party written apart reads UV in the making and
+in the sign-in, and eusafe's model.
+
+**A fresh hostile read.** *Can a page get UV = 1 without a real proof?* The bit is computed in one place from
+`provedWithin`, after the question, and again nothing else: a yes with no proof behind it, a "weak" yes, the
+site's word and the browser's word all leave it 0 (each has a test). Inside the two minutes after a real proof
+any site the person signs in to gets UV = 1 without a second question; that is the window's meaning, and the
+person still chose that passkey in the browser's own list. *Can a page bring the box up in a loop, to annoy or
+to fish for the passphrase?* A page cannot reach eusafe: the browser's own panel comes first, its rows dead for
+the first half second, one unasked list per document; only a person's press there reaches eusafe. Past that,
+one passkey question at a time ("busy" for the rest), and three answers of no for one site rest the question
+for five minutes (`Bridge.PASSKEY_NOS`), said once in eusafe. The passphrase is typed only into eusafe's own
+window, which names the site as eusafe checked it; a page that draws a look-alike is the phishing of §2, and
+this change gives it one new thing to imitate: people will now see that box more often, so the habit of typing
+the passphrase when a site wants a passkey is stronger. The answer to that is the same as before: the box is
+never in the page. *The proof box and a lock*: a lock answers the question no (`closeAsks`). *Does the model
+value leak more than said?* It is in the making only, to the site the person chose to make a passkey for.
+
+**Never tried.** Google, or any real site. Jim's own eubrowser. The phone.
 
 ### 14.38 A change is sent when it is made, and fetched when eusafe is opened, 2026-12-23
 

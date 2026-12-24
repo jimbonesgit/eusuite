@@ -22,6 +22,12 @@ import java.awt.image.BufferedImage
  *    at every screen lock, [ScreenLock]). A start at login ([firstMs]) is
  *    given longer, the once: the desktop's tray may come after the program.
  *
+ * A PROGRAM WITH A STATE TO SHOW (eusafe: locked or unlocked, 2026-12-23)
+ * hands over the picture for it with [picture]: its mark with one small sign,
+ * made by the program, shown from then on in place of the plain mark; [tooltip]
+ * says the same in words. One state, one source: the program derives the
+ * picture, the menu's first line and the tooltip from the same value.
+ *
  * euweather and eusync were built before this and keep their own code for
  * the same rule (euweather-desktop Main.kt, eusync-desktop DeskTray.kt).
  */
@@ -53,6 +59,8 @@ class StayTray(
 
     @Volatile private var tray: FamilyTray? = null
     @Volatile private var lines: List<FamilyTray.Item> = emptyList()
+    @Volatile private var shown: List<Pixmap>? = null
+    @Volatile private var tip: String = app
     @Volatile private var closed = false
     private val gone = TrayGone(firstMs, goneMs, lookMs)
 
@@ -80,14 +88,20 @@ class StayTray(
         tell(FamilyTray.State.STARTING)
         val t = FamilyTray(app, app, note = note, onState = { s -> if (tray != null) tell(s) }, address = address)
         tray = t
-        runCatching { mark() }.getOrNull()?.let { t.setIcon(TrayMark.pixmaps(it)) } ?: note("tray: $app's mark is missing from the program")
-        t.setTooltip(app)
+        (shown ?: runCatching { mark() }.getOrNull()?.let { TrayMark.pixmaps(it) })?.let(t::setIcon) ?: note("tray: $app's mark is missing from the program")
+        t.setTooltip(tip)
         menu(t)
         t.start()
     }
 
     /** Lines of the menu above Open and Quit (a status line, an act of the program's own). */
     fun lines(l: List<FamilyTray.Item>) { lines = l; tray?.let(::menu) }
+
+    /** The icon from now on: the mark with the program's state on it ([TrayMark.pixmaps] sizes). Told to the desktop every time. */
+    @Synchronized fun picture(p: List<Pixmap>) { shown = p; tray?.setIcon(p) }
+
+    /** What the icon says when pointed at. Never anything of what the program holds. */
+    @Synchronized fun tooltip(text: String) { tip = text; tray?.setTooltip(text) }
 
     private fun menu(t: FamilyTray) {
         val items = ArrayList<FamilyTray.Item>(lines)

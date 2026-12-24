@@ -66,7 +66,7 @@ async function register(o, id) {
     challenge: unb64(opt.challenge), rp: { name: "The Shop", id: o.rpId || opt.rpId }, user: { id: unb64(opt.userId), name: "anna", displayName: "Anna A." },
     pubKeyCredParams: (o.algs || [-257, -7]).map(alg => ({ type: "public-key", alg })),
     authenticatorSelection: Object.assign({ residentKey: "required", userVerification: o.uv || "preferred" }, o.attachment ? { authenticatorAttachment: o.attachment } : {}),
-    excludeCredentials: opt.exclude.map(x => ({ type: "public-key", id: unb64(x) })), extensions: { credProps: true } } });
+    excludeCredentials: opt.exclude.map(x => ({ type: "public-key", id: unb64(x) })), extensions: { credProps: true, prf: {}, largeBlob: { support: "preferred" } } } });
   const r = cred.response, j = cred.toJSON();
   const shape = [cred instanceof PublicKeyCredential, r instanceof AuthenticatorAttestationResponse, cred.type, cred.rawId instanceof ArrayBuffer && b64(cred.rawId) === cred.id,
     cred.authenticatorAttachment, r.getTransports().join(), r.getPublicKeyAlgorithm(), r.getPublicKey() instanceof ArrayBuffer, r.getAuthenticatorData() instanceof ArrayBuffer,
@@ -169,6 +169,10 @@ def make_certificate(work):
     subprocess.run(["openssl", "x509", "-req", "-in", "srv.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "srv.pem", "-days", "2", "-extfile", "ext.cnf"], **q)
     return os.path.join(d, "ca.pem"), os.path.join(d, "srv.pem"), os.path.join(d, "srv.key")
 
+# eusafe's own authenticator model since 2026-12-23 (eusafe-core Passkeys.AAGUID_TEXT); zeros before.
+AAGUID = bytes.fromhex("0b200d29d2bb435e9238e37db822e0dd")
+
+
 def stand_in(path, seen):
     """A STAND-IN for eusafe: its protocol (docs/EUSAFE_FORMAT.md §17), real P-256 passkeys. The real rules are eusafe's, tested there."""
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -213,7 +217,7 @@ def stand_in(path, seen):
             key = ec.generate_private_key(ec.SECP256R1()); n = key.public_key().public_numbers()
             cid = secrets.token_bytes(32)
             cose = rp.cbor_encode({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, "big"), -3: n.y.to_bytes(32, "big")})
-            ad = auth_data(rp_id, 0x01 | 0x04 | 0x08 | 0x10 | 0x40, bytes(16) + len(cid).to_bytes(2, "big") + cid + cose)
+            ad = auth_data(rp_id, 0x01 | 0x04 | 0x08 | 0x10 | 0x40, AAGUID + len(cid).to_bytes(2, "big") + cid + cose)
             held[b64u(cid)] = {"key": key, "rp": rp_id, "user": req.get("userName") or "", "handle": req.get("userId")}
             return {"ok": True, "id": b64u(cid), "clientDataJSON": b64u(client_data("webauthn.create", req["challenge"], origin)),
                     "attestationObject": b64u(rp.cbor_encode({"fmt": "none", "attStmt": {}, "authData": ad})), "authenticatorData": b64u(ad),
@@ -325,15 +329,17 @@ def main():
               "the page's create() puts up the browser's list: eusafe, or a security key or another device (%s)" % r.get("createRows"))
         check(any("shop.localhost" in w for w in r.get("createWords", [])), "the list names the site id (%s)" % r.get("createWords"))
         check(r.get("earlyClickIgnored"), "a press in the list's first half second does nothing")
-        SHAPE_C = 'true,true,public-key,true,platform,internal,-7,true,true,{"credProps":{"rk":true}},[object PublicKeyCredential],0,true,true'
+        SHAPE_C = 'true,true,public-key,true,platform,internal,-7,true,true,{"credProps":{"rk":true},"prf":{"enabled":false},"largeBlob":{"supported":false}},[object PublicKeyCredential],0,true,true'
         check(r.get("registered") == "done:register:ok:" + SHAPE_C, "the passkey is made; the page has a PublicKeyCredential of the standard's shape (%s)" % r.get("registered"))
         reg = judged("register", site.shop)
-        check(len(reg) >= 1 and reg[0]["ok"] and reg[0]["aaguid"] == "00" * 16, "the relying party accepts the registration: attestation none, the site id's hash, the challenge, this origin (%s)" % reg[:1])
+        check(len(reg) >= 1 and reg[0]["ok"] and reg[0]["aaguid"] == AAGUID.hex(), "the relying party accepts the registration: attestation none, eusafe's own model, the site id's hash, the challenge, this origin (%s)" % reg[:1])
+        # the page asked "preferred", as Google and most sites do: made checked, so the site may take it without a password
+        check(len(reg) >= 1 and reg[0].get("flags", 0) & 4, "a site that only PREFERS the person checked gets a passkey made verified (flags %s)" % [e.get("flags") for e in reg[:1]])
         check(r.get("getList") and any("anna" in x and "passkey in eusafe" in x for x in r.get("getRows", [])), "get() lists the passkey by its account (%s)" % r.get("getRows"))
         SHAPE_G = "true,true,public-key,true,platform,true,{},true"
         check(r.get("signedIn") == "done:signin:ok:" + SHAPE_G, "signed in; the page has the assertion in the standard's shape (%s)" % r.get("signedIn"))
         s1 = judged("signin", site.shop)
-        check(len(s1) >= 1 and s1[0]["ok"], "the relying party accepts the signature (%s)" % s1[:1])
+        check(len(s1) >= 1 and s1[0]["ok"] and s1[0].get("flags", 0) & 4, "the relying party accepts the signature, which says verified though the site only preferred it (%s)" % s1[:1])
         s2 = judged("signin", config["login"])
         check(r.get("signedInBelow", "").startswith("done:signin:ok") and len(s2) == 1 and s2[0]["ok"], "the same passkey signs in on login.shop.localhost, with that origin in what is signed (%s)" % s2)
         s3 = judged("signin-required")

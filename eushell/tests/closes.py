@@ -1,12 +1,16 @@
 """Run by run.sh (EUT_PLAY=closes) inside its private desktop, with Ubuntu's own tray extension: CLOSING A WINDOW CLOSES THE
 APP (docs/FAMILY_UI.md §22; Jim, 2026-12-23). eumessages and eusafe as packaged, in an empty home: closing quits; with the
 tray chosen and the icon there, closing goes to the tray, whose menu opens and quits; the tray gone, the window comes back;
-the old default is nobody's choice (off, and said until put away), a choice of their own becomes the icon; asked to quit on its socket, it ends itself."""
+the old default is nobody's choice (off, and said until put away), a choice of their own becomes the icon; asked to quit on its socket, it ends itself.
+eusafe (docs/EUSAFE.md §14.35) is in the tray for as long as it runs, and its icon says locked or unlocked: with a made-up vault,
+Unlock… brings the small box, a wrong passphrase stays locked, the right one unlocks with no window, Lock now locks,
+`--toggle-lock` locks and asks, and a passphrase sent with the socket's word opens nothing."""
 import os, sys
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tabs.py")).read()
 exec(src[:src.index("\ndef inside(")])   # (check, ask, shell, windows, until, shot: the same as the tabs' play)
 
 EXT = "ubuntu-appindicators@ubuntu.com"
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ICONS = "Object.entries(Main.panel.statusArea).filter(([k, v]) => k.startsWith('appindicator') && v._indicator).map(([k, v]) => v)"
 icons = lambda: [str(i) for i in (shell(f"{ICONS}.map(v => v._indicator.id)") or [])]
 one = lambda app: f"{ICONS}.find(v => String(v._indicator.id).includes('{app}'))"
@@ -123,26 +127,198 @@ check("their own setting became the tray switch", "tray=1" in kept() and "told.t
 a = ask("eumessages", op="quit")
 check("asked to quit on its socket (euinstaller's Quit and update), it says yes and ends itself", a.get("ok") is True and ended(p, "eumessages"), a)
 
-# ── 6 · eusafe: closing quits; with eubrowser's filling on, it is in the tray, and Quit there ends it ──
+# ── 6 · eusafe, someone new: its icon is in the tray for as long as it runs; closing goes there; with no tray closing quits ──
+def sni(app):
+    """The bus name of [app]'s tray item, asked of the play's own bus."""
+    names = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"], capture_output=True, text=True).stdout
+    for n in [x.strip("' ") for x in names.strip("()[],\n").split(",") if "StatusNotifierItem-" in x]:
+        if f"'{app}'" in prop(n, "Id"): return n
+
+
+def prop(name, what):
+    return subprocess.run(["gdbus", "call", "--session", "--dest", name, "--object-path", "/StatusNotifierItem", "--method", "org.freedesktop.DBus.Properties.Get", "org.kde.StatusNotifierItem", what], capture_output=True, text=True).stdout
+
+
+tip = lambda: prop(sni("eusafe") or "none", "ToolTip")
+picture = lambda: hash(prop(sni("eusafe") or "none", "IconPixmap"))
+titled = lambda t: [w for w in seen("eusafe") if w["title"] == t]
+box = lambda: titled("Unlock eusafe")
+told = lambda: open(f"{HOME}/.config/eusafe/tray-told").read().strip()
+
+
+def typed(text, enter=True, title="Unlock eusafe"):
+    """Real keys, one by one, into whatever has the keyboard in the window titled [title] (brought to the front first;
+    with no title, into whatever has the keyboard now, nothing brought anywhere)."""
+    if title: shell(f"global.get_window_actors().map(a => a.meta_window).filter(w => w.get_title() === '{title}').forEach(w => w.activate(global.get_current_time()))"); time.sleep(1.5)
+    shell("global.eutKeys ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(1)"); time.sleep(0.3)
+    for k in [ord(c) for c in text] + ([0xff0d] if enter else []):
+        for down in (1, 0): shell(f"global.eutKeys.notify_keyval(GLib.get_monotonic_time(), {k}, {down})"); time.sleep(0.04)
+    time.sleep(0.5)
+
+
+LOCKED, UNLOCKED = ["eusafe is locked", "Unlock…", "Open eusafe", "Quit eusafe"], ["eusafe is unlocked", "Lock now", "Open eusafe", "Quit eusafe"]
+said = lambda: "unlocked" if "eusafe: unlocked" in tip() else "locked" if "eusafe: locked" in tip() else tip()
+
+
+def menu():
+    """The menu as a person finds it: opened by a click, read, closed. (The tray extension brings a menu up to date when it
+    is opened, not before; read closed it is one state behind.)"""
+    for _ in range(3):
+        shell("Main.overview.hide()"); time.sleep(0.6)
+        click(one("eusafe"))
+        if shell(f"{one('eusafe')}.menu.isOpen"): break
+    time.sleep(1); w = words("eusafe"); shell(f"{one('eusafe')}.menu.close()"); time.sleep(0.6)
+    return w
+
+
 p = start("eusafe")
-check("eusafe opens its window", until(lambda: seen("eusafe"), 40), windows())
-time.sleep(3)
-check("with nothing switched on that needs it to stay, no tray icon", not any("eusafe" in i for i in icons()), icons())
-close("eusafe"); check("closing the window ends eusafe", ended(p, "eusafe"), running("eusafe"))
-os.makedirs(f"{HOME}/.config/eusafe", exist_ok=True); open(f"{HOME}/.config/eusafe/bridge.json", "w").write('{"enabled": true}')
-p = start("eusafe")
-check("with eubrowser's filling on, eusafe's icon is in the tray", until(lambda: seen("eusafe") and any("eusafe" in i for i in icons()), 40), icons())
-time.sleep(3); shot("6-eusafe"); close("eusafe")
+check("eusafe opens its window, and its icon is in the tray with nothing switched on", until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40), icons())
+time.sleep(3); shot("6-eusafe-new")
+check("no vault yet: the menu says so and offers only Open and Quit", menu() == ["eusafe has no vault on this computer yet", "Open eusafe", "Quit eusafe"], menu())
+check("someone new is told nothing about a change", told() == "new", told())
+close("eusafe")
 check("closing puts the window away and eusafe goes on, in the tray", until(lambda: not seen("eusafe"), 10) and p.poll() is None, windows())
+h = ask("eusafe", op="hello")
+check("it says: no window, in the tray, and it knows the key's word", h.get("window") is False and h.get("tray") is True and "toggle-lock" in h.get("offers", []), h)
 press("eusafe", "Open eusafe")
-check("its menu: Open eusafe, Quit eusafe; Open brings the window back", menus["eusafe"] == ["Open eusafe", "Quit eusafe"] and until(lambda: seen("eusafe"), 15), menus["eusafe"])
+check("Open brings the window back", until(lambda: titled("eusafe"), 15), windows())
 time.sleep(2); close("eusafe"); until(lambda: not seen("eusafe"), 10)
 shell(f"Main.extensionManager.disableExtension('{EXT}')")
-check("the tray gone, eusafe's window comes back", until(lambda: seen("eusafe"), 20), windows())
-shell(f"Main.extensionManager.enableExtension('{EXT}')"); until(lambda: any("eusafe" in i for i in icons()), 20); time.sleep(2)
-close("eusafe"); until(lambda: not seen("eusafe"), 10)
+check("the tray gone, eusafe's window comes back", until(lambda: titled("eusafe"), 20), windows())
+time.sleep(2); close("eusafe")
+check("and with no tray, closing quits", ended(p, "eusafe"), running("eusafe"))
+shell(f"Main.extensionManager.enableExtension('{EXT}')"); time.sleep(3)
+
+# ── 7 · eusafe with a vault (made up by SafeTrayTest.aMadeUpVaultForThePlay): locked and unlocked in the tray, the small box, the key's command ──
+VAULT, PASS = f"{REPO}/eusafe-desktop/build/eu-play/eusafe-home", "madeup4821play"
+if not check("the made-up vault is built (scripts/gb :eusafe-desktop:test --tests '*SafeTrayTest*')", os.path.isfile(f"{VAULT}/.config/eusafe/device.json")):
+    sys.exit(1)
+subprocess.run(["rm", "-rf", f"{HOME}/.config/eusafe", f"{HOME}/.local/share/eusafe"])
+subprocess.run(["cp", "-r", f"{VAULT}/.config/eusafe", f"{HOME}/.config/eusafe"]); subprocess.run(["cp", "-r", f"{VAULT}/.local/share/eusafe", f"{HOME}/.local/share/eusafe"])
+p = start("eusafe")
+check("started: its window (the locked page) and its icon", until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40), icons())
+time.sleep(4); shot("7-locked-and-told")
+check("the icon says locked: the menu's first line, Unlock…, Open, Quit", menu() == LOCKED, menu())
+check("and its tooltip says the same", "eusafe: locked" in tip(), tip())
+lockedPicture = picture()
+check("someone who had eusafe before is told what closing does now, until they put it away", told() == "due", told())
+close("eusafe")
+check("closing keeps it in the tray, locked", until(lambda: not seen("eusafe"), 10) and p.poll() is None and said() == "locked", windows())
+check("still to be told (not said and gone)", told() == "due", told())
+press("eusafe", "Unlock…")
+check("Unlock… brings up the small box, titled as eusafe's, and not the whole window", until(box, 15) and not titled("eusafe"), windows())
+time.sleep(1); shot("7-box")
+typed("notthepassphrase")
+time.sleep(4)
+check("a wrong passphrase stays locked, the box still there", said() == "locked" and box(), said())
+shot("7-box-wrong")
+typed(PASS)
+check("the right one unlocks: the icon says unlocked, and its picture is another", until(lambda: said() == "unlocked", 30) and picture() != lockedPicture, said())
+check("the box goes, and no window of eusafe's is on screen", until(lambda: not seen("eusafe"), 10), windows())
+time.sleep(1); shot("7-unlocked")
+check("its menu says unlocked and offers Lock now", menu() == UNLOCKED, menu())
+press("eusafe", "Lock now")
+check("Lock now locks at once: the icon says locked and its picture is the locked one again", until(lambda: said() == "locked" and picture() == lockedPicture, 15), said())
+check("its menu says locked again, and there is no window", menu() == LOCKED and not seen("eusafe"), windows())
+# the key's command
+r = subprocess.run(["/opt/eusafe/bin/eusafe", "--toggle-lock"], capture_output=True, text=True, timeout=30)
+check("--toggle-lock, locked: it asks for the passphrase in the box", "asks for the passphrase" in r.stdout and until(box, 15), r.stdout + r.stderr)
+a = ask("eusafe", op="toggle-lock", passphrase=PASS, secret=PASS, unlock=True)
+time.sleep(2)
+check("the right passphrase sent WITH the word opens nothing: only typing into the box does", a.get("did") == "asks for the passphrase" and said() == "locked" and sorted(a) == ["did", "ok"], a)
+typed(PASS)
+if not check("typed into the box, it unlocks", until(lambda: said() == "unlocked", 30) and until(lambda: not box(), 10), said()): shot("7-box-second-wrong")
+r = subprocess.run(["/opt/eusafe/bin/eusafe", "--toggle-lock"], capture_output=True, text=True, timeout=30)
+check("--toggle-lock, unlocked: it locks, and no box", "eusafe: locked" in r.stdout and until(lambda: said() == "locked", 15) and not box(), r.stdout + r.stderr)
+press("eusafe", "Open eusafe")
+check("Open eusafe brings the window (its locked page)", until(lambda: titled("eusafe"), 15), windows())
+press("eusafe", "Unlock…")
+time.sleep(2)
+check("with the window up, Unlock… is the window's own page: never two places asking", titled("eusafe") and not box(), windows())
+typed(PASS, title="eusafe")
+check("and the caret is still in that page's field: the passphrase typed there unlocks", until(lambda: said() == "unlocked", 30), said())
+time.sleep(2); shot("7-open-window")
+close("eusafe")
+check("closing the window keeps it in the tray, unlocked as it was", until(lambda: not seen("eusafe"), 10) and p.poll() is None and said() == "unlocked", said())
 press("eusafe", "Quit eusafe")
 check("Quit in the tray ends eusafe: no process is left", ended(p, "eusafe"), running("eusafe"))
+# none running: the key's command starts it in the tray, locked, with the box
+p = start("eusafe", "--toggle-lock")
+check("--toggle-lock with no eusafe running: in the tray, locked, the box up, no window", until(lambda: box() and any("eusafe" in i for i in icons()), 40) and not titled("eusafe") and until(lambda: said() == "locked", 10), windows())
+a = ask("eusafe", op="quit")
+check("asked to quit on its socket, it ends itself", a.get("ok") is True and ended(p, "eusafe"), a)
+
+# ── 8 · a question for the person comes to the FRONT, over what they were doing, in a small window of its own; and eusafe
+#        never comes forward for what needs nothing from them (Jim, 2026-12-23) ──
+front = lambda: shell("global.display.focus_window ? global.display.focus_window.get_title() : ''") or ""
+
+
+def bring(app):
+    for w in seen(app):
+        shell(f"global.get_window_actors().map(a => a.meta_window).filter(w => w.get_pid() == {w['pid']}).forEach(w => w.activate(global.get_current_time()))")
+    time.sleep(1.5)
+
+
+def get():
+    """The terminal command asking for the made-up entry's password, as a program other than eusafe's window."""
+    return subprocess.Popen(["/opt/eusafe/bin/eusafe", "--get", "Made-up Bank"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def answer(g):
+    try: return g.communicate(timeout=30)
+    except subprocess.TimeoutExpired: g.kill(); return ("", "the command never ended")
+
+
+open(f"{HOME}/.config/eusafe/bridge.json", "w").write('{"terminal": true}'); os.chmod(f"{HOME}/.config/eusafe/bridge.json", 0o600)
+p = start("eusafe")
+until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40); time.sleep(3); close("eusafe")
+check("eusafe in the tray, locked, its window closed, the terminal command switched on", until(lambda: not seen("eusafe"), 15) and p.poll() is None and until(lambda: said() == "locked", 15), windows())
+q = start("eumessages")
+check("another program's window is in front and has the keyboard", until(lambda: seen("eumessages"), 40) and (bring("eumessages") or True) and front() and "eusafe" not in front(), front())
+other = front()
+# another program asks eusafe to ask (the key's word, as any program may say it): the small box, in FRONT, with the keyboard
+a = ask("eusafe", op="toggle-lock")
+check("asked to unlock by another program while a window of that program has the keyboard: the small unlock box comes to the FRONT and takes it", a.get("did") == "asks for the passphrase" and until(lambda: front() == "Unlock eusafe", 20) and not titled("eusafe"), (a, front()))
+time.sleep(1); shot("8-unlock-in-front")
+typed(PASS, title=None)
+check("typed with nothing brought forward by hand, it unlocks", until(lambda: said() == "unlocked", 30), said())
+check("the box goes, and no window of eusafe's stays in the way", until(lambda: not seen("eusafe"), 10), windows())
+# a question: a browser asks to be allowed (eusafe's agent socket, as eubrowser asks it)
+bring("eumessages")
+import socket, threading
+asked = {}
+
+
+def allow():
+    try:
+        c = socket.socket(socket.AF_UNIX); c.settimeout(60); c.connect(os.environ["XDG_RUNTIME_DIR"] + "/eusafe/agent.sock")
+        c.sendall(b'{"op":"pair","name":"a made-up browser"}\n'); asked["answer"] = c.recv(65536).decode(); c.close()
+    except Exception as e: asked["answer"] = "failed: %r" % e
+
+
+t = threading.Thread(target=allow, daemon=True); t.start()
+check("a program asks to be allowed: the question comes to the FRONT, in a small window of its own, not the whole eusafe window", until(lambda: front() == "eusafe asks", 20) and not titled("eusafe"), (front(), asked))
+time.sleep(1); shot("8-ask-in-front")
+close("eusafe"); t.join(30)
+check("its ✕ answers no: the program is told declined and gets no token", '"declined"' in asked.get("answer", "") and "token" not in asked.get("answer", ""), asked)
+check("the question's window is gone", until(lambda: not seen("eusafe"), 10), windows())
+# the terminal command's question, where its door answers in here
+bring("eumessages")
+g = get()
+if until(lambda: front() == "eusafe asks", 20):
+    check("a command asks for a secret: its question is in front too", not titled("eusafe"), front())
+    close("eusafe"); out, err = answer(g)
+    check("closed, the command gets nothing", g.returncode == 1 and "made-up-s3cret" not in out + err and out.strip() == "", (g.returncode, out, err))
+else:
+    out, err = answer(g)
+    print("note  the terminal command got no answer from eusafe in this play (%s, %r): its question was not seen here" % (g.returncode, err.strip()))
+    check("and nothing was given to it", "made-up-s3cret" not in out + err and out.strip() == "", (out, err))
+bring("eumessages")
+a = ask("eusafe", op="toggle-lock"); time.sleep(3)
+check("locking needs nothing from the person: eusafe locks and nothing of its comes forward", a.get("did") == "locked" and said() == "locked" and not seen("eusafe") and front() == other, (a, front()))
+a = ask("eusafe", op="quit")
+check("asked to quit, eusafe ends", a.get("ok") is True and ended(p, "eusafe"), a)
+a = ask("eumessages", op="quit"); ended(q, "eumessages")
 for app in ("eumessages", "eusafe"):
     print(f"--- {app}'s own lines"); print(open(f"{OUT}/{app}.log").read()[-1200:])
 sys.exit(1 if bad else 0)

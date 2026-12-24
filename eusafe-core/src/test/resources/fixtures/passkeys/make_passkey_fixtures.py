@@ -44,7 +44,9 @@ def key_case(rp_id, user_handle, cred_id):
     pub = priv.public_key().public_numbers()
     x, y = pub.x.to_bytes(32, "big"), pub.y.to_bytes(32, "big")
     cose = cbor_encode({1: 2, 3: -7, -1: 1, -2: x, -3: y})
-    attested = bytes(16) + struct.pack(">H", len(cred_id)) + cred_id + cose
+    # eusafe's own authenticator model since 2026-12-23 (Passkeys.AAGUID_TEXT); sixteen zeros before. The kept
+    # vectors.json had these sixteen bytes replaced in place that day (the keys are random: it was not made again).
+    attested = bytes.fromhex("0b200d29d2bb435e9238e37db822e0dd") + struct.pack(">H", len(cred_id)) + cred_id + cose
     out = {
         "rpId": rp_id, "credentialId": b64u(cred_id), "userHandle": b64u(user_handle),
         "pkcs8": b64u(priv.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())),

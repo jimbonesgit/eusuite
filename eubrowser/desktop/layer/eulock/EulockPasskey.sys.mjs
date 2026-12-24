@@ -112,6 +112,21 @@ export async function onAsk(actor, data) {
   }
 }
 
+/**
+ * Whether eusafe would answer a passkey request right now: switched on, running, this browser allowed, its passkeys on.
+ * What a page's isUserVerifyingPlatformAuthenticatorAvailable() is made of. Asked of eusafe at most once in five seconds.
+ */
+let can = { at: 0, yes: false };
+export async function onCan() {
+  try {
+    if (!on()) return false;
+    if (Date.now() - can.at < 5000) return can.yes;
+    const status = await Agent.ask({ op: "status" });
+    can = { at: Date.now(), yes: !!(status && status.ok && status.enabled && status.paired && status.passkeys) };
+    return can.yes;
+  } catch (e) { return false; }
+}
+
 export function onAbort(actor, data) {
   for (const win of Services.wm.getEnumerator("navigator:browser")) {
     const q = open.get(win);

@@ -859,6 +859,45 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
 }
 
 /**
+ * WHAT EUSAFE ASKS THE PERSON, each a question with its two answers: a browser that wants to connect, a passkey to
+ * keep or use, a signature for ssh, a secret for a command in the terminal, a login, card or address that needs a yes.
+ * Drawn over eusafe's page; on the computer, where eusafe's window is not up, in a small window of their own
+ * (eusafe-desktop Main.kt, docs/EUSAFE.md §14.35), so an ask never brings the whole window up over the program that asked.
+ */
+@Composable
+fun Asks(model: LockModel) {
+    model.pairAsk?.let { ask ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Let ${ask.name} fill your logins?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${ask.name} on this computer asks to connect to eusafe. Once allowed, it can offer your logins " +
+                        "for the site you're on, only while eusafe is unlocked, and offer to save new ones. " +
+                        (if (ask.switchesOn) "Allowing it also switches on filling in eusafe. " else "") + "You can undo this in Settings › ${model.platform.fillName ?: "Filling in"}.")
+                    // what cannot be faked, and that the name can (docs/EUSAFE.md §14.12)
+                    SelectionContainer {
+                        Text(if (ask.program != null) "\"${ask.name}\" is only what the program calls itself; any program can say that. What this computer says is asking: ${ask.program}."
+                            else "\"${ask.name}\" is only what the program calls itself; any program can say that. eusafe could not find out which program is asking.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Allow it only if you asked eubrowser to connect just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(true) }) { Label("Allow") } },
+            dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
+        )
+    }
+    model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
+    model.sshAsk?.let { ask -> SshAskDialog(model, ask) }
+    model.secretAsk?.let { ask -> SecretAskDialog(model, ask) }
+    model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
+}
+
+/** One of [Asks] is open and waits for the person. */
+val LockModel.asking: Boolean get() = pairAsk != null || passkeyAsk != null || sshAsk != null || secretAsk != null || fillAsk != null
+
+/**
  * eusafe's root on both platforms: the screen for the model's state, a line
  * for notices, and the idle lock (any touch, click or key counts as activity).
  */
@@ -887,32 +926,7 @@ fun EulockApp(model: LockModel) {
                 LockModel.Screen.Open -> OpenVault(model)
                 LockModel.Screen.Damaged -> DamagedScreen(model)
             }
-            model.pairAsk?.let { ask ->
-                AlertDialog(
-                    onDismissRequest = {},
-                    title = { Text("Let ${ask.name} fill your logins?") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${ask.name} on this computer asks to connect to eusafe. Once allowed, it can offer your logins " +
-                                "for the site you're on, only while eusafe is unlocked, and offer to save new ones. " +
-                                (if (ask.switchesOn) "Allowing it also switches on filling in eusafe. " else "") + "You can undo this in Settings › ${model.platform.fillName ?: "Filling in"}.")
-                            // what cannot be faked, and that the name can (docs/EUSAFE.md §14.12)
-                            SelectionContainer {
-                                Text(if (ask.program != null) "\"${ask.name}\" is only what the program calls itself; any program can say that. What this computer says is asking: ${ask.program}."
-                                    else "\"${ask.name}\" is only what the program calls itself; any program can say that. eusafe could not find out which program is asking.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("Allow it only if you asked eubrowser to connect just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(true) }) { Label("Allow") } },
-                    dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
-                )
-            }
-            model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
-            model.sshAsk?.let { ask -> SshAskDialog(model, ask) }
-            model.secretAsk?.let { ask -> SecretAskDialog(model, ask) }
-            model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
+            Asks(model)
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
             // by itself; something that did NOT happen stays until it is put away (2026-11-22: a failed save was gone in 8 s).

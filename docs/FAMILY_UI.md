@@ -1280,8 +1280,9 @@ they know what they want. absolutely."
    and the app ends once it is.)
 2. **An app goes on without a window only in the tray**: its own mark as an icon the person can see, with
    **Open** and **Quit** in the icon's menu (the desktop's own menu, never themed), **and only because the person
-   chose that**: a switch they turned on, or a thing they switched on that cannot work otherwise and says so
-   (eusafe: filling in eubrowser, the SSH agent, the terminal command).
+   chose that**: a switch they turned on, or, for the programs whose icon IS how they are seen running, by
+   Jim's word (eusync, the carrier; eusafe, 2026-12-23: "icon always showing", its icon saying locked or
+   unlocked).
 3. **No tray, no staying.** Where the desktop shows no tray icon (GNOME without the AppIndicator extension),
    closing quits whatever the switch says, and the setting says why in plain words. One state for the icon and
    the words about it, read live, never two.
@@ -1307,7 +1308,9 @@ is. Someone who had switched it off, and someone new, are told nothing.
 **The one component.** eu-desk `StayTray` (`StayTray.kt`): the icon from the app's own mark (bitone, `TrayMark`),
 the menu ending with "Open <app>" and "Quit <app>", `closeHides` (true only while the icon is in the tray), and
 the watcher that brings the window back (`TrayGone`). eumessages (`Stay.kt`) and eusafe (`SafeStay.kt`) use it.
-The tray apps are eusync, euweather, eusafe and eumessages (the last only by its switch), and no others.
+The tray apps are eusync and eusafe (always, while they run), euweather (until switched off) and eumessages (only
+by its switch), and no others. A program with a state to show hands `StayTray` its picture, its tooltip and its
+menu's first lines, all made from one value (eusafe: `SafeTray`).
 euweather and eusync were built before it and keep their own code for the same rule (euweather-desktop `Main.kt`,
 eusync-desktop `DeskTray.kt`); a new app that stays uses `StayTray`.
 
@@ -1326,7 +1329,7 @@ again, that is the person's, from the menu (docs/EUINSTALLER.md).
 | euhome | ends | nothing | | |
 | eumessages | **ends** (was: stayed, unseen). With Settings › Where messages come from › "Keep listening in the tray when the window is closed" on and the icon in the tray: goes to the tray | eumessages listening, and with it the windowless helpers of the services it is linked to | its tray icon | the icon's menu › Quit eumessages; the gear › Quit eumessages |
 | euweather | ends; with Settings › Tray icon on (it is, until switched off) and the icon in the tray: goes to the tray | euweather, renewing home's forecast about hourly | its tray icon with the temperature | the icon's menu › Quit euweather |
-| eusafe | **ends** (was: stayed, unseen, whenever eubrowser's filling, the SSH agent or the terminal command was on). With one of those on and the icon in the tray: goes to the tray, locking by its own rules | eusafe, for eubrowser, ssh and the terminal command. Started by the quick-find key alone: under a minute more, until what was copied is cleared, then it ends | its tray icon (new) | the icon's menu › Quit eusafe; Settings › Quit |
+| eusafe | goes to the tray, locked or unlocked as it was, locking by its own rules; where no tray icon can show, **ends**. Always in the tray while it runs, by Jim's word 2026-12-23 ("yes build it that way, icon always showing"); before that day it stayed unseen whenever eubrowser's filling, the SSH agent or the terminal command was on | eusafe, for eubrowser, ssh, the terminal command and its own quick unlock. Started by the quick-find key alone on a desktop with no tray: under a minute more, until what was copied is cleared, then it ends | its tray icon, which says locked or unlocked (the mark, and a dot when unlocked), with Unlock… or Lock now in its menu (docs/EUSAFE.md §14.35) | the icon's menu › Quit eusafe |
 | eutime | ends | nothing: a timer or alarm of eutime's own rings on the computer only while eutime is open | | |
 | eucalendar, eubooks, eureferences, eustudio, euinstaller | ends | nothing (their one page lent to another family app's window is drawn there) | | close it there |
 | eufiles | ends | nothing. Started to lend a folder, or by the bus in GNOME Files' place, with no window: it ends once nothing is lent, and after a minute if nothing ever was (**was: stayed for good**) | the folder, in that app's window | close that tab |
