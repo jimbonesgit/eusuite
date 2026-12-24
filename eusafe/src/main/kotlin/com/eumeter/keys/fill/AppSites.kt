@@ -159,7 +159,7 @@ object AppSites {
     }
 
     /** How the card names the app: its name, as a NAME (a name can be anything, a site's address too), its id, and what put it on, by id (an installer's own name is its to choose). */
-    fun appWords(app: App): String = "The app: named \"${app.label.ifBlank { "(no name)" }}\", id ${app.pkg}."
+    fun appWords(app: App): String = "The app: named \"${com.eumeter.keys.core.Shown.name(app.label).ifBlank { "(no name)" }}\", id ${app.pkg}."
 
     /** Where the app came from, as a line of its own: it is the one thing on the card another app cannot choose for itself. */
     fun installerWords(app: App): String =
@@ -173,7 +173,8 @@ object Apps {
     fun read(context: android.content.Context, pkg: String, twins: Boolean = true): AppSites.App? {
         val pm = context.packageManager
         val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return null
-        val label = pm.getApplicationLabel(info).toString()
+        // (the name is the app's to choose, every character of it: made fit to show by the one rule before anything reads it, [com.eumeter.keys.core.Shown])
+        val label = com.eumeter.keys.core.Shown.name(pm.getApplicationLabel(info).toString())
         fun sha(s: android.content.pm.Signature) = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
         val signing = runCatching { pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.takeIf { !it.hasMultipleSigners() } }.getOrNull()
         val cert = runCatching { signing?.apkContentsSigners?.singleOrNull()?.let(::sha) }.getOrNull()

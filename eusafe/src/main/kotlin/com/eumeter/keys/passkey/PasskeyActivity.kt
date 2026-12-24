@@ -223,7 +223,7 @@ class PasskeyActivity : ComponentActivity() {
         val pkg = info.packageName
         if (info.signingInfo.hasMultipleSigners()) return "eusafe does not answer an app signed by several signers."
         val cert = info.signingInfo.apkContentsSigners?.singleOrNull()?.let { sha256Hex(it.toByteArray()) } ?: return "Android did not say who signed the app that asks."
-        val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()?.let { Passkeys.clean(it).take(60) }.orEmpty().ifBlank { pkg }
+        val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()?.let { com.eumeter.keys.core.Shown.name(it) }.orEmpty().ifBlank { pkg }
         if (info.isOriginPopulated()) {
             // it says it is a browser and names a page: believed only if eusafe knows it, by name and certificate together
             val list = PasskeyCallers.browsers(runCatching { assets.open("passkey_browsers.json").bufferedReader().use { it.readText() } }.getOrDefault("{}"))

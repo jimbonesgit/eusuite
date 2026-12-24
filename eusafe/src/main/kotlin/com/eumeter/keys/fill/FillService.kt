@@ -15,8 +15,12 @@ import com.eumeter.keys.core.Forms
  * Android's settings (eusafe's Settings has the button).
  *
  * It never opens the vault itself. LOCKED, a fill request is answered with one line, "Unlock eusafe", whose tap
- * brings eusafe's small unlock up OVER the app the person is in ([FillActivity]); so a locked eusafe reveals
- * nothing, not even whether it holds a login for the asking app or site. OPEN (the person unlocked for a fill, or
+ * brings eusafe's small unlock up OVER the app the person is in ([FillActivity]); so a request answered by a locked
+ * eusafe reveals nothing, not even whether it holds a login for the asking app or site. WHAT ANDROID WAS ANSWERED
+ * WHILE EUSAFE WAS OPEN, IT KEEPS (2026-12-24, docs/EUSAFE.md §14.45): for a box it already listed, Android goes on
+ * showing those lines (a login's name and account, never a password: no line holds a value) after eusafe has
+ * locked, until the person leaves that screen or the box is asked about again; eusafe has no way to take them
+ * back. A tap on one then asks for the unlock. The words on the store page and in Settings say so. OPEN (the person unlocked for a fill, or
  * in eusafe itself, within the last half minute: [FillOpen]), it is answered with the place's own logins as lines
  * of Android's own list under the box or in the keyboard's strip, which the tap on one fills ([FillPlan],
  * [FillOffers]; 2026-12-23, docs/EUSAFE.md §14.39). A save request is handed to the same activity, which asks to
@@ -134,7 +138,10 @@ object FillOpen {
         return m
     }
 
-    fun detach(activity: androidx.activity.ComponentActivity) { if (platform?.activity === activity) platform?.activity = null }
+    fun detach(activity: androidx.activity.ComponentActivity) { if (platform?.activity === activity) { platform?.activity = null; platform?.promptAbout = null } }
+
+    /** What Android's fingerprint prompt says under its title while this fill is up: the place ([FillPlan.promptWords]); null: nothing. */
+    fun about(words: String?) { platform?.promptAbout = words }
 
     /**
      * A vault that is open right now and may be offered from: the fill prompt's own, else eusafe's own screen's. Main thread.

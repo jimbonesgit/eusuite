@@ -45,6 +45,35 @@ import com.eumeter.look.EuShapes
 // What is typed to open eusafe, and the fresh proof asked before what matters most.
 
 /**
+ * THE KEYBOARD FOR ANYTHING SECRET (2026-12-24, docs/EUSAFE.md §14.45). A box that only draws dots is still an
+ * ordinary text box to the phone's keyboard, which may learn its words, suggest them elsewhere and, with some
+ * keyboards, send them away for "better suggestions". A box whose keyboard type is a password's is told apart by
+ * every keyboard: nothing typed in it is learnt or suggested. Until this date the password box of a login's editor,
+ * the hidden fields under "More fields" and the password box of "Save this login?" were ordinary text boxes.
+ * Whether the text is SHOWN at the moment changes nothing here: shown or dotted, it is a secret to the keyboard.
+ */
+fun secretKeys(digits: Boolean = false, action: ImeAction = ImeAction.Default) = KeyboardOptions(
+    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false,
+    keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Password, imeAction = action)
+
+/**
+ * THE ONE BOX FOR A SECRET AMONG OTHER BOXES (a login's password, a one-time code's setup key, the text of a secret
+ * note, a hidden field): its keyboard is always [secretKeys], so a new secret box cannot forget it, and it is
+ * dotted unless [shown]. Every box in eusafe that hides its text is this one, [SecretField] (the PIN or passphrase)
+ * or a kind's own box (KindScreens, by the same options); a test reads the sources and fails on any other
+ * (eusafe SecretBoxesTest).
+ */
+@Composable
+fun SecretBox(value: String, onChange: (String) -> Unit, label: String, shown: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), singleLine: Boolean = true,
+              minLines: Int = 1, digits: Boolean = false, mono: Boolean = true, trailingIcon: @Composable (() -> Unit)? = null) {
+    com.eumeter.look.EuOutlinedTextField(value, onChange, label = { Label(label) }, singleLine = singleLine, minLines = minLines, modifier = modifier,
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = secretKeys(digits),
+        textStyle = if (mono) MaterialTheme.typography.bodyLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else MaterialTheme.typography.bodyLarge,
+        trailingIcon = trailingIcon)
+}
+
+/**
  * A field for a PIN or passphrase: hidden as typed, with the eye; the number
  * pad for a PIN of digits; Enter (and the keyboard's Done) does [onGo] — on
  * the desktop Enter did nothing, and the Unlock button had to be clicked.
@@ -59,8 +88,7 @@ fun SecretField(value: String, onChange: (String) -> Unit, label: String, digits
     com.eumeter.look.EuOutlinedTextField(
         value, onChange, label = { Label(label) }, singleLine = true,
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Password, autoCorrectEnabled = false,
-            imeAction = if (onGo != null) ImeAction.Done else ImeAction.Default),
+        keyboardOptions = secretKeys(digits, if (onGo != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = { onGo?.invoke() }),
         trailingIcon = { RevealToggle(show) { show = !show } },
         modifier = Modifier.fillMaxWidth().focusRequester(requester).onPreviewKeyEvent { ev ->

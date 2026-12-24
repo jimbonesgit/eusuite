@@ -399,17 +399,37 @@ object Made {
      * the same site (whose old password stays in its history) and is put away.
      * Null when there is no such held entry for this site, and when [into] is a SHARED login and [intoShared]
      * does not say the person chose it as that (what eusafe made for them is not handed to others by a plain yes).
+     * [exact]: [into] must be a login saved for exactly this host ([mayUpdate]); the phone asks so.
      */
-    fun keep(s: VaultSession, heldUid: String, webDomain: String?, packageName: String?, user: String, into: String? = null, intoShared: Boolean = false): Saved? {
+    fun keep(s: VaultSession, heldUid: String, webDomain: String?, packageName: String?, user: String, into: String? = null, intoShared: Boolean = false, exact: Boolean = false): Saved? {
         val h = s.state.entry(heldUid)?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_MADE && Matching.matches(it.current, webDomain, packageName) }
             ?: return null
         if (into == null) { s.save(h.uid, loginOf(h.current, user, h.current.password, null)); return Saved.ADDED }
         val login = s.state.entry(into)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN && Matching.matches(it.current, webDomain, packageName) }
-            ?.takeIf { it.share == null || intoShared } ?: return null
+            ?.takeIf { it.share == null || intoShared }?.takeIf { !exact || mayUpdate(it, webDomain, packageName, shared = intoShared) } ?: return null
         if (login.current.password != h.current.password) s.save(login.uid, EntryDraft.of(login.current).copy(password = h.current.password))
         s.delete(h.uid)
         return Saved.UPDATED
     }
+
+    /**
+     * THE ONE RULE FOR WRITING A PASSWORD INTO A LOGIN THAT IS ALREADY THERE, from a page or an app
+     * (2026-12-24, docs/EUSAFE.md §14.45): a login, not deleted or archived, the person's own (a shared one only by
+     * their word for it, [shared]), saved for EXACTLY this host ([Matching.exact]) or for this very app. With no
+     * place at all (both null: a page eusafe cannot vouch for has none) nothing may be updated. Until this date
+     * "Update" after a suggested password took its login from the whole site ([Matching.split]), so a page at
+     * evil.example.com could have example.com's password replaced by one it had just been handed.
+     */
+    fun mayUpdate(login: EntryHistory, webDomain: String?, packageName: String?, shared: Boolean = false): Boolean {
+        if (webDomain.isNullOrBlank() && packageName.isNullOrBlank()) return false
+        if (login.deleted || login.current.archived || login.current.kind != EntryVersion.KIND_LOGIN) return false
+        if (login.share != null && !shared) return false
+        return Matching.matches(login.current, webDomain, packageName) && Matching.exact(login.current, webDomain)
+    }
+
+    /** The hosts a held password was made for, as words ("" for an app's). */
+    fun madeFor(h: EntryHistory): String =
+        h.current.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else Import.hostOf(u) }.distinct().joinToString()
 
     /** A held version as the login it becomes. */
     fun loginOf(v: EntryVersion, user: String, password: String, title: String?): EntryDraft =

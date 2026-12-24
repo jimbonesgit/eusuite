@@ -110,6 +110,12 @@ object OtpScan {
             /** A name for a new login: the issuer, else the account. */
             val title: String get() = spec.issuer?.takeIf { it.isNotBlank() } ?: spec.account.orEmpty()
             val account: String get() = spec.account.orEmpty()
+            /**
+             * The two as a screen shows them before the person has said anything: whoever wrote the code, or the
+             * LINK, chose them, and a link can come from any page, so they are made fit to show ([Shown];
+             * 2026-12-24, docs/EUSAFE.md §14.45). What is SAVED is the name as it came, the person's to edit.
+             */
+            val shown: String get() = listOf(title, account).filter { it.isNotBlank() }.distinct().joinToString(" · ") { Shown.name(it, 80) }
         }
         class No(val why: String) : Result
         /**

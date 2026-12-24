@@ -22,7 +22,13 @@
 # stall, against 1.4–2.3 s + a 4 s stall for debug. Same app, same data,
 # same debug key. Pass --debug when actually debugging (debugger, layout
 # inspector, `adb run-as` to pull freeze.log); the fast build takes a few
-# minutes longer to build. Every other app is a debug build either way.
+# minutes longer to build. Every other app is a debug build either way, BUT EUSAFE:
+#
+# eusafe NEVER goes on as a debug build (2026-12-24, docs/EUSAFE.md §14.45), --debug or not: a debuggable vault's
+# private files can be read by anyone at a computer with USB debugging (adb run-as). It is built as its own fast
+# build (release code, not debuggable, eusafe/build.gradle.kts), and before it goes on the built file is READ: it
+# must say it is not debuggable and list no permission outside eusafe/permissions.allow
+# (scripts/release/check-apk-permissions.py), or it is not installed and the report says why.
 #
 # ONE KEY WITH EVERYONE (2026-12-18, docs/EUINSTALLER.md "One key"): each APK is signed the family's way before it
 # goes on (scripts/release/family-sign.sh): the release key, carrying the move from the debug key. The first time,
@@ -60,6 +66,7 @@ task_of() {
   case "$1" in
     eumeter)    echo ":app:assemble${APP_VARIANT^}" ;;
     eumaps)     echo ":eumaps:assembleDebug" ;;
+    eusafe)     echo ":eusafe:assembleFast" ;;   # never debuggable, whatever --debug says (the top of this script)
     eubrowser)  ;;   # not a Gradle module — see the end of this script
     eumail)     ;;   # nor this one (eumail/CLAUDE.md)
     euoffice)   ;;   # nor this one (euoffice/CLAUDE.md)
@@ -72,6 +79,7 @@ apk_of() {
   case "$1" in
     eumeter)    echo "app/build/outputs/apk/$APP_VARIANT/app-$APP_VARIANT.apk" ;;
     eumaps)     echo "eumaps/android/build/outputs/apk/debug/eumaps-debug.apk" ;;
+    eusafe)     echo "eusafe/build/outputs/apk/fast/eusafe-fast.apk" ;;
     eubrowser)  echo "eubrowser/android/out/eubrowser.apk" ;;
     eumail)     echo "eumail/android/out/eumail.apk" ;;
     euoffice)   echo "euoffice/android/out/euoffice.apk" ;;
@@ -154,6 +162,26 @@ FROM=""; git diff --quiet HEAD 2>/dev/null && FROM=$(git rev-parse HEAD)   # (a 
 FROM_PKGS=()
 has_installer() { "$ADB" -s "$TARGET" shell pm path com.eumeter.euinstaller >/dev/null 2>&1; }
 
+# WHAT THE BUILT FILE SAYS, READ BEFORE IT GOES ON (2026-12-24): an app with a written list of permissions
+# (<app>/permissions.allow; eusafe) is not installed if its APK lists one outside it, and eusafe not if its APK is a
+# debuggable build. Says why in the report and returns 1; never ends the script.
+judged() { # judged <app> <apk>
+  local out
+  if [ -f "$1/permissions.allow" ]; then
+    if ! out=$(python3 -I scripts/release/check-apk-permissions.py "$2" "$1/permissions.allow" 2>&1); then
+      echo "$out" >&2
+      eu_result "$1" no "its built file is not what $1/permissions.allow allows: $(echo "$out" | grep -v '^(' | head -1 | cut -c1-160)"; return 1
+    fi
+  fi
+  if [ "$1" = eusafe ]; then
+    if ! out=$(python3 -I scripts/release/check-apk-permissions.py --not-debuggable "$2" 2>&1); then
+      echo "$out" >&2
+      eu_result "$1" no "its built file is a debug build, which eusafe never goes on as: $(echo "$out" | head -1 | cut -c1-140)"; return 1
+    fi
+  fi
+  return 0
+}
+
 # Installs one APK and PROVES it: the phone must afterwards hold a file of the APK's exact size. Says why not.
 install_to() { # install_to <app> <apk> <package>
   local out mine theirs path apk="$2" by=()
@@ -204,6 +232,7 @@ for app in "${APPS[@]}"; do
     esac
     if [ ! -f "$apk" ]; then eu_result "$app" no "its build finished but made no APK at $apk"; continue; fi
   fi
+  judged "$app" "$apk" || continue
   install_to "$app" "$apk" "$(pkg_of "$app")" || continue
   [ -z "$task" ] && eu_result "$app" ok "${EU_REPORT_TEXT[$app]}; rebuild with $app/android/build.sh"
   # Compile eumeter NOW from its profile: left alone, Android does that only

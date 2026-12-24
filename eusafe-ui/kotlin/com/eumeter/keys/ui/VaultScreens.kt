@@ -1023,7 +1023,7 @@ fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit, brin
 @Composable
 fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: String?) -> Unit, cancel: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    val named = listOf(key.title, key.account).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    val named = key.shown
     Page("Authenticator code", onBack = cancel) {
         Text(if (named.isEmpty()) "An authenticator code's key was scanned." else "Scanned: $named", style = MaterialTheme.typography.titleMedium)
         if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
@@ -1052,7 +1052,7 @@ fun PlaceBatchScreen(model: LockModel, batch: OtpScan.Result.Many, done: () -> U
         if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
         batch.keys.forEach { k ->
             val here = fresh.none { it === k }
-            Text("• " + listOf(k.title, k.account).filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { "(no name)" } + if (here) "  (already here)" else "",
+            Text("• " + k.shown.ifBlank { "(no name)" } + if (here) "  (already here)" else "",
                 style = MaterialTheme.typography.bodyMedium, color = if (here) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
         }
         if (batch.skipped.isNotEmpty()) Warning("Not taken:\n" + batch.skipped.joinToString("\n") { "• $it" })
@@ -1375,9 +1375,8 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                 startShown = uid == null && resume == null, onGenerate = { generating = true })
         } else if (!isNote) {
             com.eumeter.look.EuOutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            com.eumeter.look.EuOutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true,
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth(),
+            // (a secret to the keyboard too, shown or dotted: SecretBox)
+            SecretBox(password, { password = it }, "Password", shown = showPassword,
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RevealToggle(showPassword) { showPassword = !showPassword }
@@ -1387,7 +1386,8 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                 })
             TextButton(onClick = { generating = true }) { Label("Generate…") }
             com.eumeter.look.EuOutlinedTextField(urls, { urls = it }, label = { Label("Websites (one per line)") }, minLines = 1, modifier = Modifier.fillMaxWidth())
-            com.eumeter.look.EuOutlinedTextField(totp, { totp = it }, label = { Label("Authenticator code (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            // (the setup key makes every code this login will ever have: shown as typed, and a secret to the keyboard)
+            SecretBox(totp, { totp = it }, "Authenticator code (optional)", shown = true, mono = false,
                 trailingIcon = if (scan == null) null else ({ IconAction(Icons.Outlined.QrCodeScanner, "Scan the QR code", scan) }))
             if (totp.isBlank()) {
                 Hint("For sites that ask for six digits after the password: " + (if (scan != null) "scan the QR code the site shows, or paste its setup key." else "paste the setup key the site shows."))
@@ -1403,8 +1403,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         // The other secret's text is the stored "notes" field (the kind's stored value stays "note").
         if (kindDef != null) Unit
         else if (isNote) {
-            com.eumeter.look.EuOutlinedTextField(notes, { notes = it }, label = { Label("The secret") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace))
+            SecretBox(notes, { notes = it }, "The secret", shown = true, singleLine = false, minLines = 3)
             Hint("A recovery code, a PIN, a card number, a key. It is hidden until you ask to see it.")
         } else com.eumeter.look.EuOutlinedTextField(notes, { notes = it }, label = { Label("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         Text("More fields", style = MaterialTheme.typography.labelLarge)
@@ -1414,13 +1413,11 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, EuShapes.Small).padding(8.dp)) {
                 com.eumeter.look.EuOutlinedTextField(f.name, { v -> fields = fields.toMutableList().also { it[i] = f.copy(name = v) } },
                     label = { Label("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                com.eumeter.look.EuOutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },
-                    label = { Label("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = if (f.hidden && i !in shownFields) PasswordVisualTransformation() else VisualTransformation.None,
+                if (f.hidden) SecretBox(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } }, "Value", shown = i in shownFields, mono = false,
                     // A hidden field gets the password's own eye (2026-11-21: it could not be shown while editing).
-                    trailingIcon = if (!f.hidden) null else ({
-                        RevealToggle(i in shownFields) { shownFields = if (i in shownFields) shownFields - i else shownFields + i }
-                    }))
+                    trailingIcon = { RevealToggle(i in shownFields) { shownFields = if (i in shownFields) shownFields - i else shownFields + i } })
+                else com.eumeter.look.EuOutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },
+                    label = { Label("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(f.hidden, { v -> fields = fields.toMutableList().also { it[i] = f.copy(hidden = v) } })
                     Text("Hidden", modifier = Modifier.weight(1f), maxLines = 1)

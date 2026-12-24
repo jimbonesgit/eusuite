@@ -389,6 +389,8 @@ class Form(
     /** The identity's and card's boxes are of THIS page or frame, as the app says it (scheme and host), and the page around it is [formInside]'s when that is another site. Believed only where [webDomain] is. */
     val formPlace: String? = null,
     val formInside: String? = null,
+    /** The identity's and card's boxes are in a page that has NO ADDRESS ([LoginRules.NO_HOST]): nobody's page, said as that on the sheet (2026-12-24, docs/EUSAFE.md §14.45). */
+    val formNowhere: Boolean = false,
     /** Every box in view that says what it takes, and whether the person is in any box: for the second look at the pick ([FillActivity]). */
     val inView: Map<AutofillId, String> = emptyMap(),
     val focused: Boolean = true,
@@ -439,6 +441,7 @@ object FormParser {
             fresh.map { it.id }, fresh.firstOrNull()?.rules ?: com.eumeter.keys.core.SiteRules(), boxes(p.forms.identity), boxes(p.forms.card),
             inside = p.login.inside, unproven = ScreenRules.unproven(browser, named, p.login), claimed = p.login.claimed, named = !browser && named,
             browser = browser && p.login.site == null, formPlace = p.forms.place?.takeIf { it != LoginRules.NO_HOST }, formInside = p.forms.inside,
+            formNowhere = p.forms.place == LoginRules.NO_HOST,
             inView = found.indices.filter { found[it].raw.seen && p.names[it] != null }.associate { found[it].id to p.names[it]!! }, focused = found.any { it.raw.focused })
     }
 

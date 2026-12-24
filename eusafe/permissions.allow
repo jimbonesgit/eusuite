@@ -9,4 +9,4 @@ android.permission.USE_BIOMETRIC              the system's own fingerprint promp
 android.permission.HIDE_OVERLAY_WINDOWS       no other app's window over eusafe's screens (Jim, 2026-12-24); gives sight of nothing
 com.eumeter.permission.FAMILY_SEAM            the family's own, held only by apps signed as the family: the door the family apps ask each other through
 com.eumeter.keys.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eusafe's own in-app listeners closed to other apps; made by eusafe, held by eusafe alone
-android.permission.RECEIVE_BOOT_COMPLETED     UNDECIDED, Jim's to answer (docs/FOR_JIM_DECISIONS.md B21.11): puts the sealed backups' timetable back after the phone restarts. Brought by WorkManager; in every eusafe since 2026-11-18
+android.permission.RECEIVE_BOOT_COMPLETED     STAYS (decided 2026-12-24, docs/EUSAFE.md §14.45; named on the store page as "Start with the phone"): puts the sealed backups' timetable back after the phone restarts. Brought by WorkManager; in every eusafe since 2026-11-18

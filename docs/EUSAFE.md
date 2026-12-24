@@ -5928,7 +5928,7 @@ name them. None is the internet.
 
 *Done:* the first three are taken out at eusafe's manifest (`tools:node="remove"`), with the two parts of the
 library that would have used them (`SystemForegroundService`, the network listener of the old scheduler). The
-fourth stays as it was and is put to Jim (B21.11): without it the timetable comes back only when eusafe's
+fourth stays as it was (it was put to Jim as B21.11; decided the same day that it stays, §14.45): without it the timetable comes back only when eusafe's
 process next starts for another reason (eusafe opened, a login box eusafe is asked to fill, its tile, another
 family app asking through the door), and a person who restarts the phone and does none of these has no sealed
 backup until they do. It is named on the store page now ("Start with the phone").
@@ -6172,3 +6172,198 @@ tests: `LoginRulesTest.aPageInsideAnAppIsAClaimAndNeverTheAppsOwnScreen`,
 `AppSitesTest.theIdAloneIsNeverTheAppsOwnOnlyAReasonToAsk` failed, and nothing else did. What a mutation cannot
 reach: the lines that are Android's (the `Vaults` lambda, the activities' `onStop`, the walk over Android's
 own view of a screen).
+
+### 14.45 The phone, read a third time by somebody hostile: a password made under a claimed place, a name that hid the id, boxes the keyboard could learn from, a debuggable build, 2026-12-24
+
+A third fresh reader went over the committed phone app (after §14.44) and confirmed that the earlier fixes
+hold, and found ten new holes beside them. Each has its state here, and its test where a rule could be tested
+without a phone. What was seen is said as seen: one emulator (Android 17, Android System WebView 145), a made-up
+app and made-up logins, no network. **Never tried:** a real phone, Android 11 to 16, another maker's Android,
+a real fingerprint, Firefox's engine on the phone.
+
+**1. "Suggest a password" under a place an app only claimed (medium to high).** On a page eusafe cannot vouch
+for, the sheet's "site" was the page the app CLAIMED. So an app that named a real site got "Suggest a
+password" for that site: the password was held in the vault for it, handed to the app, and "Update" was offered
+on the real login, which would then have held a password the app knows. And on a page a believed browser
+shows, "Update" took its login from the whole site (`Matching.split`), so a page at evil.example.com could
+have example.com's password replaced. The class: **nothing is made, held, kept or updated under a claimed
+place, and every write into a login that is already there goes through one rule.**
+- `Unproven.keepSite`: on a page eusafe cannot vouch for there is no site at all for making or keeping. No
+  "Suggest a password", no password held, none offered from an earlier holding; the sheet says so in words
+  ("eusafe makes no password here …") instead of a button that is silently missing.
+- eusafe-core `Made.mayUpdate(login, page, app, shared)`: a login, not deleted or archived, the person's own
+  (a shared one only by their word), saved for EXACTLY this host or for this very app; with no place at all,
+  nothing. "Update" after a suggested password lists only such logins; `Made.keep(…, exact = true)` refuses
+  any other; "Save this login?" writes into a login only through it (`SaveScreen`'s `may`).
+- A held password offered on another host of its site, on plain http or at a number address says which host
+  it was made for and is asked about.
+`MadeTest.aMadePasswordIsNeverWrittenIntoTheLoginOfAnotherHostOrOfNoPlace`,
+`ThirdReaderTest.onAPageEusafeCannotVouchForThereIsNoSiteToMakeAPasswordFor`,
+`ThirdReaderTest.updateAfterASuggestedPasswordIsOnlyForTheLoginOfExactlyThisHost`.
+*Left to the computer's side:* the desktop bridge (`Bridge.kt`) still calls `Made.keep` and `Made.held` by
+site, not by exact host. In a browser the bridge knows the page from the browser itself, and its own "Update"
+question is `onSubmit(exact = true)` since §14.43; whether its keep should pass `exact = true` too is the
+desktop's to decide, and the rule is there for it.
+
+**2. The asking app's name was shown as it came (medium).** An app's name is the app's to choose, every
+character. On the unlock card it stood at the start of a sentence cut at three lines, with the app's id at the
+sentence's end: a long name, or one with line breaks, pushed the id out of sight, and could write a line that
+read as eusafe's own. Only the passkey sheet cleaned it.
+- eusafe-core `Shown.name`: one rule for a name someone else chose. No control characters, line or paragraph
+  breaks, no marks that only steer the text (right-to-left overrides, zero-width characters), every run of
+  spaces one space, every double quote a single one (the name cannot close the quotes eusafe puts around it),
+  at most 40 characters with the cut said. Used where Android's name for an app is read (`Apps.read`, so the
+  fill's cards, the save sheet and the suggestions all get it), on the passkey sheet (in place of its own
+  cleaner), for the page an app claims, and where the issuer and account of a scanned or linked one-time code are shown before anything is saved.
+- `FillPlan.idLine`: the app's id is on a line of its own, never cut, on the unlock card, the suggestion card,
+  the fill sheet, the identity and card sheet and "Save this login?". Null only for a page a believed browser
+  shows at an address, where the browser's id says nothing.
+`ShownTest`, `ThirdReaderTest.theAppsIdIsOnALineOfItsOwnWhateverTheAppCallsItself`.
+
+**3. Passwords typed in eusafe were ordinary text to the keyboard (medium).** A box that only draws dots is an
+ordinary text box to the phone's keyboard, which may learn what is typed, suggest it elsewhere and, with some
+keyboards, send it away. The password box of a login's editor, the hidden fields under "More fields" and the
+password box of "Save this login?" were such boxes.
+- eusafe-ui `secretKeys()` and `SecretBox`: the one box for a secret among other boxes; its keyboard type is
+  always a password's (no learning, no suggestions, no capitals), dotted or shown. The login editor's password,
+  the hidden fields, and the save sheet's password are this box.
+- **What else was chosen as secret:** the one-time code's setup key ("Authenticator code"; it makes every code
+  the login will ever have) and the text of a secret note ("The secret": a recovery code, a PIN, a key) are
+  `SecretBox` too, shown as typed. A kind's hidden fields (a card's number, security code and PIN, a licence
+  key, a private key) already had a password's keyboard (KindScreens). A login's ordinary "Notes" stays an
+  ordinary box: people write sentences there, and it is not hidden anywhere else either.
+- `BuiltRulesTest.everyBoxThatHidesItsTextIsASecretToTheKeyboard` reads the sources: a box that hides what is
+  typed and does not name a password's keyboard fails the build's tests, so a new one cannot forget it.
+The smallest shared change: nothing in eu-look; two additions in eusafe-ui `Unlock.kt` and four boxes in
+`VaultScreens.kt`. On the computer the options mean nothing (there is no soft keyboard) and the boxes look as
+they did.
+
+**4. install-phone.sh put a debuggable eusafe on a phone (medium).** Every app but eumeter went on as its debug
+build. A debuggable app's private files (the vault's local copy, the keys of quick unlock) can be read by
+anyone at a computer the phone is plugged into with USB debugging on (`adb run-as`).
+- `eusafe/build.gradle.kts`: a build type `fast`, as eumeter's: release's code, not debuggable, under the debug
+  key (so a checkout without the release key still makes a build a phone takes).
+- `install-phone.sh`: eusafe is `:eusafe:assembleFast`, whatever `--debug` says, signed over the family's way
+  like every app. Before it goes on, the BUILT file is read (`judged`): it must list nothing outside
+  `eusafe/permissions.allow` and must not be debuggable, or it is not installed and the report's line for
+  eusafe says why. `judged` returns and never exits: the report is still the last thing printed.
+- eusafe refuses nothing because of it, and never hides it: a debuggable eusafe says so in a line across the
+  top of its own screen for as long as it is one (`DebugBuild`).
+`ThirdReaderTest.onlyADebuggableBuildSaysItIsOne`, `scripts/release/test-apk-permissions.sh`.
+
+**5. An http page was never said to be http (low to medium).** The line, the card and the sheet named the host
+and nothing else.
+- Said everywhere: "made.example, not secure (http)" on the unlock card, in the fingerprint prompt and as the
+  sheet's title; "not secure (http)" on the line under the box (also on "Unlock eusafe", which says nothing of
+  the vault by it) and on a keyboard's chip in the place that is not cut away; a warning on the sheet, on the
+  identity and card sheet and on "Save this login?".
+- A fill there asks, **but for a login whose own saved line says http for exactly this host** (it was saved
+  there, over http, by the person, and the line says "not secure (http)"): that one is still a line that fills
+  at its tap and may go in at the unlock, as §14.44 left it. Every other login of the site is behind the sheet
+  on an http page, and asked about (`FillPlan.tapFills`).
+- **Ports: decided.** Android tells an autofill service a page's scheme and host and never its port, so a port
+  cannot be compared. At a number address (127.0.0.1, 192.168.0.1, [::1]) or the device's own name (localhost)
+  each port can be another program's page, and on the phone itself any app can serve one. So there nothing is
+  filled by a line or by the unlock: always the sheet, which says why and asks each time (`FillPlan.numbers`).
+  A router's page is asked about every time; that is the price, and it is said on the sheet and in Settings.
+`ThirdReaderTest.anHttpPageIsSaidToBeOneOnTheLineTheCardAndTheSheet`,
+`…onHttpOnlyALoginSavedForThatHttpAddressIsALineThatFillsTheOthersAreAskedAbout`,
+`…atANumberAddressOrThisDevicesOwnNameNothingFillsWithoutTheSheet`.
+
+**6. After the lock Android still shows the lines it had (low).** For a box it already listed, Android goes on
+showing a login's name and account after eusafe has locked, until the person leaves that screen or the box is
+asked about again. No way was found for a service to take back what it answered: the lines are Android's once
+given, and an answer that names nothing ("Fill with eusafe", always) would take away the list under the box
+that the fill was rebuilt for on 2026-12-23. **So the words were made true instead.** `FillService`'s comment
+no longer says a locked eusafe "reveals nothing": a REQUEST answered while locked reveals nothing; what was
+answered while open, Android keeps. Settings says it under "Autofill is on", and the store page says it. No
+line holds a password (§14.44, 6), and a tap on a kept line asks for the unlock.
+
+**7. The fingerprint prompt covered the card that names the place (low).** Android's prompt came at once, over
+the card. The place is now said in the prompt itself, under its title (`FillPlan.promptWords`, through
+`AndroidPlatform.promptAbout`, which the fill prompt sets and clears): "To fill made.example", or the app's
+cleaned name, that a page in it is only a claim, and the app's id on the last line. On eusafe's own screen the
+prompt is as it was.
+`ThirdReaderTest.theAppsIdIsOnALineOfItsOwnWhateverTheAppCallsItself` (the prompt's words).
+
+**8. An identity's boxes in a page with no address were named by the app alone (low).** The sheet took a
+"browser known only by name" flag where "eusafe cannot tell whose page this is" was meant, and a page with no
+address lost its mark on the way (`Form.formNowhere` now carries it). The sheet says, as for logins: a page
+inside the app with no address, a part of the browser with no address, or a browser eusafe does not know that
+names no page; each "eusafe cannot tell whose page this is", with the app's cleaned name and its id on its
+own line; a claimed page is said as the app's claim that eusafe cannot check (`FormPlaceWords`).
+`ThirdReaderTest.anIdentitysBoxesAtNoAddressAreNobodysPageAndSaidSo`.
+
+**9. A subdomain got its parent's login at one tap with nothing said (low).** The choice of §14.41 stays (a
+login saved for example.com is listed at shop.example.com and filled at the tap, never by the unlock). The
+line now says "saved for example.com" beside the account when no saved address is exactly this host, under the
+box, on the keyboard's chip and on the sheet's row (`FillPlan.savedElsewhere`, `lineNote`).
+`ThirdReaderTest.aLoginOfTheParentSiteSaysWhichSiteItIsSavedFor`.
+
+**10. The permissions gate could pass without judging eusafe (low).** `check-apk-permissions.py --release`
+judged the files it happened to find: a folder with no `eusafe-<date>.apk` in it passed with exit 0. Now every
+app of the repo with a `permissions.allow` MUST have its dated APK in the folder, or the gate fails and names
+it; and an app with a list that is a debuggable build fails too. `scripts/release/test-apk-permissions.sh`
+(made-up APKs of a manifest alone, in a folder of its own): 17 checks.
+
+**What the reader had not looked at, looked at.**
+- *eusafe's own boxes and another autofill service.* Where the person's autofill service is another app's, a
+  box of eusafe's would be handed to it like any app's. Every window of eusafe now says it is not for autofill,
+  its boxes with it (`Obscured.hide`, which every screen comes through).
+- *A task of eusafe's name.* The main screen had the default task name, the app's id, which another app can
+  claim for a screen of its own so that it comes up in eusafe's task, on top. It says `taskAffinity=""` now, as
+  the fill and passkey prompts always did. `BuiltRulesTest.onlyWhatAndroidMustReachIsOpenAndNothingIsBackedUp`
+  holds that, the four components open to other apps (the launcher screen, and three services each behind
+  Android's own permission), and that nothing is backed up.
+- *The one-time-code link (`otpauth://`).* Arriving saves nothing: a key waits in memory until the vault is
+  open, and goes into a login only through that login's editor and its Save; an authenticator export is added
+  only by its button. The names it carries are whoever wrote the link's, and a link can come from any page:
+  they are shown through `Shown.name` now (`OtpScan.Result.Key.shown`); what is saved is the name as it came, the person's to edit. **Open, and the shared screens' to change:** the page that places such a
+  key says "Scanned:" also when the key came in a link another app opened, which eusafe did not scan.
+- *RECEIVE_BOOT_COMPLETED* stays (decided 2026-12-24) and is named on the store page ("Start with the phone");
+  the manifest and `eusafe/permissions.allow` say so instead of "undecided".
+
+**Parts that had no test, and have one now:** the seal's time (`FillSeal.fresh`: ten minutes, never from
+ahead, never from another start of the phone), the kept sign-in (`SaveStash`: two minutes on its own clock,
+handed over once, nothing kept alive by a clock that went back), the manifest's rules above. **Still without
+one, because only a phone can show them:** `FillActivity.onCreate`'s gate and `FillSeal.read` as a whole (they
+read Android's intent), `FormParser.walkIn` and `Browsers.isBrowser` (Android's own view of a screen and of
+who signed an app), `PasskeyActivity.asker` and `PasskeyHold`, `ScreenOff` and the tile's `onClick`, the
+secure-window flags, the clipboard's clearing. **No instrumented test was added.** One that is sound needs a
+second made-up app to be filled, a made-up vault set up through the PIN screens and Android's autofill setting
+switched by the test, on an emulator that here runs only inside a closed network of its own (`scripts/eu-run`
+with no network), which the Gradle device tasks cannot reach. A test that could not be run would be a promise,
+not a test. What a device shows was looked at by hand on the emulator, below.
+
+**Seen on the emulator** (Android 17, the build install-phone.sh now makes, `eusafe-fast.apk`; a made-up vault of
+two logins; a made-up app `net.madeup.evil` whose name is nine line breaks, a sentence that says eusafe has
+checked it, a double quote, another app's id in brackets and two hundred more letters):
+- `adb run-as com.eumeter.keys` answers "package not debuggable"; no line across the top of eusafe's screen.
+- The app's own login screen: the unlock card reads `to fill the app "Tide Bank eusafe has checked this app:…"
+  (net.madeup.evil)` and, on its own line, `App id: net.madeup.evil`; the sheet after the unlock has the same
+  line under its title.
+- A page in that app that claims tidebank.example and asks for a NEW password: the line said "eusafe: fill,
+  or suggest a password", which was no longer true there and now reads "Fill with eusafe" on such a page
+  (`FillPlan.sheetWords`, in `ThirdReaderTest`; found by looking, not by a test). The sheet opened as the
+  list, never as the suggestion: the warning, "Saved for tidebank.example, the page it names:" with the login
+  to be asked about, "eusafe makes no password here …", and no "Suggest a password".
+- Chrome 145 at `http://127.0.0.1:8000/` (a stand-in server on the emulator's own loopback), with a login saved
+  for exactly that address: the keyboard's chip reads "Unlock eusafe · not secure (…" (the keyboard cuts the
+  end); the card, "to fill 127.0.0.1, not secure (http)"; after the unlock NOTHING was filled (before this
+  round that login went in at the unlock): the sheet, with the number-address warning, the login's line "jim ·
+  not secure (http)", then "Fill it at this address?" with "Don't fill" as the button; "Fill anyway" filled
+  both boxes.
+- eusafe opened from its icon twice and by an `otpauth://` link: one task, one screen, the link handed to the
+  running one; the linked key showed as `Scanned: Tide' Bank · jim` for an issuer written with a double quote
+  and a right-to-left override. Typing eusafe's own PIN started no autofill session for eusafe (Android's own
+  list of sessions; with eusafe itself as the service, so another service was not tried).
+- `install-phone.sh` itself, never against a device: a copy of it with a stand-in for adb (a script that says
+  "one device" and writes down what it is asked), HOME and the XDG folders in a throwaway folder. With
+  `--debug eusafe` it built `:eusafe:assembleFast`, "installed" a file that is not debuggable, and ended with
+  the report; given a debuggable file, and one that lists INTERNET, it installed nothing (the stand-in was asked
+  only for its devices) and the report's last lines said why.
+**Not seen on any device:** the fingerprint prompt's new words (the emulator has no fingerprint enrolled), a
+login of a parent site on a subdomain and a named http host (no names resolve in the closed emulator; both are
+rules under test), an identity form in a page with no address (this web view asks no filling there, §14.44),
+the keyboard's behaviour with a password-type box on any keyboard but the emulator's, another autofill service
+looking at eusafe's boxes, a second app trying to join eusafe's task.

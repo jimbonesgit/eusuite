@@ -35,10 +35,57 @@ object FillPlan {
     enum class Kind { UNLOCK, LOGIN, SUGGESTED, SHEET }
 
     /** One line. [title] and [sub] are what is shown: never a password. [uid]: the login, for [Kind.LOGIN] and [Kind.SUGGESTED]. */
-    class Offer(val kind: Kind, val title: String, val sub: String = "", val uid: String? = null, val why: AppSites.Why? = null)
+    /** [note]: what the person must know before the tap, beside the account ([lineNote]): whose site the login is saved for when not this host's, and that the page is plain http. */
+    class Offer(val kind: Kind, val title: String, val sub: String = "", val uid: String? = null, val why: AppSites.Why? = null, val note: String = "")
 
-    /** What the screen is, of what the plan needs. */
-    class Facts(val fresh: Boolean, val forms: Boolean, val framed: Boolean, val unproven: Boolean)
+    /** What the screen is, of what the plan needs. [numbers]: the page is at a number address or this machine's own name ([numbers]). */
+    class Facts(val fresh: Boolean, val forms: Boolean, val framed: Boolean, val unproven: Boolean, val numbers: Boolean = false)
+
+    /** Said on the line, the card and the sheet of a page that is not https (2026-12-24, docs/EUSAFE.md §14.45: it was said nowhere). */
+    const val PLAIN = "not secure (http)"
+
+    /** The page is plain http: what is filled there can be read and changed on its way, and the page need not be the site's own. */
+    fun plain(webDomain: String?): Boolean = webDomain != null && Matching.schemeOf(webDomain) == "http"
+
+    /**
+     * The page is at a NUMBER ADDRESS (127.0.0.1, 192.168.0.1, [::1]) or at this machine's own name (localhost).
+     * Android tells eusafe a page's scheme and host and NEVER ITS PORT, and at such an address each port is another
+     * program's page: on the phone itself, any app can serve one. So nothing is filled there by a line or by the
+     * unlock: always eusafe's sheet, which says so and asks (2026-12-24, §14.45).
+     */
+    fun numbers(webDomain: String?): Boolean {
+        val w = webDomain?.trim()?.lowercase() ?: return false
+        val host = (com.eumeter.keys.core.Import.hostOf(w) ?: w.substringAfter("://").substringBefore('/')).removeSuffix(".")
+        return host.isNotEmpty() && (host.all { it.isDigit() || it == '.' } || ':' in host || host.startsWith("[") || host == "localhost" || host.endsWith(".localhost"))
+    }
+
+    /**
+     * Whether the tap on a login's line fills with no further question. An app's own screen: yes. A page: not at a
+     * number address; on plain http only a login whose own saved line says http for exactly this host (it was saved
+     * there, on http, by the person: [unlockFills]); on https, any login of the site (one saved for another host of
+     * the site says so on its line, [lineNote]).
+     */
+    fun tapFills(urls: List<String>, webDomain: String?): Boolean = when {
+        webDomain.isNullOrBlank() -> true
+        numbers(webDomain) -> false
+        plain(webDomain) -> unlockFills(urls, webDomain)
+        else -> true
+    }
+
+    /** The hosts a login is saved for that make it this page's, when none of them is exactly this host; null when one is. */
+    fun savedElsewhere(urls: List<String>, webDomain: String?): String? {
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.lowercase()?.removePrefix("www.") ?: return null
+        val hosts = urls.filter { !it.trim().startsWith(Matching.APP_SCHEME, true) && Matching.matchesUrl(it, webDomain, null) }
+            .mapNotNull { com.eumeter.keys.core.Import.hostOf(it)?.lowercase()?.removePrefix("www.") }.distinct()
+        return if (hosts.isEmpty() || host in hosts) null else hosts.joinToString()
+    }
+
+    /** What a login's line says beside the account (2026-12-24, §14.45: a subdomain got its parent's login at one tap with nothing said). */
+    fun lineNote(urls: List<String>, webDomain: String?): String =
+        listOfNotNull(savedElsewhere(urls, webDomain)?.let { "saved for $it" }, PLAIN.takeIf { plain(webDomain) }).joinToString(" · ")
+
+    /** The words under a line's name in the list under the box. */
+    fun rowSub(o: Offer): String = listOf(o.sub, o.note).filter { it.isNotBlank() }.joinToString(" · ")
 
     /** At most this many logins of the place as lines; the rest are behind "Search eusafe". */
     const val MAX_LOGINS = 5
@@ -49,19 +96,24 @@ object FillPlan {
     const val SUGGESTED = "suggested for this app"
 
     /** The fill wants a word with the person first: eusafe's sheet, never a line that fills by itself. */
-    fun wantsSheet(f: Facts) = f.fresh || f.forms || f.framed || f.unproven
+    fun wantsSheet(f: Facts) = f.fresh || f.forms || f.framed || f.unproven || f.numbers
 
-    fun sheetWords(f: Facts) = if (f.fresh) "eusafe: fill, or suggest a password" else "Fill with eusafe"
+    /** (on a page eusafe cannot vouch for no password is made, [Unproven.keepSite]: the line does not promise one; seen on the emulator, 2026-12-24) */
+    fun sheetWords(f: Facts) = if (f.fresh && !f.unproven) "eusafe: fill, or suggest a password" else "Fill with eusafe"
 
     /**
      * [open] false: locked, whatever else is given. [matching]: the place's own logins, best first.
      * [suggested]: for an app with none ([AppSites.suggest]).
      */
-    fun offers(open: Boolean, f: Facts, matching: List<EntryHistory>, suggested: List<AppSites.Suggestion>): List<Offer> {
-        if (!open) return listOf(Offer(Kind.UNLOCK, UNLOCK))
-        if (wantsSheet(f)) return listOf(Offer(Kind.SHEET, sheetWords(f)))
+    fun offers(open: Boolean, f: Facts, matching: List<EntryHistory>, suggested: List<AppSites.Suggestion>, webDomain: String? = null): List<Offer> {
+        // (locked: the one line, which names nothing of the vault; that the page is plain http is the page's own fact, and is said)
+        if (!open) return listOf(Offer(Kind.UNLOCK, UNLOCK, note = if (plain(webDomain)) PLAIN else ""))
+        if (wantsSheet(f)) return listOf(Offer(Kind.SHEET, sheetWords(f), note = if (plain(webDomain)) PLAIN else ""))
         val out = ArrayList<Offer>()
-        matching.take(MAX_LOGINS).forEach { h -> out += Offer(Kind.LOGIN, name(h), h.current.user, h.uid) }
+        // (a line fills at its tap: only a login that may go in with no question is one; the others are on the sheet, which asks)
+        val (lines, asked) = matching.partition { tapFills(it.current.urls, webDomain) }
+        lines.take(MAX_LOGINS).forEach { h -> out += Offer(Kind.LOGIN, name(h), h.current.user, h.uid, note = lineNote(h.current.urls, webDomain)) }
+        if (asked.isNotEmpty()) out += Offer(Kind.SHEET, "Fill with eusafe", note = if (plain(webDomain)) PLAIN else "")
         if (matching.isEmpty()) suggested.take(MAX_SUGGESTED).forEach { s ->
             out += Offer(Kind.SUGGESTED, name(s.login), listOf(s.login.current.user, SUGGESTED).filter { it.isNotBlank() }.joinToString(" · "), s.login.uid, s.why)
         }
@@ -73,8 +125,12 @@ object FillPlan {
      * A line's words on a keyboard's strip, where a chip is cut short at its end: a suggestion says so FIRST, so the
      * word that it is only a suggestion is never the part that is cut away (seen on the emulator, 2026-12-23).
      */
-    fun chipWords(o: Offer): Pair<String, String> =
-        if (o.kind == Kind.SUGGESTED) "Suggested: ${o.title}" to o.sub.removeSuffix(SUGGESTED).removeSuffix(" · ") else o.title to o.sub
+    fun chipWords(o: Offer): Pair<String, String> = when {
+        o.kind == Kind.SUGGESTED -> "Suggested: ${o.title}" to o.sub.removeSuffix(SUGGESTED).removeSuffix(" · ")
+        // (a login's chip says the account first, the login's name under it; what must be known before the tap takes the name's place, where it is not cut away)
+        o.kind == Kind.LOGIN -> o.sub.ifBlank { o.title } to o.note.ifBlank { if (o.sub.isBlank()) "" else o.title }
+        else -> o.title to o.note.ifBlank { o.sub }
+    }
 
     fun name(h: EntryHistory) = h.current.title.ifBlank { h.current.user.ifBlank { "(untitled)" } }
 
@@ -118,13 +174,37 @@ object FillPlan {
      */
     fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?, browser: Boolean = false): String {
         val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
-        if (host != null && !unproven) return host
-        val app = "the app \"${label?.takeIf { it.isNotBlank() } ?: "(no name)"}\" ($pkg)"
+        if (host != null && !unproven) return if (plain(webDomain)) "$host, $PLAIN" else host
+        // (the name is someone else's to choose: cleaned and cut by the one rule, [com.eumeter.keys.core.Shown]; the id is ALSO shown on a line of its own, [idLine])
+        val app = "the app \"${com.eumeter.keys.core.Shown.name(label).ifBlank { "(no name)" }}\" ($pkg)"
         if (!unproven) return app
-        val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
         // (a browser eusafe believes, and boxes at no address: a frame written by another page, or the browser's own screen)
         if (browser) return "a part of the browser " + app.removePrefix("the app ") + " that has no address"
         return (if (named) "a page in the browser " + app.removePrefix("the app ") else "a page inside $app") + (if (says != null) ", which says the page is $says" else "")
+    }
+
+    /**
+     * THE ASKING APP'S ID, ON A LINE OF ITS OWN (2026-12-24, docs/EUSAFE.md §14.45): the one thing on a card that the
+     * app did not choose freely and Android vouches for. It used to stand at the end of a sentence that began with
+     * the app's own name, on a text cut at three lines: a long name pushed it out of sight. Every card and sheet
+     * that names an app shows this line apart, uncut. Null for a page a believed browser shows at an address: there
+     * the host is the place, and the browser's id says nothing.
+     */
+    fun idLine(webDomain: String?, pkg: String, unproven: Boolean): String? =
+        if ((webDomain != null && !unproven) || pkg.isBlank()) null else "App id: $pkg"
+
+    /**
+     * What Android's own fingerprint prompt says under its title (2026-12-24, §14.45): the prompt comes up over the
+     * card that names the place, so the place is said IN it. Short enough that the prompt shows it whole: the place
+     * in a few words, then the id on its own line.
+     */
+    fun promptWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, claimed: String?): String {
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        if (host != null && !unproven) return "To fill " + (if (plain(webDomain)) "$host, $PLAIN" else host)
+        val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+        return "To fill " + (if (unproven) "a page in " else "") + "the app \"${com.eumeter.keys.core.Shown.name(label).ifBlank { "(no name)" }}\"" +
+            (if (unproven) (if (says != null) ". It says the page is $says; eusafe cannot check that." else ". eusafe cannot tell whose page it is.") else ".") + "\nApp id: $pkg"
     }
 }
 
@@ -157,6 +237,16 @@ object Unproven {
         return Lists(own, claims, logins.filter { it !in own && it !in claims })
     }
 
+    /**
+     * THE SITE A PASSWORD MAY BE MADE, HELD, KEPT OR UPDATED FOR (2026-12-24, docs/EUSAFE.md §14.45): the page's
+     * address where a browser eusafe believes shows it, and NOTHING on a page eusafe cannot vouch for. It was the
+     * page the app claimed: an app that named a real site got "Suggest a password" for that site, the password held
+     * in the vault for it and handed to the app, and "Update" on the real login, which would then hold a password
+     * the app knows. With no site and no app place ([AppSites.place] is null there too) eusafe-core holds and keeps
+     * nothing ([com.eumeter.keys.core.Made.hold], [com.eumeter.keys.core.Made.mayUpdate]).
+     */
+    fun keepSite(unproven: Boolean, webDomain: String?): String? = if (unproven) null else webDomain
+
     /** What "Save" writes into ([into]; null: a new login), and the login that may be updated by the plain line under it ([instead]). */
     class SaveInto(val into: EntryHistory?, val instead: EntryHistory?)
 
@@ -187,6 +277,27 @@ object Unproven {
 
 
 
+/**
+ * Whose page an identity's or a card's boxes are in, said on the sheet where it is not a page a believed browser
+ * vouches for (2026-12-24, docs/EUSAFE.md §14.45). Until this date such boxes in a page with no address were named
+ * only by the app's id, as if the app's own screen asked. A pair: whether it is a warning, and the words; null
+ * where there is nothing to say (a believed page, an app's own screen).
+ */
+object FormPlaceWords {
+    fun of(believed: Boolean, claimed: String?, named: Boolean, nowhere: Boolean, browser: Boolean, label: String): Pair<Boolean, String>? {
+        val app = "\"${label.ifBlank { "(no name)" }}\""
+        return when {
+            believed && !nowhere -> null
+            nowhere && named -> true to "eusafe does not know the browser $app by its signature, and it does not say which page asks. eusafe cannot tell whose page this is."
+            nowhere && (browser || believed) -> true to "These boxes are in a part of the browser $app that has no address: a frame that a page wrote itself, or the browser's own screen. eusafe cannot tell whose page this is."
+            nowhere -> true to "These boxes are in a page shown inside the app $app, and the page has no address. eusafe cannot tell whose page this is: only the app is known, by its id."
+            claimed != null && named -> true to "eusafe does not know the browser $app by its signature, so it cannot be sure which page asks. It says the page is $claimed."
+            claimed != null -> true to "This is a page shown inside the app $app. The app says the page is $claimed; eusafe cannot check that."
+            else -> null
+        }
+    }
+}
+
 /** What the service remembers of one request: [FillStash]. */
 class Asked(val form: Form, val inline: List<InlinePresentationSpec>, val app: AppSites.App?) {
     /** The lines Android was answered with, in their order: a line's intent says only its place here. */
@@ -194,7 +305,8 @@ class Asked(val form: Form, val inline: List<InlinePresentationSpec>, val app: A
 }
 
 object FillOffers {
-    fun facts(form: Form) = FillPlan.Facts(form.fresh.isNotEmpty(), form.hasForms && form.passwords.isEmpty(), form.inside != null, form.unproven)
+    fun facts(form: Form) = FillPlan.Facts(form.fresh.isNotEmpty(), form.hasForms && form.passwords.isEmpty(), form.inside != null, form.unproven,
+        numbers = FillPlan.numbers(form.webDomain))
 
     /**
      * The place's own logins, the only ones a line may fill. A page in a browser eusafe believes: by the page
@@ -212,7 +324,7 @@ object FillOffers {
     }
 
     /** That login is the place's by an exact line: [FillPlan.after]. */
-    fun exact(asked: Asked, h: EntryHistory): Boolean = FillPlan.unlockFills(h.current.urls, asked.form.webDomain)
+    fun exact(asked: Asked, h: EntryHistory): Boolean = FillPlan.unlockFills(h.current.urls, asked.form.webDomain) && FillPlan.tapFills(h.current.urls, asked.form.webDomain)
 
     /** For an app with no login of its own: the logins of the site it plainly belongs to. Never in a browser. */
     fun suggested(context: Context, asked: Asked, vault: VaultState, order: (List<EntryHistory>) -> List<EntryHistory>): List<AppSites.Suggestion> {
@@ -223,9 +335,9 @@ object FillOffers {
 
     fun offers(context: Context, asked: Asked, vault: VaultState?, order: (List<EntryHistory>) -> List<EntryHistory>): List<FillPlan.Offer> {
         val f = facts(asked.form)
-        if (vault == null) return FillPlan.offers(false, f, emptyList(), emptyList())
+        if (vault == null) return FillPlan.offers(false, f, emptyList(), emptyList(), asked.form.webDomain)
         val matching = matching(asked, vault)
-        return FillPlan.offers(true, f, matching, if (matching.isEmpty()) suggested(context, asked, vault, order) else emptyList())
+        return FillPlan.offers(true, f, matching, if (matching.isEmpty()) suggested(context, asked, vault, order) else emptyList(), asked.form.webDomain)
     }
 
     /** The line as the dropdown under the box shows it: the name, the account under it, "eusafe" at its end. Colours of eusafe's own, light and dark (res/values, values-night). */
@@ -297,9 +409,8 @@ object FillOffers {
         offers.forEachIndexed { i, o ->
             val spec = asked.inline.getOrNull(i) ?: asked.inline.lastOrNull()
             if (o.kind == FillPlan.Kind.LOGIN && form.usernames.isEmpty() && form.passwords.isEmpty()) return@forEachIndexed
-            val shown = row(context, o.title, o.sub)
-            // (a login's chip says the account first, as it did: the name of the login under it)
-            val words = if (o.kind == FillPlan.Kind.LOGIN) o.sub.ifBlank { o.title } to (if (o.sub.isBlank()) "" else o.title) else FillPlan.chipWords(o)
+            val shown = row(context, o.title, FillPlan.rowSub(o))
+            val words = FillPlan.chipWords(o)
             val chip = chip(context, spec, words.first, words.second)
             val b = Dataset.Builder()
             // (no value: the tap opens eusafe over the app, and what comes back is filled)

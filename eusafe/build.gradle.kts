@@ -62,6 +62,16 @@ android {
             if (haveKeystore) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
+        // WHAT install-phone.sh PUTS ON A PHONE (2026-12-24, docs/EUSAFE.md §14.45): release's code, NOT DEBUGGABLE,
+        // under the debug key, which the script then signs over the family's way (scripts/release/family-sign.sh)
+        // exactly as it does eumeter's fast build. Until this date it put on the debug build: a vault whose private
+        // files anyone at a computer with USB debugging could read (adb run-as). Signed with the debug key so that a
+        // checkout without the release key still makes a build a phone takes.
+        create("fast") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

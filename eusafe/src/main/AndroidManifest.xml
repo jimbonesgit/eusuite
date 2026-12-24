@@ -9,7 +9,7 @@
          com.eumeter.permission.FAMILY_SEAM (eu-seam: the door the family's apps ask each other through, held only
          by apps signed as the family) and com.eumeter.keys.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (Android's own
          library makes it for every app, to keep the app's in-app listeners closed to other apps). One comes with
-         the backups' timetable and waits for Jim's answer (RECEIVE_BOOT_COMPLETED, further down).
+         the backups' timetable and stays (RECEIVE_BOOT_COMPLETED, further down).
          The first of eusafe's own: to show the system's own fingerprint
          prompt for quick unlock. The autofill service below needs no
          permission of eusafe's own; the person switches it on in Android's
@@ -35,7 +35,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
-    <!-- The fourth, RECEIVE_BOOT_COMPLETED, STAYS until Jim answers (docs/FOR_JIM_DECISIONS.md B21.11): it is what
+    <!-- The fourth, RECEIVE_BOOT_COMPLETED, STAYS (decided 2026-12-24, docs/EUSAFE.md §14.45; the store page names it
+         "Start with the phone"): it is what
          puts the backups' timetable back after the phone restarts without eusafe being opened. It is not written
          here because the library brings it; taking it out is one line like the three above, plus the library's
          RescheduleReceiver. -->
@@ -78,10 +79,15 @@
         <!-- its family door's offers (eu-seam): only the carry folder of sealed backups, to eusync, when switched on -->
         <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
 
+        <!-- taskAffinity "": eusafe's screen belongs to no task by name. With the default (the app's id) another
+             app can declare a screen of that same affinity and have Android put it in eusafe's task, on top, where
+             the person then types the PIN into the other app's look-alike (2026-12-24, docs/EUSAFE.md §14.45). The
+             fill and passkey prompts below have said "" since they were written. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection">
             <intent-filter>

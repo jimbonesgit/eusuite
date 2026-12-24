@@ -64,7 +64,13 @@ class MainActivity : ComponentActivity() {
                 // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
                 com.eumeter.look.EuBars(this@MainActivity, dark)
                 com.eumeter.look.EuFamily(dark) {
-                    com.eumeter.look.EuClockBar(window) { Box(Modifier.safeDrawingPadding()) { EulockApp(model) } }
+                    com.eumeter.look.EuClockBar(window) {
+                        androidx.compose.foundation.layout.Column(Modifier.safeDrawingPadding()) {
+                            // (a build that can be read over USB says so, always: DebugBuild)
+                            DebugBuild.words(this@MainActivity)?.let { DebugBuild.Banner(it) }
+                            Box(Modifier.weight(1f)) { EulockApp(model) }
+                        }
+                    }
                 }
             }
         }

@@ -330,6 +330,38 @@ class MadeTest {
         assertEquals("new-Made-9", s.state.entry(held)!!.versions.first().password)
     }
 
+    /**
+     * docs/EUSAFE.md §14.45 (the third reader's first finding): "Update" after a suggested password took its login from
+     * the whole site. A page at evil.example.com is handed the password eusafe made there; were example.com's login
+     * updated with it, the real login would hold a password the hostile page knows.
+     */
+    @Test fun aMadePasswordIsNeverWrittenIntoTheLoginOfAnotherHostOrOfNoPlace() {
+        val s = session()
+        val real = s.save(null, EntryDraft(title = "Example", user = "me", password = "real-pw", urls = listOf("https://example.com")))
+        val shared = s.state.entry(real)!!
+        now += 1000
+        val held = Made.hold(s, "https://evil.example.com", null, "made-by-eusafe-1")!!
+        // the rule itself: the parent's login is not this host's
+        assertFalse(Made.mayUpdate(shared, "https://evil.example.com", null))
+        assertTrue(Made.mayUpdate(shared, "https://www.example.com/login", null))
+        assertFalse("https is never updated from http", Made.mayUpdate(shared, "http://example.com", null))
+        assertFalse("no place, nothing to update", Made.mayUpdate(shared, null, null))
+        assertFalse(Made.mayUpdate(shared, "", ""))
+        // the yes carries the rule: asked for exactly, the parent's login is refused and left as it was
+        assertNull(Made.keep(s, held, "https://evil.example.com", null, "me", into = real, exact = true))
+        assertEquals("real-pw", s.state.entry(real)!!.current.password)
+        assertEquals(1, s.state.made.size)
+        // the very host: updated as ever
+        now += 1000
+        val here = Made.hold(s, "https://example.com/change", null, "made-by-eusafe-2")!!
+        assertEquals(Made.Saved.UPDATED, Made.keep(s, here, "https://example.com/change", null, "me", into = real, exact = true))
+        assertEquals("made-by-eusafe-2", s.state.entry(real)!!.current.password)
+        // an archived login, another kind and a deleted one are never updated
+        val note = s.save(null, EntryDraft(kind = EntryVersion.KIND_NOTE, title = "n", urls = listOf("https://example.com")))
+        assertFalse(Made.mayUpdate(s.state.entry(note)!!, "https://example.com", null))
+        assertEquals("evil.example.com", Made.madeFor(s.state.entry(held)!!))
+    }
+
     @Test fun yesAtFillCanUpdateTheLoginThatIsThere() {
         val s = session()
         val login = s.save(null, EntryDraft(title = "Shop", user = "me", password = "old-pw", urls = listOf("https://shop.example.com")))

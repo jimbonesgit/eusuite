@@ -149,7 +149,7 @@ class FillActivity : ComponentActivity() {
         if (save == null && offer?.kind == FillPlan.Kind.LOGIN) {
             val m = model
             val h = if (m != null && m.isOpen) FillOffers.matching(asked!!, m.vault).firstOrNull { it.uid == offer.uid } else null
-            if (m != null && h != null && asked!!.form.let { it.usernames.isNotEmpty() || it.passwords.isNotEmpty() }) {
+            if (m != null && h != null && FillPlan.tapFills(h.current.urls, asked!!.form.webDomain) && asked.form.let { it.usernames.isNotEmpty() || it.passwords.isNotEmpty() }) {
                 answer(FillOffers.filled(this, asked.form, h)); m.used(h.uid)
                 finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0); return
             }
@@ -186,8 +186,15 @@ class FillActivity : ComponentActivity() {
         // THE PLACE AS EUSAFE-CORE TAKES IT (2026-12-24, §14.41): a page a believed browser shows, by its address and
         // never the browser's id; an app's own screen, by its id WITH its signer ([AppSites.place]); a page eusafe
         // cannot vouch for, by the page it claims and never the app ([Unproven]: each fill is asked about).
-        val site = if (unproven) form?.claimed else domain
+        // NOTHING IS MADE, HELD, KEPT OR UPDATED UNDER A CLAIMED PLACE (2026-12-24, §14.45; [Unproven.keepSite]): on a
+        // page eusafe cannot vouch for there is no site here at all. It was the page the app CLAIMED: a hostile app
+        // naming a real site had "Suggest a password" hold the password for that site, hand it to the app, and offer
+        // "Update" on the real login.
+        val site = Unproven.keepSite(unproven, domain)
         val place = if (domain == null && !unproven) AppSites.place(pkg, asked?.app?.cert) else null
+        val idLine = FillPlan.idLine(domain, pkg, unproven)
+        // (Android's fingerprint prompt covers the card: the place is said in the prompt itself)
+        FillOpen.about(if (save != null) null else FillPlan.promptWords(domain, pkg, asked?.app?.label, unproven, form?.claimed))
 
         // eusafe's theme choice (dark unless chosen otherwise), as in the app itself
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
@@ -235,7 +242,7 @@ class FillActivity : ComponentActivity() {
                     stage = when (offer.kind) {
                         FillPlan.Kind.SUGGESTED -> suggested.firstOrNull { it.login.uid == offer.uid }?.let { Stage.Suggested(it) } ?: Stage.Sheet
                         // (the tapped login, after the unlock its line asked for: the tap named it, the unlock was the yes)
-                        FillPlan.Kind.LOGIN -> matching.firstOrNull { it.uid == offer.uid && !FillPlan.wantsSheet(f) }
+                        FillPlan.Kind.LOGIN -> matching.firstOrNull { it.uid == offer.uid && !FillPlan.wantsSheet(f) && FillPlan.tapFills(it.current.urls, form.webDomain) }
                             ?.let { answer(FillOffers.filled(this@FillActivity, form, it)); m.used(it.uid); finish(); return@LaunchedEffect } ?: Stage.Sheet
                         FillPlan.Kind.UNLOCK -> when (FillPlan.after(unlockedHere, f, matching.size, suggested.size, exact = matching.size == 1 && FillOffers.exact(asked, matching.first()))) {
                             FillPlan.After.FILL_ONE -> { answer(FillOffers.filled(this@FillActivity, form, matching.first())); m.used(matching.first().uid); finish(); return@LaunchedEffect }
@@ -248,7 +255,7 @@ class FillActivity : ComponentActivity() {
                 val st = stage
                 Over(tall = open && st == Stage.Sheet, onDismiss = ::finish) {
                     when (m.screen) {
-                        LockModel.Screen.Locked -> UnlockCard(m, where, onOpenEusafe = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }, onCancel = ::finish)
+                        LockModel.Screen.Locked -> UnlockCard(m, where, idLine, onOpenEusafe = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }, onCancel = ::finish)
                         LockModel.Screen.Open -> when (st) {
                             null -> {}
                             is Stage.Suggested -> SuggestedCard(m, asked.app!!, st.s,
@@ -257,7 +264,8 @@ class FillActivity : ComponentActivity() {
                                 onNot = { Apps.decline(this@FillActivity, pkg, st.s.login.uid); relist(m, asked); finish() }, onCancel = ::finish)
                             Stage.Sheet ->
                                 if (passwords.isEmpty() && (cardBoxes.isNotEmpty() || identityBoxes.isNotEmpty()))
-                                    FormPickScreen(m, domain, pkg, cardBoxes, identityBoxes, form.formPlace, form.formInside, form.named,
+                                    FormPickScreen(m, domain, pkg, asked.app?.label, cardBoxes, identityBoxes, form.formPlace, form.formInside, named = form.named,
+                                        nowhere = form.formNowhere || (form.unproven && form.claimed == null && form.formPlace == null), browser = form.browser,
                                         onFill = { e -> fillForm(m, e, if (e.kind == Forms.CARD) cardBoxes else identityBoxes, structure) }, onCancel = ::finish)
                                 else {
                                     val into = fresh.ifEmpty { passwords }
@@ -268,10 +276,11 @@ class FillActivity : ComponentActivity() {
                                             Made.held(m.vault, site, place).isEmpty()
                                     }
                                     if (canKeep && (suggesting ?: (fresh.isNotEmpty() && nothingHere)))
-                                        SuggestScreen(m, site, place, where, if (unproven) form.claimed else null, rules, typedUser, canFill = into.isNotEmpty(),
+                                        SuggestScreen(m, site, place, where, rules, typedUser, canFill = into.isNotEmpty(),
                                             onFill = { fillMade(it, into) }, onBack = { suggesting = false }, onCancel = ::finish)
                                     else PickScreen(m, asked, where, site, place, inside, onFill = { e, urls -> fill(m, e, users, passwords, urls) },
                                         onFillMade = { fillMade(it, into) }, onSuggest = if (passwords.isNotEmpty() && canKeep) ({ suggesting = true }) else null,
+                                        noMaking = passwords.isNotEmpty() && unproven,
                                         onCancel = ::finish)
                                 }
                         }
@@ -294,7 +303,7 @@ class FillActivity : ComponentActivity() {
         val matching = FillOffers.matching(asked, m.vault)
         val suggested = if (matching.isEmpty()) FillOffers.suggested(this, asked, m.vault) { m.byUse(it) } else emptyList()
         val next = Asked(asked.form, asked.inline, asked.app)
-        next.offers = FillPlan.offers(true, FillOffers.facts(asked.form), matching, suggested)
+        next.offers = FillPlan.offers(true, FillOffers.facts(asked.form), matching, suggested, asked.form.webDomain)
         FillOffers.response(this, next, FillStash.put(next), next.offers, m.vault)?.let(::answer)
     }
 
@@ -425,7 +434,7 @@ private fun Over(tall: Boolean, onDismiss: () -> Unit, content: @Composable andr
  * words is sent to eusafe itself: twenty-four words are not typed over another app.
  */
 @Composable
-private fun UnlockCard(model: LockModel, where: String, onOpenEusafe: () -> Unit, onCancel: () -> Unit) {
+private fun UnlockCard(model: LockModel, where: String, id: String?, onOpenEusafe: () -> Unit, onCancel: () -> Unit) {
     val finger = model.hasFinger
     val typed = model.hasTyped && !model.pinDead
     var secret by remember { mutableStateOf("") }
@@ -436,10 +445,12 @@ private fun UnlockCard(model: LockModel, where: String, onOpenEusafe: () -> Unit
             EusafeMark(32.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("Unlock eusafe", style = MaterialTheme.typography.titleMedium)
-                if (where.isNotBlank()) Text("to fill $where", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (where.isNotBlank()) Text("to fill $where", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onCancel) { Label("Cancel") }
         }
+        // THE APP'S ID ON A LINE OF ITS OWN, never cut ([FillPlan.idLine]): whatever the app called itself above, this is what Android says it is.
+        if (id != null) IdLine(id)
         if (typed) {
             SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, digits = model.typedIsDigits, focus = !finger, again = model.busy, onGo = go)
             model.notice?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
@@ -476,6 +487,7 @@ private fun SuggestedCard(model: LockModel, app: AppSites.App, s: AppSites.Sugge
                 val saved = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u) }.distinct()
                 Text("The login: ${FillPlan.name(s.login)}" + (if (e.user.isNotBlank()) ", ${e.user}" else "") + (if (saved.isNotEmpty()) ", saved for ${saved.joinToString()}" else "") + ".", style = MaterialTheme.typography.bodyMedium)
                 Text(AppSites.appWords(app), style = MaterialTheme.typography.bodyMedium)
+                Text("App id: ${app.pkg}", style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 // (where it came from, a line of its own in heavier type: the one thing here the app cannot choose for itself)
                 Text(AppSites.installerWords(app), style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     color = if (AppSites.fromAStore(app)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
@@ -507,6 +519,12 @@ private fun SuggestedCard(model: LockModel, app: AppSites.App, s: AppSites.Sugge
  */
 private class Ask(val title: String, val text: String, val risky: String, val tick: String? = null, val ticked: Boolean = false, val go: (ticked: Boolean) -> Unit)
 
+/** The asking app's id, apart from every sentence and never cut: [FillPlan.idLine]. */
+@Composable
+private fun IdLine(id: String) = androidx.compose.foundation.text.selection.SelectionContainer {
+    Text(id, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+}
+
 @Composable
 private fun AskPane(a: Ask, onNo: () -> Unit) {
     var ticked by remember(a) { mutableStateOf(a.ticked) }
@@ -526,10 +544,13 @@ private fun AskPane(a: Ask, onNo: () -> Unit) {
  */
 @Composable
 private fun PickScreen(model: LockModel, asked: Asked, where: String, site: String?, place: String?, inside: String?, onFill: (EntryVersion, List<String>?) -> Unit,
-                       onFillMade: (String) -> Unit, onSuggest: (() -> Unit)?, onCancel: () -> Unit) {
+                       onFillMade: (String) -> Unit, onSuggest: (() -> Unit)?, noMaking: Boolean = false, onCancel: () -> Unit) {
     val form = asked.form; val app = asked.app
     val unproven = form.unproven
-    val says = form.claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
+    val says = form.claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+    val idLine = FillPlan.idLine(form.webDomain, form.packageName, unproven)
+    val plain = !unproven && FillPlan.plain(form.webDomain)
+    val numbers = !unproven && FillPlan.numbers(form.webDomain)
     val lists = remember(model.vault) { if (unproven) Unproven.lists(model.vault.logins, form.claimed, form.named, app) else null }
     val matching = remember(model.vault) { lists?.own ?: FillOffers.matching(asked, model.vault) }
     val claims = lists?.claims.orEmpty()
@@ -548,6 +569,15 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
     }
     val guarded = { go: () -> Unit -> if (inside != null) ask = framed(go) else go() }
     fun savedFor(e: EntryVersion) = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u) }.distinct().joinToString().ifBlank { "no site" }
+    // A PAGE THAT IS NOT SECURE, OR AT A NUMBER ADDRESS (2026-12-24, §14.45): the place's own login is asked about too,
+    // but for one whose own saved line says http for exactly this host ([FillPlan.tapFills]).
+    val own = { h: EntryHistory ->
+        if (FillPlan.tapFills(h.current.urls, form.webDomain)) guarded { onFill(h.current, null) }
+        else ask = Ask(if (numbers) "Fill it at this address?" else "Fill it on a page that is not secure?",
+            (if (numbers) "This page is at a number address or this device's own name ($where). Android does not tell eusafe which port a page is on, and at such an address each port can be another program's page: on this phone, any app can serve one. "
+            else "This page came over http, not https ($where): what is filled can be read and changed on its way, and the page need not be the site's own. ") +
+                "\"${h.current.title}\" is saved for ${savedFor(h.current)}. If you did not open this page yourself, stop.", "Fill anyway") { guarded { onFill(h.current, null) } }
+    }
     // ANOTHER LOGIN THAN THE PLACE'S OWN: asked about, with what it is saved for beside where it would go.
     val elsewhere = { h: EntryHistory ->
         val e = h.current
@@ -573,27 +603,35 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
     }
     ask?.let { a -> AskPane(a, onNo = { ask = null }); return }
     Page(if (unproven) "Fill with eusafe" else "Fill $where", onBack = onCancel) {
+        if (idLine != null) IdLine(idLine)
+        if (numbers) Warning("This page is at a number address or this device's own name. eusafe is not told which port it is on, so it asks before every fill here.")
+        else if (plain) Warning("This page is not secure (http): what is filled here can be read on its way. eusafe asks before it fills a login that was not saved for this http address.")
         if (inside != null && !unproven) Warning("These boxes are in a part of the page that belongs to $where. The page around it is $inside.")
         if (unproven) Warning((if (form.named) "eusafe does not know this browser by its signature, so it cannot be sure which page asks. "
             else if (form.browser) "These boxes are in $where: a frame that a page wrote itself, or the browser's own screen. eusafe cannot tell which site they belong to. "
             else "This is ${where.substringBefore(", which says")}: the app shows a page of its own choosing, and eusafe cannot check which. ") +
             (if (says != null) "It says the page is $says. " else "It names no page. ") + "Nothing goes in without your yes" + (if (form.named || form.browser) ", and nothing is remembered for this browser." else "."))
         if (matching.isEmpty() && claims.isEmpty()) Hint(if (unproven) (if (says != null) "No login saved for $says." else "Pick the login yourself below.") else "No login saved for $where yet.")
-        matching.forEach { h -> LoginRow(h, model.vault) { guarded { onFill(h.current, null) } } }
+        matching.forEach { h -> LoginRow(h, model.vault, if (unproven) null else FillPlan.lineNote(h.current.urls, form.webDomain).takeIf { it.isNotBlank() }) { if (unproven) guarded { onFill(h.current, null) } else own(h) } }
         if (claims.isNotEmpty()) Hint("Saved for $says, the page it names:")
         claims.forEach { h -> LoginRow(h, model.vault) { ask = elsewhere(h) } }
         held.forEach { h ->
+            // (made for another host of this site: said, and asked about; on plain http or at a number address, asked about as any login is)
+            val madeHere = site == null || (Matching.exact(h.current, site) && !plain && !numbers)
+            val madeFor = Made.madeFor(h).ifBlank { where }
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
                 .clickable {
-                    if (unproven) ask = Ask("Fill it here?", "This password was made for ${says ?: where}. This is $where. eusafe cannot check which page this really is.$frame If you didn't expect this page, stop.", "Fill anyway") { onFillMade(h.current.password) }
+                    if (!madeHere) ask = Ask("Fill it here?", "This password was made for $madeFor. This is $where." + (if (plain) " The page is not secure (http)." else "") + " If you didn't expect this page, stop.", "Fill anyway") { guarded { onFillMade(h.current.password) } }
                     else guarded { onFillMade(h.current.password) }
                 }.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text("Fill the password made here", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (madeHere) "Fill the password made here" else "Fill the password made for $madeFor", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Made ${madeWhen(h.current.at)} · kept in eusafe, not yet a login", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (onSuggest != null) TextButton(onClick = onSuggest) { Label("Suggest a password") }
+        // (2026-12-24, §14.45: on a page eusafe cannot vouch for nothing is made or kept, and it is said, never a button that is silently missing)
+        if (noMaking) Hint("eusafe makes no password here: it cannot tell whose page this is, and a password it made would be kept for a place it cannot name. Make one in eusafe itself (Generate), or on the site in a browser eusafe knows.")
         com.eumeter.look.EuSearchField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Another login")
         val q = query.trim().lowercase()
         // The most recently used first, never by name; looked for wherever home's search looks.
@@ -615,10 +653,10 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
  * before this sheet goes back to the app with the password.
  */
 @Composable
-private fun SuggestScreen(model: LockModel, domain: String?, pkg: String?, where: String, claimed: String?, rules: SiteRules, typedUser: String, canFill: Boolean,
+private fun SuggestScreen(model: LockModel, domain: String?, pkg: String?, where: String, rules: SiteRules, typedUser: String, canFill: Boolean,
                           onFill: (String) -> Unit, onBack: () -> Unit, onCancel: () -> Unit) {
-    // ([domain], [pkg]: the place as eusafe-core takes it. [claimed]: the page is only what an app says it is; the password is kept for that address, and it is said.)
-    val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
+    // ([domain], [pkg]: the place as eusafe-core takes it: a page a believed browser shows, or an app with its signer. NEVER a page an app only
+    // claims: this screen is not reached there, [Unproven.keepSite].)
     val limits = remember(rules) { Limits.of(rules) }
     // remember, never rememberSaveable: nothing of a password may reach saved state.
     var choice by remember { mutableStateOf(SiteMemory.choice(model.vault, domain, pkg) ?: Choice()) }
@@ -644,8 +682,7 @@ private fun SuggestScreen(model: LockModel, domain: String?, pkg: String?, where
     val done = { kept?.let { if (fillIt) onFill(it) else onCancel() } ?: onCancel() }
 
     val k = kept
-    if (k == null) Page("A password for ${says ?: where}", onBack = onBack) {
-        if (says != null) Warning("eusafe cannot check which page this is: it is said to be $says. The password is kept for $says, and offered there.")
+    if (k == null) Page("A password for $where", onBack = onBack) {
         SuggestControls(recipe, password, onChoice = { choice = it; adjusted = true }, onAnother = { seed++ }, onCopy = { hold(false) })
         if (before != null) Hint("Using this one replaces the password made ${madeWhen(before.current.at)}. That one stays in its history.")
         if (model.readOnly) Warning("This vault was written by a newer eusafe; update eusafe to keep a password here.")
@@ -653,14 +690,17 @@ private fun SuggestScreen(model: LockModel, domain: String?, pkg: String?, where
         TextButton(onClick = onCancel) { Label("Cancel") }
     } else Page("Kept in eusafe", onBack = done) {
         // (a login shared with other people is never the one updated from here: the password would reach them. In eusafe, knowingly.)
-        val logins = remember(model.vault) { Matching.split(model.vault, domain, pkg).first.filter { it.share == null } }
+        // ONLY A LOGIN OF EXACTLY THIS HOST, OR OF THIS VERY APP (2026-12-24, §14.45; [Made.mayUpdate], the one rule): it
+        // was every login of the "site", so a page at evil.example.com had "Update" for example.com's login, with a
+        // password that page had just been handed.
+        val logins = remember(model.vault) { Matching.split(model.vault, domain, pkg).first.filter { Made.mayUpdate(it, domain, pkg) } }
         val held = Made.held(model.vault, domain, pkg).firstOrNull { it.current.password == k }
-        Hint("The password made for ${says ?: where} is kept in eusafe from now on. It is not yet a login. Save it as a login?")
+        Hint("The password made for $where is kept in eusafe from now on. It is not yet a login. Save it as a login?")
         OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         // a login already saved here: its password may be what is being changed (its old one stays in its history)
         val into = if (user.isNotBlank()) logins.firstOrNull { it.current.user == user.trim() } else logins.singleOrNull()
         val keep = { target: String? ->
-            if (held != null) model.change(then = done) { s -> Made.keep(s, held.uid, domain, pkg, user.trim(), target) }
+            if (held != null) model.change(then = done) { s -> Made.keep(s, held.uid, domain, pkg, user.trim(), target, exact = true) }
         }
         if (into != null) FilledTonalButton(onClick = { keep(into.uid) }, enabled = !model.busy && held != null, modifier = Modifier.fillMaxWidth()) {
             Label("Update \"${into.current.title.ifBlank { "(untitled)" }}\"")
@@ -673,10 +713,10 @@ private fun SuggestScreen(model: LockModel, domain: String?, pkg: String?, where
 }
 
 @Composable
-private fun LoginRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, onClick: () -> Unit) {
+private fun LoginRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, note: String? = null, onClick: () -> Unit) {
     // an entry of a shared collection says so, and with whom
     val shared = if (h.share != null) "shared" + vault.sharedWithWords(h).let { if (it.isNotEmpty()) " with $it" else "" } else null
-    val line = listOfNotNull(h.current.user.takeIf { it.isNotBlank() }, shared).joinToString(" · ")
+    val line = listOfNotNull(h.current.user.takeIf { it.isNotBlank() }, shared, note).joinToString(" · ")
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
         .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text(h.current.title.ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -721,9 +761,12 @@ private fun FormRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, on
  * ([inside]), which is asked about before anything goes in (docs/EUSAFE.md §14.13).
  */
 @Composable
-private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, cards: List<FormBox>, identities: List<FormBox>, place: String?, inside: String?, unproven: Boolean,
-                           onFill: (EntryVersion) -> Unit, onCancel: () -> Unit) {
-    val claimed = place?.let { com.eumeter.keys.core.Import.hostOf(it) }
+private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, label: String?, cards: List<FormBox>, identities: List<FormBox>, place: String?, inside: String?,
+                           named: Boolean, nowhere: Boolean, browser: Boolean, onFill: (EntryVersion) -> Unit, onCancel: () -> Unit) {
+    // ([named]: a browser eusafe knows only by its name; [nowhere]: the boxes are in a page that has no address, or the app names none; [browser]: a believed browser's own part)
+    val claimed = place?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+    val idLine = FillPlan.idLine(domain, pkg, domain == null)
+    val plain = domain != null && FillPlan.plain(place ?: domain)
     // a page is named as the place only from a browser eusafe believes; otherwise the app is, and the page is its claim
     val where = if (domain != null && claimed != null) claimed else Matching.label(null, pkg)
     var framed by remember { mutableStateOf<EntryVersion?>(null) }
@@ -735,8 +778,11 @@ private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, cards
     }
     Page("Fill $where", onBack = onCancel) {
         if (inside != null) Warning("These boxes are in a part of the page that ${if (domain != null) "belongs to" else "says it belongs to"} ${claimed ?: where}. The page around it is $inside.")
-        if (domain == null && claimed != null) Hint((if (unproven) "eusafe does not know this browser by its signature, so it cannot be sure which page asks. " else "") + "This app says the page is $claimed.")
-        else if (unproven) Hint("eusafe does not know this browser by its signature, and it does not say which page asks.")
+        if (idLine != null) IdLine(idLine)
+        // WHOSE PAGE IT IS, SAID AS FOR LOGINS (2026-12-24, §14.45): an identity's boxes in a page with no address were
+        // named by the app's id alone, as if the app's own screen asked.
+        FormPlaceWords.of(domain != null, claimed, named, nowhere, browser, com.eumeter.keys.core.Shown.name(label))?.let { (warn, text) -> if (warn) Warning(text) else Hint(text) }
+        if (plain) Warning("This page is not secure (http): what is filled here can be read on its way.")
         for ((kind, boxes, none) in listOf(Triple(Forms.CARD, cards, "No payment card in eusafe yet."), Triple(Forms.IDENTITY, identities, "No identity in eusafe yet."))) {
             if (boxes.isEmpty()) continue
             val list = remember(model.vault, kind) { model.byUse(Forms.offered(model.vault, kind)) }
@@ -869,8 +915,11 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
     // address an app claimed and a matching name, the screen read "Update the password?" and two presses replaced
     // the real login's password with whatever was typed into the app's page. There it is always a new login; the
     // login that is there can be updated by a plain line under the button, named as what it is ([Unproven.saveInto]).
-    val choice = Unproven.saveInto(p.unproven, submit.into ?: same, (submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same)
-    val existing = if (p.unproven) null else (submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same
+    // EVERY WRITE INTO A LOGIN THAT IS THERE GOES THROUGH THE ONE RULE ([Made.mayUpdate]; §14.45): exactly this host or
+    // this very app, the person's own, never from no place. (A password eusafe made here and holds is no login yet: it becomes one.)
+    fun may(h: EntryHistory?) = h?.takeIf { it.current.kind != EntryVersion.KIND_LOGIN || Made.mayUpdate(it, site, place) }
+    val choice = Unproven.saveInto(p.unproven, may(submit.into ?: same), may((submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same))
+    val existing = if (p.unproven) null else may((submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same)
     val into = choice.into
     var title by remember { mutableStateOf(edits.value?.get(0) ?: into?.current?.title?.takeIf { it.isNotBlank() } ?: (if (p.webDomain != null || p.unproven) host else p.label?.takeIf { it.isNotBlank() }) ?: Matching.label(p.webDomain, p.packageName)) }
     var user by remember { mutableStateOf(edits.value?.get(1) ?: p.user) }
@@ -880,8 +929,11 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
     Page(if (existing != null) "Update the password?" else "Save this login?", onBack = onDone) {
         Hint(if (existing != null) "\"${existing.current.title}\" gets the new password; the old one stays in its history."
             else "For $where.")
+        if (!p.unproven && p.webDomain == null) IdLine("App id: ${p.packageName}")
+        if (!p.unproven && FillPlan.plain(p.webDomain)) Warning("This page is not secure (http): the login is saved for its http address, and what you typed there could be read on its way.")
         if (p.unproven) {
-            val app = "\"${p.label?.takeIf { it.isNotBlank() } ?: "(no name)"}\" (${p.packageName})"
+            val app = "\"${com.eumeter.keys.core.Shown.name(p.label).ifBlank { "(no name)" }}\" (${p.packageName})"
+            IdLine("App id: ${p.packageName}")
             Warning("This was typed into " + (if (p.named) "a page in the browser $app, which eusafe does not know by its signature" else if (p.browser) "a part of the browser $app that has no address (a frame a page wrote itself, or the browser's own screen)" else "a page shown inside the app $app") +
                 ". eusafe cannot check which page it was" + (if (says != null) ": it is said to be $says" else ", and none was named") + ". Check the site's address. The login is saved for it and offered there.")
             OutlinedTextField(address, { address = it }, label = { Label("Site address") }, singleLine = true, modifier = Modifier.fillMaxWidth(), isError = site == null)
@@ -896,8 +948,8 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
         }
         OutlinedTextField(title, { title = it }, label = { Label("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation())
+        // (the one box for a secret: the keyboard is told it is a password, so it neither learns nor suggests what is typed; eusafe-ui SecretBox)
+        com.eumeter.keys.ui.SecretBox(password, { password = it }, "Password", shown = show)
         TextButton(onClick = { show = !show }) { Label(if (show) "Hide" else "Show") }
         if (model.readOnly) Warning("This vault was written by a newer eusafe; update eusafe to save here.")
         val can = !model.busy && !model.readOnly && password.isNotEmpty() && here != null
@@ -944,6 +996,10 @@ fun AutofillSettings(activity: ComponentActivity) {
             Hint("In an app that has no login of its own yet, eusafe suggests the login of the site the app plainly belongs to. It is marked as a suggestion, and eusafe names the app and asks before it fills.")
             Hint("A form that asks for an address or a payment card offers the same: you pick the identity or the card after unlocking, and only the boxes in view are filled. " +
                 "A card is filled on a web page only over https.")
+            Hint("A page that is not https is marked \"not secure (http)\", and eusafe asks before it fills there unless the login was saved for that http address. " +
+                "At a number address (a router's, 127.0.0.1) it always asks: Android does not tell eusafe which port a page is on. A login saved for another address of the same site says which.")
+            Hint("After eusafe locks, a box that had already listed your logins can go on showing their names and accounts until you leave that screen: Android keeps the list, and eusafe cannot take it back. " +
+                "No password is in it, and a tap on a line asks for the unlock.")
             Hint("Some browsers also need it switched on in their own settings (\"autofill using another service\").")
             TextButton(onClick = ask) { Label("Change in Android settings") }
         }

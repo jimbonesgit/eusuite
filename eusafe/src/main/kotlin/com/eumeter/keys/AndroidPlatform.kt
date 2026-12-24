@@ -382,12 +382,21 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
      * only to a fingerprint the phone itself has just checked. Null if
      * cancelled ([leave] is the prompt's way out) or failed.
      */
+    /**
+     * What the fingerprint prompt is FOR, said under its title (2026-12-24, docs/EUSAFE.md §14.45): set by the fill
+     * prompt to the place that asks ([com.eumeter.keys.fill.FillPlan.promptWords]). Android's prompt comes up over the
+     * card that names the place, so a finger laid at once answered a question nobody had read. Null: eusafe's own screen.
+     */
+    @Volatile var promptAbout: String? = null
+
     private suspend fun authenticate(cipher: Cipher, title: String, leave: String): Cipher? = withContext(Dispatchers.Main) {
         val activity = activity ?: return@withContext null
+        val about = promptAbout
         suspendCancellableCoroutine { cont ->
             val cancel = CancellationSignal()
             val prompt = BiometricPrompt.Builder(activity)
                 .setTitle(title)
+                .apply { if (!about.isNullOrBlank()) setDescription(about) }
                 .setAllowedAuthenticators(BIOMETRIC_STRONG)
                 .setNegativeButton(leave, activity.mainExecutor) { _, _ -> if (cont.isActive) cont.resume(null) }
                 .build()

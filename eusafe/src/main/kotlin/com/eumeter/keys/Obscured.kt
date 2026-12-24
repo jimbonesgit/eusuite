@@ -37,6 +37,11 @@ object Obscured {
 
     /** While this activity's window is in front, Android shows no other app's window over the screen (Android 12+; before that, the dropped touches alone). */
     fun hide(activity: Activity) {
+        // NOTHING OF EUSAFE'S OWN SCREENS IS ANOTHER AUTOFILL SERVICE'S TO READ OR FILL (2026-12-24, docs/EUSAFE.md §14.45):
+        // where the person's autofill service is another app's, a box of eusafe's (a login's password while it is
+        // edited, the PIN) would be handed to that service like any app's. The whole window says it is not for
+        // autofill, its boxes with it. Set here because every screen of eusafe comes through here.
+        runCatching { activity.window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS }
         if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { activity.window.setHideOverlayWindows(true) }
         runCatching { activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener { guardWindows() } }
     }
