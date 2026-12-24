@@ -18,4 +18,5 @@
     </plurals>
     <string name="eubrowser_own_logins_export_failed">ファイルを書き込めませんでした。何も変更されていません。</string>
     <string name="eubrowser_own_logins_remove_failed">パスワードを削除できませんでした。何も変更されていません。</string>
+    <string name="eubrowser_own_logins_unread">eubrowser に保存されているパスワードを読み取れませんでした</string>
 </resources>

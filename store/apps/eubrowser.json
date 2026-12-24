@@ -229,6 +229,7 @@
     "One switch on Settings, Passwords turns eubrowser's own passwords back on, and stays as you set it.",
     "Passwords eubrowser already keeps are not deleted. Settings, Passwords says how many there are, with Export for eusafe and, separately, Remove from eubrowser.",
     "Settings, Passwords says that a Mozilla account's password sync still brings passwords into the list, though eubrowser fills none while its own passwords are off. A removal that fails now says so.",
+    "If eubrowser cannot read its own passwords, Settings, Passwords says so. Before, it could show none, and Export could write an empty file that said 0 passwords.",
     "On the computer, eusafe's list under a login box is smaller: one line a login."
    ]
   },

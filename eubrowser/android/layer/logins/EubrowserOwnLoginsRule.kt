@@ -23,5 +23,13 @@ object EubrowserOwnLoginsRule {
     /** One line of the file Firefox's own export writes, which eusafe's "Bring in passwords" reads. */
     fun line(values: List<String>): String = values.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" }
 
+    /**
+     * The store gave every password it holds: what it counted ([counted]; the count fails aloud when the store does)
+     * against what it listed ([listed]; the list answers "none" when the store fails, without a word). A failing
+     * store used to read as "nothing kept", and an export then wrote a file with a heading only and said
+     * "0 passwords written" (2026-12-24).
+     */
+    fun whole(counted: Long, listed: Int): Boolean = counted == listed.toLong()
+
     val HEADER = listOf("url", "username", "password", "httpRealm", "formActionOrigin", "guid", "timeCreated", "timeLastUsed", "timePasswordChanged")
 }

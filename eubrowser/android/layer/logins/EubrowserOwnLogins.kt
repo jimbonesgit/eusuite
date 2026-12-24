@@ -110,9 +110,10 @@ object EubrowserOwnLogins {
         val storage = context.components.core.passwordsStorage
         fun count() {
             fragment.lifecycleScope.launch {
-                val n = runCatching { withContext(Dispatchers.IO) { storage.list().size } }.getOrDefault(0)
-                kept.isVisible = n > 0
-                kept.title = context.resources.getQuantityString(R.plurals.eubrowser_own_logins_kept, n, n)
+                // (counted, which fails aloud; the list answers "none" for a store that cannot be read: a failure is said, never shown as nothing kept)
+                val n = runCatching { withContext(Dispatchers.IO) { storage.count().toInt() } }.getOrDefault(-1)
+                kept.isVisible = n != 0
+                kept.title = if (n < 0) context.getString(R.string.eubrowser_own_logins_unread) else context.resources.getQuantityString(R.plurals.eubrowser_own_logins_kept, n, n)
             }
         }
         val export: ActivityResultLauncher<String> = fragment.registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -120,7 +121,10 @@ object EubrowserOwnLogins {
             fragment.lifecycleScope.launch {
                 val done = runCatching {
                     withContext(Dispatchers.IO) {
+                        // BEFORE ANYTHING IS WRITTEN: the store is asked how many it holds, and the list must be all of them.
+                        val counted = storage.count()
                         val logins = storage.list()
+                        check(EubrowserOwnLoginsRule.whole(counted, logins.size)) { "the store did not give every password" }
                         val text = StringBuilder(EubrowserOwnLoginsRule.line(EubrowserOwnLoginsRule.HEADER)).append("\r\n")
                         for (l in logins) {
                             text.append(
@@ -170,7 +174,8 @@ object EubrowserOwnLogins {
                             .setPositiveButton(R.string.eubrowser_own_logins_remove) { _, _ ->
                                 fragment.lifecycleScope.launch {
                                     // (a removal that did not happen is said: until 2026-12-24 it failed without a word)
-                                    val gone = runCatching { withContext(Dispatchers.IO) { storage.wipeLocal(); storage.list().isEmpty() } }.getOrDefault(false)
+                                    // (asked of the count, which fails aloud: an empty list is also what a failing store answers)
+                                    val gone = runCatching { withContext(Dispatchers.IO) { storage.wipeLocal(); storage.count() == 0L } }.getOrDefault(false)
                                     if (!gone) Toast.makeText(context, R.string.eubrowser_own_logins_remove_failed, Toast.LENGTH_LONG).show()
                                     count()
                                 }

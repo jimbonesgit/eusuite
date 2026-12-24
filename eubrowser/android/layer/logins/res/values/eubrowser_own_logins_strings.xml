@@ -20,4 +20,5 @@
     </plurals>
     <string name="eubrowser_own_logins_export_failed">The file could not be written. Nothing was changed.</string>
     <string name="eubrowser_own_logins_remove_failed">The passwords could not be removed. Nothing was changed.</string>
+    <string name="eubrowser_own_logins_unread">The passwords kept in eubrowser could not be read</string>
 </resources>

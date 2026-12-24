@@ -710,6 +710,8 @@ def logins(app, edit):
     must(os.path.join(app, "..", "..", "android-components/components/service/sync-logins/src/main/java/mozilla/components/service/sync/logins/GeckoLoginStorageDelegate.kt"),
          "with the setting off, no login is handed to a page",
          "        if (!isLoginAutofillEnabled()) {\n            return CompletableDeferred(listOf())\n        }\n")
+    must(os.path.join(app, java, "browser/BaseBrowserFragment.kt"), "a saved login is offered on a page only where the setting says so, asked each time",
+         "                    isLoginAutofillEnabled = {\n                        context.components.settings.shouldAutofillLogins\n                    },\n")
     must(os.path.join(app, java, "browser/BaseBrowserFragment.kt"), "saving is offered only where the setting says so, asked each time",
          "                        context.components.settings.shouldPromptToSaveLogins\n")
     settings = java + "utils/Settings.kt"
