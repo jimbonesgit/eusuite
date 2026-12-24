@@ -66,14 +66,24 @@ object EuJapanese {
     fun typing(): Boolean = japanese && !plain && MozcEngine.state == MozcEngine.State.READY
 
     /**
-     * True while a Japanese keyboard is shown and Mozc composes or is about to (still being read in): the keyboard
-     * does not put a capital on by itself. A capital reaches Mozc as "this word is Latin", so a keyboard shown
-     * shifted while Mozc was loading turned the whole first word into Latin letters (seen on the emulator twice).
+     * True while the language chosen is Japanese and Mozc composes or is about to (ready, being read in, or not
+     * yet started): the keyboard does not put a capital on by itself. A capital reaches Mozc as "this word is
+     * Latin", so a keyboard shown shifted turned the whole first word into Latin letters (seen on the emulator
+     * three times). Asked of the language chosen and not of the keyboard on the screen: HeliBoard decides about
+     * the capital BEFORE it puts a keyboard up, so at the first show after a change of language, or after the
+     * keyboard's process started, the keyboard on the screen is still the one before (the first mending asked
+     * that, and the capital came all the same). Where Mozc is not used (a password, an e-mail or web address on
+     * the letters) no field asks for a capital by itself, so nothing is lost there.
      */
     @JvmStatic
-    fun noCapitals(): Boolean = japanese && !plain && MozcEngine.state.let {
+    fun noCapitals(): Boolean = chosenIsJapanese() && MozcEngine.state.let {
         it == MozcEngine.State.READY || it == MozcEngine.State.LOADING || it == MozcEngine.State.IDLE
     }
+
+    /** The language chosen now, whatever keyboard is still on the screen; that keyboard's, if it cannot be asked. */
+    private fun chosenIsJapanese(): Boolean = runCatching {
+        helium314.keyboard.latin.RichInputMethodManager.getInstance().currentSubtypeLocale.language == "ja"
+    }.getOrDefault(japanese)
 
     /** True while a Japanese keyboard is shown, with or without Mozc: nothing is swiped on it. */
     @JvmStatic

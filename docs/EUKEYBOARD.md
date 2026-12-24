@@ -2164,8 +2164,12 @@ words, the floating keyboard, inline autofill).
 
 Found: when the keyboard came up with a capital to start a sentence while Mozc was still loading, the whole
 first word went in as Latin letters ("Kyouhaiitenkidesune"): a capital tells Mozc the word is not Japanese.
-Mended: on a Japanese keyboard whose Mozc is ready, loading or about to load, there are no automatic capitals
-(`EuJapanese.noCapitals`). A rōmaji sentence never starts with a capital by itself now; shift still gives one.
+Mended in two goes. The first asked whether the keyboard *on the screen* was Japanese, and on the debug build
+of that source the capital came all the same ("Lyoujs" in a field that asks for a capital, the keyboard's
+process fresh): HeliBoard decides about the capital before it puts a keyboard up, so at that moment the keyboard
+on the screen is still the one before. The second asks the language *chosen*: while it is Japanese and Mozc is
+ready, loading or not yet started, there are no automatic capitals (`EuJapanese.noCapitals`). A rōmaji sentence
+never starts with a capital by itself now; shift still gives one. Seen: §21.7.
 
 ### 21.4 The text emoticons
 
@@ -2184,12 +2188,14 @@ emoticons are read, one cell wide).
 
 ### 21.5 Japanese both ways
 
-On a debug build of this round's source (before the two last mendings), since **the release has Mozc for arm
-phones only and the emulator is x86_64: Japanese cannot be typed on a release build here at all.** Rōmaji:
+On debug builds, since **the release has Mozc for arm phones only and the emulator is x86_64: Japanese cannot
+be typed on a release build here at all.** A debug build is the same source and the same layer with HeliBoard's
+`debugNoMinify` settings (not shrunk, debuggable, Mozc for x86_64 too). First on a build from the middle of the
+round, then again on a debug build of exactly the source of the release in §21.6 (commit 5c7c9d6d), with the
+same result. Rōmaji:
 `kyouhaiitenkidesune` → きょうはいいてんきですね → space → 今日はいい天気ですね, enter commits;
 `ra-men,oisii.sou?` → らーめん、おいしい。そう？ with ラーメン、美味しい。そう？ among the candidates (the new
-ー 、 。 ? keys). 12 keys: か, な, あ flicked left → かない → the convert key → 家内, enter commits. The mending of
-§21.3 was written after that build.
+ー 、 。 ? keys). 12 keys: か, な, あ flicked left → かない → the convert key → 家内, enter commits; は flicked down → ほ.
 
 ### 21.6 The release build of this round, seen
 
@@ -2209,6 +2215,16 @@ no network permission …", `scripts/release/check-artifacts.py eukeyboard/andro
 A lesson of the walk, for whoever tests next: with other builds running on the machine the emulator drops
 scripted taps and strokes. One run typed `zorblte` for `zorblteh` and another swiped "Turk" for "world"; both
 were right when repeated with slower taps. Check the field's text after each step.
+
+### 21.7 The capital, seen gone
+
+On a debug build of the last source: Japanese (rōmaji) chosen, the field that asks for a capital, `kyouha` →
+きょうは. Then the keyboard's process ended and the field opened at once: no capital, kana from the first letter
+that landed (the script's first tap came before the keyboard was up and was lost: ようは).
+
+The release was then built again from that last source: every named edit found, the layer's JVM tests, "apk
+good", `check-artifacts.py` exit 0. It differs from the release walked in §21.6 by that one function, which does
+nothing where Mozc is absent (as on the emulator's release).
 
 **Not tried, still:** a real phone, the Galaxy A54, One UI; a tablet; two real devices carrying the mistakes;
 the switch seen to stop a correction the keyboard was making by its own rule (the store's test stands for it;
