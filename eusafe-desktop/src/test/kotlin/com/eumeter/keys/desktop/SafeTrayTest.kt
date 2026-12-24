@@ -701,6 +701,13 @@ class SafeTrayTest {
         m.enrolQuick(ph, PLAY_PASS.toCharArray())
         waitFor("open") { m.screen == LockModel.Screen.Open }
         waitFor("saved") { runBlocking { m.saveNow(null, EntryDraft(title = "Made-up Bank", user = "made.up@example.org", password = "made-up-s3cret")) } != null }
+        // The terminal command switched on, AS EUSAFE ITSELF WRITES IT, under this vault's seal (2026-12-24): the play
+        // used to write the switch into bridge.json by hand, which eusafe no longer believes (Bridge.trusted). Kept
+        // beside it under another name; the play puts it in place when it comes to the terminal command.
+        val kept = File(home, ".config/eusafe/bridge.json")
+        Bridge(m, File(home, ".config/eusafe"), File(home, "run/agent.sock").toPath(), raise = {}).update { it.copy(terminal = true) }
+        waitFor("sealed") { runCatching { org.json.JSONObject(kept.readText()).optString("seal").isNotEmpty() }.getOrDefault(false) }
+        assertTrue(kept.renameTo(File(home, ".config/eusafe/bridge-terminal.json")))
         locked(m); m.closeNow()
         assertTrue(File(home, ".config/eusafe/device.json").isFile)
         // and it opens with that passphrase, started again

@@ -59,6 +59,18 @@ any program you run can reach your files and talk to eusafe); a compromised
 eu app; someone who already holds a key; being forced to unlock. The app
 must say this, not imply more.
 
+**The key and the disk on the computer, as far as eusafe sees to it (2026-12-24, §14.35, the fourth read).**
+While eusafe is unlocked the vault's key is in its memory. eusafe keeps it from being written out by a crash
+(its limit for a core file is one byte, so no file is written and no crash collector is started), from being
+dumped through Java's own tools (`jcmd`, `jmap`: that door is switched off), and from the picture of memory
+that hibernation writes (it locks before the computer sleeps, where logind tells it and waits for it). It does
+NOT keep it from: a program of your account that the system lets read another program's memory (on Ubuntu a
+program may only do that to its own children; where `kernel.yama.ptrace_scope` is 0, any may); swap that is not
+encrypted, where a page holding the key can be written while eusafe is unlocked; whoever starts eusafe with Java
+options of their own in the environment, which can undo the two switches (eusafe says so in its window); a
+computer without systemd's logind, or one put to sleep in a way logind does not wait for, where eusafe locks on
+waking as before. A locked eusafe holds no key, and none of this applies to it.
+
 ## 3. Rules carried over (settled)
 
 - **Never forced.** Like eusync, eusafe is optional. Every app works without
@@ -5082,6 +5094,241 @@ family socket's peer check and the folder check inside, went through the `closes
 `--lock`, `--toggle-lock` and the box work as before. In a clean copy of the commit: `:eusafe-desktop:test`
 243 tests and `:eu-desk:test` 152, none failed. Not seen running: the other twelve desktop apps as packages
 (they compile and their packed Java is checked), and any of this on Jim's own session.
+
+**The fourth read, 2026-12-24: eleven more, each fixed as its class.** A fourth hostile reader, on the committed
+state, found the third read's fixes sound and eleven siblings beside them (three medium, eight low). Each is
+closed as the class it belongs to, so that the next verb, door or question is held to the rule by a table or one
+shared function, not by somebody remembering.
+
+**1. Every verb of the browser's bridge has a row, or there is no bridge.** Three reads running found one more
+verb that read or wrote with no bound, question or notice (this time `keep` with `into` and `formSave` with
+`into`, which wrote over a saved password or address as often as asked with nothing said; `hold` and a new
+`save`, which put things into the vault without end; and what waits for an unlock, uncapped and waiting for
+ever). The table below is `Bridge.VERBS` in the code, word for word; `BridgeVerbsTest` fails when a verb has no
+row, when a row is blank, when a verb that writes over a saved thing is not paced and said, and when this
+document's row differs from the code's. A bridge whose handlers and table differ is not made at all (a check
+when it is constructed).
+
+| verb | from whom | gives | writes | bound | question in eusafe's window | said in eusafe's window |
+|---|---|---|---|---|---|---|
+| `show` | any program of this account | nothing | nothing | none | none: where eusafe's window was out of sight it is locked first, so what comes up is the locked page | none |
+| `status` | any program of this account | whether filling is on, whether eusafe is locked, whether this browser is allowed; to an allowed one its switches and the clipboard time | nothing | none | none | none |
+| `pair` | any program of this account | a token, on a yes | the list of allowed browsers, sealed | one question at a time; three noes rest it for 10 minutes; a no while filling is off stands 1 minute | always: Let ... fill your logins?, naming the program as the computer says it | the question itself |
+| `logins` | an allowed browser | names and usernames of the logins saved for the page's own address | nothing | 60 a minute, 600 an hour | the unlock box while locked (three unused rest it) | none |
+| `search` | an allowed browser | names and usernames of at most 8 logins a search | nothing | 2 characters or more; 60 a minute; 40 different logins of other addresses named an hour | the unlock box while locked (three unused rest it) | none |
+| `secret` | an allowed browser | one login's username, password and one-time code | the address, when the person ticks Offer it there from now on | 12 different entries in 5 minutes; 30 different entries since the unlock | always for a login of another address or of https on an http page; past the short bound about each one; past the long bound once, with the count and the program | none |
+| `check` | an allowed browser | known, update or new for a typed sign-in | nothing | 10 a minute; 6 with a password other than the saved one in 5 minutes | none | none |
+| `save` | an allowed browser | nothing | a new login, or a new password into the login of exactly this host | new: 20 in 5 minutes, 60 an hour; over a saved one: 6 in 5 minutes; waiting while locked: 8, for 15 minutes | none: the yes was given in the browser's bar | over a saved one: which login, and that the password before is in its history; one that waited: that it is saved, or why not |
+| `suggest` | an allowed browser | a new suggestion; that a password is held for exactly this host (its id, when, its length) | nothing | the held one counts among the entries given; 32 suggestions remembered, 30 minutes | the unlock box while locked (three unused rest it) | none |
+| `hold` | an allowed browser | that it is held (its id, when, its length) | the made password, an entry of its own for exactly this host; what was set for the site | 20 in 5 minutes, 60 an hour | the unlock box while locked (three unused rest it) | none |
+| `held` | an allowed browser | the made password | nothing | 12 different entries in 5 minutes; 30 different entries since the unlock | always at another host of the site than the one it was made at; past a bound as for secret | none |
+| `keep` | an allowed browser | nothing | the made entry becomes a login, or its password goes into a login of exactly this host | over a saved one: 6 in 5 minutes, counted with save and formSave | none: the yes was given in the browser's bar | over a saved one: which login got it, and that the password before is in its history |
+| `forms` | an allowed browser | names and one telling line of identities and cards (cards on https only) | nothing | 25 rows of each kind; 30 a minute, 600 an hour | the unlock box while locked (three unused rest it) | none |
+| `form` | an allowed browser | one identity's or card's values for the fields named | last used | an identity counts among the entries given; a card: see the question | always for a card's security code and for a second card; an identity past a bound as for secret | none |
+| `formCheck` | an allowed browser | known, update (with what differs) or new for a sent form | nothing | 60 a minute; what an entry held counts among the entries given | none | none |
+| `formSave` | an allowed browser | nothing | a new identity or card, or new values into one | new: 20 in 5 minutes, 60 an hour; over a saved one: 6 in 5 minutes, counted with save and keep | none: the yes was given in the browser's bar | over a saved one: which entry was changed, and that what it held is in its history |
+| `breachWork` | an allowed browser | five-character beginnings of hashes, 16 at a time | nothing | only while the check is on and the vault open | none | none |
+| `breachAnswer` | an allowed browser | nothing | what the breach service said, read as hostile text, into the check's own results | 384 KB a request | none | none |
+| `passkeys` | an allowed browser | the passkeys kept for exactly this site id: ids, login names, accounts | nothing | 25 rows; 60 a minute, 600 an hour | none (locked: said, and nothing is brought up) | none |
+| `passkeyGet` | an allowed browser | a signature | last used | 12 unasked signatures in 5 minutes; the passkey's entry counts among the entries given | the proof, when the site requires or prefers it; past a bound as for secret; three noes for a site rest it | none |
+| `passkeyCreate` | an allowed browser | the new passkey's id and public key | a new passkey, in the login for that site and account or a login of its own | three noes for a site rest it | always: Make a passkey for ...? | that the passkey is kept |
+
+What changed to make the rows true: `keep` with `into` and `formSave` with `into` (or `shared`) share `save`'s
+bound on writing over (six in five minutes, counted together), say in eusafe's window which entry was changed,
+and leave what was there in the entry's history, where it can be read and put back. New logins, held passwords
+and new identities and cards are paced together (20 in five minutes, 60 an hour). No more than eight saves wait
+for an unlock; a ninth is answered "locked" (the browser asks again once eusafe is open), and one that has waited
+fifteen minutes is let go with its password and said (`LockModel.onNextOpen`, `MAX_WAITING`, `WAITING_MS`); what
+waits is let go when eusafe quits. A save that waited through a lock is written only if the browser it came from
+is still one eusafe allowed. Jim's word on the bounds, the same day: as built, until real use shows a legitimate
+flow hitting one.
+
+**2. Which program is asking: every holder named or counted, and every name cleaned.** The list of programs
+holding the connection was cut at four without a word, so four well-known programs holding the socket hid a
+fifth. It is now one program a line, the first four and then "and N more programs, not named here"; more than
+one line is never "one program", so nothing is ticked or remembered for it. A program's file name is whatever
+its owner called it: it went into the three questions (allow a browser, an SSH signature, the terminal command)
+as it came, line breaks and signs that turn text round included, as did the SSH sign-in's user name and the name
+the terminal command asked for. All go through `Shown.name` now (`Peers.line`, `askerLines`, `SecretDoor.shown`),
+each program on a line of its own in a fixed-width face; a file name that had to be changed to be shown says so
+and is never taken for a file a person could check. *The SSH tick "until eusafe locks"* was for the program's
+file alone, and the file is all the kernel says of a process: `/usr/bin/ssh` with anything loaded into it
+(`LD_PRELOAD`) is `/usr/bin/ssh`. The tick is now for one key, one program file AND one terminal session (the
+session's first process and when it started, the kernel's own, `Peers.session`), is offered only where there is
+exactly one named program in a session with a terminal, and its words say so: "Don't ask again in this terminal
+for this program and this key, until eusafe locks". What it still does not see, said as it is: something loaded
+into that ssh in that same terminal. A person who wants every signature asked leaves the tick alone.
+
+**3. The key and the disk.** While eusafe is unlocked the key is in its memory, and three ways led from there
+to a file with nothing in any of them. *A core dump* (a crash in native code, or a signal any program of the
+account can send): eusafe sets its own limit for a core file to one byte, soft and hard, first thing
+(`Harden.now`, through the C library, or `prlimit` where that cannot be called); the kernel then writes no file
+and starts no collector (apport, systemd-coredump) for it, which a limit of zero would not stop. *A heap dump
+through Java's own door* (`jcmd`, `jmap`): eusafe's Java is started with `-XX:+DisableAttachMechanism` and
+`-XX:-CreateCoredumpOnCrash`; the build reads the packed launcher's own options and makes no package without
+both (`checkPackedFlags`). *Sleep to disk*: eusafe locked only after waking, so hibernation wrote the key into
+its picture of memory. Now, while unlocked, eusafe holds logind's delay lock (through `systemd-inhibit`, a child
+that only waits), hears `PrepareForSleep` on the system's bus (from logind's own name only: anyone may send a
+signal there, so the sender is asked of the bus), locks, waits until the key is wiped (at most three seconds),
+and only then lets the sleep go (`BeforeSleep`). The lock on waking stays as the second line.
+*What this does not do*, as §2 now says: a program of this account that the system lets read another's memory
+(`ptrace`, `/proc/<pid>/mem`; on Ubuntu only a parent may, `kernel.yama.ptrace_scope` 1) reads the unlocked key
+as it reads keystrokes. Marking eusafe "not dumpable" would close that and was not done: the family's shell
+extension and windows tell a family program by its file under `/proc`, which only the system can read of a
+program so marked, and eusafe would not be known as itself; this is a decision for Jim (below). Memory is not
+pinned, so on a computer whose swap is not encrypted a page holding the key can be written there while eusafe is
+unlocked. Java options from the environment (`_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS`) come after eusafe's own and can
+undo the flags: eusafe says so in its window when it is started with any. Where there is no systemd, or logind
+does not wait, eusafe locks as it hears of the sleep if it gets the time, and on waking as before.
+
+**4. A made password is held under exactly its own host** (eusafe-core `Made.hold`; the phone's too). A second
+password made at another host of the same site was written as a new version of the entry held for the first
+host; it is an entry of its own now, found by `Matching.exact`.
+
+**5. A longer memory on top of the five-minute windows.** The windows forgot, so twelve different entries every
+five minutes went for ever with no question: some two hundred logins in an hour and a half. Past 30 different
+entries (logins, made passwords, identities, passkey sign-ins) since eusafe was unlocked, its own window asks
+once, saying how many went and which program asks, as the computer says it; a yes lets 30 more go before it asks
+again, a lock starts the count again. The short windows stand as they were; this is on top of them. Listings are
+paced too (`logins` and `passkeys` 60 a minute and 600 an hour, `forms` 30 a minute), and searches name only 40
+different logins of other addresses an hour: at sixty searches a minute of eight rows each, two letters at a time
+named most of a vault in a minute or two.
+
+**6. A window asked for from outside comes up locked.** A browser's `show` (which needs no token), the family
+socket's `show` and `open`, and a second start of eusafe put an open vault, or a named entry, on the screen at a
+moment of another program's choosing. Where the window is not showing (put away to the tray, or down in the bar)
+and the vault is open, eusafe locks first and what comes up is the locked page (`SafeStay.askedFor`); a window
+that is showing only comes forward. The tray's own Open eusafe and Unlock are the person's hand and open what is
+there. The cost, for Jim to weigh (below): eubrowser's "Open in eusafe" and the launcher's icon ask for the PIN
+or fingerprint again when eusafe sat unlocked in the tray.
+
+**7. A copied secret's time goes on through a sleep.** It was counted by a Java timer, which stands still while
+the computer sleeps: a password copied before the lid was closed stayed on the clipboard for the rest of its
+time after. It is counted by the computer's own clock, time asleep included (`SteadyClock`), looked at twice a
+second. Settings says, beside the time, that a clipboard-history program keeps what is copied and eusafe cannot
+take it out of there.
+
+**8. What this computer keeps about other programs carries eusafe's seal.** `bridge.json` (which browsers may
+fill, whether the SSH agent and the terminal command are on, what closing the window does) is a file any program
+of the account can write, and it was believed as read: a line added from outside was an allowed browser at the
+next start, with no question. The file now carries a MAC over its settings under a key only the open vault can
+make (eusafe-core `VaultKeys.localMac`, HKDF of the vault key under its own label). With the vault open, before
+anything is given through any of the three doors, the seal is looked at once (`Bridge.trusted`): it fits, or the
+settings are ones this run of eusafe wrote itself while locked, or nothing in them reaches eusafe at all, and
+they stand, sealed where they were not. Otherwise nothing in the file is believed: filling, the SSH agent and
+the terminal command go off, no browser is allowed, the close switch is as never chosen, and eusafe's window
+says so in words that stay; each browser then asks to be allowed again in the question that names the program.
+**The first start after this update is such a case** (no file from before carries a seal): once, on each
+computer, filling, the SSH agent, the terminal command and the close switch are off again and eubrowser asks to
+be allowed. What the seal does not do: a program that can write the file can still delete it (the same reset),
+and while eusafe is locked nothing can be checked; nothing of the vault is given then either.
+
+**9. Questions rest, one rule for every door.** A browser asking to be allowed while the filling is on, a login
+"for another site", an SSH signature while locked and the terminal command could each be asked without end, each
+time in front with the keyboard. The bridge, the SSH agent and the terminal command now count in one place
+(`AskRest`): three questions of one asker refused, closed or left unanswered within ten minutes rest that asker
+for ten minutes, six of all askers together rest every door; an unlock box brought up for a program and not used
+counts as one, and is forgotten at an unlock. While a door rests it brings nothing to the front and takes no
+keyboard: the asker is refused at once, and eusafe's window and the tray's menu say until when. A yes starts
+an asker's count again. A question left unanswered counts: it stood in front for its whole time. The passing
+word of a rest never takes the place of words that stay in the window (a save that did not happen). A passkey's rest
+per site stays as it was, beside it.
+
+**10. Words made true, and one start for the three doors.** The unlock box said "eubrowser asks…" whichever
+browser asked; it names the one that did. The headers of `Peer.kt` and eu-desk's `FamilyPeer` said the doors
+"ask through this" when two of them did not: all three do now. The bridge looked at who owns its socket's folder
+before listening; the SSH agent and the terminal command only set its permissions. One start for all three
+(`Peer.listen`): the folder is made, closed, then looked at (this account's own, no other account may enter),
+and nothing listens in one that is not; each door says which of them stays off.
+
+**11. An SSH listing no longer gives entry titles.** Any program of the account may list the agent's keys, with
+no question, and each came with its entry's title. A key is listed under its own comment (what its `.pub` file
+carries), cleaned, or "eusafe" and the end of its fingerprint; the question in eusafe's own window still names
+the entry, to the person.
+
+*Looked at besides, as asked: what a page remembers when the window hides or eusafe locks.* Every page of
+Setup, VaultScreens, HandoverScreens, ShareScreens and the import pages is drawn inside the one
+`key(model.pagesLeft)` of `EulockApp`, dialogs included, so what they remember goes when the pages are left; the
+quick-find window, the unlock box and the small question window are composed only while they show. What lives in
+the model across a window put away unlocked (an import being reviewed, a hand-over under way) is cleared at the
+lock and is no more than the open vault behind it. Nothing was found to change.
+
+*Tested* (`scripts/gb :eusafe-desktop:test :eusafe-core:test :eu-desk:test :eusafe:testDebugUnitTest`).
+`BridgeVerbsTest`: the table against the handlers and this document; `keep` into a saved login and `formSave`
+into a saved address bounded, said and kept in history; new things paced by five minutes and by the hour; eight
+wait for an unlock, the ninth is told "locked", and one that waited too long is let go and said; listings paced
+and searches naming forty different logins and no more; the question past thirty entries since the unlock, with
+its count and program, once, and again thirty later, and the count starting again at a lock; `bridge.json` with
+a line added, a switch turned, its seal taken away or made up, or from before the seal: none believed, all put
+back, said, and the SSH agent and terminal door ended; one eusafe wrote itself while locked: its own; three noes
+rest a question at the bridge and six rest every door; the unlock box three times and no fourth; the unlock
+reason naming the browser that asked. `AskRestTest`. `HardenTest`: the kernel says one byte after each of the
+two ways; a child has it too; a Java started with the flags gives `jcmd` no heap dump (a Java of the test's own,
+never a running eusafe), and one without does; options from the environment are said; the build file carries
+the program's flags. `BeforeSleepTest`, on a bus of the test's own with a made-up logind and a stand-in for the
+hold: lock asked, key wiped, and only then the sleep let go; a signal from anyone but logind's name not heard; a
+lock that does not finish holds the sleep three seconds and no longer; a test cannot reach the system's bus or
+logind at all. `PeerTest`: five holders give four lines and "and 1 more program", a file name with a line break
+is one line and not "one program"; no door listens in a folder that is another account's or open to others; a
+window asked for from outside while out of sight comes up locked, and Main.kt's three ways in all go through
+it. `SshAgentTest`: the tick holds in its terminal and not in another, nor without one, nor for a cleaned name;
+three noes rest the agent; nothing is listed or signed when what was kept is not eusafe's own; a listing names a
+key by its comment, never its entry's title; the session read from the kernel's line. `SecretDoorTest`: three
+noes rest the command; what is shown of the asker is cleaned. `DeskUseTest`: a copied secret cleared the moment
+the clock has passed its time through a sleep. eusafe-core `MadeTest`: a made password held under exactly its
+host; the local MAC needs the open vault and is a key of its own.
+
+*Mutation: each fix taken out, and the test that then fails.* Thirty-four changes, each putting one fix back to how it was, in three runs of the named test classes (so
+that no test was failed by two of them); every one failed a test that says what was lost, and nothing else of
+those classes failed. `keep` with `into` unpaced, `formSave` with `into` unpaced, a new `save` unpaced, `hold`
+unpaced: "expected slow-down". No cap on what waits: the ninth is "queued". What waits never let go: the old ones
+still there. No longer memory: login 31 goes with no question. Listings unpaced; searches naming without end:
+"expected 40 but was 45". The file believed as read (`trusted` always yes): the seal's test. `pair` never
+resting, the unlock box without end, a rest that never begins: "nothing is brought to the front while it rests",
+"no fourth box", and the agent's, the command's and the passkey sheet's rests with them. "eubrowser asks" whichever
+browser: the reason's test. The list cut at four without a word; a file's name shown as it came: "one line
+expected 1 but was 2". The window shown as it is: "locked" never comes. The folder not looked at: "filling in
+eubrowser: null". The tick by the file alone; titles listed: "the entry's title is not said to whoever lists".
+The terminal's door not asking whether what was kept is believed; the name asked for shown as it came. The sleep
+let go before the lock: "sleep let go (key held: true)" comes first. Anyone's signal heard: "only logind's word
+counts". A timer that stands still in sleep: "timed out waiting for cleared as the computer wakes". A limit of
+zero: "through the C library". The launcher without the flag: the build's own check refuses, "The launcher packed
+with eusafe does not start Java with -XX:+DisableAttachMechanism … No package is made without it", and
+`HardenTest` beside it. A row of the table that differs from this document: "docs/EUSAFE.md carries the row of
+hold as the code has it". `Made.hold` by site: "Values should be different". And in eusafe-core, the three rules
+the core's own tests did not hold (below): each taken out fails its new test.
+
+**Three core rules given tests of their own, the same day** (asked for by the lead; the rules are the phone
+round's of §14.46). The names an authenticator export gives for the keys it passes over are cleaned before they
+are said (`WaysInAndOutTest.theNamesAnExportGivesForKeysPassedOverAreCleaned`); an address names no host when
+its host is longer than 253 characters or holds a mark that only steers the text, a character with no meaning,
+half of one or a separator of lines (`ForeignWordsTest.anAddressNamesNoHostWhenItsHostIsTooLongOrHoldsSteeringMarks`);
+a site's words for itself and an account are kept without controls, line breaks or steering marks and cut after
+the cleaning (`ForeignWordsTest.aSitesWordsAreKeptWithoutControlsBreaksOrSteeringMarksAndNotEndless`). With the
+rule taken out of `Totp.kt`, `Import.hostOf` or `Passkeys.clean`, its test fails and the other two pass.
+
+*Not tested, and why.* Nothing here was run against the real session bus, the system's bus, logind, a real sleep
+or hibernation, a real crash, or Jim's session. `BeforeSleep` was tried on a bus of the test's own with a
+made-up logind and a stand-in for the hold: that `systemd-inhibit` takes logind's delay lock, and that logind
+waits for eusafe within its own five seconds, is read from their documentation and never seen. The core limit is
+the kernel's own word for the test's Java and for the packaged eusafe; no crash was made to see that no file
+appears. That the launcher's flags reach the Java machine is read from the packed launcher's options file, and
+`jcmd` was tried against a plain Java started with the same flags, not against the packaged eusafe. Main.kt's
+wiring (a window down in the bar counts as not showing; the tray's Open is not "from outside"; the sleep's hold
+taken at unlock and let go at lock) is read in the code and held by a test that counts the three call sites in
+the source; never seen on a real screen. The three questions' new layout (each program on a line of its own) and
+the longer memory's words were never looked at on a screen. The first-start reset of the seal was run as a test
+and in the play, never on a real vault. No real ssh was run for the tick's terminal session: the session is read
+from made-up kernel lines, and from this test's own process only to see that it reads.
+
+*Three things that are Jim's to decide*, each built the careful way meanwhile. (a) The first start after this
+update switches filling, the SSH agent, the terminal command and the close switch off once and says so (finding
+8): the other way would be to believe an unsealed file one last time, which is believing exactly what the
+finding says not to. (b) A window asked for from outside while eusafe sits unlocked in the tray comes up locked
+(finding 6), so eubrowser's "Open in eusafe" and the launcher's icon cost one more unlock; the tray's own Open
+does not. (c) eusafe is not marked "not dumpable" (finding 3): doing it would also stop another program of the
+account from reading eusafe's memory where the system allows that, and would make eushell's extension and the
+family's windows stop recognising eusafe by its file, until they learn another way to know it.
 
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 

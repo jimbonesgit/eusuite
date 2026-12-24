@@ -14,7 +14,8 @@ import java.nio.file.Files
  * lock key, or be handed an app's carry key.
  *
  * Both are asked now, by whoever listens AND by whoever asks, and "cannot ask" is always "no", as in eusafe's own
- * doors (eusafe-desktop Peer.kt, which asks through this):
+ * doors (eusafe-desktop Peer.kt, whose doors ask who connects through [ask] here and look at their folder through
+ * [closed]):
  *  - [own]: the process at the other end runs as this account (the kernel's SO_PEERCRED; module jdk.net, which
  *    every desktop app's packed Java must hold: the root build file's `checkPackedJava`);
  *  - [closed]: the folder is this account's own and no other account can enter it.

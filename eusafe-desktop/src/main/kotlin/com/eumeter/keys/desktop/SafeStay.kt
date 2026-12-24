@@ -49,8 +49,30 @@ internal object SafeStay {
         if (lockOnClose) model.lock(why)
     }
 
-    /** The tray icon went and the window comes back unasked: locked FIRST, so that no open vault is put on the screen by anything but the person. */
+    /**
+     * The tray icon went and the window comes back unasked: locked FIRST, so that an open vault is not put on the
+     * screen by the tray's going. (Every other way the window comes up without the person's hand on eusafe locks
+     * first too, where it was not showing: [askedFor].)
+     */
     fun cameBack(model: com.eumeter.keys.ui.LockModel) { model.leavePages(); model.lock("Locked: eusafe's tray icon went away, so its window came back.") }
+
+    /**
+     * EUSAFE'S WINDOW IS ASKED FOR FROM OUTSIDE EUSAFE (2026-12-24): another start of eusafe (the launcher, the dock),
+     * a browser's "Open eusafe", a family link to an entry, the family socket's "show". None of these is the person's
+     * hand on eusafe itself, and any program of the account can send each of them: with eusafe unlocked in the tray,
+     * that put the open vault, or a named entry, on the screen at a moment of a program's choosing (while the screen
+     * is shared, say). So where the window is NOT SHOWING (put away, or down in the bar) and the vault is open, eusafe
+     * LOCKS FIRST, and what comes up is the locked page; a link's entry is shown after the unlock. A window that is
+     * already showing only comes forward, as it is. The tray's own Open eusafe, and its Unlock, are the person's and
+     * are not this: they open what is there. (eubrowser's "open in eusafe" is asked from outside like the rest: the
+     * person unlocks once more, with the PIN or the fingerprint where one is set.)
+     */
+    fun askedFor(model: com.eumeter.keys.ui.LockModel, showing: Boolean) {
+        if (showing || !(model.keyHeld || model.openState() != null)) return
+        model.leavePages()
+        model.lock(ASKED_FOR)
+    }
+    const val ASKED_FOR = "Locked: eusafe's window was asked for from outside eusafe while it was put away. Opened from its tray icon, it comes up as you left it."
 
     /** Settings › This computer: what closing the window does here, in one state with the icon. Null: nothing to say yet. */
     fun words(tray: FamilyTray.State?): String? = when (tray) {

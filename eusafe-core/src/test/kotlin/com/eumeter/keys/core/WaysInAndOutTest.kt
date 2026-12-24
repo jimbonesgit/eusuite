@@ -179,6 +179,29 @@ class WaysInAndOutTest {
         return "otpauth-migration://offline?data=" + java.net.URLEncoder.encode(Base64.getEncoder().encodeToString(o.toByteArray()), "UTF-8")
     }
 
+    /**
+     * An export can come from anyone, and the names of the keys eusafe passes over are said in eusafe's own words
+     * (docs/EUSAFE.md §14.46): they are made fit to show first. No line break, no mark that turns the text round, not
+     * endless. (The core's tests did not notice this taken out until 2026-12-24.)
+     */
+    @Test fun theNamesAnExportGivesForKeysPassedOverAreCleaned() {
+        val key = "12345678901234567890".toByteArray()
+        val code = migration(
+            otp(key, "Bank\nLine two:carol\u202Eevil", "Bank\nLine two", type = 1),
+            otp(key, "x".repeat(300) + ":" + "y".repeat(300), "x".repeat(300), algorithm = 4),
+            otp(key, "\u200B:\u200B", "", type = 1))
+        val r = OtpScan.read(code) as OtpScan.Result.Many
+        assertEquals(3, r.skipped.size)
+        for (line in r.skipped) {
+            assertFalse(line, line.any { it == '\n' || it == '\r' || Character.getType(it) == Character.FORMAT.toInt() })
+            assertTrue("not endless: ${line.length}", line.length < 140)
+        }
+        assertTrue(r.skipped[0], r.skipped[0].startsWith("Bank Line two · carolevil: "))
+        assertTrue(r.skipped[1], r.skipped[1].startsWith(Shown.name("x".repeat(300), 30) + " · " + Shown.name("y".repeat(300), 30) + ": "))
+        // each part cleaned to nothing: said without a name (the separator alone stands), never the marks themselves
+        assertFalse(r.skipped[2], r.skipped[2].contains('\u200B'))
+    }
+
     @Test fun anAuthenticatorExportGivesItsTimeBasedKeysAndNamesTheRest() {
         // RFC 6238's test key, so the codes can be checked against the published ones.
         val rfc = "12345678901234567890".toByteArray()

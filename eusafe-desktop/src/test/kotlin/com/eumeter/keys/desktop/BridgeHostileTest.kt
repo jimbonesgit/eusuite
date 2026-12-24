@@ -47,7 +47,7 @@ class BridgeHostileTest {
     private var raised = 0
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "hostile").apply { isDaemon = true } }
 
-    @After fun stop() { runCatching { bridge.stop() }; pool.shutdownNow() }
+    @After fun stop() { runCatching { bridge.stop() }; pool.shutdownNow(); Bridge.clock = System::currentTimeMillis }
 
     private fun waitFor(what: String, ms: Long = 20_000, cond: () -> Boolean) {
         val until = System.currentTimeMillis() + ms
@@ -190,7 +190,8 @@ class BridgeHostileTest {
         }
         assertEquals("too-long", JSONObject(raw(ByteArray(Bridge.MAX_REQUEST + 1) { 'a'.code.toByte() } + '\n'.code.toByte())!!.trim()).getString("error"))
         assertTrue("all of it within bounds (${System.currentTimeMillis() - t0} ms for ${frames.size} frames)", System.currentTimeMillis() - t0 < 60_000)
-        // and it still answers, as before
+        // and it still answers, as before (the frames were more listings than a minute allows: a little later)
+        Bridge.clock = { System.currentTimeMillis() + 2 * Bridge.HOUR_MS }
         assertEquals("Bank", ask(JSONObject(good)).getJSONArray("items").getJSONObject(0).getString("title"))
         assertEquals("nothing was written by any of it", before, tree(sync) to tree(data))
     }

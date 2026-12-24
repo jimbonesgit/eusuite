@@ -94,17 +94,19 @@ internal object SafeTray {
     const val LOCK = "Lock now"
 
     /** The menu's lines above Open and Quit. */
-    fun lines(s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit): List<FamilyTray.Item> = buildList {
+    fun lines(s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null): List<FamilyTray.Item> = buildList {
         words(s)?.let { add(FamilyTray.Item.Line(it)) }
+        // (questions from other programs rest: said here, where the person looks, instead of a window they did not ask for; AskRest)
+        rest?.let { add(FamilyTray.Item.Line(it)) }
         if (s == SafeState.LOCKED) add(FamilyTray.Item.Action(UNLOCK, run = onUnlock))
         if (s == SafeState.UNLOCKED) add(FamilyTray.Item.Action(LOCK, run = onLock))
     }
 
     /** Everything the icon says, handed over as one piece and in one order. */
-    fun show(tray: StayTray, mark: BufferedImage?, s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit) {
+    fun show(tray: StayTray, mark: BufferedImage?, s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null) {
         mark?.let { tray.picture(pixmaps(it, s)) }
         tray.tooltip(tooltip(s))
-        tray.lines(lines(s, onUnlock, onLock))
+        tray.lines(lines(s, onUnlock, onLock, rest))
     }
 
     /**
@@ -112,12 +114,12 @@ internal object SafeTray {
      * together before the next state is looked at, so the icon is never left on an older state than its words, nor
      * either on an older one than the vault. The first state puts the icon in the tray. Runs until cancelled.
      */
-    suspend fun follow(model: LockModel, tray: StayTray, mark: BufferedImage?, onUnlock: () -> Unit, onLock: () -> Unit, said: (SafeState) -> Unit = {}) {
+    suspend fun follow(model: LockModel, tray: StayTray, mark: BufferedImage?, onUnlock: () -> Unit, onLock: () -> Unit, said: (SafeState) -> Unit = {}, rest: () -> String? = { null }) {
         // (both pictures are drawn before the first state is shown, so no change of state waits for a drawing)
         mark?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { pixmaps(it, SafeState.LOCKED); pixmaps(it, SafeState.UNLOCKED) } } }
-        androidx.compose.runtime.snapshotFlow { state(model.screen, model.keyHeld) }.collect { s ->
+        androidx.compose.runtime.snapshotFlow { state(model.screen, model.keyHeld) to rest() }.collect { (s, resting) ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { show(tray, mark, s, onUnlock, onLock); tray.set(true) }
+                runCatching { show(tray, mark, s, onUnlock, onLock, resting); tray.set(true) }
                     .onFailure { System.err.println("eusafe tray: ${it.javaClass.simpleName}: ${it.message}") }
             }
             said(s)

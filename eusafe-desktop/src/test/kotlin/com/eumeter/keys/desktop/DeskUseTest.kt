@@ -66,6 +66,30 @@ class DeskUseTest {
 
     private fun text(c: Clipboard): String? = runCatching { c.getData(DataFlavor.stringFlavor) as? String }.getOrNull()
 
+    /**
+     * Finding 7 of the fourth read: the time was counted by a Java timer, which stands still while the computer
+     * sleeps, so a password copied before the lid was closed stayed on the clipboard for the rest of its time after
+     * it was opened. Counted now by the clock that goes on through a sleep: over the moment the computer wakes.
+     */
+    @Test fun aCopiedSecretsTimeGoesOnWhileTheComputerSleeps() {
+        val clip = Clipboard("a made-up clipboard")
+        val clock = java.util.concurrent.atomic.AtomicLong(5_000_000L)
+        val pl = DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data")).also { it.clipboard = { clip }; it.steady = { clock.get() }; it.clearTickMs = 20 }
+        pl.copy("made-up-s3cret", sensitive = true, clearSeconds = 600)
+        Thread.sleep(400)
+        assertEquals("its time is not over: still there", "made-up-s3cret", text(clip))
+        // the lid is closed for a quarter of an hour: no thread of eusafe's ran, and the clock went on
+        clock.addAndGet(15 * 60_000L)
+        waitFor("cleared as the computer wakes") { text(clip) == "" }
+        // one that is not due is not touched by another's waking
+        pl.copy("made-up-s3cret-2", sensitive = true, clearSeconds = 600)
+        clock.addAndGet(599_000L); Thread.sleep(200)
+        assertEquals("made-up-s3cret-2", text(clip))
+        clock.addAndGet(2_000L)
+        waitFor("cleared at its time") { text(clip) == "" }
+        assertFalse("no Java timer counts it", "java.util.Timer" in java.io.File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText())
+    }
+
     @Test fun aCopiedSecretLeavesTheClipboardAtTheLockAtQuitAndByItsTimer() {
         val clip = Clipboard("a made-up clipboard")
         val pl = DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data")).also { it.clipboard = { clip } }

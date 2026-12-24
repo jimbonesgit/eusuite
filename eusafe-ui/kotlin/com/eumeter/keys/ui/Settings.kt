@@ -360,7 +360,7 @@ fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = 
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (c in DeviceRecord.CLIP_CHOICES) FilterChip(selected = r.clipSeconds == c, onClick = { model.setClipSeconds(c) }, label = { Label(LockModel.clipWords(c)) })
     }
-    Hint("A copied password or code is taken off the clipboard again after this time.")
+    Hint("A copied password or code is taken off the clipboard again after this time. A program that keeps a history of the clipboard has it from the moment it is copied, and eusafe cannot take it out of there.")
     }
 }
 
@@ -881,11 +881,8 @@ fun Asks(model: LockModel) {
                         "for the site you're on, only while eusafe is unlocked, and offer to save new ones. " +
                         (if (ask.switchesOn) "Allowing it also switches on filling in eusafe. " else "") + "You can undo this in Settings › ${model.platform.fillName ?: "Filling in"}.")
                     // what cannot be faked, and that the name can (docs/EUSAFE.md §14.12)
-                    SelectionContainer {
-                        Text(if (ask.program != null) "\"${ask.name}\" is only what the program calls itself; any program can say that. What this computer says is asking: ${ask.program}."
-                            else "\"${ask.name}\" is only what the program calls itself; any program can say that. eusafe could not find out which program is asking.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Asker("\"${ask.name}\" is only what the program calls itself; any program can say that. What this computer says is asking:", ask.program,
+                        "\"${ask.name}\" is only what the program calls itself; any program can say that. eusafe could not find out which program is asking.")
                     Text("Allow it only if you asked eubrowser to connect just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -1004,6 +1001,7 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
                 }
                 if (ask.many) Text("${ask.from} has asked for many different entries in a short time. If that was not you, answer Don't fill and remove it in Settings › ${model.platform.fillName ?: "Filling in"}.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ask.since?.let { SinceWords(model, ask.from, it, "Don't fill") }
                 if (ask.shared != null) Text("This ${ask.what} is shared" + (if (ask.shared.isNotEmpty()) " with ${ask.shared}" else "") + ".", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (ask.mayRemember) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1061,13 +1059,44 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
 }
 
 /**
+ * WHICH PROGRAM ASKS, AS THE COMPUTER SAYS IT, IN ALL THREE QUESTIONS (a browser to be allowed, an SSH signature, a
+ * terminal command; 2026-12-24): each program on a line of its own, and every line cleaned for showing here, whatever
+ * came before ([com.eumeter.keys.core.Shown.name]: a file's name may hold line breaks and signs that turn text round,
+ * and it was printed as it came, inside the sentence).
+ */
+@Composable
+internal fun Asker(lead: String, program: String?, unknown: String) {
+    val small = MaterialTheme.typography.bodySmall; val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    SelectionContainer {
+        Column {
+            if (program == null) Text(unknown, style = small, color = dim) else {
+                Text(lead, style = small, color = dim)
+                for (line in askerLines(program)) Text(line, style = small, color = dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/** The lines [Asker] shows: one per program, cleaned, none empty. */
+fun askerLines(program: String): List<String> = program.split('\n').map { com.eumeter.keys.core.Shown.name(it, 240) }.filter { it.isNotEmpty() }.ifEmpty { listOf("a program with no name that can be shown") }
+
+/** The longer memory's words in a question ([LockModel.Since]): how many, and which program. */
+@Composable
+internal fun SinceWords(model: LockModel, from: String, since: LockModel.Since, no: String) {
+    Text("$from has been given ${since.count} different entries since eusafe was unlocked, and asks for another. eusafe asks once each time that many have gone. " +
+        "If that was not you, answer $no and remove it in Settings › ${model.platform.fillName ?: "Filling in"}.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Asker("What this computer says is asking:", since.program, "eusafe could not find out which program is asking.")
+}
+
+/**
  * A command in the terminal asks for a secret (docs/EUSAFE.md §14.27). Asked every time, with nothing to tick: the
  * default is no, and a question nobody answers is a no after a minute.
  */
 @Composable
 fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
     val armed = askArmed(model, ask)
-    val from = if (ask.asker != null) "What this computer says ran it: ${ask.asker}." else "eusafe could not find out what ran the command."
+    val from: @Composable () -> Unit = { Asker("What this computer says ran it:", ask.asker, "eusafe could not find out what ran the command.") }
     if (ask.entry == null) {
         // nothing to give: said, so that a command guessing at names is seen. The command is told no more than for a no.
         AlertDialog(
@@ -1076,7 +1105,7 @@ fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SelectionContainer { Text("It asked for ${ask.what} of \u201c${ask.asked}\u201d. No entry of your own has exactly that name, or two have it, or it keeps no such value. Nothing was given, and the command was not told why.") }
-                    SelectionContainer { Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    from()
                 }
             },
             confirmButton = { TextButton(onClick = { model.secretAsk = null; ask.answer.complete(false) }) { Label("Close") } },
@@ -1090,7 +1119,7 @@ fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("A command in a terminal asks eusafe to print it. Whatever ran the command has it afterwards, and eusafe cannot take it back.")
-                SelectionContainer { Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                from()
                 Text("Give it only if you ran eusafe --get just now. eusafe asks every time: it cannot be told to stop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -1118,14 +1147,13 @@ fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("A program on this computer asks eusafe to sign ${ask.what} with this key. That is how ssh and git prove they are you; the key itself stays in eusafe.")
-                SelectionContainer {
-                    Text((if (ask.program != null) "What this computer says is asking: ${ask.program}." else "eusafe could not find out which program is asking.") +
-                        " The key: ${ask.kind}, ${ask.fingerprint}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Asker("What this computer says is asking:", ask.program, "eusafe could not find out which program is asking.")
+                SelectionContainer { Text("The key: ${ask.kind}, ${ask.fingerprint}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text("Sign only if you started ssh or git just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // what the tick covers, said as it is: the program FILE, whoever starts it (docs/EUSAFE.md §14.35)
-                if (ask.mayRemember) SwitchRow("Don't ask again for this program and this key until eusafe locks", keep,
-                    detail = "Covers every time ${ask.program?.substringBefore(" (process ") ?: "this program"} asks for this key, whatever started it.") { keep = it }
+                // what the tick covers, said as it is (docs/EUSAFE.md §14.35): this key, this program file, and the
+                // terminal it was started in. (It was the file alone, whoever started it and whatever was loaded into it.)
+                if (ask.mayRemember) SwitchRow("Don't ask again in this terminal for this program and this key, until eusafe locks", keep,
+                    detail = "Covers this program file asking for this key when it is started from the same terminal session as now. Started anywhere else, it is asked about again.") { keep = it }
                 else if (ask.program != null) Text("eusafe asks every time here: this is a program that runs scripts or commands given to it, or more than one program is connected, so it cannot tell which one is asking.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

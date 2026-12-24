@@ -70,6 +70,17 @@ class VaultKeys private constructor(
     // again, or a line under a key anyone knows. The copy is now whole and the real key, or it is refused.
     internal fun secretKey(): SecretKeySpec = synchronized(key) { check(!wiped) { "the vault is locked" }; SecretKeySpec(key, "AES") }
 
+    /**
+     * A MAC ONLY THE OPEN VAULT CAN MAKE, over something this device keeps outside the vault and in clear (2026-12-24,
+     * docs/EUSAFE.md §14.35: the computer's list of allowed browsers, which any program of the account could write
+     * to). HMAC-SHA256 under a key of its own, HKDF(vault key, "eulock/v1", "local-seal/<label>"); never the vault
+     * key itself, and refused once wiped. It proves that whoever wrote [data] had the vault open, nothing more.
+     */
+    fun localMac(label: String, data: ByteArray): ByteArray {
+        val k = synchronized(key) { check(!wiped) { "the vault is locked" }; Hkdf.derive(key, SALT, ("local-seal/$label").toByteArray(Charsets.UTF_8), 32) }
+        return try { Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(k, "HmacSHA256")); doFinal(data) } } finally { k.fill(0) }
+    }
+
     fun wipe() { synchronized(key) { wiped = true; key.fill(0) }; share.wipe() }
 
     override fun toString(): String = "VaultKeys($keyId)"

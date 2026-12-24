@@ -53,8 +53,6 @@ import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
-import java.util.Timer
-import java.util.TimerTask
 import javax.swing.JFileChooser
 
 /**
@@ -282,7 +280,13 @@ class DesktopPlatform(
         }
     }
 
-    private val clearTimer = Timer("eusafe-clipboard", true)
+    /**
+     * The clock a copied secret's time is counted by: the computer's own, time asleep included ([SteadyClock]), as
+     * the idle lock's is (2026-12-24). It was a Java timer, which stands still while the computer sleeps: a password
+     * copied a moment before the lid was closed was on the clipboard for the rest of its time after it was opened.
+     */
+    internal var steady: () -> Long = SteadyClock::now
+    internal var clearTickMs = 500L
     /** The clipboard: the desktop's own. (A test stands one of its own here: the tests run with no display.) */
     internal var clipboard: () -> java.awt.datatransfer.Clipboard = { Toolkit.getDefaultToolkit().systemClipboard }
 
@@ -291,7 +295,14 @@ class DesktopPlatform(
         clip.setContents(if (sensitive) SecretSelection(text) else StringSelection(text), null)
         copied = if (sensitive) text else null
         // Only a secret is cleared again: a copied username used to vanish from the clipboard too.
-        if (sensitive) clearTimer.schedule(object : TimerTask() { override fun run() = clearIfHeld(text) }, clearSeconds * 1000L)
+        if (sensitive) {
+            val due = steady() + clearSeconds * 1000L
+            Thread({
+                // (looked at twice a second: a sleep of any length is over the moment the computer wakes)
+                while (steady() < due) try { Thread.sleep(clearTickMs) } catch (_: InterruptedException) { return@Thread }
+                clearIfHeld(text)
+            }, "eusafe-clipboard").apply { isDaemon = true }.start()
+        }
     }
 
     /** The last secret copied here and not yet cleared; null when there is none. */
@@ -577,6 +588,9 @@ fun main(args: Array<String>) {
     // a secret for a command (§14.27): asked of the running eusafe, which asks the person in its window every time
     SecretDoor.commandLine(args)?.let { kotlin.system.exitProcess(it) }
     val adopted = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUSAFE)
+    // BEFORE A VAULT CAN BE OPENED HERE: a crash writes nothing of this program's memory to a file (Harden). Not for the
+    // short commands above, which hold no key and end at once.
+    Harden.now()
     // One eusafe per person: opening it again brings the running one forward.
     // A link to an entry while eusafe runs: that window shows it (after its unlock) and comes forward; never a second window.
     val startWanted = wantedOf(com.eumeter.desk.FamilyOpen.linkArg(args))
@@ -631,6 +645,10 @@ fun main(args: Array<String>) {
         // front either way; how many times one was raised
         var askRaised by remember { mutableStateOf(0) }
         var raised by remember { mutableStateOf(0) }
+        // (the window is up but put down to the bar: not showing, for whoever asks for it from outside, SafeStay.askedFor)
+        var minimized by remember { mutableStateOf(false) }
+        // the one rest of every door's questions (AskRest)
+        val rests = remember { AskRest() }
         val askUp: () -> Unit = { if (visible) raised++ else askRaised++ }
         val unlockUp: () -> Unit = { if (visible) raised++ else { unlockForOther = true; unlockWanted = true } }
         // quick find: asked for (by the key, or in settings); showing; how many times it was shown (each starts it afresh)
@@ -640,7 +658,7 @@ fun main(args: Array<String>) {
         var hideAfterFind by remember { mutableStateOf(false) }
         var awayAfter by remember { mutableStateOf(forFill) }
         val platform = remember { DesktopPlatform().also { it.use = ComputerUse(SteadyClock::now)::now } }
-        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
+        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); Harden.envSays()?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
         // eusafe's family socket (eu-desk): hello / status / show, and Protect's
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.
@@ -653,6 +671,8 @@ fun main(args: Array<String>) {
                 // a family link to an entry (eu-desk FamilyOpen): shown in this window once it is unlocked
                 if (op == "open") {
                     val w = wantedOf(req.optString("link")) ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
+                    // (asked from outside eusafe: an open vault that is out of sight is locked first, SafeStay.askedFor)
+                    SafeStay.askedFor(model, showing = visible && !minimized)
                     model.wanted = w; visible = true; raised++; return@FamilySocket com.eumeter.desk.FamilySocket.ok()
                 }
                 // sealed carry (P4): an app that wants its carry key asks to be handed it again; eusafe answers only while
@@ -665,7 +685,7 @@ fun main(args: Array<String>) {
                 // the lock and unlock key's command: it can lock, or make eusafe ask in its own box, and nothing else (SafeTray.asked)
                 if (op == SafeTray.OP) return@FamilySocket SafeTray.asked(model,
                     lock = { model.lock() }, ask = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } })
-                if (op == "show") { awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
+                if (op == "show") { SafeStay.askedFor(model, showing = visible && !minimized); awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
         }
         val bridge = remember {
@@ -673,7 +693,9 @@ fun main(args: Array<String>) {
                 raise = askUp,
                 // locked and out of sight: the small unlock box, and no window (a window that was open asks on its own page)
                 raiseToUnlock = unlockUp,
-                show = { awayAfter = false; visible = true; raised++ }).also { b ->
+                // ("Open eusafe" from a browser, or eusafe started a second time: asked from outside, SafeStay.askedFor)
+                show = { SafeStay.askedFor(model, showing = visible && !minimized); awayAfter = false; visible = true; raised++ },
+                rest = rests).also { b ->
                 // THIS EUSAFE CANNOT ASK WHO CONNECTS (a Java packed without the means, as every installed one was until
                 // 2026-12-24): said once, plainly, whatever is switched on; none of the three doors starts ([Peer]).
                 val who = Peer.cannot()
@@ -685,12 +707,15 @@ fun main(args: Array<String>) {
                 platform.bridge = b
                 platform.find = { findWanted = true }
                 // SSH (§14.21): there only once switched on. Asked while out of sight, the window comes up for the question.
-                val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp)
+                val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp, rest = rests, trusted = b::trusted)
                 platform.ssh = agent
                 if (b.settings.sshAgent && who == null) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 // a secret for a command (§14.27): there only once switched on; every call is a question in this window
                 val door = SecretDoor(model, raise = askUp, raiseToUnlock = unlockUp,
-                    switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." })
+                    switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." },
+                    rest = rests, trusted = b::trusted)
+                // what was kept about other programs turned out not to be eusafe's own (Bridge.trusted): the doors it had switched on are ended
+                b.onReset = { agent.stop(); door.stop(); runCatching { AtLogin.set(false) } }
                 platform.door = door
                 if (b.settings.terminal && who == null) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
@@ -722,7 +747,17 @@ fun main(args: Array<String>) {
             val mark = withContext(Dispatchers.IO) { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) }
             SafeTray.follow(model, stay, mark,
                 onUnlock = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } },
-                onLock = { javax.swing.SwingUtilities.invokeLater { model.lock() } })
+                onLock = { javax.swing.SwingUtilities.invokeLater { model.lock() } },
+                // (questions from other programs rest: said in the menu, AskRest)
+                rest = { rests.words() })
+        }
+        // UNLOCKED: what is kept about other programs is looked at, at once (Bridge.trusted), and the computer's sleep
+        // is held back until eusafe has locked (BeforeSleep). Locked: nothing is held back.
+        val sleep = remember { BeforeSleep(lock = { model.lock("Locked before the computer went to sleep.") }, held = { model.keyHeld }).also { it.start() } }
+        androidx.compose.runtime.DisposableEffect(sleep) { onDispose { sleep.close() } }
+        LaunchedEffect(model.keyHeld) {
+            val open = model.keyHeld
+            withContext(Dispatchers.IO) { if (open) { sleep.arm(); runCatching { bridge.trusted() } } else sleep.disarm() }
         }
         // THE UNLOCK ASKED FOR FROM OUTSIDE THE WINDOW (the tray's Unlock…, the key): the small box, where this computer has
         // a passphrase and the window is not up; else the window's own locked page (one place asks, never two). The box
@@ -870,6 +905,10 @@ fun main(args: Array<String>) {
         ) {
             // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eusafe"); onDispose { m.close() } }
+            androidx.compose.runtime.DisposableEffect(window) {
+                val l = java.awt.event.WindowStateListener { e -> minimized = (e.newState and java.awt.Frame.ICONIFIED) != 0 }
+                window.addWindowStateListener(l); onDispose { window.removeWindowStateListener(l) }
+            }
             // Coming to the front, however it came there, the locked page has the caret in its field.
             androidx.compose.runtime.DisposableEffect(window) {
                 val l = object : java.awt.event.WindowAdapter() { override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { model.front(); model.tick() } }

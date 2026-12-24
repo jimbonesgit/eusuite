@@ -38,6 +38,11 @@ class SshAgentTest {
     private lateinit var model: LockModel
     private lateinit var agent: SshAgent
     @Volatile private var program: String? = "/usr/bin/ssh (process 4242)"
+    /** The terminal session the asking process runs in, as the agent is told it (Peers.session reads the real one). */
+    @Volatile private var session: String? = "900@12345"
+    private var restNow = 1_000_000L
+    private val rests = AskRest { restNow }
+    @Volatile private var believed = true
     private var raised = 0
     private var raisedToUnlock = 0
 
@@ -56,7 +61,8 @@ class SshAgentTest {
         model.save(null, EntryDraft(title = "Bank", user = "me", password = "bank-pw")) {}
         model.save(null, SshAgent.newKeyDraft("laptop")) {}
         waitFor("saved") { model.vault.live.size == 2 }
-        agent = SshAgent(model, File(tmp.newFolder("run"), "eusafe/ssh.sock").toPath(), raise = { raised++ }, raiseToUnlock = { raisedToUnlock++ }, peerOf = { program })
+        agent = SshAgent(model, File(tmp.newFolder("run"), "eusafe/ssh.sock").toPath(), raise = { raised++ }, raiseToUnlock = { raisedToUnlock++ }, peerOf = { program },
+            sessionOf = { session }, rest = rests, trusted = { believed })
         agent.unlockMs = 400; agent.askMs = 3_000
         agent.start()
     }
@@ -148,9 +154,31 @@ class SshAgentTest {
         verify(blob, data, ask(signRequest(blob, data))!!); assertFalse(said()!!.mayRemember)
         said = person(yes = false)
         assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data))); said()
-        program = "/usr/bin/ssh (process 1), /tmp/other (process 2)"
+        program = "/usr/bin/ssh (process 1)\n/tmp/other (process 2)"
+        said = person(yes = true, untilLock = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); assertFalse(said()!!.mayRemember)
         said = person(yes = false)
         assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data))); assertFalse(said()!!.mayRemember)
+
+        // THE TICK IS FOR THAT TERMINAL (2026-12-24): the same file and key asked from another session is asked about
+        // (the file is all the kernel says of a process: /usr/bin/ssh with anything loaded into it is /usr/bin/ssh)
+        program = "/usr/bin/ssh (process 4310)"; session = "901@777"
+        said = person(yes = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); said()!!.let { assertTrue(it.mayRemember); assertEquals("/usr/bin/ssh (process 4310)", it.program) }
+        // with no terminal session (started by a service, a desktop program): asked, with nothing to tick
+        session = null
+        said = person(yes = true, untilLock = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); assertFalse(said()!!.mayRemember)
+        said = person(yes = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); assertTrue(said() != null)
+        // a file whose name had to be cleaned to be shown is not one a person could check: nothing to tick
+        session = "900@12345"; program = Peers.line("/tmp/ssh\u202Egnp.exe", "66")
+        said = person(yes = true, untilLock = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); said()!!.let { assertFalse(it.mayRemember); assertFalse(it.program!!.contains('\u202E')) }
+        // back in the first terminal the tick still holds
+        program = "/usr/bin/ssh (process 4311)"
+        val quiet = raised
+        verify(blob, data, ask(signRequest(blob, data))!!); assertEquals(quiet, raised)
 
         // a question nobody answers is a no, and is taken off the screen
         program = "/usr/bin/git (process 9)"
@@ -158,6 +186,28 @@ class SshAgentTest {
         assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data)))
         assertNull(model.sshAsk)
         agent.askMs = 3_000
+
+        // THREE NOES REST THE AGENT'S QUESTIONS (2026-12-24): the next is refused at once and brings nothing to the front
+        said = person(yes = false); assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data))); said()
+        said = person(yes = false); assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data))); said()
+        assertTrue(rests.resting(SshAgent.WHO))
+        val still = raised
+        model.notice = null
+        assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data)))
+        assertEquals("nothing came to the front", still, raised); assertNull(model.sshAsk)
+        assertTrue(model.notice, model.notice!!.startsWith("Questions from other programs rest until "))
+        // ...what was ticked before is still signed: the rest is of questions
+        program = "/usr/bin/ssh (process 4312)"
+        verify(blob, data, ask(signRequest(blob, data))!!)
+        program = "/usr/bin/git (process 9)"
+        restNow += AskRest.REST_MS + 1
+
+        // WHAT THIS COMPUTER KEPT IS NOT EUSAFE'S OWN (Bridge.trusted says no): no keys, no signature, no question
+        believed = false
+        assertTrue(identities().isEmpty())
+        val unasked = raised
+        assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data))); assertEquals(unasked, raised)
+        believed = true
 
         // a key eusafe does not keep; what is signed for a file
         assertArrayEquals(byteArrayOf(5), ask(signRequest(blob.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }, data)))
@@ -200,6 +250,48 @@ class SshAgentTest {
         said = person(yes = false)
         assertArrayEquals("another script of the same interpreter is asked about, and a no is a no", byteArrayOf(5), ask(signRequest(blob, data)))
         assertEquals("/usr/bin/python3.12 (process 501)", said()!!.program)
+    }
+
+    /**
+     * Finding 11 of the fourth read: the listing gave each entry's TITLE to any program of the account, with no
+     * question. A key is listed under its own comment (what its .pub file carries), cleaned, or a neutral name.
+     */
+    @Test fun aListingNamesAKeyByItsOwnCommentNeverByItsEntrysTitle() {
+        setUp()
+        val h = model.vault.live.first { it.current.title == "laptop" }
+        val key = (SshKeys.of(h.current) as SshKeys.Read.Ok).key
+        model.save(h.uid, EntryDraft.of(h.current).copy(title = "Prod root at the bank (do not lose)")) {}
+        waitFor("renamed") { model.vault.entry(h.uid)!!.current.title.startsWith("Prod root") }
+        val name = identities().single().second
+        assertFalse("the entry's title is not said to whoever lists: $name", "Prod" in name || "bank" in name)
+        assertEquals(SshAgent.listed(SshAgent.Kept(h.uid, "Prod root at the bank (do not lose)", key)), name)
+        // the rule itself: the comment cleaned; none, a neutral name with the end of the fingerprint
+        assertEquals("me@host", SshAgent.listed("me@host", key.fingerprint))
+        assertEquals("eusafe " + key.fingerprint.takeLast(8), SshAgent.listed("", key.fingerprint))
+        assertEquals("eusafe " + key.fingerprint.takeLast(8), SshAgent.listed(" \u202E\n", key.fingerprint))
+        SshAgent.listed("a\nb\u202Ec" + "x".repeat(200), key.fingerprint).let { assertFalse(it.contains('\n') || it.contains('\u202E')); assertTrue(it.length <= 80) }
+        // the question in eusafe's own window still names the entry, to the person
+        val (blob, _) = identities().single()
+        val said = person(yes = false)
+        assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, signIn("git", blob))))
+        assertEquals("Prod root at the bank (do not lose)", said()!!.key)
+    }
+
+    /** The session a process runs in, read from the kernel's own line for it. */
+    @Test fun aTerminalSessionIsReadFromTheKernelsLine() {
+        //            pid (comm) state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice threads itreal starttime
+        fun stat(pid: Int, comm: String, session: Int, tty: Int, start: Long) = "$pid ($comm) S 1 $pid $session $tty -1 4194304 1 2 3 4 5 6 7 8 20 0 1 0 $start 1000 100"
+        val table = mapOf("500" to stat(500, "ssh", 400, 34816, 999), "400" to stat(400, "bash", 400, 34816, 555),
+            "600" to stat(600, "ssh) S 1 1 1 1 (x", 400, 34816, 1000), "700" to stat(700, "ssh", 0, 0, 5), "800" to stat(800, "ssh", 790, 0, 5), "790" to stat(790, "systemd", 790, 0, 4),
+            "900" to stat(900, "ssh", 880, 34817, 9), "880" to stat(880, "other", 870, 34817, 8))
+        assertEquals("400@555", Peers.session("500") { table[it] })
+        assertEquals("a name with brackets and spaces of its own does not move the count", "400@555", Peers.session("600") { table[it] })
+        assertNull("no session", Peers.session("700") { table[it] })
+        assertNull("no terminal", Peers.session("800") { table[it] })
+        assertNull("the session's first process is gone and its number is another's now", Peers.session("900") { table[it] })
+        assertNull("gone", Peers.session("12345") { table[it] })
+        // this test's own process, of the real /proc: read without a failure, whatever it says
+        Peers.session(ProcessHandle.current().pid().toString())
     }
 
     @Test fun aListingBringsTheUnlockBoxOnceAndASignatureStillAsks() {

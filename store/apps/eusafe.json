@@ -241,6 +241,8 @@
  },
  "notyet": [
   "No outside expert has reviewed its security yet.",
+  "On the computer, the key of an unlocked eusafe can be read by a program of your account that the system lets read other programs' memory, and can reach swap that is not encrypted. A locked eusafe holds no key.",
+  "Locking before sleep, the crash limit and the seal on eusafe's settings are new on 24 December: tested with stand-ins, never with a real sleep, a real crash or on a real desktop.",
   "Filling on the phone failed on a real phone on 23 December. It is rebuilt and has been seen working on an emulator only, in an app and in Chrome; not yet in eubrowser, on a real phone, with a fingerprint or with Samsung's keyboard.",
   "On a Samsung phone, Samsung Pass may offer beside eusafe until it is switched off in the phone's settings (Passwords, passkeys and autofill).",
   "If a fill prompt says another app is drawing over the screen, close chat bubbles and floating buttons. Whether something of Samsung's own sets that off has not been tried.",
@@ -297,6 +299,25 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-24",
+   "items": [
+    "After this update, eusafe on the computer starts once with filling in eubrowser, the SSH agent, the terminal command and the close switch off, and says so. What it keeps about other programs is now sealed with your vault's key. Switch on again what you use; eubrowser asks to be allowed again.",
+    "A settings file changed from outside eusafe to let a program in is no longer believed: without eusafe's seal, everything in it is switched off and eusafe says so.",
+    "eusafe now locks before the computer sleeps, where the system tells it and waits for it, so the vault's key is not in what hibernation writes to the disk. Before, it locked on waking.",
+    "A crash of eusafe no longer writes its memory to a file, and Java's own tools cannot take a copy of it.",
+    "When eubrowser puts a password eusafe made into a saved login, or changes a saved address or card, eusafe now says so, allows six such changes in five minutes, and keeps what was there in the entry's history.",
+    "Past 30 different entries given to a browser since you unlocked, eusafe asks once, with the count and which program asks. The lists and searches a browser asks for are limited too.",
+    "eusafe's window asked for by another program (a browser's Open eusafe, the launcher's icon) while it sat unlocked in the tray now comes up locked. Open eusafe in the tray's own menu opens it as you left it.",
+    "Three questions refused or left unanswered rest that program's questions for ten minutes: nothing comes to the front, and the tray's menu says until when.",
+    "Questions that name the asking program show each program on its own line, without line breaks or hidden marks from its file's name, and say how many more there are past four.",
+    "For SSH, don't ask again now holds for one terminal only: the same program in another terminal is asked about.",
+    "A program that lists the SSH keys sees each key's own comment, no longer the name of its entry in eusafe.",
+    "A copied password's time on the clipboard now also runs while the computer sleeps. Settings says that a clipboard-history program keeps what you copy.",
+    "At most eight logins saved in eubrowser while eusafe is locked wait for the unlock, for fifteen minutes; eusafe says when one was let go unsaved.",
+    "New logins, held passwords, addresses and cards coming from the browser are limited to 20 in five minutes and 60 an hour."
+   ]
+  },
   {
    "date": "2026-12-23",
    "items": [

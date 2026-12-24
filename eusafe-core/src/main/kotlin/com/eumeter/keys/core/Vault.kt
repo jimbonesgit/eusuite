@@ -452,6 +452,8 @@ class VaultSession(
     }
 
     val keyId: String get() = keys.keyId
+    /** [VaultKeys.localMac]: a MAC only this open vault can make, for what the device keeps outside it. */
+    fun localMac(label: String, data: ByteArray): ByteArray = keys.localMac(label, data)
     private val own = Layout.ownFile(deviceId)
 
     /** The shared collections this device holds ([Shares]); their joined entries are among [state]'s. */

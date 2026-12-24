@@ -197,6 +197,9 @@ subprocess.run(["rm", "-rf", f"{HOME}/.config/eusafe", f"{HOME}/.local/share/eus
 subprocess.run(["cp", "-r", f"{VAULT}/.config/eusafe", f"{HOME}/.config/eusafe"]); subprocess.run(["cp", "-r", f"{VAULT}/.local/share/eusafe", f"{HOME}/.local/share/eusafe"])
 p = start("eusafe")
 check("started: its window (the locked page) and its icon", until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40), icons())
+# (docs/EUSAFE.md §14.35, the fourth read: a crash writes nothing of eusafe's memory to a file. The kernel's own word for the process.)
+core = [l.split() for w in titled("eusafe") for l in open(f"/proc/{w['pid']}/limits") if l.startswith("Max core file size")]
+check("the packaged eusafe's limit for a core file is one byte, soft and hard", bool(core) and all(c[4:6] == ["1", "1"] for c in core), core)
 time.sleep(4); shot("7-locked-and-told")
 check("the icon says locked: the menu's first line, Unlock…, Open, Quit", menu() == LOCKED, menu())
 check("and its tooltip says the same", "eusafe: locked" in tip(), tip())
@@ -271,7 +274,23 @@ def answer(g):
     except subprocess.TimeoutExpired: g.kill(); return ("", "the command never ended")
 
 
-open(f"{HOME}/.config/eusafe/bridge.json", "w").write('{"terminal": true}'); os.chmod(f"{HOME}/.config/eusafe/bridge.json", 0o600)
+# WHAT EUSAFE KEEPS ABOUT OTHER PROGRAMS COUNTS ONLY UNDER ITS OWN SEAL (docs/EUSAFE.md §14.35, the fourth read). The switch
+# written into the file by hand, as this play did until 2026-12-24 and as any program of the account can: locked, nothing
+# can be checked and nothing is given; unlocked, none of it is believed and all of it is off again, sealed.
+KEPT, DOOR = f"{HOME}/.config/eusafe/bridge.json", os.environ["XDG_RUNTIME_DIR"] + "/eusafe/cli.sock"
+import json
+kept = lambda: json.loads(open(KEPT).read())
+open(KEPT, "w").write('{"terminal": true}'); os.chmod(KEPT, 0o600)
+p = start("eusafe")
+until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40); time.sleep(3); close("eusafe"); until(lambda: not seen("eusafe"), 15)
+check("a switch written into eusafe's settings from outside: while locked its door is there (and gives nothing)", until(lambda: os.path.exists(DOOR), 10) and said() == "locked", sorted(os.listdir(os.path.dirname(DOOR))))
+press("eusafe", "Unlock…"); until(box, 15); typed(PASS)
+check("unlocked", until(lambda: said() == "unlocked", 30), said())
+check("the switch is not believed: off again, the file sealed by eusafe, the door gone", until(lambda: kept().get("seal") and not kept().get("terminal") and not os.path.exists(DOOR), 20), open(KEPT).read())
+a = ask("eusafe", op="quit")
+check("asked to quit, eusafe ends", a.get("ok") is True and ended(p, "eusafe"), a)
+# the same switch as eusafe itself wrote it, under this vault's seal (SafeTrayTest.aMadeUpVaultForThePlay)
+subprocess.run(["cp", f"{VAULT}/.config/eusafe/bridge-terminal.json", KEPT]); os.chmod(KEPT, 0o600)
 p = start("eusafe")
 until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40); time.sleep(3); close("eusafe")
 check("eusafe in the tray, locked, its window closed, the terminal command switched on", until(lambda: not seen("eusafe"), 15) and p.poll() is None and until(lambda: said() == "locked", 15), windows())

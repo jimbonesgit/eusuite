@@ -42,6 +42,43 @@ class SecretDoorTest {
 
     @After fun end() { watching = false; if (::door.isInitialized) door.stop(); if (::model.isInitialized) model.closeNow() }
 
+    private var restNow = 1_000_000L
+    private val rests = AskRest { restNow }
+    @Volatile private var believed = true
+
+    /** Finding 9 of the fourth read: the command's question could be raised without end. Three noes rest it. */
+    @Test fun `three noes rest the command's question and nothing comes to the front`() {
+        setUp()
+        person = false
+        repeat(AskRest.NOS) { assertEquals(1, run("--get", "Deploy key").code) }
+        assertEquals(AskRest.NOS, seen.size); assertEquals(AskRest.NOS, raised)
+        model.notice = null
+        val r = run("--get", "Deploy key")
+        assertEquals(1, r.code); assertEquals("", r.out)
+        assertEquals("no fourth question, and nothing came to the front", AskRest.NOS, seen.size); assertEquals(AskRest.NOS, raised)
+        assertTrue(model.notice, model.notice!!.startsWith("Questions from other programs rest until "))
+        // its time over, it is asked again, and a yes gives
+        restNow += AskRest.REST_MS + 1
+        person = true
+        assertEquals("deploy-pw\n", run("--get", "Deploy key").out)
+        // what this computer kept is not eusafe's own (Bridge.trusted says no): nothing is asked and nothing given
+        believed = false
+        val n = seen.size
+        assertEquals(1, run("--get", "Deploy key").code); assertEquals(n, seen.size)
+    }
+
+    /** Finding 2 of the fourth read: names and paths went into the question as they came. */
+    @Test fun `what is shown of the asker and the name is cleaned`() {
+        assertEquals("/usr/bin/bash (process 41)\nstarted by /tmp/x gnp.sh (process 7; its file's name holds signs that are not shown)",
+            Askers.chain(41, { if (it == 41L) "/usr/bin/bash" else "/tmp/x\n\u202Egnp.sh" }, { if (it == 41L) 7L else 1L }))
+        SecretDoor.shown("a\u202Eb\nc" + "z".repeat(300)).let { assertFalse(it.contains('\u202E') || it.contains('\n')); assertTrue(it.length <= 80) }
+        // the lines the question draws: one per program, none holding a break or a sign that turns text round
+        val lines = com.eumeter.keys.ui.askerLines("/usr/bin/bash (process 41)\nstarted by /usr/bin/sshd (process 7)\n\n\u202E")
+        assertEquals(listOf("/usr/bin/bash (process 41)", "started by /usr/bin/sshd (process 7)"), lines)
+        assertEquals(listOf("a program with no name that can be shown"), com.eumeter.keys.ui.askerLines("\u202E\n"))
+        assertTrue(com.eumeter.keys.ui.askerLines("/a/" + "b".repeat(1000)).single().length <= 240)
+    }
+
     private fun setUp() {
         val platform = DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data"))
         model = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
@@ -60,7 +97,8 @@ class SecretDoorTest {
         model.save(null, EntryDraft(title = "twin", password = "two")) {}
         waitFor("saved") { model.vault.live.size == 3 }
         door = SecretDoor(model, File(tmp.newFolder("run"), "eusafe/cli.sock").toPath(), raise = { raised++ }, raiseToUnlock = { raisedToUnlock++ },
-            askerOf = { "/usr/bin/bash (process 41), started by /usr/bin/sshd (process 7)" }, switchOff = { switchedOff++; door.stop() })
+            askerOf = { "/usr/bin/bash (process 41)\nstarted by /usr/bin/sshd (process 7)" }, switchOff = { switchedOff++; door.stop() },
+            rest = rests, trusted = { believed })
         door.unlockMs = 400; door.askMs = 1_500
         door.start()
         // the person at the window
@@ -177,7 +215,7 @@ class SecretDoorTest {
     @Test fun `what ran it is read from the kernel's own table`() {
         val exes = mapOf(50L to "/opt/eusafe/bin/eusafe", 41L to "/usr/bin/bash", 7L to null)
         val parents = mapOf(50L to 41L, 41L to 7L, 7L to 1L)
-        assertEquals("/opt/eusafe/bin/eusafe (process 50), started by /usr/bin/bash (process 41), started by a program whose file could not be read (process 7)",
+        assertEquals("/opt/eusafe/bin/eusafe (process 50)\nstarted by /usr/bin/bash (process 41)\nstarted by a program whose file could not be read (process 7)",
             Askers.chain(50, { exes[it] }, { parents[it] }))
         assertNull(Askers.chain(1, { "x" }, { null }))
         // this very test, asked of the real /proc: it names a java

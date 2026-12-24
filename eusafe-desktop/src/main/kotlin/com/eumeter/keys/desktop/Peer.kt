@@ -16,7 +16,9 @@ import java.nio.file.Files
  * folder's permissions alone, and nothing said so. The terminal command took it for "no" and let nobody in, which is
  * how it was found.
  *
- * Now there is one place that asks, and "cannot ask" is always "no":
+ * Now there is one place that asks, and "cannot ask" is always "no". The asking itself is the family's (eu-desk
+ * [com.eumeter.desk.FamilyPeer.ask], which every desktop app's family socket uses): eusafe's doors ask through it,
+ * and add what a door of a vault needs on top:
  *  - [own] answers false for a connection it cannot ask about;
  *  - [cannot] makes the check for real once, on a socket of its own (this program connecting to itself must be told it
  *    is this account), and says in plain words why not; a door does not start where it cannot ([Bridge.start],
@@ -26,7 +28,7 @@ import java.nio.file.Files
  */
 internal object Peer {
     /** The account at the other end, by name. (A test puts another answer here; nothing else does.) */
-    @Volatile internal var ask: (SocketChannel) -> String = { it.getOption(jdk.net.ExtendedSocketOptions.SO_PEERCRED).user.name }
+    @Volatile internal var ask: (SocketChannel) -> String = { com.eumeter.desk.FamilyPeer.ask(it) }
 
     /** The other end runs as this account. Where that cannot be asked: no. */
     fun own(c: SocketChannel): Boolean = try { ask(c) == System.getProperty("user.name") } catch (_: Throwable) { false }
@@ -62,6 +64,27 @@ internal object Peer {
 
     /** What a door says when it does not start for this. */
     fun refuse() { cannot()?.let { throw IllegalStateException(it) } }
+
+    /**
+     * ONE START FOR ALL THREE DOORS (2026-12-24). The bridge looked at who owns its socket's folder before it
+     * listened; the SSH agent and the terminal command set the folder's permissions and did not look. Each door now
+     * starts here: it can ask who connects ([refuse]); the folder is made, closed, and then LOOKED AT (this account's
+     * own, no other account may enter: eu-desk [com.eumeter.desk.FamilyPeer.closed]), and nothing listens in one
+     * that is not; a socket left there is taken away; the new one is this account's alone. [what]: the door in
+     * words, for the refusal.
+     */
+    fun listen(socketPath: java.nio.file.Path, what: String): ServerSocketChannel {
+        refuse()
+        val dir = socketPath.parent.toFile()
+        dir.mkdirs()
+        runCatching { Files.setPosixFilePermissions(dir.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")) }
+        com.eumeter.desk.FamilyPeer.closed(dir)?.let { why -> throw IllegalStateException("$why: $what stays off") }
+        Files.deleteIfExists(socketPath)
+        val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
+        try { s.bind(UnixDomainSocketAddress.of(socketPath)) } catch (e: Throwable) { runCatching { s.close() }; throw e }
+        runCatching { Files.setPosixFilePermissions(socketPath, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+        return s
+    }
 
     const val MISSING = "This eusafe was put together without the part that asks the computer who is connecting to it. " +
         "Filling in eubrowser, the SSH agent and the terminal command stay off, so that nothing is let in unchecked. Install eusafe again to put this right."

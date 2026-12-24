@@ -61,11 +61,17 @@ class SshAgent(
     private val raise: () -> Unit = {},
     private val raiseToUnlock: () -> Unit = {},
     private val peerOf: (Path) -> String? = { Peers.of(it.toString()) },
+    /** The terminal session a process runs in ([Peers.session]); null: none that can be told. */
+    private val sessionOf: (String) -> String? = { Peers.session(it) },
+    /** The one rest for every door's questions ([AskRest]); the running program gives all three doors the same one. */
+    private val rest: AskRest = AskRest(),
+    /** Whether what is kept on this computer about other programs is eusafe's own ([Bridge.trusted]); false: nothing is given. */
+    private val trusted: () -> Boolean = { true },
 ) {
     @Volatile private var server: ServerSocketChannel? = null
     private val serving = java.util.concurrent.atomic.AtomicInteger()
     private val watch = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eusafe-ssh-watch").apply { isDaemon = true } }
-    /** "fingerprint|program file" the person allowed until the next lock, with the unlock they were allowed in. */
+    /** "fingerprint|program file|terminal session" the person allowed until the next lock, with the unlock they were allowed in. */
     private val allowed = HashSet<String>()
     private var allowedIn = -1
     private val asking = Any()
@@ -80,14 +86,8 @@ class SshAgent(
 
     @Synchronized fun start() {
         if (server != null) return
-        Peer.refuse()      // (who connects is asked of the kernel each time: where it cannot be asked, no agent)
-        val dir = socketPath.parent.toFile()
-        dir.mkdirs()
-        runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
-        Files.deleteIfExists(socketPath)
-        val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
-        s.bind(UnixDomainSocketAddress.of(socketPath))
-        runCatching { Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rw-------")) }
+        // (who connects is asked of the kernel each time, and the folder is looked at: one start for every door, [Peer.listen])
+        val s = Peer.listen(socketPath, "the SSH agent")
         server = s
         Thread({
             while (true) {
@@ -141,17 +141,19 @@ class SshAgent(
 
     /** Waits for the vault to be opened, bringing the window up once; null: it was not. A device with no vault is not asked. */
     private fun opened(listing: Boolean = false): VaultState? {
-        model.openState()?.let { listUnanswered = 0; return it }
+        model.openState()?.let { listUnanswered = 0; rest.unlocked(); return it }
         if (model.screen !is LockModel.Screen.Locked) return null
         // (a listing that was left unanswered a short while ago asks nobody again: the program is told "no keys")
         if (listing && listUnanswered != 0L && System.currentTimeMillis() - listUnanswered in 0..listRestMs) return null
+        // (and the unlock box is not brought up without end for a signature either: the one rest of every door, [AskRest])
+        if (!rest.unlockAsked(WHO)) { rest.say(model); return null }
         // (why the unlock is asked, said in the box; taken back when this asker stops waiting)
         val why = "ssh asks for a key kept in eusafe"; model.attention = why
         raiseToUnlock()
         val until = System.currentTimeMillis() + unlockMs
         while (System.currentTimeMillis() < until) {
             Thread.sleep(200)
-            model.openState()?.let { listUnanswered = 0; return it }
+            model.openState()?.let { listUnanswered = 0; rest.unlocked(); return it }
             if (model.screen !is LockModel.Screen.Locked) break
         }
         if (model.attention === why) model.attention = null
@@ -163,14 +165,16 @@ class SshAgent(
         val r = SshWire.Reader(msg)
         return when (r.byte()) {
             REQUEST_IDENTITIES -> {
-                val ks = opened(listing = true)?.let(::keysOf).orEmpty()
+                val ks = opened(listing = true)?.takeIf { trusted() }?.let(::keysOf).orEmpty()
                 val w = SshWire.Writer().byte(IDENTITIES_ANSWER).u32(ks.size.toLong())
-                for (k in ks) { k.key.wipe(); w.bytes(k.key.blob).string(k.title.ifBlank { k.key.comment }) }   // (only the public half is asked for)
+                // (only the public half is asked for; and beside it the key's own comment, never the entry's name: [listed])
+                for (k in ks) { k.key.wipe(); w.bytes(k.key.blob).string(listed(k)) }
                 w.done()
             }
             SIGN_REQUEST -> {
                 val blob = r.bytes(); val data = r.bytes(); val flags = r.u32().toInt()
                 val state = opened() ?: return FAILURE
+                if (!trusted()) return FAILURE
                 val all = keysOf(state)
                 try {
                     val k = all.firstOrNull { it.key.blob.contentEquals(blob) } ?: return FAILURE
@@ -191,14 +195,22 @@ class SshAgent(
         // A PROGRAM THAT RUNS OTHER PEOPLE'S TEXT IS NOT ONE PROGRAM (2026-12-24): python3, a shell, node or java is
         // the file behind every script of its kind, so a tick for it would let all of them sign unasked. For those
         // the tick is not offered and every signature is asked ([runsScripts]).
-        val file = program?.substringBefore(" (process ")?.takeIf { it.startsWith("/") && ", " !in program && !runsScripts(it) }
-        val tag = file?.let { k.key.fingerprint + "|" + it }
+        // THE TICK IS FOR ONE KEY, ONE PROGRAM FILE AND ONE TERMINAL (2026-12-24). It was for the file alone, and the
+        // file is all the kernel says of a process: /usr/bin/ssh started by anything, with anything loaded into it
+        // (LD_PRELOAD), is /usr/bin/ssh. Now the tick also holds the terminal session the asking process runs in (its
+        // session's first process, which a program cannot join from outside, with that process's start time), and is
+        // offered only where there is one: exactly one program named, its file read and shown as it is ([Peers.one]),
+        // not a runner of scripts, in a session with a terminal. Started anywhere else, the same file is asked about.
+        val one = Peers.one(program)?.takeIf { !runsScripts(it.first) }
+        val tag = one?.let { (file, pid) -> sessionOf(pid)?.let { k.key.fingerprint + "|" + file + "|" + it } }
         synchronized(allowed) {
             if (allowedIn != model.locks) { allowed.clear(); allowedIn = model.locks }
             if (tag != null && tag in allowed) return true
         }
+        // (a program refused three times is not asked about again for a while, and takes no keyboard: [AskRest])
+        if (rest.resting(WHO)) { rest.say(model); return false }
         val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        val ask = LockModel.SshAsk(k.title.ifBlank { k.key.comment }, k.key.kindWords, k.key.fingerprint, program, what, mayRemember = tag != null, answer = answer)
+        val ask = LockModel.SshAsk(com.eumeter.keys.core.Shown.name(k.title.ifBlank { k.key.comment }, 60), k.key.kindWords, k.key.fingerprint, program, what, mayRemember = tag != null, answer = answer)
         synchronized(asking) {
             // one question at a time: a second asker waits its turn (or its time)
             val until = System.currentTimeMillis() + askMs
@@ -209,6 +221,7 @@ class SshAgent(
         raise()
         val yes = try { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(askMs) { answer.await() } } == true } finally { if (model.sshAsk === ask) model.sshAsk = null }
         if (yes && tag != null && ask.untilLock) synchronized(allowed) { if (allowedIn == model.locks) allowed += tag }
+        if (yes) rest.yes(WHO) else if (rest.no(WHO)) rest.say(model)
         return yes
     }
 
@@ -226,7 +239,21 @@ class SshAgent(
         const val ASK_MS = 60_000L
         const val IDLE_MS = 30_000L
 
+        /** The SSH agent's askers, to the one rest ([AskRest]): ssh says nothing of itself that could tell them apart. */
+        const val WHO = "ssh"
+
         fun defaultSocket(): Path = Bridge.defaultSocket().resolveSibling("ssh.sock")
+
+        /**
+         * WHAT A LISTING SAYS BESIDE A PUBLIC KEY (2026-12-24): the key's own comment, the words that are part of the
+         * key (for one made here, the name the person gave it; for one pasted in, what its file said), cleaned; where
+         * it has none, "eusafe" and the end of its fingerprint. It was the ENTRY'S NAME ("prod root"), which is the
+         * person's own note about the key and goes to any program of this account that asks while eusafe is unlocked,
+         * with no question.
+         */
+        internal fun listed(k: Kept): String = listed(k.key.comment, k.key.fingerprint)
+        internal fun listed(comment: String, fingerprint: String): String =
+            com.eumeter.keys.core.Shown.name(comment, 80).ifBlank { "eusafe " + fingerprint.takeLast(8) }
 
         /**
          * Whether the program file [exe] is one that runs whatever script or command it is given, so that its file
@@ -262,7 +289,8 @@ class SshAgent(
             val r = SshWire.Reader(data)
             r.bytes()
             if (r.byte() != 50) return "something eusafe cannot read"
-            val user = r.string().filter { !it.isISOControl() }.take(64)
+            // (the name is the asking program's own words: cleaned for showing, line breaks and signs that turn text round taken out)
+            val user = com.eumeter.keys.core.Shown.name(r.string(), 64)
             val service = r.string(); val method = r.string()
             if (service == "ssh-connection" && method.startsWith("publickey")) "a sign-in as \u201c$user\u201d" else "something eusafe cannot read"
         }.getOrDefault("something eusafe cannot read")
@@ -363,8 +391,50 @@ internal object Peers {
         val others = rows.filter { it[4] == socket && it[1] == "ESTAB" }.map { it[7] }.toSet()
         val held = rows.filter { it[5] in others }.map { r -> Regex("pid=(\\d+)").findAll(r.drop(8).joinToString(" ")).map { it.groupValues[1] }.toList() }
         if (held.size < others.size || held.any { it.isEmpty() }) return null
-        return held.flatten().distinct().take(4).map { pid -> (exeOf(pid) ?: "a program whose file could not be read") + " (process $pid)" }
-            .takeIf { it.isNotEmpty() }?.joinToString(", ")
+        // EVERY HOLDER IS NAMED OR COUNTED (2026-12-24): the list was cut at four without a word, so four well-known
+        // programs holding the socket hid a fifth. One line each for the first [MAX_NAMED], then how many more there
+        // are; a list with more than one line is never one program ([one]), so nothing is ticked or trusted for it.
+        val pids = held.flatten().distinct()
+        if (pids.isEmpty()) return null
+        val more = pids.size - MAX_NAMED
+        return (pids.take(MAX_NAMED).map { line(exeOf(it), it) } +
+            listOfNotNull(if (more > 0) "and $more more ${if (more == 1) "program" else "programs"}, not named here" else null)).joinToString("\n")
+    }
+
+    const val MAX_NAMED = 4
+
+    /**
+     * One program as it is shown: its file and its process number. THE FILE'S NAME IS CLEANED (2026-12-24): it is
+     * whatever its owner called it, line breaks and signs that turn text round included, and it was shown as it came.
+     * A name that had to be changed to be shown says so, and is never taken for a file a person could check ([one]).
+     */
+    internal fun line(exe: String?, pid: String): String {
+        if (exe == null) return "a program whose file could not be read (process $pid)"
+        val clean = com.eumeter.keys.core.Shown.name(exe, 200)
+        return if (clean == exe) "$exe (process $pid)" else "$clean (process $pid; its file's name holds signs that are not shown)"
+    }
+
+    /** The file and process number of [program], where it names exactly one program whose file was read and is shown as it is; else null. */
+    internal fun one(program: String?): Pair<String, String>? {
+        if (program == null || '\n' in program) return null
+        val m = Regex("^(/.*) \\(process (\\d+)\\)$").find(program) ?: return null
+        return m.groupValues[1] to m.groupValues[2]
+    }
+
+    /**
+     * The terminal session process [pid] runs in: the number of the session's first process and when that process
+     * started, both the kernel's (`/proc/<pid>/stat`); null where the process has no terminal, or its session's
+     * first process is gone or cannot be read. A process cannot be put into a session from outside it.
+     */
+    internal fun session(pid: String, statOf: (String) -> String? = { p -> runCatching { Files.readString(Path.of("/proc/$p/stat")) }.getOrNull() }): String? {
+        // (the name in the second place may hold spaces and brackets: counted from the LAST closing one)
+        fun fields(p: String): List<String>? = statOf(p)?.substringAfterLast(')')?.trim()?.split(' ')?.takeIf { it.size > 19 }
+        val mine = fields(pid) ?: return null
+        val sid = mine[3].takeIf { it.toLongOrNull()?.let { n -> n > 1 } == true } ?: return null
+        if (mine[4] == "0") return null                       // no terminal: not something a person sits at
+        val first = fields(sid) ?: return null
+        if (first[3] != sid) return null                       // (the number was given to another process since)
+        return sid + "@" + first[19]
     }
 }
 

@@ -1190,7 +1190,8 @@ class LockModel(
         }
         attention = null
         if (hiddenAt != null) armHidden()   // opened while out of sight: the grace still counts
-        val waiting = whenOpened.toList(); whenOpened.clear()
+        dropWaitedLong()
+        val waiting = whenOpened.map { it.f }; whenOpened.clear()
         // Off the main thread: a waiting save takes the vault's lock, which the
         // unlock that called this still holds until the main thread is free.
         // (what waited says for itself how it went, [onNextOpen]; one that throws is said here, never swallowed)
@@ -2573,7 +2574,9 @@ class LockModel(
      */
     class FillAsk(val from: String, val title: String, val user: String, val site: String, val savedFor: List<String>, val elsewhere: Boolean, val plain: Boolean,
         val many: Boolean, val mayRemember: Boolean, val shared: String?, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>,
-        val what: String = "login", val card: CardAsk? = null) {
+        val what: String = "login", val card: CardAsk? = null,
+        /** Asked because of how much this browser has had since the unlock ([Since]); null: not for that. */
+        val since: Since? = null) {
         @Volatile var remember: Boolean = false
         /** A card, filled without its security code: the person's other yes. */
         @Volatile var withoutCode: Boolean = false
@@ -2587,6 +2590,14 @@ class LockModel(
     var fillAsk by mutableStateOf<FillAsk?>(null)
 
     /**
+     * THE LONGER MEMORY OF WHAT A BROWSER WAS GIVEN (2026-12-24, docs/EUSAFE.md §14.35): [count] different entries
+     * (logins, made passwords, identities, passkey sign-ins) went to it since eusafe was unlocked, and it asks for one
+     * more. Asked once each time that many more have gone; [program] is which program asks, as the computer says it
+     * (null where that could not be told).
+     */
+    class Since(val count: Int, val program: String?)
+
+    /**
      * A site asking for a passkey to be made, or for a sign-in it wants the person checked for (docs/EUSAFE.md §14.10).
      * [site] is the site's id as eusafe checked it against the page; [siteName] and [account] are the site's own words,
      * cleaned, and only shown. [prove]: the person must be checked now ([Reconfirm]); [sign]: a sign-in, not a new passkey.
@@ -2596,7 +2607,9 @@ class LockModel(
         /** A sign-in the site only PREFERS checked, with a passkey that was made unchecked: the person may sign in without the proof, and is told what that means. */
         val mayWeak: Boolean = false,
         /** Asked only because the browser has had many sign-ins and passwords in a short time (the computer's bound, docs/EUSAFE.md §14.35). */
-        val many: Boolean = false) {
+        val many: Boolean = false,
+        /** Asked because of how much this browser has had since the unlock ([Since]); null: not for that. */
+        val since: Since? = null) {
         /** The person chose to sign in without the proof ([mayWeak]); the signature then says "not verified", which is the truth. */
         @Volatile var weak: Boolean = false
     }
@@ -2615,15 +2628,42 @@ class LockModel(
     fun removePasskey(uid: String, id: String) = fileChange("Not removed") { it.removePasskey(uid, id) }
     fun putBackPasskey(uid: String, id: String) = fileChange("Not put back") { it.putBackPasskey(uid, id) }
 
-    private val whenOpened = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    private class Waiting(val at: Long, val f: () -> Unit)
+    private val whenOpened = java.util.concurrent.CopyOnWriteArrayList<Waiting>()
 
     /**
      * Run [f] the next time the vault is unlocked (a save that waited for it). [f] itself sees to how it went: locked
      * again before its turn, it asks to be run at the next opening; refused, it says so ([fail]). Memory only: what
      * waits holds a password, and nothing of it is written to this device while there is no key to seal it with, so
      * it does not outlive eusafe being quit (the locked page says what waits, [attention]).
+     *
+     * WHAT WAITS IS FEW AND DOES NOT WAIT FOR EVER (2026-12-24, docs/EUSAFE.md §14.35). Each is a password held in
+     * memory on a browser's word while eusafe is locked, and there was no end to how many or for how long. No more
+     * than [MAX_WAITING] wait: one more is not taken (false), and its asker is told "locked", as before there was a
+     * queue. One that has waited [WAITING_MS] is let go, with its password, and said ([waitedTooLong]); one that
+     * waits again after a lock that came before its turn counts from when it first waited ([since]). They are let go
+     * when eusafe is quit. (Let go: nothing refers to the password any more. Java gives no way to overwrite it.)
      */
-    fun onNextOpen(f: () -> Unit) { whenOpened += f }
+    fun onNextOpen(since: Long = clock(), f: () -> Unit): Boolean {
+        dropWaitedLong()
+        if (whenOpened.size >= MAX_WAITING) return false
+        whenOpened += Waiting(since, f)
+        scope.launch { kotlinx.coroutines.delay(WAITING_MS + 1_000); dropWaitedLong() }
+        return true
+    }
+
+    /** The model's own clock, for what counts by it from outside ([onNextOpen]'s since). */
+    fun steady(): Long = clock()
+
+    /** How many things wait for the next unlock (the tests). */
+    val waiting: Int get() = whenOpened.size
+
+    private fun dropWaitedLong() {
+        val old = whenOpened.filter { clock() - it.at > WAITING_MS }
+        if (old.isEmpty()) return
+        whenOpened.removeAll(old.toSet())
+        fail(waitedTooLong(old.size))
+    }
 
     /** The open vault, or null while locked. */
     fun openState(): VaultState? = if (isOpen && session != null) vault else null
@@ -2855,6 +2895,7 @@ class LockModel(
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
         closeAsks(); dropFirstWords(); dropShown()
+        whenOpened.clear()   // (what waited for an unlock is let go with eusafe)
         runCatching { platform.clearCopied() }   // (a secret eusafe copied does not outlive it on the clipboard)
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; filesHere = emptyMap(); filesOpened = false
         // at once and on this thread: the process may be gone before another thread runs
@@ -2982,6 +3023,11 @@ class LockModel(
         private const val AWAY = "Locked: eusafe was left for a while."
         /** Something the person pressed (a save, a delete, an import), and the lock came first: it used to end without a word, the page simply locked. */
         const val LOCKED_FIRST = "eusafe locked before that was done; nothing was changed. Unlock it and do it again."
+        /** The most saves that wait, in memory, for the next unlock, and how long one waits ([onNextOpen]). */
+        const val MAX_WAITING = 8
+        internal var WAITING_MS = 15 * 60_000L
+        fun waitedTooLong(n: Int): String = (if (n == 1) "A login that waited for eusafe to be unlocked was let go" else "$n logins that waited for eusafe to be unlocked were let go") +
+            " after ${waitWords(WAITING_MS)}: nothing was saved. Save again from the page."
 
         /** "40 s", "5 min": a wait as it is said. */
         /** How long after a question came in front its giving answers stay dead ([askArmed]). */

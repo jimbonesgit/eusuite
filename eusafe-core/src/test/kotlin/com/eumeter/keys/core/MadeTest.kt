@@ -404,6 +404,46 @@ class MadeTest {
         assertNotEquals(Made.Submit.Known, Made.onSubmit(s.state, site, null, "other", "typed-2"))
     }
 
+    /** 2026-12-24: a password made at another host of the site is held as an entry of its own, never as a version of the first host's. */
+    @Test fun aMadePasswordIsHeldUnderExactlyTheHostItWasMadeAt() {
+        val s = session()
+        val home = "https://example.com/join"; val other = "https://evil.example.com/x"
+        val first = Made.hold(s, home, null, "made-at-home-1")!!
+        now += 1000
+        val second = Made.hold(s, other, null, "made-at-other-2")!!
+        assertNotEquals(first, second)
+        // the first host's entry is as it was: its password, its one version, its address
+        assertEquals("made-at-home-1", s.state.entry(first)!!.current.password)
+        assertEquals(1, s.state.entry(first)!!.versions.size)
+        assertEquals(listOf("https://example.com"), s.state.entry(first)!!.current.urls)
+        assertEquals(listOf("https://evil.example.com"), s.state.entry(second)!!.current.urls)
+        // made again at each host: a version of that host's own entry
+        now += 1000
+        assertEquals(second, Made.hold(s, other, null, "made-at-other-3"))
+        assertEquals(first, Made.hold(s, home, null, "made-at-home-4"))
+        assertEquals(listOf("made-at-home-1", "made-at-home-4"), s.state.entry(first)!!.versions.map { it.password })
+        assertEquals(listOf("made-at-other-2", "made-at-other-3"), s.state.entry(second)!!.versions.map { it.password })
+        // "www." aside is the same host; an app keeps one entry as before
+        assertEquals(first, Made.hold(s, "https://www.example.com/", null, "made-at-home-4"))
+        val app = Made.hold(s, null, "com.example.app", "app-1")!!
+        now += 1000
+        assertEquals(app, Made.hold(s, null, "com.example.app", "app-2"))
+    }
+
+    @Test fun aLocalMacNeedsTheOpenVaultAndIsItsOwnKey() {
+        val e = ByteArray(32) { (it * 3 + 1).toByte() }
+        val keys = VaultKeys.of(e); val again = VaultKeys.of(e); val others = VaultKeys.of(ByteArray(32) { (it * 7 + 5).toByte() })
+        val data = "what is kept".toByteArray()
+        val mac = keys.localMac("bridge", data)
+        assertEquals(32, mac.size)
+        assertTrue(mac.contentEquals(again.localMac("bridge", data)))                    // the words alone make it again
+        assertTrue(!mac.contentEquals(keys.localMac("other", data)))                     // a label is a key of its own
+        assertTrue(!mac.contentEquals(keys.localMac("bridge", "what is kept!".toByteArray())))
+        assertTrue(!mac.contentEquals(others.localMac("bridge", data)))
+        keys.wipe()
+        assertTrue(runCatching { keys.localMac("bridge", data) }.isFailure)              // locked: none is made
+    }
+
     @Test fun heldAndSiteEntriesGoThroughExportAndBack() {
         val s = session()
         Made.hold(s, site, null, "held-pw-1")

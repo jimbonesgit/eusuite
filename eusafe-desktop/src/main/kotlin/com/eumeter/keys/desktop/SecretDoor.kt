@@ -54,6 +54,10 @@ class SecretDoor(
     private val askerOf: (Path) -> String? = { Askers.of(it.toString()) },
     /** The person pressed "and switch this off" on a question: the setting goes off and the socket goes away. */
     private val switchOff: () -> Unit = {},
+    /** The one rest for every door's questions ([AskRest]); the running program gives all three doors the same one. */
+    private val rest: AskRest = AskRest(),
+    /** Whether what is kept on this computer about other programs is eusafe's own ([Bridge.trusted]); false: nothing is given. */
+    private val trusted: () -> Boolean = { true },
 ) {
     @Volatile private var server: ServerSocketChannel? = null
     private val serving = java.util.concurrent.atomic.AtomicInteger()
@@ -69,14 +73,8 @@ class SecretDoor(
         if (server != null) return
         // the door lets in only who the kernel says is this account: a Java packed without the means to ask would let
         // in nobody and say nothing (an installed eusafe did exactly that until 2026-12-24), so it says so here ([Peer])
-        Peer.refuse()
-        val dir = socketPath.parent.toFile()
-        dir.mkdirs()
-        runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
-        Files.deleteIfExists(socketPath)
-        val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
-        s.bind(UnixDomainSocketAddress.of(socketPath))
-        runCatching { Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rw-------")) }
+        // (and the folder is looked at before anything listens in it: one start for every door, [Peer.listen])
+        val s = Peer.listen(socketPath, "the terminal command")
         server = s
         Thread({
             while (true) {
@@ -124,15 +122,17 @@ class SecretDoor(
 
     /** Waits for the vault to be opened, bringing the window up once; null: it was not. A device with no vault is not asked. */
     private fun opened(): VaultState? {
-        model.openState()?.let { return it }
+        model.openState()?.let { rest.unlocked(); return it }
         if (model.screen !is LockModel.Screen.Locked) return null
+        // (the unlock box is not brought up without end by a command in a loop: the one rest of every door, [AskRest])
+        if (!rest.unlockAsked(WHO)) { rest.say(model); return null }
         // (why the unlock is asked, said in the box; taken back when this asker stops waiting)
         val why = "A command in the terminal asks eusafe for a secret"; model.attention = why
         raiseToUnlock()
         val until = System.currentTimeMillis() + unlockMs
         while (System.currentTimeMillis() < until) {
             Thread.sleep(200)
-            model.openState()?.let { return it }
+            model.openState()?.let { rest.unlocked(); return it }
             if (model.screen !is LockModel.Screen.Locked) break
         }
         if (model.attention === why) model.attention = null
@@ -142,12 +142,15 @@ class SecretDoor(
     /** The value, after the person said yes to this one call; null for every other outcome, all alike to the command. */
     internal fun give(name: String, field: String, asker: String?): String? {
         val state = opened() ?: return null
+        if (!trusted()) return null
+        // (a command refused three times is not asked about again for a while, and takes no keyboard: [AskRest])
+        if (rest.resting(WHO)) { rest.say(model); return null }
         val found = find(state, name)
         val what = fieldWords(field)
         val value = found?.let { valueOf(it.current, field) }?.takeIf { it.isNotEmpty() }
         val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
         val ask = LockModel.SecretAsk(
-            entry = if (value != null) found?.current?.title.orEmpty().ifBlank { "(no name)" } else null,
+            entry = if (value != null) com.eumeter.keys.core.Shown.name(found?.current?.title, 60).ifBlank { "(no name)" } else null,
             asked = shown(name), what = what, asker = asker, answer = answer)
         synchronized(asking) {
             // one question at a time (an SSH question counts): a second asker waits its turn, or its time
@@ -159,6 +162,8 @@ class SecretDoor(
         raise()
         val yes = try { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(askMs) { answer.await() } } == true } finally { if (model.secretAsk === ask) model.secretAsk = null }
         if (ask.switchOff) { runCatching { switchOff() }; return null }
+        // (a yes is no refusal, whatever there was to give)
+        if (yes) rest.yes(WHO) else if (rest.no(WHO)) rest.say(model)
         if (!yes || value == null || found == null) return null
         // (asked while it was open; locked since: nothing is given)
         if (model.openState() == null) return null
@@ -177,8 +182,15 @@ class SecretDoor(
 
         fun defaultSocket(): Path = Bridge.defaultSocket().resolveSibling("cli.sock")
 
-        /** What was asked for, safe to show: no control characters, not endless. */
-        internal fun shown(s: String): String = s.filter { !it.isISOControl() }.take(80)
+        /** The terminal command's askers, to the one rest ([AskRest]). */
+        const val WHO = "terminal"
+
+        /**
+         * What was asked for, safe to show ([com.eumeter.keys.core.Shown.name], 2026-12-24): no line breaks, no signs
+         * that turn text round or cannot be seen, not endless. It took out control characters only, so a name could
+         * still write the question's words backwards.
+         */
+        internal fun shown(s: String): String = com.eumeter.keys.core.Shown.name(s, 80)
 
         /** The one entry of the vault's own that [name] names: by its id, or by its whole name in any case. Null: none, or more than one. */
         internal fun find(state: VaultState, name: String): com.eumeter.keys.core.EntryHistory? {
@@ -239,8 +251,8 @@ class SecretDoor(
 
 /**
  * What ran a command that is connected to a socket, as the kernel says: the program at the other end and those
- * that started it, nearest first ("/usr/bin/bash (process 12), started by /usr/libexec/gnome-terminal-server
- * (process 9)"). Null where that cannot be told, or where more than one program is connected. A program's file is
+ * that started it, nearest first, a line each ("/usr/bin/bash (process 12)", then "started by
+ * /usr/libexec/gnome-terminal-server (process 9)"). Null where that cannot be told, or where more than one program is connected. A program's file is
  * `/proc/<pid>/exe` and its starter the fourth figure of `/proc/<pid>/stat`: neither is said by the program itself.
  * (A program can be started BY a trusted-looking one, a shell or a terminal, on someone else's orders: the names
  * say what ran, not who wanted it.)
@@ -248,8 +260,8 @@ class SecretDoor(
 internal object Askers {
     fun of(socket: String): String? {
         val peers = Peers.of(socket) ?: return null
-        if (", " in peers) return null
-        val pid = Regex("\\(process (\\d+)\\)$").find(peers)?.groupValues?.get(1)?.toLongOrNull() ?: return null
+        if ('\n' in peers) return null
+        val pid = Regex("\\(process (\\d+)[;)]").findAll(peers).lastOrNull()?.groupValues?.get(1)?.toLongOrNull() ?: return null
         return chain(pid)
     }
 
@@ -257,10 +269,11 @@ internal object Askers {
         val out = ArrayList<String>()
         var p = pid
         while (p > 1 && out.size < 5) {
-            out += (exeOf(p) ?: "a program whose file could not be read") + " (process $p)"
+            out += Peers.line(exeOf(p), p.toString())      // (each file's name cleaned for showing)
             p = parentOf(p) ?: break
         }
-        return out.takeIf { it.isNotEmpty() }?.joinToString(", started by ")
+        // each program on a line of its own, nearest first
+        return out.takeIf { it.isNotEmpty() }?.joinToString("\nstarted by ")
     }
 
     private fun exe(pid: Long): String? = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()

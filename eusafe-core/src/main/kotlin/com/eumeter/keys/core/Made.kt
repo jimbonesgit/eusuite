@@ -271,8 +271,13 @@ object SiteMemory {
  * entry then becomes the login, so its history carries every password made on
  * the way), or until a sign-in with it updates a login that was already there.
  *
- * One held entry per site: making another there adds a version, so the one
- * before stays in the entry's history (the site may have taken it).
+ * One held entry per HOST: making another there adds a version, so the one
+ * before stays in the entry's history (the site may have taken it). A
+ * password made at another host of the same site is an entry of its own
+ * (2026-12-24, docs/EUSAFE.md §14.35): until then a page at
+ * evil.example.com that had one made put it, as the current version, into
+ * the entry held for example.com, where it was then announced, handed out
+ * unasked and kept into example.com's login.
  */
 object Made {
     /** What is held for this site or app, newest first. */
@@ -283,7 +288,8 @@ object Made {
     fun hold(s: VaultSession, webDomain: String?, packageName: String?, password: String): String? {
         val here = Matching.here(webDomain, packageName) ?: return null
         require(password.isNotEmpty())
-        val now = held(s.state, webDomain, packageName).firstOrNull()
+        // (exactly this host, or this very app: [Matching.exact] is true for every held entry of an app)
+        val now = held(s.state, webDomain, packageName).firstOrNull { Matching.exact(it.current, webDomain) }
         if (now != null && now.current.password == password) return now.uid
         return s.save(now?.uid, EntryDraft(
             kind = EntryVersion.KIND_MADE,

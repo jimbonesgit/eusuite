@@ -50,6 +50,10 @@ class BridgePasskeyTest {
     private val time = AtomicLong(1_000_000)
     /** What the "person" at eusafe's window does with the next question: yes, no, or (null) nothing. */
     @Volatile private var person: ((LockModel.PasskeyAsk) -> Unit)? = { it.answer.complete(true) }
+    /** The one rest of every door (AskRest). Everywhere but in its own test each question is a long time after the last, as for the per-site rest. */
+    @Volatile private var restApart = true
+    private val restTick = java.util.concurrent.atomic.AtomicLong(0)
+    private val rests = AskRest { if (restApart) restTick.addAndGet(AskRest.WINDOW_MS + 1) else restTick.get() }
     private val asked = java.util.concurrent.CopyOnWriteArrayList<LockModel.PasskeyAsk>()
 
     private fun ask(req: JSONObject): JSONObject =
@@ -73,7 +77,7 @@ class BridgePasskeyTest {
         waitFor("open") { model.screen == LockModel.Screen.Open }
         model.save(null, EntryDraft(title = "Shop", user = "anna", password = "shop-pw", urls = listOf("https://www.shop.example.com/login"))) {}
         waitFor("saved") { model.vault.live.size == 1 }
-        bridge = Bridge(model, tmp.newFolder("bridge"), File(tmp.newFolder("run"), "eusafe/agent.sock").toPath(), raise = { raised++ })
+        bridge = Bridge(model, tmp.newFolder("bridge"), File(tmp.newFolder("run"), "eusafe/agent.sock").toPath(), raise = { raised++ }, rest = rests)
         bridge.start()
         // (the three-noes rule has a test of its own; everywhere else each question is a long time after the last)
         val tick = java.util.concurrent.atomic.AtomicLong(0); bridge.passkeyClock = { tick.addAndGet(Bridge.PASSKEY_NO_MS + 1) }
@@ -384,6 +388,28 @@ class BridgePasskeyTest {
         now += Bridge.PASSKEY_NO_MS + 1_000
         person = { it.answer.complete(true) }
         assertTrue(create(url, null, n = 3).getBoolean("ok")); assertEquals(n + 2, asked.size)
+    }
+
+    /**
+     * The fourth read, 2026-12-24: the rest was per site, so a page that named a new site each time raised the
+     * question without end. The browser's questions rest as a whole after three noes or questions left unanswered,
+     * whatever they were about ([AskRest]); nothing comes to the front meanwhile.
+     */
+    @Test fun threeNoesAtThreeSitesRestTheBrowsersQuestions() {
+        setUp()
+        restApart = false
+        person = { it.answer.complete(false) }
+        for (i in 1..AskRest.NOS) assertEquals("declined", create("https://site$i.example.org/", null, n = 3).getString("error"))
+        val n = asked.size; val r = raised
+        model.notice = null
+        val a = create("https://site9.example.org/", null, n = 3)
+        assertFalse(a.toString(), a.optBoolean("ok"))
+        assertEquals("a fourth site is not asked about", n, asked.size); assertEquals("and nothing came to the front", r, raised)
+        assertTrue(model.notice, model.notice!!.startsWith("Questions from other programs rest until "))
+        // its time over, it is asked again
+        restTick.addAndGet(AskRest.REST_MS + 1)
+        person = { it.answer.complete(true) }
+        create("https://site9.example.org/", null, n = 3); assertEquals(n + 1, asked.size)
     }
 
     /** The hostile read of 2026-12-24: a question nobody answered counted as a no, and of many sites an arbitrary one was forgotten. */

@@ -20,10 +20,37 @@ sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
+// What eusafe's Java machine is started with so that no other program of the account takes a dump of its memory
+// through Java's own door, and Java's crash handler asks for no core file (Harden.kt says what each is for and what
+// neither does). The same list as Harden.FLAGS; HardenTest holds the two together.
+val hardenFlags = listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash")
+
+// THE PACKED LAUNCHER CARRIES THEM, or no package is made (2026-12-24): the launcher's own list of Java options
+// (lib/app/eusafe.cfg in the app as it is put together) is read, as checkPackedJava reads the packed Java's modules.
+val checkPackedFlags = tasks.register("checkPackedFlags") {
+    group = "verification"
+    description = "The launcher packed with eusafe starts Java with the flags that keep its memory from being dumped"
+    dependsOn("createDistributable")
+    val cfg = layout.buildDirectory.file("compose/binaries/main/app/eusafe/lib/app/eusafe.cfg")
+    val flags = hardenFlags
+    inputs.file(cfg); inputs.property("flags", flags)
+    val seen = layout.buildDirectory.file("checkPackedFlags.txt"); outputs.file(seen)
+    doLast {
+        val has = cfg.get().asFile.readLines().filter { it.startsWith("java-options=") }.map { it.removePrefix("java-options=") }
+        val missing = flags.filter { it !in has }
+        check(missing.isEmpty()) { "The launcher packed with eusafe does not start Java with ${missing.joinToString(", ")}: " +
+            "another program could then take a dump of an unlocked eusafe's memory. No package is made without it (eusafe-desktop/build.gradle.kts, hardenFlags)." }
+        seen.get().asFile.writeText("carries: ${flags.joinToString(" ")}\n")
+    }
+}
+tasks.matching { it.name == "packageDeb" }.configureEach { dependsOn(checkPackedFlags) }
+
 dependencies {
     // the family's desktop plumbing: socket, windows, paths (eu-desk)
     implementation(project(":eu-desk"))
     // the tray icon while eusafe stays with its window closed (eu-desk StayTray speaks D-Bus through dbus-java)
+    // the C library's setrlimit, called once at the start (Harden.kt): the one JNA the family carries (eu-desk's)
+    implementation(libs.jna)
     implementation(libs.dbus.java.core)
     implementation(libs.dbus.java.unixsocket)
     implementation(project(":eusafe-core"))
@@ -94,6 +121,9 @@ compose.desktop {
         // --add-opens: Main.kt sets the window class ("eusafe", the dock's match) by reflection, and the window opens
         // where it was left without a wrong first frame (eu-desk WindowMemory.seedInsets); both closed on JDK 17 without it.
         jvmArgs += listOf("-Dawt.application.name=eusafe", "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
+        // No heap dump through Java's own door, and no core file asked for by Java's crash handler (Harden.kt,
+        // docs/EUSAFE.md §14.35). The packed launcher is checked for both: checkPackedFlags, below.
+        jvmArgs += hardenFlags
         // Memory budget 384m (docs/DESKTOP_INSTALL.md, "Memory budgets").
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("384m")
