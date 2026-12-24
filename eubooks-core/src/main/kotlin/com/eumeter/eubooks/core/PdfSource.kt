@@ -46,6 +46,11 @@ interface PdfSource : AutoCloseable {
     fun size(i: Int): Pair<Float, Float> = page(i).let { it.width to it.height }
     /** What can be pressed on page [i]. */
     fun links(i: Int): List<PdfLink> = emptyList()
+    /**
+     * What on page [i] this platform cannot draw, in words for the person ("a picture stored as JPEG 2000"); null when
+     * it can draw all of it. Such a page must say so and never just come out empty.
+     */
+    fun undrawn(i: Int): String? = null
     /** Each page's number as the PDF itself calls it ("iv", "12", "A-3"), one per page; null when it names none. */
     val labels: List<String>? get() = null
 }

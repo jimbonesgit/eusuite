@@ -113,6 +113,34 @@ private class DeskPdfSource(file: File) : PdfSource, PagePainter {
         return when (quarter(p)) { 90 -> uy to ux; 180 -> b.width - ux to uy; 270 -> b.height - uy to b.width - ux; else -> ux to b.height - uy }
     }
 
+    /**
+     * PDFBox reads a picture stored as JBIG2 through the library beside it (jbig2-imageio) and has nothing for JPEG 2000
+     * (the one reader there is has a licence we do not ship): its renderer then leaves the picture out without a word.
+     * So the page's pictures are asked how they are stored, without reading them, and the page says what is missing.
+     */
+    override fun undrawn(i: Int): String? = synchronized(this) {
+        val missing = LinkedHashSet<String>()
+        fun reads(format: String) = runCatching { javax.imageio.ImageIO.getImageReadersByFormatName(format).hasNext() }.getOrDefault(false)
+        fun look(res: org.apache.pdfbox.cos.COSDictionary?, depth: Int) {
+            val xs = res?.getDictionaryObject(COSName.XOBJECT) as? org.apache.pdfbox.cos.COSDictionary ?: return
+            for (k in xs.keySet()) {
+                val st = xs.getDictionaryObject(k) as? org.apache.pdfbox.cos.COSStream ?: continue
+                when (st.getCOSName(COSName.SUBTYPE)) {
+                    COSName.IMAGE -> {
+                        val f = st.getDictionaryObject(COSName.FILTER)
+                        val names = when (f) { is COSName -> listOf(f); is org.apache.pdfbox.cos.COSArray -> f.mapNotNull { (if (it is org.apache.pdfbox.cos.COSObject) it.`object` else it) as? COSName }; else -> emptyList() }
+                        if (COSName.JPX_DECODE in names && !reads("JPEG2000")) missing += "JPEG 2000"
+                        if (COSName.JBIG2_DECODE in names && !reads("JBIG2")) missing += "JBIG2"
+                    }
+                    COSName.FORM -> if (depth < 4) look(st.getDictionaryObject(COSName.RESOURCES) as? org.apache.pdfbox.cos.COSDictionary, depth + 1)
+                    else -> {}
+                }
+            }
+        }
+        runCatching { look(doc.getPage(i).resources?.cosObject, 0) }
+        if (missing.isEmpty()) null else "a picture stored as " + missing.joinToString(" and ")
+    }
+
     override fun links(i: Int): List<PdfLink> = synchronized(this) {
         val p = doc.getPage(i); val out = ArrayList<PdfLink>()
         for (a in runCatching { p.annotations }.getOrNull().orEmpty()) {

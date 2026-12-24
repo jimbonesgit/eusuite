@@ -244,9 +244,12 @@ The old switch (`printed.<book>`) is no longer read.
   what eusync carries.
 - **Fast to turn**: the pages before and after are drawn as soon as the open one is.
 - **Views** ("View" in the bar; `pdf.properties`, this device's): **One page** fitted (the default), **Continuous** (the
-  page's width, scrolled), **Two pages** side by side with "First page alone" (on, so facing pages face). Closer and
-  further with Ctrl+wheel, two fingers, Ctrl + / - / 0; a double click or tap goes close to the column under it and back; a
-  drag moves a page looked at closely; the pages can be turned a quarter left or right. **Cut the white margins**: off,
+  page's width, scrolled), **Two pages** side by side with "First page alone" (on, so facing pages face). **Zoom** (100% is
+  the whole page in the window): Zoom in and out with Ctrl+wheel, two fingers, Ctrl + / -; **Fit page** (Ctrl+0); **Fit
+  width** (Ctrl+2: the page's width the window's, from its top; Space then moves down it and turns at its foot); a
+  drag moves a page looked at closely; **Rotate** left or right by a quarter. A double click (a mouse) chooses the word,
+  as in any book, and does not zoom; a double tap (a finger) goes close to the column under it and back, as in every
+  PDF reader on a phone, where an EPUB has no zoom for it to be at odds with (decided 2026-12-24 after the hostile walk). **Cut the white margins**: off,
   each page, or the whole book (one box for all, so nothing jumps), found from a small picture of the page so drawings and
   scans count. **Page turn**: curl, slide or none for a fitted page (the family's `PageTurner`, drawing page pictures).
   **Paper**: as printed (the default: the page is the author's, on the app's dark ground), dark (light turned to dark with
@@ -276,9 +279,23 @@ The old switch (`printed.<book>`) is no longer read.
   compiles and holds its bounds in a test on the computer but was never run on a phone or an emulator, so Android's
   renderer, the pinch and the finger's hold are untried; nothing was seen in a real window either, only off screen
   (`PdfSceneTest`: every view, paper, the margins, a highlight made and removed, a long book's contents, search, go to
-  page); forms cannot be filled; a PDF with a password is not opened. PDFBox draws no JPEG 2000 picture and
-  no JBIG2 one without two more libraries (many scans from libraries are one or the other): such a page comes out
-  empty on the computer. Android's renderer draws both.
+  page); forms cannot be filled; a PDF with a password is not opened. On the computer a scan stored as JBIG2 is drawn through PDFBox's own
+  reader for it, `jbig2-imageio` 3.0.4 (Apache License 2.0, in the build since 2026-12-24; tried on one page whose
+  JBIG2 stream is written by hand in the test, never on a real scan). JPEG 2000 has no reader we can ship (the one
+  there is carries a licence a public project should not): the page's pictures are asked how they are stored, and a
+  page with such a picture says so over the page ("Page 12 holds a picture stored as JPEG 2000, which eubooks cannot
+  draw on this device yet: that part is left empty") instead of coming out empty without a word (`PdfSource.undrawn`).
+  Android's renderer draws both.
+- **After the hostile walk (2026-12-24, finding 5)**: the bar says the page ("Page 1 of 12", "1 / 12") and never a
+  percent; a PDF follows any book's rule for reading (core `Reading.counts`: opened and turned once is a look and does
+  not put it under "Go on reading"); the keys are any book's (Ctrl+L, Ctrl+G, Ctrl+D, Ctrl+C, F1, F11, Shift+Space) and
+  the keyboard is the page's again whenever nothing is open over it; Escape closes what is open (Go to a page, a
+  note, a meaning, a sheet) and never the book under it; Back and Escape never jump back to where the person came
+  from (the "Back to p." chip alone does, and goes with the first turn or after eight seconds); a note given up
+  leaves no highlight, its dialog shows the words and has the keyboard; View says Zoom, Fit page, Fit width, Rotate.
+  The shelf's "Making N books ready" no longer counts PDFs: they open at once. Their flowing text is still made
+  quietly behind the shelf, because the shelf's title, authors and cover and the placing of Kindle highlights are read
+  from it; making it only when "Read as flowing text" is first asked for was not sound without moving those (`PdfWalkTest`).
 - **An EPUB with fixed pages** (`rendition:layout` pre-paginated): shown as pages when each page is one picture (comics);
   otherwise its words and pictures are shown in order and a line says so (`FixedPagesNote`). CBZ, CB7, CBT: pages as
   pictures, as before. CBR and DjVu are not opened and say so.

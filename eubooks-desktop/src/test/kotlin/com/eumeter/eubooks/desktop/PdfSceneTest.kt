@@ -146,12 +146,15 @@ class PdfSceneTest {
                 assertTrue("the page fills the window's width now", lum(close, 12, 400) > 150 && lum(flat, 12, 400) < 40)
                 // the wheel moves the page that is looked at closely; it does not turn it
                 t += 400; push(mid, 1f, events = 2); assertEquals(3, PdfPlace.page(store.myPlace(lights.id)!!.chapter))
-                // a double click: back to fitted; another: close to the column under the pointer
-                click(500f, 400f, wait = 2); click(500f, 400f); pump(30)
+                // further again with Ctrl and the wheel, as far as the whole page and no further
+                repeat(4) { t += 400; push(Offset(430f, 300f), 1f, ctrl = true) }; pump(30)
                 assertTrue("fitted again", lum(picture(), 12, 400) < 40)
-                click(400f, 400f, wait = 2); click(400f, 400f); pump(50)
-                picture("pdf-04-the-column-under-the-pointer")
-                click(400f, 400f, wait = 2); click(400f, 400f); pump(30)
+                // a double click on a word chooses the word, as in any book: it does not zoom, and writes nothing
+                click(400f, 400f, wait = 2); click(400f, 400f); pump(40)
+                val word = picture("pdf-04-a-double-click-chooses-a-word")
+                assertTrue("still fitted", lum(word, 12, 400) < 40)
+                assertTrue("no row written by a double click", File(data, "notes").listFiles().orEmpty().isEmpty())
+                click(700f, 700f); pump(10)      // let go of the word
 
                 // a click on words does nothing but show or hide the bar: no highlight is ever made by it
                 click(400f, 200f); click(400f, 200f)

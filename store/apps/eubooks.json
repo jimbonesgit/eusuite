@@ -133,7 +133,7 @@
   },
   {
    "title": "How a PDF is shown",
-   "text": "One page, continuous, or two pages with the first alone. Margins trimmed for each page or the whole book. Turned by quarter turns. Paper as it is, dark or sepia. For each PDF: its pages, or flowing text."
+   "text": "One page, continuous, or two pages with the first alone. Zoom, Fit page, Fit width, Rotate. Margins trimmed for each page or the whole book. Paper as it is, dark or sepia. For each PDF: its pages, or flowing text."
   },
   {
    "title": "Books on all your devices",
@@ -180,7 +180,7 @@
   "A book with a shop's lock cannot be opened here; you need your own copy without one, or keep its highlights with their words, unplaced.", "Kindle's KFX files are read from public descriptions and were proven only on made-up files: a real one may not open yet. It then stays on the shelf and says so.", "Comics packed as RAR (CBR), DjVu, LIT and CHM files are not opened; eubooks says what to do instead.", "An old Word file (.doc) comes in as plain text, without its bold, its pictures or its footnotes.",
   "A scanned PDF is pictures: its words cannot be selected, searched or highlighted. eubooks does not read words out of pictures.",
   "In a PDF, a selection stays within one page, text printed sideways cannot be selected, forms cannot be filled in, and a PDF that asks for a password is not opened.",
-  "On the computer, scans stored as JPEG 2000 or JBIG2 may show as empty pages.",
+  "On the computer a picture stored as JPEG 2000 cannot be drawn: the page says so and leaves that part empty. The phone draws it. Scans stored as JBIG2 are drawn, tried on a made-up page only.",
   "A PDF read as flowing text may lose its tables, formulas and columns; its pages are the default for that reason.",
   "PDFs as pages were tried on made-up files only, and on the phone not at all yet.",
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
@@ -191,7 +191,7 @@
   "The reader's clicks, keys and choices were tried on made-up books in a window drawn for the tests, not yet on a real phone."
  ],
  "source": "eubooks",
- "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT), Apache PDFBox with its Android port (Apache 2.0), and Apache Commons Compress (Apache 2.0) with XZ for Java (public domain) for comics packed as 7z.",
+ "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT), Apache PDFBox with its JBIG2 reader and its Android port (Apache 2.0), and Apache Commons Compress (Apache 2.0) with XZ for Java (public domain) for comics packed as 7z.",
  "shots": [
   {
    "file": "eubooks-library.webp",
@@ -251,6 +251,8 @@
     "A PDF opens as its own pages, as it was printed, and no longer as text set anew: that had broken good pages into lines. PDFs already on your shelf change by themselves, nothing to bring in again.",
     "For a PDF: one page, continuous or two pages; zoom to any size and stay sharp; trim the margins; dark or sepia paper; select, copy, highlight, note and search on the page; contents, links and go to a page.",
     "Read as flowing text is still there for a PDF, as a choice in View, marked as rough, with one press back to the pages.",
+    "In a PDF the bar shows the page you are on, not a percent, and the keys are the same as in any book. Opening a PDF and turning a page no longer puts it under Go on reading. View has Zoom, Fit page, Fit width and Rotate.",
+    "Escape closes what is open (a dialog, a list) and never the book under it. PDFs no longer show as being made ready on the shelf: they open at once.",
     "A click or a tap on a word never makes a highlight any more. Clicking the edge of the page turns it; clicking the middle shows the bar with the way back to your books.",
     "Choose words on purpose (drag with a mouse, hold with a finger, double click a word), then Highlight, Note, Copy, Look up or Search. Every highlight can be removed, with Undo, also the ones made by accident before.",
     "The first and last page are hard stops: no more flipping back for ever. The end of a book offers Mark as read.",

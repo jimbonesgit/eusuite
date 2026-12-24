@@ -111,6 +111,24 @@ class PdfPagesTest {
         DeskPdf.open(b).use { src -> assertNull("a PDF that numbers its pages 1, 2, 3 has no labels of its own", src.labels); assertTrue(src.outline.isEmpty()); assertEquals("", src.title) }
     }
 
+    @Test fun aScanStoredAsJbig2IsDrawnAndJpeg2000IsSaid() = inTemp { dir ->
+        val j = File(dir, "jbig2.pdf"); PdfFixtures.jbig2(j)
+        DeskPdf.open(j).use { src ->
+            assertNull("JBIG2 is read by the library beside PDFBox", src.undrawn(0))
+            val ink = Ink((src as PagePainter).paint(0, 0f, 0f, 300f, 300f, 300, 300)!!, 1f)
+            // the picture lies 50 to 250 across and down: one half dark, the other light, whichever way round
+            val left = ink.dark(60f, 60f, 80f, 180f); val right = ink.dark(160f, 60f, 80f, 180f)
+            assertTrue("the JBIG2 picture is drawn: left $left, right $right", kotlin.math.abs(left - right) > 0.9f)
+            assertTrue("and the paper round it is white", ink.dark(5f, 100f, 30f, 100f) < 0.01f)
+        }
+        val x = File(dir, "jpx.pdf"); PdfFixtures.jpx(x)
+        DeskPdf.open(x).use { src ->
+            assertEquals("a picture stored as JPEG 2000", src.undrawn(0))
+            assertNotNull("the rest of the page is still drawn", (src as PagePainter).paint(0, 0f, 0f, 300f, 300f, 300, 300))
+            assertTrue("with its words", PageText.of(src.page(0)).text.contains("JPEG 2000"))
+        }
+    }
+
     @Test fun aPartIsDrawnAsThatPart() = inTemp { dir ->
         val f = File(dir, "lights.pdf"); PdfFixtures.typeset(f)
         DeskPdf.open(f).use { src ->

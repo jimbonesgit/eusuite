@@ -30,6 +30,9 @@ dependencies {
     implementation(libs.org.json)
     // a PDF's letters, pictures and pages (what they mean is worked out in :eubooks-core, PdfBook)
     implementation(libs.pdfbox)
+    // scanned pages stored as JBIG2 (many library scans): PDFBox's own reader for them, found by Java's picture readers
+    // at run time (Apache License 2.0, as PDFBox). JPEG 2000 has no reader we can ship; such a page says so (PdfDesk.undrawn)
+    runtimeOnly(libs.pdfbox.jbig2)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)

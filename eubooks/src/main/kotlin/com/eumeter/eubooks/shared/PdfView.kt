@@ -244,6 +244,16 @@ internal class PdfViewState(val doc: PdfDoc, private val density: Float, private
         return true
     }
 
+    /** The page's width the window's width, from the page's top: read down it, then on. Continuous reading is that already. */
+    fun fitWidth() {
+        if (doc.count == 0 || view.width <= 0) return
+        if (!paged) { zoom = 1f; pan = Offset.Zero; settle(); return }
+        val all = leafSize(leafOf(page), 1f)
+        zoom = ((view.width - 2 * edge) / all.width.coerceAtLeast(1f)).coerceIn(1f, maxZoom)
+        pan = Offset(0f, Float.MAX_VALUE / 4); zoomedAt = System.nanoTime()
+        settle()
+    }
+
     /** As close as [b] of [sheet] filling the window's width, [at] staying at its height; or back to fitted when already close. */
     fun zoomToBlock(sheet: Sheet, b: PdfBox?, at: Offset) {
         if (zoom > 1.05f) { if (paged) { zoom = 1f; pan = Offset.Zero; settle() } else zoomAt(1f, at); zoomedAt = System.nanoTime(); return }

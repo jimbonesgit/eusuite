@@ -143,6 +143,39 @@ object PdfFixtures {
         d.save(f)
     }
 
+    /**
+     * A page whose one picture is stored as JBIG2, as library scans are: 64 by 64 dots, the left half one tone and the
+     * right half the other, written here by hand because nothing on this machine writes JBIG2. The stream is the two
+     * segments a PDF holds (a page of 64 by 64, one generic region coded as a fax line is, "MMR"): the first line is
+     * a run of none of the one tone and 32 of the other, every line after it "as the line above".
+     */
+    fun jbig2(f: File) = PDDocument().use { d ->
+        val bits = StringBuilder("001" + "00110101" + "000001101010" + "1")      // line 1: horizontal, white 0, black 32; then to the line's end
+        repeat(63) { bits.append("111") }                                             // each further line: three "same as above"
+        bits.append("000000000001000000000001")                                       // the end of the fax block
+        while (bits.length % 8 != 0) bits.append('0')
+        val data = ByteArray(bits.length / 8) { k -> bits.substring(k * 8, k * 8 + 8).toInt(2).toByte() }
+        val out = java.io.ByteArrayOutputStream(); val w = java.io.DataOutputStream(out)
+        // segment 0: what the page is (type 48), 19 bytes
+        w.writeInt(0); w.writeByte(48); w.writeByte(0); w.writeByte(1); w.writeInt(19)
+        w.writeInt(64); w.writeInt(64); w.writeInt(0); w.writeInt(0); w.writeByte(0); w.writeShort(0)
+        // segment 1: one generic region at once (type 38): where it lies (17 bytes), "MMR" (1 byte), the lines
+        w.writeInt(1); w.writeByte(38); w.writeByte(0); w.writeByte(1); w.writeInt(18 + data.size)
+        w.writeInt(64); w.writeInt(64); w.writeInt(0); w.writeInt(0); w.writeByte(0); w.writeByte(1); w.write(data)
+        val im = org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject(d, java.io.ByteArrayInputStream(out.toByteArray()), org.apache.pdfbox.cos.COSName.JBIG2_DECODE, 64, 64, 1, org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray.INSTANCE)
+        val p = PDPage(PDRectangle(300f, 300f)); d.addPage(p)
+        PDPageContentStream(d, p).use { it.drawImage(im, 50f, 50f, 200f, 200f); it.say(serif, 10f, 50f, 270f, "A scan stored as JBIG2") }
+        d.save(f)
+    }
+
+    /** A page whose one picture says it is stored as JPEG 2000 (its bytes are nothing: no reader for them is shipped). */
+    fun jpx(f: File) = PDDocument().use { d ->
+        val im = org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject(d, java.io.ByteArrayInputStream(ByteArray(64) { it.toByte() }), org.apache.pdfbox.cos.COSName.JPX_DECODE, 64, 64, 8, org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
+        val p = PDPage(PDRectangle(300f, 300f)); d.addPage(p)
+        PDPageContentStream(d, p).use { it.drawImage(im, 50f, 50f, 200f, 200f); it.say(serif, 10f, 50f, 270f, "A scan stored as JPEG 2000") }
+        d.save(f)
+    }
+
     /** A novel's page, small, one column, with wide margins. No title in the file: it has only its name. */
     fun book(f: File, pages: Int = 12) = PDDocument().use { d ->
         for (n in 1..pages) { val p = PDPage(PDRectangle(360f, 576f)); d.addPage(p); PDPageContentStream(d, p).use {

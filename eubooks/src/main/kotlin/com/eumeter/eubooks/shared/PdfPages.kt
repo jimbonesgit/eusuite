@@ -165,6 +165,10 @@ internal class PdfDoc(val src: PdfSource, val id: String, private val host: Book
     private val linkCache = object : LinkedHashMap<Int, List<PdfLink>>(32, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, List<PdfLink>>?) = size > 24 }
     suspend fun links(i: Int): List<PdfLink> = synchronized(linkCache) { linkCache[i] } ?: withContext(wordLane) { (if (closed) emptyList() else runCatching { src.links(i) }.getOrDefault(emptyList())).also { synchronized(linkCache) { linkCache[i] = it } } }
     fun linksIfRead(i: Int): List<PdfLink>? = synchronized(linkCache) { linkCache[i] }
+    /** What of page [i] cannot be drawn here ([PdfSource.undrawn]); "" when all of it can. Asked once a page, with its words. */
+    private val undrawnCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    suspend fun undrawn(i: Int): String = undrawnCache[i] ?: withContext(wordLane) { (if (closed) "" else runCatching { src.undrawn(i) }.getOrNull().orEmpty()).also { undrawnCache[i] = it } }
+    fun undrawnIfRead(i: Int): String? = undrawnCache[i]
 
     /** The PDF's own bookmarks, and the pages' own numbers ("iv", "12"); read once. */
     @Volatile var outline: List<PdfMark>? = null; private set

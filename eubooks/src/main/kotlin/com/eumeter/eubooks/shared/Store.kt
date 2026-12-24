@@ -283,8 +283,13 @@ class Store(private val host: BooksHost, deviceName: String) {
     var preparing by mutableStateOf(0)
         private set
 
+    // A PDF opens as its own pages at once and waits for nothing, so it is not counted in the line over the shelf. Its
+    // flowing text is still made behind the shelf like any book's copy: its title, authors and cover on the shelf and
+    // the placing of Kindle highlights are read from it.
+    private fun shownWaiting() = waiting.values.count { !it.name.endsWith(".pdf", ignoreCase = true) }
+
     private fun wait(f: File, id: String) = synchronized(waiting) {
-        waiting.putIfAbsent(id, f); preparing = waiting.size
+        waiting.putIfAbsent(id, f); preparing = shownWaiting()
         if (worker?.isAlive != true) worker = Thread({ prepareNext() }, "eubooks-ready").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
@@ -293,7 +298,7 @@ class Store(private val host: BooksHost, deviceName: String) {
         while (true) {
             val (id, f) = synchronized(waiting) { waiting.entries.firstOrNull()?.let { it.key to it.value } ?: run { worker = null; null } } ?: return
             if (f.isFile) runCatching { prepare(f, id) }
-            val left = synchronized(waiting) { waiting.remove(id); preparing = waiting.size; waiting.size }
+            val left = synchronized(waiting) { waiting.remove(id); preparing = shownWaiting(); waiting.size }
             val now = System.currentTimeMillis()
             if (left == 0 || now - told > 1500) { told = now; libraryVersion++ }
         }
