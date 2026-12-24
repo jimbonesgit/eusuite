@@ -21,6 +21,11 @@ val eubooksPdf = tasks.register<Sync>("eubooksPdf") {
 
 kotlin {
     jvmToolchain(17)
+val madeUpZotero = tasks.register<Sync>("madeUpZotero") {
+    from("../eureferences-core/src/test/kotlin/com/eumeter/eureferences/MadeUpZotero.kt")
+    into(layout.buildDirectory.dir("made-up-zotero"))
+}
+
     // the family's desktop look: tabs shared between the apps (docs/SHARED_TABS.md §14)
     sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     // every screen and the store, the phone's too (eureferences/)
@@ -30,6 +35,8 @@ kotlin {
     sourceSets["main"].kotlin.srcDir(eubooksPdf)
 }
 
+    // the made-up Zotero folder the core's tests build, for this window's tests too (one builder, never a second)
+    sourceSets["test"].kotlin.srcDir(madeUpZotero)
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
 dependencies {
@@ -43,6 +50,8 @@ dependencies {
     implementation(libs.org.json)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    // Zotero's own folder is read here (ZoteroData): a private copy of its database, opened with the driver eumessages uses already
+    implementation("org.xerial:sqlite-jdbc:3.41.2.2")
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
     testImplementation(libs.junit)
@@ -110,7 +119,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
             // asking Zotero on this computer, and a public record when the person asks, goes through java.net.http, which the small packaged Java leaves out unless named
-            modules("java.net.http", "jdk.unsupported")
+            modules("java.net.http", "java.sql", "jdk.unsupported")
             packageName = "eureferences"
             packageVersion = "0.1.0"
             description = "eureferences — your references in one place, cited and listed in any style"

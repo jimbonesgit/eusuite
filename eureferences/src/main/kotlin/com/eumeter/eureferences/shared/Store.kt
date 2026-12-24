@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
 import com.eumeter.eureferences.About
+import com.eumeter.eureferences.FromFile
 import com.eumeter.eureferences.Compare
 import com.eumeter.eureferences.FieldCorrection
 import com.eumeter.eureferences.OnlineCheck
@@ -47,6 +48,7 @@ import com.eumeter.eureferences.StyleEdit
 import com.eumeter.eureferences.StyleFolder
 import com.eumeter.eureferences.Styles
 import com.eumeter.eureferences.WordFile
+import com.eumeter.eureferences.ZoteroData
 import com.eumeter.eureferences.ZoteroFetch
 import com.eumeter.eureferences.ZoteroLibrary
 import com.eumeter.eureferences.ZoteroLocal
@@ -98,6 +100,14 @@ interface Side {
     fun worker(name: String): Executor = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, name).apply { isDaemon = true } }
     /** An address dropped or opened may name a folder the files of an export stand in ([File.getParent]); a phone copies files in and has none. */
     fun beside(file: File): String = file.absoluteFile.parent.orEmpty()
+    /** The home under which Zotero's own folder is looked for (a computer). Null where nothing is looked for: a phone, and every test that does not say otherwise. */
+    val zoteroHome: File? get() = null
+    /** A Zotero folder named when the program was started: it goes before whatever is found. */
+    val zoteroGiven: File? get() = null
+    /** [path] shown in its folder, in the person's own file manager. */
+    fun showInFolder(path: String) { File(path).absoluteFile.parentFile?.let { open(it.toURI().toString()) } }
+    /** Whether a file is there, asked off the window's thread; a phone knows its own way ([PdfDoor]). */
+    fun isThere(path: String): Boolean = File(path).isFile
 }
 
 /**
@@ -154,13 +164,15 @@ sealed interface Place {
     /** Preprints and their published versions: what looks like a pair, and the pairs that are one work. */
     data object Versions : Place { override val slot = "versions" }
     data object Bin : Place { override val slot = "bin" }
+    /** Works that were Zotero's and that Zotero no longer has: deleted there, or in its trash. Shown only when there are some. */
+    data object Gone : Place { override val slot = "gone" }
     data class In(val folder: String) : Place { override val slot = "in.$folder" }
 }
 
 /** A column of the list on a computer. */
-enum class Col(val label: String, val sort: SortBy) { AUTHOR("Who", SortBy.AUTHOR), YEAR("Year", SortBy.YEAR), TITLE("Title", SortBy.TITLE), WHERE("Published in", SortBy.WHERE), TYPE("Kind", SortBy.TYPE), ADDED("Added", SortBy.ADDED), TAGS("Tags", SortBy.TITLE) }
+enum class Col(val label: String, val sort: SortBy) { AUTHOR("Who", SortBy.AUTHOR), YEAR("Year", SortBy.YEAR), TITLE("Title", SortBy.TITLE), WHERE("Published in", SortBy.WHERE), TYPE("Kind", SortBy.TYPE), ADDED("Added", SortBy.ADDED), TAGS("Tags", SortBy.TITLE), /** The mark of a work that has a file, as Zotero's paperclip. */ FILE("File", SortBy.FILE) }
 
-enum class SortBy { ADDED, YEAR, AUTHOR, TITLE, WHERE, TYPE }
+enum class SortBy { ADDED, YEAR, AUTHOR, TITLE, WHERE, TYPE, FILE }
 
 /** What a press on one of the document's buttons came to. */
 class DocResult(val done: List<String>, val left: List<String>, val file: File?, /** Where it went, in words. */ val where: String? = null) {
@@ -302,6 +314,30 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             ui.execute { if (why != null) carrySaid = why else { side.pdfs?.allowed = true; carrying = true; keepPref("carry-library", "true"); carrySaid = ""; carryLook() } }
         }
     }
+    /**
+     * Whether the one library can be seen here through eusync: null until asked, empty when it can, else why not in
+     * words. A phone asks eusync's hello (off the window's thread); a computer has no door to ask, and eusync there
+     * takes eureferences' folder with the record.
+     */
+    var carryCan by mutableStateOf<String?>(null); private set
+    fun askCarry() { val door = side.pdfs; if (door == null) { carryCan = ""; return }
+        work.execute { val why = runCatching { door.libraryReady() }.getOrElse { "eusync did not answer. Open it once, then look here again." }; ui.execute { carryCan = why ?: "" } } }
+    /**
+     * How the carried library stands, for the foot of the folders: what came last and when, and what was changed here
+     * that another device has not said it has. Only what the other devices' own lines say: nothing is called carried on
+     * this device's word alone.
+     */
+    fun carryLine(): List<String> {
+        if (!carrying) return emptyList()
+        fun day(at: String) = at.take(16).replace('-', '/').replace('T', ' ')
+        val out = ArrayList<String>()
+        out += carryNews?.let { "Last brought ${day(it.at)}" } ?: if (carryDevices.isEmpty()) "Nothing has come from another device yet" else "Nothing new has come"
+        val behind = carryDevices.filter { it.waiting > 0 }
+        if (behind.isNotEmpty()) out += behind.joinToString("; ") { "${if (it.waiting == 1) "1 change" else "${it.waiting} changes"} made here ${if (it.waiting == 1) "has" else "have"} not reached ${it.name} yet" }
+        else if (carryDevices.isNotEmpty()) out += carryDevices.joinToString(", ") { it.name } + (if (carryDevices.size == 1) " says it has" else " say they have") + " everything changed here"
+        if (carrySaid.isNotEmpty()) out += carrySaid
+        return out
+    }
     /** One round: what was changed here is written for the other devices, and what they wrote is put in place. Asked now and then while the window is open. */
     fun carryLook() { if (!carrying) return; work.execute {
         val s = shelf ?: return@execute
@@ -341,14 +377,17 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // a link made or split changes no row, and what is asked about changes with it
         val fresh = now.size != last.size || now.any { last[it.id] !== it } || a.versions != lastVersions || a.apart != lastApart; last = now.associateBy { it.id }; lastVersions = a.versions; lastApart = a.apart
         val b = s.bin(); val by = HashMap<String, Int>(); val used = HashMap<String, Int>()
+        val goneNow = s.goneFromZotero().mapTo(HashSet()) { it.id }
         val inside = s.versions().associate { it.preprint.id to it.published.id }
         for (r in now) { for (t in r.about.tags) used[t.name] = (used[t.name] ?: 0) + 1; for (f in r.about.folders) by[f] = (by[f] ?: 0) + 1 }
         for (f in a.folders) if (f.find != null) { val t = Placed.test(f, a, false); by[f.id] = now.count { t(it.placed) } }
         ui.execute {
             rows = now; arrangement = a; bin = b; counts = by; uses = used; if (folded != inside) folded = inside; ready = true
+            if (gone != goneNow) gone = goneNow; byId = now.associateBy { it.id }
             (place as? Place.In)?.let { p -> if (a.folder(p.folder) == null) place = Place.All }
             if (tags.any { it !in used }) tags = tags.filter { it in used }.toSet()
             then()
+            if (fresh) lookFiles()
         }
         if (fresh) {
             // after the list is up: what search reads is folded once, and the doubles are looked for
@@ -391,7 +430,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var reading by mutableStateOf<Reading?>(null); private set
     var readAsked by mutableStateOf(0); private set
     /** Whether [f] can be read here, and not only handed to another program. */
-    fun reads(f: Linked): Boolean = side.pdf != null && f.name.endsWith(".pdf", ignoreCase = true)
+    fun reads(f: Linked): Boolean = side.pdf != null && f.pdf
 
     // ── a PDF on the phone, when asked for (nothing comes by itself) ──────
 
@@ -445,7 +484,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private var bringGo: java.util.concurrent.atomic.AtomicBoolean? = null
     private val bringAside by lazy { side.worker("bring") }
     private fun own(f: Linked) = File(f.path).absoluteFile.parentFile == ownPdfs.absoluteFile
-    private fun linkedPdfs() = rows.flatMap { r -> r.about.files.filter { it.name.endsWith(".pdf", ignoreCase = true) }.map { r.id to it } }
+    private fun linkedPdfs() = rows.flatMap { r -> r.about.files.filter { it.pdf }.map { r.id to it } }
 
     /** Counts and weighs; the files are looked at, not read. */
     fun planPdfs() { if (side.phone) return; val mine = linkedPdfs(); bringAside.execute {
@@ -516,7 +555,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val opener = side.pdf ?: return; if (!deep) return
         val words = Placed.split(query); if (words.isEmpty()) { deepHits = "" to emptySet(); return }
         val go = {
-            val mine = rows.flatMap { r -> r.about.files.filter { it.hash.isNotEmpty() && it.name.endsWith(".pdf", ignoreCase = true) }.map { r.id to it } }
+            val mine = rows.flatMap { r -> r.about.files.filter { it.hash.isNotEmpty() && it.pdf }.map { r.id to it } }
             wordsAside.execute {
                 val kept = PdfWords(dir) { f, t -> SafeFile.writeText(f, t) }
                 val todo = mine.filter { !kept.has(it.second.hash) }.distinctBy { it.second.hash }
@@ -551,7 +590,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         work.execute {
             val s = shelf ?: return@execute
             try {
-                val lent = ArrayList<PdfLend.Lent>(); val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.name.endsWith(".pdf", ignoreCase = true) }.map { i.id to it } }
+                val lent = ArrayList<PdfLend.Lent>(); val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.pdf }.map { i.id to it } }
                 for ((n, x) in all.withIndex()) {
                     val (id, f) = x; val file = File(f.path); if (!file.isFile) continue
                     val size = file.length(); var hash = f.hash
@@ -800,7 +839,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     /** Every group of doubles at once, each into the one with the most in it: one change, taken back whole. */
     fun mergeAll() { val groups = doubles; act("Merging…", "${groups.size} groups merged") { s -> s.mergeAll(groups.map { g -> val best = g.maxBy { it.item.csl.size }; best.id to g.map { it.id }.filter { it != best.id } }, now()) } }
-    fun row(id: String): Row? = rows.firstOrNull { it.id == id }
+    fun row(id: String): Row? = byId[id]
+    private var byId by mutableStateOf<Map<String, Row>>(emptyMap())
     /** Works with every word of [q], wherever they stand. */
     fun found(q: String): List<Row> { val w = Placed.split(q); return if (w.isEmpty()) rows else rows.filter { it.placed.says(w) } }
 
@@ -862,17 +902,18 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private fun heldAll(p: Place): List<Row> = when (p) {
         Place.Versions -> emptyList()
         Place.All -> rows
-        Place.Recent -> rows.take(RECENT)
+        Place.Recent -> rows.sortedByDescending { it.item.added }.take(RECENT)
         Place.Loose -> rows.filter { it.about.folders.isEmpty() }
         Place.Notes -> emptyList()
         Place.Doubles -> doubles.flatten()
         Place.Bin -> emptyList()
+        Place.Gone -> rows.filter { it.id in gone }
         is Place.In -> arrangement.folder(p.folder)?.let { f -> val t = Placed.test(f, arrangement, below); rows.filter { t(it.placed) } } ?: emptyList()
     }
     /** A folder also shows the works of the folders inside it. */
     var below by mutableStateOf(Json.text(kept["below"]) == "true"); private set
     fun showBelow(on: Boolean) { below = on; keepPref("below", on.toString()) }
-    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Notes -> "Notes on their own"; Place.Doubles -> "Duplicates"; Place.Versions -> "Preprints and their published versions"; Place.Bin -> "Bin"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
+    fun name(p: Place): String = when (p) { Place.All -> "All works"; Place.Recent -> "Recently added"; Place.Loose -> "In no folder"; Place.Notes -> "Notes on their own"; Place.Doubles -> "Duplicates"; Place.Versions -> "Preprints and their published versions"; Place.Bin -> "Bin"; Place.Gone -> "No longer in Zotero"; is Place.In -> arrangement.folder(p.folder)?.name ?: "" }
 
     // ── what is remembered of the screens ────────────────────────────────
 
@@ -881,8 +922,13 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun fold(id: String) { shut = if (id in shut) shut - id else shut + id; keepPref("shut", shut.joinToString(" ")) }
     /** The columns of the list on a computer, by place; the last chosen anywhere is the start for a place not set yet. */
     fun columns(p: Place): List<Col> = (Json.text(kept["columns." + p.slot]).ifEmpty { Json.text(kept["columns"]) }).split(' ').mapNotNull { c -> Col.entries.firstOrNull { it.name == c } }.ifEmpty { listOf(Col.AUTHOR, Col.YEAR, Col.TITLE, Col.WHERE) }
+        // the mark of a file came later than the columns people had chosen: it joins them once, and can be taken off like any other
+        .let { l -> if (Col.FILE in l || Json.text(kept["columns-file"]).isNotEmpty()) l else l + Col.FILE }
     var columnsTurn by mutableStateOf(0); private set
-    fun takeColumns(p: Place, c: List<Col>) { val v = c.joinToString(" ") { it.name }; keepPref("columns." + p.slot, v); keepPref("columns", v); columnsTurn++ }
+    fun takeColumns(p: Place, c: List<Col>) { val v = c.joinToString(" ") { it.name }; keepPref("columns." + p.slot, v); keepPref("columns", v); keepPref("columns-file", "1"); columnsTurn++ }
+    /** How wide each column is, as the person dragged it: a share for those that stretch, dp for the rest. Remembered for all places. */
+    fun width(c: Col): Float = Json.text(kept["width." + c.name]).toFloatOrNull() ?: 0f
+    fun takeWidth(c: Col, w: Float) { keepPref("width." + c.name, w.toString()); columnsTurn++ }
 
     /** [ids] (null: everything) as a file for another program, or whole for eureferences elsewhere. */
     fun export(ids: Set<String>?, kind: Out = Out.EVERYTHING, named: String? = null) {
@@ -906,8 +952,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // a preprint kept inside its published version is found by its own words too (its DOI, its server), and shown as that version
         val some = asOne(if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) })
         val up = when (sort) {
-            // [rows] are newest first, and works that came together keep the order they had
-            SortBy.ADDED -> return if (ascending) some.reversed() else some
+            // by the day each was added (in Zotero, for what came from there); works of one moment keep the order they came in
+            SortBy.ADDED -> return if (ascending) some.asReversed().sortedBy { it.item.added } else some.sortedByDescending { it.item.added }
+            SortBy.FILE -> compareBy { if (it.about.files.isEmpty()) 1 else 0 }
             SortBy.YEAR -> compareBy<Row> { it.work.year ?: Int.MIN_VALUE }
             SortBy.AUTHOR -> compareBy { it.who }
             SortBy.TITLE -> compareBy { it.titled }
@@ -982,10 +1029,160 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         if (other.isNotEmpty()) { importAsked++; fromFiles(other) }
     }
 
+    // ── files dropped on the list ────────────────────────────────────────
+
+    private fun libraryFile(f: File) = f.extension.lowercase() in setOf("bib", "bibtex", "ris", "json", "rdf", "csl", "docx", "enw", "nbib", "txt")
+    /** Files dropped on a work: each is linked to it where it stands; nothing is copied or moved. A library file among them is brought in as one. */
+    fun dropOn(id: String, files: List<File>) {
+        val (lib, plain) = files.filter { it.isFile }.partition(::libraryFile)
+        val r = row(id)
+        if (r != null) { for (f in plain) link(id, f.absolutePath, f.name)
+            if (plain.isNotEmpty()) chips.say((if (plain.size == 1) "“${plain[0].name}” is" else "${plain.size} files are") + " linked to “${r.work.title.take(60)}”, and stay${if (plain.size == 1) "s" else ""} where ${if (plain.size == 1) "it is" else "they are"}") }
+        if (lib.isNotEmpty()) handed(lib)
+    }
+    /**
+     * Files dropped on the list, between its works, or on a folder: a library file (.bib, .ris, .json, .rdf) is brought in;
+     * any other becomes a new work with the file linked to it, made by rule from the file alone ([FromFile]) and put into
+     * [folder] when that is a folder of the person's own. Nothing is asked of anybody and the file stays where it is.
+     */
+    fun dropNew(files: List<File>, folder: String?) {
+        val (lib, plain) = files.filter { it.isFile }.partition(::libraryFile)
+        if (lib.isNotEmpty()) handed(lib)
+        if (plain.isEmpty()) return
+        val into = folder?.takeIf { f -> arrangement.folder(f).let { it != null && it.find == null } }
+        run(if (plain.size == 1) "Reading ${plain[0].name}…" else "Reading ${plain.size} files…") { s ->
+            val made = ArrayList<String>()
+            for (f in plain) {
+                val pdf = if (f.extension.equals("pdf", true)) runCatching { side.pdf?.open(f) }.getOrNull() else null
+                val csl = try { FromFile.csl(f.name, pdf?.title.orEmpty(), pdf?.author.orEmpty(), pdf?.let { p -> runCatching { (0 until minOf(2, p.pageCount)).joinToString(" ") { i -> p.page(i).glyphs.joinToString("") { it.text } } }.getOrDefault("") }.orEmpty()) } finally { runCatching { pdf?.close() } }
+                val i = s.keepCsl(null, csl, now(), About(folders = listOfNotNull(into), files = listOf(Linked(f.absolutePath, f.name))))
+                made += i.id
+            }
+            show { lookFiles(); chips.say((if (made.size == 1) "1 new work" else "${made.size} new works") + " from ${if (made.size == 1) "the file" else "the files"}, by what ${if (made.size == 1) "it says" else "they say"} of ${if (made.size == 1) "itself" else "themselves"}. Check ${if (made.size == 1) "it" else "them"}: a file often knows little.")
+                made.singleOrNull()?.let { droppedNew = it } }
+        }
+    }
+    /** The work the last drop made, for the window to open; taken once. */
+    var droppedNew by mutableStateOf<String?>(null)
+
+    // ── Zotero's own folder (docs/EUREFERENCES.md "Zotero's folder"; core [ZoteroData]) ──
+
+    /** Where the person's Zotero keeps its library, once looked for: found by rule, or chosen by them. Only ever read. */
+    var zoteroPlace by mutableStateOf<ZoteroData.Place?>(null); private set
+    var zoteroLooked by mutableStateOf(false); private set
+    /** When Zotero's folder was last read, as 2026-12-23T10:20:30Z; empty when never. */
+    var zoteroReadAt by mutableStateOf(Json.text(kept["zotero-read-at"])); private set
+    /** What that reading came to, in words. */
+    var zoteroSaid by mutableStateOf(Json.text(kept["zotero-said"])); private set
+    /** What it left where it is (the trash, saved searches, files not on this computer), and the fields of the person's that stand against a change in Zotero. */
+    var zoteroLeft by mutableStateOf<List<String>>(emptyList()); private set
+    var zoteroYours by mutableStateOf<List<String>>(emptyList()); private set
+    var zoteroReading by mutableStateOf(false); private set
+    /** Why Zotero's folder could not be read, as the sentence to pass on; null when it could. */
+    var zoteroProblem by mutableStateOf<String?>(null); private set
+    /** Works that were Zotero's and are no longer there. */
+    var gone by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Linked files that are not on this device, by path: looked at off the window's thread ([lookFiles]). */
+    var away by mutableStateOf<Set<String>>(emptySet()); private set
+    private val zoteroAside by lazy { side.worker("zotero") }
+
+    private fun zoteroFind(): ZoteroData.Place? {
+        val home = side.zoteroHome; val found = if (home == null) emptyList() else runCatching { ZoteroData.places(home) }.getOrDefault(emptyList())
+        val base = found.firstOrNull { it.base.isNotEmpty() }?.base.orEmpty()
+        side.zoteroGiven?.let { g -> return found.firstOrNull { it.dir == runCatching { g.canonicalFile }.getOrDefault(g) } ?: ZoteroData.Place(g, "the folder named when eureferences was started", base) }
+        if (home == null) return null
+        val chosen = Json.text(kept["zotero-dir"])
+        if (chosen.isNotEmpty() && File(chosen, "zotero.sqlite").isFile) return found.firstOrNull { it.dir.path == chosen } ?: ZoteroData.Place(File(chosen), "the folder you chose", base)
+        return found.firstOrNull()
+    }
+
+    /**
+     * Once the library is open: Zotero's folder is looked for. A library that already holds works of Zotero's is brought
+     * up to date from it at once, when Zotero's database changed since the last reading: that is the person's own choice
+     * of before, carried on, and what repairs a library an older build brought in. A library with nothing of Zotero's in
+     * it reads nothing until the person presses the button.
+     */
+    private fun zoteroStart() {
+        if (side.phone || (side.zoteroHome == null && side.zoteroGiven == null)) { ui.execute { zoteroLooked = true }; return }
+        val has = shelf?.hasZoteroWorks() ?: return
+        zoteroAside.execute {
+            val p = zoteroFind()
+            ui.execute { zoteroPlace = p; zoteroLooked = true }
+            if (p != null && p.there && has && Json.text(kept["zotero-auto"]) != "false" && ZoteroData.stamp(p) != Json.text(kept["zotero-stamp"])) zoteroRead(p, quiet = true)
+        }
+    }
+    /** "Read Zotero when eureferences starts", for a library that came from Zotero; on until switched off. */
+    var zoteroAuto by mutableStateOf(Json.text(kept["zotero-auto"]) != "false"); private set
+    fun zoteroAuto(on: Boolean) { zoteroAuto = on; keepPref("zotero-auto", on.toString()) }
+    /** What a work dragged out of the window is: its entry as the list writes it (as Zotero does), or its citation as it stands in a text. */
+    var dragCites by mutableStateOf(Json.text(kept["drag-cites"]) == "true"); private set
+    fun dragCites(on: Boolean) { dragCites = on; keepPref("drag-cites", on.toString()) }
+    /** The works as they leave the window under the mouse ([dragCites]); a style with no list gives the citation. */
+    fun dragged(works: List<Work>): Pair<String, String?> {
+        if (!dragCites && style.listed) { val l = listOf(works); if (l.isNotEmpty()) return l.joinToString("\n") { it.text } to html(l, style.style.hanging) }
+        val c = cited(works.map { CslHand.Said(it) })
+        return CslHand.plain(c) to c.html().ifEmpty { null }
+    }
+
+    /** On [zoteroAside]: the folder is copied and read there, and what it holds is put into the library on the library's own thread. */
+    private fun zoteroRead(p: ZoteroData.Place, quiet: Boolean) {
+        ui.execute { zoteroReading = true; zoteroProblem = null; if (!quiet) { busy = "Reading your Zotero library…"; brought = null; problem = null } }
+        fun failed(why: String) = ui.execute { zoteroReading = false; zoteroProblem = why; if (!quiet) { busy = null; problem = why } }
+        val r = try { ZoteroData.read(p, File(dir, "zotero-read")) { w -> ui.execute { if (!quiet && busy != null) busy = w } } }
+            catch (e: ZoteroData.Unreadable) { failed(e.message.orEmpty()); return }
+            catch (e: Throwable) { failed("Zotero's folder could not be read (${e.javaClass.simpleName}${e.message?.let { m -> ": $m" }.orEmpty()}). Nothing was changed, in Zotero or here."); return }
+        work.execute {
+            try {
+                val s = shelf ?: return@execute
+                lastBrought = r.gathered
+                val b = s.bringIn(r.gathered, now(), false, if (quiet) "" else into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
+                val at = now(); val words = if (b.change == null && b.added == 0 && r.works > 0) "Nothing new in Zotero since the last reading." else b.words()
+                show {
+                    if (!quiet) brought = b else if (b.change != null) chips.say("Zotero was read again: " + words.removeSuffix("."))
+                    zoteroReadAt = at; zoteroSaid = words; zoteroLeft = b.left; zoteroYours = b.yours
+                    keepPref("zotero-read-at", at); keepPref("zotero-said", words); keepPref("zotero-stamp", r.stamp); lookFiles()
+                }
+            } catch (e: Throwable) { failed("What Zotero's folder holds could not be put into the library (${e.javaClass.simpleName}${e.message?.let { m -> ": $m" }.orEmpty()}). Nothing was changed.") }
+            finally { ui.execute { zoteroReading = false; if (!quiet) busy = null } }
+        }
+    }
+    /** "Read my Zotero library" and "Read Zotero again": by the person's press. */
+    fun readZotero() { val p = zoteroPlace ?: return; if (zoteroReading || damaged != null) return; zoteroReading = true; zoteroAside.execute { zoteroRead(p, quiet = false) } }
+    /** Zotero's folder chosen by hand: the person points at its `zotero.sqlite`. Nothing is read until they press. */
+    fun chooseZotero() = side.pickFiles("Choose the file zotero.sqlite in your Zotero folder", false) { l ->
+        val f = l.firstOrNull() ?: return@pickFiles; val d = if (f.isDirectory) f else f.absoluteFile.parentFile
+        if (d == null || !File(d, "zotero.sqlite").isFile) { zoteroProblem = "There is no zotero.sqlite in ${d?.path ?: f.path}: that is not a Zotero folder. Nothing was read."; return@pickFiles }
+        keepPref("zotero-dir", d.path); zoteroProblem = null
+        zoteroAside.execute { val p = zoteroFind(); ui.execute { zoteroPlace = p; zoteroLooked = true } }
+    }
+    /** When Zotero was last read, as the person reads a time: 2026/12/23 10:42. */
+    fun zoteroWhen(): String = runCatching { java.time.Instant.parse(zoteroReadAt).atZone(java.time.ZoneId.systemDefault()).let { "%04d/%02d/%02d %02d:%02d".format(it.year, it.monthValue, it.dayOfMonth, it.hour, it.minute) } }.getOrDefault("")
+
+    /** Which linked files are not on this device: asked of the disk off the window's thread, after the list is up and after a reading. */
+    fun lookFiles() { val paths = rows.flatMap { r -> r.about.files.map { it.path } }.filter { !it.startsWith("http://") && !it.startsWith("https://") && !it.startsWith("content:") }
+        if (side.phone) return
+        zoteroAside.execute { val not = paths.filterTo(HashSet()) { !side.isThere(it) }; ui.execute { if (away != not) away = not } } }
+
+    /** The file of a work that a double click or Enter opens: its first PDF that is here, else its first file that is, else its first. */
+    fun mainFile(r: Row): Linked? { val l = r.about.files.filter { !it.path.startsWith("http") }; return l.firstOrNull { it.pdf && it.path !in away } ?: l.firstOrNull { it.path !in away } ?: l.firstOrNull() }
+    /** Why [f] cannot be opened here, in words; null when it is there. */
+    fun whyAway(f: Linked): String? = when {
+        f.path.startsWith("http://") || f.path.startsWith("https://") -> null
+        // what [lookFiles] found, off the window's thread: the disk is not asked while a page is drawn
+        f.path !in away -> null
+        f.from.startsWith("zotero/") && (File.separator + "storage" + File.separator) in f.path -> "This file has not been downloaded from Zotero's sync onto this computer. In Zotero, open the work's file once (or Sync), then read Zotero again here."
+        f.path.startsWith("attachments:") -> "Zotero keeps this file under its base folder for linked files, and that folder is not set on this computer (Zotero, Settings, Advanced, Files and Folders)."
+        else -> "This file is not where it was linked: ${f.path}"
+    }
+    /** Opens [f] in the person's own program for it (never one of ours by force): a file, or a link's page. Says why when it cannot. */
+    fun openOwn(f: Linked) { if (f.path.startsWith("http://") || f.path.startsWith("https://")) side.open(f.path) else { val why = whyAway(f); if (why != null) chips.say(why) else if (!side.openFile(f.path)) chips.say("This file is not where it was linked: ${f.path}") } }
+    /** A double click or Enter on a work: its main file in the person's own program; a work with no file says so and opens nothing else. */
+    fun openMain(r: Row) { val f = mainFile(r); if (f == null) chips.say("This work has no file. Drop a PDF on it to link one.") else openOwn(f) }
+
     // last: everything above has its first value by then
     init {
         work.execute {
-            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show(); first }
+            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show { lookFiles() }; first; zoteroStart() }
             catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
         }
     }

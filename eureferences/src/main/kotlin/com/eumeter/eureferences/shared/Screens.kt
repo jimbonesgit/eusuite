@@ -227,11 +227,19 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             val folders = store.arrangement.tree().filter { it.first.find == null }
             if (folders.isNotEmpty()) Pick("Put what comes in into", listOf("" to "no folder of mine") + folders.map { (f, d) -> f.id to "   ".repeat(d) + f.name }, store.into.takeIf { i -> folders.any { it.first.id == i } } ?: "", about = "Folders it brings with it come too.") { store.into = it }
             if (!store.side.phone) {
-            EuSection("From Zotero", "Zotero has to be open on this computer. Its folders, tags, notes, related works and links to files come with the works. It is read, never changed. Do this again whenever you like: only what is new or different there comes in, and how you arranged things here stays.")
-            FilledTonalButton({ store.fromZotero() }, enabled = free) { EuLabel("Read my Zotero library") }
+            ZoteroPart(store, free)
             HorizontalDivider()
             }
-            EuSection("From a file", "What Zotero, Mendeley, EndNote or a database exports: BibTeX and BibLaTeX (.bib), CSL JSON (.json), RIS (.ris) or Zotero RDF (.rdf). Of these only Zotero RDF and eureferences’ own file carry folders. " +
+            // a phone: the library on the computer, seen here, comes before a file, which is a copy made once
+            if (store.side.phone && !store.carrying) {
+                LaunchedEffect(Unit) { store.askCarry() }
+                EuSection("From your computer, through eusync", "One library on both devices: the folders, tags and notes of the library on your computer are here as they are there, and what you change on either is on the other. Works you already have here are not added twice: a work that is in both is one, and what you changed here is kept. The PDFs stay on the computer until you ask for one.")
+                val why = store.carryCan
+                if (!why.isNullOrEmpty()) SelectionContainer { Quiet(why) }
+                FilledTonalButton({ store.carry(true); back() }, enabled = free && why == "") { EuLabel("See my library here") }
+                HorizontalDivider()
+            }
+            EuSection("From a file", (if (store.side.phone) "A copy made once: it does not follow what is changed later on the computer. " else "") + "What Zotero, Mendeley, EndNote or a database exports: BibTeX and BibLaTeX (.bib), CSL JSON (.json), RIS (.ris) or Zotero RDF (.rdf). Of these only Zotero RDF and eureferences’ own file carry folders. " +
                 if (store.side.phone) "Your library from the computer: there, the gear, Export the library, eureferences, then open that file here, folders and all. Again later, only what is new or different comes in." else "You can also drop it on this window.")
             FilledTonalButton({ store.side.pickFiles("Choose library files", true) { store.fromFiles(it) } }, enabled = free) { EuLabel("Choose a file") }
             HorizontalDivider()
@@ -260,6 +268,39 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * FROM ZOTERO, on a computer: Zotero's own folder, found by rule and shown before anything is read, or chosen by hand.
+ * A copy of its database is read; the folder is never written to, and Zotero may be open. The older way, asking the
+ * Zotero that is running, stays as the second way.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ZoteroPart(store: Store, free: Boolean) {
+    val p = store.zoteroPlace; val read = store.zoteroReadAt.isNotEmpty()
+    EuSection("From Zotero", "Your whole Zotero library: its collections as folders, nested as they are, with tags, notes, related works and the PDFs and other files of each work, which stay where Zotero keeps them. eureferences reads a copy of Zotero's database out of Zotero's own folder. Zotero can be open or closed, and nothing in its folder is ever changed. Read it again whenever you like: what is new or different in Zotero comes in, what you changed here stays, and nothing comes in twice.")
+    when {
+        !store.zoteroLooked -> Quiet("Looking for Zotero's folder…")
+        p == null -> Quiet("No Zotero folder was found on this computer. Looked for: the folder Zotero's own settings name, Zotero in your home folder, and where Flatpak and Snap put it. If yours is somewhere else, choose it.")
+        else -> { Copied(store, "Zotero's folder, found as ${p.how}", { store.copy(p.dir.path, "Folder") }) { Text(p.dir.path, style = MaterialTheme.typography.bodyLarge) }
+            if (!p.there) Quiet("There is no zotero.sqlite in it, so there is nothing to read there.") }
+    }
+    if (read) SelectionContainer { Quiet("Last read ${store.zoteroWhen()}. ${store.zoteroSaid}") }
+    store.zoteroProblem?.takeIf { it != store.problem }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ store.readZotero() }, enabled = free && p?.there == true && !store.zoteroReading) { EuLabel(if (read) "Read Zotero again" else "Read my Zotero library") }
+        TextButton({ store.chooseZotero() }, enabled = free) { EuLabel(if (p == null) "Choose Zotero's folder…" else "Choose another folder…") }
+    }
+    if (store.zoteroYours.isNotEmpty()) { Quiet("Kept as you changed it here, where Zotero now says something else:"); for (l in store.zoteroYours.take(40)) SelectionContainer { Quiet(l) }
+        if (store.zoteroYours.size > 40) Quiet("And ${store.zoteroYours.size - 40} more.") }
+    if (store.brought == null) for (l in store.zoteroLeft) SelectionContainer { Quiet(l) }
+    var more by remember { mutableStateOf(false) }
+    TextButton({ more = !more }) { EuLabel(if (more) "Fewer ways" else "Another way: ask the Zotero that is open") }
+    if (more) {
+        Quiet("Zotero has to be open on this computer, with “Allow other applications on this computer to communicate with Zotero” switched on in its Settings, Advanced. It is asked for the same library over a connection that never leaves this computer. Files that Zotero keeps in its own storage come more surely by the folder above.")
+        TextButton({ store.fromZotero() }, enabled = free) { EuLabel("Ask the open Zotero") }
     }
 }
 
@@ -332,7 +373,7 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             EuSettingAnchor("Language") { Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) } }
             EuSettingAnchor("When a preprint has been published") { com.eumeter.look.EuSwitchRow("When a preprint has been published", store.preferPublished, { store.preferPublished(it) }, about = "A document that cites a preprint is told of its published version, citation by citation, and nothing is changed until you say so. Off: a preprint is cited as the preprint. One work can be set the other way under “Preprints and their published versions”.") }
         },
-        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), EuSetting("The same library on your devices", "sync eusync phone computer carry devices same conflict"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
+        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), EuSetting("Zotero", "zotero read again start collections folder"), EuSetting("The same library on your devices", "sync eusync phone computer carry devices same conflict"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
             EuSettingAnchor("Where it is kept") {
                 Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. Folders, tags, notes and links stand in arrangement.json beside it, what you deleted in bin.json, and what Zotero last said in brought.json.") } }
             }
@@ -340,6 +381,17 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             EuSettingAnchor("Export the library") { Column { for (o in com.eumeter.eureferences.Out.entries) EuNavRow("Export: " + o.label, { store.export(null, o) }, about = o.about) } }
             Spacer(Modifier.height(8.dp))
             EuSettingAnchor("The same library on your devices") { CarryPart(store) }
+            // a computer only: Zotero's own folder, read again by itself for a library that came from it
+            if (!store.side.phone) EuSettingAnchor("A work dragged out of the window") {
+                com.eumeter.look.EuSwitchRow("Dragged out, a work is its citation in the text", store.dragCites, { store.dragCites(it) },
+                    about = "Off: a work dragged into a document, a mail or a note arrives as its full entry, as the list of works writes it in the style that is set (Zotero does the same). On: it arrives as it is cited in a sentence, such as (Okafor & Ferreira, 2024).")
+            }
+            Spacer(Modifier.height(8.dp))
+            if (!store.side.phone) EuSettingAnchor("Zotero") {
+                com.eumeter.look.EuSwitchRow("Read Zotero again when eureferences opens", store.zoteroAuto, { store.zoteroAuto(it) },
+                    about = "For a library that came from Zotero: when Zotero's database has changed since the last reading, it is read again as eureferences opens, so what you add or change in Zotero is here too. Zotero is only ever read. Off, it is read when you press “Read again” at the foot of the folders, or on Bring in." +
+                        (store.zoteroPlace?.let { "\nZotero's folder: ${it.dir.path}" } ?: "") + (if (store.zoteroReadAt.isNotEmpty()) "\nLast read ${store.zoteroWhen()}." else ""))
+            }
             Spacer(Modifier.height(8.dp))
             if (store.side.phone) EuSettingAnchor("PDFs on this phone") {
                 val here = store.pdfs.filterValues { it is PdfAt.Here }; val total = here.values.sumOf { (it as PdfAt.Here).size }
@@ -380,7 +432,7 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
         EuSettingsGroup("about", "About", "What it reaches, and what it never does.", Icons.Outlined.Info, listOf(EuSetting("No internet", "network offline privacy zotero"))) {
             EuSettingAnchor("No internet") {
                 Column { Text("No internet", style = MaterialTheme.typography.bodyMedium)
-                    Quiet((if (store.side.phone) "eureferences has no internet on this phone, and asks for no permission. " else "eureferences asks your own Zotero on this computer, when you press “Read my Zotero library”. Beyond this computer it asks only when you press “Check online” and then “Ask”, after showing to whom and every address that is sent. ") + "Opening a work's page in the browser is the browser's doing. Citations are matched by rules, and what is not sure is left for you.") }
+                    Quiet((if (store.side.phone) "eureferences has no internet on this phone, and asks for no permission. " else "eureferences reads your own Zotero's folder on this computer, and changes nothing in it. Beyond this computer it asks only when you press “Check online” and then “Ask”, after showing to whom and every address that is sent. ") + "Opening a work's page in the browser is the browser's doing. Citations are matched by rules, and what is not sure is left for you.") }
             }
         },
     ), pages, onBack = back)

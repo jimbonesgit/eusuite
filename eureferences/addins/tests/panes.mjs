@@ -177,6 +177,35 @@ try {
   check('Word: the added style still there after the pane is opened again', await ev(`document.querySelector('.eu-style').textContent`) === 'Braces');
   await ev(`window.euPane.choose('')`);
 
+  // a preprint cited live, and a library that knows what it became: said in the check, and changed only by the press
+  {
+    const who = [{ family: 'Ferreira', given: 'Ana' }];
+    const pre = { id: 'pre', type: 'article', title: 'Salt marsh breathing at night', author: who, issued: { 'date-parts': [[2023, 4]] }, publisher: 'bioRxiv', DOI: '10.1101/2023.04.01.535000', genre: 'Preprint', note: 'Published as: 10.5555/jcm.2024.0345' };
+    const pub = { id: 'pub', type: 'article-journal', title: 'Salt marsh breathing at night', author: who, issued: { 'date-parts': [[2024, 6]] }, 'container-title': 'Journal of Coastal Methods', volume: '12', page: '45-67', DOI: '10.5555/jcm.2024.0345' };
+    // first the library as it was before the article came out: the preprint alone, cited
+    await ev(`window.euPane.useLibrary('before.json', ${q(JSON.stringify([pre]))}, false); fakeWord.load(${q(['Marshes breathe at night.'])}); window.euPane.choose('apa')`);
+    await ev(`(async () => { await Word.run(async ctx => { ctx.document.body.search('night').items[0].select('End'); }); })()`);
+    await press('Cite'); await type('.eu-q', 'salt marsh');
+    await until(`document.querySelectorAll('.eu-list .eu-item').length === 1`, 'the preprint found');
+    await press('Cite at the cursor');
+    await until(`Object.keys(fakeWord.fields).length === 1`, 'the preprint cited');
+    const was = await ev(`fakeWord.fieldText(+Object.keys(fakeWord.fields)[0])`);
+    check('Word: the preprint cited live', was === '(Ferreira, 2023)', was);
+    // then the library with the article in it
+    await ev(`window.euPane.useLibrary('after.json', ${q(JSON.stringify([pre, pub]))}, false); window.euPane.choose('apa')`);
+    await press('Check'); await press('Check the document');
+    await until(`!!window.euPane.state.results`, 'the check with a preprint');
+    check('Word: the check counts the live citation of a published preprint', await ev(`window.euPane.state.results.preprintCitations`) === 1, JSON.stringify(await ev(`window.euPane.state.results`)).slice(0, 400));
+    check('Word: and names it among the findings', (await findings()).some(f => f.kind === 'PREPRINT_CITED_LIVE'), JSON.stringify(await findings()));
+    check('Word: nothing changed by the check alone', await ev(`fakeWord.fieldText(+Object.keys(fakeWord.fields)[0])`) === was);
+    await press('Cite the published versions');
+    await until(`document.getElementById('eu-pane').innerText.includes('the published version.')`, 'the publish button to say what it did');
+    const f = await ev(`(() => { const id = Object.keys(fakeWord.fields)[0]; return [fakeWord.fields[id].code, fakeWord.fieldText(+id), Object.keys(fakeWord.fields).length]; })()`);
+    check('Word: the press points the live citation at the published version', f[1] === '(Ferreira, 2024)' && f[0].includes('10.5555/jcm.2024.0345') && !f[0].includes('10.1101/2023.04.01.535000') && f[2] === 1, JSON.stringify(f));
+    check('Word: the words around it as they were', (await ev(`fakeWord.all()`)).startsWith('Marshes breathe at night'), await ev(`fakeWord.all()`));
+    check('Word: and the pane says how many', (await paneText()).includes('1 citation of 1 preprint now cites the published version.'), await paneText());
+  }
+
   // forgetting the library
   await ev(`window.scrollTo(0, 0)`);
   await press('Forget');

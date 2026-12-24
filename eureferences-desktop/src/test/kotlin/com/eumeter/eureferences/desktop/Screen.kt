@@ -41,8 +41,26 @@ internal class Screen(val s: Store, val w: Int, val h: Int, val k: Float = 1f, d
         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx }).apply { setContent { EuFamily(dark) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ReferencesApp(s, backs) } } } }
     private fun draw() { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }
     fun pump(n: Int = 40) = repeat(n) { draw(); Thread.sleep(3); t += 16 }
+    /** One frame and nothing else, for timing: how long the window takes to draw what was just asked of it, in milliseconds. */
+    fun frame(): Double { val a = System.nanoTime(); draw(); t += 16; return (System.nanoTime() - a) / 1e6 }
+    private val keySource = object : java.awt.Component() {}
+    /** A key pressed and let go, as the keyboard sends it ([code] one of java.awt.event.KeyEvent's VK_ values), with Ctrl or Shift held when asked. */
+    fun key(code: Int, ctrl: Boolean = false, shift: Boolean = false) { val k = androidx.compose.ui.input.key.Key(code)
+        for (t in listOf(androidx.compose.ui.input.key.KeyEventType.KeyDown, androidx.compose.ui.input.key.KeyEventType.KeyUp)) scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(k, t, isCtrlPressed = ctrl, isShiftPressed = shift)) }
+    /** Letters typed, as the keyboard sends them. */
+    fun type(text: String) { for (ch in text) { val k = androidx.compose.ui.input.key.Key(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(ch.code))
+        scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(k, androidx.compose.ui.input.key.KeyEventType.KeyDown, codePoint = ch.code))
+        // (a text field takes a letter from the keyboard's own "typed" event, which follows the key going down)
+        scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(androidx.compose.ui.input.key.Key.Unknown, androidx.compose.ui.input.key.KeyEventType.Unknown, codePoint = ch.code,
+            nativeEvent = java.awt.event.KeyEvent(keySource, java.awt.event.KeyEvent.KEY_TYPED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, ch)))
+        scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(k, androidx.compose.ui.input.key.KeyEventType.KeyUp, codePoint = ch.code)) } }
+    fun wheel(x: Float, y: Float, by: Float) = scene.sendPointerEvent(PointerEventType.Scroll, Offset(x * k, y * k), scrollDelta = Offset(0f, by), type = PointerType.Mouse)
     fun shot(name: String) { pump(); draw(); val i = surface.makeImageSnapshot(); shots?.let { File(it, "$name.png").writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes) } }
     fun send(e: PointerEventType, x: Float, y: Float, down: Boolean? = null) = scene.sendPointerEvent(e, Offset(x * k, y * k), type = PointerType.Mouse, buttons = down?.let { androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = it) })
+    /** The right button pressed and let go. */
+    fun right(x: Float, y: Float) { send(PointerEventType.Move, x, y)
+        scene.sendPointerEvent(PointerEventType.Press, Offset(x * k, y * k), type = PointerType.Mouse, buttons = androidx.compose.ui.input.pointer.PointerButtons(isSecondaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Secondary)
+        scene.sendPointerEvent(PointerEventType.Release, Offset(x * k, y * k), type = PointerType.Mouse, buttons = androidx.compose.ui.input.pointer.PointerButtons(), button = androidx.compose.ui.input.pointer.PointerButton.Secondary); pump() }
     fun click(x: Float, y: Float) { for (e in listOf(PointerEventType.Move, PointerEventType.Press, PointerEventType.Release)) send(e, x, y); pump() }
     fun drag(x: Float, y: Float, x2: Float, y2: Float, held: (() -> Unit)? = null) { send(PointerEventType.Move, x, y); send(PointerEventType.Press, x, y, true); for (i in 1..12) { send(PointerEventType.Move, x + (x2 - x) * i / 12, y + (y2 - y) * i / 12, true); pump(2) }; held?.invoke(); send(PointerEventType.Release, x2, y2, false); pump() }
     /** Everything written on the screen, with where it stands. */

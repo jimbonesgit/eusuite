@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Schedule
@@ -68,6 +69,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -112,7 +122,7 @@ import com.eumeter.look.EuSearchField
 
 internal val SORTS = listOf(
     EuSortKey(SortBy.ADDED, "Added", startsAscending = false), EuSortKey(SortBy.YEAR, "Year", startsAscending = false),
-    EuSortKey(SortBy.AUTHOR, "Who"), EuSortKey(SortBy.TITLE, "Title"), EuSortKey(SortBy.WHERE, "Published in"), EuSortKey(SortBy.TYPE, "Kind"),
+    EuSortKey(SortBy.AUTHOR, "Who"), EuSortKey(SortBy.TITLE, "Title"), EuSortKey(SortBy.WHERE, "Published in"), EuSortKey(SortBy.TYPE, "Kind"), EuSortKey(SortBy.FILE, "Has a file"),
 )
 
 /** What is asked of the person over the library; one at a time. */
@@ -177,9 +187,17 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
     var origin by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(store.rows) { selection.keepOnly(store.rows.map { it.id }) }
     LaunchedEffect(place) { selection.clear() }
-    val openRow = openId?.let { id -> store.rows.firstOrNull { it.id == id } }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
-        val narrow = maxWidth < 640.dp; val roomy = maxWidth >= 980.dp
+    val openRow = openId?.let { id -> store.row(id) }
+    // the keyboard: the table has it once it is pressed; Ctrl+F goes to the search field from anywhere
+    val keys = remember { FocusRequester() }; val search = remember { FocusRequester() }
+    // the list's own keys, for an arrow pressed while a button of the open work has the keyboard: the list still moves
+    val listKeys = remember { mutableStateOf<((androidx.compose.ui.input.key.KeyEvent) -> Boolean)?>(null) }
+    LaunchedEffect(store.droppedNew) { store.droppedNew?.let { store.droppedNew = null; open(Page.Work(it)) } }
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
+        .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.F) { runCatching { search.requestFocus() }; true } else false }
+        .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionDown || e.key == Key.DirectionUp || e.key == Key.PageDown || e.key == Key.PageUp) && listKeys.value?.invoke(e) == true) { runCatching { keys.requestFocus() }; true } else false }) {
+        // from 760 dp the open work stands beside the list, so that going down the list never takes the list away
+        val narrow = maxWidth < 640.dp; val roomy = maxWidth >= 760.dp; val wide = maxWidth >= 980.dp
         LaunchedEffect(narrow) { onNarrow(narrow) }
         // nothing to arrange yet: the empty page alone, with its ways in
         val bare = store.ready && store.rows.isEmpty() && store.arrangement.folders.isEmpty() && store.arrangement.loose.isEmpty() && store.bin.isEmpty()
@@ -192,12 +210,12 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
                 SearchField(query, { onQuery(it) }, "Search everything", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
                 Places(store, null, go, { ask = it }, open, drag, Modifier.fillMaxSize())
             }
-            narrow -> Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, true, if (bare) null else { { if (selection.active) selection.clear() else { onQuery(""); onList(false) } } }, Modifier.fillMaxSize())
+            narrow -> Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, true, if (bare) null else { { if (selection.active) selection.clear() else { onQuery(""); onList(false) } } }, Modifier.fillMaxSize(), keys, search, listKeys)
             else -> LayoutRow(Modifier.fillMaxSize()) {
-                if (!bare) { Places(store, place, go, { ask = it }, open, drag, Modifier.width(if (roomy) 236.dp else 200.dp).fillMaxHeight()); VerticalDivider() }
+                if (!bare) { Places(store, place, go, { ask = it }, open, drag, Modifier.width(if (wide) 236.dp else 200.dp).fillMaxHeight()); VerticalDivider() }
                 if (!roomy && openRow != null) page(Modifier.weight(1f).fillMaxHeight(), true)
-                else Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, false, null, Modifier.weight(1f).fillMaxHeight())
-                if (roomy && openRow != null) { VerticalDivider(); page(Modifier.width(this@BoxWithConstraints.maxWidth * 0.34f).fillMaxHeight(), false) }
+                else Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, false, null, Modifier.weight(1f).fillMaxHeight(), keys, search, listKeys)
+                if (roomy && openRow != null) { VerticalDivider(); page(Modifier.width(maxOf(300.dp, this@BoxWithConstraints.maxWidth * 0.34f)).fillMaxHeight(), false) }
             }
         }
         if (drag.on) {
@@ -250,7 +268,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
     val room = if (store.side.phone) 12 else 24
     val tags = if (allTags || tagFind.isNotBlank()) fits else fits.take(maxOf(room, store.tags.size + a.colours.size))
     DisposableEffect(Unit) { onDispose { drag.targets.clear() } }
-    Box(modifier) {
+    Column(modifier) { Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             item("all") { View(store, Place.All, Icons.Outlined.AutoStories, store.rows.size, current, go) }
             item("recent") { View(store, Place.Recent, Icons.Outlined.Schedule, null, current, go) }
@@ -258,6 +276,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
             item("notes") { View(store, Place.Notes, Icons.Outlined.StickyNote2, a.loose.size, current, go) }
             item("doubles") { View(store, Place.Doubles, Icons.Outlined.FilterNone, store.doubles.size, current, go) }
             item("versions") { View(store, Place.Versions, Icons.Outlined.Layers, store.versionPairs.size, current, go) }
+            if (store.gone.isNotEmpty()) item("gone") { View(store, Place.Gone, Icons.Outlined.LinkOff, store.gone.size, current, go) }
             item("bin") { View(store, Place.Bin, EuIcons.Delete, store.bin.size, current, go) }
             item("folders") { Head("Folders") {
                 EuIconAction(Icons.Outlined.ManageSearch, "New saved search", { ask(Ask.Search(null, Find())) }, Modifier.size(32.dp), tooltip = tip(store))
@@ -285,6 +304,37 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
         }
         SideBar(state)
     }
+    CarryFoot(store, open); ZoteroFoot(store, open) }
+}
+
+/** The one library on the person's devices, at the foot of the folders: when something last came, and what has not left yet. Nothing while it is off. */
+@Composable
+private fun CarryFoot(store: Store, open: (Page) -> Unit) {
+    val l = store.carryLine(); if (l.isEmpty()) return
+    HorizontalDivider()
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "The same library on your devices, in Settings") { open(Page.Settings) }.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        EuLabel("One library on your devices", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (x in l) Text(x, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Zotero's line at the foot of the side list (a computer): when its folder was last read, and the button that reads it again. Nothing where there is no Zotero. */
+@Composable
+private fun ZoteroFoot(store: Store, open: (Page) -> Unit) {
+    if (store.side.phone || !store.zoteroLooked || store.zoteroPlace == null) return
+    val c = MaterialTheme.colorScheme; val read = store.zoteroReadAt.isNotEmpty()
+    HorizontalDivider()
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
+        LayoutRow(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(onClickLabel = "What the last reading of Zotero came to") { open(Page.BringIn) }) {
+                EuLabel(if (store.zoteroReading) "Reading Zotero…" else if (read) "Zotero read" else "Zotero is on this computer", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                if (read && !store.zoteroReading) EuLabel(store.zoteroWhen(), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            }
+            if (read) TextButton({ store.readZotero() }, Modifier.height(32.dp), enabled = !store.zoteroReading && store.busy == null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { EuLabel("Read again") }
+            else TextButton({ open(Page.BringIn) }, Modifier.height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { EuLabel("Bring it in…") }
+        }
+        store.zoteroProblem?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 6, overflow = TextOverflow.Ellipsis) } }
+    }
 }
 
 @Composable
@@ -309,13 +359,17 @@ private fun View(store: Store, p: Place, icon: ImageVector, count: Int?, current
 @Composable
 private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: Boolean, go: (Place) -> Unit, ask: (Ask) -> Unit, drag: Dragging) {
     val c = MaterialTheme.colorScheme; var menu by remember { mutableStateOf(false) }; var corner by remember { mutableStateOf(Offset.Zero) }
-    val over = drag.over?.takeIf { drag.on && it.first == f.id }
+    val over = drag.over?.takeIf { drag.on && it.first == f.id }; var hot by remember { mutableStateOf(false) }
+    // works held by the system's own drag (the table's) land here; Shift moves them out of the folder that is open. Files from another program become works in it.
+    val spot = if (f.find != null) DropSpot() else DropSpot(hover = { hot = it != null },
+        works = { ids, shift -> store.file(ids, f.id, out = (store.place as? Place.In)?.folder?.takeIf { shift && it != f.id && store.arrangement.folder(it)?.find == null }); true },
+        files = { files, _ -> store.dropNew(files, f.id); true })
     DisposableEffect(f.id) { onDispose { drag.targets.remove(f.id) } }
     Box {
         LayoutRow(
             Modifier.fillMaxWidth().onGloballyPositioned { drag.targets[f.id] = it.boundsInRoot(); corner = it.positionInRoot() }.padding(horizontal = 6.dp)
-                .background(if (over?.second == 0 && f.find == null) c.primary.copy(alpha = 0.28f) else if (on) c.secondaryContainer else Color.Transparent, EuShapes.Small)
-                .secondary { menu = true }
+                .background(if ((hot || over?.second == 0) && f.find == null) c.primary.copy(alpha = 0.28f) else if (on) c.secondaryContainer else Color.Transparent, EuShapes.Small)
+                .drops(spot).secondary { menu = true }
                 .then(if (store.side.phone) Modifier else Modifier.pointerInput(f.id) { detectDragGestures(onDragStart = { drag.folder = f.id; drag.at = corner + it }, onDragEnd = { drag.drop(store) {} }, onDragCancel = { drag.folder = null }) { ch, _ -> ch.consume(); drag.at = corner + ch.position } })
                 .combinedClickable(onLongClick = { menu = true }) { go(Place.In(f.id)) }.heightIn(min = rowHeight(store)).padding(start = (4 + 14 * depth).dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -360,7 +414,7 @@ internal fun TagChip(store: Store, name: String, on: Boolean, count: Int? = null
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Middle(store: Store, selection: EuSelection<String>, query: String, onQuery: (String) -> Unit, openId: String?, open: (Page) -> Unit, ask: (Ask) -> Unit, drag: Dragging, narrow: Boolean, onBack: (() -> Unit)?, modifier: Modifier) {
+private fun Middle(store: Store, selection: EuSelection<String>, query: String, onQuery: (String) -> Unit, openId: String?, open: (Page) -> Unit, ask: (Ask) -> Unit, drag: Dragging, narrow: Boolean, onBack: (() -> Unit)?, modifier: Modifier, keys: FocusRequester, search: FocusRequester, listKeys: androidx.compose.runtime.MutableState<((androidx.compose.ui.input.key.KeyEvent) -> Boolean)?>? = null) {
     val place = store.place
     key(place.slot) {
         val sort = rememberEuSort("works." + place.slot, SORTS, EuSort(SortBy.ADDED, false), store.memory) { it.name }
@@ -399,7 +453,7 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             if (store.rows.isEmpty()) return@Column
             if (place == Place.Versions) { VersionsList(store, open); return@Column }
             if (place != Place.Doubles) {
-                SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
+                SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp).focusRequester(search))
                 if (store.tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in store.tags) TagChip(store, t, true, onRemove = { store.tags = store.tags - t }) }
                 val all = store.held(place).size
                 if (store.deep && query.isNotBlank() && store.deepSaid.isNotEmpty()) Quiet(store.deepSaid, Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
@@ -412,9 +466,16 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             }
             when {
                 place == Place.Doubles -> DoublesList(store, open)
+                shown.isEmpty() && place != Place.All && query.isNotBlank() -> Column(Modifier.padding(16.dp)) {
+                    // looked for in one folder and not found: the way to the whole library is offered at once, with how many it has
+                    val wide = remember(store.rows, query, store.tags) { store.shown(query, sort.value.key, sort.value.ascending, Place.All).size }
+                    Quiet("Nothing in “${store.name(place)}” has all of that.")
+                    if (wide > 0) TextButton({ store.place = Place.All }, Modifier.testTag("look-all")) { EuLabel(if (wide == 1) "Look in all works: 1 has it" else "Look in all works: $wide have it") }
+                    else Quiet("Nothing in the whole library has it either.", Modifier.padding(top = 6.dp))
+                }
                 shown.isEmpty() -> Quiet(if (query.isNotBlank() || store.tags.isNotEmpty()) "Nothing here has all of that." else if (from?.find != null) "Nothing in your library fits this search yet." else if (from != null) (if (store.side.phone) "Nothing in this folder yet. Select works anywhere, then Folders." else "Nothing in this folder yet. Drag works onto it, or select them and press Folders.") else "Nothing here.", Modifier.padding(16.dp))
                 narrow -> Rows(store, shown, selection, openId, open, ask, drag, null, sort.value) { sort.set(it) }
-                else -> { @Suppress("UNUSED_EXPRESSION") store.columnsTurn; Rows(store, shown, selection, openId, open, ask, drag, remember(place, store.columnsTurn) { store.columns(place) }, sort.value) { sort.set(it) } }
+                else -> WorksTable(store, shown, selection, openId, open, ask, remember(place, store.columnsTurn) { store.columns(place) }, sort.value, { sort.set(it) }, keys, listKeys)
             }
         }
     }
@@ -433,7 +494,7 @@ private fun ColumnPick(store: Store, place: Place) = Box {
 
 internal fun names(w: Work): String = w.authors.map { it.family }.let { if (it.size > 3) it.take(2).joinToString(", ") + " and ${it.size - 2} more" else it.joinToString(", ") }
 
-private fun RowScope.cell(c: Col): Modifier = when (c) { Col.AUTHOR -> Modifier.weight(1.15f); Col.YEAR -> Modifier.width(52.dp); Col.TITLE -> Modifier.weight(2.4f); Col.WHERE -> Modifier.weight(1.2f); Col.TYPE -> Modifier.width(116.dp); Col.ADDED -> Modifier.width(84.dp); Col.TAGS -> Modifier.weight(0.9f) }
+private fun RowScope.cell(c: Col): Modifier = when (c) { Col.AUTHOR -> Modifier.weight(1.15f); Col.YEAR -> Modifier.width(52.dp); Col.TITLE -> Modifier.weight(2.4f); Col.WHERE -> Modifier.weight(1.2f); Col.TYPE -> Modifier.width(116.dp); Col.ADDED -> Modifier.width(84.dp); Col.TAGS -> Modifier.weight(0.9f); Col.FILE -> Modifier.width(24.dp) }
 
 /** The works themselves: rows of columns under their headings with a mouse ([columns]), two lines each without. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -446,7 +507,7 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
     Column(Modifier.fillMaxSize()) {
         if (columns != null) {
             LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (x in columns) if (x == Col.TAGS) EuLabel("Tags", cell(x).padding(vertical = 6.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium) else EuSortHead(SORTS.first { it.key == x.sort }, sort, onSort, cell(x))
+                for (x in columns) if (x == Col.TAGS || x == Col.FILE) EuLabel(if (x == Col.FILE) "" else "Tags", cell(x).padding(vertical = 6.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium) else EuSortHead(SORTS.first { it.key == x.sort }, sort, onSort, cell(x))
             }
             HorizontalDivider()
         }
@@ -476,12 +537,12 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
                             val w = r.work
                             if (columns == null) {
                                 Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.joinToString(" · ")) }
+                                LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f, fill = false)); if (r.about.files.isNotEmpty()) { Spacer(Modifier.width(6.dp)); FileMark(store, r) } }
                             } else LayoutRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 for (x in columns) Box(cell(x)) { when (x) {
                                     Col.AUTHOR -> Cell(names(w)); Col.YEAR -> Cell(w.year?.toString() ?: ""); Col.WHERE -> Cell(w.container.ifEmpty { w.publisher }, quiet = true)
                                     Col.TITLE -> LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Cell(w.title.ifEmpty { "(no title)" }) }
-                                    Col.TYPE -> Cell(com.eumeter.eureferences.Fields.kind(r.type).label, quiet = true); Col.ADDED -> Cell(r.item.added.take(10).replace('-', '/'), quiet = true); Col.TAGS -> Cell(r.about.tags.joinToString(", ") { it.name }, quiet = true)
+                                    Col.TYPE -> Cell(com.eumeter.eureferences.Fields.kind(r.type).label, quiet = true); Col.ADDED -> Cell(r.item.added.take(10).replace('-', '/'), quiet = true); Col.TAGS -> Cell(r.about.tags.joinToString(", ") { it.name }, quiet = true); Col.FILE -> FileMark(store, r)
                                 } }
                             }
                         }
@@ -515,10 +576,42 @@ private fun Dots(store: Store, r: Row) { for (t in r.about.tags) colour(store.ar
 
 @Composable
 private fun Empty(store: Store, open: (Page) -> Unit) {
+    LaunchedEffect(Unit) { store.askCarry() }
+    val can = store.carryCan == ""; val phone = store.side.phone
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Your references, in one place", style = MaterialTheme.typography.titleMedium)
-        Quiet(if (store.side.phone) "Bring in a file from eureferences on your computer or from Zotero, with its folders, or paste a reference." else "Bring in your Zotero library with its folders, tags and notes, or a file from another program. Zotero itself is never changed.", centred = true)
-        FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
+        when {
+            // switched on and nothing here yet: said as it is, never as done
+            store.carrying -> {
+                Text("Waiting for eusync to bring your library", style = MaterialTheme.typography.bodyLarge)
+                Quiet("Nothing has come yet. eureferences has no internet of its own: eusync brings the library at its next round. If nothing comes, open eusync${if (phone) " on this phone" else ""} and run a sync there, and see that “The same library on your devices” is on in eureferences on the device that has the library (Settings, Your library).", centred = true)
+                if (store.carrySaid.isNotEmpty()) SelectionContainer { Quiet(store.carrySaid, centred = true) }
+                TextButton({ store.carry(false) }) { EuLabel("Stop waiting") }
+            }
+            // a phone with eusync on it: the library is the computer's, seen here; a file is the other way, and named for what it is
+            phone && can -> {
+                Text("Your library is on your computer: see it here through eusync", style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Quiet("One library on both: its folders, tags and notes are here as they are there, and what you change on either is on the other. The PDFs stay on the computer; each work says that it has one, and you can ask for one at a time. Turn “The same library on your devices” on in eureferences on the computer too (Settings, Your library).", centred = true)
+                FilledTonalButton({ store.carry(true) }) { EuLabel("See my library here") }
+                TextButton({ open(Page.BringIn) }) { EuLabel("Bring in a file instead: a copy made once") }
+            }
+            // a computer where Zotero keeps a library: found, shown, and read on one press (Jim, 2026-12-23: the guide was "not relevant" by then)
+            !phone && store.zoteroPlace?.there == true -> {
+                val z = store.zoteroPlace!!
+                Text("Your Zotero library is on this computer", style = MaterialTheme.typography.bodyLarge)
+                SelectionContainer { Quiet("In ${z.dir.path}, found as ${z.how}. eureferences reads it and changes nothing in it: your collections come as folders, nested as they are, with tags, notes and each work's PDFs, which stay where Zotero keeps them. Zotero can be open or closed.", centred = true) }
+                store.zoteroProblem?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+                FilledTonalButton({ open(Page.BringIn); store.readZotero() }, enabled = !store.zoteroReading) { EuLabel("Read my Zotero library") }
+                TextButton({ open(Page.BringIn) }) { EuLabel("Another folder, a file, or a pasted list") }
+                TextButton({ store.carry(true) }) { EuLabel("My library is on another device: see it here through eusync") }
+            }
+            else -> {
+                Quiet(if (phone) "Bring in a file from eureferences on your computer or from Zotero, with its folders, or paste a reference. A file is a copy made once: it does not follow what you change on the computer later. With eusync on this phone, the library on your computer is seen here instead, one library on both." else "Bring in your Zotero library with its collections, tags, notes and files, or a file from another program. Zotero itself is never changed.", centred = true)
+                if (phone && !store.carryCan.isNullOrEmpty()) SelectionContainer { Quiet(store.carryCan!!, centred = true) }
+                FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
+                if (!phone) TextButton({ store.carry(true) }) { EuLabel("My library is on another device: see it here through eusync") }
+            }
+        }
         TextButton({ open(Page.Edit(null)) }) { EuLabel("Add a work by hand") }
     }
 }

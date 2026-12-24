@@ -1,6 +1,8 @@
 package com.eumeter.eureferences.desktop
 
 import com.eumeter.look.desk.euMouseBack
+import com.eumeter.eureferences.shared.DropSpot
+import com.eumeter.eureferences.shared.drops
 import com.eumeter.eureferences.shared.Backs
 import com.eumeter.eureferences.shared.ReferencesApp
 import com.eumeter.eureferences.shared.Side
@@ -68,6 +70,21 @@ private object DeskSide : Side {
     override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource(), com.eumeter.eureferences.PubMedSource(), com.eumeter.eureferences.OpenLibrarySource())
     override fun picture(bytes: ByteArray) = runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
     override fun open(address: String) = aside { runCatching { ProcessBuilder("xdg-open", address).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }
+    // Zotero's own folder: looked for under the person's home, by rule (ZoteroData.places). `-Deureferences.zotero=none`
+    // looks nowhere (every run by hand in a made-up home that has no Zotero); `-Deureferences.zotero=<folder>` names one.
+    private val zoteroWord = System.getProperty("eureferences.zotero").orEmpty()
+    override val zoteroHome: File? = if (zoteroWord == "none") null else File(System.getProperty("user.home"))
+    override val zoteroGiven: File? = zoteroWord.takeIf { it.isNotEmpty() && it != "none" }?.let(::File)
+    // the person's own file manager, with the file marked where it can do that (the desktop's FileManager1); else its folder
+    override fun showInFolder(path: String) = aside {
+        val f = File(path).absoluteFile
+        val marked = runCatching {
+            ProcessBuilder("gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1",
+                "--method", "org.freedesktop.FileManager1.ShowItems", "['${f.toURI().toASCIIString().replace("'", "%27")}']", "")
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().let { it.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) && it.exitValue() == 0 }
+        }.getOrDefault(false)
+        if (!marked) f.parentFile?.let { runCatching { ProcessBuilder("xdg-open", it.path).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }
+    }
 }
 
 /** Its one page as a tab other family apps can take, and their tabs over it (docs/SHARED_TABS.md §14). */
@@ -198,7 +215,10 @@ fun main(args: Array<String>) {
                 }
                 onDispose { window.dropTarget = null }
             }
-            com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) { page() }
+            // (a file let go anywhere in the window that no folder or work takes: a library file is brought in, a PDF becomes a work)
+            com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().drops(remember { DropSpot(files = { f, _ -> store.dropNew(f, null); true }) })) { page() }
+            }
         }
     }
 }

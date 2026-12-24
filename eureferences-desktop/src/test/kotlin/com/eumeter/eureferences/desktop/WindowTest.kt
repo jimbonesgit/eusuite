@@ -198,8 +198,9 @@ class WindowTest {
         arranged(s); shot("20-folders"); val n = s.rows.size
         press("Why do archives forget?"); shot("21-work-arranged"); assertTrue(has("brandt-tanaka-2021.pdf")); assertTrue(backs.back()); pump()
         press("Chapter 2: archives"); assertEquals(2, s.shown("", SortBy.ADDED, false, s.place).size); shot("22-in-a-folder")
-        press("All works"); val from = at("Mud: A short history"); val to = at("To read")
-        drag(from.x, from.y, to.x, to.y) { shot("23-dragging") }
+        // (works go by the system's own drag since 2026-12-23, so that the same hold carries them out of the window; that drag has no
+        // screen here. What a folder does with works let go on it is this; the pointer's part is seen in the real window, tests/window_play.sh)
+        press("All works"); s.file(setOf(s.rows.first { it.work.year == 2014 }.id), s.arrangement.folders.first { it.name == "To read" }.id); pump(); shot("23-dragging")
         assertTrue("dropped on a folder", s.rows.first { it.work.year == 2014 }.about.folders.size == 2)
         val ch = at("Chapter 2: archives"); val top = at("To read"); drag(ch.x, ch.y, top.x, top.y); assertEquals("a folder into another", "To read", s.arrangement.path(s.arrangement.folders.first { it.name.startsWith("Chapter 2") }.id)[0])
         s.chips.take(s.chips.notes.last { it.action != null }.id); pump(); assertEquals("Thesis", s.arrangement.path(s.arrangement.folders.first { it.name.startsWith("Chapter 2") }.id)[0])

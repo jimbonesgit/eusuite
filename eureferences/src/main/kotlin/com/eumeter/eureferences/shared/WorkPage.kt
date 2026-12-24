@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -93,7 +95,16 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 Cited(store, r)
                 VersionsPart(store, r, open)
                 val address = if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url
-                if (address.startsWith("http://") || address.startsWith("https://")) FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") }
+                // the work's own file first (Jim, 2026-12-23: "its not showing that i have pdfs its just offering open in browser"):
+                // in the person's own program for it, straight from where it is; its page on the web is the second way
+                val main = if (store.side.phone) null else store.mainFile(r); val why = main?.let { store.whyAway(it) }
+                val web = address.startsWith("http://") || address.startsWith("https://")
+                if (main != null || web) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (main != null) FilledTonalButton({ store.openOwn(main) }, enabled = why == null) { EuLabel(if (main.pdf) "Open the PDF" else "Open the file") }
+                    if (main != null && why == null) TextButton({ store.side.showInFolder(main.path) }) { EuLabel("Show in its folder") }
+                    if (web) { if (main != null) TextButton({ store.side.open(address) }) { EuLabel("Open in the browser") } else FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") } }
+                }
+                if (why != null) SelectionContainer { Quiet(why) }
                 HorizontalDivider()
 
                 Part("Folders") { TextButton({ ask(Ask.Folders(one)) }) { EuLabel(if (r.about.folders.isEmpty()) "Put in a folder" else "Change") } }
@@ -123,20 +134,25 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 }
 
                 Part("Files") { TextButton({ store.side.linkFile("Link a file to this work") { p, n -> store.link(r.id, p, n) } }) { EuLabel("Link a file") } }
-                for (f in r.about.files) { val at = store.pdfAt(f)
-                  LayoutRow(Modifier.fillMaxWidth().clickable {
-                    when (at) {
+                for (f in r.about.files) { val at = store.pdfAt(f); val link = f.path.startsWith("http://") || f.path.startsWith("https://")
+                  val away = if (store.side.phone || link || at != PdfAt.Plain) null else store.whyAway(f)
+                  // held by the mouse, the file itself goes: into a mail, a folder, another program
+                  LayoutRow(Modifier.fillMaxWidth().fileOut(store) { java.io.File(f.path).takeIf { !link && away == null } }.clickable {
+                    when {
+                        // a link is its page, in the person's browser; a file that is not on this computer says why
+                        link || away != null -> store.openOwn(f)
+                        else -> when (at) {
                         // a phone: the file is on the computer until it is asked for
                         is PdfAt.Away -> store.getPdf(f)
                         is PdfAt.Coming -> store.chips.say("It is coming: ${at.have} of ${at.of} parts so far")
                         PdfAt.Unknown -> store.chips.say("That file is on the computer it was linked on.")
                         else -> if (store.reads(f)) { store.read(r.id, f); open(Page.Read(r.id, f.path)) } else if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}")
-                    } }, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
+                    } } }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (link) Icons.Outlined.Link else Icons.Outlined.AttachFile, null, Modifier.size(18.dp), tint = c.onSurfaceVariant.copy(alpha = if (away == null) 1f else 0.38f)); Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         when (at) {
-                            PdfAt.Plain -> if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            PdfAt.Unknown -> Quiet("On your computer. Export the library there again and open that file here, and it can be asked for.")
+                            PdfAt.Plain -> if (away != null) SelectionContainer { Quiet(away) } else if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            PdfAt.Unknown -> Quiet(if (store.carrying) "On your computer, where it was linked. It can be brought to this phone once “PDFs for the phone” is on in eureferences on the computer (Settings, Your library)." else "On your computer. Export the library there again and open that file here, and it can be asked for.")
                             is PdfAt.Away -> Quiet("On your computer, ${com.eumeter.eureferences.PdfCarry.size(at.size)}. Not on this phone.")
                             is PdfAt.Coming -> { Quiet(if (at.have == 0) "Asked for. eusync brings it: 0 of ${at.of} parts so far." else "Coming: ${at.have} of ${at.of} parts, ${com.eumeter.eureferences.PdfCarry.size(at.size)}."); androidx.compose.material3.LinearProgressIndicator({ at.have / at.of.coerceAtLeast(1).toFloat() }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
                             is PdfAt.Here -> Quiet("On this phone, ${com.eumeter.eureferences.PdfCarry.size(at.size)}.")
@@ -149,7 +165,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                             else -> {}
                         } }
                     // read here, and beside it always the person's own program for it
-                    if (at == PdfAt.Plain && store.reads(f)) EuIconAction(EuIcons.OpenWith, "Open with my default program", { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, tooltip = tip(store))
+                    if (at == PdfAt.Plain && store.reads(f) && !link && away == null) EuIconAction(EuIcons.OpenWith, "Open with my default program", { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, tooltip = tip(store))
+                    if (!store.side.phone && !link && away == null) EuIconAction(Icons.Outlined.FolderOpen, "Show in its folder", { store.side.showInFolder(f.path) }, tooltip = tip(store))
                     EuIconAction(EuIcons.Close, "No longer link it", { store.unlink(r.id, f.path) }, tooltip = tip(store))
                   }
                 }
