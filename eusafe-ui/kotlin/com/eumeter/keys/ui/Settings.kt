@@ -586,6 +586,8 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
             if (codes.already > 0) Hint("${counted(codes.already, "code is", "codes are")} already in eusafe: left alone.")
             if (fresh > 0) Hint("The others each become a login of their own with the code. Add its password later, or move the code into a login you have (Edit › Authenticator code).")
         }
+        // WHAT THE FILE HOLDS AND WILL NOT COME IN, by name and with why, before the yes (2026-12-23)
+        if (preview.missed.isNotEmpty()) MissedLines(preview.missed, done = false)
         if (preview.items.isEmpty() && codes == null) Warning("Nothing to bring in: the file holds no entries.")
         else if (preview.items.isNotEmpty()) {
             Text("What bringing it in does", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
@@ -603,8 +605,11 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
                 notTaken.mapNotNull { it.why }.distinct().joinToString("; ") + ".")
             val archived = preview.items.count { it.marks?.archived == true && !it.deleted }
             val binned = preview.items.count { it.deleted }
-            if (archived > 0) Hint("$archived archived there: ${if (archived == 1) "it arrives" else "they arrive"} archived here.")
-            if (binned > 0) Hint("$binned in the bin there: ${if (binned == 1) "it arrives" else "they arrive"} in Deleted, restorable.")
+            // (by name: an entry that arrives out of the lists is one a person then looks for in them)
+            fun names(of: (com.eumeter.keys.core.Import.Item) -> Boolean) = named(preview.items.filter(of).map { it.draft.title })
+            if (archived > 0) Hint("$archived archived there: ${if (archived == 1) "it arrives" else "they arrive"} archived here, out of your lists (under Archived, at the foot of Passwords, or of Other things to keep for what is not a login): " +
+                names { it.marks?.archived == true && !it.deleted } + ".")
+            if (binned > 0) Hint("$binned in the bin there: ${if (binned == 1) "it arrives" else "they arrive"} in Deleted, restorable (at the foot of Passwords, or of Other things to keep for what is not a login): " + names { it.deleted } + ".")
         }
         preview.warnings.forEach { Warning(it) }
         if (preview.left.isNotEmpty()) {
@@ -660,6 +665,15 @@ private fun ImportDoneCard(model: LockModel, done: LockModel.ImportDone) {
             Warning("${counted(r.filesLeft.size, "file was", "files were")} not brought in. The entries themselves are in.")
             r.filesLeft.forEach { Hint("• $it") }
         }
+        // WHAT DID NOT COME IN, by name and with why; then what did, each with where it is now (2026-12-23)
+        if (done.missed.isNotEmpty()) MissedLines(done.missed, done = true)
+        // (what the look warned of is still true after the yes: said again here, where it is read at leisure)
+        done.warnings.forEach { Warning(it) }
+        done.left.forEach { Hint("Not brought over: $it") }
+        r.id?.let { BroughtList(model, it) }
+        if (done.skipped.isNotEmpty()) Fold("Already here, skipped (${done.skipped.size})", "Each by name: nothing was written for these") {
+            SelectionContainer { Text(done.skipped.joinToString("\n"), style = MaterialTheme.typography.bodySmall) }
+        }
         val id = r.id
         val u = done.undone
         when {
@@ -697,6 +711,50 @@ private fun ImportDoneCard(model: LockModel, done: LockModel.ImportDone) {
     }
 }
 
+/** A few names in a row, and how many more there are: for a sentence, never a list of hundreds. */
+private fun named(names: List<String>, most: Int = 12): String =
+    names.take(most).joinToString(", ") { it.ifBlank { "(no name)" } } + if (names.size > most) ", and ${names.size - most} more" else ""
+
+/** What a file held and eusafe did not (or will not) bring in: each by its name there, with why. Never without a word. */
+@Composable
+private fun MissedLines(missed: List<com.eumeter.keys.core.Import.Missed>, done: Boolean) {
+    Warning("${counted(missed.size, "item", "items")} ${if (done) (if (missed.size == 1) "was" else "were") else (if (missed.size == 1) "is" else "are")} not brought in. " +
+        "Keep ${if (missed.size == 1) "it" else "them"} from where the file came from, or add ${if (missed.size == 1) "it" else "them"} here by hand:")
+    SelectionContainer { Column { missed.forEach { Text("• ${it.name}: ${it.why}", style = MaterialTheme.typography.bodySmall) } } }
+}
+
+/**
+ * WHAT AN IMPORT BROUGHT, LOOKED AT AFTERWARDS: every entry it wrote, by name, with where it is now (in the lists,
+ * archived, deleted). Read from the entries' own marks ([com.eumeter.keys.core.Imports.brought]), so it is there for
+ * an import of last month as for one of a minute ago. Names only: nothing an entry holds is shown here.
+ */
+@Composable
+private fun BroughtList(model: LockModel, id: String) {
+    val all = remember(model.vault, id) { com.eumeter.keys.core.Imports.brought(model.vault, id) }
+    if (all.isEmpty()) return
+    val away = all.filter { it.stands != com.eumeter.keys.core.Imports.Stands.HERE }
+    // said outright, not behind the fold: these came in and are in no list
+    if (away.isNotEmpty()) Hint(listOfNotNull(
+        all.filter { it.stands == com.eumeter.keys.core.Imports.Stands.ARCHIVED }.takeIf { it.isNotEmpty() }?.let { "${it.size} archived (out of your lists; under Archived, at the foot of Passwords, or of Other things to keep for what is not a login): ${named(it.map { b -> b.title })}" },
+        all.filter { it.stands == com.eumeter.keys.core.Imports.Stands.DELETED }.takeIf { it.isNotEmpty() }?.let { "${it.size} in Deleted (restorable; at the foot of Passwords, or of Other things to keep for what is not a login): ${named(it.map { b -> b.title })}" },
+    ).joinToString(". ") + ".")
+    Fold("What it brought (${all.size})", "Each by name, with where it is now") {
+        SelectionContainer {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                items(all.size) { i ->
+                    val b = all[i]
+                    val kind = com.eumeter.keys.core.Kinds.of(b.kind)?.one ?: b.kind
+                    val where = when (b.stands) { com.eumeter.keys.core.Imports.Stands.HERE -> if (b.kind == com.eumeter.keys.core.EntryVersion.KIND_LOGIN) "in Passwords" else "in Other things to keep"; com.eumeter.keys.core.Imports.Stands.ARCHIVED -> "archived"; com.eumeter.keys.core.Imports.Stands.DELETED -> "in Deleted" }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(b.title.ifBlank { "(no name)" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("$kind · $where" + (if (b.changed) " · changed since" else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Every import this vault knows, newest first (they are written in the entries, so every device knows them), each with its undo. */
 @Composable
 private fun ImportsList(model: LockModel) {
@@ -713,6 +771,7 @@ private fun ImportsList(model: LockModel) {
                     i.entries -> ", all still as brought in"
                     else -> ", ${i.standing} still as brought in"
                 })
+                BroughtList(model, i.id)
                 if (i.standing > 0 && !model.readOnly) {
                     if (asking == i.id) {
                         Hint("What it added moves to Deleted, restorable; what it changed says again what it said before; anything changed since is left as it is.")

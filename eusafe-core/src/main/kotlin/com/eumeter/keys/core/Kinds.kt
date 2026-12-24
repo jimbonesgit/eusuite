@@ -243,27 +243,14 @@ object Kinds {
     // ---- search ------------------------------------------------------------------
 
     /**
-     * Whether [q] (lower case, trimmed) is anywhere in what the entry holds
-     * that may be looked for: its name, its kind's name ("wifi", "card"), its
+     * Whether every word of [q] is somewhere in what the entry holds that may
+     * be looked for ([Search]: case and accents make no difference): its name, its kind's name ("wifi", "card"), its
      * tags, username, websites, notes of a kind whose notes are not the secret,
      * and every field's NAME and SHOWN value. Never a password or a hidden
      * field's value: a row appearing as a secret is typed would say what the
      * secret is.
      */
-    fun matches(v: EntryVersion, q: String): Boolean {
-        if (q.isEmpty()) return true
-        val k = of(v.kind)
-        val notesHidden = k?.fields?.any { it.slot == Slot.NOTES && it.hidden } == true
-        return v.title.lowercase().contains(q) || v.user.lowercase().contains(q) || v.urls.any { it.lowercase().contains(q) } ||
-            (!notesHidden && v.notes.lowercase().contains(q)) ||
-            v.tags.any { it.lowercase().contains(q) } ||
-            (k != null && (k.one.lowercase().contains(q) || k.many.lowercase().contains(q) || k.id == q)) ||
-            v.fields.any { f ->
-                // hidden by the entry's own mark, or by the table whatever the line says (an older eusafe may have unticked it)
-                val hidden = f.hidden || k?.field(f.name)?.hidden == true
-                f.name.lowercase().contains(q) || (!hidden && f.value.lowercase().contains(q))
-            }
-    }
+    fun matches(v: EntryVersion, q: String): Boolean = Search.rank(v, Search.words(q)) != null
 
     // ---- how values are shown -------------------------------------------------------
 

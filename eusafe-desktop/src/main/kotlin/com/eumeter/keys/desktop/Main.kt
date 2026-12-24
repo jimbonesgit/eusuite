@@ -32,6 +32,7 @@ import com.eumeter.keys.core.PassphraseWrap
 import com.eumeter.keys.core.VaultFolder
 import com.eumeter.keys.ui.EulockApp
 import com.eumeter.keys.ui.LockModel
+import com.eumeter.look.desk.euMouseBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import com.eumeter.keys.ui.IconAction
@@ -725,7 +726,8 @@ fun main(args: Array<String>) {
             LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; window.toFront(); window.requestFocus() } }
             // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
-                androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) } }
+                // the mouse's back button goes back, as in the family's other windows (2026-12-23: it did nothing here)
+                androidx.compose.material3.Surface(Modifier.euMouseBack { model.keys.back?.let { it(); true } ?: false }, color = androidx.compose.material3.MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) } }
             }
         }
     }

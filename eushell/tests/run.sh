@@ -18,8 +18,11 @@ if [ -z "${EUT_IN:-}" ]; then
   # (EUT_PLAY=closes, closes.py: closing a window closes the app, docs/FAMILY_UI.md §22; its own two programs)
   which="eumeter:desktop euhome:euhome-desktop eustudio:eustudio-desktop eusync:eusync-desktop"
   [ "${EUT_PLAY:-}" = closes ] && which="eumessages:eumessages-desktop eusafe:eusafe-desktop"
+  # (EUT_PLAY=safesearch, safesearch.py: eusafe's list, search and pages in the real window, docs/EUSAFE.md §14.40)
+  [ "${EUT_PLAY:-}" = safesearch ] && which="eusafe:eusafe-desktop"
   apps=(); for a in $which; do
-    n="${a%%:*}"; deb="$(ls -t "$REPO/${a#*:}/build/compose/binaries/main/deb/${n}"_*.deb 2>/dev/null | head -1)"
+    # (EUT_DEBS: a folder of packages kept from before a change, to see the same play over what was there before it)
+    n="${a%%:*}"; deb="$(ls -t "${EUT_DEBS:-$REPO/${a#*:}/build/compose/binaries/main/deb}/${n}"_*.deb 2>/dev/null | head -1)"
     [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
     dpkg-deb -x "$deb" "$IN"
     apps+=(--ro-bind "$IN/opt/$n" "/opt/$n"); done

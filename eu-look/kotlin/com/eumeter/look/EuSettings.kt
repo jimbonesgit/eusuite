@@ -137,12 +137,18 @@ class EuSettingsState(open: String? = null, focus: String? = null, query: String
     /** Counts each landing, so the same setting found twice shows itself twice. */
     internal var landing by mutableIntStateOf(0)
 
-    /** Opens [group]'s page, at [setting] when one is named. */
-    fun go(group: String, setting: String? = null) { open = group; focus = setting; landing++ }
+    /** The open group was opened from outside the settings (a row on an app's home): Back from it leaves the settings. */
+    private var direct = false
+
+    /**
+     * Opens [group]'s page, at [setting] when one is named. [direct]: straight from outside the settings, so Back
+     * goes to where the person came from and not to a first page they never saw ([back] answers false and is at the first page).
+     */
+    fun go(group: String, setting: String? = null, direct: Boolean = false) { open = group; focus = setting; landing++; this.direct = direct }
 
     /** One step back inside the settings (a group's page → the first page; a search → cleared); false = already at the first page. */
     fun back(): Boolean = when {
-        open != null -> { open = null; focus = null; true }
+        open != null -> { open = null; focus = null; val stays = !direct; direct = false; stays }
         query.isNotEmpty() -> { query = ""; true }
         else -> false
     }
@@ -218,7 +224,7 @@ fun EuSettingsPages(
         val group = groups.firstOrNull { it.id == open }
         if (group == null) FirstPage(groups, state, onBack, title, lead, leadWords, foot)
         else Column(Modifier.fillMaxSize()) {
-            EuTopBar(group.title, { state.back() })
+            EuTopBar(group.title, { if (!state.back()) onBack?.invoke() })
             CompositionLocalProvider(LocalEuSettingsLanding provides EuSettingsLanding(state.focus, state.landing)) {
                 if (group.scrolls) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) { group.content() }
                 else Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) { group.content() }

@@ -4927,3 +4927,204 @@ colours, which only the A54 can confirm); **Jim's phone, One UI, Samsung Keyboar
 fingerprint (the emulator's console was out of reach; the PIN was used); a passkey; the export and removal of
 passwords eubrowser already keeps (the row that counts them, Export and Remove are built, and were never run:
 the emulator's eubrowser kept no password, so the row was rightly absent).
+
+### 14.40 The first day of real use: the search that lost its letters, the way between pages, and a login not seen after an import, 2026-12-23
+
+**What happened.** Jim, on the computer, release 2026-12-23, the first day with his own vault: "eusafe search
+doesnt really work i found, first letter starts searching and rest get discarded. the navigation is not smooth in
+clicks either. i imported 1password thru full export but dont see the github entry."
+
+**1. The search.** Reproduced in the real window (the packaged eusafe of before the change on the invisible
+desktop, a made-up vault of 304 logins, real keys): "github" typed on home leaves "g" in the field and a list of
+all 304 logins, since nearly every made-up username holds a g. *The cause* (`eusafe-ui/…/VaultScreens.kt`,
+`HomeScreen`): home drew its search field in one place while nothing was typed (`if (front && all.isNotEmpty())
+SearchField(…)`, the front page) and in another once something was (the first line of the `else` branch, the
+list). `front` is "nothing is being looked for", so the first letter made it false: the field that had the caret
+left the page and another came in its place without the keyboard. Every later key went to nothing. The Passwords
+and Other lists were not hit (their field is always the second one), which is why it looked like a search that
+half works. The family's shared field (eu-look `EuSearchField`) is not at fault and no other app is hit: the
+other apps' uses of it were searched for the same shape (a search field drawn in two places, chosen by whether
+something is typed) and none was found. That is a search of the source, not each app tried in its window.
+*The fix*: one field, drawn once at the top of the page; what is under it changes. The words typed are the
+field's own (`ListMemory.query`, a `TextFieldValue`, so the caret is kept too) and nothing writes them but the
+keyboard, the field's × and Esc.
+
+**How a search matches now** (eusafe-core `Search`, one rule for home, the lists, quick find, Travel and placing
+a code): what is typed is taken as words and EVERY word must be somewhere in the entry, in any order; case and
+accents make no difference ("cafe" finds "Café"); it looks in the name, the kind's name, tags, username,
+websites, the notes of a kind whose notes are not its secret, and every field's name and shown value, and never
+in a password, a code's key, a passkey or a hidden value. Results are one list, not grouped by kind, the best
+first: the name starts with what was typed, then the name holds a word of it, then an entry that holds the words together as typed, then one that holds
+them apart; among equals the
+most recently used. The first forty are drawn, the rest behind "Show all" (a letter or two match hundreds).
+Enter opens the first result, ↑ ↓ choose (the lit row is scrolled to), Esc empties the search wherever the
+keyboard is and a second Esc is the page's way back. An entry that answers and is archived or deleted is shown in
+its fold, opened, and the page no longer says "Nothing matches" above it; one that answers and is in the other
+list (a login looked for under Other things, or the reverse) is a row that leads there with the same words
+typed. *Not built*: typing with no field focused starting a search. The window hands keys to the page before
+anything else, questions that take a PIN or passphrase are drawn in the same window, and a page that took loose
+letters would take theirs. With a keyboard the caret is in the search whenever home or a list arrives, and
+Ctrl+F puts it there.
+
+**2. The way between pages.** He did not say where. What was found, most felt first:
+
+1. *Back from an entry started the list again*: scrolled to the top, the search emptied, the tag let go, a long
+   list that had been opened whole ("Show all 304") shut to six again. All four were the page's own
+   (`remember`) and the page is not kept while another shows. With 300 logins every second entry meant typing
+   or scrolling again. Now `ListMemory`, one for home and one for each list, held by the open vault: the list is
+   as it was left. Leaving a list by its own Back starts it afresh. It is gone at the lock.
+2. *Back came in as if going forward.* A list and an entry's page had the same depth (1), and the family's page
+   motion takes "not shallower" as "deeper": Back from an entry slid in from the right. `depthOf(route)`: an
+   entry lies under the page it was opened from, its editor under that, a settings page under the settings.
+3. *A double click on a row pressed something on the page it opened.* The first press changes the page at once;
+   the second landed on what the new page had under the pointer (Copy, the star, a fold). `ArrivalGuard`: a press
+   at the place of the press that changed the page, within 400 ms of the change, does nothing. Not in the bar:
+   Back pressed twice quickly there is two steps and meant.
+4. *The mouse's back button did nothing* in eusafe; in the family's other windows it goes back. The window now
+   wears eu-look `euMouseBack` (eusafe-desktop compiles `eu-look/desktop` for it).
+5. *The arrow keys could walk the lit row out of sight.* It is scrolled to.
+6. *A search that found only an archived or deleted entry said "Nothing matches"* with the entry in a shut fold
+   at the foot of the page (see 1 above).
+
+7. *Back from "Recovery words", opened on home, went to the settings' first page*, which the person had never
+   opened; a second Back was needed to be home again. Seen in the real window. The row opens a group of the
+   settings; the family's settings state (eu-look `EuSettingsState.go(group, direct = true)`) now knows a group
+   opened from outside, and Back from it leaves the settings. Every other app calls `go` as before and is
+   unchanged.
+
+*In the real window* (the packaged eusafe on the invisible desktop, a real pointer, the pages told apart in the
+play's own pictures): one click on Passwords opens the list; one click on a row opens its entry, and the entry is
+drawn in the first picture after the click (0.2 s and the picture's time); the mouse's back button returns to the
+list; Esc returns to the list as it was; a double click on a row opens the same entry with nothing on it pressed;
+the bar's arrow goes back, and again to home. From home, one click each opened the gear's menu, the settings, a
+group, Protect, Add and Your other devices. Not seen there: a long list scrolled, an entry opened and the place
+kept on return (the made-up list shows six rows and "Show all", and the play did not open it whole; the off-screen
+test holds the search, the tag and the whole lists, not the scroll in pixels). Seen and left for Jim to say: the
+lists stand by use, the last used first, so opening an entry moves it to the top of its list, and the list he
+returns to is not in the order he left.
+
+Looked for and not found: a click that needs two tries (nothing lies over the rows; the arriving page takes
+presses from its first frame), an entry page that works on the window's thread (the vault is open in memory;
+opening an entry reads it there), a list rebuilt slowly (a letter typed over 304 logins is drawn in 5 ms in the
+off-screen test). One thing seen and left: for the 200 ms a page takes to arrive it is drawn up to a tenth of
+the window's width to the side (the family's motion, eu-look `EuPageArrive`), so a press in that moment is on a
+target that is still moving.
+
+**3. The login not seen after the import.** His file cannot be had, so this is from 1Password's published
+layout and made-up files (`OnePuxShapesTest`, built in the test: a login with a password, a one-time code in a
+section, a passkey's mark, two websites and tags; a second vault, a second account; archived, trashed in both
+spellings, a state nobody knows; two and three logins of one site; an entry like one already here; fields of
+kinds nobody knows; items with no id; an entry that is no item). What the reader did with each before today:
+
+| Shape | Before | Now |
+|---|---|---|
+| Login + one-time code in a section + two websites + tags | came in whole, the code as the login's code | the same |
+| A passkey's mark on the item | came in without it; said only in general ("Passkeys are not in this file") | the same, and the items the file marks are NAMED |
+| A second vault, a second account | all read, each entry tagged with its vault | the same |
+| Archived (`state: archived`) | arrives archived: out of the lists, in the Archived fold at the foot of Passwords, counted in the look | the same, and NAMED in the look and in the result |
+| In the bin (`trashed: true`) | arrives in Deleted | the same, also for `state: trashed` or `deleted`, and NAMED |
+| A state nobody knows | a live entry | the same (only what the file says is archived or binned leaves the lists) |
+| Two logins of one site; the same name, user and site twice | all kept (each has its own id in the file) | the same |
+| Exactly like an entry already here | skipped as "already here", named in the items list | the same, and named in the result |
+| Same name, user and site as one here, something differs | both kept | the same |
+| A section field whose value is written bare | **the field was dropped without a word** | kept, hidden |
+| An item with no id | **all such items of a vault became ONE entry**, the last winning | each its own entry, also on bringing in again |
+| An entry of the list that is not an item | **passed over without a word** | NAMED as not brought in, with why |
+| An item the reader stumbles on | the whole file refused | that item NAMED as not brought in, the rest come in |
+| The item's own password beside a different one in its login fields | **the second dropped without a word** | kept, as a hidden field |
+| A value written with two kinds at once | **only the first read** | each read |
+| A field of a kind nobody knows; a code's key written as plain text | came in SHOWN, so the search read it | kept, hidden |
+| In the bin written as `1` or `Y` | a live entry | in Deleted |
+| A file that is not whole | refused, **quoting the parser's own message**, which on Android ends with the text it was reading | refused in eusafe's words only |
+
+So by the published layout a GitHub login with a password and a one-time code comes in, as a login, with its
+code. The three ways an item could go without a word are closed, and none of them is likely for it. The likeliest
+reading of "dont see": it is there, and the search that kept one letter showed 300 rows for "g"; or it arrived
+archived or in Deleted, which the look said only as a count.
+
+**Nothing in an export goes without a word now.** `Import.Batch.missed` names every entry of the file that is
+not in the batch, with why; the look before the yes and the result both show it as a warning ("2 items are not
+brought in: …"), and the result's notice stays until put away. Archived and binned items are named with where
+they arrive. *The result can be looked at afterwards*: "What it brought" lists every entry the import wrote, by
+name, with its kind and where it is now (in Passwords, in Other things to keep, archived, in Deleted; changed
+since), under the result and under each of "Earlier imports". It is read from the marks the import left in the
+entries (`Imports.brought`), so it is there after a lock, next month and on every device, and nothing is stored
+for it. What was skipped as already here is listed by name on the result (until the page is left), and choosing
+the same file again shows the look with every item's standing. *Bringing in again is safe*: an item is its
+source's id, so the same file brings nothing twice (tested for each shape above).
+
+**How to look for an entry now.** (1) Home, type its name: with this build the whole word arrives, and an entry
+that is archived or deleted is shown too. (2) Passwords, scroll to the foot: "Archived (n)" and "Deleted (n)"
+are folds there; an entry opened from either has Put back or Restore. (3) Home › Bring in passwords › Earlier
+imports › What it brought: every entry of that import by name, with where it is. (4) Choose the export file
+again: nothing is written by looking, "The items" lists each by name with what would happen to it, and anything
+not brought in is named above it. (5) If it was not a Login in 1Password (a Password or a Secure Note), it is
+under Other things to keep; the search on home covers both.
+
+**Tests.** eusafe-core `SearchTest` (every word, any order, case and accents, the order of results, nothing
+secret looked into), `OnePuxShapesTest` (the table above, through the reader and into a vault, twice),
+`KindsTest`'s hidden-value search given words only hidden values hold. eusafe-desktop `ListSearchFlowTest`: the
+real screens off screen over 304 made-up logins with real key and mouse events: "github" typed letter by letter
+and "made-up 17" all at once arrive whole; Enter opens GitHub, not the login whose username holds "github"; Esc
+back, the search still says github and "x" goes on at its end; the phone's field tapped first; a letter over 304
+logins drawn in 5 ms; the second click of a double click presses nothing, a click elsewhere, later, or in the
+bar does. `ImportReviewFlowTest`: a made-up .1pux with an entry that is no item, an archived and a binned one,
+through the model and the page: named before and after, GitHub among the logins with its code, the four
+brought listed with where they are, still after a lock and an unlock, the same file again all "already here".
+`eushell/tests/safesearch.py` (`EUT_PLAY=safesearch eushell/tests/run.sh`): the packaged eusafe on the invisible
+desktop, real keys, what is found read back through Ctrl+B and the play's own clipboard. Over the package of
+before the change it says 5 WRONG (the field holds "g"); over the new one, all as it should be.
+
+Run: `:eusafe-core:test` 443 tests, none failed; `:eusafe-desktop:test` whole, 210 tests (5 that need a display
+or a made-up tool skipped), none failed, twice; `:eusafe:testDebugUnitTest` 53, none failed (the phone compiles
+the same screens). On the way a whole run failed three: two were tests to adapt to this change (a notice that no
+longer names items; a search that now finds an entry holding the words apart as well as the one holding them
+together), one was `TravelRoomsWiringTest` ("eusync carries the vault again"), which passed in every run after
+and is not of this work.
+
+**A hostile read, twice.** First by the hand that wrote it, then by a fresh reader given only the files and the
+questions (read only; nothing run). The first: *Does the search look into, keep or write anything secret now?* `Search.rank` folds
+the name, username, websites, tags, shown notes, kind names, field names and shown values into a list that
+lives for one call; passwords, code keys, passkeys, hidden values and a secret note's text are never put in it
+(`SearchTest.nothingSecretIsLookedInto`, `KindsTest`). Looking for each word by itself opens one thing to say: a
+hidden value made only of words that also stand in shown places is "found" by those shown places, as it always
+was by any one of them; nothing is learnt about the hidden value. Nothing is logged or written. What is typed
+into a search now stays in memory until the lock, where it used to go with the page: a password typed into the
+search by mistake is on screen again on coming back to the list, until Esc. *Does the import's result keep
+secrets on screen or on disk?* Names only: `Missed` is the item's name in the file and a reason that is the
+reader's own words or an exception's class name, never its message; "What it brought" and "already here" are
+entries' names and kinds. Nothing new is written to disk; the page's own lists are dropped at the lock with the
+rest of `lastImport`. A bare value of unknown kind, which used to be dropped, is kept hidden, so it is neither
+shown nor searched until asked for. The mark of a passkey in a file is read only as "this item had one"; if a
+file ever carried a key under it, it is not kept. *The double-click guard*: it can only swallow a press at the
+very place of the press that changed the page, in the 400 ms after; it cannot be made to swallow a yes or a no
+elsewhere.
+
+What the fresh reader found, and what was done with each. *Put right*: the refusal of a file that is not whole
+quoted the JSON parser's message, and Android's ends with the text being read, so a broken export could put its
+contents in a notice (older than today; the message is eusafe's own words now). The new notice of items not
+brought in named up to three of them, and a notice can stay over the lock: it gives the count and sends to the
+page, which is gone at the lock. The result did not repeat the look's warnings (passkeys not in the file, files
+not in the export, what is not carried over): it does. The five rows at the foot of the table above. Items with no
+id were counted across vaults, so the vaults' order in the file could make two new entries on bringing in again:
+counted in their own vault. "İstanbul" was not found by "istanbul". "Show all" on a search's results stayed open
+for the next search. The hints said "at the foot of Passwords" for an archived or binned entry that is not a
+login: they name both lists. *Found and left, each said here so it is not forgotten*: (a) bringing the same
+export in again does not bring its files when the entries are already here and unchanged (the bare export.data
+first, the .1pux after), though the look counts the files as coming; (b) password history comes in only with a
+new entry, not when an entry already here is brought up to date; (c) an email field's provider and an SSH key's
+public half and fingerprint are not kept (the address and the private key are); (d) 1Password's Database, Email
+Account, API Credential, Social Security Number, Medical Record and Crypto Wallet items arrive as "Other secret"
+with their username and password as loose fields, under Other things to keep, and a Password item (no username,
+no site) arrives there too: nothing is lost, and the home search finds them, but they are not among the logins;
+(e) entries of the lists `accounts`, `vaults`, `loginFields`, `sections`, `urls` and `passwordHistory` that are
+not objects are passed over unnamed (an entry of `items` is named); (f) the guard against a double click is for a
+mouse (6 dp): a finger's double tap is wider and is not guarded, nor is a double click in the bar; (g) a website
+address that carries a name and password inside it is searched like any address; (h) a notice, of any kind, stays
+over the lock: the model's, not this change's, and other notices may be meant to.
+
+**Never tried.** A real 1Password export (nobody here has one): the table is 1Password's published layout, not
+a file of theirs. Jim's own vault, window and session. The phone and an emulator (another helper had the one
+emulator): the phone's screens are these same files and are driven in `ListSearchFlowTest` on the stand-in
+phone, not on Android. The other managers' readers (Bitwarden, Proton Pass, KeePass, CSV) were not read for
+entries passed over without a word.

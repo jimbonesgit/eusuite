@@ -15,6 +15,8 @@ kotlin { jvmToolchain(17) }
 sourceSets["main"].kotlin.srcDir("../eusafe-ui/kotlin")
 // the family's colours (eu-look), which eusafe's theme reads
 sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+// the family's desktop parts (the mouse's back button: eu-look DeskBack)
+sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 

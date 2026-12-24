@@ -368,8 +368,18 @@ class KindsTest {
         assertEquals(setOf("card"), find("card cardholder ✓"))                // a shown value
         assertEquals(setOf("identity"), find("identity email"))
         assertEquals(setOf("server"), find("server host"))
-        // hidden values: the card's number, a PIN, a private key, the password, the other secret's text
-        for (q in listOf("4111", "card security code ✓", "bank pin ✓", "server private key", "wifi password ✓", "licence licence key ✓", "note secret"))
+        // hidden values: the card's number, a PIN, a private key, the password, the other secret's text. Every word typed is
+        // looked for by itself (2026-12-23, Search), and these fixtures' hidden values are made of words that are also a
+        // kind's or a field's NAME; so each hidden value is given a word of its own, which nothing shown holds.
+        for (k in Kinds.ALL) {
+            val c = s.state.entry(ids.getValue(k.id))!!.current
+            val notesHidden = k.fields.any { it.slot == Kinds.Slot.NOTES && it.hidden }
+            s.save(c.uid, EntryDraft.of(c).let { d -> d.copy(password = if (d.password.isEmpty()) "" else d.password + " zq7hidden",
+                notes = if (notesHidden && d.notes.isNotEmpty()) d.notes + " zq7hidden" else d.notes,
+                fields = d.fields.map { f -> if (f.hidden || k.field(f.name)?.hidden == true) f.copy(value = f.value + " zq7hidden") else f }) })
+        }
+        assertTrue("the fixtures do hold the word in hidden places", s.state.kept.count { h -> h.current.password.contains("zq7hidden") || h.current.fields.any { it.value.contains("zq7hidden") } } >= 5)
+        for (q in listOf("4111", "zq7hidden", "card zq7hidden", "security code zq7hidden", "bank pin zq7hidden", "private key zq7hidden", "wifi zq7hidden", "zq7"))
             assertTrue("\"$q\" found something", find(q).let { it.isEmpty() || it == setOf("bank") && q == "4111" })
         // …even when an older eusafe unticked "hidden" on a field the table hides
         val card = s.state.entry(ids.getValue("card"))!!.current

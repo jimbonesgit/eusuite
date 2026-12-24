@@ -111,6 +111,8 @@ fun Page(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    /** How far the page is scrolled: its own, or one the caller keeps while the page is away ([ListMemory]). */
+    scroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PageBack(onBack)
@@ -119,7 +121,7 @@ fun Page(
             // the family's bar (eu-look EuTopBar). Selectable: a title is often the thing to copy (an entry's name).
             if (title.isNotEmpty() || onBack != null) com.eumeter.look.EuTopBar(title, onBack, selectable = true, actions = actions)
             Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 content()

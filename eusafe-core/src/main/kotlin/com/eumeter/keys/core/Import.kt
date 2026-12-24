@@ -85,6 +85,12 @@ object Import {
         val files: Files? = null,
         /** An authenticator app's one-time codes ([Authenticators]): each is placed in the vault by its key ([Authenticators.place]). */
         val codes: Boolean = false,
+        /**
+         * WHAT THE FILE HOLDS AND THIS BATCH DOES NOT (2026-12-23): an item that could not be read, each by the name
+         * the file gives it and why. Nothing in an export goes missing without a word: the look before the yes and
+         * the result both name these.
+         */
+        val missed: List<Missed> = emptyList(),
     ) {
         /** How many files come with the items, and what the source says they weigh together (those it gives a size for). */
         val fileCount: Int get() = if (files == null) 0 else items.sumOf { it.files.size }
@@ -96,6 +102,9 @@ object Import {
             return Kinds.ALL.mapNotNull { k -> n[k.id]?.let { k.one to it } } + n.filterKeys { Kinds.of(it) == null }.map { it.key to it.value }
         }
     }
+
+    /** An item of a file that is not in its batch: its name there (never anything it held) and why. */
+    class Missed(val name: String, val why: String)
 
     /** What a chosen file is: a batch to look at, or eusafe's own encrypted export, which wants its passphrase first. */
     sealed interface Read {
@@ -148,7 +157,8 @@ object Import {
     } catch (e: OutOfMemoryError) {
         throw IllegalArgumentException("this file is too large to be read on this device")
     } catch (e: org.json.JSONException) {
-        throw IllegalArgumentException("this file looks like JSON and cannot be read as it (${e.message}); is it whole?")
+        // (never the parser's own message: Android's ends with the text it was reading, which here is every password in the file)
+        throw IllegalArgumentException("this file looks like JSON and cannot be read as it; is it whole?")
     } catch (e: IllegalArgumentException) {
         throw e
     } catch (e: java.io.IOException) {
@@ -287,7 +297,7 @@ object Import {
         private val seen = HashMap<String, Int>()
         fun key(prefix: String, vararg parts: String): String {
             val base = sha256(parts.joinToString("\u0000").toByteArray()).toHex().take(32)
-            val nth = seen.merge(base, 1, Int::plus)!!
+            val nth = seen.merge(prefix + base, 1, Int::plus)!!   // (counted in its own vault: the vaults' order in the file changes nothing)
             return "$prefix$base" + if (nth > 1) "#$nth" else ""
         }
     }
@@ -346,15 +356,28 @@ object Import {
         val items = ArrayList<Item>()
         val warnings = ArrayList<String>()
         val withFiles = ArrayList<String>()
+        val missed = ArrayList<Missed>()
+        val withPasskey = ArrayList<String>()
         var brought = 0
         val vaults = root.optJSONArray("accounts").objects().flatMap { it.optJSONArray("vaults").objects() }
         val manyVaults = vaults.size > 1
+        val nth = Nth()
         for (vault in vaults) {
             val vAttrs = vault.optJSONObject("attrs") ?: JSONObject()
             val vaultId = vAttrs.opt("uuid").text()
             val vaultName = vAttrs.opt("name").text()
-            for (item in vault.optJSONArray("items").objects()) {
-                val read = onePuxItem(item, vaultId, vaultName.takeIf { manyVaults })
+            val all = vault.optJSONArray("items")
+            for (i in 0 until (all?.length() ?: 0)) {
+                // EVERY ENTRY OF THE LIST IS AN ITEM OR IS NAMED AS NOT READ (2026-12-23): one that is not an item, or
+                // that this reader cannot make an entry of, no longer goes without a word, nor takes the rest with it.
+                val item = all!!.optJSONObject(i)
+                val where = if (manyVaults && vaultName.isNotBlank()) " in the vault \u201c$vaultName\u201d" else ""
+                if (item == null) { missed += Missed("Entry ${i + 1}$where", "it is not an item as 1Password writes one"); continue }
+                val called = item.optJSONObject("overview")?.opt("title").text().ifBlank { "Entry ${i + 1}$where (no name)" }
+                val read = try { onePuxItem(item, vaultId, vaultName.takeIf { manyVaults }, nth) } catch (e: RuntimeException) {
+                    missed += Missed(called, "eusafe could not read it (${e.javaClass.simpleName})"); continue
+                }
+                if (hasPasskey(item)) withPasskey += called
                 val d = item.optJSONObject("details")
                 // its files: the document itself (a Document item), and any file field of its sections
                 val named = (listOfNotNull(d?.optJSONObject("documentAttributes")) +
@@ -376,11 +399,21 @@ object Import {
             ". Keep them from 1Password before you delete it."
         else if (stray > 0) warnings += "$stray file${if (stray == 1) "" else "s"} in the export belong${if (stray == 1) "s" else ""} to no item eusafe could match ${if (stray == 1) "it" else "them"} to. Keep them from 1Password before you delete it."
         val left = if (manyVaults) listOf("Separate vaults (the export holds ${vaults.size}): eusafe has one vault, so each entry is tagged with the name of the vault it was in.") else emptyList()
+        // (the file says which items had a passkey, where it says anything of them: those are named, the rest is said in general)
+        if (withPasskey.isNotEmpty()) warnings += "${withPasskey.size} of these had a passkey in 1Password, which is not in the file: " + withPasskey.distinct().joinToString(", ") +
+            ". Everything else of ${if (withPasskey.size == 1) "it" else "them"} comes in. Make a new passkey at ${if (withPasskey.size == 1) "its site" else "each site"}, and keep 1Password until that is done."
         if (items.isNotEmpty()) warnings += PASSKEYS_LEFT
-        return Batch("1Password", items, warnings, left, archive.takeIf { brought > 0 })
+        return Batch("1Password", items, warnings, left, archive.takeIf { brought > 0 }, missed = missed)
     }
 
-    private fun onePuxItem(item: JSONObject, vaultId: String, vaultName: String?): Item {
+    /** Whether the file marks an item as having had a passkey (1Password writes no key; where it leaves a mark, it is one of these). */
+    private fun hasPasskey(item: JSONObject): Boolean {
+        val d = item.optJSONObject("details"); val o = item.optJSONObject("overview")
+        return d?.has("passkey") == true || o?.has("passkey") == true ||
+            d?.optJSONArray("sections").objects().any { s -> s.optJSONArray("fields").objects().any { f -> f.optJSONObject("value")?.has("passkey") == true } }
+    }
+
+    private fun onePuxItem(item: JSONObject, vaultId: String, vaultName: String?, nth: Nth): Item {
         val overview = item.optJSONObject("overview") ?: JSONObject()
         val details = item.optJSONObject("details") ?: JSONObject()
         val categoryId = item.opt("categoryUuid").text()
@@ -399,16 +432,28 @@ object Import {
                     f.opt("fieldType").text().ifEmpty { f.opt("type").text() } == "P")
             }
         }
-        if (password.isEmpty()) password = details.opt("password").text()
+        // (the item's own password beside a different one in its login fields: both are kept, the second as a hidden field)
+        details.opt("password").text().let { p ->
+            if (password.isEmpty()) password = p
+            else if (p.isNotEmpty() && p != password) fields += EntryVersion.Field("Password (the item's own)", p, true)
+        }
 
         var totp = ""
         for (section in details.optJSONArray("sections").objects()) {
             val sectionTitle = section.opt("title").text()
             for (f in section.optJSONArray("fields").objects()) {
-                val v = f.optJSONObject("value") ?: continue
                 val id = f.opt("id").text()
-                val name = f.opt("title").text().ifBlank { sectionTitle }.ifBlank { id }.ifBlank { "Field" }
-                val key = v.keys().asSequence().firstOrNull() ?: continue
+                val fieldName = f.opt("title").text().ifBlank { sectionTitle }.ifBlank { id }.ifBlank { "Field" }
+                val v = f.optJSONObject("value")
+                if (v == null) {
+                    // a value written bare (not as 1Password's {kind: value}): kept as the text it is, and HIDDEN, since nothing
+                    // says what it is (a hidden value is never searched and is shown only when asked for)
+                    f.opt("value").text().takeIf { it.isNotBlank() }?.let { fields += EntryVersion.Field(fieldName, it, true) }
+                    continue
+                }
+                // (1Password writes one kind per value; were there ever more, each is read, the later ones under the kind's name)
+                for ((nk, key) in v.keys().asSequence().toList().withIndex()) {
+                val name = if (nk == 0) fieldName else "$fieldName ($key)"
                 val raw = v.opt(key)
                 if (key == "totp") {
                     val t = raw.text()
@@ -416,7 +461,7 @@ object Import {
                     else if (t.isNotBlank()) fields += EntryVersion.Field(name, t, true)
                     continue
                 }
-                if (key == "file") continue
+                if (key == "file" || key == "passkey") continue        // (files: with the item, or named; a passkey: named, never its key)
                 if (key == "address" && shape?.kind == Kinds.IDENTITY && raw is JSONObject) {
                     own += V("Address line 1", raw.opt("street").text()); own += V("City", raw.opt("city").text())
                     own += V("Postcode", raw.opt("zip").text()); own += V("Country", raw.opt("country").text())
@@ -434,6 +479,7 @@ object Import {
                         fields += EntryVersion.Field(name, text, hidden)       // 1Password's own word for it stays beside eusafe's
                     }
                     else -> if (own.any { it.name == to }) fields += EntryVersion.Field(name, text, hidden) else own += V(to, text, hidden)
+                }
                 }
             }
         }
@@ -459,19 +505,30 @@ object Import {
             .mapNotNull { h -> h.opt("value").text().takeIf { it.isNotEmpty() && it != password }?.let { h.optLong("time") * 1000 to it } }
             .sortedBy { it.first }
         val tags = overview.optJSONArray("tags").strings() + listOfNotNull(vaultName?.let(::tagOf)?.takeIf { it.isNotEmpty() })
+        // (an item the file gives no id is told from the others by its name, site and username, so two of them are never one entry)
+        val uuid = item.opt("uuid").text()
+        val state = item.opt("state").text().lowercase()
         return Item(
-            sourceKey = "1password:$vaultId/${item.opt("uuid").text()}",
+            sourceKey = if (uuid.isNotBlank()) "1password:$vaultId/$uuid" else nth.key("1password:$vaultId/?", title, urls.firstOrNull().orEmpty(), user),
             draft = draft,
-            deleted = item.opt("trashed").let { it == true },
+            deleted = item.opt("trashed").let { it == true || it.text().lowercase() in setOf("true", "1", "y", "yes") } || state == "trashed" || state == "deleted",
             history = history,
             category = category,
-            marks = Marks(favourite = item.optInt("favIndex", 0) > 0, tags = tags, archived = item.opt("state").text() == "archived"),
+            marks = Marks(favourite = item.optInt("favIndex", 0) > 0, tags = tags, archived = state == "archived"),
             created = timeOf(item.opt("createdAt")), changed = timeOf(item.opt("updatedAt")),
         )
     }
 
     /** A section field's value as text, and whether it was secret. Unknown kinds come over as their raw text. */
-    private fun sectionValue(key: String, raw: Any?): Pair<String, Boolean> = when (key) {
+    private fun sectionValue(key: String, raw: Any?): Pair<String, Boolean> = sectionValue0(key, raw).let { (text, hidden) ->
+        // (a code's key written as plain text is still a key: hidden, so never searched nor shown unasked)
+        text to (hidden || text.trimStart().startsWith("otpauth://", ignoreCase = true))
+    }
+
+    /** The kinds of value 1Password shows openly; one this reader does not know is kept HIDDEN, since nothing says it is not a secret. */
+    private val SHOWN_KINDS = setOf("string", "url", "phone", "menu", "reference", "email", "date", "monthYear", "address", "gender", "boolean")
+
+    private fun sectionValue0(key: String, raw: Any?): Pair<String, Boolean> = when (key) {
         "concealed", "creditCardNumber" -> raw.text() to true
         "date" -> (raw as? Number)?.let { isoDate(it.toLong() * 1000) }.orEmpty().ifEmpty { raw.text() } to false
         "monthYear" -> ((raw as? Number)?.toInt()?.takeIf { it > 0 }?.let { "%02d/%04d".format(it % 100, it / 100) } ?: raw.text()) to false
@@ -481,7 +538,7 @@ object Import {
         } ?: raw.text()) to false
         "sshKey" -> (raw as? JSONObject)?.opt("privateKey")?.text()?.takeIf { it.isNotBlank() }?.let { it to true }
             ?: (raw.text() to true)
-        else -> raw.text() to false
+        else -> raw.text() to (key !in SHOWN_KINDS)
     }
 
     // ---- CSV --------------------------------------------------------------------

@@ -158,7 +158,10 @@ class KindsFlowTest {
             // found: by its name, by its kind's name, by its own field
             assertTrue(uid in find(edited.current.title))
             assertTrue("${k.id} by kind", uid in find(k.one))
-            assertEquals(listOf(uid), find("extra ${k.id}"))
+            // (every word typed must be somewhere in the entry, 2026-12-23: others may hold both words apart; the one that holds them together
+            // stands before those, behind only an entry whose NAME holds a word)
+            assertTrue(uid in find("extra ${k.id}"))
+            assertTrue(com.eumeter.keys.core.Search.rank(m.vault.entry(uid)!!.current, com.eumeter.keys.core.Search.words("extra ${k.id}"))!! <= com.eumeter.keys.core.Search.ELSEWHERE)
 
             // starred and tagged
             m.mark(uid) { Marks(favourite = true, tags = listOf("paper", k.id)) }

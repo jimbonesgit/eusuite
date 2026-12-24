@@ -1385,7 +1385,11 @@ class LockModel(
     /** What the last import of this sitting did, with the file it came from: shown until the page is left or another file chosen. */
     class ImportDone(val source: String, val report: VaultSession.ImportReport, val file: LockPlatform.PickedFile?, val fileGone: Boolean = false, val undone: VaultSession.UndoReport? = null,
                      /** From an authenticator's file: codes put into logins that were here, and codes left alone because they were here. */
-                     val codesPlaced: Int = 0, val codesHere: Int = 0)
+                     val codesPlaced: Int = 0, val codesHere: Int = 0,
+                     /** By name: what the file held and was not brought in, with why; and what was skipped as already here. Names only, never what they hold. */
+                     val missed: List<com.eumeter.keys.core.Import.Missed> = emptyList(), val skipped: List<String> = emptyList(),
+                     /** What the look before the yes warned of and said stays behind, said again on the result. */
+                     val warnings: List<String> = emptyList(), val left: List<String> = emptyList())
     var lastImport by mutableStateOf<ImportDone?>(null); private set
 
     /** The yes after the look: one write ([VaultSession.importItems]), exactly what [importPlan] said. */
@@ -1404,7 +1408,7 @@ class LockModel(
             }
         } finally { adopt(s) }
         importPreview = null; importPlan = emptyList(); importCodes = null
-        lastImport = ImportDone(b.source, r, importFile, codesPlaced = placed, codesHere = codes?.already ?: 0)
+        lastImport = ImportDone(b.source, r, importFile, codesPlaced = placed, codesHere = codes?.already ?: 0, missed = b.missed + notTaken, skipped = skipped, warnings = b.warnings, left = b.left)
         notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "$placed put into logins you have".takeIf { placed > 0 }, "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins + (codes?.already ?: 0)} already here",
             counted(r.files, "file", "files").takeIf { r.files > 0 }).joinToString(", ") + "."
         if (r.filesLeft.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(r.filesLeft.size, "file was", "files were")} not: ${r.filesLeft.take(3).joinToString("; ")}${if (r.filesLeft.size > 3) "; …" else ""}. The entries themselves are in.")
@@ -1412,11 +1416,15 @@ class LockModel(
     }
 
     /** Take an import back as a whole ([VaultSession.undoImport]): what it added goes to Deleted, what it changed says again what it said before. */
+        val skipped = importPlan.filter { it.doing == VaultSession.Doing.SAME || it.doing == VaultSession.Doing.TWIN }.map { it.item.draft.title.ifBlank { "(no name)" } }
+        val notTaken = importPlan.filter { it.doing == VaultSession.Doing.NOT_TAKEN }.map { com.eumeter.keys.core.Import.Missed(it.item.draft.title.ifBlank { "(no name)" }, it.why ?: "one of eusafe's own records") }
     fun undoImport(id: String) = work {
         val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val r = try { s.undoImport(id) } catch (e: Exception) { fail("Couldn't undo that import: ${e.message ?: e.javaClass.simpleName}."); return@work }
         adopt(s)
-        lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r, it.codesPlaced, it.codesHere) } ?: lastImport
+        // (said to stay: something the file held is not in eusafe)
+        if (b.missed.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(b.missed.size, "item was", "items were")} NOT. This page names ${if (b.missed.size == 1) "it" else "them"} and says why.")   // (no names here: a notice can outlast the lock)
+        lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r, it.codesPlaced, it.codesHere, it.missed, it.skipped, it.warnings, it.left) } ?: lastImport
         notice = "Import undone: ${counted(r.removed, "entry", "entries")} moved to Deleted" + (if (r.putBack > 0) ", ${r.putBack} put back as before" else "") +
             (if (r.leftChanged > 0) ", ${r.leftChanged} changed since and left as ${if (r.leftChanged == 1) "it is" else "they are"}" else "") + "."
     }
@@ -1426,7 +1434,7 @@ class LockModel(
         val d = lastImport ?: return@work
         val delete = d.file?.delete ?: return@work
         val why = withContext(Dispatchers.IO) { try { delete() } catch (e: Exception) { e.message ?: e.javaClass.simpleName } }
-        if (why == null) { lastImport = ImportDone(d.source, d.report, d.file, true, d.undone, d.codesPlaced, d.codesHere); notice = "The export file is deleted." }
+        if (why == null) { lastImport = ImportDone(d.source, d.report, d.file, true, d.undone, d.codesPlaced, d.codesHere, d.missed, d.skipped, d.warnings, d.left); notice = "The export file is deleted." }
         else fail("Couldn't delete ${d.file.where}: $why. Delete it yourself.")
     }
 

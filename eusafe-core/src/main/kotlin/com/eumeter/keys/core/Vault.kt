@@ -327,6 +327,23 @@ object Imports {
         }
         return by.map { (id, a) -> ImportRecord(id, a.from, a.at, a.entries, a.standing) }.sortedByDescending { it.at }
     }
+
+    /** Where an entry an import brought is now. */
+    enum class Stands { HERE, ARCHIVED, DELETED }
+
+    /** One entry an import wrote, by its name now, where it [stands], and whether it was [changed] since (by the person, a later import or an undo). */
+    class Brought(val uid: String, val title: String, val kind: String, val stands: Stands, val changed: Boolean)
+
+    /**
+     * WHAT ONE IMPORT BROUGHT, LOOKED AT AFTERWARDS (2026-12-23): every entry it wrote, with where each is now. Read
+     * from the marks the import left in the entries themselves, so it is the same on every device and for as long
+     * as the entries are kept; nothing is stored for it.
+     */
+    fun brought(state: VaultState, id: String): List<Brought> = state.entries.mapNotNull { h ->
+        val v = h.versions.lastOrNull { it.imp?.optString("id") == id && it.imp?.optBoolean("undo") != true } ?: return@mapNotNull null
+        if (Sharing.inner(h.current.kind)) return@mapNotNull null
+        Brought(h.uid, h.current.title, h.current.kind, if (h.deleted) Stands.DELETED else if (h.current.archived) Stands.ARCHIVED else Stands.HERE, h.current !== v)
+    }
 }
 
 object VaultReader {

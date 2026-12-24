@@ -65,7 +65,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -280,7 +282,7 @@ sealed interface Route {
 }
 
 @Composable
-fun OpenVault(model: LockModel) {
+fun OpenVault(model: LockModel, lists: ListMemories = remember { ListMemories() }) {
     // An editor put away when the vault locked comes back first, as it was. A vault just made shows its 24 words
     // first (2026-12-20), and then goes where the door it was started from leads ([afterSetUp]).
     val resumed = remember { model.takeParked() }
@@ -340,6 +342,11 @@ fun OpenVault(model: LockModel) {
     LaunchedEffect(model.withEusync) { while (model.withEusync) { model.lookForNews(); kotlinx.coroutines.delay(3_000) } }
     val home = { route = Route.List }
     val settings = { route = Route.Settings }
+    // A SECOND CLICK OF A DOUBLE CLICK IS NOT A CLICK ON THE NEXT PAGE (2026-12-23). A row opened with a double click
+    // changed the page on the first press, and the second landed on whatever the new page had under the pointer (a Copy
+    // button, the star). A press at the place of the press that changed the page, straight after it, does nothing.
+    val arrived = remember { ArrivalGuard() }
+    arrived.changedTo(route)
     // Sharing's pages lead to one another and back to Sharing; Sharing itself goes back to where it was opened from.
     var sharingFromHome by remember { mutableStateOf(true) }
     val sharing = { route = Route.Sharing(sharingFromHome) }
@@ -347,13 +354,17 @@ fun OpenVault(model: LockModel) {
     // (the words, a folder, bringing in) comes back to that page; leaving the settings for home starts them afresh.
     val settingsPages = remember { com.eumeter.look.EuSettingsState() }
     /** Settings › Recovery is the settings' own group now: a link to it opens the settings there. */
-    val recovery = { settingsPages.go(GROUP_RECOVERY); route = Route.Settings }
+    // (opened from home's row, Back goes home: it went to the settings' first page, which the person never opened; 2026-12-23)
+    val recovery = { settingsPages.go(GROUP_RECOVERY, direct = true); route = Route.Settings }
     // the page left is gone at once, with what it held; the new one comes in
-    com.eumeter.look.EuPageArrive(route, when (route) { Route.List -> 0; is Route.Edit, is Route.ShareEntry, is Route.Person, is Route.Collection, is Route.SealedPage, is Route.Breach, is Route.Restore, Route.AddPerson -> 2; else -> 1 }) { when (val r = route) {
+    com.eumeter.look.EuPageArrive(route, depthOf(route), arrived.modifier()) { when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
-            settings = settings, go = { route = it })
+            settings = settings, go = { route = it }, memory = lists.home)
+        // (a list left by its Back starts afresh the next time; left for one of its entries, it is as it was on coming back)
         is Route.Kept -> HomeScreen(model, open = { route = Route.View(it, r) }, add = { route = Route.Edit(null, it, from = r) },
-            settings = settings, go = { route = it }, showing = r, back = home)
+            settings = settings, go = { route = it }, showing = r, back = { lists.of(r).forget(); home() }, memory = lists.of(r),
+            // what is looked for and lies in the other list: that list, with the same words typed
+            elsewhere = { typed -> Route.Kept(!r.other).let { lists.of(it).apply { forget(); type(typed) }; route = it } })
         is Route.View -> EntryScreen(model, r.uid, back = { route = r.from }, edit = { route = Route.Edit(r.uid, it, from = r.from) }, share = { route = Route.ShareEntry(r.uid, r.from) })
         is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume, r.first,
             done = { saved -> route = when {
@@ -398,6 +409,93 @@ fun OpenVault(model: LockModel) {
             else -> LaunchedEffect(Unit) { route = if (hadBatch) Route.Codes else Route.List; hadBatch = false }
         }
     } }
+}
+
+/**
+ * How deep a page lies, for the way it comes in ([com.eumeter.look.EuPageArrive]: deeper comes from the right, back
+ * from the left). An entry's page lies under the page it was opened from, and its editor under that: until 2026-12-23
+ * a list and an entry's page had the same depth, so Back from an entry came in from the right, as if going on.
+ */
+internal fun depthOf(r: Route): Int = when (r) {
+    Route.List, is Route.FirstWords -> 0
+    is Route.Kept, Route.Codes, Route.Settings, Route.Add, Route.PlaceCode -> 1
+    is Route.View -> depthOf(r.from) + 1
+    is Route.Edit -> depthOf(r.from) + if (r.uid != null) 2 else 1
+    is Route.ShareEntry -> depthOf(r.from) + 2
+    is Route.Device -> if (r.fromHome) 1 else 2
+    is Route.Words -> if (r.fromHome) 1 else 3
+    is Route.Backup -> if (r.fromHome) 1 else 3
+    is Route.Fill -> if (r.fromHome) 1 else 2
+    is Route.Protect -> if (r.fromHome) 1 else 2
+    is Route.Restore -> if (r.fromHome) 2 else 3
+    is Route.Import -> if (r.fromHome) 1 else 2
+    is Route.Health -> if (r.fromHome) 1 else 2
+    is Route.Sites -> if (r.fromHome) 1 else 2
+    is Route.Sharing -> if (r.fromHome) 1 else 2
+    is Route.Breach -> depthOf(r.from) + 1
+    is Route.SealedPage -> depthOf(r.from) + 1
+    Route.AddPerson, is Route.Person, is Route.Collection -> 3
+    Route.Recovery, Route.Export, Route.Travel -> 2
+    Route.Pieces -> 3
+}
+
+/** [OpenVault]'s guard against the second click of a double click landing on the page the first one opened. */
+internal class ArrivalGuard {
+    private var page: Any? = null
+    private var changedAt = 0L
+    private var lastPress = androidx.compose.ui.geometry.Offset.Unspecified
+    private var lastPressAt = 0L
+    private var cause = androidx.compose.ui.geometry.Offset.Unspecified
+
+    fun changedTo(route: Any) {
+        if (route === page) return
+        val first = page == null
+        page = route
+        if (first) return
+        changedAt = System.currentTimeMillis()
+        // the press that changed the page: only one made a moment ago counts (a key, or a page that changed by itself, has none)
+        cause = if (changedAt - lastPressAt < 600) lastPress else androidx.compose.ui.geometry.Offset.Unspecified
+    }
+
+    fun modifier(): Modifier = Modifier.pointerInput(this) {
+        val near = 6.dp.toPx(); val bar = 64.dp.toPx()
+        awaitPointerEventScope {
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                if (ev.type != androidx.compose.ui.input.pointer.PointerEventType.Press) continue
+                val at = ev.changes.firstOrNull()?.position ?: continue
+                val now = System.currentTimeMillis()
+                // (not in the bar: Back pressed twice quickly at one place is two steps back, and meant)
+                if (cause != androidx.compose.ui.geometry.Offset.Unspecified && cause.y > bar && now - changedAt < DOUBLE_CLICK_MS && (at - cause).getDistance() <= near) ev.changes.forEach { it.consume() }
+                else { lastPress = at; lastPressAt = now }
+            }
+        }
+    }
+
+    private companion object { const val DOUBLE_CLICK_MS = 400L }
+}
+
+/**
+ * WHAT A LIST HOLDS WHILE THE PERSON IS ON ONE OF ITS ENTRIES (2026-12-23, Jim: "the navigation is not smooth"): what
+ * was typed in its search, the tag chosen, which long lists were opened whole, and how far it was scrolled. Until
+ * then all four were the page's own and went with it: back from an entry was the top of an unsearched list, and the
+ * search had to be typed again for the next entry. Words typed in a search are no secret (the search never looks
+ * inside one), and this is gone with the open vault, at the lock.
+ */
+class ListMemory {
+    var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+    var tag by mutableStateOf<String?>(null)
+    var whole by mutableStateOf(emptySet<String>())
+    var scroll = androidx.compose.foundation.ScrollState(0); private set
+    fun forget() { query = androidx.compose.ui.text.input.TextFieldValue(""); tag = null; whole = emptySet(); scroll = androidx.compose.foundation.ScrollState(0) }
+    /** What is typed now, as the search takes it. */
+    fun type(text: String) { query = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
+}
+
+/** The lists of an open vault, each with its own [ListMemory]: home, Passwords, Other things to keep. */
+class ListMemories {
+    val home = ListMemory(); val passwords = ListMemory(); val other = ListMemory()
+    fun of(r: Route.Kept) = if (r.other) other else passwords
 }
 
 /** Where set-up goes on to from the [door] it was started by: never a blank form without a word of why ([Route.Edit.first]). */
@@ -472,6 +570,15 @@ internal fun SearchField(query: String, onChange: (String) -> Unit, label: Strin
     com.eumeter.look.EuSearchField(query, onChange, Modifier.fillMaxWidth().let { if (requester != null) it.focusRequester(requester) else it }.onFocusChanged { onFocus(it.isFocused) }, placeholder = label)
 }
 
+/** The same for a list that keeps what was typed while the person is away ([ListMemory]): the caret stays where it was. */
+@Composable
+internal fun SearchField(memory: ListMemory, requester: androidx.compose.ui.focus.FocusRequester, onFocus: (Boolean) -> Unit) {
+    com.eumeter.look.EuSearchField(memory.query, { memory.query = it }, Modifier.fillMaxWidth().focusRequester(requester).onFocusChanged { onFocus(it.isFocused) }, placeholder = "Search")
+}
+
+/** How many results a search shows before "Show all": a letter or two match hundreds, and each is a row to draw. */
+private const val RESULT_PREVIEW = 40
+
 /** How many of the entries used last home shows. */
 private const val LAST_USED = 4
 
@@ -496,8 +603,9 @@ internal fun lockWords(m: Int) = if (m == 60) "1 hour" else "$m min"
  * comes back to it.
  */
 @Composable
-fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, settings: () -> Unit, go: (Route) -> Unit = {}, showing: Route.Kept? = null, back: (() -> Unit)? = null) {
-    var query by remember { mutableStateOf("") }
+fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, settings: () -> Unit, go: (Route) -> Unit = {}, showing: Route.Kept? = null, back: (() -> Unit)? = null,
+               memory: ListMemory = remember { ListMemory() }, elsewhere: ((String) -> Unit)? = null) {
+    val query = memory.query.text
     val scan = model.platform.codeScanner { model.offerCode(it) }
     val p = model.platform
     val r = model.record
@@ -509,15 +617,20 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     val q = query.trim().lowercase()
     // ONE TAG AT A TIME narrows home to the entries that carry it; a tag nobody carries any more is no filter.
     val tags = remember(all, r?.recent) { model.tagsInUse().filter { t -> all.any { t in it.current.tags } } }
-    var tagChosen by remember { mutableStateOf<String?>(null) }
-    val tag = tagChosen?.takeIf { it in tags }
+    val tag = memory.tag?.takeIf { it in tags }
     // the front page itself: not a list, and nothing being looked for
     val front = showing == null && q.isEmpty()
     val made = model.vault.made.filter { showing?.other != true && !front && (q.isEmpty() || it.matches(q)) && tag == null }
-    val found = remember(all, q, tag, r?.recent) { model.byUse(all.filter { (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }) }
+    // WHAT IS LOOKED FOR (eusafe-core Search): every word typed somewhere in the entry, the best first (the name starts
+    // with it, the name holds it, the rest), and among equals the most recently used.
+    val found = remember(all, q, tag, r?.recent) {
+        com.eumeter.keys.core.Search.ranked(model.byUse(all.filter { tag == null || tag in it.current.tags }), q) { it.current }
+    }
     // BY KIND, in the table's own order (what is reached for most first; never by name), the most recently used first
     // inside. A kind this eusafe does not know (a newer one wrote it) has a list of its own at the end, never among the logins.
-    val byKind = remember(found) { found.groupBy { com.eumeter.keys.core.Kinds.groupOf(it.current) } }
+    // A search is not grouped: its results are one list, the best first.
+    val byKind = remember(found, q.isEmpty()) { if (q.isEmpty()) found.groupBy { com.eumeter.keys.core.Kinds.groupOf(it.current) } else emptyMap() }
+    val results = if (q.isEmpty()) emptyList() else if ("results:$q" in memory.whole || found.size <= RESULT_PREVIEW + 1) found else found.take(RESULT_PREVIEW)
     val groups = com.eumeter.keys.core.Kinds.ALL.mapNotNull { k -> byKind[k.id]?.let { Triple(k.id, k.many, it) } } +
         listOfNotNull(byKind[com.eumeter.keys.core.Kinds.OTHER]?.let { Triple(com.eumeter.keys.core.Kinds.OTHER, "From a newer eusafe", it) })
     val favourites = if (q.isEmpty()) found.filter { it.current.favourite } else emptyList()
@@ -527,12 +640,16 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     // what the known-breach check found, read from the vault's own sealed line (nothing is asked for looking)
     val breached = remember(model.vault) { com.eumeter.keys.core.Breach.report(model.vault).found.size }
 
+    // what is put away or deleted, found too when it is looked for (shown under the lists, each in its fold)
+    val archived = model.vault.archived.filter { !front && mine(it) && (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }
+    val bin = model.vault.binShown.filter { !front && mine(it) && (q.isEmpty() || it.matches(q)) && tag == null }
+
     // ---- the keyboard ------------------------------------------------------
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var searching by remember { mutableStateOf(false) }
     var lit by remember(q) { mutableStateOf(0) }
     // what the keyboard walks: the rows on screen, in their order (a folded list has none)
-    val rows = if (front) emptyList() else groups.filter { q.isNotEmpty() || it.first !in model.foldedKinds }.flatMap { it.third }
+    val rows = if (front) emptyList() else if (q.isNotEmpty()) results else groups.filter { it.first !in model.foldedKinds }.flatMap { it.third }
     val litUid = if (p.hasKeyboard && searching) rows.getOrNull(lit)?.uid else null
     val keys = LocalKeys.current
     val rowsNow by androidx.compose.runtime.rememberUpdatedState(rows)
@@ -545,8 +662,9 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             val row = rowsNow.getOrNull(litNow)?.current
             when {
                 ctrl && ev.key == Key.F -> { runCatching { searchFocus.requestFocus() }; true }
+                // Esc empties the search wherever the keyboard is (a second Esc is then the page's way back)
+                ev.key == Key.Escape && queryNow.isNotEmpty() -> { memory.type(""); true }
                 !searchingNow -> false
-                ev.key == Key.Escape && queryNow.isNotEmpty() -> { query = ""; true }
                 ev.key == Key.DirectionDown -> { if (litNow < rowsNow.size - 1) lit = litNow + 1; true }
                 ev.key == Key.DirectionUp -> { if (litNow > 0) lit = litNow - 1; true }
                 (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && row != null -> { open(row.uid); true }
@@ -592,8 +710,13 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 }
             }
         }
-    }) {
-        if (front && all.isNotEmpty()) SearchField(query, { query = it }, requester = searchFocus, onFocus = { searching = it })
+    }, scroll = memory.scroll) {
+        // ONE SEARCH FIELD, IN ONE PLACE, WHATEVER THE PAGE SHOWS UNDER IT (2026-12-23, Jim: "first letter starts searching
+        // and rest get discarded"). Home drew the field in one branch while nothing was typed and in another once
+        // something was: the first letter swapped one field for the other, the new one did not have the keyboard, and
+        // every letter after it went nowhere. The field is drawn here, once, and what follows changes under it.
+        val emptyList = showing != null && all.isEmpty() && made.isEmpty()
+        if (if (front) all.isNotEmpty() else !emptyList) SearchField(memory, searchFocus) { searching = it }
         if (front) NextAsk(model, go)
         // SHARED WITH YOU and not answered yet: news, so in the accent; nothing is shown when there is none
         if (front) model.vault.offered.firstOrNull()?.let { v ->
@@ -629,7 +752,6 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 if (scan != null) "Scan the QR code a site shows for two-step sign-in, or an authenticator app's export." else "The six digits a site asks for after your password: paste its setup key.",
                 enabled = can) { if (scan != null) scan() else go(Route.Codes) }
         } else {
-            SearchField(query, { query = it }, requester = searchFocus, onFocus = { searching = it })
             if (p.hasKeyboard && searching) Text("Enter opens · ↑ ↓ choose · Ctrl+B copies the username · Ctrl+Shift+C the password",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (q.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -642,7 +764,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             }
             // TAGS: the ones in use, the most used first; a tap narrows home to it, a second tap lets go.
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                tags.forEach { t -> FilterChip(selected = t == tag, onClick = { tagChosen = if (t == tag) null else t }, label = { Label(t) }) }
+                tags.forEach { t -> FilterChip(selected = t == tag, onClick = { memory.tag = if (t == tag) null else t }, label = { Label(t) }) }
             }
             // The person's own doing, so plain: no count in the accent, and nothing at all when there is nothing to say.
             // …but a password found in a breach is news they could not have had: that one line is in the accent.
@@ -650,19 +772,33 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 news = if (breached > 0) "$breached found in known breaches" else null) {
                 model.launch { if (model.confirmSecret()) go(Route.Health()) }
             }
-            if (found.isEmpty() && made.isEmpty()) {
+            // WHAT IS LOOKED FOR AND IS NOT ON THIS LIST: a login looked for among the other things, or the other way
+            // round, is said and one press away, never "nothing matches".
+            val others = if (showing != null && q.isNotEmpty() && elsewhere != null) everything.count { !mine(it) && it.matches(q) } else 0
+            if (others > 0) NavRow(if (showing?.other == true) "Passwords" else "Other things to keep",
+                "$others found there for \"$query\"") { elsewhere?.invoke(query) }
+            if (found.isEmpty() && made.isEmpty() && others == 0) {
                 if (q.isEmpty()) Hint("Nothing here carries the tag \"$tag\".")
+                // (never "nothing matches" over an entry that does and lies under Archived or Deleted: 2026-12-23)
+                else if (archived.isNotEmpty() || bin.isNotEmpty()) Hint("Nothing in your lists matches \"$query\". What does is " +
+                    listOfNotNull("archived".takeIf { archived.isNotEmpty() }, "deleted".takeIf { bin.isNotEmpty() }).joinToString(" or ") + ": below.")
                 else Hint("Nothing matches \"$query\"" + (if (tag != null) " under the tag \"$tag\"" else "") +
-                    ". The search looks in names, kinds, tags, usernames, websites, notes and the names and shown values of fields; never inside a password or a hidden field.")
+                    ". Every word typed has to be somewhere in an entry: its name, kind, tags, username, websites, notes, or the names and shown values of its fields; never inside a password or a hidden field.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { query = ""; tagChosen = null }) { Label(if (q.isEmpty()) "Show everything" else "Clear the search") }
+                    FilledTonalButton(onClick = { memory.type(""); memory.tag = null }) { Label(if (q.isEmpty()) "Show everything" else "Clear the search") }
                     if (can) TextButton(onClick = { add(EntryVersion.KIND_LOGIN) }) { IconLabel(Icons.Outlined.Add, "Add a login") }
                 }
             }
             // FAVOURITES first, when there are any: the same rows, a shorter way to them (each is in its kind's list too).
-            if (favourites.isNotEmpty()) Group("favourites", "Favourites", favourites, false, model, null, open) {}
+            if (favourites.isNotEmpty()) Group("favourites", "Favourites", favourites, memory, model, null, open) {}
+            // A SEARCH'S RESULTS: one list, the best first, and Enter opens the first.
+            if (q.isNotEmpty() && found.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ListHead(counted(found.size, "found", "found"))
+                results.forEach { EntryRow(it, model, it.uid == litUid) { open(it.uid) } }
+                if (results.size < found.size) TextButton(onClick = { memory.whole = memory.whole + "results:$q" }) { Label("Show all ${found.size}") }
+            }
             groups.forEach { (id, title, entries) ->
-                Group(id, title, entries, q.isNotEmpty(), model, litUid, open) {
+                Group(id, title, entries, memory, model, litUid, open) {
                     // a list's own door: one more of this kind (logins have theirs above; an unknown kind has none)
                     if (id != EntryVersion.KIND_LOGIN && id != com.eumeter.keys.core.Kinds.OTHER)
                         TextButton(onClick = { add(id) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add") }
@@ -678,16 +814,17 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             }
         }
         // ARCHIVED: put away by the person. Out of the lists above and never offered for filling; a row away, restorable.
-        val archived = model.vault.archived.filter { !front && mine(it) && (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }
         if (archived.isNotEmpty()) androidx.compose.runtime.key("archived", q.isNotEmpty()) {
             Fold("Archived (${archived.size})", "Out of your lists and never filled in. Open one to put it back.", startOpen = q.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { model.byUse(archived).forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
             }
         }
         // (a site's forgotten password settings are no entry of the person's: Settings › This vault has their page)
-        val bin = model.vault.binShown.filter { !front && mine(it) && (q.isEmpty() || it.matches(q)) && tag == null }
-        if (bin.isNotEmpty()) Fold("Deleted (${bin.size})", "Kept, and can be restored.") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { bin.forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
+        // (open while something is looked for: an entry that is found is shown, wherever it lies)
+        if (bin.isNotEmpty()) androidx.compose.runtime.key("deleted", q.isNotEmpty()) {
+            Fold("Deleted (${bin.size})", "Kept, and can be restored.", startOpen = q.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { bin.forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
+            }
         }
         // Always here, so it is found after the first entry too; also in Settings.
         if (showing?.other == false && all.isNotEmpty() && can && q.isEmpty()) NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export.") { go(Route.Import(fromHome = true)) }
@@ -696,22 +833,23 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
 
 /**
  * One kind's entries under its head; a long list shows its first few, the rest behind "Show all". A tap on the head
- * folds the list shut and open again ([LockModel.foldedKinds]: as it was left, until eusafe closes); a search opens all.
+ * folds the list shut and open again ([LockModel.foldedKinds]: as it was left, until eusafe closes). A list opened whole
+ * stays whole while the person is on one of its entries ([ListMemory.whole]).
  */
 @Composable
-private fun Group(id: String, title: String, entries: List<EntryHistory>, searching: Boolean, model: LockModel, litUid: String?, open: (String) -> Unit,
+private fun Group(id: String, title: String, entries: List<EntryHistory>, memory: ListMemory, model: LockModel, litUid: String?, open: (String) -> Unit,
                   tools: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    var showAll by remember { mutableStateOf(false) }
-    val folded = !searching && id in model.foldedKinds
+    val showAll = id in memory.whole
+    val folded = id in model.foldedKinds
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ListHead(if (folded || entries.size > GROUP_PREVIEW + 1) "$title (${entries.size})" else title,
-            onClick = if (searching) null else ({ model.foldedKinds = if (folded) model.foldedKinds - id else model.foldedKinds + id }), folded = folded.takeIf { !searching }) {
+            onClick = { model.foldedKinds = if (folded) model.foldedKinds - id else model.foldedKinds + id }, folded = folded) {
             if (!folded) tools()
         }
         if (folded) return@Column
-        val shown = if (searching || showAll || entries.size <= GROUP_PREVIEW + 1) entries else entries.take(GROUP_PREVIEW)
+        val shown = if (showAll || entries.size <= GROUP_PREVIEW + 1) entries else entries.take(GROUP_PREVIEW)
         shown.forEach { EntryRow(it, model, it.uid == litUid) { open(it.uid) } }
-        if (shown.size < entries.size) TextButton(onClick = { showAll = true }) { Label("Show all ${entries.size}") }
+        if (shown.size < entries.size) TextButton(onClick = { memory.whole = memory.whole + id }) { Label("Show all ${entries.size}") }
     }
 }
 
@@ -729,10 +867,14 @@ internal fun EntryHistory.matches(q: String): Boolean = com.eumeter.keys.core.Ki
  * password after the same check as showing it. [lit]: the row the keyboard
  * acts on.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = false, copies: Boolean = true, onClick: () -> Unit) {
     val c = h.current
-    Row(Modifier.fillMaxWidth()
+    // the row the arrow keys are on is scrolled to (2026-12-23: it could be walked out of sight)
+    val view = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    if (lit) LaunchedEffect(Unit) { runCatching { view.bringIntoView() } }
+    Row(Modifier.fillMaxWidth().bringIntoViewRequester(view)
         .background(if (lit) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
         .clickable(onClick = onClick).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {

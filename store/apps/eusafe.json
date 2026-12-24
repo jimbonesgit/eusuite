@@ -276,7 +276,15 @@
     "On the computer, eusafe never runs out of sight any more. While it stays for eubrowser, the SSH agent or the terminal command, its icon is in the tray, with Open and Quit in its menu. Before, closing the window left it running with nothing on screen.",
     "With none of those switched on, or on a desktop that shows no tray icons, closing the window quits eusafe. eubrowser starts it again when a login box needs it.",
     "Started with the computer for the SSH agent, it is in the tray and locked. Without a tray its window opens instead of nothing.",
-    "Settings, Lock by itself after, says what closing the window does on this computer."
+    "Settings, Lock by itself after, says what closing the window does on this computer.",
+    "Search on home takes the whole word now. Before, only the first letter arrived and the rest went nowhere.",
+    "Search finds an entry when every word you type is somewhere in it: its name, username, website, tags or notes, in any order, with or without capitals and accents. Names that start with what you typed come first. It never looks inside a password, a code or a hidden field.",
+    "Enter opens the first result and Esc empties the search. What you look for is also found when it is archived, deleted, or in the other list (Passwords, Other things to keep), and eusafe says where.",
+    "Back from an entry, the list is as you left it: the same search, the same place, the long list still open. Before, it started again from the top.",
+    "Going back now moves back; it used to come in as if you were going forward. On the computer the mouse's back button goes back, and a double click on a row opens it without pressing anything on the page it opens. Back from Recovery words, opened on home, goes home and not into the settings.",
+    "Bringing in from 1Password: an item eusafe cannot read is now named, with why, before you say yes and after. Before, it could be passed over without a word. Items that had a passkey are named too, and so are the ones that arrive archived or in Deleted.",
+    "After bringing in, and for every earlier import, What it brought lists each entry by name and where it is now. Bringing the same file in again adds nothing twice.",
+    "Still never tried with a real 1Password export, only with made-up ones built to 1Password's published layout."
    ]
   },
   {
