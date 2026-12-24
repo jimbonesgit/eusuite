@@ -324,12 +324,16 @@ class KindleTransfer(val dir: File, private val device: String) {
         Fold.key(n.quote).length > Fold.key(had.quote).length + 3 ||
             (had.placement == Placement.UNPLACED && n.placement != Placement.UNPLACED) ||
             (had.colour.isEmpty() && n.colour.isNotEmpty()) ||
-            (had.note.isEmpty() && n.note.isNotEmpty())
+            (had.note.isEmpty() && n.note.isNotEmpty()) ||
+            // Kindle's own date, page or location came with a later file (the e-reader's My Clippings after an app's export)
+            (had.made.isEmpty() && n.made.isNotEmpty()) || (had.kindlePage.isEmpty() && n.kindlePage.isNotEmpty()) ||
+            (had.kindleLocation.isEmpty() && n.kindleLocation.isNotEmpty())
 
     private fun print(bookId: String, b: KindleBook): String {
         val md = MessageDigest.getInstance("SHA-256")
         md.update(bookId.toByteArray())
-        for (c in b.clips) md.update("|${c.kind}|${c.locStart}|${c.colour}|${c.text}|${c.note}".toByteArray())
+        // a date changes the print only where there is one, so books settled before dates were kept are not settled again for nothing
+        for (c in b.clips) md.update(("|${c.kind}|${c.locStart}|${c.colour}|${c.text}|${c.note}" + (if (c.added.isNotEmpty()) "|${c.added}" else "")).toByteArray())
         return md.digest().take(12).joinToString("") { "%02x".format(it) }
     }
 

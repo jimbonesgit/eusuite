@@ -790,6 +790,65 @@ figures, and the same again from a new eubooks; the phone's page. Under a test n
 **Not tried:** the real Amazon page (every ✱ above), a real bookmark dragged in Firefox or Chrome, a real e-reader, Jim's
 library, the phone's page on a phone.
 
+#### After the hostile walk: what came as one list, and what a Kindle highlight's row keeps (2026-12-24)
+
+A hostile first-time walk (finding 14) found the Kindle pages saying things twice, in words of our own, and making a
+card for every book. What changed:
+
+- **Nothing is said twice.** "What came from Kindle" no longer repeats the raw sentence of every book above the lists.
+  What just came is ONE sentence for that visit ("Just now: 396 books with 4762 highlights came from Kindle. 1 file
+  could not be read (below)."), counted as the books stand once put together (a book that came in two files is one).
+  `KindleIn.just`, emptied when the page is left; `KindleIn.said` stays for the shelf's one-line notice and the phone's
+  share card.
+- **"Could not be read"**, never "Not read" (which reads as a book not yet read). The same words in the figures.
+- **What to do next** is a card of its own under the figures, the first thing first (`nextLines`): books that ask which
+  copy is yours; books that wait for a copy, with Find my copies in a folder and Add books; books the helper could not
+  read (run it again). With nothing to do it says so and where the highlights are.
+- **The books are one list** (`KindleList`, `BookLine`): a line a book (title, author, how much came), grouped by what
+  is still to do in this order: Which copy is yours? · Waiting for your own copy · In your books · Kept without a copy.
+  Within a group the books with the most highlights are first, never the alphabet. Up to 8 books every group stands
+  open; with more, only "Which copy is yours?" is open and the others are folded with their counts. A search field
+  (the family's) stands above the list once there are more than 8: every word typed must be in the title or author,
+  and every group opens on what was found. A pressed line opens in place with what can be done (Add my copy, Choose
+  from my books, I have no copy, Open, Not my copy), where it came from, and its highlights (the first 40, folded).
+  Up to five books that ask "which copy" show their question without a press. "Could not be read" and "Hidden by the
+  publisher's limit" show five lines and "Show all N".
+- **Plain words.** Where a book came from is said as a person would: "From a Kindle app's export", "From a Kindle
+  e-reader's My Clippings file", "From Kindle's website, all books at once" (`KindleIntake.Format.words`). The phone's
+  first row reads "The fast way, done on a computer: it needs a computer's web browser. Your highlights then come to
+  this phone."
+- **The Amazons wrap** onto as many lines as the window needs (a `FlowRow`): none is cut off in a narrow window.
+- **Each step says what comes next**: after Open the helper page ("…drag its button to the bookmarks bar there, then
+  come back here for step 2"), after Copy the helper, before an Amazon is chosen ("Choose yours and its address shows
+  here…"), after Open Kindle's notebook page, and while Downloads is looked at ("…this page shows what came, by itself").
+- **"Bring your Kindle" in the shelf's bar is not amber**: an offer is no news. "Kindle · N to confirm" stays amber.
+
+**What a Kindle highlight's row keeps** (`Annotation`, one JSON line per row in the book's notes journal). For
+"All highlights" to show and sort by:
+
+| Field | Holds | From |
+|---|---|---|
+| `source` | `eubooks` for a row made here; `kindle-clippings` (an e-reader's My Clippings), `kindle-notebook` (a Kindle app's export), `kindle-web` (Kindle's website, one book or all), `kindle-csv` (an e-reader's notes file), `kindle-share` (a passage shared from Kindle) | every import; `KindleSource.isKindle(source)`, and `KindleSource.words(source)` gives "Kindle e-reader", "Kindle app", "Kindle website", "Kindle e-reader's notes file", "Shared from Kindle" (null for `eubooks`) |
+| `made` | Kindle's own date as Kindle wrote it, in the Kindle's language ("Added on Monday, 2 November 2026 10:11:12"); empty when the export gave none | My Clippings only: the apps' exports and Kindle's website give no date |
+| `madeAt` (new) | `made` as a moment, in milliseconds: the clock time it names, taken as it stands (a Kindle writes no time zone); 0 when there is no date | `KindleDates.parse(made)`: English, German, French, Spanish, Italian, Portuguese, Dutch, Japanese and Chinese date words, 12-hour and 24-hour |
+| `kindlePage` | Kindle's page, as text ("3"); empty when none | My Clippings, the apps' exports, the website, where they give one |
+| `kindleLocation` | Kindle's location, "31" or "31-32"; empty when none | the same |
+| `updatedAt` | when eubooks last wrote the row (the day of the import for a Kindle row) | always |
+
+To sort by when a highlight was made: `madeAt` where it is not 0, else `updatedAt`. **Older rows survive**: a row
+written before `madeAt` existed has `made` and no `madeAt`, and is read with `madeAt` worked out from `made`
+(`Annotation.fromJson`); nothing on disk is rewritten for it. A highlight that first came from an app's export (no
+date) and later from the e-reader's My Clippings takes the date, page and location then: the merged highlight carries
+them (`KindleImport`), the row is written again for them (`KindleTransfer.better`), and a book is settled again only
+when a date is new to it (the date is part of the book's print only where there is one). Tests: `KindleDatesTest`.
+
+**Tests** (`KindlePageTest`, off screen): five books from the three kinds of export at once (an app's notebook, My
+Clippings, the helper's file): every sentence on the page stands once, each book is one line, a book that came two
+ways says both; 400 books (made up, 40 limited by the publisher, 4 the page refused): fewer than 90 texts on the page
+while folded, "Show all 40", a group opened shows lines and no buttons, a search for two words finds its 4 books and
+opens one; every Amazon whole in a window 412 wide. **Not tried**: a real phone or the emulator for these pages; a
+person's real exports.
+
 #### To check by hand (✱ above)
 
 1. Android Kindle app, current version: the exact menu words and that Export notebook reaches the share sheet

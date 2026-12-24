@@ -99,7 +99,7 @@ object Placer {
                 book = bookId, kind = c.kind, anchor = null, placement = Placement.UNPLACED,
                 quote = c.text, note = if (c.kind == Kind.NOTE) c.text else c.note, colour = c.colour,
                 source = c.source, score = 0.0, kindlePage = c.page, kindleLocation = c.locationText,
-                made = c.added, updatedAt = now, writer = writer,
+                made = c.added, madeAt = KindleDates.parse(c.added), updatedAt = now, writer = writer,
             )
             when (c.kind) {
                 Kind.HIGHLIGHT -> {

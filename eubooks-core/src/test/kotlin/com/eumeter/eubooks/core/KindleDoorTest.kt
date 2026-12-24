@@ -32,7 +32,7 @@ class KindleDoorTest {
         assertEquals(listOf("yellow", "blue", "pink"), h.map { it.colour })
         assertTrue(h[1].text.startsWith("“My dear Mr. Bennet,”"))
         assertEquals(7, h[0].locStart); assertEquals("1", h[0].page)
-        assertEquals("Pride and Prejudice: 3 highlights, 1 note (a Kindle app notebook).", p.said)
+        assertEquals("Pride and Prejudice: 3 highlights, 1 note (a Kindle app's export).", p.said)
     }
 
     @Test fun eReaderCsv() {
@@ -259,7 +259,7 @@ class KindleDoorTest {
         assertEquals(listOf("pink", "orange"), odd.clips.map { it.colour })
         assertTrue(odd.clips[0].text.contains("<angle> & ampersand, “curly” quotes and an emoji 📚"))
         assertEquals("日本語のメモ", odd.clips[0].note)
-        assertEquals("4 books, 31 highlights, 8 notes (the Kindle notebook page, every book).", p.said)
+        assertEquals("4 books, 31 highlights, 8 notes (Kindle's website, all books at once).", p.said)
         // what the file tells beside the notes: counts to check against Kindle's own
         val told = KindleAllBooks.report(String(sample("all-books-helper.html")))
         assertEquals("Kindle's page listed six books", 6, told.listed)

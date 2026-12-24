@@ -85,6 +85,12 @@ data class Annotation(
     val kindleLocation: String = "",
     /** When it was made, as the source said it (Kindle's date text is localised and kept verbatim). */
     val made: String = "",
+    /**
+     * [made] as a moment, when it names one ([KindleDates.parse]: the Kindle's clock time taken as it stands, in
+     * milliseconds); 0 when the source gave no date (the Kindle apps and Kindle's website give none) or for a row made
+     * here, whose time is [updatedAt]. A row written before this field existed is read with it worked out from [made].
+     */
+    val madeAt: Long = 0,
     val updatedAt: Long = 0,
     val writer: String = "",
     val deleted: Boolean = false,
@@ -94,7 +100,7 @@ data class Annotation(
         .put("anchor", anchor?.toJson() ?: JSONObject.NULL)
         .put("placement", placement.name).put("quote", quote).put("note", note).put("colour", colour)
         .put("source", source).put("score", score).put("endGuessed", endGuessed)
-        .put("kindlePage", kindlePage).put("kindleLocation", kindleLocation).put("made", made)
+        .put("kindlePage", kindlePage).put("kindleLocation", kindleLocation).put("made", made).put("madeAt", madeAt)
         .put("updatedAt", updatedAt).put("writer", writer).put("deleted", deleted)
 
     companion object {
@@ -107,7 +113,9 @@ data class Annotation(
             source = o.optString("source", "eubooks"), score = o.optDouble("score", 1.0),
             endGuessed = o.optBoolean("endGuessed"),
             kindlePage = o.optString("kindlePage"), kindleLocation = o.optString("kindleLocation"),
-            made = o.optString("made"), updatedAt = o.optLong("updatedAt"),
+            made = o.optString("made"),
+            madeAt = o.optLong("madeAt").let { at -> if (at != 0L) at else o.optString("made").let { if (it.isEmpty()) 0L else KindleDates.parse(it) } },
+            updatedAt = o.optLong("updatedAt"),
             writer = o.optString("writer"), deleted = o.optBoolean("deleted"),
         )
 

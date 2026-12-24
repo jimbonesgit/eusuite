@@ -198,7 +198,9 @@ fun LibraryScreen(
             if (kindle != null) {
                 val toSee = kindle.toSee
                 // in words until the Kindle has been brought, then only when something waits for the person; always in the gear
-                if (store.kindleWays.isEmpty() && shelf?.books?.isEmpty() == false) TextButton(onClick = onKindle) { EuLabel("Bring your Kindle") }
+                // an offer is no news: it stands in the bar's own quiet tone; only a book that waits for the person's word is amber
+                if (store.kindleWays.isEmpty() && shelf?.books?.isEmpty() == false) TextButton(onClick = onKindle,
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)) { EuLabel("Bring your Kindle") }
                 else if (toSee > 0) TextButton(onClick = onKindle) { EuLabel("Kindle · $toSee to confirm") }
             }
             val tip: com.eumeter.look.EuTooltip? = if (host.pointer) com.eumeter.look.EuMouseTooltip else null

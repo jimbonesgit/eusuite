@@ -28,11 +28,11 @@ import java.util.zip.ZipInputStream
 object KindleIntake {
 
     enum class Format(val words: String) {
-        NOTEBOOK("a Kindle app notebook"),
-        CLIPPINGS("My Clippings from a Kindle e-reader"),
-        CSV("Kindle notes (CSV)"),
-        WEB("the Kindle notebook page"),
-        WEB_ALL("the Kindle notebook page, every book"),
+        NOTEBOOK("a Kindle app's export"),
+        CLIPPINGS("a Kindle e-reader's My Clippings file"),
+        CSV("a Kindle e-reader's notes file"),
+        WEB("Kindle's website, one book"),
+        WEB_ALL("Kindle's website, all books at once"),
         QUOTE("a passage shared from Kindle"),
         BOOK("a book"),
         NOT_READ("a file eubooks doesn't read"),

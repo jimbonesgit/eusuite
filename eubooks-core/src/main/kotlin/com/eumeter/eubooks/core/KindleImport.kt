@@ -83,7 +83,9 @@ object KindleImport {
             val colour = g.firstOrNull { it.colour.isNotEmpty() }?.colour ?: best.colour
             val notes = g.map { it.note }.filter { it.isNotEmpty() }.distinct().joinToString("\n\n")
             best.copy(colour = colour, note = notes, maybeCut = fromReader == null && best.maybeCut,
-                page = best.page.ifEmpty { g.firstOrNull { it.page.isNotEmpty() }?.page ?: "" })
+                page = best.page.ifEmpty { g.firstOrNull { it.page.isNotEmpty() }?.page ?: "" },
+                // Kindle's own date, from whichever copy of the highlight carries one (the e-reader's)
+                added = best.added.ifEmpty { g.firstOrNull { it.added.isNotEmpty() }?.added ?: "" })
         }
     }
 

@@ -144,6 +144,17 @@ class KindlePageTest {
             scene.sendPointerEvent(PointerEventType.Release, o, type = PointerType.Mouse, buttons = PointerButtons()); pump(30)
         }
         fun back() { backs.back(); pump(30) }
+        /** Words typed into whatever has the keyboard, key by key as a keyboard sends them. */
+        private val keySource = object : java.awt.Component() {}
+        private val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt").getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
+        private fun awt(id: Int, code: Int, ch: Char) = androidx.compose.ui.input.key.KeyEvent(toCompose.invoke(null, java.awt.event.KeyEvent(keySource, id, System.currentTimeMillis(), 0, code, ch))!!)
+        fun type(words: String) {
+            for (ch in words) { val code = java.awt.event.KeyEvent.getExtendedKeyCodeForChar(ch.code)
+                scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_PRESSED, code, ch))
+                scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_TYPED, java.awt.event.KeyEvent.VK_UNDEFINED, ch))
+                scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_RELEASED, code, ch)); pump(1) }
+            pump(30)
+        }
         fun until(what: String, frames: Int = 700, test: () -> Boolean) { var i = 0; while (!test()) { if (i++ > frames) throw AssertionError("never: $what. On the screen: ${words().map { it.first }}"); pump(1) } }
         /** The window closed; the folders stay, for an eubooks opened again on them. */
         fun shut() { runCatching { scene.close() } }
@@ -171,9 +182,10 @@ class KindlePageTest {
 
         // the helper, copied: said, with what to do with it
         press("Copy the helper")
-        assertTrue(hasPart("make a new bookmark and paste this as its address"))
-        // the person's own Amazon is asked, never assumed: no address until they say
+        assertTrue("what to do with it, and what comes next", hasPart("make a new bookmark and paste this as its address. Then go on with step 2."))
+        // the person's own Amazon is asked, never assumed: no address until they say, and the step says what choosing does
         assertFalse("no Amazon is taken for granted", has("Open Kindle's notebook page") || KindleSites.all.any { has(it.address) })
+        assertTrue(hasPart("Choose yours and its address shows here"))
         for (s in KindleSites.all) assertTrue(s.shop, has(s.shop))
         press("amazon.co.uk")
         assertTrue(has("https://read.amazon.co.uk/notebook")); assertTrue(has("Open Kindle's notebook page"))
@@ -270,12 +282,32 @@ class KindlePageTest {
                 assertTrue(f.toString(), f.any { it.startsWith("placed in the text of 1 book of yours") })
                 assertTrue(f.toString(), f.contains("books wait for your own copy"))
                 assertTrue(f.toString(), f.contains("highlights are in those, kept until a copy is there"))
-                assertTrue(f.toString(), f.contains("book could not be read (below)")); assertTrue(f.contains("The Book The Page Refuses: the page answered 500. Run the helper again for it."))
+                assertTrue(f.toString(), f.contains("book could not be read (below)")); assertTrue(f.contains("The Book The Page Refuses: the page answered 500."))
+                // "could not be read", never words that could mean a book not yet read
+                assertTrue(f.contains("Could not be read")); assertFalse(f.contains("Not read")); assertTrue(f.none { it.contains("unread", true) })
                 assertTrue(f.toString(), f.contains("book has highlights hidden by the publisher's limit (below)")); assertTrue(f.contains("The Much Highlighted Book: Kindle says 40 highlights, 2 came."))
                 assertTrue("a file that held nothing is named with why", f.any { it.startsWith("shopping.csv isn't something from Kindle") })
-                // the ways to settle a book that waits: a folder of copies, and pairing by hand (the shelf's own picker)
-                assertTrue(f.contains("2 books wait for your own copy")); assertTrue(f.contains("Find my copies in a folder"))
-                assertTrue(f.contains("Add my copy")); assertTrue("pairing by hand is named", f.any { it.contains("Choose from my books when a copy is on the shelf under another name") })
+                // NOTHING IS SAID TWICE: what just came is one sentence, and no line of the lists stands a second time above them
+                assertTrue(f.toString(), f.contains("Just now: 3 books with 5 highlights came from Kindle. 1 file could not be read (below)."))
+                assertEquals(1, f.count { it.startsWith("shopping.csv isn't something from Kindle") })
+                assertTrue(f.toString(), f.none { it.contains("They go into your copy the moment you add it") || it.contains("in your copy: 2 placed") })
+                assertEquals("every sentence stands once", emptyList<String>(), f.filter { it.length > 30 }.groupingBy { it }.eachCount().filter { it.value > 1 }.keys.toList())
+                // WHAT TO DO NEXT, in words and with its buttons: a folder of copies, books added, pairing by hand
+                assertTrue(f.contains("What to do next"))
+                assertTrue(f.toString(), f.any { it.startsWith("2 books wait for your own copy. Kindle's books are locked to Amazon's apps") })
+                assertTrue(f.any { it.startsWith("The helper could not read 1 book. Run it again on Kindle's page") })
+                assertTrue(f.contains("Find my copies in a folder")); assertTrue(f.contains("Add books"))
+                assertTrue("pairing by hand is named", f.any { it.contains("press the book in the list below, then Choose from my books") })
+                // THE BOOKS: one list of lines, grouped by what is still to do; a short list stands open, no card each
+                assertTrue(f.contains("The books, 3")); assertTrue(f.contains("Waiting for your own copy")); assertTrue(f.contains("In your books"))
+                assertTrue("what waits stands above what is done", top("Waiting for your own copy") < top("In your books"))
+                assertTrue(f.contains("Persuasion")); assertFalse("a line, until it is pressed", f.contains("Add my copy"))
+                assertFalse("three books need no search", f.contains("Search these books"))
+                press("Persuasion")
+                assertTrue(has("Add my copy")); assertTrue(has("Choose from my books")); assertTrue(has("I have no copy"))
+                assertTrue("where it came from, as a person would say it", has("From Kindle's website, all books at once."))
+                assertTrue(words().none { it.first.contains("notebook page, every book") })
+                press("Persuasion"); assertFalse(has("Add my copy"))
                 val t = kindle.totals()
                 assertEquals(3, t.books); assertEquals(5, t.highlights); assertEquals(1, t.notes); assertEquals(2, t.placed + t.check); assertEquals(2, t.waiting); assertEquals(3, t.waitingHighlights)
                 back(); assertTrue(has("What has come over")); assertTrue(hasPart("3 books came over"))
@@ -289,6 +321,7 @@ class KindlePageTest {
                 assertTrue(f.contains("books came over (Kindle's page listed 5; 1 of them without a note)"))
                 assertTrue(f.contains("The Much Highlighted Book: Kindle says 40 highlights, 2 came."))
                 assertTrue(f.any { it.startsWith("shopping.csv isn't something from Kindle") })
+                assertTrue("what just came is said on the visit it came, not for ever", f.none { it.startsWith("Just now") })
                 assertEquals(KindleTransfer.State.IN_BOOK, kindle.statuses.first { it.incoming.book.title.startsWith("Pride") }.state)
                 shut()
             }
@@ -303,12 +336,14 @@ class KindlePageTest {
         assertEquals(order.sorted(), order)
         assertEquals("all at once is said to need a computer; what works here is next", listOf(KindleRoute.SITE, KindleRoute.APP), KindleRoute.shown(true).take(2))
         assertTrue(has("Everything at once, with a computer")); assertTrue(has("One book at a time, from the Kindle app on this phone"))
+        assertTrue("said as a person would", has("The fast way, done on a computer: it needs a computer's web browser. Your highlights then come to this phone."))
+        assertTrue(words().none { it.first.contains("surely") })
         for (not in listOf("Open the helper page", "Look in Downloads for it", "Open Kindle's notebook page", "Everything at once, from the Kindle website")) assertFalse(not, has(not))
         press("Everything at once, with a computer")
-        assertTrue(hasPart("All books at once needs a browser on a computer")); assertTrue(hasPart("come to this phone by themselves")); assertTrue(has("Choose the saved file"))
+        assertTrue(hasPart("All books at once is done in a web browser on a computer")); assertTrue(hasPart("come to this phone by themselves")); assertTrue(has("Choose the saved file"))
         assertFalse("the helper is not pushed on a phone", has("Copy the helper"))
         press("Try it in this phone's browser")
-        assertTrue(hasPart("Never tried by us on a phone")); assertTrue(has("Copy the helper"))
+        assertTrue(hasPart("This has not been tried on a phone")); assertTrue(has("Copy the helper"))
         shot("kindle-8-phone-computer")
         back()
         press("One book at a time, from the Kindle app on this phone")
@@ -318,7 +353,111 @@ class KindlePageTest {
         press("A file you already have"); assertTrue(hasPart("Share it to eubooks, open it with eubooks, or choose it here")); assertFalse(has("Open the folder"))
     }
 
+    /** In a narrow window every Amazon is in sight and whole: the row wraps, it is never cut off. */
+    @Test fun everyAmazonIsInSightInANarrowWindow() = Page(w = 412, h = 1500).use {
+        open()
+        shot("kindle-9-narrow")
+        for (s in KindleSites.all) {
+            val r = words().firstOrNull { it.first == s.shop }?.second ?: throw AssertionError("${s.shop} is not on the page")
+            assertTrue("${s.shop} is whole in a window of $w: $r", r.left >= 0f && r.right <= w.toFloat() && r.width > 20f)
+        }
+        press("amazon.in"); assertTrue(has("https://read.amazon.in/notebook"))
+    }
+
+    /** A first time with five books, from each kind of export at once: the app's notebook, an e-reader's My Clippings, the helper's file. */
+    @Test fun fiveBooksFromEveryKindOfExport() = Page(h = 1800).use {
+        PrideBook.write(File(lib, "pride.epub"))
+        open()
+        runBlocking { kindle.receive(listOf(
+            "Pride and Prejudice - Notebook.html" to { KindleSceneTest.NOTEBOOK.byteInputStream() },
+            "My Clippings.txt" to { CLIPPINGS.byteInputStream() },
+            "kindle-notebook-2026-12-24.html" to { TOLD.byteInputStream() })) }
+        until("what came is shown by itself") { has("What came from Kindle") }
+        until("counted") { hasPart("books came over") }
+        shot("kindle-10-five-books")
+        val f = words().map { it.first }
+        assertEquals(f.toString(), 4, kindle.statuses.size)
+        assertTrue(f.toString(), f.any { it.startsWith("Just now: ") && it.contains("came from Kindle.") })
+        assertEquals("every sentence stands once", emptyList<String>(), f.filter { it.length > 30 }.groupingBy { it }.eachCount().filter { it.value > 1 }.keys.toList())
+        for (title in listOf("Pride and Prejudice", "Persuasion", "Emma", "The Much Highlighted Book")) assertEquals(title, 1, f.count { it == title })
+        // one book, come two ways, says both, in plain words
+        press("Pride and Prejudice")
+        assertTrue(words().map { it.first }.toString(), has("From a Kindle app's export and Kindle's website, all books at once.") || has("From Kindle's website, all books at once and a Kindle app's export."))
+        assertTrue(has("Open")); assertTrue(hasPart("In “Pride & Prejudice”"))
+        press("Emma"); assertTrue(has("From a Kindle e-reader's My Clippings file."))
+        // the e-reader's highlight keeps Kindle's own date, page and location in what is kept
+        val emma = kindle.statuses.first { it.incoming.book.title == "Emma" }.incoming.book.clips.single()
+        assertEquals("Added on Monday, 2 November 2026 10:11:12", emma.added); assertEquals("3", emma.page); assertEquals(31, emma.locStart)
+        shot("kindle-11-five-books-open")
+    }
+
+    /**
+     * A KINDLE LIFE OF FOUR HUNDRED BOOKS is one list, not four hundred cards: figures at the top, what to do next,
+     * the books folded by what is still to do, a search, and a line a book once a group is opened.
+     */
+    @Test fun fourHundredBooksAreOneListToSearch() = Page(h = 1900).use {
+        PrideBook.write(File(lib, "pride.epub"))
+        open()
+        runBlocking { kindle.receive(listOf("kindle-notebook-2026-12-24.html" to { library(400).byteInputStream() })) }
+        until("what came is shown by itself") { has("What came from Kindle") }
+        until("counted") { hasPart("books came over") }
+        shot("kindle-12-400")
+        var f = words().map { it.first }
+        val t = kindle.totals()
+        assertEquals(f.toString(), 396, t.books); assertEquals(395, t.waiting)
+        assertTrue(f.toString(), f.contains("Just now: 396 books with ${t.highlights} highlights came from Kindle."))
+        assertTrue(f.contains("books came over (Kindle's page listed 400)")); assertTrue(f.contains("What to do next"))
+        assertTrue(f.any { it.startsWith("395 books wait for your own copy.") }); assertTrue(f.any { it.startsWith("The helper could not read 4 books.") })
+        // the long lists are short until asked for
+        assertTrue(f.contains("Show all 40")); assertEquals("five of the forty limited books", 5, f.count { it.contains(": Kindle says ") })
+        assertEquals("the four the helper could not read", 4, f.count { it.endsWith(": the page answered 500.") })
+        // folded: the group and its count, not its books
+        assertTrue(f.contains("The books, 396")); assertTrue(f.contains("Search these books")); assertTrue(f.contains("Waiting for your own copy")); assertTrue(f.contains("In your books"))
+        assertFalse("no book's line until its group is opened", f.any { it.startsWith("The Salt ") && it.contains("Volume") && !it.contains(":") })
+        assertTrue("a page, not a wall: ${f.size} texts", f.size < 90)
+        press("Waiting for your own copy")
+        f = words().map { it.first }
+        assertTrue("opened: a line a book", f.count { it.endsWith(" highlights") || it.endsWith(" highlight") } >= 5)
+        assertFalse("lines, not cards: nothing to press until a book is pressed", f.contains("Add my copy"))
+        assertTrue("only what is in sight is drawn: ${f.size} texts", f.size < 400)
+        shot("kindle-13-400-open")
+        // searched: every group opens on what was found
+        press("Search these books"); type("copper ledger")
+        until("found") { has("The books, 4 of 396") }
+        f = words().map { it.first }
+        assertEquals(f.toString(), 4, f.count { it.startsWith("The Copper Ledger, Volume ") })
+        assertFalse(f.contains("The Salt Road, Volume 1"))
+        press("The Copper Ledger, Volume 1"); assertTrue(has("Add my copy")); assertTrue(has("Choose from my books"))
+        shot("kindle-14-400-search")
+    }
+
     companion object {
+        private val FIRST = listOf("Salt", "Glass", "Harbour", "Lantern", "Meadow", "Archive", "River", "Winter", "Paper", "Copper")
+        private val SECOND = listOf("Road", "Garden", "Letters", "Engine", "Clockmaker", "Atlas", "Orchard", "Tide", "Ledger", "Signal")
+        private val WRITERS = listOf("Mara Venn", "Tom Moreau", "Yuki Farrow", "Ines Okafor", "Kofi Lindqvist", "Greta Ortega", "Ravi Sorensen")
+
+        /**
+         * The helper's file for a made-up Kindle life of [n] books: Pride and Prejudice first (the one book with a copy
+         * here), every tenth book limited by its publisher, every hundredth refused by the page.
+         */
+        fun library(n: Int): String = buildString {
+            append("""<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="generator" content="eubooks-kindle-notebook 2"></head><body>""").append('\n')
+            append("""<p class="eubooks-about" data-listed="$n" data-books="$n">$n of $n books</p>""").append('\n')
+            for (i in 0 until n) {
+                val title = if (i == 0) "Pride and Prejudice" else "The ${FIRST[i % 10]} ${SECOND[(i / 10) % 10]}, Volume ${i / 100 + 1}"
+                val author = if (i == 0) "Jane Austen" else WRITERS[i % WRITERS.size]
+                val asin = "B%09d".format(i)
+                if (i % 100 == 99) { append("""<section class="eubooks-book" data-asin="$asin" data-failed="the page answered 500"><h2 class="eubooks-title">$title</h2><p class="eubooks-author">$author</p></section>""").append('\n'); continue }
+                val count = 1 + (i * 7) % 23
+                val limited = i % 10 == 5
+                append("""<section class="eubooks-book" data-asin="$asin" data-said-highlights="${if (limited) count + 30 else count}"${if (limited) """ data-limit="1"""" else ""}><h2 class="eubooks-title">$title</h2><p class="eubooks-author">$author</p>""").append('\n')
+                if (i == 0) append("""<div class="eubooks-entry" data-kind="highlight" data-colour="yellow" data-location="7" data-page=""><p class="eubooks-words">It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.</p></div>""")
+                else for (k in 1..count) append("""<div class="eubooks-entry" data-kind="highlight" data-colour="yellow" data-location="${k * 40}" data-page=""><p class="eubooks-words">Made-up words of highlight $k in book $i, about the ${FIRST[i % 10].lowercase()} and the ${SECOND[(i / 10) % 10].lowercase()} and what was said of them that year.</p></div>""")
+                append("</section>").append('\n')
+            }
+            append("</body></html>")
+        }
+
         /** An e-reader's My Clippings, made up (Emma is in the public domain). */
         const val CLIPPINGS = "Emma (Jane Austen)\r\n- Your Highlight on page 3 | Location 31-32 | Added on Monday, 2 November 2026 10:11:12\r\n\r\n" +
             "Emma Woodhouse, handsome, clever, and rich, with a comfortable home and happy disposition, seemed to unite some of the best blessings of existence.\r\n==========\r\n"

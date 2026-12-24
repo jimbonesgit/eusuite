@@ -52,6 +52,14 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     /** Bumped whenever Kindle notes came in (a file given, found, pasted): the page then shows what came. */
     var arrived by mutableStateOf(0)
         private set
+    /**
+     * What came just now, in one sentence, for the top of "What came from Kindle": how many books and highlights, how
+     * many books went onto the shelf, how many files could not be read. The page's figures and lists say the rest, so
+     * no line is said twice. Empty once the person has left that page ([seenJust]).
+     */
+    var just by mutableStateOf("")
+        private set
+    fun seenJust() { just = "" }
     /** Books that need the person: a copy to confirm. */
     val toSee: Int get() = statuses.count { it.state == KindleTransfer.State.TO_CONFIRM }
 
@@ -96,7 +104,17 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             }
         }
         val placed = settleNow()
-        if (!quiet) notRead(lines.filter { it.contains("couldn't be read") || it.contains("isn't something from Kindle") })
+        val failed = lines.filter { it.contains("couldn't be read") || it.contains("isn't something from Kindle") || it.contains("but has no highlights or notes in it") || it.contains("couldn't be added") }
+        if (!quiet) notRead(failed)
+        val added = lines.count { it.startsWith("Added ") }
+        val other = lines.filter { it !in failed && !it.startsWith("Added ") }
+        // counted as they stand once put together: a book that came in two files at once is one book
+        val came = notes.map { KindleTransfer.keyOf(it) }.toSet().let { keys -> statuses.filter { s -> s.incoming.keys.any { it in keys } } }
+        if (notes.isNotEmpty() || !quiet) just = listOfNotNull(
+            if (notes.isNotEmpty()) "Just now: " + KindleIntake.plural(came.size, "book") + " with " + KindleIntake.plural(came.sumOf { s -> s.incoming.book.clips.count { it.kind == Kind.HIGHLIGHT } }, "highlight") + " came from Kindle." else null,
+            if (added > 0) (if (added == 1) "1 book was" else "$added books were") + " added to your shelf." else null,
+            if (failed.isNotEmpty() && !quiet) (if (failed.size == 1) "1 file" else "${failed.size} files") + " could not be read (below)." else null,
+        ).plus(other.take(3)).plus(if (other.size > 3) listOf("And ${other.size - 3} more.") else emptyList()).joinToString(" ")
         val described = notes.map { KindleTransfer.keyOf(it) }.toSet()
         lines.addAll(0, notes.map { describe(it) } + placed.filter { p -> statuses.none { s -> s.incoming.keys.any { it in described } && p.startsWith(s.incoming.book.title) } })
         tell(lines)
@@ -110,6 +128,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         settleNow()
         val lines = if (p.isNotes) p.books.map { describe(it) } else listOf(
             if (text.isBlank()) "There was nothing to paste." else "What you pasted isn't from Kindle's notebook. Copy the notebook page's words (select all, then copy) and paste again.")
+        just = if (p.isNotes) "Just now: " + KindleIntake.plural(p.books.size, "book") + " with " + KindleIntake.plural(p.books.sumOf { b -> b.clips.count { it.kind == Kind.HIGHLIGHT } }, "highlight") + " came from what you pasted." else lines.first()
         tell(lines); arrived++; lines
     }
 
@@ -187,7 +206,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     // ── what came, to read again later ──────────────────────────────────────
 
     private val notReadFile get() = File(host.dataDir, "kindle/not-read.txt")
-    /** Files the person gave that held nothing eubooks could take, with why: the newest first, a sentence each. */
+    /** Files the person gave that held nothing eubooks could take, with why: the newest first, a sentence each. ("Could not be read" on the page; nothing to do with books not yet read.) */
     var unread by mutableStateOf(runCatching { notReadFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList()))
         private set
     private fun notRead(lines: List<String>) {
